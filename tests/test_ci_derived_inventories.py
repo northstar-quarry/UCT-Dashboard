@@ -19,10 +19,12 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WF = ROOT / ".github" / "workflows" / "derived-inventories.yml"
 RAILS = ("tests/test_alert_taxonomy_indicator_condition_schema.py", "tests/test_entitlements_manifest.py",
-         "tests/test_bars_ordinal_census.py", "tests/test_canonical_address_book.py")
+         "tests/test_bars_ordinal_census.py", "tests/test_canonical_address_book.py",
+         # (2026-12-10) the capability registry: generated from the formula schema, the style table and the vocabulary
+         "tests/test_capability_registry.py")
 #: each rail's builder (the tool a red tells you to re-run); the trigger must cover it
 BUILDERS = ("tools/build_entitlements_manifest.py", "tools/bars_ordinal_census.py",
-            "tools/build_canonical_address_book.py")
+            "tools/build_canonical_address_book.py", "tools/capability_registry/build.py")
 
 
 def _doc() -> dict:

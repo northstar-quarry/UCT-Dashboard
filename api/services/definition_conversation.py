@@ -79,6 +79,7 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
                                      lookback_class)
 from api.services.ast_table import superlinear_windows
@@ -686,6 +687,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:asked-twice": (
         "the assistant asked its question a second time instead of building with its first choice, so nothing was "
         "offered to apply"),
+    # ⭐⭐ (2026-12-10, capability registry) `check_capability_claims`: a limit the registry proves false
+    "envelope:false-limit": (
+        "the assistant said something cannot be done here that UCT does, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -1887,7 +1891,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "set_placement. Per-bar color of a line or histogram: set_color_rule (rule "
     "sign = up color at or above zero, down below; rising = up when higher than the "
     "bar before; condition = up when a yes/no output is true; none = one color). "
-    "SEVERAL colors by state (up to four, counting `otherwise`) -- a histogram bright green "
+    # ⭐⭐ (2026-12-10, capability registry) the cap is the FORMULA's (`capabilities.json`, from colorStates.js), never the
+    # chart's: "candles take at most four colours here" was said to a member whose ask a script draws (frontier
+    # volatility_regime-029)
+    f"SEVERAL colors by state (up to {capability_registry.registry()['lanes']['formula']['max_color_states']} "
+    "in a formula, counting `otherwise`; that is the formula's limit, never the chart's: more colours, or a smooth "
+    "gradient on the candles, the background or by another series, a script draws, see WHAT UCT CAN DRAW) -- a histogram bright green "
     "above zero and rising, dark green above zero and falling, red below zero and falling, "
     "orange below zero and rising; candles green in an uptrend, yellow in consolidation, red in "
     "a downtrend: set_color_states (`output` for a line / histogram, whose states may name a "
@@ -2309,7 +2318,8 @@ def system_prompt() -> str:
     return (prompt + dc.vocabulary_text(chart_table()) + "\n\nUCT DATA (each read as sym(<id>, close))\n"
             + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE
             + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
-            + "\n\n" + door_build_rules.text("formula"))        # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + door_build_rules.text("formula")         # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + capability_registry.prompt_text("formula"))  # ⭐⭐ (2026-12-10) what each lane draws, generated
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -6746,6 +6756,8 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "removal-unmade",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
+                                               # (2026-12-10, capability registry) a false limit's sentence is cut
+                                               "false-limit",
                                                # (2026-12-04, T077 + round 6) soft everywhere: an assumption's
                                                # sentence is cut, a label's real read is said (`PRIOR_LABEL_NOTE`)
                                                "prior-as-current"))
@@ -7038,6 +7050,28 @@ def check_reply_timeframe(envelope: Mapping[str, Any], chart: Any) -> None:
     raise refused
 
 
+def check_capability_claims(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-10, capability registry) A LIMIT IS SAID ONLY WHERE THE REGISTRY SAYS IT. A sentence of the reply (or
+    of an assumption) that says UCT cannot do, draw or serve something the formula lane draws or UCT serves
+    (`capability_registry.false_limits`: "UCT serves no new-lows count", "a table can't be drawn here") is refused for
+    its repair, which is told what the registry holds and to build it. A true limit (a NOT-served family: the order
+    book, a forecast, one fund's 13F book) and the formula's OWN limit that a script lane draws (handed to the script
+    lanes: `_lane_limit_sentences`) pass untouched. A WORDING gate: on the last attempt the false sentence is cut and
+    what UCT serves is said (`fail_soft`)."""
+    texts = [envelope.get("reply")] + [a.get("text") for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
+    said = " ".join(t if isinstance(t, str) else str((t or {}).get("untrusted_text") or "") if isinstance(t, Mapping)
+                    else "" for t in texts)
+    found = capability_registry.false_limits(said, "formula")
+    if not found:
+        return
+    note = capability_registry.held_note(found)
+    refused = _Refused("envelope:false-limit", capability_registry.repair_note(found, "formula"),
+                       soft={"cut": [c["sentence"] for c in found], **({"note": note} if note else {})})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, *, final: bool = False,
                          softened: Optional[List[str]] = None) -> Dict[str, Any]:
     """The checks above, in one call at the door. Returns the patch to go on with: on the last attempt (``final``) a
@@ -7051,7 +7085,9 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message),
               (check_reply_timeframe, chart),
               # ⭐⭐ (2026-12-02 variety set) a breakout's window, an event built as a state, a window one bar long
-              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart)]
+              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart),
+              # ⭐⭐ (2026-12-10, capability registry) a limit the registry proves false is repaired, never shipped
+              (check_capability_claims,)]
     out = repair_release_window(envelope, message, chart)   # (2026-12-07 ruling) N bars unless releases are named
     for _pass in range(3 if final else 1):
         before = out
@@ -7184,6 +7220,10 @@ _DATA_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tupl
          ("UCTA{n}",)),
         (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?highs?\b", ("UCTNH", "UCTATH")),
         (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?lows?\b", ("UCTNL",)),
+        # ⭐⭐ (2026-12-10, frontier breadth-030) "NH-NL" / "net new highs" name BOTH legs: a turn handed only one was told
+        # UCT "serves no new-lows count" (UCTNL is served)
+        (r"\bnh\s*[-/]\s*nl\b|\bnhnl\b|\bnet\s+new\s+highs\b|\bhighs?\s*(?:-|minus|less)\s*(?:new\s+)?lows?\b",
+         ("UCTNH", "UCTNL")),
         (r"\bbalance\s+sheet\b|\bwalcl\b", ("FRED:WALCL",)),
         # (part 2) the indexes and Bitcoin: each its chart's own bars (`formula_data_reads_uct`)
         (r"(?<![A-Za-z0-9:])\^?vix\b", ("CBOE:VIX",)),
@@ -17193,6 +17233,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     lane_limit = (ok_with_lane_limit(result) or lookback_limit or stand_in) and another_call_fits()
     if lane_limit:
         trace["patch_lane_limit_rerouted"] = True
+        # ⭐⭐ (2026-12-10) the formula's own limits the registry names (a script lane draws them), flagged in the trace
+        named = capability_registry.trace_entry(capability_registry.lane_limits(result.get("reply"), "formula"))
+        if named:
+            trace["capability_claims"] = named
         result = (without_lookback_limit(result) if lookback_limit
                   else result if stand_in else without_lane_limit(result))
     if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
@@ -18051,8 +18095,11 @@ _LANE_BUDGET_SENTENCE = re.compile(
 def _lane_limit_sentences(reply: Any) -> List[str]:
     if not isinstance(reply, str) or not reply.strip():
         return []
+    # ⭐⭐ (2026-12-10, capability registry) and every sentence the registry reads as the FORMULA's own limit that a
+    # script lane draws ("candles take at most four colours here", "the gradient can only follow a line's own value")
     return [s for s in re.split(r"(?<=[.!?])\s+", reply.strip())
-            if _LANE_LIMIT_SENTENCE.match(s) or _LANE_BUDGET_SENTENCE.match(s)]
+            if _LANE_LIMIT_SENTENCE.match(s) or _LANE_BUDGET_SENTENCE.match(s)
+            or capability_registry.lane_limits(s, "formula")]
 
 
 def ok_with_lane_limit(result: Mapping[str, Any]) -> bool:
@@ -18884,6 +18931,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if refused.gate == SELF_VERIFY_GATE:
                 verify_repaired = True
                 trace["verify_repaired"] = True
+            if refused.gate == capability_registry.GATE:
+                # ⭐⭐ (2026-12-10) a limit the registry proves false, flagged by attempt (the repair is told to build it)
+                trace.setdefault("false_limit", []).append(attempts)
             if refused.gate in SCHEMA_REPAIR_GATES:
                 # (diag a8476a4) WHICH field failed, by path only, at INFO
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
