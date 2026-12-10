@@ -2477,8 +2477,10 @@ SERVER_FLAG_POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGE
 FLAG_READERS = {
     "UCT_AGENT_V2_ASK_ENABLED": (("py", "api/services/uct_agent/turn_v2.py", "ask_enabled"),
                                  ("js", "app/src/agent/agentClient.js", "c.v2_ask === true")),
+    # C runs the DEFAULT mode, "card" (an insisted soft objection becomes a card): UCT_AGENT_V2_TARGET_CHECK_INSIST (=apply,
+    # an owner decision) is never settable and is popped always; the browser reader named is the card branch
     "UCT_AGENT_V2_TARGET_CHECK_ENABLED": (("py", "api/services/uct_agent/turn_v2.py", "target_check_mode"),
-                                          ("js", "app/src/agent/agentClient.js", "c.v2_target_check === 'apply'")),
+                                          ("js", "app/src/agent/agentClient.js", "c.v2_target_check === 'card'")),
     "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED": (("py", "api/services/uct_agent/turn_v2.py", "fastpath_mode"),
                                             ("js", "app/src/agent/agentClient.js", "c.v2_fastpath === 'yield'")),
     "UCT_AGENT_PLANNER": (("py", "api/services/uct_agent/turn_v2.py", "planner"),

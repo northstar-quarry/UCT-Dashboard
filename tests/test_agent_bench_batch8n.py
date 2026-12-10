@@ -502,6 +502,27 @@ def test_the_overlay_unsets_the_browser_nl1_key_in_every_arm_and_records_v2_yiel
     assert "if (v2Owns) mark('fastpath', 'v2-yield')" in use                             # the mark the overlay reads (S')
 
 
+def test_c_serves_the_default_target_check_mode_card_and_insist_apply_is_refused_and_popped(monkeypatch):
+    """EVAL9 S' (both AUDITs): C = TARGET_CHECK_ENABLED=1 with UCT_AGENT_V2_TARGET_CHECK_INSIST UNSET, so an insisted soft
+    objection is a CARD (the default; "apply" is an owner decision). INSIST is not allowlisted, a --server-flag of it is
+    refused, and an inherited INSIST=apply is popped before the run, so the server's mode under C's env is "card"."""
+    from api.services.uct_agent import turn_v2
+    assert "UCT_AGENT_V2_TARGET_CHECK_INSIST" not in ab.SERVER_FLAG_ALLOW and "UCT_AGENT_V2_TARGET_CHECK_INSIST" in ab.SERVER_FLAG_POP_ONLY
+    for v in ("apply", "card", "1"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            ab.server_flag(f"UCT_AGENT_V2_TARGET_CHECK_INSIST={v}")
+    env = {"UCT_AGENT_V2_TARGET_CHECK_INSIST": "apply"}                                  # leaked in from a terminal
+    got = ab.apply_server_flags(env, [f"{k}={v}" for k, v in ab.EVAL9_FROZEN_C.items()] + ["UCT_AGENT_PLANNER=v2"])
+    assert "UCT_AGENT_V2_TARGET_CHECK_INSIST" not in env and got["UCT_AGENT_V2_TARGET_CHECK_INSIST"] == "off"
+    for k in list(ab.SERVER_FLAG_ALLOW) + list(ab.SERVER_FLAG_POP_ONLY):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        if k.startswith("UCT_AGENT_"):
+            monkeypatch.setenv(k, v)
+    assert turn_v2.target_check_mode() == "card"                                         # what C's server serves
+    assert ab.FLAG_READERS["UCT_AGENT_V2_TARGET_CHECK_ENABLED"][1][2] == "c.v2_target_check === 'card'"
+
+
 def test_the_screen_is_counts_only_for_a_sealed_set():
     rows = [_reach_row("a", ["v2"], [1]), _reach_row("b", ["v2"], [1, 0])]
     sealed = ab.reach_screen(rows, "v2", sealed=True)
