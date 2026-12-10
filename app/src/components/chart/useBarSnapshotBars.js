@@ -37,7 +37,7 @@ import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
-import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
+import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
@@ -745,7 +745,19 @@ export function useBarSnapshotBars({
   // ('due' -> 'done') and re-rendered the whole chart for nothing on screen
   const _viewNeedRows = (_pressShort || _firstShort) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
   const _rowsNow = Array.isArray(chosen) ? chosen.length : 0
-  const _deepWatch = ((_pressShort || _firstShort) && _rowsNow < _viewNeedRows) || (_shortArmed && _rowsNow < _shortPressRef.current.need)
+  // ⛔⛔ (2026-12-09) DOES A FIRST PAINT'S KEY HOLD THE ROWS ITS VIEW DRAWS? The symbol switch's own question (useSymbolHandoff
+  // paintsWholeNow / dailyHoldNeeded), so this hold never keeps a chart the switch showed on purpose: a regular-hours view
+  // counts the rows it DRAWS (1,152 stored 5m rows can draw 468), and a thin name whose device copy is its whole series
+  // covers any view (heldRows -> prefetch._viewRows). A custom timeframe counts its own rows, or its base key's.
+  const _firstCovers = () => {
+    if (_firstDated) return _rowsNow >= _viewNeedRows
+    if (!_isCustomTf) return (heldRows(sym, resolvedTf, { showExtended, viewWindow, upTo: _viewNeedRows }) || _rowsNow) >= _viewNeedRows
+    const base = resampleSpec(resolvedTf)?.base
+    const need = baseBarsFor(resolvedTf, _viewNeedRows)
+    return _rowsNow >= _viewNeedRows || (!!base && heldRows(sym, String(base), { showExtended, viewWindow, upTo: need }) >= need)
+  }
+  const _firstUncovered = _firstShort && !_pressShort && !_isTfSwitch && !_firstCovers()
+  const _deepWatch = _firstUncovered || ((_pressShort || _firstShort) && _rowsNow < _viewNeedRows) || (_shortArmed && _rowsNow < _shortPressRef.current.need)
   // the depth still to come, as one state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered
   // partial for now) or 'done' (joined, or nothing older exists). D/W/M: the deep history (deepPending / deepUnavailable);
   // intraday, native or custom on its base key: the lake's depth (lakePending / lakeUnavailable, follow-up of #3391)
@@ -825,18 +837,20 @@ export function useBarSnapshotBars({
   // paints at once.
   const _viewDrawsNone = _intradayLike && !showExtended && !_hasOverride && !replayCutoff
     && Array.isArray(chosen) && chosen.length > 0 && rthRowCount(chosen, null, 1) === 0
-  // ⛔⛔ (2026-12-09, the owner's rule: never a staged paint; the hang-clock review) A FIRST INTRADAY PAINT ON SCREEN NEVER
-  // DRAWS ROWS SHORT OF ITS VIEW WHILE THE LAKE'S DEPTH IS STILL COMING. The symbol hand-off commits a short key only when it
-  // is forced (its hang guard, a run's chain bound: useSymbolHandoff) or on a failure; a mount does not wait at all. Those
-  // painted the short page (the 'first' note came only FIRST_NOTE_DELAY_MS later) and the lake's join then grew it: short
-  // candles, then the rest. The symbol is shown (header, the chart's loading state) and its candles wait for the rows that
-  // cover the view, or the join's end ('done': nothing more exists; 'unavailable': the unavailable note), bounded by
-  // TF_SWITCH_EMPTY_HOLD_MS (past it the held rows paint under the 'first' note, as before). A timeframe press has its own
-  // hold (`_viewShort`); a hidden layer (the double buffer's shadow, a kept board) paints as before: nothing of it is on
-  // screen, and the flip itself asks for rows that cover the view.
+  // ⛔⛔ (2026-12-09, the owner's rule: never a staged paint; the hang-clock review) A FIRST PAINT ON SCREEN NEVER DRAWS ROWS
+  // SHORT OF ITS VIEW WHILE ITS DEPTH IS STILL COMING (the lake's, or the D/W/M deep history). The symbol hand-off commits a
+  // short key only when it is forced (its hang guard, a run's chain bound: useSymbolHandoff) or on a failure; a mount does
+  // not wait at all. Those painted the short page (the 'first' note came only FIRST_NOTE_DELAY_MS later) and the join then
+  // grew it: short candles, then the rest. The symbol is shown (header, the chart's loading state) and its candles wait for
+  // the rows that cover the view (`_firstCovers`), or the join's end ('done': nothing more exists; 'unavailable': the
+  // unavailable note), bounded by TF_SWITCH_EMPTY_HOLD_MS (past it the held rows paint under the 'first' note, as before).
+  // ⛔ A timeframe press is not this rule's (`_pressShort`, `_isTfSwitch`): it keeps the old timeframe on screen under its own
+  // bounds (LAKE_JOIN_WAIT_MS, `_viewShort`), and handing the chart nothing here would blank that frame (tfLakeHold L2). A
+  // hidden layer (the double buffer's shadow, a kept board) paints as before: nothing of it is on screen, and the flip
+  // itself asks for rows that cover the view.
   const _firstBoard = useLayerBoard()
   const _firstHoldRef = useRef({ key: null, t0: 0, done: false })
-  const _firstShortDue = _firstIntra && !_pressShort && _deepDue && _rowsNow < _viewNeedRows && !boardHiddenNow(_firstBoard)
+  const _firstShortDue = _firstUncovered && _deepDue && !_listingWhole && !boardHiddenNow(_firstBoard)
   // eslint-disable-next-line react-hooks/purity
   if (_firstShortDue && _firstHoldRef.current.key !== key) _firstHoldRef.current = { key, t0: Date.now(), done: false }
   const _firstHold = _firstShortDue && !_firstHoldRef.current.done
@@ -862,7 +876,8 @@ export function useBarSnapshotBars({
   // only on 'unavailable', a due first paint that later failed stayed silent (the arm never fired again once painted).
   // `press`: a timeframe press (its pressed button is the busy marker) or a first paint (no button to mark)
   // (counted in the rows the chart draws, `chosen`: a custom timeframe's are its resample, not its base key's rows)
-  if ((_pressShort || _firstShort) && _deepState !== 'done' && chosen.length < _viewNeedRows) _shortPressRef.current = { key, need: _viewNeedRows, press: _pressShort || (_shortPressRef.current?.key === key && !!_shortPressRef.current.press) }
+  // (a held first paint, `_firstHold`, arms too: its depth is asked below, though its stored rows may outnumber the need)
+  if (_firstHold || ((_pressShort || _firstShort) && _deepState !== 'done' && chosen.length < _viewNeedRows)) _shortPressRef.current = { key, need: _viewNeedRows, press: _pressShort || (_shortPressRef.current?.key === key && !!_shortPressRef.current.press) }
   else if (_shortPressRef.current && (_shortPressRef.current.key !== key || _deepState === 'done' || !((Array.isArray(chosen) ? chosen.length : 0) < _shortPressRef.current.need))) _shortPressRef.current = null
   const _shortShown = !!bars?.length && !!key && _shortPressRef.current?.key === key
   // 'press' (a timeframe press painted short: StockChart's pending marker) | 'first' (a first paint short: the loading note

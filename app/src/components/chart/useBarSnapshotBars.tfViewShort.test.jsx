@@ -243,6 +243,11 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
     land('D', 300)
     expect(viewNeedOfSpan(600)).toBe(1000)
+    // (2026-12-09, the owner's rule: never a staged paint) held off the screen while due, TF_SWITCH_EMPTY_HOLD_MS at most
+    expect(result.current.bars, 'a short first paint while its deep history was due').toBeNull()
+    await wait(TF_SWITCH_EMPTY_HOLD_MS - 100)
+    expect(result.current.bars, 'short candles before the bound').toBeNull()
+    await wait(200)
     expect(result.current.bars?.length).toBe(300)
     // (lead's rule) not at once: only once still due FIRST_NOTE_DELAY_MS after the paint (a fast join never flashes a note)
     expect(result.current._historyPartial, 'the loading note flashed at once').toBe(false)
@@ -260,10 +265,24 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     land('D', 300)
     const seen = [result.current._historyPartial]
     await wait(300); seen.push(result.current._historyPartial)
+    expect(result.current.bars, 'the short page painted before the join').toBeNull()
     state.deep = false
     land('D', 2400)                                                    // the join lands at 300 ms
+    expect(result.current.bars?.length, 'the first candles are not the covering depth').toBe(2400)
     await wait(FIRST_NOTE_DELAY_MS + 200); seen.push(result.current._historyPartial)
     expect(seen, 'the note flashed on a fast join').toEqual([false, false, false])
+  })
+  it('S6 (2026-12-09) a first paint on a HIDDEN layer is never held: short rows paint there, nothing of it is on screen', () => {
+    arm('D', true)
+    const vis = createBoardVisibility({ layer: true, current: true })
+    const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: vis }, children)
+    const q = params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) })
+    const { result, rerender } = renderHook((p) => useBarSnapshotBars(p), { initialProps: q, wrapper })
+    land('D', 300)
+    expect(result.current.bars, 'CONTROL: on a shown layer it is held').toBeNull()
+    vis.state = 'hidden'
+    rerender({ ...q })
+    expect(result.current.bars?.length).toBe(300)
   })
   it('S5 a failure right after a short first paint: the unavailable note at once, no delay', () => {
     const state = arm('D', true)

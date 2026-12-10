@@ -27,6 +27,7 @@ import { createRegistry, DEFAULT_DEPTH_CAPS } from '../../data/barStore/registry
 import { ACTION } from '../../data/barStore/types'
 import { LAKE_JOIN_WAIT_MS } from '../../data/barStore/prefetch'
 import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
+import { rthRowCount } from './barTime'
 
 
 const S = vi.hoisted(() => ({ store: null, saved60: null }))
@@ -61,8 +62,14 @@ function dayBars(tfMin, d, uptoMs) {
   return out
 }
 /** The server's answer at `nowMs`: today's session only (a few bars), developing bar included. */
+const ETH = { on: false }   // (F8d) the 5m answer carries both sessions' rows of five days: ~1,060 stored, ~420 drawn
 function answer(tfMin, nowMs) {
   const bars = []
+  if (ETH.on && tfMin === 5) {
+    const eth = (from, to) => { const out = []; for (let b = from; b < to; b += 300) { const a = agg(5, b, nowMs); if (a) out.push(a) } return out }
+    for (const d of [8, 9, 10, 11, 12]) bars.push(...eth(utc(d, 9, 0) / 1000, OPEN(d)), ...dayBars(5, d, nowMs), ...eth(OPEN(d) + 390 * 60, utc(d, 25, 0) / 1000))
+    bars.push(...eth(utc(13, 9, 0) / 1000, OPEN(13)))
+  }
   for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
   const nowS = Math.floor(nowMs / 1000)
   const last = bars.at(-1)
@@ -147,7 +154,7 @@ function params(over) {
 
 
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null })
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null; ETH.on = false })
 afterEach(() => { S.store?.dispose(); vi.useRealTimers(); S.saved60 = null })
 
 
@@ -369,22 +376,24 @@ describe('an intraday timeframe press never paints a page short of the view it w
   // ⛔ (review of #3391, b) ANY FIRST PAINT of an intraday key (a symbol switch, a mount: no press), short of the view, not done.
   // (lead's rule) "Loading full history…" ('first') only once the lake is STILL due FIRST_NOTE_DELAY_MS after the paint: a
   // normal lake landing inside it never flashes a note; a failed load shows the unavailable note at once
-  async function firstPaint(lakeDelayMs, { lakeFail = false, ms = 1600 } = {}) {
+  async function firstPaint(lakeDelayMs, { lakeFail = false, ms = 1600, whole = false, width = 300 } = {}) {
     world({ lakeDelayMs, lakeFail, restDelayMs: 80 })
-    const p = params({ _chartRef: chartShowing(300) })
+    if (whole) vi.spyOn(S.store.persist, 'deviceRthWhole').mockReturnValue(true)
+    const p = params({ _chartRef: chartShowing(width) })
     const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
     const seen = []
     let paintedAt = null
     let firstRows = 0
+    let firstDrawn = 0
     for (let t = 0; t < ms; t += 20) {
       await act(async () => { await vi.advanceTimersByTimeAsync(20) })
       h.rerender(p)
       const r = h.result.current
-      if (paintedAt == null && r.bars?.length) { paintedAt = t; firstRows = r.bars.length }
+      if (paintedAt == null && r.bars?.length) { paintedAt = t; firstRows = r.bars.length; firstDrawn = rthRowCount(r.bars) }
       const st = r.bars?.length ? (r._historyUnavailable ? 'unavailable' : r._historyPartial || 'none') : 'blank'
       if (seen.at(-1)?.st !== st) seen.push({ st, at: t })
     }
-    return { seen, paintedAt, firstRows, states: seen.map((x) => x.st) }
+    return { seen, paintedAt, firstRows, firstDrawn, states: seen.map((x) => x.st) }
   }
   it('F7 the lake lands at 300 ms (a normal load): never the loading note', async () => {
     const { states } = await firstPaint(300)
@@ -407,6 +416,19 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(paintedAt, 'short candles before the lake landed').toBeGreaterThanOrEqual(1500 - 20)
     expect(firstRows, 'the first paint was short of the 300-bar view (700 rows)').toBeGreaterThanOrEqual(700)
     expect(states).not.toContain('first')
+  })
+  it('F8c a thin name whose device copy is its whole series: painted at once, never held for a lake that adds nothing', async () => {
+    const { paintedAt, firstRows } = await firstPaint(5000, { ms: 600, whole: true })
+    expect(firstRows, 'non-vacuity: short of the 700-row view').toBeLessThan(700)
+    expect(paintedAt, 'the switch showed a whole short series and the chart held its candles').not.toBeNull()
+    expect(paintedAt).toBeLessThan(200)
+  })
+  it('F8d more rows stored than the view needs, fewer drawn (both sessions on a regular-hours view): held like any short copy', async () => {
+    ETH.on = true
+    const { paintedAt, firstDrawn } = await firstPaint(1500, { ms: 2600, width: 180 })
+    expect(paintedAt, 'non-vacuity: it painted').not.toBeNull()
+    expect(paintedAt, 'counted the stored rows, not the drawn ones').toBeGreaterThanOrEqual(1500 - 20)
+    expect(firstDrawn).toBeGreaterThanOrEqual(600)
   })
   it('F9 the lake rejects (600 ms): the unavailable note at once, never the loading note', async () => {
     const { seen, states } = await firstPaint(600, { lakeFail: true })
