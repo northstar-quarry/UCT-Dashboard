@@ -1,0 +1,19 @@
+//@version=6
+indicator("UCTPROBE_VW_INPUT_TIME_ZONES_STR", overlay = false)
+
+// PROVENANCE: written 2026-12-10, split out of `vw-input-time-zones.pine` (Q-D2) after that probe
+// failed to COMPILE on TradingView as a whole (2026-12-10, AMEX:SPY 1D, `Cannot call ... with argument
+// ...` type error). This file holds the two DATE-STRING rows only; the tz-argument row is in
+// `vw-input-time-zones-tzarg.pine`. Expected on our parser:
+//   T01  "01 Jan 2000 00:00:00 GMT+10"           UTC+10      -> 946648800000
+//   T02  "01 Jan 2000 00:00 +530"                UTC+05:30   -> 946665000000
+// CAPTURE: AMEX:SPY 1D, inputs at defaults.
+
+t1 = input.time(timestamp("01 Jan 2000 00:00:00 GMT+10"), "t1")
+t2 = input.time(timestamp("01 Jan 2000 00:00 +530"), "t2")
+
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(t1, "T01_gmt_plus_10_ms")
+plot(t2, "T02_plus_530_ms")
+plot(time >= t1 ? 1 : 0, "D01_time_ge_t1")
+plot(time >= t2 ? 1 : 0, "D02_time_ge_t2")
