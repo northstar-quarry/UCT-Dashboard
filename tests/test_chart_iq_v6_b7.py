@@ -178,6 +178,15 @@ def test_higher_low_never_shows_at_the_default_level():
     assert CX.MIN_LEVEL["higher_low"] == 4
 
 
+def test_go_signal_shows_only_at_level_5(monkeypatch):
+    """Sealed half B: Go signal fired on 8% of the calls and 12% of random dates (the trader reads it intraday)."""
+    S = _S(_bars(_path((150, 120), start=100)))
+    monkeypatch.setattr(CX, "go_signal", lambda S_, j: j == S_.n - 1)
+    res = CX.find(S, _ctx(S), None)
+    assert not any(m["detail"]["kind"] == "go_signal" for m in res["marks"])
+    assert [m["sens"] for m in res["extra"] if m["detail"]["kind"] == "go_signal"] == [5]
+
+
 # ---- r20 B9: Oops trigger ---------------------------------------------------------------------------------------------
 
 def _oops_bars(last_open, last_high, last_close):

@@ -410,3 +410,8 @@ every other detected shape away at every level.
   the close need not hold). Only on the last `OOPS_LIVE` 2 bars (older ones fire on most charts). Label "Oops trigger",
   kind `oops_trigger`, bull. The candle area's closing "Oops reversal" is unchanged.
 - Lab, half A: Oops calls 10.0% -> 67.5% recall, 20.0% on the same tickers' random dates (lift 3.4).
+
+## r20 (v6.25): Go signal shows at level 5 only
+
+- `concepts.MIN_LEVEL["go_signal"] = 5`: on the sealed half B it fired on 8% of the calls and 12% of random dates (an
+  intraday read the daily bars cannot see). Demoted, never deleted (owner rule).

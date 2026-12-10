@@ -61,7 +61,7 @@ SO3_UNDER, SO3_BOX = 0.05, 0.35       # a shallow undercut of a base's low (the 
 DR_BACK = 3
 # concept_null.py 12/09 (half A): Higher low d1/d2 recall 42% vs 35% on uncalled dates (lift 1.2): it fires on most
 # uptrend charts, so it never shows at the default level (demoted, never deleted)
-MIN_LEVEL = {"higher_low": 4}
+MIN_LEVEL = {"higher_low": 4, "go_signal": 5}   # go signal: sealed half B 8% calls vs 12% random dates (an intraday read)
 SL_UNDER, SL_NEAR = 3, 0.90       # slingshot setup: 3+ closes under the 4-EMA of the highs, the close within 10% of it
 DER_MIN, DER_MAX = 2, 10          # delayed ER: 2-10 sessions after the reaction session
 RB_ATR, RB_50 = 3.5, 0.20         # rubber band: 3.5+ ATR under the 21 EMA and 20%+ under the 50-day
