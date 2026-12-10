@@ -2445,6 +2445,8 @@ def _loop() -> None:
             log.warning("[ffseed] not published: %s", e)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] build failed (non-fatal)")
+        from api.services import ffseed_eth
+        ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         time.sleep(_SLEEP_SECONDS)
 
 
