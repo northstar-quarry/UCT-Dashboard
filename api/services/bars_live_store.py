@@ -3703,6 +3703,11 @@ def status() -> dict:
             pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
         try:
+            from api.services import bars_daily_holes
+            s["daily_holes"] = bars_daily_holes.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
+        try:
             from api.services import split_auto
             s["split_auto"] = split_auto.status()
         except Exception:  # noqa: BLE001 - a status read never fails

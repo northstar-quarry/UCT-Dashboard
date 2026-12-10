@@ -1,0 +1,515 @@
+"""THE DAILY HOLE REPAIR (2026-12-10): sessions a stored daily lacks between two it holds, found and filled at night.
+
+WHY. On 08-31 and 09-01 the warm pass was widened to every ETF and stock, through a delta that asked the vendor for the
+last ten days however old the newest stored bar was (`bars_fetch._delta_daily`, since fixed). Names untouched since May
+or July got the bars from 08-21 on and nothing between: XLP's daily chart went from 05-04 to 08-21, EWY's from 07-29.
+Their newest bar was then today's, so nothing ever looked back.
+
+⛔ ADD ONLY. A stored day is never changed or removed (INSERT OR IGNORE). What is added comes from the vendor's own
+adjusted bars of the whole market for that session (one read a SESSION, whatever the number of tickers), proven: status
+OK, adjusted, every row it counts present, and a whole market's worth of them. Anything else is no answer, and nothing
+is concluded from it.
+⛔ ON ONE PRICE BASIS. The vendor's bars of the NEIGHBOURS, the sessions we hold on each side of the hole (NEIGHBOURS of
+them), must be ours within AGREE. So a hole with an unapplied split on either side, or one whose older side is another
+company's or another source's, is REFUSED BY NAME and left for whoever owns that fault.
+⛔ NO TRADE IS NEVER INFERRED FROM OUR SILENCE. A session is "the vendor has none" only where its proven answer lacks the
+ticker, SETTLED_DAYS or more after it; only then is it not asked about again.
+
+W and M: only the weeks and months a filled session is in, only of the tickers filled, from the filled daily; not the
+one in progress. One the store lacks is added; one it holds is replaced by the overlay's own write (`bars_fetch._wm_write`:
+only while the row is as it was read, logged in `wm_rewrite_undo`).
+
+WHEN. Once a night, in the last SESSIONS sessions before today; never from 09:00 to 16:30 ET of a trading day, nor while a
+base snapshot or the device packs are being built, nor beside the settle, the split check or another night pass. Each
+tier repairs its OWN store: bars-api (what members are served) and the worker (what the packs are built from).
+COST: at most READS vendor reads a night (about one a session of the window the first night, then a few), on the settle's
+share of the budget.
+
+ONE SWITCH: BARS_DAILY_HOLES = "dry" (default: reads, counts, logs and lists; writes nothing) | "1" | "0".
+BARS_DAILY_HOLES_ONLY = "XLP,EWY": only those; empty or unset = all.
+
+BY HAND, on the pod (`python -m api.services.bars_daily_holes ...`):
+  report               the last night's list: each ticker, what was (or would be) added, and what was refused
+  undo ALL | SYM ...   take back everything it wrote, each row only while it is as written, and leave those tickers alone
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+import time
+from array import array
+from bisect import bisect_left
+from datetime import datetime, timedelta
+from typing import Callable, Optional, Sequence
+from zoneinfo import ZoneInfo
+
+_log = logging.getLogger(__name__)
+_ET = ZoneInfo("America/New_York")
+
+SESSIONS = max(5, int(os.environ.get("BARS_DAILY_HOLES_SESSIONS", "200")))
+READS = max(1, int(os.environ.get("BARS_DAILY_HOLES_READS", "260")))
+NEIGHBOURS = 2
+AGREE = 0.005                    # our close and the vendor's of one session, on one basis
+SETTLED_DAYS = 4                 # the vendor's word on a session younger than this is asked for again
+RETRY_DAYS = 7                   # a refused ticker is read again after this long
+MARKET = 5000                    # a whole market's answer has at least this many tickers
+BREAKER = 5
+RETRY_S = 1800.0
+ATTEMPTS = 6                     # a night's
+_FILE = "bars_daily_holes.json"
+_DDL = ("CREATE TABLE IF NOT EXISTS daily_holes_log (at_ms INTEGER NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
+        "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, undone REAL, "
+        "PRIMARY KEY (at_ms, ticker, tf, ts)) WITHOUT ROWID")
+_status: dict = {"running": False, "ended": None}
+
+
+def mode() -> str:
+    """"off" | "dry" | "on"."""
+    v = os.environ.get("BARS_DAILY_HOLES", "dry").strip().lower()
+    return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
+
+
+def only() -> set:
+    return {s.strip().upper() for s in os.environ.get("BARS_DAILY_HOLES_ONLY", "").split(",") if s.strip()}
+
+
+def _iso(ymd: int) -> str:
+    s = str(int(ymd))
+    return f"{s[:4]}-{s[4:6]}-{s[6:]}"
+
+
+# ---- what is missing (the store alone) --------------------------------------------------------------------------
+
+def calendar(now: datetime, n: Optional[int] = None) -> list:
+    """The last `n` sessions before today (YYYYMMDD), oldest first."""
+    from api.services import bars_fetch
+    out, d = [], now.astimezone(_ET)
+    while len(out) < (n or SESSIONS):
+        d -= timedelta(days=1)
+        if bars_fetch._is_trading_day_ymd(d):
+            out.append(int(d.strftime("%Y%m%d")))
+    return out[::-1]
+
+
+def _held(sym: str, lo: int) -> list:
+    from api.services import bars_sqlite
+    return [int(r[0]) for r in bars_sqlite._conn().execute(
+        "SELECT ts FROM ohlcv WHERE ticker=? AND tf='D' AND ts>=? ORDER BY ts", (sym, lo)).fetchall()]
+
+
+def holes(held: Sequence[int], cal: Sequence[int]) -> list:
+    """[(hole, before, after)]: each run of sessions missing between two stored ones, with up to NEIGHBOURS stored
+    sessions on each side (nearest first)."""
+    days = [d for d in held if bisect_left(cal, d) < len(cal) and cal[bisect_left(cal, d)] == d]
+    out = []
+    for i in range(1, len(days)):
+        a, b = bisect_left(cal, days[i - 1]), bisect_left(cal, days[i])
+        if b - a > 1:
+            out.append((list(cal[a + 1:b]), days[max(0, i - NEIGHBOURS):i][::-1], days[i:i + NEIGHBOURS]))
+    return out
+
+
+def find(cal: Sequence[int], lacks: dict, skip: Callable[[str], bool], pause: float = 0.002) -> dict:
+    """{ticker: [(hole, before, after)]} of every stored daily, the sessions the vendor is known to lack left out."""
+    from api.services import bars_sqlite
+    from api.services.date_bar_keys import calendar_applies
+    names, out = only(), {}
+    none = {int(d): set(x["lacks"]) for d, x in lacks.items()}
+    for sym in list(bars_sqlite.iter_tickers(bars_sqlite._conn())):
+        if (names and sym not in names) or not calendar_applies(sym) or skip(sym):
+            continue
+        got = []
+        for hole, before, after in holes(_held(sym, cal[0]), cal):
+            hole = [d for d in hole if sym not in none.get(d, ())]
+            if hole:
+                got.append((hole, before, after))
+        if got:
+            out[sym] = got
+        if pause:
+            time.sleep(pause)
+    return out
+
+
+# ---- the vendor, proven -----------------------------------------------------------------------------------------
+
+def read_session(ymd: int) -> dict:
+    """{ticker: (o, h, l, c, v)} of the whole market's adjusted daily bars of one session, or RAISES: not proven."""
+    from api.services import bars_fetch as bf
+    from api.services.bars_live_store import _settle_take
+    from api.services.vendor_symbols import app_symbol
+    bf._roles.leader_only("provider fetch")
+    _settle_take()
+    client = bf._get_client()
+    data = client._get(f"{bf._REST_BASE}/v2/aggs/grouped/locale/us/market/stocks/{_iso(ymd)}"
+                       f"?adjusted=true&include_otc=true&apiKey={client._api_key}")
+    rows = data.get("results") or []
+    if data.get("status") != "OK" or data.get("adjusted") is not True or data.get("next_url") \
+            or data.get("resultsCount") != len(rows) or len(rows) < MARKET:
+        raise ValueError(f"{ymd}: not the whole market's answer ({len(rows)} rows)")
+    out = {}
+    for r in rows:
+        sym = app_symbol(r.get("T"))
+        if sym is None:
+            continue
+        bar = bf._massive_raw_to_iso([r], sym)
+        if len(bar) != 1 or bar[0]["t"] != _iso(ymd):
+            if bar:
+                raise ValueError(f"{ymd}: a bar of {bar[0]['t']}")
+            continue
+        out[sym] = tuple(bar[0][k] for k in "ohlcv")
+    return out
+
+
+# ---- one ticker -------------------------------------------------------------------------------------------------
+
+def _rows(sym: str, days: Sequence[int]) -> dict:
+    """{YYYYMMDD: the stored (o, h, l, c, v)} of `days`."""
+    from api.services import bars_sqlite
+    return {int(r[0]): tuple(r[1:6]) for r in bars_sqlite._conn().execute(
+        f"SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf='D' AND ts IN ({','.join('?' * len(days))})",
+        (sym, *days)).fetchall()}
+
+
+class Market:
+    """What the night keeps of the sessions it read, for the tickers of `missing` ({session: {tickers lacking it}}): the
+    bars of the missing ones, and every ticker's close (a few MB: 8 bytes a ticker a session)."""
+
+    def __init__(self, missing: dict):
+        self.missing = missing
+        self._ix = {s: i for i, s in enumerate(sorted({s for xs in missing.values() for s in xs}))}
+        self._bars, self._close = {}, {}
+
+    def keep(self, ymd: int, market: dict) -> None:
+        closes = array("d", bytes(8 * len(self._ix)))
+        for s, i in self._ix.items():
+            if s in market:
+                closes[i] = market[s][3]
+        self._close[ymd] = closes
+        self._bars[ymd] = {s: market[s] for s in self.missing.get(ymd, ()) if s in market}
+
+    def read(self, ymd: int) -> bool:
+        return ymd in self._close
+
+    def bar(self, ymd: int, sym: str) -> Optional[tuple]:
+        return self._bars[ymd].get(sym)
+
+    def close(self, ymd: int, sym: str) -> float:
+        """0.0: the vendor has none."""
+        return self._close[ymd][self._ix[sym]]
+
+
+def judge(sym: str, runs: list, market: Market) -> tuple:
+    """({YYYYMMDD: bar to add}, {YYYYMMDD the vendor lacks}, [why a hole was refused]). A hole with a session (or a
+    neighbour) that was not read is left for another night, and nothing is said of it."""
+    from api.services import bars_rebuild
+    add, none, refused = {}, set(), []
+    if bars_rebuild.active(sym):
+        return add, none, ["its daily is served rebuilt, not as stored"]
+    for hole, before, after in runs:
+        if not all(market.read(d) for d in (*hole, *before, *after)):
+            continue
+        got = {d: market.bar(d, sym) for d in hole}
+        none.update(d for d, b in got.items() if b is None)
+        got = {d: b for d, b in got.items() if b is not None and b[4] > 0}
+        if not got:
+            continue
+        ours = _rows(sym, [*before, *after])
+        why = None
+        for side, days in (("before", before), ("after", after)):
+            near = [(d, float(ours[d][3]), market.close(d, sym)) for d in days if d in ours and market.close(d, sym)]
+            off = [x for x in near if abs(x[1] / x[2] - 1.0) > AGREE]
+            if not near:
+                why = f"the vendor has no bar {side} it"
+            elif off:
+                why = f"{_iso(off[0][0])} {side} it is {off[0][1]:g} here and {off[0][2]:g} at the vendor"
+            if why:
+                break
+        if why:
+            refused.append(f"{_iso(hole[0])} to {_iso(hole[-1])}: {why}")
+        else:
+            add.update(got)
+    return add, none, refused
+
+
+def period_plan(sym: str, add: dict) -> dict:
+    """{tf: ([periods to add], [(period, the stored row it replaces)])}: W and M of the filled sessions, from the daily
+    WITH them. Never the period in progress, nor one before the stored series begins. READ-ONLY."""
+    from api.services import bars_corrections, bars_fetch as bf
+    rows = {int(r[0]): tuple(r) for r in bf.read_newest(sym, "D", 60000) or []}
+    for d, b in add.items():
+        rows.setdefault(d, (d, *b))
+    served = bf._fmt_sqlite_bars([rows[k] for k in sorted(rows)], "D", sym)
+    out = {}
+    for tf, resample in (("W", bf._resample_weekly_iso), ("M", bf._resample_monthly_iso)):
+        with bars_corrections.raw_reads():
+            held = {int(r[0]): tuple(r) for r in bf.read_newest(sym, tf, 60000) or []}
+        if not held or not served:
+            continue
+        keys = {bf._wm_key_of(tf, d) for d in add}
+        last = bf._wm_key_of(tf, int(served[-1]["t"].replace("-", "")))
+        left = bf._wm_reverted_keys(sym, tf)
+        new, over = [], []
+        for p in resample(served, sym):
+            k = int(p["t"].replace("-", ""))
+            if k not in keys or not min(held) < k < last or k in left:
+                continue
+            if k not in held:
+                new.append(p)
+            elif bf._wm_differs(held[k], p):
+                over.append((p, held[k]))
+        if new or over:
+            out[tf] = (new, over)
+    return out
+
+
+def _write(sym: str, at_ms: int, add: dict) -> dict:
+    """Log, then add (a bar that landed meanwhile wins); then the weeks and months of what was added. {tf: rows}."""
+    from api.services import bars_fetch as bf, bars_sqlite
+
+    def put(tf: str, bars: list) -> None:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            try:
+                c.execute(_DDL)
+                c.executemany("INSERT OR REPLACE INTO daily_holes_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                              [(at_ms, sym, tf, int(b["t"].replace("-", "")), b["o"], b["h"], b["l"], b["c"],
+                                int(b["v"] or 0)) for b in bars])
+                c.commit()
+                bars_sqlite._committed(c)
+            except BaseException:                        # an open transaction would hold the store's write lock
+                c.rollback()
+                bars_sqlite._rolled_back(c)
+                raise
+        bars_sqlite.put_bars(sym, tf, bars, date_tf=True, on_conflict="ignore")
+
+    put("D", [dict(zip("ohlcv", add[d]), t=_iso(d)) for d in sorted(add)])
+    out = {"D": len(add)}
+    for tf, (new, over) in period_plan(sym, add).items():
+        if new:
+            put(tf, new)
+        if over:
+            bf._wm_write(sym, tf, [p for p, _r in over], [r for _p, r in over], at_ms)
+        out[tf] = len(new) + len(over)
+    return out
+
+
+def undo(syms: Sequence[str] = ()) -> dict:
+    """Take back what it wrote (of `syms`, or all), each row only while it is still as written, and leave those tickers
+    alone from now on. {removed, kept, periods restored, tickers}."""
+    from api.services import bars_fetch as bf, bars_sqlite
+    want = {s.upper() for s in syms}
+    by, runs = {}, set()
+    try:
+        logged = bars_sqlite._conn().execute("SELECT at_ms, ticker, tf, ts, o, h, l, c, v FROM daily_holes_log WHERE undone IS "
+                                             "NULL ORDER BY at_ms DESC").fetchall()
+    except Exception:  # noqa: BLE001 - no table: it never wrote
+        logged = []
+    for at_ms, sym, tf, *r in logged:
+        if not want or sym in want:
+            by.setdefault((sym, tf), {})[int(r[0])] = tuple(r)
+            runs.add((int(at_ms), sym))
+    out = {"removed": 0, "kept": 0, "restored": 0, "tickers": sorted({s for _a, s in runs})}
+    for at_ms, sym in sorted(runs, reverse=True):
+        for tf in ("W", "M"):
+            out["restored"] += bf.wm_undo(sym, tf, at_ms)["restored"]
+    for (sym, tf), rows in sorted(by.items()):
+        gone = bars_sqlite.delete_rows_if_unchanged(sym, tf, rows, before_commit=lambda c, keys, _s=sym, _t=tf: c.executemany(
+            "UPDATE daily_holes_log SET undone=? WHERE ticker=? AND tf=? AND ts=?", [(time.time(), _s, _t, k) for k in keys]))
+        out["removed"] += len(gone)
+        out["kept"] += len(rows) - len(gone)
+    st = _load()
+    st["left"] = sorted({*(st.get("left") or []), *out["tickers"], *want})
+    _save(st)
+    return out
+
+
+# ---- the night -------------------------------------------------------------------------------------------------
+
+def _path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _FILE)
+
+
+def _load() -> dict:
+    """{"night", "done", "attempts", "last_at", "sessions": {YYYYMMDD: {"lacks": [...]}}, "tickers": {SYM: {...}}, "left": [...]}"""
+    try:
+        with open(_path(), encoding="utf-8") as f:
+            st = json.load(f)
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(st: dict) -> None:
+    try:
+        with open(_path() + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(st, f)
+        os.replace(_path() + ".tmp", _path())
+    except OSError as e:
+        _log.warning("[daily-holes] the record could not be saved: %s", type(e).__name__)
+
+
+def _building() -> bool:
+    """A base snapshot (the worker's, `worker_main._uploader_state`) or the device packs are being built here."""
+    w = sys.modules.get("api.worker_main")
+    if w is not None and w._uploader_state.get("base_started_at"):
+        return True
+    ff = sys.modules.get("api.services.ffseed")
+    return ff is not None and ff._building.is_set()
+
+
+def quiet(now: datetime) -> bool:
+    from api.services import bars_fetch, bars_live_store as bls, bars_night_fill, bars_vendor_check, split_auto
+    d = now.astimezone(_ET)
+    if bars_fetch._is_trading_day_ymd(d) and 9 * 60 <= d.hour * 60 + d.minute < 16 * 60 + 30:
+        return False
+    return not (_building() or bls._reheal_busy() or bls._reheal.get("running") or split_auto._status.get("running")
+                or bars_night_fill._state.get("running") or bars_vendor_check._state.get("running"))
+
+
+def due(now: datetime) -> bool:
+    if mode() == "off" or not quiet(now):
+        return False
+    st = _load()
+    key = [now.astimezone(_ET).date().isoformat(), mode(), sorted(only())]
+    return st.get("night") != key or not (st.get("done") or st.get("attempts", 0) >= ATTEMPTS
+                                          or time.time() - float(st.get("last_at") or 0) < RETRY_S)
+
+
+def run(now: Optional[datetime] = None, *, read=read_session, clock=None, pause: float = 0.002) -> dict:
+    """One night's pass (or the rest of it)."""
+    clock = clock or (lambda: datetime.now(_ET))
+    now = now or clock()
+    today = now.astimezone(_ET).date()
+    how = mode()
+    st = _load()
+    key = [today.isoformat(), how, sorted(only())]
+    st.update(night=key, done=False, last_at=time.time(), attempts=st.get("attempts", 0) + 1 if st.get("night") == key else 1)
+    _save(st)
+    _status.update(running=True, ended=None)
+    cal = calendar(now)
+    asked = st["sessions"] = {d: x for d, x in (st.get("sessions") or {}).items() if int(d) >= cal[0]}
+    left, known = set(st.get("left") or ()), st.setdefault("tickers", {})
+    cut = (today - timedelta(days=RETRY_DAYS)).isoformat()
+    again = {s for s, t in known.items() if t.get("refused") and t["mode"] == how and t["day"] > cut}
+    found = find(cal, asked, lambda s: s in left or s in again, pause)
+    # the sessions to read: the holes', newest first, and those of the neighbours they are judged by
+    need = sorted({d for runs in found.values() for hole, b, a in runs for d in (*hole, *b, *a)}, reverse=True)
+    missing: dict = {}
+    for s, runs in found.items():
+        for hole, _b, _a in runs:
+            for d in hole:
+                missing.setdefault(d, set()).add(s)
+    market, ended, errors, reads = Market(missing), "done", 0, 0
+    for d in need:
+        if reads >= READS:
+            ended = "read cap"
+            break
+        if not quiet(clock()):
+            ended = "out of time"
+            break
+        reads += 1
+        try:
+            market.keep(d, read(d))
+        except Exception as e:  # noqa: BLE001 - not proven: nothing is concluded of that session tonight
+            from api.services.log_redaction import redact
+            _log.warning("[daily-holes] %s", redact(str(e)))
+            errors += 1
+            ended = "reads failed"
+            if errors >= BREAKER:
+                break
+    old = int((today - timedelta(days=SETTLED_DAYS)).strftime("%Y%m%d"))
+    at_ms, n = int(time.time() * 1000), {"tickers": 0, "sessions": 0, "refused": 0, "failed": 0, "untraded": 0}
+    for sym in sorted(found):
+        if not quiet(clock()):
+            ended = "out of time"
+            break
+        try:
+            add, none, refused = judge(sym, found[sym], market)
+            n["untraded"] += len(none)
+            for d in none:
+                if d <= old:
+                    asked.setdefault(str(d), {"lacks": []})["lacks"].append(sym)
+            if not (add or refused):
+                continue
+            t = {"day": today.isoformat(), "mode": how, "add": [], "refused": refused}
+            if add:
+                t["add"] = [[_iso(d), *add[d]] for d in sorted(add)]
+                t["periods"] = {tf: {"new": [p["t"] for p in new],
+                                     "over": [[p["t"], list(r[1:6]), [p[k] for k in "ohlcv"]] for p, r in over]}
+                                for tf, (new, over) in period_plan(sym, add).items()}
+                if how == "on":
+                    t["wrote"] = _write(sym, at_ms, add)
+                    t["at_ms"] = at_ms
+                n["tickers"] += 1
+                n["sessions"] += len(add)
+            n["refused"] += bool(t["refused"])
+            known[sym] = t
+            _log.info("[daily-holes] %s", line(sym, t))
+        except Exception as e:  # noqa: BLE001 - one ticker never ends the night
+            n["failed"] += 1
+            ended = "some failed" if ended == "done" else ended
+            _log.warning("[daily-holes] %s: %s", sym, type(e).__name__)
+    st["tickers"] = {s: t for s, t in known.items() if t["mode"] == how and (t["day"] > cut or t.get("wrote"))}
+    st["done"] = ended in ("done", "read cap")
+    _save(st)
+    _status.update(running=False, ended=ended, reads=reads, found=len(found), **n)
+    _log.warning("[daily-holes] %s %s: %d tickers with a hole in the last %d sessions; %d sessions %s in %d tickers, %d "
+                 "tickers refused; %d the vendor has none of either; %d reads%s", today, how, len(found), len(cal), n["sessions"],
+                 "added" if how == "on" else "to add", n["tickers"], n["refused"], n["untraded"], reads,
+                 "" if ended == "done" else f" ({ended})")
+    return dict(n, ended=ended, reads=reads, found=len(found))
+
+
+def line(sym: str, t: dict) -> str:
+    parts = []
+    if t.get("add"):
+        a = t["add"]
+        parts.append(f"{'added' if t.get('wrote') else 'to add'}: {len(a)} days, {a[0][0]} ({a[0][4]:g}) to {a[-1][0]} "
+                     f"({a[-1][4]:g})")
+    for tf, p in (t.get("periods") or {}).items():
+        parts.append(f"{tf}: {len(p['new'])} added, {len(p['over'])} remade")
+    return f"{sym} " + " | ".join([*parts, *(f"REFUSED {x}" for x in t.get("refused") or ())])
+
+
+def status() -> dict:
+    return dict(_status, mode=mode(), only=sorted(only()))
+
+
+def start() -> None:
+    """The loop, on the process that writes this store. A follower never runs it."""
+    from api.services import bars_api_roles, bars_cpu_pin
+    if bars_api_roles.role() == "follower":
+        return
+
+    def _loop():
+        time.sleep(300)                                  # after the boot
+        while True:
+            try:
+                now = datetime.now(_ET)
+                if due(now):
+                    run(now)
+            except Exception as e:  # noqa: BLE001
+                _status.update(running=False)
+                _log.warning("[daily-holes] loop error: %s", type(e).__name__)
+            time.sleep(60)
+    bars_cpu_pin.background_thread(_loop, "bars-daily-holes").start()
+
+
+def _cli(argv: Sequence[str]) -> int:
+    cmd, syms = (argv[0], list(argv[1:])) if argv else ("", [])
+    if cmd == "report":
+        st = _load()
+        print(st.get("night"), "done" if st.get("done") else "not done")
+        print("\n".join(line(s, t) for s, t in sorted((st.get("tickers") or {}).items())))
+    elif cmd == "undo" and syms:
+        print(json.dumps(undo(() if syms == ["ALL"] else syms), indent=1))
+    else:
+        print((__doc__ or "").split("BY HAND", 1)[-1])
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli(sys.argv[1:]))
