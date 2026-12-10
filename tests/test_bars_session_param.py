@@ -19,7 +19,7 @@ import orjson
 import pytest
 
 from api.routers import bars as bars_router
-from api.services import bars_fetch
+from api.services import bars_fetch, rth_calendar
 
 _ET = ZoneInfo("America/New_York")
 
@@ -331,7 +331,7 @@ def _held15(st, hours, monkeypatch):
     """The store holds `hours` whole extended hours of 15m, ending with Tuesday 19:45 (16 a weekday)."""
     rows, d = [], datetime(*TUE, tzinfo=_ET)
     while len(rows) < hours * 4:
-        if d.weekday() < 5:
+        if rth_calendar.is_trading_day(d.date()):
             t0 = et(d.year, d.month, d.day, 4, 0)
             rows += [(t0 + 900 * i, 10.0, 10.5, 9.5, 10.25, 5) for i in reversed(range(64))]
         d -= timedelta(days=1)
@@ -347,7 +347,7 @@ def _held15(st, hours, monkeypatch):
 def test_a_first_eth_60m_answer_holds_every_hour_it_was_asked_for(store, monkeypatch):
     asked = _held15(store["store"], 1200, monkeypatch)
     body = _body(bars_router.serve_bars("FULL", "60", 600, session="eth"))
-    assert len(body["bars"]) == 600, "the chart's first paint needs 600 (it drew 300)"
+    assert len(body["bars"]) == 600, "the rows a chart's first paint needs"
     assert all(_is_clock_hour(b["t"]) and b["v"] == 20 for b in body["bars"]), "every hour whole"
     assert max(n for tf, n in asked if tf == "15") < 3000
 

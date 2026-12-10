@@ -1741,7 +1741,7 @@ def _eth_src_rows(ticker: str, bars: int, since: str = "", to: str = "") -> int:
     stored too and dropped on the read. Any doubt: the capped read, as before."""
     n = _eth_src_count(bars)
     need = (max(1, int(bars)) + 2) * _ETH_SRC_PER_HOUR      # (the hours in part at both ends)
-    if since or to or need <= n or int(bars) >= _bars_fetch._DEEP_REQUEST_THRESHOLD:
+    if since or to or n >= int(bars) * _ETH_SRC_PER_HOUR or int(bars) >= _bars_fetch._DEEP_REQUEST_THRESHOLD:
         return n
     try:
         from api.services import bars_sqlite
