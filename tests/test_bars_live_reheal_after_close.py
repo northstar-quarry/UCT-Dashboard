@@ -44,6 +44,14 @@ def test_it_reads_from_the_close_to_the_streams_recent_minutes(env, day, slot, c
     assert (frm, to) == (_ts(*close, day=day) * 1000, _ts(now[0], 30, day=day) * 1000 - 1)
 
 
+def test_a_pass_that_starts_or_resumes_late_reads_past_its_slot(env):  # noqa: F811
+    _sq, vendor = env
+    _cover("META")
+    vendor["clock"]["t"] = float(_ts(17, 25))
+    bls.reheal_pass(1005, _at(17, 25))
+    assert vendor["calls"][0][3] == _ts(17, 10) * 1000 - 1
+
+
 def test_a_thin_bar_after_the_close_is_replaced_and_its_hour_follows(env):  # noqa: F811
     sq, vendor = env
     five = [_ts(16, 5 * i) for i in range(12)]
