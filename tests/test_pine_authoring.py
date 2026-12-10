@@ -752,7 +752,7 @@ def test_the_sentence_about_the_bar_is_the_windows_and_word_for_word_this_one():
     assert "s.waits_for_the_bar === true ? { waitsForTheBar: true }" in client
     # with the reply whole again, the disclosure is never cut by it
     long = pa.said_with_disclosure("x" * 2000, None)
-    assert len(long) <= pa.REPLY_MAX_CHARS and long.endswith(pa.UNCHECKED_LINE)
+    assert len(long) <= pa.SAID_MAX_CHARS and long.endswith(pa.UNCHECKED_LINE)
 
 
 # ═══ rule 11: a script draws only what was asked, and offers the rest ═══════════════

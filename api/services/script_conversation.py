@@ -385,8 +385,9 @@ def described_script(pine: Any, name: Any = "", edited: bool = False) -> str:
 
 def said_with_line(said: Any, line: str, cap: Optional[int] = None) -> str:
     """The assistant's words with UCT's own line after them: never cut, never said twice. ``cap`` is the lane's own
-    reply limit (Pine's by default; the JavaScript lane passes its own, `script_js_conversation.REPLY_MAX_CHARS`)."""
-    cap = cap or pine_authoring.REPLY_MAX_CHARS
+    reply limit (what a Pine member reads, `pine_authoring.SAID_MAX_CHARS`, by default; the JavaScript lane passes its
+    own, `script_js_conversation.REPLY_MAX_CHARS`)."""
+    cap = cap or pine_authoring.SAID_MAX_CHARS
     text = str(said or "").strip()
     if line in text:
         return text[:cap]
