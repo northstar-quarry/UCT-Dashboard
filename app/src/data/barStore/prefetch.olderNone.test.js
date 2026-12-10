@@ -1,10 +1,10 @@
 // (2026-12-10) A THIN NAME WHOSE LAKE LOAD FAILED IS NOT HELD FOR ROWS THAT DO NOT EXIST. The switch shows a short chart once
 // nothing older is coming (prefetch.nothingOlder), and a failed lake load proved nothing, so such a name was held to the 4 s
-// guard. Its prepare now asks for older rows (#4627): the lake's scroll read finding none, and then the server's window
-// holding none, is the proof. Through the real store, network and prefetch. Synthetic prices.
+// guard. Its prepare now asks for older rows (#4627): the lake's scroll read at its end, and then the server's window saying
+// it is all there is (`window_complete`, docs/architecture/bar-contract.md), are the proof. Through the real store, network and prefetch. Synthetic prices.
 //   N1 both say none: proved, and the prepare has reported
 //   N2 CONTROL not proved: the lake's scroll read fails, or is empty without saying it is at its end; the server's window is
-//      still filling, fails, or holds older rows it would not join (another price basis)
+//      not said to be all there is, is still filling, fails, or holds older rows it would not join (another price basis)
 //   N3 the proof goes with the entry's life, and with its oldest bar
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -31,7 +31,7 @@ afterEach(() => { vi.useRealTimers() })
 
 const NONE = async () => ({ bars: [], exhausted: true })
 /** `lakeScroll`: the lake's scroll read (its whole load always fails); `windowOf`: the server's older window */
-function boot({ lakeScroll = NONE, windowOf = () => ({ bars: day(1) }) } = {}) {
+function boot({ lakeScroll = NONE, windowOf = () => ({ bars: day(1), window_complete: true }) } = {}) {
   const asked = { lake: 0, server: 0 }
   const base = { ticker: 'THIN', tf: '15', contract: 1, grid: 'eth-clock', session: 'rth', cache_key: 'b1:THIN:15:eth-clock', series_rev: 9000, history_rev: 1,
     verified_through: CLOSE, complete_through: CLOSE, tail_status: 'verified', developing: null }
@@ -74,9 +74,11 @@ describe('a thin name whose lake load failed', () => {
   for (const [why, o] of [
     ['the lake\u0027s scroll read fails', { lakeScroll: async () => { throw new Error('the lake') } }],
     ['the lake\u0027s scroll read is empty and does not say it is at its end', { lakeScroll: async () => ({ bars: [], exhausted: false }) }],
-    ['the server\u0027s window is still filling', { windowOf: () => ({ bars: day(1), filling: true }) }],
+    ['the server\u0027s window does not say it is all there is', { windowOf: () => ({ bars: day(1) }) }],
+    ['the server\u0027s window is empty, and does not say so either', { windowOf: () => ({ bars: [] }) }],
+    ['the server\u0027s window is still filling', { windowOf: () => ({ bars: day(1), filling: true, window_complete: false }) }],
     ['the server\u0027s window fails', { windowOf: () => new Error('500') }],
-    ['the server\u0027s window holds older rows, on another price basis', { windowOf: () => ({ bars: [...day(2, 0.5), ...day(1, 0.5)] }) }],
+    ['the server\u0027s window holds older rows, on another price basis', { windowOf: () => ({ bars: [...day(2, 0.5), ...day(1, 0.5)], window_complete: true }) }],
   ]) {
     it(`N2 CONTROL not proved: ${why}`, async () => {
       const w = await prepared(o)
