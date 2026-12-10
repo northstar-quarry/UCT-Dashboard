@@ -1323,6 +1323,21 @@ def _augment_daily_with_today(response, ticker: str):
     return PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
 
 
+def _augment_index_period(response, ticker: str, tf: str, now: float | None = None):
+    """A cash index's 200 weekly or monthly answer with the period in progress made from its daily
+    (`index_bars.with_this_period`). Returns the original response on ANY problem."""
+    try:
+        payload = _payload_of(response)
+        from api import index_bars as _index_bars
+        out = _index_bars.with_this_period(ticker, tf, payload["bars"], now)
+    except Exception:                                              # noqa: BLE001
+        return response
+    if out is None:
+        return response
+    payload["bars"] = out
+    return PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
+
+
 def _augment_index_daily_with_today(response, ticker: str, now: float | None = None):
     """A cash index's 200 daily answer with TODAY's session bar as its tail
     (`index_bars.with_todays_session`: built from the index's own 5m bars of today's
@@ -2217,6 +2232,9 @@ def _serve_bars_impl(
                 response = _stage("index_today", _augment_index_daily_with_today(response, ticker))
             except Exception:
                 pass  # never let the developing-bar append break a real serve
+        if (tf in ("W", "M") and not to and is_index(ticker)
+                and getattr(response, "status_code", 200) == 200):
+            response = _stage("index_period", _augment_index_period(response, ticker, tf))
 
         # ⭐⭐ THE PRODUCER FOR THE JS CLOCK SEAM. Runs on EVERY timeframe and after
         # the daily append, so the tri-state describes the bar the client will

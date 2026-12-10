@@ -122,9 +122,7 @@ INTRADAY_INTERVALS = frozenset({"1m", "2m", "5m", "15m", "30m", "60m", "90m"})
 
 # Freshness / cache TTLs by UI tf (seconds). Older than this ⇒ served stale + a
 # background refresh is kicked (never blocks). Daily updates once/day; intraday fast.
-# ⛔ W / M hold the week and month in progress and nothing rebuilds it (D's today is rebuilt from the 5m): kept a day,
-# they served yesterday's close all session (2026-12-10). One Yahoo call each.
-_TTL = {"D": 21600, "W": 900, "M": 900,
+_TTL = {"D": 21600, "W": 86400, "M": 86400,
         "60": 300, "30": 300, "15": 300, "5": 300, "1": 120}
 _PROXY_RATIO_TTL = 3600   # ratio drifts ~quarterly; 1h is plenty and kills the 2 downloads
 
@@ -1616,6 +1614,8 @@ def _kick_bg_refresh(sym: str, tf: str) -> None:
         _roles.send_index_refresh(sym, tf)
         return
     key = f"{sym}_{tf}"
+    if tf in ("D", "W", "M") and time.time() - _refresh_failed_at.get(key, 0.0) < FAILED_PAUSE_S:
+        return                             # (a daily read is some 8 vendor calls: not on every request while it fails)
     with _bg_lock:
         if key in _bg_inflight or len(_bg_inflight) >= 8:
             return
@@ -1644,6 +1644,16 @@ def _kick_bg_refresh(sym: str, tf: str) -> None:
 #: copy, and a short miss of an intraday TTL, keep stale-while-revalidate.
 COLD_STALE_S = 3600
 _INTRADAY_UI_TFS = frozenset({"1", "5", "15", "30", "60", "1h"})
+
+
+def refresh_for_follower(sym: str, tf: str) -> None:
+    """A follower's `_kick_bg_refresh`, in the leader. ⛔ A D / W / M copy this process has read lately is not read again:
+    the follower asks on its own older copy, at every request."""
+    if tf in ("D", "W", "M"):
+        at, now = _held_saved_at(sym, tf) or 0.0, _now()
+        if now - at < DAILY_REREAD_S and not _settled_since_saved(tf, at, now):
+            return
+    _kick_bg_refresh(sym, tf)
 
 
 def _now() -> float:
@@ -1750,9 +1760,9 @@ def _settled_partial_withheld(series: list, tf: str, saved_at, now: float) -> li
 
 
 def _settled_since_saved(tf: str, saved_at, now: float) -> bool:
-    """True when a D / W / M copy was read before a session settled (`SETTLED_AFTER_CLOSE_S` after its close) that has
-    settled since: its newest bar is a snapshot of an unfinished session, whatever its TTL says. The warm loop then
-    reads it again, once.
+    """True when a D / W / M copy was read before a session settled (`SETTLED_AFTER_CLOSE_S` after its close, and again
+    `SETTLED_AGAIN_S` after it: the vendor may be late) that has settled since: its newest bar may be a snapshot of an
+    unfinished session, whatever its TTL says. The warm loop then reads it again, once for each.
     ⚰️ 2026-12-10: SPX's daily, read at 11:56 ET, was "fresh" until 17:56. The 5m bars it is corrected from had become
     SPY's, so an hour after the close it showed 7108.02 for a close of 7046.57."""
     if tf not in ("D", "W", "M"):
@@ -1764,11 +1774,20 @@ def _settled_since_saved(tf: str, saved_at, now: float) -> bool:
         day = datetime.fromtimestamp(float(now), ZoneInfo(_ET)).date()
         for back in range(10):
             close = close_time(day - timedelta(days=back))
-            if close is not None and close.timestamp() + SETTLED_AFTER_CLOSE_S <= now:
-                return float(saved_at or 0) < close.timestamp() + SETTLED_AFTER_CLOSE_S
+            for after in (SETTLED_AGAIN_S, SETTLED_AFTER_CLOSE_S) if close is not None else ():
+                if close.timestamp() + after <= now:
+                    return float(saved_at or 0) < close.timestamp() + after
     except Exception:  # noqa: BLE001 - no calendar: the TTL alone
         pass
     return False
+
+
+def _reread_due(tf: str, saved_at, now: float) -> bool:
+    """True for a D copy `DAILY_REREAD_S` old, from the open until the session settles."""
+    if tf != "D" or now - float(saved_at or 0) < DAILY_REREAD_S:
+        return False
+    close = _session_close_ts(now)
+    return close is not None and _session_of(now)[1] <= now < close + SETTLED_AFTER_CLOSE_S
 
 
 def _cold_stale(tf: str, saved_at, now: float) -> bool:
@@ -1829,14 +1848,19 @@ def _kick_pending_repair(sym: str, tf: str) -> None:
 def _follower_fresh_or_none(mem: Optional[dict], tf: str, ttl: float, now: float) -> Optional[dict]:
     """In a bars-api FOLLOWER (review of #2962, M2) this process's memory copy is only ever a read of the leader's
     disk copy, so one that is no longer fresh is dropped and the disk is read again (the leader's refresh / warm
-    loop has usually replaced it). Anywhere else: `mem` unchanged."""
+    loop has usually replaced it). Anywhere else: `mem` unchanged. ⛔ In session a D copy is asked for on disk again
+    once it is `DAILY_REREAD_S` old, or the leader's newer one and this one would answer in turns; but a copy just read
+    from disk is the leader's newest, so never twice in `DISK_AGAIN_S`."""
     if not mem or not mem.get("series"):
         return mem
     from api.services import bars_api_roles as _roles
     if not _roles.is_follower():
         return mem
+    if 0 <= now - float(mem.get("loaded_at") or 0) < DISK_AGAIN_S and tf in ("D", "W", "M"):
+        return mem
     fresh = (now - float(mem.get("saved_at") or 0) <= ttl
              and not _settled_since_saved(tf, mem.get("saved_at"), now)
+             and not _reread_due(tf, mem.get("saved_at"), now)
              and not _copy_behind_since_saved(mem["series"], tf, mem.get("saved_at"), now))
     return mem if fresh else None
 
@@ -1896,7 +1920,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
     if disk and disk.get("series"):
         info["saved_at"] = disk.get("saved_at")
         info["repair"] = disk.get("repair")
-        cache.set(mkey, disk, ttl=max(ttl, 60))
+        cache.set(mkey, dict(disk, loaded_at=now), ttl=max(ttl, 60))
         ended = _copy_behind_since_saved(disk["series"], tf, disk.get("saved_at"), now)
         if now - disk.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, disk.get("saved_at"), now):
             return disk["series"], "index-disk"
@@ -2015,6 +2039,15 @@ SETTLED_AFTER_CLOSE_S = 30 * 60
 #: While today's bar cannot be built, the vendor's own daily is read again this often; and a daily row read this much
 #: after the bars it would be built from is newer than they are (the vendor's is a few minutes behind), so it stands.
 DAILY_REREAD_S = 15 * 60
+#: The daily is read once more this long after the close: the first read may be of a vendor not yet done.
+SETTLED_AGAIN_S = 2 * 3600
+#: A vendor's daily row cannot be today's when the index's own bars reach past its high or its low by more than this: a
+#: day's high and low only widen, so it was made before them, whenever it was asked for.
+NARROWER = 0.0002
+#: After a D / W / M read that failed, the next one waits this long.
+FAILED_PAUSE_S = 300
+#: A follower asks the disk for the leader's D / W / M copy at most this often.
+DISK_AGAIN_S = 30
 
 _ET = "America/New_York"
 
@@ -2032,6 +2065,7 @@ def _peek_entry(sym: str, tf: str, now: float) -> Optional[dict]:
         if not (entry and entry.get("series")):
             _kick_bg_refresh(sym, tf)
             return None
+        entry = dict(entry, loaded_at=now)
         cache.set(mkey, entry, ttl=max(ttl, 60))
     if now - float(entry.get("saved_at") or 0) > ttl:
         _kick_bg_refresh(sym, tf)
@@ -2072,9 +2106,9 @@ def todays_index_daily_bar(ticker: str, now: Optional[float] = None) -> Optional
     return made[0] if made else None
 
 
-def _todays_build(ticker: str, now: float, newer_than: Optional[float] = None) -> Optional[tuple]:
-    """(`todays_index_daily_bar`, the instant its prices reach). `newer_than`: the instant the stored daily row for today
-    was read; a bar that reaches past it is better than that row, however far behind now it is."""
+def _todays_build(ticker: str, now: float, any_age: bool = False) -> Optional[tuple]:
+    """(`todays_index_daily_bar`, the instant its prices reach). `any_age`: however far behind now that is (there is a
+    row for today to judge it against)."""
     sym = (ticker or "").upper().strip()
     if sym not in INDEX_MAP:
         return None
@@ -2083,9 +2117,11 @@ def _todays_build(ticker: str, now: float, newer_than: Optional[float] = None) -
     if not entry:
         return None
     rows = []
-    for b in entry.get("series") or []:
+    for b in reversed(entry.get("series") or []):     # (six years of them: today's are the last)
         try:
             t = int(b["t"])
+            if t < open_ts:
+                break
             o, h, l, c = (float(b[k]) for k in ("o", "h", "l", "c"))
         except (KeyError, TypeError, ValueError):
             continue
@@ -2096,7 +2132,7 @@ def _todays_build(ticker: str, now: float, newer_than: Optional[float] = None) -
     rows.sort()
     newest = rows[-1][0]
     reaches = min(float(entry.get("saved_at") or 0), newest + 300)
-    if newest < min(now, close_ts) - DEVELOPING_MAX_LAG_S and not (newer_than is not None and reaches > newer_than):
+    if newest < min(now, close_ts) - DEVELOPING_MAX_LAG_S and not any_age:
         logger.info(f"[index_bars] {sym}: today's 5m series ends {int(min(now, close_ts) - newest)}s "
                     f"behind; no daily bar for today is built from it")
         return None
@@ -2148,7 +2184,9 @@ def with_todays_session(ticker: str, bars: list, now: Optional[float] = None) ->
       - the tail IS today: it stands when the store read it at least `SETTLED_AFTER_CLOSE_S`
         after the close (the settled bar), or `DAILY_REREAD_S` after the bars it would be built from;
         otherwise it is a snapshot of an unfinished session and the bar built from the 5m series
-        replaces it. ⭐ THE NEWER OF THE TWO WINS, and while no bar can be built the vendor's own
+        replaces it. ⛔ A ROW NARROWER THAN THE INDEX'S OWN BARS NEVER STANDS (`NARROWER`): when it was
+        read is when we asked, not how old the vendor's prices were.
+        ⭐ THE NEWER OF THE TWO WINS, and while no bar can be built the vendor's own
         daily is read again (`_reread_daily`): a row from the morning never stands all day;
       - otherwise (yesterday's tail, or an empty `since` delta) → today's bar is appended.
     ⛔ NEVER ACROSS A GAP: the newest row before today (in the served rows, or for an empty
@@ -2168,9 +2206,7 @@ def with_todays_session(ticker: str, bars: list, now: Optional[float] = None) ->
     today, _open, close_ts = _session_of(now)
     held = tail_t == _utc_midnight(today)
     read_at = float((_peek_entry(sym, "D", now) or {}).get("saved_at") or 0) if held else None
-    if held and read_at >= close_ts + SETTLED_AFTER_CLOSE_S:
-        return None
-    made = _todays_build(sym, now, read_at)
+    made = _todays_build(sym, now, any_age=held)
     if made is None or made[1] < min(now, close_ts) - DEVELOPING_MAX_LAG_S:
         _reread_daily(sym, now)
     if made is None:
@@ -2181,18 +2217,62 @@ def with_todays_session(ticker: str, bars: list, now: Optional[float] = None) ->
     if not _runs_through_previous_session(ticker, bars, built["t"], now):
         return None
     if held:
-        return None if read_at > reaches + DAILY_REREAD_S else bars[:-1] + [built]
+        newer = read_at >= close_ts + SETTLED_AFTER_CLOSE_S or read_at > reaches + DAILY_REREAD_S
+        return None if newer and not _narrower(tail, built) else bars[:-1] + [built]
     return bars + [built]
+
+
+def _narrower(row: dict, own: dict) -> bool:
+    """Does `own` reach past `row`'s high or low? (A row that cannot be read is judged by its time alone.)"""
+    try:
+        return float(row["h"]) < own["h"] * (1 - NARROWER) or float(row["l"]) > own["l"] * (1 + NARROWER)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def with_this_period(ticker: str, tf: str, bars: list, now: Optional[float] = None) -> Optional[list]:
+    """The served W or M `bars` with the week or month in progress made from the index's own daily, or None to leave them
+    as they are. Nothing rebuilt that bar: kept a day (`_TTL`), it served the last session's close until the next read
+    (2026-12-10). No vendor call. The vendor's own stands once it was read after the daily's newest session settled; and
+    never across a gap. (Its volume counts for at least what the vendor's did: the two vendors count differently.)"""
+    import datetime as _dt
+    sym = (ticker or "").upper().strip()
+    if sym not in INDEX_MAP or tf not in ("W", "M") or not isinstance(bars, list) or not bars:
+        return None
+    now = float(now if now is not None else time.time())
+    days = list((_peek_entry(sym, "D", now) or {}).get("series") or [])
+    days = with_todays_session(sym, days, now) or days
+    tail = bars[-1]
+    tail_t = tail.get("t") if isinstance(tail, dict) else None
+    if not days or not isinstance(tail_t, (int, float)) or isinstance(tail_t, bool):
+        return None
+    close = _session_close_ts(days[-1]["t"] + 18 * 3600)          # (a daily key is its session's UTC midnight)
+    if close is None or float((_peek_entry(sym, tf, now) or {}).get("saved_at") or 0) >= close + SETTLED_AFTER_CLOSE_S:
+        return None
+
+    def start(d):
+        return d - _dt.timedelta(days=d.weekday()) if tf == "W" else d.replace(day=1)
+    first = start(_dt.datetime.fromtimestamp(int(days[-1]["t"]), _dt.timezone.utc).date())
+    t0 = _utc_midnight(first)
+    own = []
+    for b in reversed(days):
+        if b["t"] < t0:
+            break
+        own.append(b)
+    built = {"t": t0, "o": own[-1]["o"], "h": max(b["h"] for b in own), "l": min(b["l"] for b in own),
+             "c": own[0]["c"], "v": sum(int(b.get("v") or 0) for b in own)}
+    if tail_t == t0:
+        return bars[:-1] + [dict(built, o=tail["o"], h=max(built["h"], tail["h"]), l=min(built["l"], tail["l"]),
+                                 v=max(built["v"], int(tail.get("v") or 0)))]
+    if tail_t == _utc_midnight(start(first - _dt.timedelta(days=1))):
+        return bars + [built]
+    return None
 
 
 def _reread_daily(sym: str, now: float) -> None:
     """Today's bar cannot be built, or only from bars that stopped: from the open until the session settles, read the vendor's daily again, in the
     background, once the copy is `DAILY_REREAD_S` old."""
-    close = _session_close_ts(now)
-    _today, open_ts, _close = _session_of(now)
-    if close is None or not open_ts <= now < close + SETTLED_AFTER_CLOSE_S:
-        return
-    if now - float((_peek_entry(sym, "D", now) or {}).get("saved_at") or 0) >= DAILY_REREAD_S:
+    if _reread_due("D", 0, now) and _reread_due("D", (_peek_entry(sym, "D", now) or {}).get("saved_at"), now):
         _kick_bg_refresh(sym, "D")
 
 
