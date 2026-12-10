@@ -1424,6 +1424,14 @@ const CHART_WORDS = new RegExp([
   String.raw`\b(?:this|that)(?:\s+(?:one|chart|ticker|stock|symbol|graph|cell|pane))?\b`, String.raw`\bhere\b`, String.raw`\bit\b`,
 ].join('|'), 'gi')
 const FILLER = /\b(?:make|set|put|switch|change|turn|flip|please|and|then|also|too|just|now|to|on|onto|with)\b/gi
+/** (RC-F) every clause holding a pointer ("it", "this") says no change of its own once the pointer is lifted: the pointer is the
+ *  object of something the instant parser cannot read as a change (a layout: "make it a 2x2 with …"). No parser → false. */
+function pointerOfNoChange(text, parse, host) {
+  if (typeof parse !== 'function') return false
+  const parts = String(text || '').split(CLAUSE_SPLIT).filter(x => x && CLAUSE_POINTER.test(x))
+  const says = (t) => { try { const r = parse(t, { host }); return r?.kind === 'ops' && (r.ops || []).length > 0 } catch { return true } }
+  return parts.length > 0 && parts.every(x => !says(x.replace(CLAUSE_POINTER, ' ').replace(/\s+/g, ' ').trim()))
+}
 function clauseReads(text, host, parse) {
   const s = String(text || '')
   // a negated pointer stays with the audited rules; a RELATION is read in its own clause (below)
@@ -1576,6 +1584,11 @@ export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability
   }
   const aliases = new Set((ops || []).map(o => o?.args?.as).filter(a => typeof a === 'string' && a))
   const aimed = new Map()
+  // (RC-F) "make it a 2x2 with QQQ, IWM, …": a pointer whose own clause says NO change once it is lifted (the parser reads none
+  // there) beside a plan op aimed at no chart (the layout) is that op's object, not a chart — each chart op then stands on its
+  // chart's NAME alone (one the words do not name is asked; the click never answers for "it" there)
+  const layoutPtr = pointerOfNoChange(text, parse, host) && (ops || []).some(o => { const c = getCapability(o?.action); const k = c ? getTargetKind(c.target) : null; return !!k && !c.query && !chartRefOf(k, (k.list(host) || []).find(s => s.ref === o.target)) })
+  const namedHere = layoutPtr ? chartsNamedBy(text, host?.charts?.list?.() || []) : null
   for (const o of ops || []) {
     const cap = getCapability(o?.action)
     const kind = cap ? getTargetKind(cap.target) : null
@@ -1583,6 +1596,10 @@ export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability
     const list = kind.list(host) || []
     const snap = list.find(s => s.ref === o.target)
     if (!snap || !chartRefOf(kind, snap) || list.length < 2) continue
+    if (namedHere) {
+      if (namedHere.has(chartRefOf(kind, snap))) continue
+      return { ask: { text: 'Which chart do you mean?', choices: list.map(c => ({ ref: c.ref, label: c.label })), action: o.action } }
+    }
     const r = resolveDeictic({ host, kind, candidates: list, text, chartOp: true })
     if (r?.ask) return { ask: { ...r.ask, action: o.action } }
     if (r?.refs) {
