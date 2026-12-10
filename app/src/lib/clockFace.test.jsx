@@ -12,7 +12,8 @@ vi.mock('../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false, isPr
 vi.mock('../hooks/useMobileSWR', () => ({ default: () => ({ data: null }) }))
 vi.mock('../components/AlertBell', () => ({ default: () => null }))
 
-import { __resetServerClockForTests, noteServerDate, serverFaceNow, serverStampNow } from './serverClock'
+import { __resetServerClockForTests, noteServerDate, serverStampNow } from './serverClock'
+import { serverFaceNow, __resetClockFaceForTests } from './clockFace'
 import ChartMarketClock from '../pages/charts/widgets/ChartMarketClock'
 import MarketClock from '../components/tiles/MarketClock'
 import L0Strip from '../pages/terminal/L0Strip'
@@ -26,6 +27,7 @@ const answer = (ms) => noteServerDate(new Date(ms).toUTCString(), { sentAt: Date
 function pc(err, t = TRUE) {
   vi.setSystemTime(t + err)
   __resetServerClockForTests({ wall: () => Date.now() })
+  __resetClockFaceForTests()
 }
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers(); __resetServerClockForTests() })
