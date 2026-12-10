@@ -730,7 +730,7 @@ def drawn_line(source: Any) -> str:
     outputs = [o for o in declared_outputs(source) if o["type"] != "value"]
     kinds = {"marker": "markers", "histogram": "a histogram", "fill": "a fill", "background": "a background shade",
              "hline": "a level", "candles": "candles", "line": "a line", "area": "an area",
-             "barcolor": "candle colours"}
+             "barcolor": "candle colours", "arrow": "arrows"}
     parts = []
     for o in outputs[:6]:
         label = (o["label"] or o["key"]).strip()
@@ -1205,7 +1205,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
 
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
-    client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
+    from api.services.definition_conversation import bounded_client
+    client = bounded_client(_get_anthropic_client())   # (2026-12-09) inside the turn's bound, as the formula lane
     msg = client.messages.create(model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
                                  tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
                                  **dc.door_effort_kwargs())

@@ -245,6 +245,7 @@ import { paneTableFits, paneTableOwners } from './chart/engine/paneTable'
 import PlotEndLabel from './chart/pane/PlotEndLabel'
 import { createEndLabelSizer } from './chart/pane/endLabelSize'
 import { lastFinitePoint, endLabelText, endLabelPlacement } from './chart/engine/endLabel'
+import { declutterMoves, avoidOverlapIdsOf } from './chart/engine/labelDeclutter'
 import { plotWindowDisabled, plotWindowRows, plotWindowStart, plotWindowTooNarrow } from './chart/engine/plotWindow'
 import chipStyles from './chart/legend/IndicatorChip.module.css'
 import { chipMenuItems, paneMenuItems, presetLabelOf, CHIP_MENU_GROUPS } from './chart/legend/chipMenu'
@@ -1995,7 +1996,7 @@ import { UCT_DRAW_GOLD } from './chart/drawingColors'
 import { mergeDrawingDefaults } from './chart/drawingSaveDefaults'
 import UIcon from './ui/UIcon'
 import ReplayStepBar from './chart/ReplayStepBar'
-import { REPLAY_SPEEDS, replayStepTarget, replayStepMany, replayIntervalMs, replayDateLabel, replayStepFrameOf, replayKeyAllowed, lastShownIndex, barDay as replayBarDay } from './chart/replayStepper'
+import { REPLAY_SPEEDS, replayStepTarget, replayStepMany, replayIntervalMs, replayDateLabel, replayStepFrameOf, replayKeyAllowed, lastShownIndex, barDay as replayBarDay, barKey as replayBarKey, replayBarFilter, replayPrefetchLoad } from './chart/replayStepper'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor, shouldBackfill, nextBackfillDepth } from '../utils/barsBackfill'
 // ⭐⭐ THE PANE-KEY HALF OF `displayTarget`. `computePaneLayout` is handed
 // INSTANCES and geometry; it has no `cs`, and the three questions below are all
@@ -6117,6 +6118,11 @@ function StockChartBody({
   // rebuilds its bindings on every sync, so a stale entry cannot outlive the data
   // it describes.
   const endLabelLastRef = useRef(new WeakMap())
+  // ⭐ visual step 16 — each tag's placement this frame, and the indicators that opted in to
+  // "Avoid label overlap" (`labelDeclutter.js`); nothing opted in ⇒ no tag is ever moved.
+  const endLabelPlacedRef = useRef(new Map())
+  const avoidOverlapIdsRef = useRef(new Set())
+  avoidOverlapIdsRef.current = avoidOverlapIdsOf(cs && cs.indicatorInstances)
   // ⚡ (2026-11-26) each tag's box, read once per text (chart/pane/endLabelSize.js); each tag's latest model, written as
   // the readout island renders it; the tags' refs, one function per key (`endLabelRefOf`); the queued re-pin pass.
   const endLabelSizeRef = useRef(null)
@@ -10267,6 +10273,8 @@ function StockChartBody({
   replayShownRef.current = replayShown
   // updateChart's "was the last pass at another shown day" (a step pass keeps the view; replayStepFrameOf)
   const replayStepSeenRef = useRef(null)
+  // the newest candle the last replay pass showed ({sym, tf, t, idx}): an intraday window moved ahead keeps the view by it
+  const replayAnchorRef = useRef(null)
   // the step bar's handlers + state for the keyboard, playback and the UCT Agent's door (written each render below;
   // never read during render)
   const replayCtlRef = useRef(null)
@@ -10401,17 +10409,16 @@ function StockChartBody({
       // shown calendar day (the step bar's day), so the chart ends exactly on it. Compared by
       // calendar day — daily/weekly/monthly `t` is already 'YYYY-MM-DD'; intraday `t` is
       // unix seconds, converted to its ET day (so all of the cutoff day's bars are kept).
+      // (owner 12-09) an intraday step's cutoff carries a New York time: the bars starting at or before it
+      // (replayStepper.replayBarFilter, the one rule every step reads too).
       if (replayShown && out?.length) {
-        out = out.filter(b => (
-          typeof b.t === 'number'
-            ? etDateLabel(b.t) <= replayShown
-            : String(b.t).slice(0, 10) <= replayShown
-        ))
+        const _shown = replayBarFilter(replayShown, resolvedTf)
+        out = out.filter(_shown)
       }
       return out
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- _sliceHold/_exKey/exitDate are render-derived (mutated in the block above); exactSliceEnd already tracks the hold
-    [sessionBars, replayShown, exactDateRange, exactSliceEnd, keepBarsAfterExit, entryDate, frameRightPadFrac]
+    [sessionBars, replayShown, resolvedTf, exactDateRange, exactSliceEnd, keepBarsAfterExit, entryDate, frameRightPadFrac]
   )
   __heavy.put('filteredBars', filteredBars)
   // Live mirror for the imperative date-nav API (below) so its methods read the
@@ -10968,7 +10975,7 @@ function StockChartBody({
       }
 
       if (cmd.startsWith('replay:')) {
-        // (owner 12-08) ← / → step the date replay one candle (a trading day on intraday), Space plays / pauses — only
+        // (owner 12-08) ← / → step the date replay one candle (every timeframe), Space plays / pauses — only
         // while the step bar is up. A SELECTED DRAWING owns the arrows (ChartDrawingOverlay nudges it, on window, after
         // this document listener), so the replay leaves them to it.
         // one press steps once: where every chart answers keys (no active chart), the first one takes it
@@ -11132,6 +11139,27 @@ function StockChartBody({
     }
   }, [chartReady, mainPriceScale])
 
+  // ── Intraday replay: hold ONE session past the shown candle (owner 12-09, candle-by-candle intraday) ──
+  // The window is fetched ending at `load` (replayCutoff); once its bars are in, `load` steps one session past the shown
+  // day (the view unchanged), so the next candle is always held and a step or a playback tick never waits on the server.
+  // Asked once per bars set: the next ask waits for the new window's bars (never a run of anchors ahead of the data).
+  // The bars set is named by a small string key and read from __heavy.committed — never held by a ref or an effect's
+  // deps (React keeps the previous deps on the alternate fiber, which would keep an old symbol's bars alive after a
+  // switch — StockChart.closureChains.test).
+  const replayPrefetchAskedRef = useRef(null)
+  const _prefetchBarsKey = (replayCutoff && replayControls?.active && isIntraday && replayShown && sessionBars?.length)
+    ? `${sym}|${resolvedTf}|${replayCutoff}|${sessionBars.length}|${sessionBars[0].t}|${sessionBars[sessionBars.length - 1].t}`
+    : null
+  useEffect(() => {
+    if (!_prefetchBarsKey || replayPrefetchAskedRef.current === _prefetchBarsKey) return
+    const bars = __heavy.committed.sessionBars
+    if (!bars?.length) return
+    const to = replayPrefetchLoad({ bars, cutoff: replayShown, load: replayCutoff })
+    if (!to) return
+    replayPrefetchAskedRef.current = _prefetchBarsKey
+    replayControls.step?.(replayShown, to)
+  }, [_prefetchBarsKey, replayCutoff, replayShown, replayControls])
+
   // ── Date replay playback (▶ on the step bar) ──
   // ONE chart drives it (the one whose ▶ was pressed: replayControls.driving); every linked chart follows the shared
   // cutoff. One step per tick (1000 / speed ms); at the newest bar there is, playback stops. A step that asked for a new
@@ -11283,7 +11311,11 @@ function StockChartBody({
       try { volumeSeriesRef.current?.applyOptions?.({ lastValueVisible: off ? false : defaultVolTag() }) } catch { /* */ }
     }
     visLabelApplyRef.current = apply
-    const onRange = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(apply) }
+    const onRange = () => {
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(apply)
+      // (2026-12-09) a range press waiting on this chart: its view moved, drawn in the library's next frame (switch-speed)
+      try { if (typeof window !== 'undefined') window.__uctSwitchSpeed?.moved?.(paintMemberRef.current) } catch { /* a measurement only */ }
+    }
     try { ts.subscribeVisibleLogicalRangeChange(onRange) } catch { /* older API */ }
     apply()
     return () => {
@@ -12258,14 +12290,18 @@ function StockChartBody({
   // The overlay parses with Date.parse, which cannot read a bare epoch, so an intraday
   // series (numeric t) is projected onto ISO strings — same length, same order, therefore
   // the same index space. Without this an intraday anchor drew no line at all.
+  // ⚡ (2026-12-09, GO TO A DATE: 62 ms of script on the date box's Enter) NOTHING IS PROJECTED FOR A LINE THAT IS NOT DRAWN.
+  // The /charts date box anchors with `hideAnchorMarker` (ChartWidget layerAnchorProps), and the projection below is one
+  // Date + one ISO string per bar of the series (a 6,000-row 1h window at a date: ~2-3 ms per anchored render, every date
+  // Enter and every switch at a date, both layers), read only by the overlay that `hideAnchorMarker` never mounts.
   const anchorMarker = useMemo(() => {
-    if (!anchorActive) return null
+    if (!anchorActive || hideAnchorMarker) return null
     const t = __heavy.filteredBars[anchorIdx]?.t
     if (t == null) return null
     if (typeof t !== 'number') return { bars: __heavy.filteredBars, date: t }
     const iso = (v) => new Date(v < 1e12 ? v * 1000 : v).toISOString()
     return { bars: __heavy.filteredBars.map(b => ({ t: iso(b.t) })), date: iso(t) }
-  }, [anchorActive, anchorIdx, filteredBars])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
+  }, [anchorActive, anchorIdx, filteredBars, hideAnchorMarker])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
 
   // Latest-ref: `updateChart` is a useCallback that does NOT list anchorDate (adding it,
   // or the frame helper, would re-create the callback every render and re-fire the whole
@@ -15476,8 +15512,25 @@ function StockChartBody({
     // in it (replayStepFrameOf, below). A step that loads a new window (intraday past its day) changes the zoomKey and is
     // framed as a replay date change always was.
     const _shownNow = replayShownRef.current
-    const _replayStep = !!_shownNow && zoomKeyRef.current === zoomKey && replayStepSeenRef.current != null
-      && replayStepSeenRef.current !== _shownNow && !entryDate && !exactDateRange
+    // ⭐ (owner 12-09) AN INTRADAY WINDOW THAT MOVED ONE SESSION AHEAD (replayPrefetchLoad): the same chart, its `load`
+    // stepped forward while the member steps (the view differs from the load day, so this is never a fresh start). The
+    // new window starts later, so every bar's index moved: the view is kept by TIME (the newest candle the last pass
+    // showed, found in the new bars), never re-framed. Not found (a phase without it) → framed as a date change.
+    let _replayShift = 0
+    let _replayLoadMove = false
+    {
+      const _a = replayAnchorRef.current
+      if (_shownNow && isIntraday && zoomKeyRef.current != null && zoomKeyRef.current !== zoomKey && _a
+        && _a.sym === sym && _a.tf === resolvedTf && replayCutoffRef.current && _shownNow !== replayCutoffRef.current
+        && !entryDate && !exactDateRange) {
+        const _fb = __heavy.committed.filteredBars
+        let lo = 0, hi = _fb.length - 1, j = -1
+        while (lo <= hi) { const mid = (lo + hi) >> 1; const mt = _fb[mid]?.t; if (mt === _a.t) { j = mid; break } if (mt < _a.t) lo = mid + 1; else hi = mid - 1 }
+        if (j >= 0) { _replayShift = j - _a.idx; _replayLoadMove = true; zoomKeyRef.current = zoomKey }
+      }
+    }
+    const _replayStep = _replayLoadMove || (!!_shownNow && zoomKeyRef.current === zoomKey && replayStepSeenRef.current != null
+      && replayStepSeenRef.current !== _shownNow && !entryDate && !exactDateRange)
     replayStepSeenRef.current = _shownNow
     if (zoomKeyRef.current !== zoomKey) {
       const isFirstLoad = zoomKeyRef.current === null
@@ -15858,7 +15911,8 @@ function StockChartBody({
     // ⭐ (owner 12-08) the replay step's frame: the view as it was before this pass, moved only as far as keeps the
     // newest candle on screen (replayStepFrameOf). A member's replay view lock follows it.
     if (_replayStep && __heavy.committed.filteredBars.length > 0) {
-      const _sf = replayStepFrameOf(_preUpdateRange || oldRange, __heavy.committed.filteredBars.length - 1,
+      const _b0 = _preUpdateRange || oldRange
+      const _sf = replayStepFrameOf(_b0 && _replayShift ? { from: _b0.from + _replayShift, to: _b0.to + _replayShift } : _b0, __heavy.committed.filteredBars.length - 1,
         (w, last) => pinNewestRange(last, w, plotWidthOf(chart, containerRef.current), 0, memberGapBars))
       if (_sf) {
         try { _setFrame(_sf) } catch { /* mid-load */ }
@@ -15866,6 +15920,10 @@ function StockChartBody({
           replayLockedViewRef.current = { ...replayLockedViewRef.current, width: _sf.to - _sf.from, barsFromRight: __heavy.committed.filteredBars.length - _sf.to }
         }
       }
+    }
+    {
+      const _fb = __heavy.committed.filteredBars
+      replayAnchorRef.current = (_shownNow && _fb.length) ? { sym, tf: resolvedTf, t: _fb[_fb.length - 1].t, idx: _fb.length - 1 } : null
     }
 
     // ── NEVER-BLANK backstop (mechanism-agnostic) ──
@@ -19357,7 +19415,7 @@ function StockChartBody({
    */
   const pinEndLabel = useCallback((el, key, model) => {
     if (!el) return
-    const hide = () => { if (!el.hasAttribute('data-hidden')) el.setAttribute('data-hidden', '') }
+    const hide = () => { endLabelPlacedRef.current.delete(key); if (!el.hasAttribute('data-hidden')) el.setAttribute('data-hidden', '') }
     try {
       const chart = chartRef.current, eng = engineRef.current
       if (!chart || !eng || !eng.binder) { hide(); return }
@@ -19394,7 +19452,8 @@ function StockChartBody({
         x, y, plotLeft: leftW, plotWidth: plotW, paneTop: band.top, paneHeight: band.height,
         width: box.w, height: box.h,
       })
-      if (place.hidden) { hide(); return }
+      if (place.hidden) { endLabelPlacedRef.current.delete(key); hide(); return }
+      endLabelPlacedRef.current.set(key, { el, top: place.top, height: box.h, pane: idx, bandTop: band.top, bandHeight: band.height })
       const left = `${place.left}px`, top = `${place.top}px`
       if (el.style.left !== left) el.style.left = left
       if (el.style.top !== top) el.style.top = top
@@ -19424,14 +19483,25 @@ function StockChartBody({
     }
     return cb
   }, [pinEndLabel])
+  // ⭐ visual step 16 — after a pass over every tag: the opted-in indicators' tags nudged
+  // vertically off any tag they overlap (top only; left, the value and the anchor untouched)
+  const declutterEndLabels = useCallback(() => {
+    const moves = declutterMoves(endLabelPlacedRef.current, avoidOverlapIdsRef.current)
+    moves.forEach((top, key) => {
+      const p = endLabelPlacedRef.current.get(key)
+      const t = `${top}px`
+      if (p && p.el && p.el.style.top !== t) p.el.style.top = t
+    })
+  }, [])
   const queueEndLabelPins = useCallback(() => {
     if (endLabelPinQueued.current) return
     endLabelPinQueued.current = true
     queueMicrotask(() => {
       endLabelPinQueued.current = false
       endLabelRefs.current.forEach((entry, key) => pinEndLabel(entry.el, key, entry.model))
+      declutterEndLabels()
     })
-  }, [pinEndLabel])
+  }, [pinEndLabel, declutterEndLabels])
   // After each commit of the island (`EndLabelsCommitted`): the committed models, then ONE queued pass for every commit
   // of the task (several commits in a task queue one pass).
   const commitEndLabels = useCallback((ends) => {
@@ -19655,6 +19725,7 @@ function StockChartBody({
           if (priceTableRef.current) pinPriceTable(priceTableRef.current)
           if (endLabelRefs.current.size) {
             endLabelRefs.current.forEach((entry, key) => pinEndLabel(entry.el, key, entry.model))
+            declutterEndLabels()
           }
           // …and the Price pane's own chrome, by the same rule, in the same frame.
           pinPriceChrome()
@@ -21030,6 +21101,8 @@ function StockChartBody({
       _plan = rangePressPlan({ val, pending: pendingNavRef.current, historyComplete: _complete, deepLoaded: _deepLoaded0,
         cutoffMs: _cut, firstMs: _first, fetchDepth, fullTarget: _fullTarget, intraday: isIntraday })
       if (_plan.action === 'repeat') return
+      // (2026-12-09) the member's range press, timed to the frame after this chart's view moves (switch-speed `range`)
+      try { if (typeof window !== 'undefined') window.__uctSwitchSpeed?.chart?.('range', paintMemberRef.current, resolvedTf) } catch { /* a measurement only */ }
       if (_plan.supersede) { pendingNavRef.current = null; originSawFetchRef.current = false; setOriginLoading(false) }
     }
     if (val === 'origin') {
@@ -21167,7 +21240,7 @@ function StockChartBody({
   // ── Date replay: the step bar's OWN handlers (owner 12-08). The bar's buttons, ← / →, playback and the UCT Agent's
   // onDateNavApi.replay (chartReplay.playback) call these SAME functions; replayCtlRef is a plain ref write per render
   // (no state, no effect), so every door reaches this render's handlers and reads this render's state.
-  // A step reads the LOADED bars (replayStepper.replayStepTarget): D/W/M move one candle, intraday one trading day.
+  // A step reads the LOADED bars (replayStepper.replayStepTarget): one candle on every timeframe (intraday: its New York start time).
   const replayStepBy = (dir, steps = 1) => {
     const ctl = replayControls
     if (!ctl?.active || !replayShown) return false
@@ -21180,7 +21253,9 @@ function StockChartBody({
     }
     const t = replayStepTarget({ bars, intraday: isIntraday, tf: resolvedTf, cutoff: replayShown, load: replayCutoff, dir })
     if (!t) return false
-    if (t.load) replayWaitRef.current = { bars, at: Date.now() }
+    // a step that only asked for the next window (nothing new held yet) waits for its bars; a step that moved AND named
+    // the next anchor (the intraday prefetch) does not: its next candle is already held
+    if (t.load && (t.view === replayShown || !isIntraday)) replayWaitRef.current = { bars, at: Date.now() }
     ctl.step(t.view, t.load)
     return true
   }
@@ -21189,7 +21264,7 @@ function StockChartBody({
   replayCtlRef.current = {
     can: !!replayControls && !!showDrawingTools && !hideReplay && !mobileDrawBar,
     controls: replayControls, mode: !!(replayCutoff && replayControls?.active), playing: !!replayControls?.playing,
-    speed: replayControls?.speed ?? 1, bars: sessionBars, shown: replayShown, stepBy: replayStepBy,
+    speed: replayControls?.speed ?? 1, bars: sessionBars, shown: replayShown, tf: resolvedTf, stepBy: replayStepBy,
   }
   // ⭐ UCT Agent's replay door: one op → the control that op names, only when that control would do it. The replay is the
   // workspace's date replay (every linked chart): "enter" starts it at the bar ~70% through this chart's history, a
@@ -21199,9 +21274,11 @@ function StockChartBody({
     if (!c?.can || !a || typeof a !== 'object') return
     const b = c.bars, n = b?.length || 0
     const dayAt = (i) => (n ? replayBarDay(b[Math.max(0, Math.min(n - 1, i))]) : null)
+    // a step lands on the bar itself: an intraday candle's own time, a D/W/M bar's own date
+    const keyAt = (i) => (n ? replayBarKey(b[Math.max(0, Math.min(n - 1, i))]) : null)
     if (a.op === 'enter') { if (!c.mode && n) c.controls.start(dayAt(Math.floor(n * 0.7))); return }
     if (a.op === 'restore') {   // Undo of an exit
-      if (Number.isInteger(a.index) && n) { if (c.mode) c.controls.step(dayAt(a.index)); else c.controls.start(dayAt(a.index)) }
+      if (Number.isInteger(a.index) && n) { if (c.mode) c.controls.step(keyAt(a.index)); else c.controls.start(dayAt(a.index)) }
       return
     }
     if (!c.mode) return
@@ -21209,17 +21286,17 @@ function StockChartBody({
     else if (a.op === 'play') { if (!c.playing) c.controls.play(true) }
     else if (a.op === 'pause') { if (c.playing) c.controls.play(false) }
     else if (a.op === 'step' && Number.isInteger(a.n) && a.n !== 0) { if (c.playing) c.controls.play(false); c.stepBy(Math.sign(a.n), Math.abs(a.n)) }
-    else if (a.op === 'seek' && Number.isInteger(a.index)) { if (c.playing) c.controls.play(false); c.controls.step(dayAt(a.index)) }
+    else if (a.op === 'seek' && Number.isInteger(a.index)) { if (c.playing) c.controls.play(false); c.controls.step(keyAt(a.index)) }
     else if (a.op === 'seekDate' && Number.isFinite(a.ms)) {
       // the last loaded bar on or before that day (the bar's own day; never past the loaded bars)
       let idx = -1
       for (let i = 0; i < n; i++) { if (_dateToMs(b[i].t) <= a.ms + 86399999) idx = i; else break }
-      if (idx >= 0) { if (c.playing) c.controls.play(false); c.controls.step(dayAt(idx)) }
+      if (idx >= 0) { if (c.playing) c.controls.play(false); c.controls.step(keyAt(idx)) }
     } else if (a.op === 'speed' && REPLAY_SPEEDS.includes(a.speed)) c.controls.setSpeed(a.speed)
   }
   const replayMeta = () => {
     const c = replayCtlRef.current, b = c?.bars, n = b?.length || 0
-    const i = c?.mode ? lastShownIndex(b, c.shown) : -1
+    const i = c?.mode ? lastShownIndex(b, c.shown, c.tf) : -1
     return { can: !!c?.can && n > 0, mode: !!c?.mode, playing: !!c?.playing, speed: c?.speed ?? 1, index: c?.mode && i >= 0 ? i : null, total: n,
       dateMs: c?.mode && i >= 0 ? _dateToMs(b[i].t) : null, firstMs: n ? _dateToMs(b[0].t) : null, lastMs: n ? _dateToMs(b[n - 1].t) : null }
   }
@@ -21244,8 +21321,8 @@ function StockChartBody({
     try { if (containerRef.current) ro?.observe(containerRef.current) } catch { /* noop */ }
     return () => { try { ro?.disconnect() } catch { /* noop */ } }
   }, [_replayBarOn, chartReady, resolvedTf])   // the refs are read at measure time; a timeframe switch re-seats it (its axis)
-  // the newest shown bar's day (the bar's own label; a W / M bar is labelled by its period)
-  const _replayLastDay = _replayBarOn && filteredBars?.length ? replayBarDay(filteredBars[filteredBars.length - 1]) : null
+  // the newest shown bar's day (the bar's own label; a W / M bar is labelled by its period; an intraday candle by its time)
+  const _replayLastDay = _replayBarOn && filteredBars?.length ? replayBarKey(filteredBars[filteredBars.length - 1]) : null
   const _replayCanBack = _replayBarOn && !!replayStepTarget({ bars: sessionBars, intraday: isIntraday, tf: resolvedTf, cutoff: replayShown, load: replayCutoff, dir: -1 })
   const _replayCanFwd = _replayBarOn && !!replayStepTarget({ bars: sessionBars, intraday: isIntraday, tf: resolvedTf, cutoff: replayShown, load: replayCutoff, dir: 1 })
 
@@ -23412,7 +23489,6 @@ function StockChartBody({
       {_replayBarOn && (
         <ReplayStepBar
           label={replayDateLabel(_replayLastDay || replayShown, resolvedTf)}
-          unit={isIntraday ? 'day' : 'candle'}
           playing={!!replayControls.playing}
           speed={replayControls.speed ?? 1}
           canBack={_replayCanBack}

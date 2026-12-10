@@ -20,6 +20,11 @@
 // the day file too, so re-reading cannot repair it; the overlay stays unusable until tomorrow and
 // the charts ask the server (live.js). Nor does a frame the decoder REFUSED (`refused`: the publisher's
 // own bytes, the same in the day file). A new seed with more symbols re-syncs too (resync('seed')).
+// ⭐ (2026-12-09) UNLESS THE PUBLISHER REPAIRED IT: the publisher now repairs its own holes and declares it in head.json;
+// the consumer tells this feed (`repaired`) when the repair covers every publisher gap held here, and the feed re-syncs
+// through the day file, which holds the repaired minutes. Not bound by RESYNC_MAX_PER_DAY (a repair is the publisher's
+// own word, rare), but taken at most REPAIR_RESYNCS_PER_REPAIR times per repair, RESYNC_MIN_MS apart: a day file that
+// does not hold what the head declared can never make a device re-read it every minute.
 
 import { createMinuteFrameConsumer } from '../../lib/minuteFrames/consumer'
 import { etDateLabel } from '../../components/chart/barTime'
@@ -28,6 +33,7 @@ import { STORED_TFS } from './tfs'
 export const VISIBLE_FRESH_MS = 90_000
 export const RESYNC_MIN_MS = 120_000
 export const RESYNC_MAX_PER_DAY = 6
+export const REPAIR_RESYNCS_PER_REPAIR = 2
 const RESYNCABLE = new Set(['not-received', 'link-mismatch'])
 
 /**
@@ -54,6 +60,18 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
   let lastVisibleAt = -Infinity
   let lastResyncAt = -Infinity
   const resyncs = { day: null, n: 0, reasons: [] }
+  /** The publisher's declared repairs taken: repairedAt -> { n, at } (see the header). */
+  const repairsTaken = new Map()
+
+  /** The consumer says the publisher repaired every gap this device holds: re-sync from the day file (bounded). */
+  function onRepaired(info) {
+    const id = info?.repairedAt
+    if (!Number.isFinite(id)) return
+    const t = now()
+    const took = repairsTaken.get(id) ?? { n: 0, at: -Infinity }
+    if (took.n >= REPAIR_RESYNCS_PER_REPAIR || t - took.at < RESYNC_MIN_MS) return
+    if (api.resync('repair', { force: true })) repairsTaken.set(id, { n: took.n + 1, at: t })
+  }
 
   const isVisible = () => now() - lastVisibleAt < VISIBLE_FRESH_MS
 
@@ -73,6 +91,8 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       },
       // the server's day rows after the close (codec FLAG_DAILY; live.js)
       daily: (info) => { if (live()) overlay.sink.daily?.(info) },
+      // the publisher repaired the hole this device holds (consumer.js): start over from the day file that has it
+      repaired: (info) => { if (live()) Promise.resolve().then(() => onRepaired(info)).catch(() => {}) },
       gap(info) {
         if (!live()) return
         overlay.sink.gap(info)

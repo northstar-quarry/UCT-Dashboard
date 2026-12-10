@@ -195,13 +195,22 @@ def _archived_images(conn: sqlite3.Connection, user_id: str, note_ids: Iterable[
 
 # ── the outcome: 13A's frozen links, on the stable trade_ref ──────────────────
 
+def _left_out(t: sqlite3.Row) -> bool:
+    """The member marked this trade "leave out of my statistics" (`analytics_excluded`)."""
+    return bool(t["analytics_excluded"]) if "analytics_excluded" in t.keys() else False
+
+
 def _trade_public(t: sqlite3.Row) -> dict:
+    # ONE DEFINITION (2026-12-09): the card's amount is NET of fees, the same figure every other
+    # Journal surface shows for this trade. A left-out trade is still SHOWN on its chart's card
+    # (the link is real), marked `excluded`, and counts in no slice number (`_slice_stats`).
     return {
         "tradeId": t["id"], "tradeRef": trade_ref_for_row(t), "symbol": t["symbol"],
         "side": t["side"], "result": t["result"],
         "outcome": _RESULT_OUTCOME.get(t["result"], "none"),
         "rMultiple": float(t["r_multiple"]) if t["r_multiple"] is not None else None,
-        "pnlDollar": float(t["pnl_dollar"]) if t["pnl_dollar"] is not None else None,
+        "pnlDollar": playbook_stats._net(t) if t["pnl_dollar"] is not None else None,
+        "excluded": _left_out(t),
         "entryDate": t["entry_date"], "exitDate": t["exit_date"], "setup": t["setup"],
     }
 
@@ -261,6 +270,8 @@ def _slice_stats(cards: list[dict], rows_by_ref: dict[str, sqlite3.Row]) -> dict
     refs: list[str] = []
     for c in cards:
         for t in c["trades"]:
+            if t.get("excluded"):
+                continue                      # left out of statistics by the member: in no number
             if t["tradeRef"] not in refs:
                 refs.append(t["tradeRef"])
     rows = sorted((rows_by_ref[r] for r in refs), key=lambda t: t["exit_date"] or "")

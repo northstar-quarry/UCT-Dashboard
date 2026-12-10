@@ -48,7 +48,7 @@ function __pack(hex) {
   return tb * 16777216 + b * 65536 + g * 256 + r;
 }
 var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
-var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step", "barcolor"];
+var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step", "barcolor", "arrow"];
 // ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
 function __checkOutputs(outs) {
   var keys = Object.keys(outs);
@@ -424,6 +424,8 @@ function __run(IN) {
     if (odk.barColor === true || tk === "candles" || tk === "fill") out[kk + "__color"] = new Array(n);
     if (tk === "candles") { out[kk + "__open"] = new Array(n); out[kk + "__high"] = new Array(n); out[kk + "__low"] = new Array(n); }
     if (tk === "fill" && __BUILTIN.indexOf(odk.between[1]) >= 0) out[kk + "__with"] = new Array(n);
+    // (2026-12-09, visual step 14) Pine's plotarrow: the up and the down arrows' magnitudes, derived from the one value
+    if (tk === "arrow") { out[kk + "__up"] = new Array(n); out[kk + "__down"] = new Array(n); }
   }
   var inputs = Object.create(null);
   var decl = __def.inputs || {};
@@ -540,6 +542,12 @@ function __run(IN) {
       return;
     }
     out[key][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
+    if (t === "arrow") {
+      // an up arrow where the value is above 0, a down arrow where below; 0 and na draw none (Pine's plotarrow)
+      var av = out[key][__i];
+      out[key + "__up"][__i] = av !== null && av > 0 ? av : null;
+      out[key + "__down"][__i] = av !== null && av < 0 ? -av : null;
+    }
     if (od.barColor === true) out[key + "__color"][__i] = __pack(__colour(od.color, who + ".color"));
   }
   if (__refused) throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
@@ -561,6 +569,14 @@ function __run(IN) {
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
+    if (t3 === "arrow") {
+      // (visual step 14) Pine's plotarrow: colorup / colordown, and each arrow's length in px between minheight and maxheight
+      var mn = typeof od.minHeight === "number" && od.minHeight >= 1 && od.minHeight <= 400 ? Math.round(od.minHeight) : 5;
+      var mx = typeof od.maxHeight === "number" && od.maxHeight >= 1 && od.maxHeight <= 400 ? Math.round(od.maxHeight) : 100;
+      m3.minHeight = Math.min(mn, mx); m3.maxHeight = Math.max(mn, mx);
+      if (od.colorUp !== undefined) m3.colorUp = __colour(od.colorUp, "outputs." + keys[k3] + ".colorUp");
+      if (od.colorDown !== undefined) m3.colorDown = __colour(od.colorDown, "outputs." + keys[k3] + ".colorDown");
+    }
     if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background" || t3 === "barcolor")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");
     meta.outputs[keys[k3]] = m3;
   }

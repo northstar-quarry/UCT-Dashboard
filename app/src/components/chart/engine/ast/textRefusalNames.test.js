@@ -63,7 +63,9 @@ const P = {
   date: script('if barstate.islast', `    ${TBL}`, '    table.cell(t, 0, 0, str.format("{0,date,yyyy-MM-dd}", time))'),
   numberBare: script('if barstate.islast', `    ${TBL}`, '    table.cell(t, 0, 0, str.format("{0,number}", close))'),
   integer: script('if barstate.islast', `    ${TBL}`, '    table.cell(t, 0, 0, str.format("{0,number,integer}", close))'),
-  loopList: script('if barstate.islast', `    ${TBL}`, '    string[] headers = array.from("A", "B", "C")', '    for i = 0 to 2', '        table.cell(t, i, 0, array.get(headers, i))'),
+  // ⭐ CENSUS-WAVE2 — a block-local list read by the counter is now READ (`objectBlockArray.test.js`); the
+  // `array.set` keeps this probe a list the reader still refuses, so the sentence stays pinned.
+  loopList: script('if barstate.islast', `    ${TBL}`, '    string[] headers = array.from("A", "B", "C")', '    array.set(headers, 0, "Z")', '    for i = 0 to 2', '        table.cell(t, i, 0, array.get(headers, i))'),
   loopHelper: script('f_txt(float v) =>', '    v > 0 ? "up" : "down"', 'if barstate.islast', `    ${TBL}`, '    float[] vals = array.from(close - open, open - close)', '    for i = 0 to 1', '        table.cell(t, i, 1, f_txt(array.get(vals, i)))'),
   loopTernary: script('if barstate.islast', `    ${TBL}`, '    for k = 0 to 2', '        bool onMark = k == 1', '        table.cell(t, 0, k, (onMark ? "< " : "") + str.tostring(close + k * syminfo.mintick, format.mintick))'),
   loopLocal: script('if barstate.islast', `    ${TBL}`, '    float[] rs = array.from(close, open, high, low)', '    for i = 0 to 3', '        float x = array.get(rs, i)', '        string xTxt = na(x) ? "-" : str.tostring(x, "#.#")', '        table.cell(t, i + 1, 2, xTxt)'),

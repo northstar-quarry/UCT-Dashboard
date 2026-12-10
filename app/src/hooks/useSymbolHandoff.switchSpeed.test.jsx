@@ -16,13 +16,13 @@ import { useLayoutEffect, useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = vi.hoisted(() => ({ ready: {}, columns: true, holds: true, prep: {}, daily: {}, cols: [] }))
+const st = vi.hoisted(() => ({ ready: {}, columns: true, holds: true, prep: {}, daily: {}, cols: [], rows: 0, deep: false }))
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: (sym, tf) => st.ready[tf] !== false,
   lakePending: () => false,
-  deepPending: () => false,
+  deepPending: () => st.deep,
   holdsBars: () => st.holds,
-  heldRows: () => 0,
+  heldRows: () => st.rows,
   prepareForDisplay: (sym, tf) => new Promise((r) => { st.prep[tf] = r }),
   prepareDailyForDisplay: (sym, tf) => new Promise((r) => { st.daily[tf] = r }),
   prefetchBarsToIDB: () => {},
@@ -40,7 +40,7 @@ import { beginGroupSwitch, registerMember, __resetHandoffGroupsForTests, __reset
 import { BURST_SETTLE_MS } from './useSymbolSettle'
 import { recordPaint } from '../components/chart/paintLog'
 import {
-  SWITCH_TF, SWITCH_TRIGGER, SWITCH_ROUTE, SWITCH_COUNTERS, SWITCH_SPEED_GLOBAL, TRIGGER_TYPED,
+  SWITCH_TF, SWITCH_TRIGGER, SWITCH_ROUTE, SWITCH_COUNTERS, SWITCH_SPEED_GLOBAL, TRIGGER_TYPED, SWITCH_HOLD_WHY,
   hintSwitchTrigger, peekSwitchCounts, __resetSwitchSpeedForTests, __setSwitchClockForTests,
 } from '../lib/switchSpeed'
 import { startPerfBeacon } from '../lib/perfBeacon'
@@ -57,7 +57,7 @@ beforeEach(() => {
   // (the frame and the microtask stay real: a test asks for them itself)
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   vi.setSystemTime(new Date('2026-11-18T15:00:00Z'))        // a Wednesday, 10:00 in New York: inside the regular session
-  Object.assign(st, { ready: {}, columns: true, holds: true, prep: {}, daily: {}, cols: [] })
+  Object.assign(st, { ready: {}, columns: true, holds: true, prep: {}, daily: {}, cols: [], rows: 0, deep: false })
   __resetHandoffGroupsForTests()
   __resetSwitchSpeedForTests()
   scope = { board: 1 }
@@ -316,6 +316,35 @@ describe('every route, from the real handoff', () => {
     expect(shownBy(a, b)).toEqual(['BBB', 'BBB'])
     await frame(t0 + 180)
     expect(cells()).toEqual([{ tf: 'daily-plus', store: 0, trigger: 'list-key', route: 'daily-hold', rth: 1, n: bucket(8) }])
+  })
+
+  // (2026-12-09) the rule that held it rides with the route: the members' report names it (switchSpeed `holds`)
+  const holdOf = (trig, why) => { const h = peekSwitchCounts()?.holds; const i = (SWITCH_TRIGGER.indexOf(trig) * SWITCH_HOLD_WHY.length + SWITCH_HOLD_WHY.indexOf(why)) * 2; return h ? [h[i], h[i + 1]] : null }
+  it('daily-hold names its rule: (a) promote, the set not in memory', async () => {
+    const a = chart(1, 'D')
+    const { list } = mount([a])
+    st.holds = false
+    const t0 = press(list, 'BBB')
+    await act(async () => { st.holds = true; Object.values(st.daily).forEach((r) => r('current')) })
+    await frame(t0 + 180)
+    expect(cells().map((c) => c.route)).toEqual(['daily-hold'])
+    expect(holdOf('list-key', 'promote')).toEqual([1, 0])
+    expect(peekSwitchCounts().holds.reduce((x, y) => x + y, 0)).toBe(1)
+  })
+
+  it('daily-hold names its rule: (b) deep-device, the deep history due, nothing answered covers the view, the device copy not painting', async () => {
+    const a = chart(1, 'D')
+    const { list } = mount([a])
+    st.rows = 120                                            // held, short of any view, its deep history still due
+    st.deep = true
+    const t0 = press(list, 'BBB')
+    expect(shownBy(a)).toEqual(['AAA'])
+    await act(async () => { st.deep = false; Object.values(st.daily).forEach((r) => r('current')) })
+    expect(shownBy(a)).toEqual(['BBB'])
+    await frame(t0 + 40)
+    expect(cells().map((c) => c.route)).toEqual(['daily-hold'])
+    expect(holdOf('list-key', 'deep-device')).toEqual([1, 1])
+    expect(holdOf('list-key', 'promote')).toEqual([0, 0])
   })
 
   it('prepare: an intraday chart had to wait for its rows; the group is as slow as its slowest chart', async () => {

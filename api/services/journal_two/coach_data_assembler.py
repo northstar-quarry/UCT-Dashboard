@@ -38,6 +38,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
+from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
 def assemble_week(
@@ -51,9 +52,12 @@ def assemble_week(
     owned = conn is None
     conn = conn or get_connection()
     try:
-        week_start_dt = datetime.fromisoformat(week_start).replace(tzinfo=timezone.utc)
-        week_end_dt = week_start_dt + timedelta(days=5)   # exclusive: Mon..Fri = [start, start+5)
-        week_end_str = (week_end_dt - timedelta(days=1)).date().isoformat()
+        # ONE DEFINITION: a week is Monday to Friday by NEW YORK days, the same day every other
+        # Journal surface files a trade under. (It was UTC: a Friday after-hours exit past 8 PM
+        # New York is already Saturday in UTC and fell out of its own week.) Built per ET day, so
+        # the bounds stay at ET midnight across a daylight-saving change.
+        week_start_dt, week_end_dt = _et_bounds(week_start, 5)   # exclusive: Mon..Fri
+        week_end_str = (datetime.fromisoformat(week_start).date() + timedelta(days=4)).isoformat()
 
         trader_profile = _read_trader_profile(conn, user_id, account_id)
         memory = _recent_coach_memory(conn, user_id, account_id, limit=3)
@@ -65,7 +69,8 @@ def assemble_week(
         discipline_events = _discipline_events(conn, user_id, account_id, week_start_dt, week_end_dt)
         prior_trades = _trades_in_range(
             conn, user_id, account_id,
-            week_start_dt - timedelta(days=7), week_start_dt,
+            _et_bounds((datetime.fromisoformat(week_start).date() - timedelta(days=7)).isoformat(), 5)[0],
+            week_start_dt,
         )
         vs_last = _vs_last_week(aggregates, _aggregate_trades(prior_trades))
         feedback_signals = _feedback_signals(conn, user_id, account_id)
@@ -94,6 +99,36 @@ def assemble_week(
     finally:
         if owned:
             conn.close()
+
+
+def _et_bounds(day_iso: str, days: int) -> tuple[datetime, datetime]:
+    """[ET midnight of `day_iso`, ET midnight `days` later), as UTC datetimes."""
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    et = ZoneInfo("America/New_York")
+    d = datetime.fromisoformat(day_iso).date()
+    start = datetime.combine(d, time(0, 0), tzinfo=et)
+    end = datetime.combine(d + timedelta(days=days), time(0, 0), tzinfo=et)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
+
+def _true_r_by_ref(conn, user_id: str, refs: list[str]) -> dict[str, float]:
+    """The stop-free true R of each trade that has one (`j2_trade_excursions`), by trade ref."""
+    out: dict[str, float] = {}
+    refs = list(dict.fromkeys(refs))
+    for i in range(0, len(refs), 400):
+        part = refs[i:i + 400]
+        try:
+            rows = conn.execute(
+                "SELECT trade_ref, true_r FROM j2_trade_excursions WHERE user_id = ?"
+                f" AND trade_ref IN ({','.join('?' * len(part))})", [user_id, *part]).fetchall()
+        except sqlite3.OperationalError as e:
+            if "no such table" in str(e).lower():
+                return out
+            raise
+        out.update({r["trade_ref"]: float(r["true_r"]) for r in rows if r["true_r"] is not None})
+    return out
 
 
 def _read_trader_profile(conn, user_id: str, account_id: str) -> str:
@@ -152,7 +187,7 @@ def _trades_in_range(
     end_iso = end.isoformat()
     rows = conn.execute(
         f"""
-        SELECT t.symbol, t.side, t.shares, t.entry_price, t.exit_price,
+        SELECT t.id, t.external_id, t.symbol, t.side, t.shares, t.entry_price, t.exit_price,
                t.entry_date, t.exit_date,
                t.original_stop, t.setup, t.notes, t.pnl_dollar, t.fees, t.pnl_percent,
                t.r_multiple, t.hold_days, t.result,
@@ -171,6 +206,11 @@ def _trades_in_range(
     ).fetchall()
     if limit:
         rows = list(reversed(rows))
+    # ONE DEFINITION (analytics._effective_r_map, the widgets' R): a trade's R is its stop-based
+    # R when it has a real stop, else the stop-free true R. A broker import stores no stop, so
+    # without this every R figure the coach reads was starved on a synced book.
+    true_r = _true_r_by_ref(conn, user_id, [trade_ref_for_row(r) for r in rows
+                                            if r["r_multiple"] is None])
     out = []
     for r in rows:
         out.append({
@@ -192,7 +232,10 @@ def _trades_in_range(
             "gross_pnl_dollar": float(r["pnl_dollar"]) if r["pnl_dollar"] is not None else None,
             "fees": float(r["fees"] or 0),
             "pnl_percent": float(r["pnl_percent"]) if r["pnl_percent"] is not None else None,
-            "r_multiple": float(r["r_multiple"]) if r["r_multiple"] is not None else None,
+            "r_multiple": (float(r["r_multiple"]) if r["r_multiple"] is not None
+                           else true_r.get(trade_ref_for_row(r))),
+            "r_source": ("stop" if r["r_multiple"] is not None
+                         else "true_r" if trade_ref_for_row(r) in true_r else None),
             "hold_days": r["hold_days"],
             "result": r["result"],
             "mistake_tags": _parse_json_list(r["mistake_tags"]),
