@@ -63,6 +63,37 @@ describe('one price grain', () => {
     expect(s2.bars.map((b) => b.c)).toEqual(s1.bars.map((b) => b.c))
   })
 
+  for (const from of ['device-hit', 'rest-full']) {
+    it(`the same answer again changes nothing: no rebuild (after a ${from})`, () => {
+      const open = { complete_through: null }                                  // (no row sealed: a sealed one is never compared)
+      const first = from === 'rest-full' ? answer(DEVICE, { ...open, series_rev: 900 }) : { bars: DEVICE, grid: 'session' }
+      const s1 = reduce(initialState(K, ctx), { type: from, payload: first }, ctx)
+      const s2 = reduce(s1, { type: 'rest-full', payload: answer(SERVER, open) }, ctx)
+      let s = s2
+      for (let i = 0; i < 3; i++) s = reduce(s, { type: 'rest-full', payload: answer(SERVER.map((r) => ({ ...r })), open) }, ctx)
+      expect(s.baseRev).toBe(s2.baseRev)
+      expect(s.bars).toBe(s2.bars)
+    })
+  }
+
+  it('the same prices with another volume is another answer: it lands, and once', () => {
+    const open = { complete_through: null }
+    const s1 = reduce(initialState(K, ctx), { type: 'rest-full', payload: answer(DEVICE, open) }, ctx)
+    const more = () => answer(SERVER.map((r) => ({ ...r, v: r.v + 500 })), open)
+    const s2 = reduce(s1, { type: 'rest-full', payload: more() }, ctx)
+    expect(s2.bars.map((b) => b.v)).toEqual([21717, 21717, 21717, 21717])
+    expect(s2.baseRev).toBeGreaterThan(s1.baseRev)
+    expect(reduce(s2, { type: 'rest-full', payload: more() }, ctx).baseRev).toBe(s2.baseRev)
+  })
+
+  it('a currency pair is drawn to every digit it is served with', () => {
+    const P = keyOf({ sym: 'XRPUSD', tf: '60', session: 'rth' })
+    const pair = (c) => [row(at(9), 2.1, 2.2, 2.0, c), row(at(10), 1.0001, 1.0002, 1, 1.0001)]
+    const s1 = reduce(initialState(P, ctx), { type: 'device-hit', payload: { bars: pair(2.1234), grid: 'session' } }, ctx)
+    const s2 = reduce(s1, { type: 'rest-full', payload: answer(pair(2.123412)) }, ctx)
+    expect(s2.bars[0].c).toBe(2.123412)
+  })
+
   it('a price under 1 is compared as it is', () => {
     const row1 = (c) => [row(at(9), 0.5, 0.6, 0.4, c), row(at(10), 0.5, 0.6, 0.4, 0.5)]
     const s1 = reduce(initialState(K, ctx), { type: 'device-hit', payload: { bars: row1(0.5123), grid: 'session' } }, ctx)
