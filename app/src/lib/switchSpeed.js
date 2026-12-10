@@ -43,9 +43,31 @@ export const SWITCH_VERSION = 1
 export const SWITCH_BUCKET_EDGES_MS = [16, 25, 33, 40, 50, 60, 100, 150, 250, 500]
 export const SWITCH_UNDER_MS = 40
 export const SWITCH_TF = ['intraday-1m', 'intraday-other', 'daily-plus']
-export const SWITCH_TRIGGER = ['list-key', 'click', 'typed', 'other']
+export const SWITCH_TRIGGER = ['list-key', 'click', 'typed', 'other', 'tf', 'range']
 export const SWITCH_ROUTE = ['other', 'decision', 'now', 'deferred', 'daily-hold', 'prepare']
+/**
+ * ⭐ (2026-12-08) THE DEVICE STORE'S STATE FOR THE SWITCH (`ds`), per sample, for the group's finest chart (data/deviceStore
+ * source.deviceStoreDs names it; the server holds the same list, pinned equal). 'unknown' is also any name not in this list.
+ *   off:killed        a server kill or purge              off:stored-0      the member's Off ('0')
+ *   off:stored-other  a stored value that is no choice    off:rollout       the code-level default is off
+ *   off:metered       Data Saver / cellular / 2g-3g       off:no-media      no matchMedia
+ *   off:media-pointer the primary pointer is not fine     off:media-hover   the primary input cannot hover
+ *   off:media-width   a mouse, but a window under 1025px  off:media         the desktop query failed otherwise
+ *   no-worker         the client or its worker failed     no-opfs           no OPFS sync access (no engine)
+ *   no-quota          the pack is not held for want of room
+ *   starting          on, no facts yet                    seeding           on, this timeframe's pack not held yet
+ *   gap               held, the minute feed has a regular-session hole today (no intraday copy is served)
+ *   ready             held, no hole                       unserved          the device never serves this timeframe
+ */
+export const SWITCH_DS = ['unknown', 'off:killed', 'off:stored-0', 'off:stored-other', 'off:rollout', 'off:metered', 'off:no-media', 'off:media-pointer', 'off:media-hover', 'off:media-width', 'off:media', 'no-worker', 'no-opfs', 'no-quota', 'starting', 'seeding', 'gap', 'ready', 'unserved']
 export const SWITCH_COUNTERS = ['superseded', 'abandoned', 'unpressed', 'untracked', 'unclocked', 'overflow', 'released']
+/** (2026-12-09) WHICH RULE HELD A `daily-hold` switch (hooks/useSymbolHandoff dailyHoldWhy). The members' field data
+ *  said only `daily-hold`, 2 of 24 within 60 ms; the report now counts each held switch under its rule(s), per trigger:
+ *  `holds`, one pair [switches, of them under SWITCH_GOAL_MS] per (trigger, rule), trigger-major, sent only when one is
+ *  not zero (api/services/perf_beacon.py holds the same list; a report from before has no `holds`). */
+export const SWITCH_HOLD_WHY = ['promote', 'deep-uncounted', 'deep-device', 'deep-short']
+/** (owner ruling 2026-12-04) the goal, press -> pixels; an edge of SWITCH_BUCKET_EDGES_MS (the `holds` pairs' second) */
+export const SWITCH_GOAL_MS = 60
 /** At most this many cells are ever opened between two sends; a sample for one more is counted `overflow`. */
 export const MAX_SWITCH_CELLS = 64
 /** No count grows past this (the server refuses a larger one). */
@@ -71,6 +93,14 @@ export const TRIGGER_LIST_KEY = 0
 export const TRIGGER_CLICK = 1
 export const TRIGGER_TYPED = 2
 export const TRIGGER_OTHER = 3
+// ⭐ (2026-12-09) ONE CHART'S OWN PRESS, the owner's "every switch" beyond the symbol (APPENDED: the four above keep their
+// codes). The same sample: the input event's timeStamp to the first frame after the chart drew the answer.
+//   tf      a timeframe button or menu choice on a pane (ChartPane handleTf): drawn = the chart's first paint record WITH
+//           bars of the timeframe pressed (a full pass or a double-buffer flip)
+//   range   a range button (StockChart applyRange: 3M ... Origin): drawn = the chart's view moved (its visible-range
+//           change, which the library paints in its next frame); an Origin that must load history first counts its wait
+export const TRIGGER_TF = 4
+export const TRIGGER_RANGE = 5
 // route codes (indexes of SWITCH_ROUTE), slowest last; a group's route is the highest any chart reported
 //   other       nothing reported how it was shown (a member that paints itself)
 //   decision    decided in the press (handoffGroups.decideGroupShow): one synchronous render
@@ -102,6 +132,13 @@ const N_CELLS = N_TF * 2 * N_TRIG * N_ROUTE * 2
 const _counts = new Uint32Array(N_CELLS * NB)
 const _used = new Uint8Array(N_CELLS)
 const _counters = new Uint32Array(SWITCH_COUNTERS.length)
+// `ds` (2026-12-08): the same samples once more, per [timeframe class, ds] (SWITCH_DS); never more than the cells hold
+const N_DS = SWITCH_DS.length
+const _DS_INDEX = new Map(SWITCH_DS.map((n, i) => [n, i]))
+const _dsCounts = new Uint32Array(N_TF * N_DS * NB)
+const _dsUsed = new Uint8Array(N_TF * N_DS)
+const N_HOLD = SWITCH_HOLD_WHY.length
+const _holds = new Uint32Array(N_TRIG * N_HOLD * 2)
 let _cellsUsed = 0
 let _total = 0
 
@@ -109,6 +146,7 @@ let _total = 0
 const _pending = new Map()
 let _hint = -1
 let _store = false
+let _ds = null
 let _rth = null
 let _rthAt = -Infinity
 let _rthVal = 0
@@ -175,6 +213,38 @@ function _onVisibility() {
 }
 
 /**
+ * ⭐ (2026-12-09) ONE CHART'S PRESS: `kind` 'tf' (TRIGGER_TF, `tf` the code pressed) or 'range' (TRIGGER_RANGE, `tf` the
+ * chart's own timeframe), on the chart painting under `member` (chart/paintLog PaintMemberContext). Called in the
+ * handler's own task; the event in flight is the press. Waits under the member itself as its group: a newer press on the
+ * same chart supersedes it, a symbol switch's group never meets it. A chart with no identity cannot be seen drawing.
+ */
+function chartPress(kind, member, tf) {
+  const trig = kind === 'tf' ? TRIGGER_TF : kind === 'range' ? TRIGGER_RANGE : -1
+  if (trig < 0) return
+  if (!member || tf == null) { _bump(C_UNTRACKED); return }
+  if (_pending.size && _pending.delete(member)) _bump(C_SUPERSEDED)
+  const ev = _eventInFlight()
+  if (ev && typeof ev.key === 'string' && typeof ev.repeat === 'boolean' && String(ev.type).endsWith('up')) { _bump(C_RELEASED); return }
+  const evKind = ev ? _kindOf(ev) : 0
+  if (!evKind) { _bump(C_UNPRESSED); return }
+  const t0 = ev.timeStamp
+  if (typeof t0 !== 'number' || !(t0 > 0)) { _bump(C_UNCLOCKED); return }
+  const code = String(tf)
+  _pending.set(member, { sym: null, chart: trig, want: code, t0, trig, kind: evKind, route: ROUTE_OTHER, members: [{ key: member, tf: () => code }], drawn: 0, all: 1, ready: false })
+  if (!_listening) {
+    _listening = true
+    try { document.addEventListener('visibilitychange', _onVisibility) } catch { /* no document */ }
+  }
+}
+
+/** A range press's chart moved its view (StockChart's visible-range change): the library draws it in its next frame. */
+function viewMoved(member) {
+  if (!_pending.size || !member) return
+  const p = _pending.get(member)
+  if (p && p.chart === TRIGGER_RANGE && !p.ready) { p.ready = true; _armFrame() }
+}
+
+/**
  * THE PRESS (handoffGroups.beginGroupSwitch calls this before it decides, in the handler's own task).
  * `members`: the group's registered members (a Map of { key, tf() }): `key` is the identity its chart paints
  * under (chart/paintLog PaintMemberContext). Reads no clock and asks for no frame.
@@ -214,14 +284,20 @@ function switchDecided(group, sym) {
   if (p && p.sym === sym && p.route < ROUTE_DECISION) p.route = ROUTE_DECISION
 }
 
+/** (tests, and the page through SWITCH_SPEED_GLOBAL `chart` / `moved`) */
+export { chartPress, viewMoved }
+
 /** What the handoff hands to handoffGroups.observeGroupSwitches. */
 export const switchObserver = { press: switchPress, decided: switchDecided }
 
-/** A chart of `group` took this route to `sym` (a ROUTE_* code); the slowest one reported is the group's. */
-export function noteSwitchRoute(group, sym, code) {
+/** A chart of `group` took this route to `sym` (a ROUTE_* code); the slowest one reported is the group's.
+ *  `why` (ROUTE_DAILY_HOLD only): the index in SWITCH_HOLD_WHY of the rule that held that chart; every chart's is kept. */
+export function noteSwitchRoute(group, sym, code, why = -1) {
   if (!_pending.size) return
   const p = _pending.get(group)
-  if (p && p.sym === sym && code > p.route) p.route = code
+  if (!p || p.sym !== sym) return
+  if (code > p.route) p.route = code
+  if (code === ROUTE_DAILY_HOLD && Number.isInteger(why) && why >= 0 && why < N_HOLD) p.holds = (p.holds || 0) | (1 << why)
 }
 
 /**
@@ -232,10 +308,13 @@ export function hintSwitchTrigger(code) {
   _hint = Number.isInteger(code) && code >= 0 && code < N_TRIG ? code : -1
 }
 
-/** This page's facts: is the device store on (one answer per page load), and a function saying whether the
- *  regular session is open now (asked in the frame callback, at most every 30 s). */
-export function setSwitchEnv({ store = false, rth = null } = {}) {
+/** This page's facts: is the device store on (one answer per page load), a function saying whether the
+ *  regular session is open now (asked in the frame callback, at most every 30 s), and `ds`: a function naming the device
+ *  store's state for a chart of a timeframe code (a SWITCH_DS name; asked in the frame callback, once per sample: it must
+ *  be a cached read). */
+export function setSwitchEnv({ store = false, rth = null, ds = null } = {}) {
   _store = !!store
+  _ds = typeof ds === 'function' ? ds : null
   _rth = typeof rth === 'function' ? rth : null
   _rthAt = -Infinity
 }
@@ -254,10 +333,13 @@ function _rthNow(now) {
  * ⭐ (2026-11-27) 'flip': the double buffer showed a pane already painted with the symbol (chart/useDoubleBuffer.js),
  * recorded in the flip's commit, so the stamp is the flip's own frame.
  */
-export function chartPainted(key, sym, bars, mode) {
+export function chartPainted(key, sym, bars, mode, tf = null) {
   if (!_pending.size || (mode !== 'full' && mode !== 'flip') || !(bars > 0)) return
+  // a timeframe press waits for its own chart's paint OF THE TIMEFRAME PRESSED (a pass of the old one is not the answer)
+  const own = key ? _pending.get(key) : null
+  if (own && own.chart === TRIGGER_TF && !own.ready && tf != null && String(tf) === own.want) { own.ready = true; _armFrame() }
   for (const p of _pending.values()) {
-    if (p.ready || p.sym !== sym) continue
+    if (p.ready || p.chart || p.sym !== sym) continue
     const ms = p.members
     for (let i = 0; i < ms.length; i++) {
       if (ms[i].key === key) { p.drawn |= 1 << i; break }
@@ -294,12 +376,16 @@ function _count(p, now) {
   if (!(dt >= 0) || dt > MAX_SWITCH_MS) { _bump(C_UNCLOCKED); return }
   // (the interaction instrument's own caps decide what it keeps: this report's are not its)
   const rum = _rum()
-  if (rum) { try { rum.content(p.trig, dt, p.kind) } catch { /* a measurement only */ } }
+  // (a range press is no content type of the interaction report's: its own `switches` cell only)
+  if (rum && p.chart !== TRIGGER_RANGE) { try { rum.content(p.trig, dt, p.kind) } catch { /* a measurement only */ } }
   let tf = N_TF - 1
+  let code = null   // the finest chart's own timeframe code (the `ds` is its)
   const ms = p.members
   for (let i = 0; i < ms.length; i++) {
     let c = N_TF - 1
-    try { c = switchTfClass(ms[i].tf()) } catch { c = N_TF - 1 }
+    let k = null
+    try { k = ms[i].tf(); c = switchTfClass(k) } catch { c = N_TF - 1 }
+    if (code === null || c < tf) code = k
     if (c < tf) tf = c
   }
   if (_total >= MAX_SWITCH_TOTAL) { _bump(C_OVERFLOW); return }
@@ -309,8 +395,26 @@ function _count(p, now) {
     _used[cell] = 1
     _cellsUsed += 1
   }
-  const i = cell * NB + switchBucketOf(dt)
-  if (_counts[i] < MAX_SWITCH_COUNT) { _counts[i] += 1; _total += 1 }
+  const b = switchBucketOf(dt)
+  const i = cell * NB + b
+  // (a sample the cell cannot count is counted nowhere: the server caps the holds and the `ds` rows by the cells)
+  if (_counts[i] < MAX_SWITCH_COUNT) { _counts[i] += 1; _total += 1 } else return
+  // a daily hold's rules (only for the group's route being that hold: a slower chart's route is the group's sample)
+  if (p.route === ROUTE_DAILY_HOLD && p.holds) {
+    for (let w = 0; w < N_HOLD; w++) {
+      if (!(p.holds & (1 << w))) continue
+      const h = (p.trig * N_HOLD + w) * 2
+      if (_holds[h] < MAX_SWITCH_COUNT) _holds[h] += 1
+      if (dt < SWITCH_GOAL_MS && _holds[h + 1] < MAX_SWITCH_COUNT) _holds[h + 1] += 1
+    }
+  }
+  // the `ds` of the same sample, when the page names one (a name the list does not hold, or a throw: 'unknown')
+  if (!_ds) return
+  let d = 0
+  try { d = _DS_INDEX.get(_ds(code)) ?? 0 } catch { d = 0 }
+  const dc = tf * N_DS + d
+  _dsUsed[dc] = 1
+  if (_dsCounts[dc * NB + b] < MAX_SWITCH_COUNT) _dsCounts[dc * NB + b] += 1
 }
 
 function _snapshot(reset) {
@@ -332,27 +436,40 @@ function _snapshot(reset) {
   // a symbol that changed with no press is not worth a report of its own: it rides with the next one
   const worth = cells.length > 0 || counters.some((n, i) => n > 0 && i !== C_UNPRESSED)
   if (!worth) return null
-  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _cellsUsed = 0; _total = 0 }
-  return { v: SWITCH_VERSION, cells, counters }
+  const ds = []
+  for (let c = 0; c < N_TF * N_DS; c++) {
+    if (!_dsUsed[c]) continue
+    const row = [Math.floor(c / N_DS), c % N_DS]
+    for (let b = 0; b < NB; b++) row.push(_dsCounts[c * NB + b])
+    ds.push(row)
+  }
+  const holds = _holds.some((n) => n > 0) ? Array.from(_holds) : null
+  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0) }
+  const out = { v: SWITCH_VERSION, cells, counters }
+  if (ds.length) out.ds = ds
+  if (holds) out.holds = holds
+  return out
 }
 
 /**
  * Everything counted since the last take, as INTEGERS ONLY, and forget it; null when there is nothing worth
- * sending. `{ v, cells: [[tf, store, trigger, route, rth, n0 .. n10], ...], counters: [one per SWITCH_COUNTERS] }`:
- * the first five numbers of a cell are indexes into the lists above, the rest its counts per bucket.
+ * sending. `{ v, cells: [[tf, store, trigger, route, rth, n0 .. n10], ...], counters: [one per SWITCH_COUNTERS],
+ * ds?: [[tf, ds, n0 .. n10], ...] }`: the first five numbers of a cell are indexes into the lists above, the rest its
+ * counts per bucket; `ds` (only when it holds a row) splits the same samples by SWITCH_DS instead.
  */
 export function takeSwitchCounts() { return _snapshot(true) }
 /** The same, without forgetting (a tester's read in the console: `__uctSwitchSpeed.peek()`). */
 export function peekSwitchCounts() { return _snapshot(false) }
 
 try {
-  if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL] = { take: takeSwitchCounts, peek: peekSwitchCounts, hint: hintSwitchTrigger, env: () => ({ store: _store }) }
+  // `chart` / `moved` (2026-12-09): a chart's own timeframe / range press, and its view moving (ChartPane, StockChart)
+  if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL] = { take: takeSwitchCounts, peek: peekSwitchCounts, hint: hintSwitchTrigger, env: () => ({ store: _store }), chart: chartPress, moved: viewMoved }
 } catch { /* a locked-down host: nothing is sent */ }
 
 /** Tests: forget everything counted and waiting. The page's facts (setSwitchEnv) are kept: the handoff sets them
  *  once per page load, and a rail that goes through the handoff must see what it set. */
 export function __resetSwitchSpeedForTests() {
-  _counts.fill(0); _used.fill(0); _counters.fill(0); _cellsUsed = 0; _total = 0
+  _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0)
   _pending.clear()
   _hint = -1; _rthAt = -Infinity; _rthVal = 0
   _frameAsked = false; _armed = false

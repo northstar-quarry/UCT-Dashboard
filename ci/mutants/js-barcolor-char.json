@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "JS lane barcolor and plotchar (visual step 13, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "JBC-1",
+      "mutant": "a JS barcolor output paints nothing",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "      paints.push({ kind: 'barcolor', title: label, ...packed(key) })\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBarcolorChar.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "JBC-2",
+      "mutant": "the sandbox stops writing a barcolor output's colour column",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      if (t === \"background\" || t === \"barcolor\") { out[key][__i] = __pack(paint); return; }\n",
+      "to": "      if (t === \"background\") { out[key][__i] = __pack(paint); return; }\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBarcolorChar.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "JBC-3",
+      "mutant": "a marker's char is dropped",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (t3 === \"marker\" && typeof od.char === \"string\" && od.char) m3.char = od.char.slice(0, 24);\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBarcolorChar.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "JBC-4",
+      "mutant": "the table says the JS lane cannot draw barcolor",
+      "file": "app/src/components/chart/builder/authoring/styleCapabilities.json",
+      "from": "     \"formula\": \"Y\", \"pine\": \"Y\", \"js\": \"Y\",\n     \"said\": \"The {name} candle colours are not drawn",
+      "to": "     \"formula\": \"Y\", \"pine\": \"Y\", \"js\": \"N\",\n     \"said\": \"The {name} candle colours are not drawn",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBarcolorChar.test.js",
+      "expectRed": "failed"
+    }
+  ]
+}

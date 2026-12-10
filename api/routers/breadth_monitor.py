@@ -1679,7 +1679,9 @@ def _live_payload(force: bool, persist: bool) -> dict:
         # most of the ~1.1 s warm read. The store only gains a row once a minute (the sampler),
         # so a member read reuses them for INTRADAY_READ_MEMO_S; the sampler (persist) always
         # re-reads after its own write.
-        memo_key = f"breadth_live_intraday::{payload['session_date']}"
+        # Keyed on the newest sample's write (the writer's, wherever it runs): a new minute point is read at once.
+        store = live.intraday_health()
+        memo_key = f"breadth_live_intraday::{payload['session_date']}::{store.get('last_write_at')}"
         parts = None if persist else cache.get(memo_key)
         if parts is None:
             parts = {
@@ -1688,7 +1690,7 @@ def _live_payload(force: bool, persist: bool) -> dict:
                 # A store that fails silently for a whole session is how you discover at
                 # 4pm that no path was ever written. Publishing its health costs nothing
                 # and makes that visible from the same payload the surfaces already read.
-                "store": breadth_intraday.health(),
+                "store": store,
             }
             # Ratio-Bars FREEZE: the live-only internals (adv/dec, from-open, on-
             # volume) exist only in this read, so once the market is not in the
@@ -2069,6 +2071,9 @@ async def push_breadth_snapshot(request: Request):
     # push is merged UNDER the server-owned keys instead of replacing them.
     from api.services import breadth_eod_source as _eod
     metrics, _source = _eod.on_push(date_str, metrics)
+    # ⛔ The session's membership is decided at its FIRST push and a collapsed list never
+    # becomes it — before the V2 producer can accept it (2026-12-07 withheld otherwise).
+    metrics = _eod.guard_push_membership(date_str, metrics, svc.raw_row(date_str), force=force)
     # ⛔ cboe_putcall is the server's EQUITY ratio (breadth_putcall_backfill); the
     # collector's TOTAL reading never lands in it.
     from api.services import breadth_putcall_backfill as _pcb
@@ -2459,6 +2464,13 @@ def _universe_arg(body: dict):
 def _custom_now(rule: dict) -> dict:
     from api.services import breadth_custom as bc
     _custom_demo()
+    if rule.get("measure") == "formula":          # (owner 2026-12-09) the latest session of the Monitor's columns
+        try:
+            pts = bc.formula_points(rule, _formula_rows()[:5])
+            return {"value": pts[-1][1], "count": 0, "of": 0} if pts else {}
+        except Exception as e:  # noqa: BLE001
+            print(f"[breadth_custom] formula now failed: {e}")
+            return {}
     try:
         return bc.now(rule)
     except Exception as e:      # noqa: BLE001 - the read-back still works without a number
@@ -2483,6 +2495,9 @@ async def post_breadth_custom_compile(request: Request, user: dict = Depends(req
 def _custom_compile(text: str, body: dict, uid: str) -> dict:
     from api.services import breadth_custom as bc
     mine = _custom_mine(uid)
+    # (owner 2026-12-09) a formula may read the member's other columns, by key
+    mine = {**mine, "columns": [{"id": m["key"], "name": m["name"]} for m in bc.list_metrics(uid)
+                                if m["rule"].get("measure") != "formula"]}
     out = _with_within(bc.compile_text(text, universe=_universe_arg(body), mine=mine, owner=uid), body, uid, mine)
     if out.get("ok"):
         out["now"] = _custom_now(out["rule"])
@@ -2600,11 +2615,25 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
     # one at a time (owner 2026-12-07): the runner asks again after each, so a column kept meanwhile goes next
     rules = rules[:1]
     out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in rules]}
+    for item in out["rules"]:
+        w = item["rule"].get("within") or {}
+        if w.get("scan"):                        # (owner 2026-12-09) the scan itself, to re-run on each past day
+            item["scan"] = await asyncio.to_thread(_scan_for_runner, w)
     if meta and rules:
         m = await asyncio.to_thread(bc._static_meta)
         out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
                                                      for t, r in (m["rows"] or {}).items()}}
     return out
+
+
+def _scan_for_runner(w: dict) -> "dict | None":
+    """A member's saved scan as the runner needs it to re-run on past days: its spec and today's classification for
+    just the columns it reads. None when the scan is gone."""
+    from api.services.screener import asof_scan, saved_screens
+    rec = saved_screens.get(w["scan"], w.get("owner") or "") or {}
+    if rec.get("spec") is None:
+        return None
+    return {"spec": rec["spec"], "statics": asof_scan.statics_for(rec["spec"])}
 
 
 @router.post("/api/breadth-monitor/custom/internal/history")
@@ -2625,9 +2654,13 @@ async def post_breadth_custom_internal_history(request: Request, _auth: None = D
         raise HTTPException(status_code=409, detail="superseded")
     rows = []
     for r in body.get("rows") or []:
-        if (isinstance(r, list) and len(r) == 2 and isinstance(r[0], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r[0])
-                and isinstance(r[1], (int, float))):
+        if not (isinstance(r, list) and len(r) == 2 and isinstance(r[0], str)
+                and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r[0])):
+            continue
+        if isinstance(r[1], (int, float)) and not isinstance(r[1], bool):
             rows.append((r[0], float(r[1])))
+        elif isinstance(r[1], str) and r[1].strip():          # a name answer (owner 2026-12-09): "Semis, Solar"
+            rows.append((r[0], r[1].strip()[:200]))
     bcd.put(key, rows, "history")
     state = body.get("state")
     if state in ("running", "done", "failed", "today"):
@@ -2668,7 +2701,11 @@ def get_breadth_custom_daily(user: dict = Depends(require_paid)):
     from api.services import breadth_custom_daily as bcd
     _record_closes_soon()
     out = {}
-    for m in bc.list_metrics(str(user["id"])):
+    metrics = bc.list_metrics(str(user["id"]))
+    formulas = [m for m in metrics if m["rule"].get("measure") == "formula"]
+    for m in metrics:
+        if m in formulas:
+            continue
         key = bc.rule_key(m["rule"])
         try:
             st = bcd.request_history(m["rule"])
@@ -2676,7 +2713,36 @@ def get_breadth_custom_daily(user: dict = Depends(require_paid)):
         except Exception as e:  # noqa: BLE001
             print(f"[breadth_custom] daily {m['key']} failed: {e}")
             out[m["key"]] = {"points": [], "history": {"state": None}}
+    # (owner 2026-12-09) a formula reads the Monitor's own columns (full history) and the member's other columns
+    if formulas:
+        try:
+            rows = _formula_rows()
+        except Exception as e:  # noqa: BLE001
+            print(f"[breadth_custom] formula rows failed: {e}")
+            rows = []
+        custom = {k: dict((d, v) for d, v in c["points"]) for k, c in out.items()}
+        for m in formulas:
+            try:
+                out[m["key"]] = {"points": bc.formula_points(m["rule"], rows, custom), "history": {"state": "done"}}
+            except Exception as e:  # noqa: BLE001
+                print(f"[breadth_custom] formula {m['key']} failed: {e}")
+                out[m["key"]] = {"points": [], "history": {"state": None}}
     return {"ok": True, "columns": out}
+
+
+#: the Monitor's full history for formula columns, kept a few minutes (every member's formulas read the same rows)
+_FORMULA_ROWS_TTL_S = 300
+_FORMULA_DAYS = 7000
+_formula_rows_cache: dict = {"at": 0.0, "rows": None}
+_formula_rows_lock = threading.Lock()
+
+
+def _formula_rows() -> list:
+    with _formula_rows_lock:
+        if _formula_rows_cache["rows"] is None or time.monotonic() - _formula_rows_cache["at"] > _FORMULA_ROWS_TTL_S:
+            _formula_rows_cache["rows"] = svc.get_history_deep(_FORMULA_DAYS)
+            _formula_rows_cache["at"] = time.monotonic()
+        return _formula_rows_cache["rows"]
 
 
 @router.get("/api/breadth-monitor/custom/{mid}/path")
@@ -2692,7 +2758,7 @@ def get_breadth_custom_path(mid: str, limit: int = Query(400, ge=2, le=400), use
     _custom_demo()
     p = bc.path(m["rule"])
     key = m["key"]
-    pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+    pts = [[pt["t"], pt["v"]] for pt in p["points"] if isinstance(pt["v"], (int, float))]  # a name answer has no line
     if not p["session"] or not pts:
         return {"ok": False, "date": p["session"], "key": key, "path": {}, "open": {}}
     return {"ok": True, "date": p["session"], "key": key,
@@ -2719,6 +2785,21 @@ def get_breadth_custom_breakdown(mid: str, user: dict = Depends(require_paid)):
 
 #: how long a click on an older day waits for the runner's answer before asking the member to retry
 DRILL_WAIT_S = 20.0
+#: how often the click (and the runner's held queue request) look again: one indexed sqlite read each
+DRILL_POLL_S = 0.1
+#: the sessions either side of a clicked day that are worked out too (stepping a day is then instant)
+DRILL_NEIGHBOURS = 3
+
+
+def _drill_neighbours(rule: dict, key: str, date: str) -> None:
+    """Queue the sessions around `date` (from the column's own history) that are not answered or asked yet."""
+    from api.services import breadth_custom_daily as bcd
+    days = [d for d, _ in bcd.series(key)]
+    if date not in days:
+        return
+    i = days.index(date)
+    for d in days[max(0, i - DRILL_NEIGHBOURS):i] + days[i + 1:i + 1 + DRILL_NEIGHBOURS]:
+        bcd.drill_request(rule, d)
 
 
 @router.get("/api/breadth-monitor/custom/{mid}/drill/{date}")
@@ -2742,13 +2823,19 @@ async def get_breadth_custom_drill(mid: str, date: str, user: dict = Depends(req
     _custom_demo()
     if date in await asyncio.to_thread(bc.stored_sessions):
         return {**out, **await asyncio.to_thread(bc.drill_items, rule, date)}
+    if rule.get("within"):                       # an older day of a list / scan column: its count, not yet its list
+        return {**out, "items": [], "total": 0,
+                "reason": "The list of stocks is kept for recent sessions only on a list or scan column."}
     key = bc.rule_key(rule)
     got = await asyncio.to_thread(bcd.drill_get, key, date)
+    # (owner 2026-12-08, "the faster the better") the sessions either side are asked for too, so stepping to a
+    # neighbouring day is already answered; they go in first, so the clicked day is the newest request (served first)
+    await asyncio.to_thread(_drill_neighbours, rule, key, date)
     if got is None:
         await asyncio.to_thread(bcd.drill_request, rule, date)
         deadline = time.monotonic() + DRILL_WAIT_S
         while got is None and time.monotonic() < deadline:
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(DRILL_POLL_S)
             got = await asyncio.to_thread(bcd.drill_get, key, date)
     if got is None:
         raise HTTPException(status_code=503, detail="The list for that day is still being worked out. Try again.")
@@ -2766,11 +2853,12 @@ async def get_breadth_custom_internal_drill_queue(meta: int = 0, wait: int = Que
     got = await asyncio.to_thread(bcd.drill_queue)
     deadline = time.monotonic() + wait
     while not got and time.monotonic() < deadline:
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(DRILL_POLL_S)
         got = await asyncio.to_thread(bcd.drill_queue)
     await asyncio.to_thread(bcd.drill_mark, [(k, d) for k, d, _ in got], "sent")
     out = {"ok": True, "requests": [{"key": k, "date": d, "rule": r} for k, d, r in got]}
-    if meta and got:
+    # the categories (~70 KB) only for a rule that reads a sector / industry / theme
+    if meta and any(bc.uses_categories(r) for _, _, r in got):
         m = await asyncio.to_thread(bc._static_meta)
         out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
                                                      for t, r in (m["rows"] or {}).items()}}
@@ -2829,13 +2917,16 @@ async def post_breadth_custom_ask(request: Request, user: dict = Depends(require
         _custom_rate(str(user["id"]))
     uid = str(user["id"])
     mine = _custom_mine(uid)
+    # (owner 2026-12-09) a formula may read the member's other columns, by key
+    mine = {**mine, "columns": [{"id": m["key"], "name": m["name"]} for m in bc.list_metrics(uid)
+                                if m["rule"].get("measure") != "formula"]}
     out = _with_within(bc.compile_text(text, universe=_universe_arg(body), mine=mine, owner=uid), body, uid, mine)
     if not out.get("ok"):
         return out
     _custom_demo()
     try:
         p = bc.path(out["rule"])
-        pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+        pts = [[pt["t"], pt["v"]] for pt in p["points"] if isinstance(pt["v"], (int, float))]  # a name answer has no line
         who = bc.members(out["rule"], p["session"])
     except Exception as e:      # noqa: BLE001 - the read-back still answers
         print(f"[breadth_custom] ask failed: {e}")

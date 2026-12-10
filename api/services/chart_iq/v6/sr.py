@@ -74,6 +74,7 @@ from typing import Optional
 
 from . import common as C
 from . import contract as K
+from . import vprofile as VP
 
 USES_PREV = True            # the composer passes yesterday's S/R marks as `prev` (stickiness, BUILD-PLAN 1.5)
 
@@ -113,7 +114,23 @@ BIG_BONUS = 1.0
 CROSS_PEN = 0.4
 AGE_PEN, AGE_DIV = 0.75, 250.0
 STICKY_BONUS = 0.5
+RECENT_REACT_BONUS = 0.0    # r19 B2 item 9: a real reaction (a pivot, SEED_REACT+) in the last RECENT_REACT_BARS sessions
+RECENT_REACT_BARS = 63      # ... would rank a level over an equal one whose last reaction is older. MEASURED at 0.4: the
+                            # truth gate's Focus S/R credit fell 81.70 -> 80.00 (over its one-object limit), so it is OFF;
+                            # touch count and recency already rank through the recency-weighted count (_w) and AGE_PEN
 STICKY_TOL = 0.25           # ATR: yesterday's line or band within this of today's
+# r19 B3 item 14: volume-by-price shelves (v6/vprofile.py, the port of the chart's own volume profile) as S/R candidates:
+# the point of control and the top 1-2 high-volume nodes of the last year. A shelf within VP_MERGE_ATR (or the cluster
+# tolerance) of a level already found JOINS it (a tag, a hover phrase, the bonus): never a second line at that price.
+# A shelf with no level near it becomes its own candidate (one 'P' touch at the latest session that traded through it)
+# and competes in select() like every other level. The bonus is the shelf's only strength term (sr's own Profile above
+# stays the internal heavy-volume bonus, a different, log-binned measure; both read the same bars).
+USE_VP = True
+VP_MERGE_ATR = 0.5
+VP_BONUS = {"vp-poc": 2.0, "vp-node": 1.5}
+VP_HOST_BONUS = {"vp-poc": 1.0, "vp-node": 0.5}   # a level a shelf joined gains this much (the full VP_BONUS is a
+                            # lone shelf's whole strength). Measured: the full bonus on hosts +1.7 truth objects but it
+                            # re-ranked a few levels the rotation then found drawn off their touches; none: +0
 MIN_SCORE = 3.0
 MIN_NEAR = 2.5              # the nearest level per side (and an anchor) may be a little weaker
 NEAR_LOSES = 1.4           # ... unless a clashing one is this much stronger
@@ -188,6 +205,7 @@ LINES_ONLY = True           # fix round 12/07: a zone of touches is drawn as one
 ZONE_KEEP_ATR = 0.6         # ... unless it is this narrow (a tight shelf reads as one thick line)
 ZONE_KEEP_PCT = 0.02        # ... and this narrow in percent (GLW's 162-170 on a 9% ATR is a scatter, not a shelf)
 LINE_AT = "price"           # ... at the edge facing price ('near') or the medoid / extreme ('price')
+RAY_FRAME = 126             # r13 fix 11: compose.DEFAULT_VIEW_BARS (sr cannot import compose)
 RAY_STUB = 3                # a line whose history starts before the window starts this many bars before its
                             # first in-window test (TradingView rays start at the pivot, not the chart's left edge)
 
@@ -651,10 +669,72 @@ def _score(lv: Level, k: int) -> float:
          + (STRUCT_BONUS if any(t.startswith("structure") for t in tags)
             else BROKEN_BONUS if any(t.startswith("broken") for t in tags) else 0.0)
          + (EXT_BONUS if any(t.startswith(("52w", "ath")) for t in tags) else 0.0)
+         + _vp_bonus(lv)
          + (BIG_BONUS if "big" in tags else 0.0)
          - CROSS_PEN * max(0, lv.crosses - 1)
-         - AGE_PEN * (k - last) / AGE_DIV)
+         - AGE_PEN * (k - last) / AGE_DIV
+         + (RECENT_REACT_BONUS if any(t.kind in PIV and t.react >= SEED_REACT and k - t.k <= RECENT_REACT_BARS
+                                      for t in tests) else 0.0))
     return s
+
+
+def _vp_bonus(lv: "Level") -> float:
+    """r19 B3: a volume shelf's strength (the POC over a node); a joined level only when VP_HOST_BONUS."""
+    host = any(t.kind != "P" for t in lv.tests)
+    table = (VP_HOST_BONUS or {}) if host else VP_BONUS
+    return max((table.get(t, 0.0) for t in lv.tags), default=0.0)
+
+
+def add_shelves(S: C.Series, k: int, start: int, out: list, env: "Env", prof: "Profile") -> None:
+    """r19 B3 item 14: join each volume shelf to the level at its price, else add it as its own candidate (in place)."""
+    a = env.a or 1e-9
+    for sh in VP.shelves(S, k, start):
+        tag, p = "vp-" + sh["kind"], sh["price"]
+        reach = max(env.tol_pct * p, VP_MERGE_ATR * a)
+
+        def dist(lv):
+            lo, hi = lv.band if lv.band else (lv.lo, lv.hi)
+            return 0.0 if lo <= p <= hi else min(abs(p - lo), abs(p - hi))
+
+        near = [lv for lv in out if dist(lv) <= reach]
+        if near:
+            host = max(near, key=lambda lv: (lv.score, -dist(lv)))   # the strongest level there (the one drawn),
+                                                                         # never a weaker one the bonus would promote
+            if not any(t.startswith("vp-") for t in host.tags):
+                host.tags = host.tags + [tag]
+                _rescore(host, k)
+            continue
+        # a lone shelf is drawn on a real price (the chart's lines sit on a high or a low, never a row's middle): the
+        # high or low of the last year inside the row nearest its middle, from the latest session that made it
+        j0 = max(start, k - VP.SHELF_BARS + 1)
+        real = [(abs(x - p), -j, j, x) for j in range(j0, k + 1) for x in (S.h[j], S.l[j]) if sh["lo"] <= x <= sh["hi"]]
+        if not real:
+            continue
+        _, _, j, p = min(real)
+        sw = Swing(j, p, "P", 0.0, 0.0, 0, fresh=k - j < SIDE, vm=0.0)
+        lv = Level(price=p, lo=p, hi=p, tests=[sw], ep0={sw.key: j}, tags=[tag])
+        lv.band = (p, p)
+        tol = env.tol_pct * p
+        lv.crosses = len(_cross_bars(S, p, CROSS_FRAC * tol, j, k))
+        lv.hvn = prof.ratio(p - tol / 2, p + tol / 2)
+        lv.chop = _chop(S, lv, env)
+        _rescore(lv, k)
+        out.append(lv)
+
+
+def touch_facts(x: "Level", k: int) -> dict:
+    """r19 B2 item 9: the level's history as numbers: touches (episodes), reactions (pivot turns among them), the last
+    touch and how many sessions ago it was."""
+    tests = sorted(x.tests, key=lambda t: t.k)
+    last = tests[-1].k if tests else None
+    return {"touches": len(tests), "reactions": sum(1 for t in tests if t.kind in PIV),
+            "last_k": last, "last_ago": (k - last) if last is not None else None}
+
+
+def _ago(n: Optional[int]) -> str:
+    if n is None:
+        return ""
+    return "today" if n == 0 else "1 session ago" if n == 1 else "%d sessions ago" % n
 
 
 def _band_of(prices: list, center: float, a_here: float) -> tuple:
@@ -817,6 +897,8 @@ def candidates(S: C.Series, k: Optional[int] = None, prev: Optional[list] = None
                     lv = min(hit, key=lambda x: abs(x.price - p))
                     if tag not in lv.tags:
                         lv.tags = lv.tags + [tag]
+    if USE_VP:
+        add_shelves(S, k, start, out, env, prof)
     return out, env
 
 
@@ -980,7 +1062,7 @@ def _draw(x: Level, close: float, k: int) -> float:
     return v
 
 
-def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> list:
+def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None, relax: Optional[dict] = None) -> list:
     """Rule 6: what is shown. Returns the drawn levels, nearest first per side.
 
     1. ANCHORS: the latest swing low / high, the base floor / top (structure), the just-broken pivot, the ATH or
@@ -989,20 +1071,29 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
     3. The ATH anywhere in view (overhead supply on a stock far below its high).
     4. The rest by strength, discounted by distance; at most FAR_MAX a side farther than FAR_DIST.
     5. At most one level beyond the window per side.
-    Then shelves of one structure on one side are joined into one zone (_merge)."""
+    Then shelves of one structure on one side are joined into one zone (_merge).
+
+    `relax` (v6.13 sensitivity, SENS_RELAX): the soft gates loosened for the level 4-5 run (the trim, the per-side
+    and far counts, the score floors, the distance cap); None is the default read, unchanged."""
     k = env.k
     close = S.c[k]
     cap = cap or C.BUDGET["desktop"]["sr"]
+    r = relax or {}
+    min_score, min_near = r.get("min_score", MIN_SCORE), r.get("min_near", MIN_NEAR)
+    max_dist, max_side = r.get("max_dist", MAX_DIST), r.get("max_per_side", MAX_PER_SIDE)
+    far_max, near_n, far_pick = r.get("far_max", FAR_MAX), r.get("near_n", NEAR_N), r.get("far_pick", FAR_PICK)
+    near_dist, strength_dist = r.get("near_dist", NEAR_DIST), r.get("strength_dist", STRENGTH_DIST)
+    trim, side_trim = r.get("trim", TRIM), r.get("side_trim", SIDE_TRIM)
     sep = _sep(env)
     a = env.a
     pool = []
     beyond = {"R": [], "S": []}
     for lv in cands:
         lv.role = _side(lv, S, k)
-        if lv.score < MIN_NEAR and not any(t in lv.tags for t in ("ath", "52w-high", "hve", "gap-low", "gap-high",
+        if lv.score < min_near and not any(t in lv.tags for t in ("ath", "52w-high", "hve", "gap-low", "gap-high",
                                                                    "step-top", "step-low", "shelf-top", "shelf-low")):
             continue
-        if abs(lv.price - close) / close > MAX_DIST and "ath" not in lv.tags:
+        if abs(lv.price - close) / close > max_dist and "ath" not in lv.tags:
             continue                    # nobody draws a support 70% under price (IREN's 9.77 from a year before the run)
         if _in_view(lv, env):
             pool.append(lv)
@@ -1019,9 +1110,9 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
 
     def room(lv):
         mine = [u for u in kept if u.role == lv.role]
-        if len(kept) >= cap or len(mine) >= MAX_PER_SIDE:
+        if len(kept) >= cap or len(mine) >= max_side:
             return False
-        if dist(lv) > FAR_DIST and sum(1 for u in mine if dist(u) > FAR_DIST) >= FAR_MAX:
+        if dist(lv) > FAR_DIST and sum(1 for u in mine if dist(u) > FAR_DIST) >= far_max:
             return False
         return True
 
@@ -1063,23 +1154,23 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
             base = (b_lo, b_hi)
     if base:
         pool = [x for x in pool if x in kept or not (base[0] < x.price < base[1])]
-    # 2. the NEAR_N nearest per side; the very nearest may be a little weaker (MIN_NEAR)
+    # 2. the near_n nearest per side; the very nearest may be a little weaker (min_near)
     for side in ("S", "R"):
         mine = sorted((x for x in pool if x.role == side and x.chop < CHOP_MAX), key=dist)
         got = 0
         for x in mine:
-            if got >= NEAR_N:
+            if got >= near_n:
                 break
             if x in kept:
                 got += 1
                 continue
-            if dist(x) > NEAR_DIST:
+            if dist(x) > near_dist:
                 break
-            if got and x.score < MIN_SCORE:
+            if got and x.score < min_score:
                 continue
             # a much stronger clashing neighbour takes the slot
             rivals = [y for y in mine if y is not x and y not in kept and _clash(x, y, sep, a)
-                      and y.score >= NEAR_LOSES * x.score and y.score >= MIN_SCORE and free(y)]
+                      and y.score >= NEAR_LOSES * x.score and y.score >= min_score and free(y)]
             if (rivals and take(max(rivals, key=lambda y: y.score), "near")) or take(x, "near"):
                 got += 1
     # 3. the all-time high anywhere in view (else the 52-week high: CRWV's 138.25 when the ATH is off the chart)
@@ -1091,15 +1182,15 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
     for lv in sorted(pool, key=lambda x: -(x.score - DIST_PEN * max(0.0, dist(x) - DIST_FREE))):
         if len(kept) >= cap:
             break
-        if lv.score < MIN_SCORE or lv.chop >= CHOP_MAX or dist(lv) > STRENGTH_DIST:
+        if lv.score < min_score or lv.chop >= CHOP_MAX or dist(lv) > strength_dist:
             continue
         take(lv, "strength")
     for side in ("S", "R"):
         got = 0
-        for lv in sorted((x for x in pool if x.role == side and dist(x) > STRENGTH_DIST), key=lambda x: -_far_key(x, k)):
-            if got >= FAR_PICK or len(kept) >= cap:
+        for lv in sorted((x for x in pool if x.role == side and dist(x) > strength_dist), key=lambda x: -_far_key(x, k)):
+            if got >= far_pick or len(kept) >= cap:
                 break
-            if lv.score < MIN_SCORE or lv.chop >= CHOP_MAX:
+            if lv.score < min_score or lv.chop >= CHOP_MAX:
                 continue
             if take(lv, "far"):
                 got += 1
@@ -1108,21 +1199,21 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
         for lv in sorted(beyond[side], key=lambda x: -x.score):
             if take(lv, "beyond"):
                 break
-    if TRIM and len(kept) > TRIM:
+    if trim and len(kept) > trim:
         # over the trim the least drawable go, but the strongest historical level (the multi-year shelf: XLE's 47.26
-        # breakout, eight months back) keeps its place; at most SIDE_TRIM a side (fix round 12/07)
-        far = [x for x in kept if dist(x) > STRENGTH_DIST and x.score >= FAR_KEEP]
+        # breakout, eight months back) keeps its place; at most side_trim a side (fix round 12/07)
+        far = [x for x in kept if dist(x) > strength_dist and x.score >= FAR_KEEP]
         keep = [max(far, key=lambda x: x.score)] if far else []
         rest = sorted((x for x in kept if x not in keep), key=lambda x: -_draw(x, close, k))
         out = list(keep)
         for x in rest:
-            if len(out) >= TRIM:
+            if len(out) >= trim:
                 break
-            if sum(1 for u in out if u.role == x.role) < SIDE_TRIM[x.role]:
+            if sum(1 for u in out if u.role == x.role) < side_trim[x.role]:
                 out.append(x)
         kept = out
-    elif SIDE_TRIM:
-        kept = _side_trim(kept, close, k)
+    elif side_trim:
+        kept = _side_trim(kept, close, k, side_trim)
     kept.sort(key=lambda x: abs(x.price - close))
     return kept
 
@@ -1137,14 +1228,14 @@ def _far_key(x: Level, k: int) -> float:
     return x.score + (FAR_SHELF if shelf else 0.0) + (FAR_BASE if base else 0.0) - FAR_AGE * age
 
 
-def _side_trim(kept: list, close: float, k: int) -> list:
+def _side_trim(kept: list, close: float, k: int, side_trim: Optional[dict] = None) -> list:
     """Fix round 12/07 (the owner-proxy judge, D6/D7): a trader draws one or two lines a side, not three stacked
     within 25%. At most SIDE_TRIM a side, the most drawable first; the best level a side within SIDE_MIN_DIST always
     stays, so a chart far above its lows still shows the support under it (NVDA's November low)."""
     out = []
     for side in ("S", "R"):
         mine = sorted((x for x in kept if x.role == side), key=lambda x: -_draw(x, close, k))
-        out += mine[:SIDE_TRIM[side]]
+        out += mine[:(side_trim or SIDE_TRIM)[side]]
     return out
 
 
@@ -1262,15 +1353,22 @@ def _hover_text(x: Level, S: C.Series, k: int, start: int) -> str:
     asof = S.t(k)
     tests = sorted(x.tests, key=lambda t: t.k)
     piv = [t for t in tests if t.kind in PIV]
+    tf = touch_facts(x, k)
     if len(tests) >= 2:
-        head = "Tested %d times since %s" % (len(tests), _day(S.t(tests[0].k), asof))
+        r = tf["reactions"]
+        head = "Tested %d times since %s%s, last %s" % (
+            len(tests), _day(S.t(tests[0].k), asof),
+            " (%d reaction%s)" % (r, "" if r == 1 else "s") if r and r != len(tests) else "", _ago(tf["last_ago"]))
     else:
         t = tests[0]
         word = {"H": "Swing high", "L": "Swing low", "G": "Gap edge", "V": "Heaviest-volume close",
+                "P": "Volume shelf",
                 "D": "Gap-day low" if "gap-low" in x.tags else "Gap-day high"}[t.kind]
         if "big" in x.tags and t.kind in PIV:
             word = "Major high" if t.kind == "H" else "Major low"
         head = "%s of %s" % (word, _day(S.t(t.k), asof))
+        if t.kind == "P":
+            head = "Volume shelf at the %s %s" % ("high of" if S.h[t.k] == t.p else "low of", _day(S.t(t.k), asof))
     bits = []
     ew = _ext_words(x, S, k, start)
     if ew:
@@ -1303,7 +1401,11 @@ def _hover_text(x: Level, S: C.Series, k: int, start: int) -> str:
     gaps = [t for t in tests if t.kind == "G"]
     if gaps:
         bits.append("edge of the %s gap" % _day(S.t(gaps[-1].k + 1), asof))
-    if x.hvn >= HVN_RATIO:
+    if "vp-poc" in x.tags:
+        bits.insert(0, "the most traded price of the last year (volume shelf)")
+    elif "vp-node" in x.tags:
+        bits.insert(0, "a high-volume shelf of the last year")
+    elif x.hvn >= HVN_RATIO:
         bits.append("heavy volume traded here")
     lo, hi = x.band
     if lo <= S.c[k] <= hi and hi > lo:
@@ -1320,8 +1422,8 @@ def _ray_start(x: Level, S: C.Series, k: int, start: int) -> int:
     TradingView ray). One whose history is older starts RAY_STUB bars before its first test inside the window, else
     before the first window bar that traded at it: no full-width line through a year of unrelated price action (the
     years-old tests stay in detail.tests and the hover)."""
-    w0 = max(start, k - C.WINDOW + 1)
-    ks = sorted(t.k for t in x.tests)
+    w0 = max(start, k - RAY_FRAME + 1)      # r13 fix 11: the default FRAME, not the 252-bar window (a level whose first
+    ks = sorted(t.k for t in x.tests)       # counted test is older ran full width from the frame's left edge)
     if ks[0] >= w0:
         return ks[0]
     inside = [j for j in ks if j >= w0]
@@ -1400,6 +1502,12 @@ def to_mark(x: Level, S: C.Series, k: int, start: int, priority: int) -> dict:
     detail = {"tests": [S.t(t.k) for t in tests], "flip": x.flip, "tags": sorted(x.tags),
               "strength": round(x.score, 2), "near": C.rp(near), "touch_prices": [C.rp(t.p) for t in tests],
               "first_test": S.t(tests[0].k)}
+    tf = touch_facts(x, k)                     # r19 B2 item 9: touch count + recency (hover history, card)
+    detail.update({"touches": tf["touches"], "reactions": tf["reactions"],
+                   "last_touch": S.t(tf["last_k"]) if tf["last_k"] is not None else None, "last_ago": tf["last_ago"]})
+    vp = next((t[3:] for t in x.tags if t.startswith("vp-")), None)
+    if vp:
+        detail["shelf"] = vp                   # r19 B3: a volume shelf sits at this level ("poc" | "node")
     if x.sticky:
         detail["held_over"] = True
     if x.beyond:
@@ -1439,6 +1547,11 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
         if m["id"] not in seen:
             seen.add(m["id"])
             uniq.append(m)
+    if prev and HOLD_IDS:
+        try:
+            uniq = hold_identity(uniq, prev, S, k)
+        except Exception:  # noqa: BLE001  stability is a refinement; today's levels still ship
+            pass
     try:
         tag_structural(uniq, S, k)
     except Exception:  # noqa: BLE001  a tag is a hint; the levels still ship
@@ -1457,6 +1570,113 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
                 m["priority"] = PRIORITIES[min(i, len(PRIORITIES) - 1)]
             uniq = [m for m in uniq if m["role"] == "support"] + res
     out["marks"] = uniq
+    if SENS_EXTRAS:
+        try:
+            out["extra"] = sens_extras(S, prev, k, uniq)
+        except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
+            out["extra"] = []
+    return out
+
+
+# r15 H8 (stress audit: S/R day-over-day survival 59.6%, 29 levels re-issued under a new id within 2%, on-off-on
+# flicker): one-step identity and keep rules over yesterday's drawn levels (`prev`, the composer's yesterday run on the
+# same bars minus one: still a pure function of the bars). (1) A level today within HOLD_TOL of yesterday's level of
+# the same role takes yesterday's id (the same level, not a new one; its price is today's measurement: moving it to
+# yesterday's price cost Focus truth). (2) Yesterday's level that today
+# lost only on ranking is kept while no hard rule kills it: the close has not crossed it by HOLD_CROSS_ATR, it is within
+# HOLD_MAX_DIST of the close, and its side has room (MAX_PER_SIDE).
+HOLD_IDS = True
+HOLD_TOL_ATR, HOLD_TOL_PCT = 0.5, 0.02   # match: within max(0.5 ATR, 1%), never more than 2% of price
+HOLD_CROSS_ATR = 0.25
+HOLD_MAX_DIST = 0.15
+
+
+def _near_of(m: dict) -> float:
+    if m.get("lo") is not None and m.get("hi") is not None:
+        return float(m["hi"] if m["role"] == "support" else m["lo"])
+    return float(m["price"])
+
+
+def hold_identity(marks: list, prev: list, S: C.Series, k: int) -> list:
+    """H8 (module note above). Pure over today's marks, yesterday's and the bars."""
+    a = S.atr[k] or 1e-9
+    close = S.c[k]
+    olds = [m for m in prev or [] if m.get("area") == "sr" and m.get("type") in ("level", "band")
+            and not (m.get("detail") or {}).get("trigger")]
+    today_ids = {m["id"] for m in marks}
+    claimed = set()
+    out = []
+    for m in marks:
+        if m["id"] in {o["id"] for o in olds} or (m.get("detail") or {}).get("trigger") or m.get("type") not in ("level", "band"):
+            claimed.add(m["id"])
+            out.append(m)
+            continue
+        p = _near_of(m)
+        tol = min(HOLD_TOL_PCT * p, max(HOLD_TOL_ATR * a, 0.01 * p))
+        best = None
+        for o in olds:
+            if o["role"] != m["role"] or o["id"] in claimed or o["id"] in today_ids:
+                continue
+            d = abs(_near_of(o) - p)
+            if d <= tol and (best is None or d < best[0]):
+                best = (d, o)
+        if best is None:
+            out.append(m)
+            continue
+        o = best[1]
+        claimed.add(o["id"])
+        out.append(dict(m, id=o["id"]))       # the same level: yesterday's id, today's measured price
+    # (2) yesterday's levels lost only on ranking
+    for o in olds:
+        if o["id"] in claimed or any(x["id"] == o["id"] for x in out):
+            continue
+        p = _near_of(o)
+        side = [x for x in out if x["role"] == o["role"] and not (x.get("detail") or {}).get("trigger")]
+        crossed = (close < p - HOLD_CROSS_ATR * a) if o["role"] == "support" else (close > p + HOLD_CROSS_ATR * a)
+        if crossed or abs(p / close - 1) > HOLD_MAX_DIST or len(side) >= MAX_PER_SIDE:
+            continue
+        if any(abs(_near_of(x) - p) <= HOLD_TOL_ATR * a for x in out):
+            continue
+        out.append(dict(o, priority=min([x["priority"] for x in side] or [PRIORITIES[-1]]) - 1,
+                        detail=dict(o.get("detail") or {}, held=True)))
+    return out
+
+
+# v6.13 sensitivity (owner 12/08): the levels a member sees at levels 4-5 of the S/R control. The same candidates and the
+# same select() with the soft gates loosened; every level is still a real cluster of touches (rules 1-5 untouched).
+SENS_EXTRAS = True
+SENS_RELAX = {
+    # 4: the trims lifted (TRIM / SIDE_TRIM cut real levels to make room) and one more far level a side
+    4: {"trim": 0, "side_trim": {"R": 4, "S": 4}, "far_max": 3, "far_pick": 2},
+    # 5: everything over the near floor (MIN_NEAR instead of MIN_SCORE), farther from price, more a side
+    5: {"trim": 0, "side_trim": {"R": 7, "S": 7}, "far_max": 4, "far_pick": 3, "near_n": 5, "max_per_side": 7,
+        "min_score": MIN_NEAR, "min_near": 2.0, "max_dist": 0.55, "near_dist": 0.18, "strength_dist": 0.25},
+}
+SENS_CAP = {4: 10, 5: 14}         # the relaxed select's own cap (compose's ladder then decides what ships)
+SENS_PRIORITY = {4: 50, 5: 40}    # under every drawn level's priority (PRIORITIES ends at 55)
+SENS_DUP_ATR = 0.5                # an extra this near a drawn level is that level (compose C14d's LEVEL_DUP_ATR)
+
+
+def sens_extras(S: C.Series, prev: Optional[list], k: int, drawn: list) -> list:
+    """The level 4-5 S/R marks: what select() keeps with SENS_RELAX[4] then [5], minus anything at a drawn price.
+    Each mark carries `sens` 4 or 5 (compose re-stamps within the ladder)."""
+    close = S.c[k]
+    a = S.atr[k] or 1e-9
+    held = [float(m[x]) for m in drawn for x in ("price", "lo", "hi") if m.get(x) is not None]
+    seen = {m["id"] for m in drawn}
+    out = []
+    for lvl in (4, 5):
+        cands, env = candidates(S, k, prev)          # fresh: select() joins levels in place
+        kept = select(cands, S, env, cap=SENS_CAP[lvl], relax=SENS_RELAX[lvl])
+        for i, x in enumerate(sorted(kept, key=lambda x: abs(x.price - close))):
+            m = to_mark(x, S, k, env.start, max(30, SENS_PRIORITY[lvl] - 2 * i))
+            p = m.get("price") if m.get("price") is not None else m.get("lo")
+            if m["id"] in seen or p is None or any(abs(float(p) - q) <= SENS_DUP_ATR * a for q in held):
+                continue
+            m["sens"] = lvl
+            seen.add(m["id"])
+            held.append(float(p))
+            out.append(m)
     return out
 
 
@@ -1487,7 +1707,8 @@ def trigger_level(S: C.Series, k: int) -> Optional[dict]:
     return K.mark("sr", "level", "resistance", label, anchors=(C.rp(p), "trigger"), price=p, priority=PRIORITIES[-1],
                   hover_title="Resistance %s" % label[2:], hover_text=text, d0=S.t(j),
                   detail={"tests": [S.t(j)], "flip": False, "tags": ["trigger"], "trigger": kind,
-                          "structural": "pressing", "reason": kind})
+                          "structural": "pressing", "reason": kind,
+                          "touches": 1, "reactions": 0, "last_touch": S.t(j), "last_ago": k - j})
 
 
 STRUCT_TAG_ATR = 0.35       # v11: a drawn level this near a structural one (or within 1%) carries its kind

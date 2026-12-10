@@ -252,6 +252,18 @@
       ]
     },
     {
+      "key": "charts_density",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Board density",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/ChartsWorkspace.jsx"
+      ]
+    },
+    {
       "key": "charts_merged",
       "store": "server-preference",
       "scope": "cross-device",
@@ -385,6 +397,30 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/journal-2-0/components/metrics/MetricsDashboard.jsx"
+      ]
+    },
+    {
+      "key": "journal_boards",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "work",
+      "label": "Journal boards",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/board/useJournalBoards.js"
+      ]
+    },
+    {
+      "key": "journal_boards_tablet",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "work",
+      "label": "Journal boards (tablet)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/board/useJournalBoards.js"
       ]
     },
     {

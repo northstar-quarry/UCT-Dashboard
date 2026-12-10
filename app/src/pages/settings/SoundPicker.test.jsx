@@ -35,7 +35,7 @@ describe('<SoundPicker>', () => {
   it('the switch turns sound on and off; off still lets you hear the tones but greys them', () => {
     const onToggle = vi.fn()
     const { rerender } = render(<SoundPicker enabled value="chime" onPick={() => {}} onToggle={onToggle} />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Alert sound' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Alert sound' }))
     expect(onToggle).toHaveBeenCalledWith(false)
     rerender(<SoundPicker enabled={false} value="chime" onPick={() => {}} onToggle={onToggle} />)
     expect(screen.getByRole('radiogroup').getAttribute('data-off')).toBe('true')

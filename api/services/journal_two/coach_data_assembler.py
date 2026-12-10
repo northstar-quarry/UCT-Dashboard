@@ -38,6 +38,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
+from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
 def assemble_week(
@@ -51,9 +52,12 @@ def assemble_week(
     owned = conn is None
     conn = conn or get_connection()
     try:
-        week_start_dt = datetime.fromisoformat(week_start).replace(tzinfo=timezone.utc)
-        week_end_dt = week_start_dt + timedelta(days=5)   # exclusive: Mon..Fri = [start, start+5)
-        week_end_str = (week_end_dt - timedelta(days=1)).date().isoformat()
+        # ONE DEFINITION: a week is Monday to Friday by NEW YORK days, the same day every other
+        # Journal surface files a trade under. (It was UTC: a Friday after-hours exit past 8 PM
+        # New York is already Saturday in UTC and fell out of its own week.) Built per ET day, so
+        # the bounds stay at ET midnight across a daylight-saving change.
+        week_start_dt, week_end_dt = _et_bounds(week_start, 5)   # exclusive: Mon..Fri
+        week_end_str = (datetime.fromisoformat(week_start).date() + timedelta(days=4)).isoformat()
 
         trader_profile = _read_trader_profile(conn, user_id, account_id)
         memory = _recent_coach_memory(conn, user_id, account_id, limit=3)
@@ -65,7 +69,8 @@ def assemble_week(
         discipline_events = _discipline_events(conn, user_id, account_id, week_start_dt, week_end_dt)
         prior_trades = _trades_in_range(
             conn, user_id, account_id,
-            week_start_dt - timedelta(days=7), week_start_dt,
+            _et_bounds((datetime.fromisoformat(week_start).date() - timedelta(days=7)).isoformat(), 5)[0],
+            week_start_dt,
         )
         vs_last = _vs_last_week(aggregates, _aggregate_trades(prior_trades))
         feedback_signals = _feedback_signals(conn, user_id, account_id)
@@ -94,6 +99,36 @@ def assemble_week(
     finally:
         if owned:
             conn.close()
+
+
+def _et_bounds(day_iso: str, days: int) -> tuple[datetime, datetime]:
+    """[ET midnight of `day_iso`, ET midnight `days` later), as UTC datetimes."""
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    et = ZoneInfo("America/New_York")
+    d = datetime.fromisoformat(day_iso).date()
+    start = datetime.combine(d, time(0, 0), tzinfo=et)
+    end = datetime.combine(d + timedelta(days=days), time(0, 0), tzinfo=et)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
+
+def _true_r_by_ref(conn, user_id: str, refs: list[str]) -> dict[str, float]:
+    """The stop-free true R of each trade that has one (`j2_trade_excursions`), by trade ref."""
+    out: dict[str, float] = {}
+    refs = list(dict.fromkeys(refs))
+    for i in range(0, len(refs), 400):
+        part = refs[i:i + 400]
+        try:
+            rows = conn.execute(
+                "SELECT trade_ref, true_r FROM j2_trade_excursions WHERE user_id = ?"
+                f" AND trade_ref IN ({','.join('?' * len(part))})", [user_id, *part]).fetchall()
+        except sqlite3.OperationalError as e:
+            if "no such table" in str(e).lower():
+                return out
+            raise
+        out.update({r["trade_ref"]: float(r["true_r"]) for r in rows if r["true_r"] is not None})
+    return out
 
 
 def _read_trader_profile(conn, user_id: str, account_id: str) -> str:
@@ -152,9 +187,9 @@ def _trades_in_range(
     end_iso = end.isoformat()
     rows = conn.execute(
         f"""
-        SELECT t.symbol, t.side, t.shares, t.entry_price, t.exit_price,
+        SELECT t.id, t.external_id, t.symbol, t.side, t.shares, t.entry_price, t.exit_price,
                t.entry_date, t.exit_date,
-               t.original_stop, t.setup, t.notes, t.pnl_dollar, t.pnl_percent,
+               t.original_stop, t.setup, t.notes, t.pnl_dollar, t.fees, t.pnl_percent,
                t.r_multiple, t.hold_days, t.result,
                t.mistake_tags, t.emotion_tags, t.regime, t.source,
                t.account_id, a.name AS account_name
@@ -171,6 +206,11 @@ def _trades_in_range(
     ).fetchall()
     if limit:
         rows = list(reversed(rows))
+    # ONE DEFINITION (analytics._effective_r_map, the widgets' R): a trade's R is its stop-based
+    # R when it has a real stop, else the stop-free true R. A broker import stores no stop, so
+    # without this every R figure the coach reads was starved on a synced book.
+    true_r = _true_r_by_ref(conn, user_id, [trade_ref_for_row(r) for r in rows
+                                            if r["r_multiple"] is None])
     out = []
     for r in rows:
         out.append({
@@ -184,9 +224,18 @@ def _trades_in_range(
             "original_stop": float(r["original_stop"]) if r["original_stop"] is not None else None,
             "setup": r["setup"],
             "notes": r["notes"],
-            "pnl_dollar": float(r["pnl_dollar"]) if r["pnl_dollar"] is not None else None,
+            # One definition (journal_two.measures): a trade's result is NET, what it made after
+            # its fees. Every reader of this row (the totals, the arcs, the coach's prompts) calls
+            # this figure the trade's P&L, so it is the net one; the gross is kept beside it.
+            "pnl_dollar": (float(r["pnl_dollar"]) - float(r["fees"] or 0))
+            if r["pnl_dollar"] is not None else None,
+            "gross_pnl_dollar": float(r["pnl_dollar"]) if r["pnl_dollar"] is not None else None,
+            "fees": float(r["fees"] or 0),
             "pnl_percent": float(r["pnl_percent"]) if r["pnl_percent"] is not None else None,
-            "r_multiple": float(r["r_multiple"]) if r["r_multiple"] is not None else None,
+            "r_multiple": (float(r["r_multiple"]) if r["r_multiple"] is not None
+                           else true_r.get(trade_ref_for_row(r))),
+            "r_source": ("stop" if r["r_multiple"] is not None
+                         else "true_r" if trade_ref_for_row(r) in true_r else None),
             "hold_days": r["hold_days"],
             "result": r["result"],
             "mistake_tags": _parse_json_list(r["mistake_tags"]),
@@ -231,9 +280,14 @@ def _aggregate_trades(trades: list[dict]) -> dict:
     net_pnl = sum(pnls) if pnls else 0.0
     pcts = [t["pnl_percent"] for t in trades if t["pnl_percent"] is not None]
     net_pct = sum(pcts) if pcts else 0.0
-    gross_wins = sum(p for p in pnls if p > 0)
-    gross_losses = abs(sum(p for p in pnls if p < 0))
-    profit_factor = (gross_wins / gross_losses) if gross_losses > 0 else None
+    # The one profit factor (measures._profit_factor): a win or a loss is the trade's STORED
+    # result (a breakeven is on neither side); capped at 5, and 5 with wins and no losses.
+    sum_wins = sum(p for p in (t["pnl_dollar"] or 0 for t in trades if t["result"] == "Win") if p > 0)
+    sum_losses = abs(sum(p for p in (t["pnl_dollar"] or 0 for t in trades if t["result"] == "Loss") if p < 0))
+    if sum_losses <= 1e-9:
+        profit_factor = 5.0 if sum_wins > 0 else None
+    else:
+        profit_factor = min(sum_wins / sum_losses, 5.0)
     return {
         "trade_count": len(trades),
         "wins": wins, "losses": losses, "bes": bes,
@@ -360,7 +414,7 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
     rows = conn.execute(
         """
         SELECT shares, entry_price, original_stop, side, setup, result,
-               pnl_dollar, exit_date
+               pnl_dollar, fees, exit_date, trading_day_et
           FROM j2_trades
          WHERE user_id = ? AND account_id = ?
            AND exit_date >= ? AND exit_date < ?
@@ -398,12 +452,14 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
         if cooling_off_min is not None and (r["result"] or "") == "Loss":
             cooling_off_fires += 1
         # Day P&L bucket
+        # The ET trading day (filters._DAY: the stamped day, else the exit date) and the NET result,
+        # so a day here is the day the calendar shows.
         try:
-            d = r["exit_date"][:10]   # ISO date prefix
+            d = r["trading_day_et"] or r["exit_date"][:10]
         except Exception:
             d = None
         if d:
-            daily_pnl[d] = daily_pnl.get(d, 0.0) + float(r["pnl_dollar"] or 0)
+            daily_pnl[d] = daily_pnl.get(d, 0.0) + float(r["pnl_dollar"] or 0) - float(r["fees"] or 0)
 
     daily_loss_lockouts = 0
     if daily_loss_pct is not None and account_size > 0:

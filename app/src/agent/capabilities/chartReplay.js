@@ -1,17 +1,17 @@
 // ── CHART REPLAY: the bar replay's playback (Charts execution family, 2026-11-12) ─────────────────────────────────────────
 //
-// TWO "replays" exist on /charts, and they are different features:
-//   · Tools → Replay Mode (ChartsWorkspace replayCutoff → StockChart's `replayCutoff` prop): ONE workspace cutoff date; every
-//     chart hides the bars after it. That is chart.replay ("replay as of Oct 15", "go back to Oct 15", "exit Replay Mode").
-//   · The chart toolbar's Replay / Time Machine button (StockChart's LOCAL replayMode / replayIndex / replayPlaying /
-//     replaySpeed): ONE chart plays its own bars forward from a scrubber position, with the replay bar's ⏮ « ‹ ▶/⏸ › » ⏭,
-//     the scrubber and 1× / 5× / 20×. That is THIS action, chartReplay.playback.
-// They compose (StockChart slices to the scrubber, then hides what is after the cutoff); neither writes the other.
+// ONE replay exists on /charts (owner 12-08: the step bar replaced the toolbar's old index-based Replay / Time Machine bar):
+// Tools → Replay Mode, the toolbar's Replay button and the Scanner's "Replay this day" all start the workspace's date replay
+// (ChartsWorkspace replayCutoff → StockChart's cutoff): every chart hides the bars after ONE day. Two actions reach it:
+//   · chart.replay — the DAY: "replay as of Oct 15", "go back to Oct 15", "exit Replay Mode".
+//   · THIS action, chartReplay.playback — the step bar's controls on ONE chart: start, ‹ › (a candle on D / W / M, a
+//     candle on intraday too), ▶ / ⏸, the speed (1x / 2x / 5x / 10x), exit. A step moves the shared day, so every
+//     linked chart follows.
 //
-// Every op runs the replay bar's OWN handler (StockChart replayToggle / replayPlayPause / replayStep / replayIndexChange /
-// setReplaySpeed), reached through onDateNavApi.replay → ChartPane.viewDo('replay'), and is read back from
-// getDateMeta().replay (on, playing, speed, scrubber index): the receipt exists only once the chart's state says so.
-// Nothing is saved: the replay is a transient view (it resets on a symbol or timeframe change).
+// Every op runs the step bar's OWN handler (StockChart replayDo → the workspace's replay doors), reached through
+// onDateNavApi.replay → ChartPane.viewDo('replay'), and is read back from getDateMeta().replay (on, playing, speed, the
+// newest shown bar's index in the chart's loaded bars): the receipt exists only once the chart's state says so.
+// Nothing is saved: the replay is a transient view.
 //
 // Undo, honestly: start ↔ exit, a step / jump and a speed are restorable exactly (the scrubber index and the speed are
 // plain state; an exit's Undo re-enters and puts the scrubber back). Play and pause have no Undo (the bar keeps moving),
@@ -20,15 +20,16 @@
 
 import { registerCapability } from '../capabilities'
 import { resolveDateWord, dayWord, isoDayMs } from '../dateWords'
+import { REPLAY_SPEEDS } from '../../components/chart/replayStepper'
 
 export const REPLAY_ACTION = 'chartReplay.playback'
 const OPS = ['enter', 'exit', 'play', 'pause', 'forward', 'back', 'first', 'last', 'date', 'speed']
-export const REPLAY_SPEEDS = [1, 5, 20]
+export { REPLAY_SPEEDS }
 const MAX_STEP = 500
 const DAY_MS = 86400000
 
-export const NO_REPLAY = 'The bar replay (the Replay / Time Machine button) isn’t available on that chart here — it is on a chart’s own toolbar on the Charts board, not in a Multi Chart cell or on the phone chart. For Replay Mode as of a date, say “replay as of <date>”.'
-const NOT_IN_REPLAY = 'This chart isn’t in bar replay. Say “start the bar replay” first (it opens paused, part-way back in the history) — or, for Replay Mode as of a date, “replay as of <date>”.'
+export const NO_REPLAY = 'The replay step bar (a chart’s Replay button) isn’t available on that chart here — it is on a chart’s own toolbar on the Charts board, not in a Multi Chart cell or on the phone chart. For Replay Mode as of a date, say “replay as of <date>”.'
+const NOT_IN_REPLAY = 'Replay isn’t on. Say “start the bar replay” first (it opens paused, part-way back in the history) — or, for Replay Mode as of a date, “replay as of <date>”.'
 const NOT_READY = 'That chart hasn’t finished loading, so I can’t read its replay yet. Try again in a moment.'
 export const REPLAY_NO_UNDO = 'Replay playback has no Undo for that: play, pause, or anything done while it was playing moves on by itself. Use the replay bar (or ask me) to move it.'
 
@@ -43,7 +44,6 @@ const NAMES_CUTOFF = /\breplay mode\b|\bas of\b|\bcutoff\b|\bevery chart\b|\ball
 const NAMES_BAR = /\btime machine\b|\bbar replay\b|\breplay bar\b|\bplayback\b|\bbar[- ]by[- ]bar\b/
 export const BARE_EXIT = /^(?:please )?(?:exit|stop|leave|end|quit|close|cancel|kill|turn off|switch off|get out of)(?: out of)? (?:the |my |this |that )?replay(?: now)?$|^(?:turn|switch) (?:the |my )?replay off$|^(?:the )?replay off$|^(?:i'?m |we'?re )?done with (?:the )?replay$/
 export const NONE_RUNNING = 'No replay is running: no chart’s bar replay (Replay / Time Machine) is on, and Replay Mode is off. Nothing was changed.'
-export const bothAsk = (cut) => `Two replays are on: a chart’s bar replay (its Replay / Time Machine button) and Replay Mode as of ${dayWord(cut)} on every chart. Which should I exit — the bar replay, or Replay Mode? Say “exit the bar replay” or “exit Replay Mode”. Nothing was changed.`
 const noBarOn = (cut) => `No chart’s bar replay is on${cut ? ` — Replay Mode (as of ${dayWord(cut)}, on every chart) is: say “exit Replay Mode” for that` : ''}. Nothing was changed.`
 const NO_CUTOFF_ON = 'Replay Mode is off — a chart’s bar replay (Replay / Time Machine) is on: say “exit the bar replay” for that. Nothing was changed.'
 const NOT_THE_CUTOFF = 'That is a chart’s bar replay (Replay / Time Machine), not Replay Mode: say “exit the bar replay” for it. Nothing was changed.'
@@ -61,10 +61,9 @@ export function exitVerdict(words, host) {
   const { bar, cutoff } = replaysOn(host)
   if (!bar.length && !cutoff) return { say: NONE_RUNNING }
   let use = nb && !nc ? 'bar' : nc && !nb ? 'cutoff' : null
-  if (!use) {
-    if (bar.length && cutoff) return { say: bothAsk(cutoff), ask: true }
-    use = bar.length ? 'bar' : 'cutoff'
-  }
+  // (owner 12-08) ONE replay: a chart's step bar IS Replay Mode, so an exit that names neither ends it as Replay Mode
+  // (every chart) — there is no second replay to ask about
+  if (!use) use = cutoff ? 'cutoff' : 'bar'
   if (use === 'bar' && !bar.length) return { say: noBarOn(cutoff) }
   if (use === 'cutoff' && !cutoff) return { say: NO_CUTOFF_ON }
   return { use, bar, cutoff }
@@ -76,6 +75,8 @@ export function exitGuard(isExit, mine) {
     const v = exitVerdict(words, host)
     if (v.say) return { refuse: v.say }
     if (v.use === mine) return null
+    // the step bar and Replay Mode are the same replay: either action's exit ends it
+    if (v.cutoff && v.bar?.length) return null
     return { refuse: mine === 'bar' ? notTheBar(v.cutoff) : NOT_THE_CUTOFF }
   }
 }
@@ -210,8 +211,8 @@ function describe(b, a, { op, bars, speed } = {}) {
   if (!vd) return null
   const r = b.view.replay, w = vd.want, n = r.total
   switch (op) {
-    case 'enter': return 'Started the bar replay on this chart (the Replay / Time Machine button): it opens paused, part-way back in its history, with the later bars hidden until you play or step (a view only; nothing is saved)'
-    case 'exit': return 'Exited the bar replay on this chart: every bar is back'
+    case 'enter': return 'Started Replay on the charts (the step bar): it opens paused, part-way back in this chart’s history, with the later bars hidden until you play or step (a view only; nothing is saved)'
+    case 'exit': return 'Exited Replay: every bar is back on every chart'
     case 'play': return `Started playing the bar replay at ${r.speed}× from ${at(r.index ?? 0, n)}`
     case 'pause': return 'Paused the bar replay on this chart'
     case 'forward': case 'back': return `Stepped the bar replay ${op} ${barWord(bars)}${'index' in w ? ` (now ${at(w.index, n)})` : ' and paused it'}`
@@ -241,8 +242,8 @@ export function registerChartReplayCapabilities() {
   registerCapability({
     target: 'chart', surfaces: ['charts'], available: (ctx) => ctx.surface === 'charts',
     name: REPLAY_ACTION,
-    summary: `ONE chart's bar replay (its toolbar's Replay / Time Machine button and replay bar): start it, play, pause, step forward or back by bars, jump to its first or last bar or to a date, speed ${REPLAY_SPEEDS.map(s => `${s}×`).join(' / ')}, exit. A view only; nothing is saved. Undo for start, exit, steps, jumps and speed; none for play / pause.`,
-    hints: 'op: enter (start / open the bar replay) | play (resume) | pause | forward | back (bars = how many, 1 when unsaid; "next bar" = forward 1) | first | last | date (date = YYYY-MM-DD or a day word: scrub there) | speed (speed = 1, 5 or 20) | exit. bars / date / speed null unless their op. "Replay as of <date>" / "go back to <date>" / Replay Mode = chart.replay (the cutoff). "Next bar" / step with NO bar replay on = chartSetup.stepBars. Replaying a tutorial, video or alert is not this.',
+    summary: `The replay step bar on a chart (its toolbar’s Replay button; the same one replay as Replay Mode, shown on every chart): start it, play, pause, step forward or back by bars (one candle on every timeframe), jump to its first or last bar or to a date, speed ${REPLAY_SPEEDS.map(s => `${s}×`).join(' / ')}, exit. A view only; nothing is saved. Undo for start, exit, steps, jumps and speed; none for play / pause.`,
+    hints: 'op: enter (start / open the bar replay) | play (resume) | pause | forward | back (bars = how many, 1 when unsaid; "next bar" = forward 1) | first | last | date (date = YYYY-MM-DD or a day word: scrub there) | speed (speed = 1, 2, 5 or 10) | exit. bars / date / speed null unless their op. "Replay as of <date>" / "go back to <date>" / Replay Mode = chart.replay (the cutoff). "Next bar" / step with NO bar replay on = chartSetup.stepBars. Replaying a tutorial, video or alert is not this.',
     args: { type: 'object', properties: { op: { type: 'string', enum: OPS }, bars: { type: ['integer', 'null'] }, date: { type: ['string', 'null'] }, speed: { type: ['integer', 'null'], enum: [...REPLAY_SPEEDS, null] } }, required: ['op', 'bars', 'date', 'speed'], additionalProperties: false },
     undoNote: REPLAY_NO_UNDO,
     // "exit / stop the replay": which replay is decided from state (exitVerdict), on the fast path and for every plan

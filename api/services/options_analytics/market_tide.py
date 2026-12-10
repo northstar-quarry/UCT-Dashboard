@@ -33,16 +33,26 @@ WHERE IT COMES FROM
   tape's `X-Flow-Version` per source; in RTH, a tape more than TAPE_BEHIND_S behind the clock is
   named in `partial_reasons` and the build is retried after RETRY_BEHIND_S instead of TTL_S. A
   refresh that fails is recorded (`refresh_error`) instead of being swallowed.
+⛔ THE JOBS MOVE-OUT (2026-12-08, `jobs_split.MOVABLE["market_tide_rth_warm"]`): the RTH warm may run in web's
+  non-serving jobs process. There it rebuilds every scope about once per TTL_S (`start_in_jobs`) and writes each
+  answer, with the extras of the same build, atomically to `<DATA_DIR>/market_tide/<scope>.json`. Every request-side
+  reader goes through `get` / `extras`: while the jobs process produces, `get` serves that file (re-read only when
+  its (mtime, size) changes) and never starts a build, unless it is PRODUCER_GRACE_S old (outside RTH, or a dead
+  producer): then the leader builds exactly as before. The tape read already goes to flow-worker when
+  FLOW_READS_PROXY_ENABLED=1 (`_flow_base_url`), so the jobs process does not route it through the leader.
 """
 from __future__ import annotations
 
 import csv
 import datetime as _dt
+import json
 import os
 import threading
 import time
 from typing import Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
+
+from api.services import jobs_split
 
 _ET = ZoneInfo("America/New_York")
 TTL_S = 60.0
@@ -312,11 +322,71 @@ _REFRESHING: set = set()
 _ERRORS: dict = {}         # scope -> {"at": iso, "error": text} of the last failed refresh
 
 
+#: The jobs move-out: this task's name in WEB_JOBS_MOVED.
+JOB_NAME = "market_tide_rth_warm"
+#: While the jobs process produces the tide, a reader builds it itself only once the persisted answer is this old.
+#: The producer rebuilds about every TTL_S in RTH, so 180 s = three missed rounds; outside RTH it stops (as the
+#: leader's warm did) and the leader builds on request, as before.
+PRODUCER_GRACE_S = 180.0
+_DISK_SEEN: dict = {}      # scope -> (mtime_ns, size) of the persisted answer last read here
+_FROM_DISK: set = set()    # scopes whose _CACHE entry is the jobs process's persisted answer
+
+
 def clear_cache() -> None:
     _CACHE.clear()
     _EXTRAS.clear()
     _REFRESHING.clear()
     _ERRORS.clear()
+    _DISK_SEEN.clear()
+    _FROM_DISK.clear()
+
+
+def _persist_path(scope: str) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "market_tide", f"{scope}.json")
+
+
+def _save(scope: str, payload: dict, ext: Optional[dict]) -> None:
+    """The jobs process's answer for `scope` on the volume: written to a temp name, then renamed (never torn)."""
+    p = _persist_path(scope)
+    tmp = f"{p}.tmp-{os.getpid()}-{threading.get_ident()}"
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"built_at": time.time(), "payload": payload, "extras": ext}, f, separators=(",", ":"))
+        os.replace(tmp, p)
+    except (OSError, TypeError, ValueError) as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        import logging
+        logging.getLogger(__name__).warning("[market-tide] could not persist %s: %s", scope, e)
+
+
+def _load_persisted(scope: str) -> None:
+    """A reader that is not the producer: take the persisted answer when the file changed and it is newer than the
+    one held (one stat per call; the JSON is parsed only after the producer wrote a new one)."""
+    try:
+        st = os.stat(_persist_path(scope))
+    except OSError:
+        return
+    sig = (st.st_mtime_ns, st.st_size)
+    if _DISK_SEEN.get(scope) == sig:
+        return
+    _DISK_SEEN[scope] = sig
+    try:
+        with open(_persist_path(scope), encoding="utf-8") as f:
+            d = json.load(f)
+        age = max(0.0, time.time() - float(d["built_at"]))
+        payload, ext = d["payload"], d.get("extras")
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    hit = _CACHE.get(scope)
+    if hit is None or time.monotonic() - hit[0] > age:
+        if ext is not None:
+            _EXTRAS[scope] = ext
+        _CACHE[scope] = (time.monotonic() - age, payload)
+        _FROM_DISK.add(scope)
 
 
 def _ttl(payload: dict) -> float:
@@ -339,7 +409,11 @@ def extras(scope: str = "all") -> dict:
 def _refresh(scope: str) -> None:
     try:
         with _LOCKS[scope]:
-            _CACHE[scope] = (time.monotonic(), build(scope))
+            payload = build(scope)
+            _CACHE[scope] = (time.monotonic(), payload)
+            _FROM_DISK.discard(scope)
+            if jobs_split.in_jobs_process:
+                _save(scope, payload, _EXTRAS.get(scope))
         _ERRORS.pop(scope, None)
     except Exception as e:  # noqa: BLE001 -- the stale answer stays and SAYS why; next request retries
         _ERRORS[scope] = {"at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
@@ -358,7 +432,10 @@ def warm_rth(now: Optional[_dt.datetime] = None) -> dict:
     Also the instrument for the larger lag: when the tape feeding a scope runs more than
     TAPE_BEHIND_S behind the clock, a WARNING names the scope and the tape's last minute, so the
     tape-side delay (flow_router's stale-while-revalidate) shows in the log with timestamps.
-    Returns {scope: "built" | "skipped" | "error: ..."} for the job's own log line."""
+    Returns {scope: "built" | "skipped" | "error: ..."} for the job's own log line ("moved" for every scope on the
+    leader while the jobs process produces the tide)."""
+    if not jobs_split.produces_here(JOB_NAME):
+        return {s: "moved" for s in SCOPES}
     now_et = (now or _now()).astimezone(_ET)
     out = {}
     if today_session(now_et) is None or (now_et.hour, now_et.minute) >= (16, 15):
@@ -387,6 +464,15 @@ def get(scope: str = "all") -> dict:
     background thread rebuilds. Absent: built now (callers share one build)."""
     if scope not in SCOPES:
         raise ValueError(f"scope must be one of {', '.join(SCOPES)}")
+    if not jobs_split.produces_here(JOB_NAME):
+        # The jobs process produces the tide: serve what it persisted; build here only once that is
+        # PRODUCER_GRACE_S old (then everything below runs exactly as before).
+        _load_persisted(scope)
+        hit = _CACHE.get(scope)
+        if hit is not None and scope in _FROM_DISK:
+            age = time.monotonic() - hit[0]
+            if age < PRODUCER_GRACE_S:
+                return {**hit[1], "cache_age_s": round(age, 1), "stale": age >= TTL_S}
     hit = _CACHE.get(scope)
     if hit is not None:
         age = time.monotonic() - hit[0]
@@ -405,3 +491,37 @@ def get(scope: str = "all") -> dict:
             hit = (time.monotonic(), build(scope))
             _CACHE[scope] = hit
     return {**hit[1], "cache_age_s": round(time.monotonic() - hit[0], 1), "stale": False}
+
+
+# ── where the RTH warm runs (api/services/jobs_split.py) ─────────────────────────
+
+def _jobs_round() -> float:
+    """One round in the jobs process: `warm_rth`, then the seconds until the next one, so the oldest answer it
+    persisted is rebuilt before it is TTL_S old (sooner while a tape runs behind, `_ttl`). Never raises."""
+    t0 = time.monotonic()
+    try:
+        out = warm_rth()
+        if any(v != "closed" for v in out.values()):
+            print(f"[web-jobs] market tide: {out}", flush=True)
+    except Exception as e:  # noqa: BLE001 -- the next round tries again
+        print(f"[web-jobs] market tide failed: {type(e).__name__}: {e}", flush=True)
+    ttl = min([_ttl(hit[1]) for hit in list(_CACHE.values())] or [TTL_S])
+    return max(5.0, ttl - (time.monotonic() - t0) - 5.0)
+
+
+def start_in_jobs() -> None:
+    """The jobs process's starter (jobs_split.MOVABLE): `warm_rth` on its own thread, about once per TTL_S (it owns
+    the 09:30/16:15 and holiday boundaries; outside them a round reads nothing)."""
+    def _loop():
+        while True:
+            time.sleep(_jobs_round())
+
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), name="web-jobs-market-tide", daemon=True).start()
+
+
+def start_after_handback() -> None:
+    """The hand-back registration (jobs_split.on_handback): the leader's 2-min cron resumes by itself
+    (`warm_rth` asks `produces_here` each run); this runs the first round now."""
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(warm_rth), name="market-tide-handback", daemon=True).start()

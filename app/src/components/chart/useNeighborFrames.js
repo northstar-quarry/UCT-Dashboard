@@ -128,10 +128,10 @@ export function deriveVolMa(sessionApplied, r) {
  * `prepareRow` asks for too, so its rows are prepared like a native chart's.
  */
 export function neighborPlainOf({
-  hasOverride, replayMode, replayIndex, replayCutoff, exactDateRange, sessionCandleActive,
+  hasOverride, replayCutoff, exactDateRange, sessionCandleActive,
   sessionBars, filteredBars, sessionAppliedBars,
 }) {
-  return !hasOverride && !replayMode && replayIndex == null && !replayCutoff
+  return !hasOverride && !replayCutoff
     && !exactDateRange && !sessionCandleActive && filteredBars === sessionBars && sessionAppliedBars === filteredBars
 }
 

@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { WidgetDockContext } from '../../pages/charts/density/widgetDock'
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
 import { CHART_DEFAULTS } from './chartDefaults'
@@ -49,6 +50,7 @@ import { keepIndicatorState } from './indicatorPreservation'
 import { recordIndicatorChange } from './indicatorHistoryStore'
 import TypeGlyph from './ChartTypeGlyph'
 import ChoiceMenu from './ChoiceMenu'
+import WidgetSettingsSection, { useWidgetLook, ChartsOnBoardSection } from '../../pages/charts/density/WidgetSettingsSection'
 import { APPEARANCE_SECTION_KEYS } from './chartAppearance'
 import Switch from '../ui/Switch'
 import { PANE_LOOK } from './pane/paneLook'
@@ -234,6 +236,9 @@ const SETTINGS_TABS = [
   ['indicators', 'Indicators', 'wave'],
   ['header', 'Header & legend', 'rows'],
   ['markers', 'Markers', 'pin'],
+  // Widgets (owner 12-07): every widget's look and spacing on the /charts board. Shown only on the board
+  // (WidgetLookContext present); a chart anywhere else has no board to style.
+  ['widgets', 'Widgets', 'columns'],
 ]
 const TAB_LABEL = Object.fromEntries(SETTINGS_TABS.map(([id, label]) => [id, label]))
 // "Reset this section" (owner 11-15): the settings keys each section's own controls write. A reset puts
@@ -258,6 +263,7 @@ const SETTINGS_TARGET_TAB = {
   header: 'header',
   'header:add': 'header',
   'header:custom': 'header',
+  widgets: 'widgets',
 }
 // When the on-chart OHLCV legend shows. ⚠️ The VALUES are not written here —
 // `LEGEND_MODES` is the enumeration, and this only supplies each one's label and
@@ -360,6 +366,10 @@ function ChartSettingsModal({
   const volumeRef = useRef(null)      // Volume group (Indicators) — for scrollTo='volume'
   const dragRef = useRef(null)
   const [activeTab, setActiveTab] = useState('price') // 'price' | 'canvas'
+  const widgetLook = useWidgetLook()
+  const widgetDockOn = !!useContext(WidgetDockContext)
+  // Widget settings moved to its own window on the board (spike 2026-12-07); kept here only off the board's dock.
+  const visibleTabs = widgetLook && !widgetDockOn ? SETTINGS_TABS : SETTINGS_TABS.filter(([id]) => id !== 'widgets')
   const [activeTarget, setActiveTarget] = useState(null) // { target, label }
   const [panelPos, setPanelPos] = useState(null)
   const [pos, setPos] = useState(null) // dragged modal position {left, top}; null = centered
@@ -1154,7 +1164,7 @@ function ChartSettingsModal({
             <span className={styles.title}>{title}</span>
           </div>
           <div className={styles.tabs} role="tablist" aria-orientation="vertical">
-          {SETTINGS_TABS.map(([id, label, icon]) => (
+          {visibleTabs.map(([id, label, icon]) => (
             <button
               key={id}
               type="button"
@@ -1200,27 +1210,8 @@ function ChartSettingsModal({
               )}
             </div>
           )}
-          {/* "Widgets match this chart" (owner 11-27): a LIVE link — every widget on the board wears this
-              chart's background, gradient and up/down colours and keeps following it. Same door object as
-              "Apply to all charts"; absent off the workspace. */}
-          {applyToAllCharts?.matchWidgets && (() => {
-            const mw = applyToAllCharts.matchWidgets
-            const on = mw.isOn()
-            return (
-              <div className={styles.applyAll} data-match-widgets="">
-                <button
-                  type="button"
-                  className={styles.tplBtn}
-                  aria-pressed={on}
-                  data-guide="chartSettings.matchWidgets"
-                  title={on
-                    ? 'Widgets follow this chart’s background and colours. Click to stop.'
-                    : 'Make every widget on this board wear this chart’s background, gradient and colours, and follow it when you change it.'}
-                  onClick={() => mw.set(!on)}
-                ><UIcon name={on ? 'check' : 'link'} size={14} gold={false} aria-hidden="true" /><span>{on ? 'Widgets match this chart' : 'Match widgets to this chart'}</span></button>
-              </div>
-            )
-          })()}
+          {/* ⚰️ "Widgets match this chart" (12-09): widget colors are set in ONE place, Widget settings → Board →
+              Colors → Match the chart. Chart settings sets charts only. */}
           <div className={styles.tplMenuWrap}>
             <button
               data-guide="chartSettings.templates"
@@ -1345,6 +1336,7 @@ function ChartSettingsModal({
             if (!row || row.hasAttribute('data-soon') || e.target.closest('button, input, select, a, [role="switch"], [role="option"]')) return
             row.querySelector('[role="switch"]:not([disabled]):not([aria-disabled="true"])')?.click()
           }}>
+          {activeTab === 'widgets' && <WidgetSettingsSection ms={styles} />}
           {activeTab === 'canvas' && (<>
           <section className={styles.section}>
             <div className={styles.sectionLabel}>Background</div>
@@ -1847,6 +1839,9 @@ function ChartSettingsModal({
           </section>
           {/* Timeframes/Favorites are managed on the chart's own timeframe menu (the
               ⌄ button) — star to favorite there; no separate settings section. */}
+          {/* Chart header, drawing tools, legend and range buttons for every chart on the board (owner 12-09: moved
+              here from Widget settings). Only on the /charts board. */}
+          <ChartsOnBoardSection ms={styles} />
           </>)}
           {activeTab === 'markers' && (<>
           <section className={styles.section}>
@@ -2141,7 +2136,6 @@ function ChartSettingsModal({
         onClose={() => setThemesOpen(false)}
         onApply={applyTheme}
         canApplyAll={!!onApplyThemeAll}
-        canApplyAllWidgets={!!onApplyThemeAllWidgets}
         currentSettings={settings}
         themeVars={themeVars}
       />

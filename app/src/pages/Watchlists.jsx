@@ -26,6 +26,7 @@
 //     you chose yourself will happily exercise code no user can reach — that
 //     mistake already cost one design rework (2026-07-31).
 //
+import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal, flushSync } from 'react-dom'
@@ -629,7 +630,7 @@ const WatchRow = React.memo(function WatchRow({
       return (
         <span key="sym" className={styles.symCell} style={isMember ? { paddingLeft: 20 } : undefined} {...(wlId ? rowMenuBind : {})}>
           {flagBadge}
-          {showLogos && <span className={styles.rowLogo}><CompanyLogo sym={sym} name={name} size={logoSize} round brandMark={brandMark} deferSrc={deferLogo} /></span>}
+          {showLogos && <span className={styles.rowLogo} data-logo-slot=""><CompanyLogo sym={sym} name={name} size={logoSize} round brandMark={brandMark} deferSrc={deferLogo} /></span>}
           <span className={styles.rowSym} title={displayName ? sym : undefined}>{displayName || sym}</span>
           {entityNote && (
             <span className={`${styles.entityMark}${entityTone === 'danger' ? ' ' + styles.entityMarkDanger : ''}`}
@@ -793,6 +794,7 @@ const WatchRow = React.memo(function WatchRow({
     <div
       data-watch-sym={sym}
       className={`${styles.listRow} ${styles.wlRow}${selected ? ' ' + styles.listRowSelected : ''}`}
+      data-chrome-row=""
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
@@ -1206,7 +1208,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       ?? (onSettingsPersist ? themeDefault : (parsePref(prefs?.[WATCHLIST_SETTINGS_KEY], null) ?? themeDefault))
     return mergeWatchlistSettings(base)
   }, [settingsOverride, onSettingsPersist, prefs, placedTheme])
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget settings window (charts/density/widgetDock)
   const [copiedNote, setCopiedNote] = useState(null)
   useEffect(() => {
     if (!copiedNote) return undefined
@@ -3461,7 +3463,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     )
   }
   const columnHeader = (
-    <div className={styles.gridHead} data-sticky-head="" onContextMenu={e => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }) }}>
+    <div className={styles.gridHead} data-sticky-head="" data-chrome="colhead" onContextMenu={e => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }) }}>
       {orderedKeys.map(renderHeaderCell)}
       {/* Column library (owner 11-14): the + opens it under itself; right-click opens it at the cursor. */}
       {!isAllIdxList && (
@@ -4207,6 +4209,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 data-guide="widget.settings"
                 onClick={() => setSettingsOpen(o => !o)}
                 title="Watchlist settings"
+          aria-label="Watchlist settings"
               ><UIcon name="gear" size={14} /></button>
               )}
             </div>
@@ -4437,7 +4440,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         {scanMode && scanFooter}
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
-          <div className={styles.wlCountFooter}>
+          <div className={styles.wlCountFooter} data-chrome="footer">
             <span className={styles.wlCountText}>{pickLoading ? 'Loading…' : `${pickCount} ${pickCount === 1 ? 'stock' : 'stocks'}`}</span>
             {copiedNote && <span className={styles.wlCopied} role="status">{copiedNote}</span>}
             {/* List options (UCT frame): the list's own menu — the one on its name — from the

@@ -1,0 +1,461 @@
+"""The nightly seed build's packs built in parallel by clean child processes (2026-12-09,
+api/services/ffseed_parallel.py, api/services/ffseed_pack_child.py).
+
+THE PROOF: from one store (a real bars.db) and one warm corporate-action metadata cache, the build with a pool of
+fresh children (never forked; the cache handed over as a read-only snapshot) publishes the SAME manifest and
+BYTE-IDENTICAL packs (main and ext, 5m / 15m / D / W / M) as the serial build, every pack from a child and every
+audit passed. A CONTROL beside it shows the fixture can tell: the same build with the metadata cache cold packs a
+different daily (the split is not applied), so a child that did not load the snapshot would fail the proof.
+
+Also pinned: a child that dies, hangs with SIGTERM ignored (killed), or fails is replaced by the serial build of its
+pack, packs children finished are kept, and the result is identical; a child whose pack differs from the parent's
+(an empty snapshot) is caught by the audit and its pack is built in the parent; a child resets SIGTERM / SIGINT; the
+pool is used on the nightly path only; and its size follows the cgroup's CPU and memory, serial when they cannot be
+read. Each child's peak RSS on this store is reported (a warning) and bounded.
+All data synthetic.
+"""
+import hashlib
+import json
+import os
+import signal
+import time
+import warnings
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from api.services import bars_fetch, bars_live_store as bls, bars_sanitize, bars_sqlite
+from api.services import ffseed, ffseed_parallel as par
+
+ET = ZoneInfo("America/New_York")
+WED = date(2026, 11, 18)
+NOW = datetime(2026, 11, 19, 1, 31, tzinfo=timezone.utc)
+MAIN = ["AAA", "SPLT", "BBB"]
+EXT = ["XAA", "XBB"]
+TFS = ("5", "15", "D", "W", "M")
+SPLIT_RATIO = 4.0
+
+needs_posix = pytest.mark.skipif(os.name != "posix", reason="the children's signals and RSS are POSIX's")
+
+
+def _sessions_through(last, n=130):
+    out, d = [], last
+    while len(out) < n:
+        if bars_fetch._is_trading_day_ymd(d):
+            out.append(d)
+        d -= timedelta(days=1)
+    return out[::-1]
+
+
+def _ts(d, hh, mm):
+    return int(datetime(d.year, d.month, d.day, hh, mm, tzinfo=ET).timestamp())
+
+
+def _intraday(days, step, base):
+    out = []
+    for i, d in enumerate(days):
+        m = 4 * 60
+        while m < 20 * 60:
+            px = round(base + i + m / 1000, 4)
+            out.append({"t": _ts(d, m // 60, m % 60), "o": px, "h": round(px + 0.5, 4), "l": round(px - 0.5, 4),
+                        "c": round(px + 0.25, 4), "v": 1000 + i})
+            m += step
+    return out
+
+
+@pytest.fixture
+def store(monkeypatch, tmp_path):
+    """A real bars.db in a temp dir, no provider, no R2; SPLT has a declared 4:1 split in the metadata cache."""
+    bars_fetch.end_request_budget()
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    bars_sqlite._drop_local_conn()
+    bars_sqlite.init_db()
+    bls._reset_for_tests()
+
+    def _no_provider(*a, **k):
+        raise AssertionError("the seed build must not reach a provider")
+    for name in ("_recent_daily_iso", "_delta_weekly", "_delta_monthly", "_fetch_daily_full"):
+        if hasattr(bars_fetch, name):
+            monkeypatch.setattr(bars_fetch, name, _no_provider)
+    monkeypatch.setattr(bars_fetch, "_bounded_job", lambda name, *a, **k: None)
+    monkeypatch.setattr(bls, "covered", lambda t, k: False)
+    monkeypatch.setattr(bars_sanitize, "_schedule_store_repair", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(ffseed, "_massive_split_rows", lambda s: (_ for _ in ()).throw(RuntimeError("offline")))
+    monkeypatch.setattr(ffseed, "_massive_split_range", lambda a, b: [])
+    monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: [])
+    monkeypatch.delenv("FFSEED_WM", raising=False)
+    for tf in ("D", "W", "M"):
+        monkeypatch.delenv(f"FFSEED_DEPTH_{tf}", raising=False)
+    days = _sessions_through(WED, 400)
+    split_day = days[300]
+    intra = days[-12:]
+    for n, sym in enumerate(MAIN + EXT):
+        base = 50.0 + 10 * n
+        daily = []
+        for i, d in enumerate(days):
+            px = base + i * 0.25
+            if sym == "SPLT" and d < split_day:
+                px *= SPLIT_RATIO                       # the stored daily is NOT adjusted: the cache's split heals it
+            daily.append({"t": d.isoformat(), "o": round(px, 4), "h": round(px * 1.01, 4), "l": round(px * 0.99, 4),
+                          "c": round(px, 4), "v": 1_000_000 + i})
+        bars_sqlite.put_bars(sym, "D", daily, date_tf=True)
+        bars_sqlite.put_bars(sym, "W", bars_fetch._resample_weekly_iso(daily), date_tf=True)
+        bars_sqlite.put_bars(sym, "M", bars_fetch._resample_monthly_iso(daily), date_tf=True)
+        bars_sqlite.put_bars(sym, "5", _intraday(intra, 5, base), date_tf=False)
+        bars_sqlite.put_bars(sym, "15", _intraday(intra, 15, base), date_tf=False)
+    key = bars_sanitize._META_KEY.format("SPLT")
+    bars_sanitize._META_CACHE.set(key, {"ipo": None, "splits": [(split_day.isoformat(), SPLIT_RATIO)], "spinoffs": []},
+                                  ttl=3600)
+    for sym in MAIN + EXT:
+        if sym != "SPLT":
+            bars_sanitize._META_CACHE.set(bars_sanitize._META_KEY.format(sym), {"ipo": None, "splits": []}, ttl=3600)
+    yield {"split_day": split_day}
+    for sym in MAIN + EXT:
+        bars_sanitize._META_CACHE.invalidate(bars_sanitize._META_KEY.format(sym))
+    bars_fetch.end_request_budget()
+    bars_sqlite._drop_local_conn()
+    bls._reset_for_tests()
+
+
+def _all(sym, tf):
+    return True
+
+
+def _faulty_read(sym, tf, count):
+    """`store_read`, but IN A CHILD ONLY (never the parent, which rebuilds what a child did not finish) it misbehaves
+    on the timeframe `FFSEED_TEST_FAULT` names: "die:D" (an OOM kill), "hang:D" (SIGTERM ignored, never returns),
+    "raise:15" (an error the pack's build does not catch)."""
+    fault = os.environ.get("FFSEED_TEST_FAULT", "")
+    if fault and os.getpid() != int(os.environ.get("FFSEED_TEST_PARENT", "0") or 0):
+        kind, _, where = fault.partition(":")
+        if tf == where:
+            if kind == "die":
+                os._exit(9)
+            if kind == "hang":
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                time.sleep(3600)
+            if kind == "raise":
+                raise KeyboardInterrupt("a pack bug")
+            if kind == "log":
+                import logging
+                logging.getLogger("api.services.bars_fetch").warning(
+                    "vendor read failed: GET https://api.massive.com/v2/aggs/ticker/%s?adjusted=true&apiKey=SEKRET123abc",
+                    sym)
+                logging.getLogger("httpx").info("HTTP Request: GET https://api.massive.com/v2/aggs?apiKey=SEKRET123abc")
+    return ffseed.store_read(sym, tf, count)
+
+
+def _build(workers, **over):
+    kw = dict(tfs=TFS, symbols=MAIN, ext_symbols=EXT, asof=WED, now=NOW, min_symbols=1, complete=_all,
+              splits=lambda a, s: None, absent=lambda a, s: sorted(set(s) | {"ZZGONE"}),
+              delisted=lambda s: None, served_delisted=lambda u: [], no_provider_data=lambda s: None,
+              reference=lambda: None, workers=workers)
+    kw.update(over)
+    return ffseed.build(**kw)
+
+
+def _digest(built):
+    return {k: hashlib.sha256(v).hexdigest() for k, v in sorted(built["packs"].items())}
+
+
+KEYS = {"5", "15", "D", "W", "M", "ext/5", "ext/15", "ext/D"}
+
+
+def test_the_store_fixture_packs_every_timeframe(store):
+    """Not vacuous: every timeframe's main and (intraday, D) ext pack holds every symbol, serially."""
+    b = _build(1)
+    m = b["manifest"]
+    assert set(m["tfs"]) == set(TFS)
+    assert all(m["tfs"][tf]["symbols"] == len(MAIN) for tf in TFS), {tf: e["symbols"] for tf, e in m["tfs"].items()}
+    assert set(m["ext"]) == {"5", "15", "D"} and all(e["symbols"] == len(EXT) for e in m["ext"].values())
+    assert m["absent"]["symbols"] == ["ZZGONE"]          # every packed symbol left the claim
+    assert par.LAST["in_parent"] and not par.LAST["in_child"]
+
+
+def test_the_control_a_cold_metadata_cache_packs_a_different_daily(store):
+    """The fixture CAN tell a child that did not load the parent's metadata: without it the split is not applied and
+    the daily pack's bytes differ."""
+    warm = _digest(_build(1))
+    bars_sanitize._META_CACHE.invalidate(bars_sanitize._META_KEY.format("SPLT"))
+    cold = _digest(_build(1))
+    assert warm["D"] != cold["D"]
+    assert warm["5"] == cold["5"]                         # intraday reads no daily metadata
+
+
+@needs_posix
+def test_parallel_packs_are_byte_identical_to_the_serial_build(store):
+    serial = _build(1)
+    parallel = _build(4)
+    assert set(serial["packs"]) == KEYS
+    assert _digest(parallel) == _digest(serial)
+    assert json.dumps(parallel["manifest"]) == json.dumps(serial["manifest"])
+    # every pack came from a child, passed its audit, and more than one child built them
+    assert sorted(par.LAST["in_child"]) == sorted(KEYS) and par.LAST["in_parent"] == []
+    assert par.LAST["audit"] == {} and par.LAST["failed"] == {} and par.LAST["stopped"] is None
+    assert len(par.LAST["pids"]) >= 2 and os.getpid() not in par.LAST["pids"]
+    # each child's real peak RSS on this store (`ffseed_parallel.CHILD_BASE_MB` is this, rounded up)
+    rss = par.LAST["rss_mb"]
+    warnings.warn(f"ffseed pack children peak RSS MB on the test store: max {max(rss.values()):.0f} {rss}")
+    assert 0 < max(rss.values()) <= par.CHILD_BASE_MB
+
+
+def _faulted(monkeypatch, fault, **env):
+    monkeypatch.setenv("FFSEED_TEST_FAULT", fault)
+    monkeypatch.setenv("FFSEED_TEST_PARENT", str(os.getpid()))
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    return _build(3, read=_faulty_read)
+
+
+@needs_posix
+def test_a_child_that_dies_is_replaced_by_the_serial_build_and_finished_packs_are_kept(store, monkeypatch):
+    serial = _digest(_build(1, read=_faulty_read))
+    out = _faulted(monkeypatch, "die:D")
+    assert _digest(out) == serial
+    assert par.LAST["failed"]["D"] == "exit 9" and "D" in par.LAST["in_parent"]
+    assert par.LAST["in_child"]                           # what children finished was used
+
+
+@needs_posix
+def test_a_hung_child_that_ignores_sigterm_is_killed_and_its_pack_built_here(store, monkeypatch):
+    serial = _digest(_build(1, read=_faulty_read))
+    t0 = time.monotonic()
+    out = _faulted(monkeypatch, "hang:D", FFSEED_PARALLEL_TIMEOUT_FLOOR="15", FFSEED_PARALLEL_TIMEOUT_FACTOR="0",
+                   FFSEED_PARALLEL_KILL_AFTER="2")
+    assert _digest(out) == serial
+    assert par.LAST["failed"]["D"].startswith("timeout") and "D" in par.LAST["in_parent"]
+    assert time.monotonic() - t0 < 120
+    assert _live_children() == []                         # the hung child was killed (it ignored SIGTERM)
+
+
+def _live_children():
+    """This process's children that are not zombies (/proc)."""
+    me, out = os.getpid(), []
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open(f"/proc/{d}/stat") as fh:
+                    st = fh.read().rsplit(")", 1)[1].split()
+            except OSError:
+                continue
+            if int(st[1]) == me and st[0] != "Z":
+                out.append(int(d))
+    return out
+
+
+@needs_posix
+def test_a_child_that_fails_is_replaced_by_the_serial_build(store, monkeypatch):
+    serial = _digest(_build(1, read=_faulty_read))
+    out = _faulted(monkeypatch, "raise:15")
+    assert _digest(out) == serial
+    # the first 15m child to fail (ext/15 starts first: the longest pack) halts the pool; 15m is built here
+    assert "exit 1" in par.LAST["failed"].values() and "15" in par.LAST["in_parent"]
+
+
+@needs_posix
+def test_the_audit_catches_a_child_whose_pack_is_not_the_parents(store, monkeypatch):
+    """A snapshot that misses state (here: empty) makes a child pack the daily without the split; the parent's audit
+    sees it, discards the child's pack and builds it itself: the build is still the serial one."""
+    serial = _digest(_build(1))
+
+    def empty(path):
+        import pickle
+        with open(path, "wb") as fh:
+            pickle.dump([], fh)
+        return 0
+    monkeypatch.setattr(par, "_write_meta_snapshot", empty)
+    out = _build(4)
+    assert _digest(out) == serial
+    assert "D" in par.LAST["audit"] and "SPLT" in par.LAST["audit"]["D"] and "D" in par.LAST["in_parent"]
+
+
+@needs_posix
+def test_a_child_resets_sigterm_and_sigint(monkeypatch):
+    from api.services import ffseed_pack_child
+    monkeypatch.setenv("FFSEED_PARALLEL_NICE", "0")
+    monkeypatch.setenv("FFSEED_PARALLEL_OOM_SCORE_ADJ", str(open("/proc/self/oom_score_adj").read().strip()))
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)       # as uvicorn's handler would be, were it inherited
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        ffseed_pack_child._calm()
+        assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL
+        assert signal.getsignal(signal.SIGINT) == signal.SIG_DFL
+    finally:
+        for s, h in saved.items():
+            signal.signal(s, h)
+
+
+def test_a_build_with_a_closure_it_cannot_send_is_serial(store):
+    serial = _digest(_build(1))
+    out = _build(3, complete=lambda s, tf: True)
+    assert _digest(out) == serial
+    assert par.LAST["stopped"].startswith("unpicklable") and not par.LAST["in_child"]
+
+
+def test_the_pool_is_used_on_the_nightly_path_only(monkeypatch):
+    monkeypatch.setattr(par, "pool_size", lambda n: (5, {}))
+    assert par.workers_for(14) == 1
+    with par.nightly_packs():
+        assert par.workers_for(14) == 5
+    assert par.workers_for(14) == 1
+
+
+def test_the_nightly_and_the_gated_retry_build_inside_the_nightly_context():
+    import inspect
+    src = inspect.getsource(ffseed._nightly) + inspect.getsource(ffseed.retry_gated)   # `nightly` wraps `_nightly`
+    assert src.count("with ffseed_parallel.nightly_packs():\n        m = build_and_publish(asof=asof)") == 2
+
+
+def test_the_pool_size_follows_cpu_and_memory(monkeypatch):
+    for k in ("FFSEED_PARALLEL_MAX", "FFSEED_PARALLEL_CPU_RESERVE", "FFSEED_PARALLEL_MEM_RESERVE_MB",
+              "FFSEED_PARALLEL_CHILD_WORK_MB"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("FFSEED_PARALLEL_CHILD_BASE_MB", "464")              # + 1536 = 2000 MB a child
+    worker = dict(cpus=32.0, limit_mb=32768.0, anon_mb=3000.0)
+    assert par.pool_size(14, **worker)[0] == 6                               # the cap
+    monkeypatch.setenv("FFSEED_PARALLEL_MAX", "32")
+    n, why = par.pool_size(14, **worker)
+    assert (n, why["by_cpu"], why["by_mem"]) == (11, 24, 11)                 # (32768 - 3000 - 6144) // 2000
+    assert par.pool_size(14, **dict(worker, anon_mb=20000.0))[0] == 3        # the worker's own jobs grew
+    assert par.pool_size(14, **dict(worker, limit_mb=8192.0))[0] == 1        # no room: serial
+    assert par.pool_size(14, **dict(worker, cpus=9.0))[0] == 1               # the CPU reserve leaves one
+    assert par.pool_size(3, **worker)[0] == 3                                # never more than the packs
+    monkeypatch.setenv("FFSEED_PARALLEL_MAX", "1")
+    assert par.pool_size(14, **worker)[0] == 1                               # the switch
+
+
+def test_without_readable_cgroup_numbers_it_is_serial(tmp_path, monkeypatch):
+    monkeypatch.delenv("FFSEED_PARALLEL_MAX", raising=False)
+    n, why = par.pool_size(14, root=str(tmp_path))                           # no cgroup files at all
+    assert n == 1 and "serial" in why
+    (tmp_path / "cpu.max").write_text("max 100000\n")
+    (tmp_path / "memory.max").write_text("max\n")                           # unlimited: never the host's total
+    (tmp_path / "memory.stat").write_text("anon 3145728000\n")
+    assert par.pool_size(14, root=str(tmp_path))[0] == 1
+    (tmp_path / "memory.max").write_text(str(32 * 1024 ** 3) + "\n")
+    n, why = par.pool_size(14, root=str(tmp_path))
+    assert n == 1 and why["cpus"] is None                                    # cpu.max "max": serial, not the cores
+    (tmp_path / "cpu.max").write_text("3200000 100000\n")
+    assert par.pool_size(14, root=str(tmp_path))[0] == 6
+
+
+def test_the_cgroup_readers(tmp_path):
+    (tmp_path / "cpu.max").write_text("3200000 100000\n")
+    (tmp_path / "memory.max").write_text(str(32 * 1024 ** 3) + "\n")
+    (tmp_path / "memory.stat").write_text("file 123\nanon 3145728000\nkernel 1\n")
+    assert par.cpu_quota(str(tmp_path)) == (True, 32.0)
+    assert par.mem_limit_mb(str(tmp_path)) == 32768.0
+    assert par.mem_anon_mb(str(tmp_path)) == 3000.0
+    (tmp_path / "cpu.max").write_text("max 100000\n")
+    assert par.cpu_quota(str(tmp_path)) == (True, None)
+    assert par.cpu_quota(str(tmp_path / "nowhere")) == (False, None)
+    assert par.mem_limit_mb(str(tmp_path / "nowhere")) is None
+
+
+def test_the_pack_time_limits_come_from_the_logged_seconds(monkeypatch):
+    for k in ("FFSEED_PARALLEL_TIMEOUT_FLOOR", "FFSEED_PARALLEL_TIMEOUT_FACTOR"):
+        monkeypatch.delenv(k, raising=False)
+    assert par.timeout_for("ext/15") == 3 * 1780 and par.timeout_for("M") == 1020
+    assert par.timeout_for("30") == 3 * 616
+    monkeypatch.setenv("FFSEED_PARALLEL_TIMEOUT_FACTOR", "0.1")
+    assert par.timeout_for("D") == 900.0                                     # the floor
+
+
+@needs_posix
+def test_a_child_redacts_vendor_keys_and_quiets_httpx(store, monkeypatch, capfd):
+    """(review of #4379, SECURITY) A REAL child inherits the worker's environment and its logs are the worker's: a
+    vendor URL it logs carries no key, and httpx's per-request INFO line is not printed at all."""
+    serial = _digest(_build(1, read=_faulty_read))
+    out = _faulted(monkeypatch, "log:5")
+    assert _digest(out) == serial and "5" in par.LAST["in_child"]
+    got = capfd.readouterr()
+    text = got.out + got.err
+    assert "vendor read failed: GET https://api.massive.com/v2/aggs/ticker/" in text      # the child DID log it
+    assert "SEKRET123abc" not in text
+    assert "apiKey=REDACTED" in text
+    assert "HTTP Request: GET" not in text
+
+
+def test_the_audit_sample_always_holds_every_split_named_symbol_and_moves_with_the_build():
+    syms = [f"S{i:03d}" for i in range(400)] + ["SPLT", "ZZW"]
+    must = frozenset({"SPLT", "ZZW", "NOTINPACK"})
+    a = par.audit_sample(syms, 12, "20261209T0211Z/D", must)
+    assert a[:2] == ["SPLT", "ZZW"] and len(a) == 14 and len(set(a)) == 14
+    assert par.audit_sample(syms, 12, "20261209T0211Z/D", must) == a                     # one build: one sample
+    b = par.audit_sample(syms, 12, "20261210T0211Z/D", must)                             # the next build: another
+    assert b[:2] == ["SPLT", "ZZW"] and set(a[2:]) != set(b[2:])
+    assert par.audit_sample(syms, 0, "x", must) == ["SPLT", "ZZW"]                       # n=0: still every named one
+    assert sorted(par.audit_sample(["A", "B"], 12, "x")) == ["A", "B"]
+
+
+@needs_posix
+def test_the_audit_always_rebuilds_the_split_named_symbols(store, monkeypatch):
+    """With no random draw at all (FFSEED_PARALLEL_AUDIT=0) the audit still rebuilds SPLT, which the build's split list
+    names, and so catches children that packed it without the metadata (an empty snapshot)."""
+    def named(a, s):
+        return {"session": "2026-11-19", "symbols": {"SPLT": 4.0}}
+    serial = _digest(_build(1, splits=named))
+
+    def empty(path):
+        import pickle
+        with open(path, "wb") as fh:
+            pickle.dump([], fh)
+        return 0
+    monkeypatch.setattr(par, "_write_meta_snapshot", empty)
+    monkeypatch.setenv("FFSEED_PARALLEL_AUDIT", "0")
+    out = _build(4, splits=named)
+    assert _digest(out) == serial
+    assert "D" in par.LAST["audit"] and "SPLT" in par.LAST["audit"]["D"]
+
+
+@needs_posix
+def test_the_parallel_path_logs_each_childs_read_encode_and_finish(store, caplog):
+    """(#4377 x #4379) A child's `build_tf` step seconds come back with its pack: the parent's line for every pack
+    (main and ext) carries them, and the child's own line too."""
+    import logging
+    import re
+    with caplog.at_level(logging.INFO, logger="api.services.ffseed"):
+        _build(4)
+    assert sorted(par.LAST["in_child"]) == sorted(KEYS)
+    msgs = [r.getMessage() for r in caplog.records]
+    step = r"\{'read': [0-9.]+, 'encode': [0-9.]+, 'finish': [0-9.]+\}"
+    for tf in ("5", "15", "D"):
+        assert any(re.search(rf"\[ffseed\] tf={tf} \d+ symbols .* in [0-9.]+s {step}", m) for m in msgs), tf
+        assert any(re.search(rf"\[ffseed\] tf={tf} ext \d+ symbols .* in [0-9.]+s {step}", m) for m in msgs), tf
+    for key in KEYS:
+        assert any(re.search(rf"pack {re.escape(key)} built by child \d+ in [0-9.]+s {step}", m) for m in msgs), key
+
+
+def _bounded(fn, secs=120):
+    import threading
+    box = {}
+    t = threading.Thread(target=lambda: box.setdefault("out", fn()), daemon=True)
+    t.start()
+    t.join(secs)
+    assert "out" in box, f"the build did not return within {secs}s"
+    return box["out"]
+
+
+@needs_posix
+def test_a_scheduler_that_raises_hands_every_unfinished_pack_to_the_parent(store, monkeypatch):
+    serial = _digest(_build(1))
+
+    def broken(key):
+        raise RuntimeError("scheduler bug")
+    monkeypatch.setattr(par, "timeout_for", broken)
+    out = _bounded(lambda: _build(4))
+    assert _digest(out) == serial
+    assert "the scheduler failed" in (par.LAST["stopped"] or "") and par.LAST["in_parent"]
+    time.sleep(0.5)
+    assert _live_children() == []                         # its children were stopped
+
+
+@needs_posix
+def test_a_scheduler_that_is_gone_never_hangs_the_build(store, monkeypatch):
+    serial = _digest(_build(1))
+    monkeypatch.setattr(par.PackPool, "_schedule", lambda self: None)   # the thread ends, answering nothing
+    out = _bounded(lambda: _build(4))
+    assert _digest(out) == serial
+    assert set(par.LAST["failed"].values()) == {"the scheduler is gone"} and par.LAST["in_child"] == []

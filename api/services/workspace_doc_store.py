@@ -98,6 +98,7 @@ WORKSPACE_PREF_KEYS = frozenset({
     "breadth_widget_settings",
     "chart_settings",
     "charts_active_template",
+    "charts_density",
     "charts_merged",
     "charts_theme",
     "charts_vol_pane_pct",

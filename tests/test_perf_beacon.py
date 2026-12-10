@@ -226,7 +226,10 @@ def test_switch_reports_merge_into_one_row_per_day_and_combination_and_write_no_
     assert (row["day"], row["client"]) == ("2026-11-18", "desktop")       # the ET day, not the UTC one
     assert [row[f"b{i}"] for i in range(11)] == [3, 14, 9, 3, 0, 0, 0, 0, 0, 0, 2]
     assert (row["reports"], row["reports_all_under"]) == (2, 1)
-    assert {(r["name"], r["n"]) for r in _rows(store, "perf_switch_counters")} == {("superseded", 5), ("unpressed", 2)}
+    # the day counters: the no-sample reasons, and (2026-12-08) the region's switches under and over the goal: US -> NA
+    assert {(r["name"], r["n"]) for r in _rows(store, "perf_switch_counters")} == {
+        ("superseded", 5), ("unpressed", 2), ("region:NA:under60", 29), ("region:NA:over60", 2),
+        ("region:NA:reports", 2), ("region:NA:senders", 2)}
 
 
 def test_the_switch_read_gives_each_combination_its_histogram_and_share_under_40_per_day(store):
@@ -288,12 +291,18 @@ def test_the_switch_store_holds_whole_numbers_a_day_and_fixed_names_only(store):
     # to count a day's DISTINCT senders per cell: a hash salted with the day (kept until the day is over)
     assert sorted(c for c, t in cols["perf_switch_senders"].items() if t != "INTEGER") == ["client", "day", "sender"]
     assert "203.0.113.9" not in dump and "/charts" not in dump
-    assert {r["name"] for r in _rows(store, "perf_switch_counters")} <= set(pb.SWITCH_COUNTERS)
+    assert {r["name"] for r in _rows(store, "perf_switch_counters")} <= set(pb.SWITCH_COUNTERS) | {
+        f"region:{r}:{side}" for r in pb.REGIONS for side in ("under60", "over60", "reports", "senders")}
+    assert "'US'" not in dump and ":US:" not in dump                          # the region is stored, never the country
 
 
 _BAD_SWITCHES = [
-    ("an unknown key inside switches", lambda r: r["switches"].update(sym="NVDA")),
-    ("an unknown key beside it", lambda r: r.update(ticker="NVDA")),
+    # (2026-12-09) an unknown key is IGNORED (test_an_unknown_key_is_ignored_never_stored), but a report of only
+    # unknown keys lacks the required ones, and a malformed KNOWN optional field still refuses the report whole
+    ("switches of nothing but unknown keys", lambda r: r.__setitem__("switches", {"sym": "NVDA", "x": [1]})),
+    ("a report of nothing but unknown keys", lambda r: (r.clear(), r.update(kind="switches", ticker="NVDA"))),
+    ("a rig flag that is not 0 or 1", lambda r: r["switches"].__setitem__("rig", 2)),
+    ("ds rows that are not a list", lambda r: r["switches"].__setitem__("ds", {"ready": 1})),
     ("a string where a count belongs", lambda r: r["switches"]["cells"][0].__setitem__(7, "3")),
     ("a name where an index belongs", lambda r: r["switches"]["cells"][0].__setitem__(0, "intraday-1m")),
     ("a fraction", lambda r: r["switches"]["cells"][0].__setitem__(7, 2.5)),
@@ -331,6 +340,23 @@ _BAD_SWITCHES = [
     ("a page with a ticker in it", lambda r: r.__setitem__("page", "/charts/NVDA")),
     ("an unknown client", lambda r: r.__setitem__("client", "safari")),
 ]
+
+
+def test_an_unknown_key_is_ignored_never_stored(store):
+    # a newer page's field (the deploy overlap): the report is stored exactly as without it, and the key and its value
+    # are nowhere in the store
+    r = _switch_report()
+    r["switches"]["next_field"] = [[0, 1, 2]]
+    r["ticker_hint"] = "NVDA"
+    assert pb.record(r, ip="203.0.113.9", country_header="US", now=_T) == {"stored": 1, "dropped": 0, "invalid": 0}
+    plain = _rows(store, "perf_switch_days")
+    assert len(plain) == 1 and plain[0]["b1"] == _ALL_UNDER[1]
+    conn = sqlite3.connect(store)
+    try:
+        dump = "\n".join(conn.iterdump())
+    finally:
+        conn.close()
+    assert "NVDA" not in dump and "next_field" not in dump and "ticker_hint" not in dump
 
 
 @pytest.mark.parametrize("why,mutate", _BAD_SWITCHES, ids=[w.replace(" ", "-") for w, _ in _BAD_SWITCHES])
@@ -427,7 +453,8 @@ def test_the_servers_switch_lists_are_the_pages_own():
         return json.loads(m.group(1).replace("'", '"'))
 
     assert tuple(js("SWITCH_TF")) == pb.SWITCH_TF
-    assert tuple(js("SWITCH_TRIGGER")) == pb.SWITCH_TRIGGER == ("list-key", "click", "typed", "other")
+    # (2026-12-09) tf and range APPENDED: the first four keep their codes (stored cells are read by index)
+    assert tuple(js("SWITCH_TRIGGER")) == pb.SWITCH_TRIGGER == ("list-key", "click", "typed", "other", "tf", "range")
     assert tuple(js("SWITCH_ROUTE")) == pb.SWITCH_ROUTE
     assert tuple(js("SWITCH_COUNTERS")) == pb.SWITCH_COUNTERS
     assert pb.SWITCH_COUNTERS[-1] == "released"       # appended: the six before it keep their places

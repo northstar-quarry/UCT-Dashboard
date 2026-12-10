@@ -185,3 +185,27 @@ def test_tilt_respects_precomputed_revenge_flags():
     ]
     # empty flags (dismissed) + no 3-loss cluster → no tilt
     assert tilt_days_for_rows(rows, revenge_flags=[]) == {}
+
+
+# ── a "losing trade" is the stored result (the one definition, 2026-12-09) ─────────────────
+
+
+def test_a_loss_is_the_stored_result_and_the_sign_only_when_none_is_stored():
+    from api.services.journal_two.revenge_detect import is_loss
+    assert is_loss(-3.0, "Loss") and is_loss(4.0, "Loss")
+    assert not is_loss(-3.0, "BE") and not is_loss(-3.0, "Win")
+    assert is_loss(-3.0) and is_loss(-3.0, None) and is_loss(-3.0, "")
+    assert not is_loss(0.0) and not is_loss(5.0) and not is_loss(None)
+
+
+def test_a_reentry_after_a_trade_marked_breakeven_is_not_revenge():
+    from api.services.journal_two.revenge_detect import detect
+
+    def rows(result):
+        first = _t("id:a", "NVDA", "2026-04-19T14:00:00Z", "2026-04-19T14:30:00Z", -3)
+        if result is not None:
+            first["result"] = result
+        return [first, _t("id:b", "NVDA", "2026-04-19T15:00:00Z", "2026-04-19T15:30:00Z", 50)]
+    assert detect(rows("BE"))["flags"] == []            # a scratch, a few dollars of fees under
+    assert len(detect(rows("Loss"))["flags"]) == 1
+    assert len(detect(rows(None))["flags"]) == 1        # no stored result: read by the amount

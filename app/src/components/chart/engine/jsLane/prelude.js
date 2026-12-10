@@ -48,7 +48,7 @@ function __pack(hex) {
   return tb * 16777216 + b * 65536 + g * 256 + r;
 }
 var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
-var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step"];
+var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step", "barcolor", "arrow"];
 // ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
 function __checkOutputs(outs) {
   var keys = Object.keys(outs);
@@ -56,7 +56,7 @@ function __checkOutputs(outs) {
     var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
     if (k.indexOf("__") >= 0) __refuse("script:output", who + ": an output's name may not contain '__' (UCT names its own columns with it)");
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
-    if (od.barColor === true || t === "fill" || t === "background") __colour(od.color, who + ".color");
+    if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
     if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "histogram"))) {
       __refuse("script:output", who + ": barColor: true colours a line or a histogram bar by bar; this output is a " + t);
@@ -424,6 +424,8 @@ function __run(IN) {
     if (odk.barColor === true || tk === "candles" || tk === "fill") out[kk + "__color"] = new Array(n);
     if (tk === "candles") { out[kk + "__open"] = new Array(n); out[kk + "__high"] = new Array(n); out[kk + "__low"] = new Array(n); }
     if (tk === "fill" && __BUILTIN.indexOf(odk.between[1]) >= 0) out[kk + "__with"] = new Array(n);
+    // (2026-12-09, visual step 14) Pine's plotarrow: the up and the down arrows' magnitudes, derived from the one value
+    if (tk === "arrow") { out[kk + "__up"] = new Array(n); out[kk + "__down"] = new Array(n); }
   }
   var inputs = Object.create(null);
   var decl = __def.inputs || {};
@@ -523,10 +525,10 @@ function __run(IN) {
         : __pack(given || (cc >= co ? (__colour(od.colorUp, who) || "#26A69A") : (__colour(od.colorDown, who) || "#EF5350")));
       return;
     }
-    if (t === "background" || t === "fill") {
+    if (t === "background" || t === "fill" || t === "barcolor") {
       // a colour, null / false (nothing on this bar), or undefined / true (the declared colour)
       var paint = val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
-      if (t === "background") { out[key][__i] = __pack(paint); return; }
+      if (t === "background" || t === "barcolor") { out[key][__i] = __pack(paint); return; }
       var a = od.between[0], b = od.between[1];
       out[key][__i] = __BUILTIN.indexOf(a) >= 0 ? __num(__S[a][__i]) : out[a][__i];
       if (out[key + "__with"]) out[key + "__with"][__i] = __num(__S[b][__i]);
@@ -540,6 +542,12 @@ function __run(IN) {
       return;
     }
     out[key][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
+    if (t === "arrow") {
+      // an up arrow where the value is above 0, a down arrow where below; 0 and na draw none (Pine's plotarrow)
+      var av = out[key][__i];
+      out[key + "__up"][__i] = av !== null && av > 0 ? av : null;
+      out[key + "__down"][__i] = av !== null && av < 0 ? -av : null;
+    }
     if (od.barColor === true) out[key + "__color"][__i] = __pack(__colour(od.color, who + ".color"));
   }
   if (__refused) throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
@@ -552,6 +560,8 @@ function __run(IN) {
     if (od.barColor === true) m3.barColor = true;
     // (2026-12-04, capability matrix B0060) a marker's own shape: one of the four the chart draws
     if (t3 === "marker" && __SHAPES.indexOf(String(od.shape)) >= 0) m3.shape = String(od.shape);
+    // (2026-12-09, visual step 13) Pine's plotchar: a marker that draws a character (24 at most)
+    if (t3 === "marker" && typeof od.char === "string" && od.char) m3.char = od.char.slice(0, 24);
     // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
     var ls3 = od.style !== undefined ? od.style : od.lineStyle;
     // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)
@@ -559,7 +569,15 @@ function __run(IN) {
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
-    if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");
+    if (t3 === "arrow") {
+      // (visual step 14) Pine's plotarrow: colorup / colordown, and each arrow's length in px between minheight and maxheight
+      var mn = typeof od.minHeight === "number" && od.minHeight >= 1 && od.minHeight <= 400 ? Math.round(od.minHeight) : 5;
+      var mx = typeof od.maxHeight === "number" && od.maxHeight >= 1 && od.maxHeight <= 400 ? Math.round(od.maxHeight) : 100;
+      m3.minHeight = Math.min(mn, mx); m3.maxHeight = Math.max(mn, mx);
+      if (od.colorUp !== undefined) m3.colorUp = __colour(od.colorUp, "outputs." + keys[k3] + ".colorUp");
+      if (od.colorDown !== undefined) m3.colorDown = __colour(od.colorDown, "outputs." + keys[k3] + ".colorDown");
+    }
+    if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background" || t3 === "barcolor")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");
     meta.outputs[keys[k3]] = m3;
   }
   // ⭐⭐ (gap #2) the drawings alive after the last bar, in creation order, each with the bar it was born on and the bar

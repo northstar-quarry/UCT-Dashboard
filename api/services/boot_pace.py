@@ -8,10 +8,18 @@ on 4 threads), the dashboard warm chain (+20 s), and the scanner, hot-tier, dark
 interpreter lock around per step (api/services/bg_lane.py has the measurement), so the cost is set by how MANY of them
 run together, and a request thread waits behind all of them.
 
-THE RULE, inside the boot window only (`BOOT_PACE_WINDOW_S` after process start, default 180 s):
+THE RULE, inside the boot window only (`BOOT_PACE_WINDOW_S` after process start, default 420 s):
   1. ONE AT A TIME: one paced item runs at once in the process, whichever warmer submits it;
-  2. YIELD: after each item the pacer sleeps `BOOT_PACE_YIELD_S` (default 0.05 s), holding no interpreter lock.
-Outside the window, and with `BOOT_PACE_ENABLED=0`, `pace()` is a plain pass-through (the behaviour before this).
+  2. YIELD: after each item the pacer sleeps `BOOT_PACE_YIELD_S` (default 0.05 s), holding no interpreter lock;
+  3. QUIET START (2026-12-08): a HEAVY boot warm (seconds to minutes of CPU: hot tier, RS rankings, theme index, the
+     +300 s jobs) starts through `wait_quiet()`: it holds until this process's event loop has run with every lag
+     sample (boot_probe, every 0.25 s) under `BOOT_PACE_QUIET_LAG_MS` (default 100 ms) for `QUIET_RUN_S` since the
+     previous heavy start, capped at `BOOT_PACE_QUIET_MAX_S` (default 60 s; past it the warm starts anyway, counted).
+     One heavy start at a time, so timers that fire together (five at +300 s) start seconds apart into a quiet loop.
+     Measured before this on production after every web restart: the leader's worst loop lag per minute was 1.0,
+     0.3, 2.4, 0.7, 7.4 s in the first five minutes, while those warms started on fixed timers whatever the load.
+Outside the window, and with `BOOT_PACE_ENABLED=0`, `pace()` and `wait_quiet()` are plain pass-throughs (the
+behaviour before this).
 
 WHAT IS PACED: work no member is waiting on at that moment (preloads, warm chains). NEVER a request's own work: a
 request that needs a resource loads it unpaced (the cold-start guard's request path is untouched).
@@ -19,6 +27,8 @@ Activated once by the web lifespan (`activate(_BOOT_T0)`); inactive in every oth
 """
 from __future__ import annotations
 
+import functools
+import logging
 import os
 import threading
 import time
@@ -28,7 +38,17 @@ ENV_ENABLED = "BOOT_PACE_ENABLED"
 ENV_WINDOW = "BOOT_PACE_WINDOW_S"
 ENV_YIELD = "BOOT_PACE_YIELD_S"
 ENV_WAIT = "BOOT_PACE_WAIT_MAX_S"
-DEFAULT_WINDOW_S = 180.0
+ENV_QUIET_LAG = "BOOT_PACE_QUIET_LAG_MS"
+ENV_QUIET_MAX = "BOOT_PACE_QUIET_MAX_S"
+#: = boot_probe.BOOT_WINDOW_S, the minutes the stalls were measured in (180 s until 2026-12-08).
+DEFAULT_WINDOW_S = 420.0
+DEFAULT_QUIET_LAG_MS = 100.0
+DEFAULT_QUIET_MAX_S = 60.0
+#: How long the loop must have been quiet, and since the previous heavy start, before the next one goes.
+QUIET_RUN_S = 2.0
+#: The newest lag sample older than this: the loop has not woken the sampler, so it is busy right now.
+QUIET_STALE_S = 1.0
+QUIET_POLL_S = 0.25
 DEFAULT_YIELD_S = 0.05
 #: (review of #3478, F3) the longest any item waits for its turn: past it the item runs UNPACED (counted), so a slow
 #: or hung warmer can never hold the others back for long, nor past the window.
@@ -37,7 +57,10 @@ DEFAULT_WAIT_MAX_S = 10.0
 _t0 = time.monotonic()
 _active = False
 _slot = threading.Lock()
-_stats = {"paced": 0, "passed": 0, "waited_s": 0.0, "wait_timeouts": 0, "window_closed_while_waiting": 0}
+_quiet_turn = threading.Lock()
+_last_heavy_start = 0.0
+_stats = {"paced": 0, "passed": 0, "waited_s": 0.0, "wait_timeouts": 0, "window_closed_while_waiting": 0,
+          "quiet_starts": 0, "quiet_waited_s": 0.0, "quiet_timeouts": 0}
 
 
 def _num(env: str, default: float, lo: float, hi: float) -> float:
@@ -103,15 +126,90 @@ def paced(name: str, fn):
     return _run
 
 
+def _on_event_loop() -> bool:
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:
+        return False
+
+
+def _loop_quiet(now: float) -> bool | None:
+    """True when every loop-lag sample of the last `QUIET_RUN_S` (and since the previous heavy start) is under the
+    threshold; False while the loop is busy; None when no sampler runs in this process (nothing to judge by)."""
+    from api.services import boot_probe
+    samples = list(boot_probe.LAG_SAMPLES)
+    if not samples:
+        return None
+    if now - samples[-1][0] > QUIET_STALE_S:          # the sampler has not woken: the loop is held right now
+        return False
+    since = now - QUIET_RUN_S
+    if since < _last_heavy_start or samples[0][0] > since:
+        return False                                  # too soon after the last heavy start, or too little history
+    limit = _num(ENV_QUIET_LAG, DEFAULT_QUIET_LAG_MS, 1.0, 10000.0) / 1000.0
+    return all(lag < limit for t, lag in samples if t >= since)
+
+
+def wait_quiet(name: str = "", max_s: float | None = None) -> float:
+    """Inside the boot window, hold the calling (worker) thread until the event loop is quiet, then let ONE heavy
+    warm start; returns the seconds waited. Never blocks an event-loop thread, never past `max_s` (default
+    `BOOT_PACE_QUIET_MAX_S`), never raises. A member's request never calls this: on a cache miss it computes as before."""
+    global _last_heavy_start
+    if not in_window() or _on_event_loop():
+        return 0.0
+    t0 = time.monotonic()
+    deadline = t0 + (max_s if max_s is not None else _num(ENV_QUIET_MAX, DEFAULT_QUIET_MAX_S, 0.0, 600.0))
+    got = _quiet_turn.acquire(timeout=max(0.0, deadline - t0))
+    timed_out = not got
+    try:
+        while got:
+            now = time.monotonic()
+            try:
+                quiet = _loop_quiet(now)
+            except Exception:                         # noqa: BLE001 - an instrument never stops the warm
+                quiet = None
+            if quiet is not False or not in_window():
+                break
+            if now >= deadline:
+                timed_out = True
+                break
+            time.sleep(min(QUIET_POLL_S, deadline - now))
+        _last_heavy_start = time.monotonic()
+    finally:
+        if got:
+            _quiet_turn.release()
+    waited = time.monotonic() - t0
+    _stats["quiet_starts"] += 1
+    _stats["quiet_waited_s"] += waited
+    if timed_out:
+        _stats["quiet_timeouts"] += 1
+    logging.getLogger(__name__).info("[boot-pace] quiet start %s after %.1fs%s", name, waited,
+                                     " (cap reached, started anyway)" if timed_out else "")
+    return waited
+
+
+def after_quiet(name: str, fn, max_s: float | None = None):
+    """`fn` wrapped so that each call first waits for `wait_quiet(name, max_s)` (a boot Timer's target). It keeps
+    `fn`'s name, so a scheduler job or a census still reads the job it runs."""
+    @functools.wraps(fn)
+    def _run(*a, **k):
+        wait_quiet(name, max_s)
+        return fn(*a, **k)
+    return _run
+
+
 def stats() -> dict:
     return {"active": _active, "in_window": in_window(), **_stats}
 
 
 def _reset_for_tests() -> None:
-    global _active, _t0
+    global _active, _t0, _last_heavy_start
     _active = False
     _t0 = time.monotonic()
-    _stats.update(paced=0, passed=0, waited_s=0.0, wait_timeouts=0, window_closed_while_waiting=0)
+    _last_heavy_start = 0.0
+    _stats.update(paced=0, passed=0, waited_s=0.0, wait_timeouts=0, window_closed_while_waiting=0,
+                  quiet_starts=0, quiet_waited_s=0.0, quiet_timeouts=0)
     if _slot.locked():
         try:
             _slot.release()

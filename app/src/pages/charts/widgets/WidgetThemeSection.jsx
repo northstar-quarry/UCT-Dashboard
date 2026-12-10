@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useDockSlot } from '../density/widgetDock'
 import ChartThemesModal from '../../../components/chart/ChartThemesModal'
 import { mapThemeToWidgetSettings, themeWithAppSurface } from '../../../components/chart/chartThemes'
 import { useWorkspace } from '../WorkspaceContext'
@@ -29,11 +30,10 @@ export default function WidgetThemeSection({
   const [open, setOpen] = useState(false)
   const ws = useWorkspace()
   const look = useWidgetLook()
-  const applyAll = ws?.applyThemeToAllWidgets || null
   const boardMatches = !!ws?.matchChart?.on
 
-  const handleApply = (theme, scope) => {
-    if (scope === 'allwidgets' && applyAll) { applyAll(theme); return }
+  // THIS widget only (owner 12-09): every widget is themed from Widget settings → Board → Colors, the one place.
+  const handleApply = (theme) => {
     // A theme picked for THIS widget alone is its own look: it steps out of the chart link.
     if (boardMatches && look && !look.ownLook) look.setOwnLook(true)
     // 'one' = this widget only. An app-mirrored theme uses the app surface as canvas.
@@ -48,7 +48,6 @@ export default function WidgetThemeSection({
         variant="widget"
         onClose={() => setOpen(false)}
         onApply={handleApply}
-        canApplyAllWidgets={!!applyAll}
         currentSettings={currentSettings}
         themeVars={themeVars}
       />
@@ -64,18 +63,20 @@ export default function WidgetThemeSection({
 export function MatchChartRows({ Row, styles = {} }) {
   const ws = useWorkspace()
   const look = useWidgetLook()
+  const docked = !!useDockSlot()   // Widget settings window: the board switch lives on its Looks page
   if (typeof ws?.setMatchChart !== 'function' || !look || look.type === 'chart' || !Row) return null
   const boardOn = !!ws.matchChart?.on
   const thisOn = boardOn && !look.ownLook
   const sw = { className: styles.toggle, checkedClassName: styles.toggleOn, knobClassName: styles.knob }
   return (
     <>
-      <Row label="Match the chart" hint="every widget">
+      {!docked && <Row label="Match the chart" hint="every widget">
         <Switch checked={boardOn} onClick={() => ws.setMatchChart(!boardOn)}
           title="Every widget on this board wears the chart's background, gradient and up/down colours, and follows the chart when you change it"
           aria-label="All widgets match the chart" {...sw} />
-      </Row>
-      {boardOn && (
+      </Row>}
+      {/* In the Widget settings window the page's own line says "Following the board" / "Back to board" (12-09). */}
+      {boardOn && !docked && (
         <Row label="This widget" hint="matches the chart">
           <Switch checked={thisOn} onClick={() => look.setOwnLook(thisOn)}
             title="Turn off to give this widget its own look. Changing this widget's colours turns it off for you"

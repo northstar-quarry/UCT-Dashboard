@@ -3,6 +3,7 @@ import { useWidgetDoor } from './charts/widgetDoors'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback, useContext, lazy, Suspense, memo } from 'react'
+import useKeepOnScreen from '../hooks/useKeepOnScreen'
 import { createPortal } from 'react-dom'
 import { useUctHeaderSlotAlways, useUctControlsSlot, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import useMobileSWR from '../hooks/useMobileSWR'
@@ -40,6 +41,7 @@ import { AuthContext } from '../context/AuthContext'
 import { chordById, matchesChord } from './command/chords.js'
 import { DESC, nextSort, sortCaretFor } from '../lib/presentation/dataGrid'
 import { publishScanNeighbors } from '../components/chart/neighborFrames'
+import { useDockedSettingsState } from './charts/density/widgetDock'
 
 // ── TERM-065: the period tabs and the column sort button ask the DataGrid seed ──
 // The sort is ONE {key: period tab, dir} object: clicking the active tab (or the
@@ -234,7 +236,7 @@ const ThemeSearchBox = memo(function ThemeSearchBox({ onDebounced }) {
     return () => clearTimeout(t)
   }, [val, onDebounced])
   return (
-    <div className={styles.searchBar}>
+    <div className={styles.searchBar} data-chrome="search">
       <span className={styles.searchGlyph} aria-hidden="true"><UIcon name="search" size={14} gold={false} /></span>
       <input aria-label="Search themes or tickers"
         className={styles.searchInput}
@@ -301,6 +303,7 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
       <div
         data-guide="themes.group"
         className={`${styles.groupRow} ${flash ? styles.groupFlash : ''}${open ? ' ' + styles.groupRowOpen : ''}`}
+        data-chrome-row=""
         ref={el => { if (groupRefs) groupRefs.current[tk] = el }}
         onClick={() => onToggle(tk)}
       >
@@ -337,13 +340,14 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
         return (
           <div
             className={`${styles.stockRow} ${styles.indexRow} ${selectedSym === indexSym ? styles.selected : ''}`}
+            data-chrome-row="" data-chrome="index"
             onClick={() => onSelectSym(indexSym, `${theme.name} Index`, theme.ticker)}
             title="Equal-weight combined chart of the whole theme"
           >
             <span className={styles.stockLabel}>
               <span className={styles.stockLogo}><UIcon name="equity" size={13} /></span>
               {grouped
-                ? <><span className={`${styles.sym} ${styles.indexName}`} title={`${theme.name} Index`}>{theme.name} Index</span><span className={styles.indexSub}>{theme.etf_name ? 'ETF · equal weight' : 'Equal weight'}</span></>
+                ? <><span className={`${styles.sym} ${styles.indexName}`} title={`${theme.name} Index`}>{theme.name} Index</span><span className={styles.indexSub} data-chrome="index-sub">{theme.etf_name ? 'ETF · equal weight' : 'Equal weight'}</span></>
                 : <span className={styles.sym} style={{ fontWeight: 700 }}>{theme.name} Index</span>}
               {/* The row is always the equal-weight SYNTHETIC index ($IDX). Only
                   label it "ETF" when the theme is actually ETF-backed — the 48
@@ -367,6 +371,7 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
             key={h.sym}
             ref={el => { if (rowRefs) rowRefs.current[rowKey] = el }}
             className={`${styles.stockRow} ${isSelected ? styles.selected : ''}`}
+            data-chrome-row=""
             onClick={() => onSelectSym(h.sym, h.name, theme.ticker)}
             onMouseEnter={onHoverSym ? () => onHoverSym(h.sym) : undefined}
             onFocus={onHoverSym ? () => onHoverSym(h.sym) : undefined}
@@ -378,7 +383,7 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
                 onClick={e => { e.stopPropagation(); toggleFlag(h.sym) }}
                 title={isFlagged(h.sym) ? 'Remove from Flagged' : 'Add to Flagged'}
               >{isFlagged(h.sym) ? <UIcon name="star-fill" size={12} /> : <UIcon name="star" size={12} />}</button>
-              {showLogos && <span className={styles.stockLogo}><CompanyLogo sym={h.sym} name={h.name} size={logoSize} round /></span>}
+              {showLogos && <span className={styles.stockLogo} data-logo-slot=""><CompanyLogo sym={h.sym} name={h.name} size={logoSize} round /></span>}
               {getTag && getTag(h.sym) && <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: TAG_BY_KEY[getTag(h.sym)]?.hex, marginRight: 4 }} />}
               <span className={styles.sym}>{h.sym}</span>
             </span>
@@ -406,6 +411,8 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
 // widget's overflow:hidden can never clip it — it floats on top and can spill past the edge.
 function FloatingMenu({ anchorRef, onClose, width = 210, up = false, alignRight = false, className = '', children }) {
   const [pos, setPos] = useState(null)
+  const menuRef = useRef(null)
+  useKeepOnScreen(menuRef, pos, anchorRef)   // a widget low on the screen: flip up / slide on screen
   useLayoutEffect(() => {
     const el = anchorRef?.current
     if (!el) return
@@ -422,7 +429,7 @@ function FloatingMenu({ anchorRef, onClose, width = 210, up = false, alignRight 
   return createPortal(
     <>
       <div className={styles.floatBackdrop} onClick={onClose} />
-      <div className={`${styles.floatMenu}${className ? ' ' + className : ''}`} style={style}>{children}</div>
+      <div ref={menuRef} className={`${styles.floatMenu}${className ? ' ' + className : ''}`} style={style}>{children}</div>
     </>,
     document.body,
   )
@@ -627,7 +634,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     () => mergeThemeTrackerSettings(resolveGlobalPrefSettings(parsePref(prefs?.[THEME_TRACKER_SETTINGS_KEY], null), placedTheme, themeTrackerDefaultsForTheme)),
     [prefs, placedTheme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   // UCT frame on the /charts board (owner 11-13, Theme Tracker draft A): the theme-set picker
   // rides the widget's title row, ⚙ joins the window controls, Close / Open sits at the end of
   // the period tabs, and Send to Journal moves to a ⋯ in the footer. Same elements, same handlers.
@@ -635,10 +642,15 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   // periods fold into a ▾ menu (CSS container query) instead of the row dropping a line.
   const uctRowSlot = useUctHeaderSlotAlways('themes')
   const [periodMenu, setPeriodMenu] = useState(null)   // {left, top} — the folded periods
+  const periodMenuRef = useRef(null)
+  const periodBtnRef = useRef(null)
+  useKeepOnScreen(periodMenuRef, periodMenu, periodBtnRef)
   const uctCtrlSlot = useUctControlsSlot()
   const onBoard = !!uctCtrlSlot
   const inUctRow = (el) => (uctRowSlot ? createPortal(el, uctRowSlot) : el)
   const [footMenu, setFootMenu] = useState(null)   // {x, y} — the footer ⋯ menu
+  const footMenuRef = useRef(null)
+  useKeepOnScreen(footMenuRef, footMenu)
   const settingsBtnRef = useRef(null)
   const pageRef = useRef(null)
   const patchSettings = useCallback((patch) => {
@@ -1493,7 +1505,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
         {/* Period tabs + the Journal / ⚙ cluster on the right (same layout as the
             Watchlist / Scanner pickers — buttons ride the tab row, not the search). */}
         {inUctRow(
-        <div className={styles.periodBar} data-guide="themes.periods">
+        <div className={styles.periodBar} data-guide="themes.periods" data-chrome="subrow">
           {RANK_TABS.map((tab, i) => (
             <button
               key={tab}
@@ -1505,6 +1517,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           ))}
           {onBoard && (
             <button
+              ref={periodBtnRef}
               type="button"
               className={styles.periodMoreBtn}
               aria-haspopup="menu"
@@ -1525,7 +1538,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           {onBoard && periodMenu && createPortal(
             <>
               <div className={styles.ttMenuBackdrop} onClick={() => setPeriodMenu(null)} />
-              <div className={styles.ttMenu} role="menu" aria-label="More periods" style={{ left: periodMenu.left, top: periodMenu.top, minWidth: 120 }}>
+              <div ref={periodMenuRef} className={styles.ttMenu} role="menu" aria-label="More periods" style={{ left: periodMenu.left, top: periodMenu.top, minWidth: 120 }}>
                 {RANK_TABS.slice(periodMenu.tiny ? 1 : periodMenu.narrow ? FOLD_FROM - 1 : FOLD_FROM).filter(tab => !(periodMenu.tiny && tab === activeTab && tab === RANK_TABS[1])).map(tab => (
                   <button key={tab} type="button" role="menuitemradio" aria-checked={activeTab === tab}
                     className={`${styles.ttMenuItem}${activeTab === tab ? ' ' + styles.ttMenuItemOn : ''}`}
@@ -1591,7 +1604,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
 
         {/* Search row — the set picker rides alongside the search (no dedicated header row). */}
         {themeSetsEnabled ? (
-          <div className={styles.searchRow}>
+          <div className={styles.searchRow} data-chrome="search">
             {(() => {
               const picker = (
                 <SetPicker
@@ -1687,7 +1700,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           <div className={`${styles.editHintRow}${onBoard ? ' ' + styles.editUctHint : ''}`}>Add a theme, then tap it to add tickers.</div>
         )}
         {!editing && (
-        <div className={styles.tableHeader}>
+        <div className={styles.tableHeader} data-chrome="colhead">
           <span className={styles.themeCol}>
             <span className={styles.thMark} aria-hidden="true">◆</span>
             <span className={styles.colLabel}>Theme</span>
@@ -1767,7 +1780,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
 
       {/* ── Footer (embedded widget only): stock count · last-updated · manual refresh ── */}
       {embedded && (
-        <div className={styles.ttFooter}>
+        <div className={styles.ttFooter} data-chrome="footer">
           <span className={styles.ttFooterCount}>{stockCount} {stockCount === 1 ? 'stock' : 'stocks'}</span>
           {(data?.live_as_of || data?.generated_at) && (
             <span className={styles.ttFooterUpdated}>· Updated {fmtEtTime(data.live_as_of || data.generated_at)} ET</span>
@@ -1799,7 +1812,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           {onBoard && footMenu && createPortal(
             <>
               <div className={styles.ttMenuBackdrop} onClick={() => setFootMenu(null)} />
-              <div className={styles.ttMenu} role="menu" aria-label="Theme options" style={{ right: footMenu.right, bottom: footMenu.bottom }}>
+              <div ref={footMenuRef} className={styles.ttMenu} role="menu" aria-label="Theme options" style={{ right: footMenu.right, bottom: footMenu.bottom }}>
                 <button type="button" role="menuitem" className={styles.ttMenuItem} disabled={!filteredThemes.length}
                   onClick={() => { setFootMenu(null); sendThemesToJournal() }}>
                   <UIcon name="journal" size={14} gold={false} /> Send ranking to Journal

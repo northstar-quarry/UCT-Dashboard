@@ -28,7 +28,7 @@
 import { isDesktopApp } from './desktopBridge'
 import {
   INTERACTION_GLOBAL, RUM_BUCKET_EDGES_MS, RUM_BUFFER, RUM_COHORT, RUM_CORES, RUM_COUNTERS, RUM_DPR, RUM_MAX_CELLS, RUM_MAX_CHARTS, RUM_MAX_COUNT, RUM_MAX_GROUPS,
-  RUM_MAX_MS, RUM_MAX_POS, RUM_MAX_SCRIPTS, RUM_MAX_SCRIPT_MS, RUM_MEASURES, RUM_MEM, RUM_TF, RUM_TYPES, RUM_VW, RUM_WIDGETS, startInteractionSpeed,
+  RUM_MAX_MS, RUM_MAX_POS, RUM_MAX_SCRIPTS, RUM_MAX_SCRIPT_MS, RUM_MEASURES, RUM_MEM, RUM_RIG_KEY, RUM_TF, RUM_TYPES, RUM_VW, RUM_WIDGETS, startInteractionSpeed,
 } from './interactionSpeed'
 
 export const REPORT_AFTER_MS = 20000
@@ -47,6 +47,8 @@ export const MAX_SWITCH_SENDS = 40
 const SWITCH_MAX_CELLS = 64
 const SWITCH_MAX_CELL_LEN = 32
 const SWITCH_MAX_COUNTERS = 16
+/** (2026-12-09) the daily hold's rules (lib/switchSpeed SWITCH_HOLD_WHY: 4 triggers x 4 rules x 2) */
+const SWITCH_MAX_HOLDS = 64
 const SWITCH_MAX_INT = 100000
 
 /** The body cap the server holds (api/services/perf_beacon.py MAX_BODY_BYTES): an interactions report is fitted under it. */
@@ -134,7 +136,25 @@ export function switchesField(raw) {
     if (!wholeNumber(v, SWITCH_MAX_INT)) return undefined
     counters.push(v)
   }
-  return { v: raw.v, cells, counters }
+  // (2026-12-09, optional) `holds`: whole numbers only, or the report is not sent; absent when the instrument has none
+  if (raw.holds === undefined) return { v: raw.v, cells, counters }
+  if (!Array.isArray(raw.holds) || raw.holds.length > SWITCH_MAX_HOLDS) return undefined
+  const holds = []
+  for (const v of raw.holds) {
+    if (!wholeNumber(v, SWITCH_MAX_INT)) return undefined
+    holds.push(v)
+  }
+  return { v: raw.v, cells, counters, holds }
+}
+
+/**
+ * (2026-12-08) Is this page an AUTOMATED browser (the speed rig, the A/B testers)? The same test as interactionSpeed's
+ * cohort bit `rig`: `navigator.webdriver === true`, or localStorage RUM_RIG_KEY ('uct.rum.rig') is '1'. A switches
+ * report from such a page carries `rig: 1` and the server keeps its counts apart from the members'.
+ */
+export function isAutomatedBrowser(win) {
+  try { if (win?.navigator?.webdriver === true) return true } catch { /* not readable: not marked */ }
+  try { return win?.localStorage?.getItem(RUM_RIG_KEY) === '1' } catch { return false }
 }
 
 // the interactions field's shape (the instrument's own lists): 7 dims, one count per bucket, the longest sample
@@ -266,6 +286,7 @@ export function startPerfBeacon({ win = window, doc = document, perf = window.pe
     let switches
     try { switches = switchesField(instrument?.peek?.()) } catch { return }
     if (!switches) return
+    if (isAutomatedBrowser(win)) switches.rig = 1
     const body = { page: pageTemplate(win.location.pathname), client: desktop ? 'desktop' : 'browser', kind: 'switches', switches }
     let queued = false
     try {

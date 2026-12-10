@@ -15,7 +15,7 @@ vi.mock('../../../../hooks/usePreferences', () => ({
 const REGISTRY = [
   { key: 'consistency', title: 'Consistency', description: 'x', category: 'discipline' },
   { key: 'payoff_kelly', title: 'Payoff & Kelly', description: 'x', category: 'risk' },
-  { key: 'risk_ratios', title: 'Sharpe / Sortino / Calmar', description: 'x', category: 'risk' },
+  { key: 'risk_ratios', title: 'Sharpe / Sortino / Calmar (annualized)', description: 'x', category: 'risk' },
   { key: 'custom', title: 'Custom KPI', description: 'x', category: 'custom', vocabulary: ['net_pnl', 'trades'] },
 ]
 const METRICS = {
@@ -69,7 +69,7 @@ describe('MetricsDashboard', () => {
     render(<MetricsDashboard apiParams={{}} />)
     await screen.findByText('Consistency')
     const options = screen.getAllByRole('option').map((o) => o.textContent)
-    expect(options).toContain('Sharpe / Sortino / Calmar')
+    expect(options).toContain('Sharpe / Sortino / Calmar (annualized)')
     expect(options).not.toContain('Consistency')
   })
 })

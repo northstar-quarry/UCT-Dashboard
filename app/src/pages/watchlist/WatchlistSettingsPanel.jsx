@@ -4,6 +4,7 @@
 // Layout mirrors the Chart Settings modal: the settings menu pops out to the LEFT of
 // the watchlist, and each color is a SWATCH that opens the shared ColorPanel (the exact
 // same palette/HSV/opacity picker the charts use) to the RIGHT of the menu.
+import { useDockedPanel } from '../charts/density/widgetDock'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../components/chart/ColorPanel'
@@ -42,6 +43,7 @@ export default function WatchlistSettingsPanel({
   templates = [], onApplyTemplate, onSaveTemplate, onDeleteTemplate, widgetType = 'watchlist',
 }) {
   const panelRef = useRef(null)
+  const { docked, resetLabel, portalTarget } = useDockedPanel({ onReset })   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)               // settings-menu position (left of the watchlist)
   const [activeTarget, setActiveTarget] = useState(null)  // { target, label } — which color is being edited
   const [colorPos, setColorPos] = useState(null)     // ColorPanel position (right of the menu)
@@ -130,95 +132,101 @@ export default function WatchlistSettingsPanel({
     />
   )
 
+  // Templates (owner 12-09): on top when the panel floats beside the widget; at the BOTTOM in the Widget settings
+  // window, so every widget page there starts the same way (one Reset row, then the settings).
+  // Template bar — save the whole watchlist look (canvas/colors + columns; NO symbols) and reapply it to any list
+  // later. Mirrors the Chart Settings bar.
+  const tplBar = (
+    <div className={styles.tplBar}>
+        <div className={styles.tplMenuWrap} data-tpl-wrap>
+          <button
+            type="button"
+            className={styles.tplBtn}
+            onClick={() => { setTplMenuOpen(o => !o); setSavingTpl(false) }}
+            aria-haspopup="listbox"
+            aria-expanded={tplMenuOpen}
+            title="Open a saved watchlist look"
+          >Templates{templates.length ? ` (${templates.length})` : ''}<svg className={styles.tplCaret} width="9" height="6" viewBox="0 0 9 6" aria-hidden="true"><path d="M1 1l3.5 3.5L8 1" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
+          {tplMenuOpen && (
+            <div className={styles.tplMenu} role="listbox">
+              {templates.length === 0 && (
+                <div className={styles.tplEmpty}>No saved looks yet. Style this watchlist, then “Save as template”.</div>
+              )}
+              {templates.map(t => (
+                <div key={t.id} className={styles.tplRow}>
+                  <button
+                    type="button"
+                    className={styles.tplApply}
+                    title={`Apply “${t.name}”`}
+                    onClick={() => { onApplyTemplate?.(t); setTplMenuOpen(false) }}
+                  >{t.name}</button>
+                  <button
+                    type="button"
+                    className={styles.tplDel}
+                    title="Delete template"
+                    aria-label={`Delete template ${t.name}`}
+                    onClick={() => onDeleteTemplate?.(t.id)}
+                  ><UIcon name="trash" size={12} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        {savingTpl ? (
+          <div className={styles.tplSaveRow} data-tpl-wrap>
+            <Input aria-label="Template name"
+              autoFocus
+              className={styles.tplInput}
+              placeholder="Template name"
+              value={tplName}
+              maxLength={60}
+              onChange={e => setTplName(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') { e.preventDefault(); saveTpl() }
+                else if (e.key === 'Escape') { e.preventDefault(); setSavingTpl(false); setTplName('') }
+              }}
+            />
+            <button type="button" className={styles.tplSaveBtn} disabled={!tplName.trim()} onClick={saveTpl}>Save</button>
+            <button type="button" className={styles.tplCancelBtn} onClick={() => { setSavingTpl(false); setTplName('') }}>Cancel</button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className={styles.tplBtn}
+            onClick={() => { setSavingTpl(true); setTplMenuOpen(false) }}
+            title="Save the current watchlist look as a reusable template"
+          >+ Save as template</button>
+        )}
+      </div>
+  )
+
   return createPortal((
     <>
       <div
         ref={panelRef}
         data-side={pos?.side}
+        data-docked={docked || undefined}
         className={styles.panel}
-        style={{ ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
+        style={docked ? undefined : { ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
         onClick={e => e.stopPropagation()}
       >
         <div className={styles.head}>
-          <span className={styles.title}>Watchlist settings</span>
+          {!docked && <span className={styles.title}>Watchlist settings</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore watchlist settings to defaults">Reset</button>
-            <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>
+            {resetLabel && <button className={styles.uReset} onClick={onReset} title="Restore watchlist settings to defaults">{resetLabel}</button>}
+            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>
 
-        {/* Template bar — save the whole watchlist look (canvas/colors + columns; NO
-            symbols) and reapply it to any list later. Mirrors the Chart Settings bar. */}
-        <div className={styles.tplBar}>
-          <div className={styles.tplMenuWrap} data-tpl-wrap>
-            <button
-              type="button"
-              className={styles.tplBtn}
-              onClick={() => { setTplMenuOpen(o => !o); setSavingTpl(false) }}
-              aria-haspopup="listbox"
-              aria-expanded={tplMenuOpen}
-              title="Open a saved watchlist look"
-            >Templates{templates.length ? ` (${templates.length})` : ''}<svg className={styles.tplCaret} width="9" height="6" viewBox="0 0 9 6" aria-hidden="true"><path d="M1 1l3.5 3.5L8 1" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
-            {tplMenuOpen && (
-              <div className={styles.tplMenu} role="listbox">
-                {templates.length === 0 && (
-                  <div className={styles.tplEmpty}>No saved looks yet. Style this watchlist, then “Save as template”.</div>
-                )}
-                {templates.map(t => (
-                  <div key={t.id} className={styles.tplRow}>
-                    <button
-                      type="button"
-                      className={styles.tplApply}
-                      title={`Apply “${t.name}”`}
-                      onClick={() => { onApplyTemplate?.(t); setTplMenuOpen(false) }}
-                    >{t.name}</button>
-                    <button
-                      type="button"
-                      className={styles.tplDel}
-                      title="Delete template"
-                      aria-label={`Delete template ${t.name}`}
-                      onClick={() => onDeleteTemplate?.(t.id)}
-                    ><UIcon name="trash" size={12} /></button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          {savingTpl ? (
-            <div className={styles.tplSaveRow} data-tpl-wrap>
-              <Input aria-label="Template name"
-                autoFocus
-                className={styles.tplInput}
-                placeholder="Template name"
-                value={tplName}
-                maxLength={60}
-                onChange={e => setTplName(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') { e.preventDefault(); saveTpl() }
-                  else if (e.key === 'Escape') { e.preventDefault(); setSavingTpl(false); setTplName('') }
-                }}
-              />
-              <button type="button" className={styles.tplSaveBtn} disabled={!tplName.trim()} onClick={saveTpl}>Save</button>
-              <button type="button" className={styles.tplCancelBtn} onClick={() => { setSavingTpl(false); setTplName('') }}>Cancel</button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={styles.tplBtn}
-              onClick={() => { setSavingTpl(true); setTplMenuOpen(false) }}
-              title="Save the current watchlist look as a reusable template"
-            >+ Save as template</button>
-          )}
-        </div>
+        {!docked && tplBar}
 
         <div className={styles.body} onClick={rowToggleClick(styles.row)}>
-          <div className={styles.sectionLabel}>Theme</div>
+          <div className={styles.sectionLabel}>Look</div>
           <Row label="UCT theme" hint="whole-widget look">
             <WidgetThemeSection widgetType={widgetType} currentSettings={s} onSettings={(next) => onChange(next)} themeVars={themeVars} buttonClass={styles.uBtn} buttonLabel="UCT themes" />
           </Row>
           <MatchChartRows Row={Row} styles={styles} />
           {/* Canvas */}
-          <div className={styles.sectionLabel}>Canvas</div>
           <Row label="Background">
             <ChoiceMenu ariaLabel="Background" value={s.bgMode}
               options={BG_MODES.map(m => ({ value: m.key, label: m.label }))} onChange={(v) => set({ bgMode: v })} />
@@ -235,8 +243,7 @@ export default function WatchlistSettingsPanel({
           )}
 
           {/* Text */}
-          <div className={styles.sectionLabel}>Text</div>
-          <Row label="Text size" hint="whole watchlist">
+          <Row label="Text size" hint="every row and column">
             <ChoiceMenu ariaLabel="Watchlist text size" title="Watchlist text size" value={Number(s.fontSize)}
               options={WATCHLIST_FONT_SIZES.map(px => ({ value: px, label: String(px) }))}
               onChange={(v) => set({ fontSize: Number(v) })} />
@@ -244,18 +251,16 @@ export default function WatchlistSettingsPanel({
 
           {/* Text color — one color for all row text (symbol, price, volume + any
               other columns) EXCEPT the up/down % change, which has its own colors below. */}
-          <div className={styles.sectionLabel}>Text color</div>
-          <Row label="Text" hint="all columns except % change">{swatch('textColor', 'Text color')}</Row>
+          <Row label="Text color" hint="all columns except % change">{swatch('textColor', 'Text color')}</Row>
           {/* Up / down pairs are ONE row, first swatch up, second down (owner 11-15, like Chart Settings) */}
+          <div className={styles.sectionLabel}>Colors</div>
           <Row label="% change">{swatch('upColor', 'Up')}{swatch('downColor', 'Down')}</Row>
 
           {/* Gridlines */}
-          <div className={styles.sectionLabel}>Gridlines</div>
-          <Row label="Line color" hint="all column + row lines">{swatch('gridColor', 'Gridlines')}</Row>
+          <Row label="Gridlines" hint="all column + row lines">{swatch('gridColor', 'Gridlines')}</Row>
 
           {/* Tick flash */}
-          <div className={styles.sectionLabel}>Tick flash</div>
-          <Row label="Background tint" hint="pulse on each update">
+          <Row label="Tick flash" hint="pulse on each update">
             {s.tintEnabled && <>{swatch('tintUp', 'Up tint')}{swatch('tintDown', 'Down tint')}</>}
             <Switch checked={s.tintEnabled} onClick={() => set({ tintEnabled: !s.tintEnabled })} title="Toggle tick tint"
               className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
@@ -268,6 +273,7 @@ export default function WatchlistSettingsPanel({
               className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
           </Row>
         </div>
+        {docked && <div className={styles.tplDocked}><div className={styles.sectionLabel}>Templates</div>{tplBar}</div>}
       </div>
 
       {activeTarget && colorPos && (
@@ -284,5 +290,5 @@ export default function WatchlistSettingsPanel({
         </div>
       )}
     </>
-  ), document.body)
+  ), portalTarget)
 }

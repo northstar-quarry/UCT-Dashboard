@@ -164,6 +164,16 @@ export function patchActiveTabOpts(widget, opts) {
   return { ...w, wtabs: tabs.map((t, i) => (i === active - 1 ? { ...t, opts } : t)) }
 }
 
+// Patch the OPTS blob of one tab by id ('__main__' = the base), whichever tab is showing. The Widget settings window
+// edits a tab from its own page, which may not be the one in front by the time the write lands.
+export function patchWidgetTabOpts(widget, tabId, opts) {
+  const w = widget && typeof widget === 'object' ? widget : {}
+  if (tabId === '__main__') return { ...w, opts }
+  const { tabs } = sanitizeWidgetTabs(widget)
+  if (!tabs.some(t => t.id === tabId)) return w
+  return { ...w, wtabs: tabs.map(t => (t.id === tabId ? { ...t, opts } : t)) }
+}
+
 // ── Strip order (owner 11-14: right-click a tab → Move left / Move right) ──────────────
 // `wtabOrder` (tab ids, '__main__' for the base) reorders the TAB STRIP only. Storage (the
 // base widget + wtabs) and every tab's identity stay as they are — so moving a tab never

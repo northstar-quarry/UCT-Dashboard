@@ -277,3 +277,120 @@ def test_the_bars_door_serves_60m_on_the_grid_its_session_names(monkeypatch):
     rth = c.get("/api/bars/UCTNA", params={"tf": "60", "bars": 50, "session": "rth"}).json()
     assert rth["grid"] == "rth-tv" and [b["t"] for b in rth["bars"]] == [int(at(9, 30)), int(at(10, 30))]
     assert rth["live"] == "live" and rth["live_poll_ms"] > 0
+
+
+# ── the in-memory series (2026-12-08): an ask reads only the tail, and never serves anything the store does not hold ──
+
+def _fresh(universe, metric, since=0):
+    """What a cold read of the store answers: the invariant the cached series must equal on every ask."""
+    return bmb._parse(bmb._rows(universe, since), metric)
+
+
+def test_a_cached_series_always_equals_a_cold_read_of_the_store():
+    for k in range(30):
+        bmb.observe({"nyse": {"adv_decline": k, "other": -k}}, DAY, now=at(10, 0) + k * 20)
+        got = bmb.minute_series("nyse", "adv_decline")
+        assert got == _fresh("nyse", "adv_decline")
+    assert bmb._series_stats["hits"] > 0
+
+
+def test_a_warm_ask_decodes_only_the_tail(monkeypatch):
+    for k in range(60):
+        bmb.observe({"nyse": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
+    bmb.minute_series("nyse", "adv_decline")                            # the one whole read
+    seen = []
+    real = bmb._parse_extracted
+    monkeypatch.setattr(bmb, "_parse_extracted", lambda rows: seen.append(len(rows)) or real(rows))
+    bmb.observe({"nyse": {"adv_decline": 999}}, DAY, now=at(11, 0, 5))
+    got = bmb.minute_series("nyse", "adv_decline")
+    assert seen and max(seen) <= bmb.TAIL_REREAD_S // 60 + 2           # a few rows, never the 60 stored
+    assert got == _fresh("nyse", "adv_decline")
+
+
+def test_the_forming_minute_written_by_another_process_is_seen_on_the_next_ask():
+    bmb.observe({"uct": {"adv_decline": 5}}, DAY, now=at(10, 0, 2))
+    bmb.minute_series("uct", "adv_decline")
+    with bmb._conn() as c:                                              # another worker's tick: no in-memory hook
+        c.execute("UPDATE breadth_minute_bar SET bars = ?, updated_at = ? WHERE universe = 'uct' AND minute = ?",
+                  ('{"adv_decline":[5,9,5,9]}', at(10, 0, 30), int(at(10, 0))))
+        c.commit()
+    assert bmb.minute_series("uct", "adv_decline")[-1][2] == [5, 9, 5, 9]
+
+
+def test_a_row_that_appears_or_vanishes_below_the_tail_reloads_the_series():
+    for k in range(20):
+        bmb.observe({"us": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
+    bmb.minute_series("us", "adv_decline")
+    with bmb._conn() as c:                                              # a backfill of an early minute
+        c.execute("INSERT INTO breadth_minute_bar (universe, minute, session_date, bars, updated_at) "
+                  "VALUES ('us', ?, ?, '{\"adv_decline\":[1,2,0,1]}', ?)", (int(at(9, 30)), DAY, at(9, 31)))
+        c.commit()
+    assert bmb.minute_series("us", "adv_decline") == _fresh("us", "adv_decline")
+    with bmb._conn() as c:                                              # the retention sweep
+        c.execute("DELETE FROM breadth_minute_bar WHERE universe = 'us' AND minute < ?", (int(at(10, 5)),))
+        c.commit()
+    got = bmb.minute_series("us", "adv_decline")
+    assert got == _fresh("us", "adv_decline") and got[0][0] == int(at(10, 5))
+
+
+def test_asks_with_different_windows_share_one_series_and_answer_their_own_window():
+    for k in range(30):
+        bmb.observe({"nasdaq": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
+    late = int(at(10, 20))
+    assert bmb.minute_series("nasdaq", "adv_decline", since_minute=late) == _fresh("nasdaq", "adv_decline", late)
+    loads = bmb._series_stats["loads"]
+    assert bmb.minute_series("nasdaq", "adv_decline") == _fresh("nasdaq", "adv_decline")      # wider: older part only
+    assert bmb.minute_series("nasdaq", "adv_decline", since_minute=late) == _fresh("nasdaq", "adv_decline", late)
+    assert bmb._series_stats["loads"] == loads                                                # narrower: served
+
+
+# ── 12-09: a cold series is read with the metric taken out inside SQLite; the A/D series are kept resident ──
+
+def test_a_wider_window_reads_only_the_older_minutes_it_lacks(monkeypatch):
+    for k in range(40):
+        bmb.observe({"nyse": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
+    late = int(at(10, 30))
+    bmb.minute_series("nyse", "adv_decline", since_minute=late)
+    asked = []
+    real = bmb._metric_rows
+    monkeypatch.setattr(bmb, "_metric_rows", lambda u, m, lo, hi=None: asked.append((lo, hi)) or real(u, m, lo, hi))
+    got = bmb.minute_series("nyse", "adv_decline")
+    assert got == _fresh("nyse", "adv_decline")
+    assert (0, late) in asked                                  # the older span, bounded by what was already held
+    assert all(lo >= late - bmb.TAIL_REREAD_S for lo, hi in asked if hi is None)    # and the tail: never a whole read
+
+
+def test_the_sql_extraction_answers_what_the_python_decode_answers_metric_present_or_not():
+    for k in range(12):
+        row = {"adv_decline": k * 3 - 10}
+        if k % 3 == 0:
+            row["only_sometimes"] = k
+        bmb.observe({"us": row}, DAY, now=at(10, 0) + k * 60)
+    for m in ("adv_decline", "only_sometimes", "never_stored", 'we"ird'):
+        bmb.reset()
+        assert bmb.minute_series("us", m) == _fresh("us", m)
+
+
+def test_a_malformed_row_falls_back_to_the_python_decode_and_is_skipped():
+    for k in range(5):
+        bmb.observe({"uct": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
+    with bmb._conn() as c:
+        c.execute("INSERT INTO breadth_minute_bar (universe, minute, session_date, bars, updated_at) "
+                  "VALUES ('uct', ?, ?, 'not json', ?)", (int(at(9, 45)), DAY, at(9, 46)))
+        c.commit()
+    assert bmb._metric_rows("uct", "adv_decline", 0) is None              # json_extract refuses the whole read
+    got = bmb.minute_series("uct", "adv_decline")
+    assert got == _fresh("uct", "adv_decline") and len(got) == 5
+
+
+def test_the_warm_keeps_every_ad_series_resident_so_each_timeframe_first_ask_is_a_hit():
+    for k in range(30):
+        bmb.observe({u: {"adv_decline": k} for u in bmb.UNIVERSES}, DAY, now=at(10, 0) + k * 60)
+    now = at(10, 30)
+    assert bmb.warm_series(now=now)["warmed"] == len(bmb.UNIVERSES)
+    assert {(u, m) for (_db, u, m) in bmb._series} >= set(bmb.WARM_SERIES)
+    loads = bmb._series_stats["loads"]
+    for tf in bmb.TF_MINUTES.values():
+        for u in bmb.UNIVERSES:
+            assert bmb.bars(u, "adv_decline", tf, now=now)["bars"]
+    assert bmb._series_stats["loads"] == loads                            # no timeframe paid a cold read

@@ -1,6 +1,7 @@
 // ⚙ News & Catalysts Settings — canvas (solid / gradient) + text color. A trimmed
 // sibling of ThemeTrackerSettingsPanel: portaled beside the widget, each color a
 // swatch that opens the shared ColorPanel (same picker the charts use).
+import { useDockedPanel } from '../density/widgetDock'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../../components/chart/ColorPanel'
@@ -42,6 +43,7 @@ export default function NewsSettingsPanel({ settings: s, onChange, onReset, onCl
   // panel beside the widget. Same rows, same handlers; off = the panel exactly as before.
   uct = false }) {
   const panelRef = useRef(null)
+  const { docked, resetLabel, portalTarget } = useDockedPanel({ onReset })   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)
   const [activeTarget, setActiveTarget] = useState(null)   // { target, label }
   const [colorPos, setColorPos] = useState(null)
@@ -104,31 +106,48 @@ export default function NewsSettingsPanel({ settings: s, onChange, onReset, onCl
     />
   )
 
+  // Extra sections, sorted into the shared skeleton: text → Look, colour-only → Colors, the rest stay the widget's own.
+  const lookExtras = extraSections.filter(sec => /^text/i.test(sec.label))
+  const colorExtras = extraSections.filter(sec => !lookExtras.includes(sec) && sec.rows.every(r => !r.type))
+  const ownExtras = extraSections.filter(sec => !lookExtras.includes(sec) && !colorExtras.includes(sec))
+  const extraRow = (r, label = r.label, hint = r.hint) => (
+    <Row key={r.key} label={label} hint={hint} title={r.title}>
+      {r.type === 'segmented' && isOnOff(r.options) ? (
+        <Switch checked={s[r.key] === 'on'} onClick={() => set({ [r.key]: s[r.key] === 'on' ? 'off' : 'on' })}
+          aria-label={r.label} className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
+      ) : r.type === 'segmented' ? (
+        <ChoiceMenu ariaLabel={r.label} value={s[r.key]}
+          options={r.options.map(o => ({ value: o.key, label: o.label }))}
+          onChange={(v) => set({ [r.key]: v })} />
+      ) : swatch(r.key, r.label)}
+    </Row>
+  )
+
   return createPortal((
     <>
       <div
         ref={panelRef}
         data-side={pos?.side}
+        data-docked={docked || undefined}
         className={`${styles.panel} ${styles.uct}`}
-        style={{ ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
+        style={docked ? undefined : { ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
         onClick={e => e.stopPropagation()}
       >
         <div className={styles.head}>
-          <span className={styles.title}>{title}</span>
+          {!docked && <span className={styles.title}>{title}</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore this widget's settings to defaults">Reset</button>
-            <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>
+            {resetLabel && <button className={styles.uReset} onClick={onReset} title="Restore this widget's settings to defaults">{resetLabel}</button>}
+            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>
 
         <div className={styles.body} onClick={rowToggleClick(styles.row)}>
-          <div className={styles.sectionLabel}>Theme</div>
+          <div className={styles.sectionLabel}>Look</div>
           <Row label="UCT theme" hint="whole-widget look">
             <WidgetThemeSection widgetType={widgetType} currentSettings={s} onSettings={(next) => onChange(next)} themeVars={themeVars} buttonClass={styles.uBtn} buttonLabel="UCT themes" />
           </Row>
           <MatchChartRows Row={Row} styles={styles} />
           {/* Canvas */}
-          <div className={styles.sectionLabel}>Canvas</div>
           <Row label="Background">
             <ChoiceMenu ariaLabel="Background" value={s.bgMode}
               options={BG_MODES.map(m => ({ value: m.key, label: m.label }))} onChange={(v) => set({ bgMode: v })} />
@@ -145,36 +164,24 @@ export default function NewsSettingsPanel({ settings: s, onChange, onReset, onCl
           )}
 
           {/* Text */}
-          <div className={styles.sectionLabel}>Text</div>
           <Row label="Text color" hint={textHint}>{swatch('textColor', 'Text')}</Row>
+          {/* A widget's text-size section joins Look (one skeleton for every widget: Look, Colors, its own). */}
+          {lookExtras.flatMap(sec => sec.rows.map(r => extraRow(r, sec.rows.length === 1 && /^size$/i.test(r.label) ? sec.label : r.label)))}
 
-          {/* Performance / % Change */}
+          {(showPerf || colorExtras.length > 0) && <div className={styles.sectionLabel}>Colors</div>}
           {showPerf && (
             <>
-              <div className={styles.sectionLabel}>{perfLabel}</div>
-              <Row label="Up">{swatch('upColor', 'Up %')}</Row>
-              <Row label="Down">{swatch('downColor', 'Down %')}</Row>
+              <Row label="Up" hint={perfLabel}>{swatch('upColor', 'Up %')}</Row>
+              <Row label="Down" hint={perfLabel}>{swatch('downColor', 'Down %')}</Row>
             </>
           )}
+          {colorExtras.flatMap(sec => sec.rows.map(r => extraRow(r, r.label, r.hint || sec.label)))}
 
-          {/* Optional extra sections — color swatches (default) or a segmented
-             * pick control (row.type === 'segmented', e.g. Header shows Ticker/
-             * Company/Both). */}
-          {extraSections.map(sec => (
+          {/* The widget's own options — segmented picks and mixed sections keep their own heading. */}
+          {ownExtras.map(sec => (
             <div key={sec.label}>
               <div className={styles.sectionLabel}>{sec.label}</div>
-              {sec.rows.map(r => (
-                <Row key={r.key} label={r.label} hint={r.hint} title={r.title}>
-                  {r.type === 'segmented' && isOnOff(r.options) ? (
-                    <Switch checked={s[r.key] === 'on'} onClick={() => set({ [r.key]: s[r.key] === 'on' ? 'off' : 'on' })}
-                      aria-label={r.label} className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
-                  ) : r.type === 'segmented' ? (
-                    <ChoiceMenu ariaLabel={r.label} value={s[r.key]}
-                      options={r.options.map(o => ({ value: o.key, label: o.label }))}
-                      onChange={(v) => set({ [r.key]: v })} />
-                  ) : swatch(r.key, r.label)}
-                </Row>
-              ))}
+              {sec.rows.map(r => extraRow(r))}
             </div>
           ))}
         </div>
@@ -194,5 +201,5 @@ export default function NewsSettingsPanel({ settings: s, onChange, onReset, onCl
         </div>
       )}
     </>
-  ), document.body)
+  ), portalTarget)
 }

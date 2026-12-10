@@ -74,7 +74,7 @@ def test_a_member_read_reuses_the_session_path_scans(monkeypatch):
     monkeypatch.setattr(bi, "session_open", lambda d, **k: {})
     monkeypatch.setattr(bi, "health", lambda: {"ok": True})
     monkeypatch.setattr(bi, "latest_session", lambda: None)
-    cache.invalidate("breadth_live_intraday::2099-01-02")
+    cache.invalidate("breadth_live_intraday::2099-01-02::None")
     try:
         br._live_payload(force=False, persist=False)
         br._live_payload(force=False, persist=False)
@@ -82,4 +82,4 @@ def test_a_member_read_reuses_the_session_path_scans(monkeypatch):
         br._live_payload(force=False, persist=True)       # the sampler always re-reads
         assert scans == ["path", "path"]
     finally:
-        cache.invalidate("breadth_live_intraday::2099-01-02")
+        cache.invalidate("breadth_live_intraday::2099-01-02::None")

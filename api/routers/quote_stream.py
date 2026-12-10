@@ -18,8 +18,11 @@ Wire (text/event-stream):
 route answers 503 `disabled` and the client keeps polling. KILL SWITCH: unset the env var (then redeploy:
 `railway variable delete` stages without restarting) or `localStorage['uct.quotePush.disabled']='1'`.
 
-ADMISSION is the bars stream's: the same `MAX_SUBSCRIBERS` per stream (`STREAM_MAX_SUBSCRIBERS`, its own
-"quotes" registry so a wall of quote lists never locks out charts and vice versa), 503 `at_capacity` when
+ADMISSION is the bars stream's registry with the quotes' OWN cap (`max_subscribers()`, QUOTE_STREAM_MAX_SUBSCRIBERS,
+default 200 per process; 0 = the shared `STREAM_MAX_SUBSCRIBERS`), its own "quotes" registry so a wall of quote
+lists never locks out charts and vice versa. (2026-12-08) Its own cap because the quotes share the bars stream-edge
+process until their member count calls for a quote-edge service of their own (PR #2751's design): lowering the
+shared cap would also refuse chart streams and shrink the bars read-ahead budget. 503 `at_capacity` when
 full (the client keeps polling and retries with backoff), at most MAX_QUOTE_SYMBOLS symbols a connection
 (the REST /api/live-prices cap, so one request's list is one connection). Admission comes BEFORE any upstream
 interest, and everything taken is released when the stream ends.
@@ -65,6 +68,14 @@ _SYM_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 HEARTBEAT_S = 15.0
 WAIT_S = 1.0
 DISCONNECT_CHECK_S = 1.0
+
+
+#: The quotes' own subscriber cap per process (see ADMISSION above). 0 = the shared STREAM_MAX_SUBSCRIBERS.
+QUOTE_MAX_SUBSCRIBERS = int(os.environ.get("QUOTE_STREAM_MAX_SUBSCRIBERS", "200"))
+
+
+def max_subscribers() -> int:
+    return QUOTE_MAX_SUBSCRIBERS if QUOTE_MAX_SUBSCRIBERS > 0 else stream_router.MAX_SUBSCRIBERS
 
 
 def enabled() -> bool:
@@ -130,7 +141,7 @@ async def stream_quotes(
         return JSONResponse({"error": "quote stream unavailable", "reason": "unavailable", "stream": STREAM},
                             status_code=503)
 
-    token = stream_router.subscribe(STREAM)
+    token = stream_router.subscribe(STREAM, max_subscribers())
     if token is None:
         return stream_router._at_capacity(STREAM)
     held = {"conn": None, "interest": False}
@@ -222,4 +233,4 @@ def status() -> dict:
     """Counters only (no symbols, no prices): stream-edge's /internal/status reads it. Deliberately no
     route of its own on web: a new open read would be a finding (api/auth_surface_read_baseline.json)."""
     return {"enabled": enabled(), "subscribers": stream_router.subscriber_count(STREAM),
-            "max_subscribers": stream_router.MAX_SUBSCRIBERS, "hub": quote_hub.get_hub().stats()}
+            "max_subscribers": max_subscribers(), "hub": quote_hub.get_hub().stats()}

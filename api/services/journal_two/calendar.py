@@ -830,8 +830,11 @@ def get_day_detail(
 
         # Reuse aggregation logic for the metrics row.
         account_size, size_is_default = _account_size_basis(user_id, conn, account_id=account_id)
+        # The day's TOTALS leave out a trade the member left out of their statistics, exactly as
+        # this day's cell in the month grid does; the LIST below still shows it.
+        counted = [r for r in same_day if not r["analytics_excluded"]]
         _, totals = _aggregate_trades(
-            same_day, account_size, _extra_bucket=extra_bucket,
+            counted, account_size, _extra_bucket=extra_bucket,
         )
         # Day-detail metrics include a pnlPercent (vs account size).
         pnl_pct = (

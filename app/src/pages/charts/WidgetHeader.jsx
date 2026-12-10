@@ -345,6 +345,9 @@ export default function WidgetHeader({
         type="button"
         className={styles.wtabAdd}
         onClick={() => setAddOpen(o => !o)}
+        // aria-expanded also keeps a Show-on-hover header open while this menu is (boardDensity.css).
+        aria-haspopup="menu"
+        aria-expanded={addOpen}
         data-guide="widget.addTab"
         aria-label="Add a tab to this widget"
         title="Add a tab — hold multiple widgets in this one slot"
@@ -557,7 +560,7 @@ export default function WidgetHeader({
         } : undefined}
       >
         <span className={styles.uctIdent}>
-          {icon && <UIcon name={icon} size={17} strokeWidth={1.8} gold={false} />}
+          {icon && <span className={styles.uctIconWrap} data-uct-icon=""><UIcon name={icon} size={17} strokeWidth={1.8} gold={false} /></span>}
           {linkDot}
         </span>
         {/* Icon-only header: the hairline after the icon stays at every width (owner 11-13). */}

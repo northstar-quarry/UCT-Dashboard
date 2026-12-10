@@ -2082,6 +2082,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
 
   let lexed
   try { lexed = lexPine(source) } catch (e) { return fail(e, diagnostics) }
+  /** ⭐ CENSUS-RT-LOOP — does this lowered expression call one of the script's own functions? */
+  const irCallsUserFn = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 200) return false
+    if (node.kind === EXPR.CALL) return true
+    for (const v of Object.values(node)) {
+      if (Array.isArray(v)) { if (v.some((x) => irCallsUserFn(x, depth + 1))) return true } else if (v && typeof v === 'object' && irCallsUserFn(v, depth + 1)) return true
+    }
+    return false
+  }
+  /** ⭐ CENSUS-RT-LOOP — does the script make any array `slice` (a view sharing its source's storage)? */
+  const scriptSlices = (lexed.tokens || []).some((t) => t && t.kind === 'ident' && /(^|\.)slice$/.test(String(t.value)))
   // ⭐⭐ the version island: this lane judges these families of a v5 library per token (`versionAt`)
   lexed = linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES })
   holder.link = lexed.libraryLink || null
@@ -6864,6 +6875,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     'color.new': Object.freeze(['color', 'transp']),
     'color.rgb': Object.freeze(['red', 'green', 'blue', 'transp']),
     'color.from_gradient': Object.freeze(['value', 'bottom_value', 'top_value', 'bottom_color', 'top_color']),
+    // ⭐ CENSUS-RT-ARRAYS — the reference's `array.push(id, value)`, `array.unshift(id, value)`,
+    // `array.set(id, index, value)`, `array.insert(id, index, value)`
+    'array.push': Object.freeze(['id', 'value']),
+    'array.unshift': Object.freeze(['id', 'value']),
+    'array.set': Object.freeze(['id', 'index', 'value']),
+    'array.insert': Object.freeze(['id', 'index', 'value']),
   })
   const ARRAY_NEW_PARAM_NAMES = Object.freeze(['size', 'initial_value'])
   const referenceParamNames = (name) => (
@@ -8127,6 +8144,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (hopeless) {
       note('pine:request')
       throw new PineRefusal('pine:request', hopeless.message, at)
+        .withCause('request:symbol-unservable', hopeless.code || null)
     }
 
     // ⭐⭐ C35 — A TIMEFRAME BELOW THE CHART'S OWN IS THE HOST'S QUESTION, ASKED
@@ -9603,7 +9621,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (z === null) {
       throw new RuntimeRefusal('runtime:clock-zone',
         `\`${what}\` reads the clock in \`${c.text}\`, a zone this engine does not answer for — it takes `
-        + 'the exchange\'s (`syminfo.timezone`, "America/New_York") or a fixed "UTC±H" / "GMT±H"', at)
+        + 'the exchange\'s (`syminfo.timezone`, "America/New_York"), a fixed "UTC±H" / "GMT±H", or an IANA '
+        + '"Area/Location" name ("Europe/London")', at)
     }
     return z
   }
@@ -11414,6 +11433,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 && scope.lookup('format.mintick') === null && !env.has('format.mintick')) {
               const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
               return textCall('str.tostring/mintick', [lowerExpr(v0, scope), str(tick)])
+            }
+            // ⭐⭐ CENSUS-RT-TEXT — `format.volume`: the host lane's one volume formatter (`text.js`,
+            // `str.tostring/volume`), which prints only the renderings captures pin and stops the run by
+            // name elsewhere. ⛔ Only Pine's own `format.volume` (a script binding of the name keeps the refusal).
+            if (!atObjectDoor && f && f.type === 'name' && f.name === 'format.volume'
+                && scope.lookup('format.volume') === null && !env.has('format.volume')) {
+              return textCall('str.tostring/volume', [lowerExpr(v0, scope)])
             }
             // ⭐ TC — a LITERAL pattern with text around it or grouping commas (`"#.# △"`,
             // `"#,###.##"`) is read by the same one formatter (`formatNumber` →
@@ -15497,10 +15523,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // reads it once. Served where the two cannot differ (`forBoundMovedBy`).
         // ⭐⭐ the version island: a loop inside a v5 library reads its bound once, as this lane does
         const loopVersion = versionAt(first, pineVersion)
+        let retestTo = false
         if (loopVersion !== null && loopVersion >= 6) {
           // ⭐ (review H2a) the `by` step rides along: whether v6 re-reads it is
           // as uncaptured as the bound (Q-A1), so a body that moves it refuses too.
-          const moved = forBoundMovedBy([toIr, stepIr], body)
+          // ⭐⭐ CENSUS-RT-LOOP — the `to` bound IS re-read before every pass (User Manual v6, Loops), and the
+          // direction stays the one set at entry: such a loop is lowered with `retest`. ⛔ The `by` step's
+          // re-reading is not stated there, so a body that moves the STEP keeps the refusal below; so does
+          // the object door (its per-pass reader has no re-read bound).
+          // ⛔ and not where the bound's array may be a `slice` view (whether a push through a view moves its
+          // source is not stated), a function's parameter (`owner`), or a bound that calls the script's own
+          // function (re-reading it runs that call again each pass: its side effects and `var` state are not
+          // pinned per pass): those keep the refusal.
+          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)
+            && forBoundMovedBy([toIr], body)
+          if (toMoved) {
+            retestTo = true
+          }
+          const moved = retestTo ? null : forBoundMovedBy([toIr, stepIr], body)
           if (moved && atObjectDoor) {
             objectDoorRefuses(`Pine 6 re-reads a \`for\` loop's \`to\` bound before every pass, and ${moved} (Q-A1)`, locate(first))
           }
@@ -15545,7 +15585,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             body.push(emitIter(i, read(slot), lowerExpr(spec.node, inner)))
           }
         }
-        out.push(forStmt({ slot, toSlot, stepSlot, from: fromIr, to: toIr, step: stepIr, body }))
+        out.push(forStmt({ slot, toSlot, stepSlot, from: fromIr, to: toIr, step: stepIr, body, retest: retestTo }))
         continue
       }
       // ⭐⭐ C18 — `while cond`. The test is lowered in the body's ENCLOSING
@@ -18405,6 +18445,9 @@ function fail(e, diagnostics) {
       // cannot say WHERE is barely a refusal.
       ...position(e),
       ...(e.locationIsStatement ? { locationIsStatement: true } : {}),
+      // ⭐ CENSUS-CAUSE — the deciding site's cause code and subject, only when it set them.
+      ...(e && e.cause ? { cause: e.cause } : {}),
+      ...(e && e.subject ? { subject: e.subject } : {}),
     },
     diagnostics,
   }

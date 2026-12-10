@@ -82,7 +82,8 @@ export default function TraderCard({ trader, onClick }) {
           </span>
         </div>
         <div className={styles.metric}>
-          <span className={styles.metricLabel}>Profit Factor</span>
+          {/* on percent returns, not dollars (no dollar amount is shared): named apart from the Journal's own profit factor */}
+          <span className={styles.metricLabel} title="Percent gained on winning trades over percent lost on losing trades. No dollar amounts are shared.">Profit factor (%)</span>
           <span className={styles.metricValue}>{pfValue}</span>
         </div>
       </div>

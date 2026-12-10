@@ -40,6 +40,12 @@ describe('LineStyleEditor', () => {
     expect(onChange.mock.lastCall[0].opacity).toBeCloseTo(0.4)
     fireEvent.click(screen.getAllByRole('button', { name: /^Color #/ })[1])
     expect(onChange.mock.lastCall[0].color).toMatch(/^#[0-9a-f]{6}$/i)
+    // the ui kit's Input (any color) and Slider (fill opacity) keep the native value / onChange semantics
+    fireEvent.change(screen.getByTestId('v2-style-color'), { target: { value: '#123abc' } })
+    expect(onChange.mock.lastCall[0].color).toBe('#123abc')
+    fireEvent.change(screen.getByTestId('v2-style-area-opacity'), { target: { value: '30' } })
+    expect(onChange.mock.lastCall[0].areaOpacity).toBeCloseTo(0.3)
+    expect(onChange.mock.lastCall[0].opacity).toBeCloseTo(0.4)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByTestId('v2-line-style')).toBeNull()
   })

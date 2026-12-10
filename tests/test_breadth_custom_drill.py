@@ -81,3 +81,23 @@ def test_the_routes_round_trip_through_the_runner(monkeypatch):
         assert c.get("/api/breadth-monitor/custom/internal/drill-queue").status_code == 401
     finally:
         app.dependency_overrides.clear()
+
+
+def test_only_a_rule_that_reads_categories_gets_them():
+    """(owner 2026-12-08, "the faster the better") the ~70 KB of categories travel only when a rule reads them."""
+    assert not bc.uses_categories(bc.validate(AT_HIGH))
+    assert bc.uses_categories({"measure": "count", "when": {"is": ["sector", ["Technology"]]}})
+    assert bc.uses_categories({"measure": "count", "by": "sector", "when": {"cmp": [{"field": "price"}, ">", {"num": 1}]}})
+
+
+def test_a_click_also_asks_for_the_days_either_side_and_its_own_day_first():
+    from api.routers import breadth_monitor as bm
+    rule = bc.validate(AT_HIGH)
+    k = bc.rule_key(rule)
+    days = [f"2025-03-{d:02d}" for d in (3, 4, 5, 6, 7, 10, 11, 12)]
+    bcd.put(k, [(d, 1.0) for d in days], "history")
+    bm._drill_neighbours(rule, k, "2025-03-07")
+    bcd.drill_request(rule, "2025-03-07")
+    q = [d for _, d, _ in bcd.drill_queue(limit=20)]
+    assert q[0] == "2025-03-07"                                     # the clicked day is served first
+    assert set(q) == {"2025-03-04", "2025-03-05", "2025-03-06", "2025-03-07", "2025-03-10", "2025-03-11", "2025-03-12"}

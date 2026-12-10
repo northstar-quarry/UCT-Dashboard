@@ -14,7 +14,8 @@ Engines (BUILD-PLAN 1.2; owner rule: nothing is admin-only, the new thing is the
                                  v6/contract.py's, passed through whole (`_V6_FIELDS`).
   * ?engine=v5                   the v5 engine, kept as an explicit override for comparison until the owner signs v6 off (U10).
   * ?engine=v4                   the old default (v4 and its nightly pack), the same kind of override.
-Any other value is v6. Only v4 reads the nightly pack; each engine has its own cache keys (`chart_iq:<engine>:...`).
+Any other value is v6. v4 and v6 each read their own nightly pack (pack.py / pack_v6.py; v5 has none); each engine has its
+own cache keys (`chart_iq:<engine>:...`).
 
 The web pod is one process on one event loop: the engine runs in a worker thread, at most CHART_IQ_MAX_CONCURRENT (2) at once,
 each bounded by a timeout, and every answer is cached (a past day for a day, the latest session for 15 minutes).
@@ -48,7 +49,7 @@ _MEMBER_FIELDS = ("ticker", "asof", "requested", "window", "clean", "card", "the
 # tests/test_chart_iq_router.py holds this equal to the contract, so the two cannot drift.
 _V6_FIELDS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state", "cycle_now",
               "candle_now", "notes", "card", "budget", "series", "areas", "validated", "requested", "built_s", "notice",
-              "context", "plan")
+              "context", "plan", "facts")
 ENGINES = ("v6", "v5", "v4")
 DEFAULT_ENGINE = "v6"
 
@@ -142,6 +143,14 @@ async def chart_iq_pack_status(user: dict = Depends(require_paid)):
     from api.services.chart_iq import pack, prewarm
     st = await run_in_threadpool(pack.status)
     st["asks_by_day"] = await run_in_threadpool(prewarm.ask_summary)   # pack / cache / live_latest / live_past, count + avg seconds
+    from api.services.chart_iq import pack_v6
+    if not pack_v6.enabled():
+        st["v6"] = {"enabled": False}
+    else:
+        try:
+            st["v6"] = await run_in_threadpool(pack_v6.behind_report)  # the v6 pack: day vs market day, rows, versions
+        except Exception as e:  # noqa: BLE001  the v4 status still answers
+            st["v6"] = {"error": type(e).__name__}
     return st
 
 
@@ -206,6 +215,17 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
         hit = await run_in_threadpool(pack.get, sym)
         if hit and (date is None or date == hit.get("asof")):
             res = hit
+            served = "pack"
+            _CACHE.set(key, res, ttl=900)
+    if res is None and eng == "v6" and date is None:
+        # The nightly v6 pack (api/services/chart_iq/pack_v6.py): the latest-session read computed by the build PC with the
+        # same pipeline.analyze_v6(sym) call as below. Served only when built by THIS engine version (pack_v6.get checks
+        # v6.VERSION, the same thing the cache key carries) and at most STALE_DAYS old; a past date always computes live.
+        from api.services.chart_iq import pack_v6
+        hit = await run_in_threadpool(pack_v6.get, sym)
+        if hit:
+            # r19 B4: the market / group / leaders chips come from what THIS server holds, not the build PC
+            res = await run_in_threadpool(pipeline.v6_rehold, hit, sym, True)
             served = "pack"
             _CACHE.set(key, res, ttl=900)
     if res is None:

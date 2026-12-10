@@ -214,6 +214,7 @@ export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDe
 /** ⭐ PHASE 4 — the "Your indicators" tab (`discoveryCatalog.tabOf` files a member's
  *  own formula under `formulas`, which `resultsForTab` already answers). */
 const YOUR_INDICATORS_TAB = Object.freeze({ key: 'formulas', label: 'Your indicators' })
+const VALUE_FORMAT_LABEL = Object.freeze({ price: 'Price', volume: 'Volume (K/M/B)', percent: 'Percent' })
 /** ⭐ MEMBERS (2026-11-16) — what other members published, shown here instead of only on a
  *  page of its own (`IndicatorMembersTab`). Not a catalogue category: its rows are not in
  *  `results`, so a universal search does not list them; the tab filters by the same box. */
@@ -225,7 +226,12 @@ import SourceField from './SourceField'
 // FT-070 / COV-11 — save / apply indicator templates (renders nothing unless
 // VITE_INDICATOR_TEMPLATES_ENABLED=1; see IndicatorTemplatesBar.jsx).
 import IndicatorTemplatesBar from './IndicatorTemplatesBar'
-import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors } from './engine/presentation'
+import { applyInstanceStylePreset, presetOutputsOf, PRESET_MENU } from './instanceStylePreset'
+import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
+  plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
+  plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
+  plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES,
+  plotValueFormatOverride, PLOT_VALUE_FORMAT_CHOICES } from './engine/presentation'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
 // about a symbol that may now come from either catalogue, so asking the breadth-only
@@ -240,7 +246,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3405,11 +3411,37 @@ export default function ChartSettingsIndicators({
       return [plot.key, k > 1 ? `${n} ${k}` : n]
     }))
 
-    const rows = restyleable.map((plot) => {
+    const rows = restyleable.flatMap((plot) => {
       const style = resolvePlotStyle(inst, plot, styleCtx)
       const choices = availableStyles(plot, styleCtx)
       const label = single ? 'Plot style' : `${nameOf(plot)} style`
-      return (
+      // ⭐ visual step 7 — EACH LINE OUTPUT's OWN STROKE (Solid / Dashed / Dotted), beside
+      // its geometry, through `setInstancePlotLineStyle`. "As drawn" is the absent key:
+      // the output keeps the style its author (formula, Pine or JS) declared. Offered only
+      // while the output draws as a line or step, and only where no setting owns the stroke.
+      const strokeRow = (style === 'line' || style === 'step') && plotLineStyleEditable(def, plot) ? (
+        <div className={styles.insField} data-field={`__lineStyle__:${plot.key}`} data-measure="medium"
+          key={`linestyle-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{single ? 'Line style' : `${nameOf(plot)} line style`}</span>
+          <span className={styles.insFieldCtl}>
+            <select
+              className={styles.indSelect}
+              value={plotLineStyleOverride(inst, plot) || ''}
+              aria-label={`${row.label} ${single ? 'line style' : `${spoken.get(plot.key)} line style`}`}
+              onChange={(e) => {
+                const next = setInstancePlotLineStyle(settings, row.instanceId, plot.key, e.target.value || null, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            >
+              <option value="">As drawn</option>
+              {LINE_STYLE_CHOICES.map((s) => (
+                <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>
+              ))}
+            </select>
+          </span>
+        </div>
+      ) : null
+      const styleRow = (
         <div className={styles.insField} data-field={`__style__:${plot.key}`} data-measure="medium"
           key={`style-${plot.key}`}>
           <span className={styles.insFieldLabel}>{label}</span>
@@ -3433,7 +3465,163 @@ export default function ChartSettingsIndicators({
           </span>
         </div>
       )
+      // ⭐ visual step 8 — the output's own Line width (line / step, where no setting owns
+      // the width) and Opacity (any shape), the same per-output entry and "As drawn" rule.
+      const lookRow = (field, labelWord, value, options) => (
+        <div className={styles.insField} data-field={`__${field}__:${plot.key}`} data-measure="compact"
+          key={`${field}-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{single ? labelWord : `${nameOf(plot)} ${labelWord.toLowerCase()}`}</span>
+          <span className={styles.insFieldCtl}>
+            <select
+              className={styles.indSelect}
+              value={value === null ? '' : String(value)}
+              aria-label={`${row.label} ${single ? labelWord.toLowerCase() : `${spoken.get(plot.key)} ${labelWord.toLowerCase()}`}`}
+              onChange={(e) => {
+                const raw = e.target.value
+                const v = raw === '' ? null : (field === 'valueFormat' ? raw : Number(raw))
+                const next = setInstancePlotLook(settings, row.instanceId, plot.key, field, v, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            >
+              <option value="">As drawn</option>
+              {options.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}
+            </select>
+          </span>
+        </div>
+      )
+      const widthRow = (style === 'line' || style === 'step') && plotLineWidthEditable(def, plot)
+        ? lookRow('lineWidth', 'Line width', plotLineWidthOverride(inst, plot), LINE_WIDTH_CHOICES.map((n) => [n, `${n}px`]))
+        : null
+      const opacityRow = plotOpacityEditable(def, plot)
+        ? lookRow('opacity', 'Opacity', plotOpacityOverride(inst, plot), PLOT_OPACITY_CHOICES.map((o) => [o, `${Math.round(o * 100)}%`]))
+        : null
+      // ⭐ visual step 11 — the output shown or not, and its own decimals (axis, crosshair, chip)
+      const shown = !plotHiddenByMember(inst, plot)
+      const visibleRow = restyleable.length > 1 ? (
+        <div className={styles.insField} data-field={`__plotVisible__:${plot.key}`} data-measure="compact"
+          key={`visible-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{`${nameOf(plot)} shown`}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={shown} aria-label={`${row.label} ${spoken.get(plot.key)} shown`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstancePlotLook(settings, row.instanceId, plot.key, 'hidden', shown ? true : null, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>
+      ) : null
+      // (not for a definition with its own appearance panel, the Moving Average, as Opacity)
+      const precisionRow = plotOpacityEditable(def, plot)
+        ? lookRow('precision', 'Decimals', plotPrecisionOverride(inst, plot), PLOT_PRECISION_CHOICES.map((n) => [n, String(n)]))
+        : null
+      // ⭐ visual step 12 — the output's value format (price / volume K-M-B / percent)
+      const formatRow = plotOpacityEditable(def, plot)
+        ? lookRow('valueFormat', 'Format', plotValueFormatOverride(inst, plot),
+          PLOT_VALUE_FORMAT_CHOICES.map((f) => [f, VALUE_FORMAT_LABEL[f]]))
+        : null
+      return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, precisionRow, formatRow].filter(Boolean)
     })
+    // ⭐ visual step 16 — "Avoid label overlap" (opt-in, off = TradingView's stacking): offered
+    // where the indicator draws line-end tags (`plots[].endLabel`)
+    if ((def.plots || []).some((p) => p && p.endLabel)) {
+      const avoid = !!(inst.presentation && inst.presentation.avoidLabelOverlap === true)
+      rows.push(
+        <div className={styles.insField} data-field="__avoidLabelOverlap__" data-measure="compact" key="avoid-label-overlap">
+          <span className={styles.insFieldLabel}>Avoid label overlap</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={avoid} aria-label={`${row.label} avoid label overlap`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstanceAvoidLabelOverlap(settings, row.instanceId, !avoid)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>,
+      )
+    }
+    // ⭐ visual step 10 — A WHOLE LOOK IN ONE PICK (the plain-words presets), written through the
+    // one authority over each property (`instanceStylePreset.js`); one write, one Undo step.
+    if (presetOutputsOf(def).length && presetOutputsOf(def).every((p) => plotOpacityEditable(def, p))) {
+      rows.unshift(
+        <div className={styles.insField} data-field="__lookPreset__" data-measure="medium" key="look-preset">
+          <span className={styles.insFieldLabel}>Look</span>
+          <span className={styles.insFieldCtl}>
+            <select
+              className={styles.indSelect}
+              value=""
+              aria-label={`${row.label} look`}
+              onChange={(e) => {
+                const next = applyInstanceStylePreset(settings, row.instanceId, e.target.value, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            >
+              <option value="">Apply a look…</option>
+              {PRESET_MENU.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </span>
+        </div>,
+      )
+    }
+    // ⭐ visual step 9 — EACH MARKER OUTPUT's own Shape and Location (every glyph the chart
+    // draws), through `setInstancePlotLook`; "As drawn" keeps the author's.
+    const SHAPE_WORDS = { circle: 'Circle', square: 'Square', arrowUp: 'Arrow up', arrowDown: 'Arrow down',
+      triangleUp: 'Triangle up', triangleDown: 'Triangle down', diamond: 'Diamond', cross: 'Cross', xcross: 'X',
+      flag: 'Flag', labelUp: 'Label up', labelDown: 'Label down' }
+    const POSITION_WORDS = { aboveBar: 'Above bar', belowBar: 'Below bar', inBar: 'On the bar' }
+    const markTitles = plotTitlesOf(def)
+    for (const plot of dots.filter((p) => plotMarkerEditable(def, p))) {
+      const entry = (inst.presentation && inst.presentation.plots && inst.presentation.plots[plot.key]) || {}
+      const nm = markTitles.get(plot.key) || plot.label || 'Marker'
+      for (const [field, word, choices, words] of [
+        ['markerShape', 'shape', MARKER_SHAPE_CHOICES, SHAPE_WORDS],
+        ['markerPosition', 'location', MARKER_POSITION_CHOICES, POSITION_WORDS],
+      ]) {
+        rows.push(
+          <div className={styles.insField} data-field={`__${field}__:${plot.key}`} data-measure="medium" key={`${field}-${plot.key}`}>
+            <span className={styles.insFieldLabel}>{`${nm} ${word}`}</span>
+            <span className={styles.insFieldCtl}>
+              <select
+                className={styles.indSelect}
+                value={choices.includes(entry[field]) ? entry[field] : ''}
+                aria-label={`${row.label} ${nm} ${word}`}
+                onChange={(e) => {
+                  const next = setInstancePlotLook(settings, row.instanceId, plot.key, field, e.target.value || null, registry)
+                  if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+                }}
+              >
+                <option value="">As drawn</option>
+                {choices.map((c) => <option key={c} value={c}>{words[c]}</option>)}
+              </select>
+            </span>
+          </div>,
+        )
+      }
+      // ⭐ visual step 13 — the marker's own text; written on blur / Enter (one Undo step),
+      // empty = the author's text
+      const authorText = (plot.marker && typeof plot.marker.text === 'string') ? plot.marker.text : ''
+      const stored = typeof entry.markerText === 'string' ? entry.markerText : ''
+      const commitText = (el) => {
+        const v = el.value.slice(0, 24)
+        const next = setInstancePlotLook(settings, row.instanceId, plot.key, 'markerText', v === '' || v === authorText ? null : v, registry)
+        if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      }
+      rows.push(
+        <div className={styles.insField} data-field={`__markerText__:${plot.key}`} data-measure="medium" key={`markerText-${plot.key}-${stored}`}>
+          <span className={styles.insFieldLabel}>{`${nm} text`}</span>
+          <span className={styles.insFieldCtl}>
+            <input type="text" className={styles.insText} maxLength={24} defaultValue={stored}
+              placeholder={authorText || 'No text'} aria-label={`${row.label} ${nm} text`}
+              onBlur={(e) => commitText(e.target)}
+              onKeyDown={(e) => { if (e.key === 'Enter') commitText(e.target) }} />
+          </span>
+        </div>,
+      )
+    }
     if (dots.length) {
       // ⭐ U8 #11 (2026-11-07): "Mixed" while a per-dot size disagrees with the
       // instance level; the writer deletes per-dot sizes on any word chosen.

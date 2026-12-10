@@ -1,6 +1,8 @@
-// CIQ: switched off (the sign-in payload) is said plainly and nothing is fetched; loading; a failed read with Retry
-// (never "no read"); the engine's own "no read" (404) and the plan (402); the thesis, setting up, the levels table,
-// the trendline count with the chart link, events and the education-only line; no hard-coded color; axe.
+// CIQ (v6.11): switched off (the sign-in payload) is said plainly and nothing is fetched; loading; a failed read with Retry
+// (never "no read"); the engine's own "no read" (404) and the plan (402); ONE request on the chart's own key (the chart and
+// the panel share it); the one-line read, the now chip, the context strip, the Focus marks and the plan card; an admin's
+// v4/v5 compare said plainly; the education-only line; no hard-coded color; axe.
+// The payload is SYNTHETIC (components/chart/chartIq/__fixtures__/syntheticV6.json, made-up sessions, ticker TEST).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -9,32 +11,34 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
-import jsonFetcher from '../../../utils/jsonFetcher'
+import FIX from '../../../components/chart/chartIq/__fixtures__/syntheticV6.json'
 import { AuthContext } from '../../../context/AuthContext'
 import { PanelFreshnessContext } from '../../../components/terminal'
+import { chartIqKey } from '../../../hooks/useChartIq'
 import ChartIqPanel from './ChartIqPanel'
 import { CIQ_SOURCE } from './chartIqModel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const httpError = (status) => Object.assign(new Error(`http ${status}`), { status })
 const ON = { user: { id: 'u1' }, chartIqEnabled: true, loading: false }
 const OFF = { user: { id: 'u1' }, chartIqEnabled: false, loading: false }
-const BODY = {
-  ticker: 'QQZA', asof: '2031-02-20', thesis: 'A tight base above the 50-day.', context: 'RS 91, group strong.', market: 'Uptrend.',
-  clean: [
-    { kind: 'hline', price: 120.5, role: 'Resistance', ptype: 'Swing high' },
-    { kind: 'base', ptype: 'Flat base', buy_point: 112, low: 101, start: '2031-01-02', end: '2031-02-20' },
-    { kind: 'trendline', d1: '2031-01-02', p1: 90, d2: '2031-02-02', p2: 100 },
-  ],
-  card: [['Trend', 'Up'], ['Base', 'Flat, 7 weeks']],
-  watches: [{ kind: 'Breakout', text: 'over the flat base', trigger: 112.1, stop: 106, risk_pct: 5.4, dist_atr: 1.2 }],
-  candles: [{ d: '2031-02-19', name: 'Inside day', why: 'tight', bear: false }], cycle: [], buydays: [], gaps: [],
+const PLAN = {
+  side: 'long', status: 'trigger', note: null,
+  trigger: { price: 110, source: 'pivot', label: 'Flat base pivot', state: 'waiting', d: '2026-11-20', mark_id: 'pattern:2026-11-02:pivot' },
+  fails_below: { price: 106.5 },
+  stops: [{ kind: 'structure', price: 104, pct: 5.5, atr: 1.8, why: 'under support 104.00', mark_id: 'sr:104.00' }],
+  room: { pct: 2.3, why: 'resistance 112.50', vs_stop: null },
 }
+const BODY = { ...FIX, ticker: 'QQZA', plan: PLAN, context: { items: [{ key: 'rs', text: 'RS 94' }, { key: 'group', text: 'Group 12/197' }] } }
+
+let fetchMock
 function serve(hit) {
-  jsonFetcher.mockImplementation(() => (hit instanceof Error ? Promise.reject(hit) : hit === 'pending' ? new Promise(() => {}) : Promise.resolve(hit)))
+  fetchMock.mockImplementation(() => {
+    if (hit === 'pending') return new Promise(() => {})
+    if (typeof hit === 'number') return Promise.resolve({ ok: false, status: hit, json: async () => ({ detail: `http ${hit}` }) })
+    return Promise.resolve({ ok: true, status: 200, json: async () => hit })
+  })
 }
 function renderPanel(auth = ON, props = { sym: 'QQZA' }, setFreshness = vi.fn()) {
   const view = render(
@@ -49,15 +53,19 @@ function renderPanel(auth = ON, props = { sym: 'QQZA' }, setFreshness = vi.fn())
   return { container: view.container, setFreshness }
 }
 
-beforeEach(() => { jsonFetcher.mockReset() })
-afterEach(cleanup)
+beforeEach(() => {
+  try { window.localStorage.removeItem('uct.chartIq.engine') } catch { /* none */ }
+  fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+})
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('CIQ states', () => {
   it('switched off for this account: said plainly, nothing fetched', () => {
     serve(BODY)
     renderPanel(OFF)
     expect(screen.getByTestId('terminal-ciq-off').textContent).toContain('not switched on for your account yet')
-    expect(jsonFetcher).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     cleanup()
     renderPanel(null)
     expect(screen.getByTestId('terminal-ciq-off')).toBeTruthy()
@@ -73,49 +81,76 @@ describe('CIQ states', () => {
   })
 
   it('a failed read is an error with Retry, never "no read"', async () => {
-    serve(httpError(500))
+    serve(500)
     renderPanel()
     const err = await screen.findByTestId('terminal-ciq-error')
     expect(err.textContent).toContain('could not read this chart just now')
     serve(BODY)
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(await screen.findByTestId('terminal-ciq-thesis')).toBeTruthy()
+    expect(await screen.findByTestId('terminal-ciq-read')).toBeTruthy()
   })
 
   it('the engine\'s own "no read" (404) and the plan (402) are answers, without Retry', async () => {
-    serve(httpError(404))
+    serve(404)
     renderPanel()
     expect((await screen.findByTestId('terminal-ciq-error')).textContent).toContain('no read for this symbol')
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
     cleanup()
-    serve(httpError(402))
+    serve(402)
     renderPanel()
     expect((await screen.findByTestId('terminal-ciq-error')).textContent).toContain('needs a paid plan')
   })
+
+  it('an admin\'s v4/v5 compare is said plainly, not drawn as a v6 read', async () => {
+    serve({ ...BODY, engine: 'v5' })
+    renderPanel()
+    expect((await screen.findByTestId('terminal-ciq-error')).textContent).toContain('v5 engine')
+    expect(screen.getByTestId('terminal-ciq').getAttribute('data-state')).toBe('other_engine')
+  })
 })
 
-describe('CIQ lists the read', () => {
-  it('the close it reads, the thesis, setting up, levels highest first, trendlines counted with a chart link', async () => {
+describe('CIQ lists the v6 read', () => {
+  it('ONE request, on the chart\'s own daily v6 key', async () => {
+    serve(BODY)
+    renderPanel()
+    await screen.findByTestId('terminal-ciq-read')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe(chartIqKey('QQZA', 'D', true))
+    expect(fetchMock.mock.calls[0][0]).toContain('engine=v6')
+  })
+
+  it('the close it reads, the one-line read, the now chip, the context strip, Focus marks and the plan card', async () => {
     serve(BODY)
     const { setFreshness } = renderPanel()
-    expect((await screen.findByTestId('terminal-ciq-asof')).textContent).toContain('Feb 20, 2031 close')
-    expect(screen.getByTestId('terminal-ciq-thesis').textContent).toBe('A tight base above the 50-day.')
-    expect(screen.getByTestId('terminal-ciq-watch').textContent).toContain('trigger $112.10 · stop $106.00 · 5.4% risk · 1.2 ATR away')
-    const rows = within(screen.getByTestId('terminal-ciq-levels')).getAllByTestId('terminal-ciq-level')
-    expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['$120.50', '$112.00', '$101.00'])
-    expect(screen.getByTestId('terminal-ciq-trendlines').textContent).toContain('1 trendline is drawn')
+    expect((await screen.findByTestId('terminal-ciq-asof')).textContent).toContain('close')
+    expect(screen.getByTestId('terminal-ciq-read').textContent).toBe(FIX.read_line)
+    expect(screen.getByTestId('terminal-ciq-now').textContent).toContain('Kell: Testing the EMAs')
+    expect(screen.getByTestId('terminal-ciq-context').textContent).toBe('RS 94 · Group 12/197')
+    const marks = within(screen.getByTestId('terminal-ciq-focus')).getAllByTestId('terminal-ciq-mark')
+    expect(marks[0].textContent).toContain('Flat base 3w')
+    expect(marks.find((m) => m.textContent.includes('Pivot 110.00')).textContent).toContain('(trigger)')
+    expect(marks.find((m) => m.textContent.includes('Support 104.00')).textContent).toContain('(structure stop)')
     expect(screen.getByTestId('terminal-ciq-open-chart').getAttribute('href')).toContain('QQZA')
-    expect(screen.getByTestId('terminal-ciq-card').textContent).toContain('Flat, 7 weeks')
-    expect(screen.getByTestId('terminal-ciq-event').textContent).toContain('Inside day')
+    const plan = screen.getByTestId('terminal-ciq-plan')
+    expect(plan.textContent).toContain("The chart's levels")
+    expect(plan.querySelector('[data-plan-row="Trigger"]').textContent).toContain('110.00')
+    expect(plan.querySelector('[data-plan-row="Fails below"]').textContent).toContain('106.50')
+    expect(plan.textContent).toContain('Education only')
+    expect(plan.textContent).not.toMatch(/win rate|odds|\bEP\b/i)
     expect(screen.getByTestId('terminal-ciq-footer').textContent).toContain('education only')
     expect(setFreshness).toHaveBeenLastCalledWith(expect.objectContaining({ source: CIQ_SOURCE }))
   })
 
-  it('nothing setting up and no levels are said', async () => {
-    serve({ ...BODY, clean: [], watches: [] })
+  it('no plan and no context: neither is drawn; no trigger is said', async () => {
+    serve({ ...FIX })
     renderPanel()
-    expect((await screen.findByTestId('terminal-ciq-no-watch')).textContent).toContain('Nothing is setting up')
-    expect(screen.getByTestId('terminal-ciq-no-levels')).toBeTruthy()
+    await screen.findByTestId('terminal-ciq-read')
+    expect(screen.queryByTestId('terminal-ciq-plan')).toBeNull()
+    expect(screen.queryByTestId('terminal-ciq-context')).toBeNull()
+    cleanup()
+    serve({ ...BODY, plan: { status: 'no trigger', note: 'no trigger' } })
+    renderPanel()
+    expect((await screen.findByTestId('terminal-ciq-plan-none')).textContent).toBe('no trigger')
   })
 })
 
@@ -130,13 +165,13 @@ describe('CIQ follows the member\'s theme and is accessible', () => {
   it('axe: drawn, switched off, failed', async () => {
     serve(BODY)
     const ok = renderPanel()
-    await screen.findByTestId('terminal-ciq-thesis')
+    await screen.findByTestId('terminal-ciq-read')
     await expectNoAxeViolations(ok.container)
     cleanup()
     const off = renderPanel(OFF)
     await expectNoAxeViolations(off.container)
     cleanup()
-    serve(httpError(500))
+    serve(500)
     const failed = renderPanel()
     await screen.findByTestId('terminal-ciq-error')
     await expectNoAxeViolations(failed.container)

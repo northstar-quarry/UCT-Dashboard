@@ -17,6 +17,7 @@
  * ~2s during market hours. Clicking a row routes the ticker into this widget's color
  * group so a paired chart follows. RVOL / move filters are debounced local state.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -122,6 +123,7 @@ function Row({ e, onPick, logos, onContext }) {
       type="button"
       role="listitem"
       className={`${styles.row} ${cls}`}
+      data-chrome-row=""
       onClick={() => onPick(e.sym)}
       onContextMenu={onContext ? (ev) => onContext(ev, e.sym) : undefined}
       aria-label={desc}
@@ -165,7 +167,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
   const styleVars = useMemo(() => nhnlWidgetStyleVars(settings), [settings])
   const rootRef = useRef(null)
   const gearRef = useRef(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const patchSettings = useCallback(
     (p) => onOptsChange?.({ ...opts, settings: { ...settings, ...p } }),
     [opts, onOptsChange, settings])
@@ -280,7 +282,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
       {/* Toolbar: LIVE + time on the left, gear on the right, the scope pill CENTERED
           between two flex spacers — so it sits mid-toolbar when wide and packs back
           toward LIVE as the widget narrows. */}
-      <div className={chrome.toolbar}>
+      <div className={chrome.toolbar} data-chrome="subrow">
         <span className={`${chrome.live} ${isActive ? chrome.liveOn : ''}`}>
           <span className={chrome.dot} aria-hidden="true" />{stamp}
         </span>

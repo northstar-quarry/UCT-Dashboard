@@ -1,6 +1,6 @@
 /** (owner 2026-12-06) custom metrics as Monitor columns: shading by rarity in their own history, formats. Synthetic. */
 import { describe, it, expect } from 'vitest'
-import { shadeOf, fmtFor } from './customColumns'
+import { shadeOf, fmtFor, shownOf, displayFor, customCh, listable, deriveSeries, formulaValue, overSpan } from './customColumns'
 
 const hist = Array.from({ length: 200 }, (_, i) => i)          // 0 … 199
 
@@ -44,5 +44,93 @@ describe('listable (owner 2026-12-08)', () => {
     expect(listable({ id: '0123456789ab', measure: 'pct', rule: { measure: 'pct', when } })).toBe(true)
     expect(listable({ id: '0123456789ab', measure: 'median', rule: { measure: 'median', of: { field: 'rsi_14' } } })).toBe(false)
     expect(listable({ id: 'nothex', measure: 'count', rule: { when } })).toBe(false)
+  })
+})
+
+// (owner 2026-12-09) name answers and ✓ / ✗ / label columns
+describe('name and words columns', () => {
+  it('shows a name answer as it is, never as a number', () => {
+    const f = displayFor('top')
+    expect(f('Semiconductors')).toBe('Semiconductors')
+    expect(f(null)).toBe('')
+    expect(f(12)).toBe('')
+  })
+  it('turns a number into a check mark against its threshold', () => {
+    const f = displayFor('pct', { check: ['>', 50] })
+    expect(f(70)).toBe('✓')
+    expect(f(44.4)).toBe('✗')
+    expect(f(null)).toBe('')
+  })
+  it('reads the first band a value is under, else the top words (same rule as the server)', () => {
+    const show = { bands: [[40, 'Risk-off'], [60, 'Neutral']], else: 'Risk-on' }
+    expect([10, 40, 59.9, 60, 90].map(v => shownOf(show, v))).toEqual(['Risk-off', 'Neutral', 'Neutral', 'Risk-on', 'Risk-on'])
+  })
+  it('keeps the number format without show', () => {
+    expect(displayFor('pct')(44.44)).toBe('44.4')
+  })
+  it('sizes the column for its answer', () => {
+    expect(customCh('top', { n: 1 })).toBe(14)
+    expect(customCh('top', { n: 3 })).toBe(24)
+    expect(customCh('pct', { show: { check: ['>', 50] } })).toBe(3)
+    expect(customCh('pct', { show: { bands: [[40, 'Risk-off']], else: 'Constructive' } })).toBe(12)
+  })
+  it('a name answer has no stock list behind its cell', () => {
+    expect(listable({ id: 'abcdef123456', measure: 'top', rule: { when: {} } })).toBe(false)
+  })
+})
+
+// (owner 2026-12-09) math across sessions and formulas over the Monitor's columns
+describe('across sessions', () => {
+  const pts = [10, 20, 30, 70, 65, 80, 30].map((v, i) => [`2026-12-0${i + 1}`, v])
+  const vals = over => deriveSeries(pts, over).map(p => p[1])
+  it('averages, sums and changes once enough sessions exist', () => {
+    expect(vals({ avg: 3 })).toEqual([20, 40, 55, 71.6667, 58.3333])
+    expect(vals({ sum: 2 })).toEqual([30, 50, 100, 135, 145, 110])
+    expect(vals({ change: 1 })).toEqual([10, 10, 40, -5, 15, -50])
+    expect(vals({ pct_change: 2 })).toEqual([200, 250, 116.6667, 14.2857, -53.8462])
+  })
+  it('counts streaks and days meeting a threshold', () => {
+    expect(vals({ streak: ['>', 60] })).toEqual([0, 0, 0, 1, 2, 3, 0])
+    expect(vals({ days: [3, '>', 60] })).toEqual([0, 1, 2, 3, 2])
+  })
+  it('ranks today among its window and flags a thrust', () => {
+    expect(vals({ max: 3 })).toEqual([30, 70, 70, 80, 80])
+    expect(deriveSeries([...pts.slice(0, 6)], { thrust: [4, 15, 61.5] }).map(p => p[1])).toEqual([1, 0, 0])
+    const many = Array.from({ length: 30 }, (_, i) => [`d${String(i).padStart(2, '0')}`, i])
+    expect(deriveSeries(many, { percentile: 20 }).at(-1)[1]).toBe(100)
+  })
+  it('skips sessions without a number and passes through without over', () => {
+    expect(deriveSeries([['a', 1], ['b', null], ['c', 3]], { sum: 2 })).toEqual([['c', 4]])
+    expect(deriveSeries(pts, null)).toBe(pts)
+  })
+  it('reads only the sessions it needs for today', () => {
+    expect(overSpan({ avg: 10 })).toBe(10)
+    expect(overSpan({ days: [5, '>', 1] })).toBe(5)
+    expect(overSpan({ streak: ['>', 1] })).toBe(Infinity)
+  })
+  it('formats a streak whole and a change signed', () => {
+    expect(displayFor('pct', null, { streak: ['>', 60] })(3)).toBe('3')
+    expect(displayFor('pct', null, { change: 5 })(-2.5)).toBe('−2.50')
+  })
+})
+
+describe('formula over the Monitor columns', () => {
+  const row = { net_new_high_low: 50, universe_count: 2500, declining: 0 }
+  const get = k => row[k]
+  it('computes like the server', () => {
+    expect(formulaValue({ mul: [{ div: [{ col: 'net_new_high_low' }, { col: 'universe_count' }] }, { num: 100 }] }, get)).toBe(2)
+  })
+  it('a missing column or division by zero is no value', () => {
+    expect(formulaValue({ div: [{ col: 'net_new_high_low' }, { col: 'declining' }] }, get)).toBe(null)
+    expect(formulaValue({ add: [{ col: 'vix' }, { num: 1 }] }, get)).toBe(null)
+  })
+})
+
+describe('breadth of groups', () => {
+  it('reads like a count, or a % when it is a share of groups', async () => {
+    const { numberKind } = await import('./customColumns')
+    expect(numberKind({ measure: 'groups', rule: {} })).toBe('count')
+    expect(numberKind({ measure: 'groups', rule: { as: 'pct' } })).toBe('pct')
+    expect(numberKind({ measure: 'pct' })).toBe('pct')
   })
 })
