@@ -290,6 +290,27 @@ export function isTimeInputCall(node) {
   return node.name === 'input.time' || legacyInputType(node) === 'input.time'
 }
 
+/** ⭐⭐ PICK ON THE CHART (`confirm = true`, 2026-12-10). Which kind of value the member picks
+ *  on the chart for this input: `'time'` (`input.time`, v4's `input(…, type = input.time)`),
+ *  `'price'` (`input.price`, v4's `input(…, type = input.price)`), or null (no `confirm`, a
+ *  literal `confirm = false`, or any other input kind). `confirm` is positional index 5 in both
+ *  signatures (RULING-0927 r2, B3), or named.
+ *  ⭐ CAPTURED (docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md, Q-D5): with
+ *  `confirm = true` TradingView creates NO study when the script is added; it waits for the
+ *  member to pick, and never runs on the author's default. So a pick input is offered with no
+ *  default (`specOf`), and a run with no picked value refuses `runtime:awaiting-pick`. */
+export function pickOf(node) {
+  if (!node || node.type !== 'call') return null
+  const legacy = node.name === 'input' ? legacyInputType(node) : null
+  const kind = node.name === 'input.time' || legacy === 'input.time' ? 'time'
+    : node.name === 'input.price' || legacy === 'input.price' ? 'price' : null
+  if (!kind) return null
+  const confirm = argOf(node, 'confirm', 5)
+  if (confirm === undefined) return null
+  const n = literalNumber(confirm)
+  return n === 0 ? null : kind
+}
+
 /** ⭐ A session string (`defSchema.isSessionString`, the ONE reader — the settings dialog's
  *  validator, the run and this module answer one question). */
 export { isSessionString }
@@ -644,6 +665,10 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   // ⭐⭐ PHASE 3 WS-D — A TIME INPUT: UNIX milliseconds, the value Pine's `input.time` returns,
   // read by the SAME reader the run uses (`timeInputDefaultOf`), so the dialog's default is the
   // run's default. A default this cannot read exactly is skipped by name (and the run refuses it).
+  // ⭐⭐ PICK ON THE CHART — `confirm = true`: no default is offered (TradingView never runs one,
+  // Q-D5); the member's picked value is the setting, and until there is one the run waits.
+  const pick = pickOf(node)
+  if (pick) return { spec: { key: name, type: pick === 'time' ? 'time' : 'float', label: titleOf(), pick } }
   if (isTimeInputCall(node)) {
     const r = timeInputDefaultOf(node, lookup)
     return r.skip ? { skip: r.skip } : { spec: { key: name, type: 'time', default: r.ms, label: titleOf() } }
@@ -807,13 +832,35 @@ export function runtimeInputValues(def, given) {
   for (const spec of (def && Array.isArray(def.inputs) ? def.inputs : [])) {
     if (!spec || typeof spec.key !== 'string' || !Object.prototype.hasOwnProperty.call(given, spec.key)) continue
     const v = given[spec.key]
-    if (v === undefined || v === spec.default) continue
+    // ⭐ a PICKED value is always handed, even one equal to the author's default: a pick input has
+    // no default the run may fall back to (`pickOf`)
+    if (v === undefined || (!spec.pick && v === spec.default)) continue
     // a colour picked as the same colour in another case is the author's colour
     if (spec.type === 'color' && typeof v === 'string' && typeof spec.default === 'string'
       && v.toUpperCase() === spec.default.toUpperCase()) continue
     out[spec.key] = spec.type === 'bool' ? (v === true ? 1 : v === false ? 0 : v) : v
   }
   return out
+}
+
+/** ⭐⭐ PICK ON THE CHART — the first input (source order) that asks the member to pick a value on
+ *  the chart and has none yet: `{key, kind: 'time'|'price', label}`, or null. A stored value that is
+ *  not one the input takes (`isTimeValue`, a finite number) is not a pick. `given` = the instance's
+ *  stored values. */
+export function awaitingPickOf(def, given) {
+  const values = given && typeof given === 'object' ? given : {}
+  for (const spec of (def && Array.isArray(def.inputs) ? def.inputs : [])) {
+    if (!spec || (spec.pick !== 'time' && spec.pick !== 'price') || typeof spec.key !== 'string') continue
+    const v = Object.prototype.hasOwnProperty.call(values, spec.key) ? values[spec.key] : undefined
+    const ok = spec.pick === 'time' ? isTimeValue(v) : typeof v === 'number' && Number.isFinite(v)
+    if (!ok) return { key: spec.key, kind: spec.pick, label: spec.label || spec.key }
+  }
+  return null
+}
+
+/** The sentence a run waiting for a pick says (the strip, the run's refusal). */
+export function awaitingPickSentence(label) {
+  return `Waiting for you to set ${label} on the chart.`
 }
 
 /** ⭐ UIE PHASE 3 (M4) — a run's values split the way the front end takes them: numbers

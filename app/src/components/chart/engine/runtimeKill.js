@@ -506,6 +506,10 @@ export function runtimeNotGradedOf({ source, hash } = {}) {
 // when nobody has said, every run door refuses it BY NAME with the sentence below.
 // ⛔ Admission by capability only: a script on the graded allowlist (its OWN capture) and
 // the test grant are not asked. The kill list and "not graded" are asked first, elsewhere.
+// ⭐⭐ OWNER RULING (2026-12-10, "count closed-bar drawings as served"): a RUNTIME DOCUMENT is
+// drawn on every CLOSED bar there and only the newest bar is withheld by name
+// (`runtimeFormingCutSentenceOf`, `nativeRegistry.js::closedBarsAnswer`); the run half and the
+// run colours still refuse whole with the sentence below.
 
 /** The guard a refused forming-bar run carries (runtime documents, run halves, run colours). */
 export const RUNTIME_FORMING_GUARD = 'pane:forming-ungraded'
@@ -543,6 +547,22 @@ export function runtimeFormingRefusalOf({ source, hash, newestBarIsForming } = {
     : `this script ${reason}, and that has only `
       + "been checked against TradingView on finished bars; this chart cannot say yet whether its newest "
       + 'bar has finished, so the script is not drawn bar by bar'
+}
+
+/** ⭐⭐ OWNER RULING (2026-12-10, "count closed-bar drawings as served") — THE CLOSED BARS ARE DRAWN, THE FORMING ONE
+ *  IS NOT. Where `runtimeFormingRefusalOf` answers (a history-only script on a chart whose newest bar is forming or not
+ *  known to be closed), a runtime document is no longer refused whole: it is run on every bar BEFORE the newest, as a
+ *  closed-bar history (the evidence G6 admitted it on), and the newest bar is withheld by name
+ *  (`nativeRegistry.js::closedBarsAnswer`). This is the strip's sentence for that newest bar, or null.
+ *  ⛔ Nothing the forming bar computes is ever drawn: no capture grades it. */
+export function runtimeFormingCutSentenceOf({ source, hash, newestBarIsForming } = {}) {
+  if (!runtimeFormingRefusalOf({ source, hash, newestBarIsForming })) return null
+  const reason = formingReasonOf(runtimeFormingIdsOf({ source, hash }))
+  return newestBarIsForming === true
+    ? `This script ${reason}, and that has only been checked against TradingView on finished bars, so it is drawn `
+      + 'through the last finished bar; the bar still forming is drawn once it has closed.'
+    : `This script ${reason}, and that has only been checked against TradingView on finished bars; this chart `
+      + 'cannot say yet whether its newest bar has finished, so the script is drawn through the bar before it.'
 }
 
 /** The script's identity: the sha256 of its Pine source, UTF-8, as written. */

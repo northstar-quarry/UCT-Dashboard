@@ -10641,6 +10641,29 @@ function StockChartBody({
   }
   const _applyFutureWsRef = useRef(null)
   _applyFutureWsRef.current = _applyFutureWs
+  // ⛔⛔ (2026-12-10, the market-hours sweep: DFIN, SUNC, DEA 1m, a thin name's next print 3 to 13 minutes on; the candles
+  // jumped left and the chart kept 2 to 12 blank bars too many on its right) THE SLOTS A NEW NEWEST BAR SKIPS LEAVE THE AXIS
+  // BEFORE THE BAR IS WRITTEN. The axis line holds a slot for every bucket after the newest candle; a bar that lands past
+  // the first of them left the ones between as empty places, so the view was moved by all of them (chart/followNewest
+  // counts places), and `_applyFutureWs` then took them off the axis before the library drew the move (it applies a set
+  // range at its next draw): the move stayed, the places did not. Written here for the new bar, its own slot first, it lands
+  // as any bar on the very next slot does, and that effect finds its own signature. A bar on the next slot already, an
+  // earlier one, or another chart's line: nothing.
+  const _passFutureSlots = (time) => {
+    const held = _futureWsHeldRef.current
+    const line = futureWsSeriesRef.current
+    if (!line || !held || typeof time !== 'number' || typeof held.next !== 'number' || !(time > held.next)) return
+    if (held.key !== `${sym}|${resolvedTf}|${null}`) return
+    const pts = buildFutureWhitespace(time, resolvedTf, FUTURE_MIN[resolvedTf] || 20)
+    if (!pts.length) return
+    try {
+      line.setData([{ time }, ...pts])
+      _futureWsSigRef.current = `${time}|${resolvedTf}|${null}|${pts.length}`
+      _futureWsHeldRef.current = { key: held.key, next: pts[0].time, last: pts[pts.length - 1].time }
+    } catch { _futureWsSigRef.current = null; _futureWsHeldRef.current = null /* rewritten in full by the effect */ }
+  }
+  const _passFutureSlotsRef = useRef(null)
+  _passFutureSlotsRef.current = _passFutureSlots
   useEffect(() => { _applyFutureWs(earningsEvents) }, [earningsEvents, resolvedTf, filteredBars, adjustTime])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Splits + dividends: snap each event date to its containing bar (same bucketing
@@ -16194,6 +16217,7 @@ function StockChartBody({
     }
     // (2026-11-30) a new bucket (the developing bar moved to a new time) moves the view only as the newest bar does:
     // follow it when it was in view, else stay put (chart/followNewest.js). After a setData, updateChart's own pass does.
+    if (!painted || painted.time !== time) _passFutureSlotsRef.current?.(time)
     const _follow = !afterSetData && (!painted || painted.time !== time)
       ? captureFollow(chartRef.current, newestSeriesBar(series)?.time) : null
     try {

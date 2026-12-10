@@ -12,9 +12,8 @@
 // The bar store never holds an overnight bar (`barStore/extendedSession.js` drops everything outside 04:00 to the
 // extended close). Overnight bars are their own series (`GET /api/overnight-bars`), laid between the extended sessions
 // by a chart in the 24-hour view only (`components/chart/useOvernightBars.js`).
-import { etOffsetSec, etDateOf } from '../../components/chart/barTime'
+import { etOffsetSec, etDateOf, etMinuteOfDay } from '../../components/chart/barTime'
 import { isTradingDay } from '../../lib/marketClock/sessionCalendar.js'
-import { resampleIntradaySession } from '../../utils/resampleBars'
 
 export const OVERNIGHT_OPEN_MIN = 20 * 60    // 20:00 ET: the modelled open, and the hour the trading day rolls
 export const OVERNIGHT_CLOSE_MIN = 4 * 60    // 04:00 ET: the extended session takes over
@@ -46,11 +45,26 @@ export function inOvernightSession(sec) {
 /** Overnight rows ({t: unix seconds, o, h, l, c, v}, 1 or 5 minute) as `minutes`-minute bars. Buckets are anchored at
  *  20:00 ET, the session's own start, NEVER at the extended session's 04:00: anchored there a 3-hour bucket of 21:00
  *  bars would start at 19:00, the time of an extended bar. Every bucket start lies in [20:00, 04:00), so no overnight
- *  bar shares a time with an extended one at any bucket size. The SAME array when no bucketing is needed. */
+ *  bar shares a time with an extended one at any bucket size. The SAME array when no bucketing is needed.
+ *  ⛔ COUNTED FROM THIS SESSION'S 20:00, ACROSS MIDNIGHT (200 names vs the vendor, 2026-12-10). The shared session
+ *  resampler counts from the anchor on each bar's OWN calendar day, which its sessions never leave; this one does, and
+ *  a size that does not divide 24 hours (65 and 195 minutes are on the menu) re-cut every bucket at midnight. */
 export function resampleOvernight(rows, minutes, sourceMinutes) {
   if (!Array.isArray(rows) || rows.length === 0) return rows || []
   if (!(minutes > sourceMinutes)) return rows
-  return resampleIntradaySession(rows, minutes, { anchorMin: OVERNIGHT_OPEN_MIN })
+  const out = []
+  let cur = null
+  for (const r of rows) {
+    const into = (etMinuteOfDay(r.t) - OVERNIGHT_OPEN_MIN + 1440) % 1440   // minutes since the session's 20:00
+    const t = r.t - (into % minutes) * 60
+    if (cur && cur.t === t) {
+      if (r.h > cur.h) cur.h = r.h
+      if (r.l < cur.l) cur.l = r.l
+      cur.c = r.c
+      cur.v += r.v || 0
+    } else out.push(cur = { t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v || 0 })
+  }
+  return out
 }
 
 /** `base` (the chart's bars, time order) with `overnight` rows laid in by time. An overnight row whose time a base

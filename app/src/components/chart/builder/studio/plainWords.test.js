@@ -105,7 +105,14 @@ describe('one consolidated reply', () => {
   it('splits "This does not:" into a short list (T12)', () => {
     const out = splitDoesNot('Instead this marks each session. This does not: no stop-loss price in the journal series; entry prices are not stored.')
     expect(out.lead).toBe('Instead this marks each session.')
-    expect(out.doesNot).toEqual(['No stop-loss price in the journal series', 'Entry prices are not stored'])
+    // (2026-12-09, communication audit D5) shown under "Not included:", so no item opens with "No"
+    expect(out.doesNot).toEqual(['Stop-loss price in the journal series', 'Entry prices are not stored'])
+  })
+  it('reads the "Not included:" line the same way, and leaves a reply without one whole (CONTROL)', () => {
+    const out = splitDoesNot('Built the split. Not included: no tick data; the order book.')
+    expect(out.lead).toBe('Built the split.')
+    expect(out.doesNot).toEqual(['Tick data', 'The order book'])
+    expect(splitDoesNot('Built the split.')).toEqual({ lead: 'Built the split.', doesNot: [] })
   })
 })
 
