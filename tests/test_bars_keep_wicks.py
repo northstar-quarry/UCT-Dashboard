@@ -47,8 +47,14 @@ def bar(t=T, tf="15", sym="SPY"):
     return next((dict(zip("ohlcv", r[1:6])) for r in bs.get_bars_since(sym, tf, t - 1) if int(r[0]) == t), None)
 
 
+def read(sym, tf, rows, **kw):
+    """What a vendor read stores, as every fetch does."""
+    with bs.provider_check(NOW.timestamp()):
+        return bs.put_bars(sym, tf, rows, **kw)
+
+
 def put(**px):
-    return bs.put_bars("SPY", px.pop("tf", "15"), [{**SPY, **px}])
+    return read("SPY", "15", [{**SPY, **px}])
 
 
 def only(b):
@@ -85,7 +91,7 @@ def test_the_rest_of_the_write_lands(sq):
     more = [{**SPY, "t": T + 900, "h": 722.5}, {**SPY, "t": T + 1800}]
     bs.put_bars("SPY", "15", [{**SPY, "t": T + 900}])
     rev = bs.series_meta("SPY", "15")["rev"]
-    assert bs.put_bars("SPY", "15", [BAD, *more]) == 3
+    assert read("SPY", "15", [BAD, *more]) == 3
     assert bar() == only(SPY) and bar(T + 900) == only(SPY) and bar(T + 1800) == only(SPY)
     assert bs.series_meta("SPY", "15")["rev"] != rev
 
@@ -97,42 +103,49 @@ def test_a_write_that_changes_nothing_moves_no_revision(sq):
     assert (after["rev"], after["history_rev"]) == (m["rev"], m["history_rev"]) and not bs._conn().in_transaction
 
 
-def test_a_providers_checked_write_is_held_to_it_too(sq):
-    with bs.provider_check(NOW.timestamp()):
-        put(h=724.02)
-    bs.put_bars("SPY", "15", [BAD], checked_at=NOW.timestamp())
+@pytest.mark.parametrize("kw", [{}, {"checked_at": NOW.timestamp()}])
+def test_a_repair_is_not_held_to_it(sq, kw):
+    """The settle (its own check: however late it runs, tests/test_bars_live_settle.py) and the reseal reconcile; a
+    correction that names no check."""
+    assert bs.put_bars("SPY", "15", [BAD], **kw) == 1 and bar() == only(BAD)
+
+
+def test_a_read_on_another_thread_or_after_it_is_not_taken_for_one(sq):
+    put(h=724.02)
     assert bar() == only(SPY)
+    bs.put_bars("SPY", "15", [BAD])
+    assert bar() == only(BAD)
 
 
 @pytest.mark.parametrize("tf", ["1", "5", "15", "30", "60"])
 def test_every_intraday_timeframe(sq, tf):
     t = ts(10, 30)
     bs.put_bars("QQQ", tf, [{**SPY, "t": t}, {**SPY, "t": ts(15, 30)}])
-    bs.put_bars("QQQ", tf, [{**BAD, "t": t}])
+    read("QQQ", tf, [{**BAD, "t": t}])
     assert bar(t, tf, "QQQ") == only(SPY)
 
 
 def test_dailies_are_not_judged(sq):
     for h in (721.99, 724.02):
-        bs.put_bars("SPY", "D", [{**SPY, "t": "2026-12-07", "h": h}], date_tf=True)
+        read("SPY", "D", [{**SPY, "t": "2026-12-07", "h": h}], date_tf=True)
     assert bs.get_bars("SPY", "D", 5)[0][2] == 724.02
 
 
 def test_add_only_writes_are_as_they_were(sq):
-    assert bs.put_bars("SPY", "15", [BAD, {**BAD, "t": T + 900}], on_conflict="ignore") == 2
+    assert read("SPY", "15", [BAD, {**BAD, "t": T + 900}], on_conflict="ignore") == 2
     assert bar() == only(SPY) and bar(T + 900) == only(BAD)
 
 
 def test_the_series_newest_bar_may_have_been_caught_forming(sq):
     t = ts(15, 45)
-    bs.put_bars("SPY", "15", [{**BAD, "t": t}])
+    read("SPY", "15", [{**BAD, "t": t}])
     assert bar(t) == only(BAD)
 
 
 def test_today_is_todays(sq):
     for t in (ts(4, 0, D1), ts(8, 0, D1)):
         bs.put_bars("SPY", "15", [{**SPY, "t": t}])
-    bs.put_bars("SPY", "15", [{**BAD, "t": ts(4, 0, D1)}])
+    read("SPY", "15", [{**BAD, "t": ts(4, 0, D1)}])
     assert bar(ts(4, 0, D1)) == only(BAD)
 
 
@@ -143,11 +156,6 @@ def test_at_midnight_yesterday_is_an_earlier_day(sq, monkeypatch):
     monkeypatch.setattr(_Clock, "at", datetime(*D1, 0, 1, tzinfo=ET))
     put(h=724.02)
     assert bar()["h"] == 723.0
-
-
-def test_the_settle_may(sq):
-    """Its read of a day counts however late it runs (tests/test_bars_live_settle.py), and the spike repair follows it."""
-    assert bs.put_bars("SPY", "15", [BAD], any_wick=True) == 1 and bar() == only(BAD)
 
 
 def test_off(sq, monkeypatch):
@@ -180,7 +188,7 @@ def test_a_repaired_bar_and_every_longer_one_over_it(sq, monkeypatch, src, tf, t
     b = {**SPY, "t": t}
     bs.put_bars("QQQ", tf, [b, {**SPY, "t": ts(15, 30)}])
     spike_repair.record_keys("QQQ", src, [ts(11, 25) if src == "5" else T], 1.0)
-    bs.put_bars("QQQ", tf, [{**b, "h": 730.0, "c": 720.4}])
+    read("QQQ", tf, [{**b, "h": 730.0, "c": 720.4}])
     assert bar(t, tf, "QQQ") == (only(b) if kept else only({**b, "h": 730.0, "c": 720.4}))
 
 
@@ -188,7 +196,7 @@ def test_the_repair_itself_is_written(sq, monkeypatch):
     monkeypatch.setattr(_Clock, "at", datetime(*D0, 22, 0, tzinfo=ET))
     bs.put_bars("QQQ", "5", [{**BAD, "t": ts(11, 25)}, {**SPY, "t": ts(15, 55)}])
     spike_repair.record_keys("QQQ", "5", [ts(11, 25)], 1.0)
-    bs.put_bars("QQQ", "5", [{**SPY, "t": ts(11, 25)}])
+    read("QQQ", "5", [{**SPY, "t": ts(11, 25)}])
     assert bar(ts(11, 25), "5", "QQQ") == only(SPY)
 
 

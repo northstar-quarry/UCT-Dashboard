@@ -2510,7 +2510,7 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = 
         _log.warning("[bars-live] settle %s tf=%s: %d diffs on a split's basis, not written", sym, tf, len(diff))
         diff = []
     if diff:
-        bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at, any_wick=True)
+        bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     return len(diff), lacks, immaterial, True, checked_at
 
 
@@ -2557,7 +2557,7 @@ def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float, log_reason: 
             if log_reason:
                 from api.services import reseal_backfill as _rb
                 _rb._log_changes(sym, tf, stored, [int(b["t"]) for b in out], log_reason)
-            bars_sqlite.put_bars(sym, tf, out, checked_at=checked_at, any_wick=True)
+            bars_sqlite.put_bars(sym, tf, out, checked_at=checked_at)
             n += len(out)
         lacks_tf = len(set(stored) - {int(b["t"]) for b in rows})
         if lacks_tf == 0:

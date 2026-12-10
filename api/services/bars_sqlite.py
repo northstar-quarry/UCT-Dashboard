@@ -4264,14 +4264,15 @@ def unjoined_writes(ticker: str, tf: str) -> list[dict]:
 # ── A LONGER WICK THAT COMES LATER (2026-12-10) ─────────────────────────────────
 # ⛔ The vendor adds late and bad prints to its bars AFTER our evening read, so any re-read of a finished session may
 # bring one in, over a bar that never had it or that the spike repair had cleaned. 2026-12-07 11:25 ET came back on the
-# 15m of SPY (724.02), META (644.385), CRWD and 20 more: a 30m / 60m heal stored the vendor's 15m of up to 14 days
+# 15m of SPY (724.02), META (644.385), CRWD and some 20 more: a 30m / 60m heal stored the vendor's 15m of up to 14 days
 # (`bars_fetch._delta_intraday`), while our 5m and 60m stayed clean. Every write comes through `put_bars`, so it is
-# judged here, whoever asks (that heal, the 8-hour refreshes, the full-depth fetches, the packs' pass):
+# judged here, whichever read it is (that heal, the 8-hour refreshes, the full-depth fetches, the packs' pass):
 #   * a bar the spike repair changed (it, or a shorter bar inside it) never gets a longer wick again;
 #   * a bar of an EARLIER ET day never gets one on the very open and close it has, whatever the volume (the vendor
 #     check's rule, `bars_vendor_check.wrong`). Never the series' newest bar: that one may have been caught forming.
-# The settle alone may (`any_wick`): its read of a day is the one that counts, however late, and the spike repair follows
-# it in the same pass. Off: BARS_KEEP_WICKS=0.
+# Held to it: what a READ stores (inside `provider_check`, as every fetch does). Not a repair that names its own check
+# (`checked_at=`: the settle, whose read of a day is the one that counts and whose pass ends with the spike repair; the
+# reseal reconcile) or names none. Off: BARS_KEEP_WICKS=0.
 _WICK_TFS = ("1", "5", "15", "30", "60")
 _kept_wicks = {"rows": 0, "writes": 0}
 
@@ -4315,8 +4316,7 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
 
 
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
-             on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None,
-             any_wick: bool = False) -> int:
+             on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None) -> int:
     """Upsert bars.  date_tf=True means bar["t"] is 'YYYY-MM-DD' → YYYYMMDD int.
 
     ``on_conflict``: "replace" (default — INSERT OR REPLACE, the authoritative
@@ -4347,7 +4347,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     if on_conflict != "ignore" and any(isinstance(b, AddOnlyBar) for b in bars):
         plain = [b for b in bars if not isinstance(b, AddOnlyBar)]
         add = [b for b in bars if isinstance(b, AddOnlyBar)]
-        n = put_bars(ticker, tf, plain, date_tf, on_conflict, checked_at, history_acc, any_wick) if plain else 0
+        n = put_bars(ticker, tf, plain, date_tf, on_conflict, checked_at, history_acc) if plain else 0
         held = _held_keys(ticker, tf, add, date_tf)
         n += put_bars(ticker, tf, add, date_tf, "ignore", checked_at, history_acc)
         _note_unjoined(ticker, tf, add, date_tf, held)
@@ -4386,7 +4386,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                             _rolled_back(c)
                         return 0
                 _kept = len(rows)
-                if not date_tf and on_conflict != "ignore" and tf in _WICK_TFS and not any_wick:
+                if not date_tf and on_conflict != "ignore" and tf in _WICK_TFS and checked_at is None and _ck is not None:
                     rows = _without_late_wicks(c, ticker, tf, rows)
                 _kept -= len(rows)
                 if not rows and not snapped_rows:
