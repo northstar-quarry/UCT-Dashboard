@@ -155,7 +155,8 @@ def test_build_encodes_every_ticker_and_decodes_identically(monkeypatch):
     # (the delta file is tracked under manifest["delta"], the hot shard under
     # manifest["hot"] — both separate from the numbered set).
     numbered = {k for k in shards if not (k.endswith("/delta.json.gz")
-                                          or k.endswith("/hot.json.gz"))}
+                                          or k.endswith("/hot.json.gz")
+                                          or k.endswith("/spark.json.gz"))}
     assert {s["name"] for s in manifest["shards"]} == numbered
     assert manifest["delta"]["name"] in shards
 
@@ -177,6 +178,52 @@ def test_build_encodes_every_ticker_and_decodes_identically(monkeypatch):
                 assert bars == _synthetic_bars(sym, tf, 300)  # byte-identical
     assert set(seen) == set(universe)
     assert total_bars == manifest["bar_count"]
+
+
+def _closes(values, day=1):
+    return [{"t": f"2026-08-{day + i:02d}", "o": 1.0, "h": 1.0, "l": 1.0, "c": c, "v": 1} for i, c in enumerate(values)]
+
+
+def test_spark_code_places_each_close_between_the_lowest_and_the_highest():
+    # (64 steps: 'A' is the lowest close, '_' the highest; the first character says which way it went)
+    assert barspack._spark_code(_closes([10, 20, 15, 10, 20])) == "+A_gA_"
+    assert barspack._spark_code(_closes([20, 10, 20, 15, 19.99])) == "-_A_g_"    # (one cent down still reads down)
+    assert barspack._spark_code(_closes([5, 5, 5, 5, 5])) == "+AAAAA"
+    assert barspack._spark_code(_closes([1, 2, 3, 4])) is None
+    assert barspack._spark_code(_closes([1, 2, float("nan"), 3, 4])) is None
+    assert barspack._spark_code(_closes([1, 2, None, 3, 4, 5])) == "+AQgv_"
+    assert len(barspack._spark_code(_closes(range(1, 29)) + _closes(range(1, 29)))) == 1 + barspack.SPARK_BARS
+
+
+def test_build_emits_one_sparkline_file(monkeypatch):
+    def bars(sym, tf, depth):
+        if sym == "T001":
+            return _closes([3, 2])                         # too short to draw
+        return _closes([1, 2, 3, 4, 5 if tf == "D" else 0])   # (a weekly or monthly row here would read '-')
+    monkeypatch.setattr(barspack, "_sanitized_bars", bars)
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    built = barspack.build(num_shards=2, tickers=["T000", "T001", "T002"], date="2026-08-05")
+    spark = built["manifest"]["spark"]
+    assert spark["name"] == "barspack/2026-08-05/spark.json.gz"
+    raw = built["shards"][spark["name"]]
+    assert spark["bytes"] == len(raw) and spark["tickers"] == 2
+    body = json.loads(gzip.decompress(raw))
+    assert body["asof"] == "2026-08-05"
+    assert body["tickers"] == {"T000": "+AQgv_", "T002": "+AQgv_"}
+
+
+def test_a_sparkline_that_fails_never_costs_the_pack_its_ticker(monkeypatch):
+    def boom(_bars):
+        raise ValueError("no")
+    monkeypatch.setattr(barspack, "_spark_code", boom)
+    monkeypatch.setattr(barspack, "_sanitized_bars", _synthetic_bars)
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    built = barspack.build(num_shards=2, tickers=["T000", "T001"], date="2026-08-14")
+    assert built["manifest"]["ticker_count"] == 2
+    assert "spark" not in built["manifest"]
+    assert not [k for k in built["shards"] if k.endswith("/spark.json.gz")]
 
 
 def test_build_emits_delta_tail(monkeypatch):

@@ -50,6 +50,7 @@ except Exception:  # pragma: no cover
     _ET = None
 
 import logging
+import math
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +109,10 @@ _KEEP_VERSIONS = _int_env("BARSPACK_KEEP", 2)
 # ~1MB instead of re-downloading the full ~40MB pack. 7 covers a user up to ~a
 # week behind via mergeDelta; further-behind users re-pull the full pack.
 _DELTA_TAIL = _int_env("BARSPACK_DELTA_TAIL", 7)
+# (2026-12-10) The phone list's sparklines, for a browser the packs do not reach (app/src/lib/lightPacks.js): each
+# ticker's last SPARK_BARS closes as one character each, all of them in one file (~0.4 MB).
+SPARK_BARS = 30
+_SPARK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 _SLEEP_SECONDS = _int_env("BARSPACK_LOOP_SECONDS", 1800)  # 30 min poll
 _BOOT_DELAY = _int_env("BARSPACK_BOOT_DELAY", 120)
 
@@ -415,6 +420,18 @@ def _build_hot_payload(depth: int) -> tuple[dict, int]:
     return payload, bars_total
 
 
+def _spark_code(bars: list[dict]) -> str | None:
+    """A daily series' sparkline: '+' or '-' (its last close at or above its first, or below), then one character per
+    close, its place between the lowest and the highest in 64 steps. None when there are fewer than 5 closes (the
+    browser draws none then, components/mobile/RowSpark.jsx)."""
+    closes = [float(b["c"]) for b in bars[-SPARK_BARS:] if isinstance(b.get("c"), (int, float)) and math.isfinite(b["c"])]
+    if len(closes) < 5:
+        return None
+    lo, span = min(closes), max(closes) - min(closes)
+    at = [round((c - lo) / span * 63) if span else 0 for c in closes]
+    return ("+" if closes[-1] >= closes[0] else "-") + "".join(_SPARK_CHARS[i] for i in at)
+
+
 def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
           tickers: list[str] | None = None, date: str | None = None) -> dict:
     """Build the whole pack IN MEMORY (no network). Returns
@@ -436,6 +453,7 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
     shards: dict[str, bytes] = {}
     manifest_shards: list[dict] = []
     delta_tickers: dict[str, dict] = {}   # last _DELTA_TAIL bars/series, all tickers
+    sparks: dict[str, str] = {}           # every ticker's sparkline (_spark_code)
     included: set = set()                 # exact ticker SET in the pack → seed
     total_tickers = 0
     total_bars = 0
@@ -456,6 +474,12 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
                     shard_bars += len(bars)
                     if tf == "D":
                         newest_daily_ymd = max(newest_daily_ymd, _ymd_int(bars[-1].get("t")))
+                        try:
+                            code = _spark_code(bars)
+                        except Exception:  # a sparkline never costs the pack a ticker
+                            code = None
+                        if code:
+                            sparks[sym] = code
             if entry:
                 payload_tickers[sym] = entry
             if dentry:
@@ -524,6 +548,17 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
         log.exception("[barspack] hot-shard build failed (non-fatal)")
         hot_meta = None
 
+    # The sparklines: one file, best-effort like the hot shard.
+    spark_meta = None
+    if sparks:
+        ymd = f"{newest_daily_ymd:08d}"
+        spark_gz = gzip.compress(json.dumps(
+            {"format": PACK_FORMAT, "asof": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}", "tickers": sparks},
+            separators=(",", ":")).encode("utf-8"), compresslevel=_GZIP_LEVEL)
+        spark_key = f"{_PREFIX}/{date}/spark.json.gz"
+        shards[spark_key] = spark_gz
+        spark_meta = {"name": spark_key, "bytes": len(spark_gz), "tickers": len(sparks)}
+
     # Seed = a stable fingerprint of the exact ticker SET. When it changes (the
     # universe gained/lost names), the client forces a FULL re-ingest instead of
     # a delta — because the delta only maintains entries a browser already has and
@@ -546,6 +581,8 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
     }
     if hot_meta:
         manifest["hot"] = hot_meta
+    if spark_meta:
+        manifest["spark"] = spark_meta
     return {"manifest": manifest, "shards": shards}
 
 

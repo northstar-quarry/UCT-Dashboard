@@ -5,7 +5,7 @@
  * never open a network request and must read nothing at all off-phone. The
  * tests pin both directions plus the pure geometry.
  */
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { act, render, screen, waitFor, cleanup } from '@testing-library/react'
 import { vi } from 'vitest'
 
 let sparkSurface = true
@@ -18,6 +18,11 @@ vi.mock('../../utils/barsIDB', () => ({
   idbGet: (...a) => idbGet(...a),
 }))
 
+let light = false
+vi.mock('../../lib/lightPacks', () => ({ packsSkipped: () => light }))
+const sparkPack = vi.fn()
+vi.mock('../../lib/sparkPack', async (real) => ({ ...(await real()), sparkPack: () => sparkPack() }))
+
 const { default: RowSpark, sparkPath } = await import('./RowSpark')
 
 const bars = (closes) => closes.map((c, i) => ({ t: i, c }))
@@ -25,6 +30,8 @@ const bars = (closes) => closes.map((c, i) => ({ t: i, c }))
 beforeEach(() => {
   sparkSurface = true
   idbGet.mockReset()
+  light = false
+  sparkPack.mockReset()
 })
 afterEach(cleanup)
 
@@ -85,5 +92,66 @@ describe('the component — phone-only, local-only', () => {
     render(<RowSpark sym="MEMO" />)
     expect(screen.getByTestId('row-spark')).toBeInTheDocument()
     expect(idbGet).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('on a browser the bar packs do not reach (lib/lightPacks.js)', () => {
+  const FILE = { asof: '2026-12-09', tickers: { FILED: '+AQgv_', OLDER: '-_vgQA', NEWER: '-_vgQA', DRAWN: '+AQgv_' } }
+  // the y of each point, top of the box first
+  const ys = (svg) => svg.querySelector('polyline').getAttribute('points').split(' ').map((p) => Number(p.split(',')[1]))
+  const rising = (svg) => { const y = ys(svg); return y[0] > y[y.length - 1] }
+  beforeEach(() => { light = true })
+
+  test('a ticker the store does not hold draws from the one file', async () => {
+    idbGet.mockResolvedValue(null)
+    sparkPack.mockResolvedValue(FILE)
+    render(<RowSpark sym="FILED" />)
+    const svg = await screen.findByTestId('row-spark')
+    expect(ys(svg)).toHaveLength(5)
+    expect(rising(svg)).toBe(true)
+  })
+
+  test('a store copy older than the file is replaced by it; a copy as new as the file stays', async () => {
+    const up = bars([10, 11, 12, 13, 14, 15])
+    idbGet.mockImplementation(async (sym) => ({ bars: up, lastT: sym === 'OLDER' ? '2026-12-04' : '2026-12-09' }))
+    sparkPack.mockResolvedValue(FILE)
+    render(<RowSpark sym="OLDER" />)
+    await waitFor(() => expect(rising(screen.getByTestId('row-spark'))).toBe(false))
+    cleanup()
+    render(<RowSpark sym="NEWER" />)
+    await screen.findByTestId('row-spark')
+    await act(async () => {})
+    expect(rising(screen.getByTestId('row-spark'))).toBe(true)
+  })
+
+  test('the store copy is drawn while the file is still on its way, and stays if it never comes', async () => {
+    let answer
+    idbGet.mockResolvedValue({ bars: bars([10, 11, 12, 13, 14]), lastT: '2026-12-04' })
+    sparkPack.mockReturnValue(new Promise((r) => { answer = r }))
+    render(<RowSpark sym="DRAWN" />)
+    await screen.findByTestId('row-spark')
+    await act(async () => { answer(null) })
+    expect(screen.getByTestId('row-spark')).toBeInTheDocument()
+  })
+
+  test('a file that did not come is not remembered as "no sparkline": a later row asks again', async () => {
+    idbGet.mockResolvedValue(null)
+    sparkPack.mockResolvedValueOnce(null).mockResolvedValue({ asof: '2026-12-09', tickers: { AGAIN: '+AQgv_' } })
+    const { unmount } = render(<RowSpark sym="AGAIN" />)
+    await waitFor(() => expect(sparkPack).toHaveBeenCalledTimes(1))
+    await act(async () => {})
+    expect(screen.queryByTestId('row-spark')).toBeNull()
+    unmount()
+    render(<RowSpark sym="AGAIN" />)
+    await screen.findByTestId('row-spark')
+  })
+
+  test('CONTROL: where the packs are, the file is never asked for', async () => {
+    light = false
+    idbGet.mockResolvedValue(null)
+    render(<RowSpark sym="PACKED" />)
+    await waitFor(() => expect(idbGet).toHaveBeenCalled())
+    await act(async () => {})
+    expect(sparkPack).not.toHaveBeenCalled()
   })
 })

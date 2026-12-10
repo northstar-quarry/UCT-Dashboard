@@ -83,6 +83,7 @@ import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount } from '../../com
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
+import { packsSkipped } from '../../lib/lightPacks'
 import { prefetchTickerMeta as _defaultTickerMeta } from '../../hooks/useTickerMeta'
 import {
   _packStillIngesting, URGENT_MAX_PER_CALL, GRID_WARM_TFS, listPrewarmDisabled, _typedCachePaints,
@@ -461,7 +462,8 @@ function _dailySeedable(sym) {
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
   const tickerMeta = o.tickerMeta ?? _defaultTickerMeta
-  const packIngesting = o.packIngesting ?? _packStillIngesting
+  // (may the daily pack still be on its way, so that a ticker it lacks says nothing? On a browser it never reaches, always)
+  const packIngesting = o.packIngesting ?? (() => packsSkipped() || _packStillIngesting())
   const extended = o.extended ?? viewShowExtended
   // ⭐ (2026-11-25) THE SERVER'S CLOCK (lib/serverClock.js): every roll and bucket decision below reads it, never the
   // member's own clock (6 s slow on the session-open test PC: copies a closed bar short painted in the key task).

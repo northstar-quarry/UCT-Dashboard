@@ -35,6 +35,7 @@ import { FIRST_CHART_PAINT_EVENT, whenFirstChartPainted } from './firstChartPain
 import { idbApplyDelta, idbCountKeys } from '../utils/barsIDB'
 import { RECORD_LAYOUT_COLUMNAR } from '../utils/barsIDBChunks'
 import { decodeShardPayload } from './barsPackShard'
+import { packsSkipped } from './lightPacks'
 // The worker client loads on the first pack job, so it stays off the page's first-open bytes.
 let _packClientP = null
 const _packClient = () => (_packClientP ||= import('./barsPackWorkerClient').then((m) => m.packWorkerClient()))
@@ -65,6 +66,7 @@ const PACK_DAILY = {
   hotVersionKey: 'barspack.hotVersion',
   ingestBatchSize: 60, ingestYield: true,
   presenceSuffix: '_D',   // one `${sym}_D` key per universe ticker — see _packDataPresent
+  lightDelta: true,       // a light browser (lib/lightPacks.js) takes its nightly delta, never its shards
 }
 // The intraday pack is a large FRESH ingest (5m+60m, whole universe) that runs
 // mid-session the first time it's enabled — so it ingests in SMALL, YIELDING batches so
@@ -121,7 +123,7 @@ export function initBarsPack() {
   // — it was the server 5m serve hanging under Massive saturation from over-aggressive
   // prewarming (PREWARM_5M_CAP), now dialed back so 5m serves ~0.15s. The non-blocking
   // ingest below keeps a fresh full ingest from write-locking the store.
-  afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_INTRADAY), () => _run(PACK_INTRADAY))).catch(() => {}) }))
+  if (!packsSkipped()) afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_INTRADAY), () => _run(PACK_INTRADAY))).catch(() => {}) }))
   // ⚡ (2026-12-02, no record read whole) records stored whole before their layout was chunked are rewritten lazily: one
   // key per input-quiet idle slice, in a worker, never at boot (lib/barsLayoutMigrate.js)
   // (a chunk of its own: the walk and the migration are not in the entry chunk)
@@ -276,7 +278,9 @@ export async function _run(cfg) {
 
   // Verify the pre-seed is ACTUALLY in IDB (not merely stamped). Computed once and reused
   // for the delta gate below, since a delta can't reconstruct a missing/evicted universe.
-  const dataPresent = await _packDataPresent(cfg, manifest)
+  // (a light browser holds the tickers its member opened and no others: the delta keeps those, and nothing is missing)
+  const light = !!cfg.lightDelta && packsSkipped()
+  const dataPresent = light || await _packDataPresent(cfg, manifest)
 
   // Already current (same data AND same ticker set) AND the data is really there → skip.
   // A stamped-but-empty store (an _ingestFull that reported success on failed shards, or
@@ -300,7 +304,7 @@ export async function _run(cfg) {
   const canDelta = localV && manifest.delta && !seedChanged
                    && _daysBetween(localV, version) <= MAX_DELTA_CATCHUP_DAYS
                    && dataPresent
-  const ok = canDelta ? await _ingestDelta(cfg, version) : await _ingestFull(cfg, version, manifest.shards)
+  const ok = canDelta || light ? await _ingestDelta(cfg, version, light) : await _ingestFull(cfg, version, manifest.shards)
 
   // Stamp version + seed ONLY on a genuinely complete ingest — _ingestFull returns
   // false on any shard download failure / quota abort / zero rows written, so a run
@@ -399,7 +403,7 @@ function _writeDeltaProgress(versionKey, rec) {
 }
 
 // Delta: one small file, merged into existing entries + re-stamps savedAt.
-async function _ingestDelta(cfg, version) {
+async function _ingestDelta(cfg, version, joinOnly = false) {
   let entries
   try {
     const r = await fetch(`${cfg.base}/${version}/delta`, { credentials: 'same-origin' })
@@ -413,6 +417,7 @@ async function _ingestDelta(cfg, version) {
                  && Number.isInteger(had.n) && had.n > 0 && had.n < len) ? had.n : 0
   try {
     const res = await idbApplyDelta(start ? entries.slice(start) : entries, {
+      ...(joinOnly ? { joinOnly } : {}),
       onBatch: (done) => _writeDeltaProgress(cfg.versionKey, { layout: DELTA_PROGRESS_LAYOUT, v: version, len, n: start + done }),
     })
     if (!res.aborted) _writeDeltaProgress(cfg.versionKey, null)   // done: the version stamp takes over
