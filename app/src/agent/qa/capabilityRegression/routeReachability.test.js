@@ -23,6 +23,7 @@ import { routedNames } from './testing/route'
 import { panelHost } from './testing/harness'
 import { pinClock } from './testing/clock'
 import { groupOfAction, warnBudgetCut, _resetBudgetCutLog } from '../../routing'
+import { noteUnrequestedCut, _resetUnrequestedCutLog } from '../../routeCutLog'
 import { SETS } from '../../testing/sets'
 import extra from './baseline/reachPhrasings.json'
 
@@ -191,6 +192,40 @@ describe('the budget-cut log (routing.js warnBudgetCut)', () => {
     expect([...other.overBudget].sort()).not.toEqual([...first.overBudget].sort())
     expect(warn).toHaveBeenCalledTimes(2)
     warn.mockRestore()
+  })
+  // capability-selection investigation 12-07: v2's evidence / fill cuts were silent (27 of its 68 first-call misses over the
+  // labelled corpora). Each is now ONE usage line: group ids only, never action names or the member's words.
+  const UNREQ_LINE = /^\[uct-agent\] route-cut unrequested: [A-Za-z]+(,[A-Za-z]+)*$/
+  it('the unrequested-cut usage code: once per distinct set (order-free), sorted group ids only, an info line, silent for nothing', () => {
+    _resetUnrequestedCutLog()
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    noteUnrequestedCut(M, gOf, ['b', 'a'])
+    noteUnrequestedCut(M, gOf, ['a', 'b', 'a'])       // the same set: no second line
+    expect(info).toHaveBeenCalledTimes(1)
+    expect(info.mock.calls[0][0]).toBe('[uct-agent] route-cut unrequested: a,b')
+    noteUnrequestedCut(M, gOf, ['a'])                 // a different set: a second line
+    expect(info).toHaveBeenCalledTimes(2)
+    noteUnrequestedCut(M, gOf, ['zzz']); noteUnrequestedCut(M, gOf, []); noteUnrequestedCut(M, gOf, null)
+    expect(info).toHaveBeenCalledTimes(2)
+    expect(warn).not.toHaveBeenCalled()
+    info.mockRestore(); warn.mockRestore()
+  })
+  it('through the real v2 routing: a screen phrasing whose screener group v2 cuts as fill is now recorded (group ids only, no words of the message); the selection is unchanged', () => {
+    const host = panelHost('ONE')
+    const text = 'semis with rs above 90'
+    _resetUnrequestedCutLog(); _resetBudgetCutLog()
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const r = routedNames(text, { host, v2: true })
+    const lines = info.mock.calls.map(c => String(c[0])).filter(l => l.startsWith('[uct-agent] route-cut'))
+    info.mockRestore(); warn.mockRestore()
+    expect(r.names).not.toContain('screener.run')                     // the cut this pin is about (v2 fill order, budget)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(UNREQ_LINE)
+    expect(lines[0].split(': ')[1].split(',')).toContain('screener')
+    for (const w of text.split(' ')) expect(lines[0].split(': ')[1].split(',')).not.toContain(w)
+    expect(r.overBudget).not.toContain('screener')                    // not a NEEDED group: warnBudgetCut stays as it was
   })
   it('reports the v2 budget-cut rate over the corpus phrasings', () => {
     const r = cutRate()
