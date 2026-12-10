@@ -37,7 +37,8 @@
 
 import { monoNow } from './serverClock'
 import { prefsUser, onPrefsUserChange } from './prefsSession'
-import { barsCountOf, barsUrlOf } from '../data/barStore/barsUrl'
+import { barsCountOf, barsUrlOf, readOf } from '../data/barStore/barsUrl'
+import { COVER_ROWS } from '../data/barStore/coverRows'
 import { startBootLakeIndex } from '../data/historyLake/lakeIndex'
 
 export const BOOT_CHART_BARS_MAX = 2
@@ -45,8 +46,8 @@ export const BOOT_CHART_BARS_ADOPT_WINDOW_MS = 10_000
 const NATIVE_INTRADAY = new Set(['1', '5', '15', '30', '60'])
 const GROUP_RE = /^[A-H]$/
 
-const entries = new Map()   // url -> { at, sentAt, p: Promise<Response|null> }
-const chartAsked = new Set()  // urls the chart's own requests asked before any early ask of them
+const entries = new Map()   // readOf(url) -> { url, at, sentAt, p: Promise<Response|null> }
+const chartAsked = new Set()  // reads (readOf) the chart's own requests asked before any early ask of them
 let started = false
 let asksOut = false   // the early asks have left (or never will): the chart's asks need no recording
 // diagnostics (the rig reads window.__uctBootChartBars): what was asked, adopted, and why nothing was
@@ -99,8 +100,11 @@ function pathNow() {
  *  { session }), session })` for the plain intraday key (no delta, no window), through the SAME leaf builder network.js
  *  uses (data/barStore/barsUrl.js, imported statically: a dynamic import of anything in the /charts graph resolved only
  *  with that whole graph, after the chart had asked, rig 46280179137 / 46281405299). */
+// ⭐ (review of #4460, b) THE CHART'S OWN NEED: a board chart is asked for to paint its view, and no view has been measured
+// in a new document, so its need is the default view's (paintLog viewNeedOfSpan with no width: COVER_ROWS), the need its
+// first prepare names: the boot asks the URL that prepare asks (a regular-hours read: `rth_rows`, barsUrl.js rthRowsOf).
 export function firstChartBarsUrl({ sym, tf, ext }) {
-  return barsUrlOf({ sym, tf, intraday: true, eth: !!ext, bars: barsCountOf({ tf, intraday: true, eth: !!ext }) })
+  return barsUrlOf({ sym, tf, intraday: true, eth: !!ext, bars: barsCountOf({ tf, intraday: true, eth: !!ext }), need: COVER_ROWS })
 }
 
 // the page's ONE BarStore (the chart's): its history lake primed for the key (network.primeLake -> historyFeed.prime). Its
@@ -145,17 +149,19 @@ export function startBootChartBars(prefs, {
     // the store has loaded (rig 46284075759: index asked at ~820-960 ms, the bars at ~600)
     try { const iu = lakeIndex?.(a.sym, { user }); if (iu) diag.lakeIndex.push(iu) } catch { /* a warm only */ }
     try { prime?.(a) } catch { /* a warm only */ }
-    if (entries.has(url) || chartAsked.has(url)) continue
+    const read = readOf(url)
+    if (entries.has(read) || chartAsked.has(read)) continue
     const sentAt = monoNow()
     const entry = {
+      url,
       at: sentAt,
       sentAt,
       user,
       p: Promise.resolve().then(() => fetchImpl(url)).then((r) => (r && r.ok ? r : null), () => null),
     }
-    entries.set(url, entry)
+    entries.set(read, entry)
     // ⛔ AN UNTAKEN ANSWER IS NOT KEPT: when the adopt window closes it is dropped, and its body released (never read)
-    schedule(() => { if (entries.get(url) === entry) drop(url, entry) }, BOOT_CHART_BARS_ADOPT_WINDOW_MS)
+    schedule(() => { if (entries.get(read) === entry) drop(read, entry) }, BOOT_CHART_BARS_ADOPT_WINDOW_MS)
     urls.push(url)
     diag.asked.push(url)
   }
@@ -164,27 +170,30 @@ export function startBootChartBars(prefs, {
   return Promise.resolve(urls)
 }
 
-function drop(url, e) {
-  if (entries.get(url) === e) entries.delete(url)
+function drop(read, e) {
+  if (entries.get(read) === e) entries.delete(read)
   e.p.then((r) => { try { r?.body?.cancel?.() } catch { /* nothing to release */ } }, () => {})
 }
 
 // a member change (sign-out, another member) drops every early answer: none is ever handed across members
 onPrefsUserChange((next, prev) => {
   if (prev === undefined) return   // the first /me answer is not a change of member
-  for (const [url, e] of [...entries]) drop(url, e)
+  for (const [read, e] of [...entries]) drop(read, e)
 })
 
 /** prefetchBars `_chartLaneFetch`: the early answer for `url` ({ p: Promise<Response|null>, sentAt }), or null when there
- *  is none or it is too old. One use. A url asked here first is never started early. */
+ *  is none or it is too old. One use. A url asked here first is never started early. ⭐ (review of #4460, b) Matched by
+ *  the READ (barsUrl.js readOf: the URL without `rth_rows`): a chart whose view asks another rung adopts the in-flight
+ *  answer (one request, never two full reads beside each other); the store asks again only if it is short of the view. */
 export function takeBootChartBars(url) {
-  const e = entries.get(url)
+  const read = readOf(url)
+  const e = entries.get(read)
   // (until the early asks are out: a chart that asked first keeps its own request, never a duplicate beside it)
-  if (!e) { if (!asksOut && chartAsked.size < 64) chartAsked.add(url); return null }
-  entries.delete(url)
-  if (!(monoNow() - e.at <= BOOT_CHART_BARS_ADOPT_WINDOW_MS)) { drop(url, e); return null }
+  if (!e) { if (!asksOut && chartAsked.size < 64) chartAsked.add(read); return null }
+  entries.delete(read)
+  if (!(monoNow() - e.at <= BOOT_CHART_BARS_ADOPT_WINDOW_MS)) { drop(read, e); return null }
   // ⛔ ONLY THE MEMBER IT WAS ASKED FOR: another member's take gets nothing (and its own request goes out)
-  if (e.user == null || prefsUser() !== e.user) { drop(url, e); diag.refused = (diag.refused || 0) + 1; return null }
+  if (e.user == null || prefsUser() !== e.user) { drop(read, e); diag.refused = (diag.refused || 0) + 1; return null }
   diag.adopted.push(url)
   return { p: e.p, sentAt: e.sentAt }
 }
