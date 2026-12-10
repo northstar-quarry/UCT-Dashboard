@@ -424,3 +424,9 @@ every other detected shape away at every level.
 - Cycle level 5 back to 14 (the v6.23 raise to 24 added ~9 marks a chart with no measured gain).
 - Audit (v6.25 -> v6.26): same-idea pairs on one bar 7 -> 0 at level 3; bars with 4+ markers at level 3 15 -> 11;
   level 5 marks per chart 91.6 -> 82.7 (v6.21: 52.9). No hover-text defects; 0 invalid payloads; 0.33 s median a chart.
+- `concepts._one_per_episode` (`EPISODE` 5 sessions): the same Setups & signals kind again within 5 sessions is one
+  episode and only its newest mark is drawn (Higher low d1 then d2; a pullback two days running). Audit: 66 of 281
+  higher lows and 30-44 of the pullbacks / dry-ups / launch pads were such repeats. Half-A recall unchanged
+  (day1/2 42.5, launch pad 37.5, pullback 95, oops 67.5, slingshot 72.5, stage 1 37.5).
+- Lab note: the context strip's "RS line x% under" chip (master) matches the scorer's rs_leader regex on most charts
+  (rs_leader null 20 -> 60%); read rs_leader through that.

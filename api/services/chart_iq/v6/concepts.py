@@ -346,6 +346,23 @@ def _marker(S, ctx, j, label, role, text, lvl, kind):
     return m
 
 
+EPISODE = 5       # sessions: the same concept again within this is one episode (Higher low d1 then d2; a pullback that
+                  # touched the 21 EMA two days running); the newest mark stands for it (audit 12/10: 66 of 281 higher
+                  # lows and 30-44 of the pullbacks / dry-ups / launch pads were a mark a session or two after another)
+
+
+def _one_per_episode(ms: list, idx: dict) -> list:
+    """Oldest-first marks of one kind -> the newest of each run whose marks are within EPISODE sessions of the next."""
+    out = []
+    for i, m in enumerate(ms):
+        nxt = ms[i + 1] if i + 1 < len(ms) else None
+        if nxt is not None and m.get("d0") in idx and nxt.get("d0") in idx and \
+                0 <= idx[nxt["d0"]] - idx[m["d0"]] <= EPISODE:
+            continue
+        out.append(m)
+    return out
+
+
 def find(S, ctx, prev=None) -> dict:
     """-> {"marks": the level-3 marks (live), "extra": the level-4/5 marks with their `sens` hint}."""
     if not CONCEPTS_ON:
@@ -451,7 +468,9 @@ def find(S, ctx, prev=None) -> dict:
             "A %d-week range after a %.0f%%+ decline; the 200-day is flattening and price is over it."
             % (S1_LEN // 5, 100 * S1_DECLINE))
     marks, extra = [], []
+    idx = {S.t(i): i for i in range(max(0, w0 - 5), k + 1)}
     for kind, ms in out.items():
+        ms = _one_per_episode(ms, idx)
         for m in ms[-MAX_PER_CONCEPT:]:
             if m["sens"] <= 3:
                 m.pop("sens")
