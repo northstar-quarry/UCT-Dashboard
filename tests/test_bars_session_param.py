@@ -12,7 +12,7 @@ Absent `session` = byte-for-byte the old behaviour (old clients, edge caching).
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import orjson
@@ -325,6 +325,48 @@ def test_http_route_and_tier_route_pass_session(monkeypatch):
     fn = next(r.endpoint for r in tier.routes if getattr(r, "path", None) == "/api/bars/{ticker}")
     import inspect
     assert "session" in inspect.signature(fn).parameters
+
+
+def _held15(st, hours, monkeypatch):
+    """The store holds `hours` whole extended hours of 15m, ending with Tuesday 19:45 (16 a weekday)."""
+    rows, d = [], datetime(*TUE, tzinfo=_ET)
+    while len(rows) < hours * 4:
+        if d.weekday() < 5:
+            t0 = et(d.year, d.month, d.day, 4, 0)
+            rows += [(t0 + 900 * i, 10.0, 10.5, 9.5, 10.25, 5) for i in reversed(range(64))]
+        d -= timedelta(days=1)
+    st.by_tf["15"] = sorted(rows[:hours * 4])
+    asked = []
+    real = st.get_bars
+    monkeypatch.setattr(bars_fetch._sqlite, "get_bars", lambda s, tf, n: (asked.append((tf, n)), real(s, tf, n))[1])
+    monkeypatch.setattr(bars_fetch._sqlite, "count_from",
+                        lambda s, tf, t: sum(1 for r in st._r(tf) if r[0] >= t), raising=False)
+    return asked
+
+
+def test_a_first_eth_60m_answer_holds_every_hour_it_was_asked_for(store, monkeypatch):
+    asked = _held15(store["store"], 1200, monkeypatch)
+    body = _body(bars_router.serve_bars("FULL", "60", 600, session="eth"))
+    assert len(body["bars"]) == 600, "the chart's first paint needs 600 (it drew 300)"
+    assert all(_is_clock_hour(b["t"]) and b["v"] == 20 for b in body["bars"]), "every hour whole"
+    assert max(n for tf, n in asked if tf == "15") < 3000
+
+
+def test_a_store_that_does_not_plainly_hold_them_is_read_as_before(store, monkeypatch):
+    asked = _held15(store["store"], 620, monkeypatch)        # enough for 600 hours, not by half again
+    bars_router.serve_bars("THIN", "60", 600, session="eth")
+    assert {n for tf, n in asked if tf == "15"} == {bars_fetch._DEEP_REQUEST_THRESHOLD - 1},         "never a read that could be partial past the deep threshold: the synchronous fetch"
+
+
+def test_an_eth_60m_delta_replay_or_unreadable_count_is_read_as_before(store, monkeypatch):
+    _held15(store["store"], 1200, monkeypatch)
+    cap = bars_fetch._DEEP_REQUEST_THRESHOLD - 1
+    rows = bars_router._eth_src_rows
+    assert rows("FULL", 600) == 2408
+    assert rows("FULL", 600, since="1") == cap and rows("FULL", 600, to="2026-11-01") == cap
+    assert rows("FULL", 100) == 400 and rows("FULL", 3000) == 12000
+    monkeypatch.setattr(bars_fetch._sqlite, "count_from", lambda *a: 1 / 0)
+    assert rows("FULL", 600) == cap
 
 
 # ── review #1061 fixes ───────────────────────────────────────────────────────
