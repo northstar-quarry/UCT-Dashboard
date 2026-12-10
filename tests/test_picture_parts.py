@@ -336,3 +336,57 @@ def test_the_parts_call_is_told_what_is_not_a_part():
     # script lane and lost its formula build
     assert "value tags on the price scale" in pp.PLAN_SYSTEM and "guide level" in pp.PLAN_SYSTEM
     assert "never a tag on the axis" in pp.PLAN_SYSTEM
+
+
+# ── round 4: drawn as the picture does; higher timeframes; nothing added; timeframes declared ──
+
+def test_every_picture_lane_reads_the_fidelity_rule():
+    from api.services import definition_conversation as dconv
+    note = sc.script_picture_note()
+    assert pp.PICTURE_FIDELITY_RULE in note
+    for words in ("FILL between those two lines", "compute that colour per bar", "`bar.tf`", "request.security",
+                  "divergence", "middle bar", "background and text colour", "Build ONLY the parts"):
+        assert words in pp.PICTURE_FIDELITY_RULE
+    assert "colour switching per bar" in dconv.PICTURE_NOTE and "only the parts the picture shows" in dconv.PICTURE_NOTE
+
+
+def test_a_higher_timeframe_in_the_picture_goes_to_a_script_lane_and_is_named_in_its_plan():
+    plan = {"parts": [{"part": "trend line", "kind": "line"}], "not_held": [], "timeframes": ["W"]}
+    assert pp.needs_script(plan) and not pp.needs_script({**plan, "timeframes": []})
+    assert "Read on a higher timeframe in the picture: W." in pp.plan_text(plan)
+    assert "higher timeframe" not in pp.plan_text({**plan, "timeframes": []})
+    assert "timeframes" in pp.plan_tool()["input_schema"]["properties"] and "`timeframes`" in pp.PLAN_SYSTEM
+
+
+@pytest.mark.parametrize("source,words,kinds,extra", [
+    ("outputs: { buy: { type: 'marker' } }", "recreate this", ["band"], True),
+    ("plotshape(cross, style=shape.triangleup)", "recreate this", ["line", "fill"], True),
+    ("outputs: { buy: { type: 'marker' } }", "recreate this", ["marker"], False),
+    ("outputs: { buy: { type: 'marker' } }", "recreate this with buy signals", ["band"], False),
+    ("if (bar.isLast) bar.table('t', 'top_right', [['a']])", "recreate this", ["line"], True),
+    ("if (bar.isLast) bar.table('t', 'top_right', [['a']])", "recreate this", ["table"], False),
+    ("plot(x)", "recreate this", ["line"], False),
+])
+def test_a_kind_the_picture_does_not_show_is_an_extra(source, words, kinds, extra):
+    plan = {"parts": [{"part": k, "kind": k} for k in kinds]}
+    assert bool(pp.extra_findings(source, words, plan)) is extra
+    assert pp.extra_findings(source, words, None) == []
+
+
+def test_an_added_part_costs_the_one_repair(conv, clean_env, model, vision_on, lane):
+    band = {"parts": [{"part": "trend ribbon", "kind": "band"}], "not_held": [], "timeframes": ["D"]}
+    added = ("indicator({ name: 'Ribbon', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: ['D'], outputs: {"
+             " a: { type: 'line' }, b: { type: 'line' }, buy: { type: 'marker', position: 'below' } },"
+             " compute(bar) { return { a: bar.ta.ema(bar.close, 8), b: bar.ta.ema(bar.close, 21), buy: false } } })")
+    client = model([js_writes(added, [{"part": "trend ribbon", "kind": "band", "drawn": True}]),
+                    js_writes(ENDED, [{"part": "trend ribbon", "kind": "band", "drawn": True}])], plan=band)
+    r = ask(conv, image=PICTURE)
+    assert len(client.calls) == 2, (r.get("gate"), r.get("reason"))
+    assert "markers the picture does not show" in str(client.calls[1]["messages"])
+
+
+def test_a_timeframe_read_must_be_declared():
+    src = "indicator({ timeframes: ['W'], symbols: ['SPY'] }); bar.tf('M', 'close'); bar.symbol('SPY', 'close', 'W')"
+    assert "timeframe M" in sjs.reads_problem(src)
+    assert sjs.reads_problem(src.replace("['W']", "['W', 'M']")) is None
+    assert "timeframe W" in sjs.reads_problem("indicator({ timeframes: [], symbols: ['SPY'] }); bar.symbol(s, 'close', 'W')")

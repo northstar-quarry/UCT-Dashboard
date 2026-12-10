@@ -806,7 +806,21 @@ def reads_problem(source: str) -> Optional[str]:
     undeclared = sorted(used - set(symbols))
     if undeclared:
         return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
+    # ⭐⭐ (2026-12-10, picture round 4) a timeframe READ must be declared too: the sandbox stops the run on its first
+    # read ("is not declared in the indicator's timeframes list"), so the build shipped and then drew nothing
+    tfs = set(declared_timeframes(source))
+    read = {t.strip().upper() for t in _TF_CALL_RX.findall(source or "")} | {
+        t.strip().upper() for t in _SYMBOL_TF_RX.findall(source or "")}
+    unlisted = sorted(read - tfs)
+    if unlisted:
+        return (f"it reads the timeframe {', '.join(unlisted[:5])} without listing it in timeframes: [...] (every code "
+                f"read with bar.tf or bar.symbol(t, src, tf) must be there)")
     return None
+
+
+#: `bar.tf('W'` and `bar.symbol('SPY', 'close', 'W'`: the literal timeframe codes a program reads
+_TF_CALL_RX = re.compile(r"\bbar\s*\.\s*tf\s*\(\s*['\"]([^'\"]+)['\"]")
+_SYMBOL_TF_RX = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*[^,()]+,\s*[^,()]+,\s*['\"]([^'\"]+)['\"]")
 
 
 #: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
