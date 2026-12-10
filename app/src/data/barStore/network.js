@@ -2963,6 +2963,9 @@ export function createNetwork({
     /** When this life's newest SUCCESSFUL tail answer landed (ms, the network clock), or null. An error answer is no
      *  proof of rows: it sets `answered` but never this. */
     answeredAt(key) { const t = keys.get(key)?.answeredAt; return typeof t === 'number' ? t : null },
+    /** When the server last answered `key` on this page (ms), or null: the record's own time, or, once the record is gone,
+     *  the one kept past it (present keys, bounded). */
+    lastAnsweredAt(key) { const t = api.answeredAt(key) ?? plainAnsweredAt.get(key); return typeof t === 'number' ? t : null },
     /** (review of #3187) Has a tail request of `session` ('rth' | 'eth') settled for `key` in this life? */
     answeredIn(key, session) { return !!keys.get(key)?.answeredIn?.has(session) },
     /** (review of #2947, M1) The key's last tail answer was the server's `filling` one: a window still landing, its rows

@@ -243,6 +243,55 @@ def test_publish_checks_merges_stamps_and_uploads_in_order(raw, tmp_path):
     assert PUB.main(["--from", str(tmp_path / "raw")]) == 2                 # no packs there
 
 
+def test_a_publish_that_did_not_read_the_whole_lake_sends_nothing(raw, tmp_path, monkeypatch):
+    a = tmp_path / "a"
+    BLD.Builder(raw, a, quality=5, packs=True, **QUIET).run(ALL)
+    monkeypatch.setattr(PUB, "WITNESSES", ("AAA", "NOPE"))
+    whole = PUB.build_indexes(PUB.collect_packs([a]), log=lambda *_: None)
+    keys = [f"hist/{PUB.pack.pack_relpath(s, p)}" for s, p in PUB.collect_packs([a])]
+
+    class Gone(Exception):
+        response = {"Error": {"Code": "NoSuchKey"}}
+
+    class Bucket:
+        def __init__(self, packs, live=None, down=False):
+            self.packs, self.live, self.down, self.sent = packs, live, down, []
+
+        def list_objects_v2(self, Bucket, Prefix, ContinuationToken=None):
+            i = int(ContinuationToken or 0)                       # one key a page: every page is read
+            r = {"Contents": [{"Key": k, "Size": 1} for k in self.packs[i:i + 1]]}
+            return {**r, "NextContinuationToken": str(i + 1)} if i + 1 < len(self.packs) else r
+
+        def get_object(self, Bucket, Key):
+            import io
+            if self.down:
+                raise OSError("no route")
+            if self.live is None or not Key.endswith("s-AAA.json"):
+                raise Gone()
+            return {"Body": io.BytesIO(json.dumps(self.live).encode())}
+
+        def head_object(self, Bucket, Key):
+            return {"ContentLength": -1}
+
+        def upload_file(self, path, bucket, key, ExtraArgs=None):
+            self.sent.append(key)
+
+        def put_object(self, Bucket, Key, Body, ContentType=None):
+            self.sent.append(Key)
+
+    more = json.loads(json.dumps(whole["AAA"]))
+    more["series"]["1"]["2019-04"] = {"bars": 1}
+    cases = [("a new lake", Bucket([]), True), ("the same packs and index", Bucket(keys, whole["AAA"]), True),
+             ("a pack this machine lacks", Bucket(["hist/packs/1/2019-04.pack", *keys]), False),
+             ("...listed last", Bucket([*keys, "hist/packs/zz/2019.pack"]), False),
+             ("a witness would lose a period", Bucket(keys, more), False), ("the index cannot be read", Bucket(keys, down=True), False)]
+    for why, s3, ok in cases:
+        monkeypatch.setattr(PUB, "s3_client_from_env", lambda s3=s3: s3)
+        code = PUB.main(["--from", str(a), "--upload", "--bucket", "x", "--prefix", "hist/"])
+        assert (code == 0) == ok, why
+        assert bool(s3.sent) == ok, why
+
+
 def test_upload_is_resumable_and_reports_progress(raw, tmp_path):
     """A re-run after an interrupted upload (the real lake is ~65 GB) sends only the packs the
     bucket does not hold at the same size; indexes still go last; progress is logged."""

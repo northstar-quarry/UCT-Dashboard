@@ -794,9 +794,14 @@ export function createPersist({
     if (savedAt.size > 1000) savedAt.delete(savedAt.keys().next().value)
   }
 
+  /** May this snapshot be saved as the server's: one it answered, holding rows, none of them kept above an answer that lacked
+   *  them (reducer `keptFrom`, 2026-12-10: P3-L1's reason, a copy's rows never come back as the server's). Saved once the
+   *  server has sent those bars, or proved there are none. */
+  const _saveable = (s) => !!s && s.restSeen && s.bars.length > 0 && s.keptFrom == null
+
   function _changed(key, s) {
     const w = watched.get(key)
-    if (!w || !s.restSeen || !s.bars.length || s.baseRev === w.written) return
+    if (!w || !_saveable(s) || s.baseRev === w.written) return
     w.changedAt = stamp()
     if (w.writing) { w.again = true; return }
     if (w.timer != null) clearTimer(w.timer)
@@ -848,7 +853,7 @@ export function createPersist({
   async function _write(key, wIn = null, sIn = null, putOpts = undefined) {
     const w = wIn || watched.get(key)
     const s = sIn || registry.peek(key)
-    if (!w || !s || !s.restSeen || !s.bars.length || s.baseRev === w.written) return
+    if (!w || !_saveable(s) || s.baseRev === w.written) return
     w.writing = true
     const rev = s.baseRev
     try {
@@ -1040,7 +1045,7 @@ export function createPersist({
     writeOnce(key, { startedAt = null } = {}) {
       const p = parseKey(key)
       const s = registry.peek(key)
-      if (!p || p.window || watched.has(key) || !s || !s.restSeen || !s.bars.length) return Promise.resolve(false)
+      if (!p || p.window || watched.has(key) || !_saveable(s)) return Promise.resolve(false)
       return _put(key, s, startedAt ?? stamp()).then(() => true, () => false)
     },
     /**
@@ -1058,7 +1063,7 @@ export function createPersist({
     writeSoon(key, { startedAt = null } = {}) {
       const p = parseKey(key)
       const s = registry.peek(key)
-      if (!p || p.window || watched.has(key) || !s || !s.restSeen || !s.bars.length) return false
+      if (!p || p.window || watched.has(key) || !_saveable(s)) return false
       const prev = soon.get(key)
       if (prev) { soon.delete(key); if (prev.timer != null) clearTimer(prev.timer) }
       const e = { s, startedAt: startedAt ?? stamp(), timer: null }

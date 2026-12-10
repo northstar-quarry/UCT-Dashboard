@@ -95,7 +95,7 @@ import { strategyTaintSinks, strategyDisarmOf, requestNewestReachOf } from './st
 import {
   RUNTIME_SOURCES as MEMBER_SOURCES, textInputKindOf, textInputIsMemberSet, isTimeInputCall,
   timeInputDefaultOf, isTimeValue, isSessionString, constantVarsOf, foldConstantVarsIntoInputs, textInputVarsOf,
-  isTimeframeText, movedTimeframeServed, movedTimeframeRefusal,
+  isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
 import { TEXT_FNS, producesText, compileTimeFormat } from '../runtime/text.js'
 import { canonicalZone, dateStringMs, INSTANT_FIELDS } from '../runtime/clockFns.js'
@@ -404,6 +404,9 @@ export const RUNTIME_REFUSALS = Object.freeze({
   'runtime:directive': 'a compiler directive',
   'runtime:unbound': 'a name nothing in this script binds',
   'runtime:statement': 'a statement shape this front end does not recognise',
+  // ⭐⭐ PICK ON THE CHART (2026-12-10) — not a wall: a `confirm = true` input the member has not
+  // picked yet. TradingView runs nothing until the pick (Q-D5); neither does this lane.
+  'runtime:awaiting-pick': 'waiting for the member to pick a value on the chart',
   'runtime:declaration': 'a script that is not an indicator',
   // ⛔⛔ SPLIT OUT OF `runtime:declaration` BECAUSE THAT SENTENCE WAS FALSE FOR IT.
   // Measured over the committed corpus: 54 scripts stop at `runtime:declaration`,
@@ -2036,6 +2039,34 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const r = timeInputDefaultOf(call, lookup, { exchangeZone })
     if (r.skip) throw new RuntimeRefusal('runtime:statement', '`' + name + '` is a time input, and ' + r.skip, at)
     return { type: 'number', value: r.ms, tok: call.tok }
+  }
+  // ⭐⭐ PICK ON THE CHART (2026-12-10) — a `confirm = true` time or price input (`runtimeInputs.js::
+  // pickOf`). TradingView creates no study until the member picks (capture Q-D5), so a run with
+  // bars and no picked value REFUSES `runtime:awaiting-pick` with the sentence the chart shows,
+  // never runs on the author's default (⚰️ `input.price(…, confirm = true)` used to). A picked
+  // value is read where any member value is: `bindTimeInput` below, the resolver's `inputs`.
+  // ⭐ A COMPILE CHECK (no bars: the member door's probe) computes no value, so the author's
+  // default stands in there — a time default this lane cannot read exactly stands in as 0 —
+  // and the door can mint the document the member then picks for.
+  const awaitingPickRefusal = (call, name, at) => {
+    const named = (call.args || []).find((a) => a && a.name === 'title')
+    const positional = (call.args || []).filter((a) => a && !a.name)[1]
+    const t = named ? named.value : positional ? positional.value : null
+    const label = t && t.type === 'string' && t.value ? t.value : name
+    return new RuntimeRefusal('runtime:awaiting-pick', awaitingPickSentence(label), at)
+  }
+  const bindPickInput = (call, name, at) => {
+    const pick = pickOf(call)
+    if (!pick) return call
+    if (inputs && typeof inputs === 'object' && Object.prototype.hasOwnProperty.call(inputs, name)
+      && inputs[name] !== undefined) return call
+    // "are there bars at all" (the count's class `none`, `buildBarCountClass`): a run waits, a compile check does not
+    if (bars.length > 0) throw awaitingPickRefusal(call, name, at)
+    if (pick !== 'time' || atObjectDoor) return call
+    const args = (call.args || []).filter((a, i) => !(a && a.name === 'confirm')
+      && !(a && !a.name && (call.args || []).filter((x) => x && !x.name).indexOf(a) === 5))
+    const r = timeInputDefaultOf({ ...call, args }, () => null)
+    return { type: 'number', value: r.skip ? 0 : r.ms, tok: call.tok }
   }
   const diagnostics = { statements: 0, columns: 0, slots: 0, families: {} }
 
@@ -16160,6 +16191,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             && (value.name === 'input' || value.name.startsWith('input.'))) {
           value.boundName = nameTok.value
           applyMemberDefault(value, nameTok.value, locate(first))
+          value = bindPickInput(value, nameTok.value, locate(first))
           value = bindTimeInput(value, nameTok.value, locate(first))
         }
         // ⭐ W6-T10 — an enum initialiser is admitted here (`admitEnumBinding`).
@@ -16375,6 +16407,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             && (value.name === 'input' || value.name.startsWith('input.'))) {
           value.boundName = nameTok.value
           applyMemberDefault(value, nameTok.value, locate(first))
+          value = bindPickInput(value, nameTok.value, locate(first))
           value = bindTimeInput(value, nameTok.value, locate(first))
         }
         // ⭐ W6-T10 — an enum initialiser is admitted here (`admitEnumBinding`).

@@ -42,8 +42,8 @@
       "id": "SP-3c",
       "mutant": "the core-only call is not told to build the first parts only",
       "file": "api/services/script_conversation.py",
-      "from": "                         core_only=bool(isinstance(trace, Mapping) and trace.get(\"core_retry\")))",
-      "to": "                         core_only=False)",
+      "from": "                         core_only=bool(isinstance(trace, Mapping) and trace.get(\"core_retry\")), picture=picture)",
+      "to": "                         core_only=False, picture=picture)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
       "expectRed": "core_only_build"
     },
