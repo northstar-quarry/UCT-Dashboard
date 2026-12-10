@@ -346,7 +346,7 @@ def _held15(st, hours, monkeypatch):
 
 def test_a_first_eth_60m_answer_holds_every_hour_it_was_asked_for(store, monkeypatch):
     asked = _held15(store["store"], 1200, monkeypatch)
-    body = _body(bars_router.serve_bars("FULL", "60", 600, session="eth"))
+    body = _body(bars_router.serve_bars("THIN", "60", 600, session="eth"))
     assert len(body["bars"]) == 600, "the rows a chart's first paint needs"
     assert all(_is_clock_hour(b["t"]) and b["v"] == 20 for b in body["bars"]), "every hour whole"
     assert max(n for tf, n in asked if tf == "15") < 3000
@@ -362,11 +362,11 @@ def test_an_eth_60m_delta_replay_or_unreadable_count_is_read_as_before(store, mo
     _held15(store["store"], 1200, monkeypatch)
     cap = bars_fetch._DEEP_REQUEST_THRESHOLD - 1
     rows = bars_router._eth_src_rows
-    assert rows("FULL", 600) == 2408
-    assert rows("FULL", 600, since="1") == cap and rows("FULL", 600, to="2026-11-01") == cap
-    assert rows("FULL", 100) == 400 and rows("FULL", 3000) == 12000
+    assert rows("THIN", 600) == 2408
+    assert rows("THIN", 600, since="1") == cap and rows("THIN", 600, to="2026-11-01") == cap
+    assert rows("THIN", 100) == 400 and rows("THIN", 3000) == 12000
     monkeypatch.setattr(bars_fetch._sqlite, "count_from", lambda *a: 1 / 0)
-    assert rows("FULL", 600) == cap
+    assert rows("THIN", 600) == cap
 
 
 # ── review #1061 fixes ───────────────────────────────────────────────────────
