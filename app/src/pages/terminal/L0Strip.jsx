@@ -23,7 +23,7 @@ import useMarketOpen from '../../hooks/useMarketOpen'
 import useMobileSWR from '../../hooks/useMobileSWR'
 import jsonFetcher from '../../utils/jsonFetcher'
 import { sessionModel } from '../../components/dashboard/sessionModel'
-import { serverFaceNow } from '../../lib/clockFace'   // (the market's time, not the PC's)
+import { serverFaceNow } from '../../lib/serverClock'   // (the market's time, not the PC's)
 import AlertBell from '../../components/AlertBell'
 import { activeChannelOf, groupStyle } from './boardModel'
 import styles from './L0Strip.module.css'

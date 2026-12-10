@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import { sessionModel, nextOpenHint } from '../dashboard/sessionModel'
-import { serverFaceNow } from '../../lib/clockFace'   // (the market's time, not the PC's)
+import { serverFaceNow } from '../../lib/serverClock'   // (the market's time, not the PC's)
 import styles from './MarketClock.module.css'
 
 function useEtNow() {

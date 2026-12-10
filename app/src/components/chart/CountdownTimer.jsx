@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import styles from './CountdownTimer.module.css';
-import { serverFaceNow } from '../../lib/clockFace';   // (the bar closes on the market's clock, not the PC's)
+import { serverFaceNow } from '../../lib/serverClock';   // (the bar closes on the market's clock, not the PC's)
 
 
 export function computeRemainingSec(barStartSec, tfSeconds, nowSec) {

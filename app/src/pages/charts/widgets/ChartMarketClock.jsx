@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
 import { createPortal } from 'react-dom'
 import useMarketOpen from '../../../hooks/useMarketOpen'
-import { serverFaceNow } from '../../../lib/clockFace'   // (the market's time, not the PC's: 2026-12-10)
+import { serverFaceNow } from '../../../lib/serverClock'   // (the market's time, not the PC's: 2026-12-10)
 import { sessionModel, nextOpenHint } from '../../../components/dashboard/sessionModel'
 import styles from '../ChartsWorkspace.module.css'
 
