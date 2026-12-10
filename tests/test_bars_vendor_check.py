@@ -203,13 +203,13 @@ def test_a_bar_made_from_a_repaired_one_is_left_too(sq):
 
 
 def test_a_shorter_wick_of_a_day_repaired_before_the_record_is_left(sq, monkeypatch):
-    """2026-11-06 10:00: repaired by the backfill, with another volume since."""
+    """2026-11-06 10:00: repaired by the backfill, with another close since."""
     from api.services import spike_repair
     s, _v = sq
     put(sq, "WYNN", DAY)
     for d in (D0, D1):
         r = stored(s, "WYNN", "5")[ts(10, 20, d)]
-        spoil(s, "WYNN", "5", ts(10, 20, d), h=max(r[0], r[3]), v=r[4] + 9000)
+        spoil(s, "WYNN", "5", ts(10, 20, d), h=max(r[0], r[3]), c=r[3] - 0.03)
         spoil(s, "WYNN", "5", ts(11, 0, d), v=9)
     monkeypatch.setattr(spike_repair, "unrecorded_repair_days", lambda: {20261209})
     assert found("WYNN") == {"5": [ts(11, 0, D0), ts(10, 20), ts(11, 0)]}
