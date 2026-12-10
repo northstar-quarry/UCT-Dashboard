@@ -12856,8 +12856,9 @@ function StockChartBody({
     const _splitQ = _split ? { items: [], closed: false } : null
     // (2026-11-27) a pass on a hidden layer (the double buffer's shadow pane) is no group member's paint: the member is
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
+    const _passHidden = boardHiddenNow(boardVisibilityRef.current)
     recordPaint(sym, resolvedTf, __heavy.committed.displayBars?.length ?? 0, _noop ? 'noop' : _incr ? 'incr' : _append ? 'append' : 'full',
-      boardHiddenNow(boardVisibilityRef.current) ? null : paintMember)
+      _passHidden ? null : paintMember, _passHidden)
     // ⭐⭐ (2026-11-27, owner on production: a new header over the OLD chart for a frame) the host learns the symbol this
     // pass DREW, so its header, logo and day change follow the candles, never run ahead of them (ChartPane `shownSym`).
     // Called inside this pass: from the layout effect on a switch, so the header's re-render lands in the same frame.
