@@ -79,6 +79,7 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
                                      lookback_class)
 from api.services.ast_table import superlinear_windows
@@ -6399,6 +6400,7 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line.
     A new build and (2026-12-08) an edit that carried the browser's whole working formula (``working``) alike."""
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
+    verdict = door_check.with_spec(verdict, "formula", envelope, working)   # (2026-12-10) DOOR_SPEC=check only
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
@@ -15478,6 +15480,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
+    spec_handle = None                             # ⭐⭐ (2026-12-10) the turn's intent spec (`door_spec`), when switched on
     # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
     # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
     asked_value = saved_value_ask(message) if accepts_saved_value(accepts) and image is None else None
@@ -15516,13 +15519,19 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 if stand_in is not None and carried_intent(message, stand_in, chart,
                                                            can_add_built_ins(accepts, addable)) != CARRIED_NEW:
                     carried_picture = picture_with_script_answer(view)
-            result = carried_picture if carried_picture is not None else _bounded_turn(
+            if carried_picture is None:
+                spec_handle = door_spec.start_for_turn(message, view=view, chart=chart, script=script,
+                                                       user_id=user_id, cap_usd=cap_usd,
+                                                       conversation_id=conversation_id, image=image,
+                                                       snippets=snippets)
+            result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
+                spec_handle,
                 (formula_turn if image is not None else
                  lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
                                            snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
                                            admin=admin, accepts=accepts, script_refusal=script_refusal,
                                            cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
-                                           carried=script, kept=refused_patch_rule(browser_refusal))),
+                                           carried=script, kept=refused_patch_rule(browser_refusal)))),
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
@@ -15554,6 +15563,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
+    result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
+                                   working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
     latency_ms = int((time.monotonic() - started) * 1000)
     outcome = result.get("turn") if result.get("ok") else result.get("gate")
     try:

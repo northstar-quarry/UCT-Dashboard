@@ -1362,7 +1362,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         def verified(source: str) -> Any:
             """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
             if source not in verdicts:
-                verdicts[source] = door_self_verify.verify_js(source, message, chart)
+                from api.services import door_check  # (2026-12-10) the intent spec's findings, DOOR_SPEC=check only
+                verdicts[source] = door_check.with_spec(door_self_verify.verify_js(source, message, chart), "js", source)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
             return verdicts[source]
 
