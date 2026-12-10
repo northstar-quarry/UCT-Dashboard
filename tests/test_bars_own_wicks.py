@@ -100,6 +100,7 @@ def test_a_bar_that_is_not_listed_is_never_written(sq, monkeypatch, tmp_path, ca
         a_list(monkeypatch, tmp_path, wrong)
         assert run()["written"] == 0 and everything(sq) == was, wrong
     a_list(monkeypatch, tmp_path, {"15": fix["15"]})
+    caplog.clear()
     with caplog.at_level("WARNING"):
         out = run()
     assert out["written"] == 1 and stored(sq, "SPY", "60") != stored(sq, "QQQ", "60") and stored(sq, "SPY", "15")[T][1] == new[1]
