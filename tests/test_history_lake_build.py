@@ -7,7 +7,7 @@ with plain dicts. It only uses ``piece.decode_piece`` to open the result.
 
 Run: python -m pytest tests/test_history_lake_build.py -q -p no:cacheprovider
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 import gzip
 import itertools
@@ -469,6 +469,101 @@ def test_build_refuses_instead_of_guessing(workroot, syn_raw):
     summary = _build(raw, out, "2026-11-10", foreign_rows="drop")
     assert summary["anomalies"]["foreign_rows"] == 1 and summary["rows"] == 49
     assert sum(P.read_header(p.read_bytes())["bars"] for k, p in _pieces_on_disk(out).items() if k[1] == "1") == 49
+
+    # the night session (2026-12-10): from 12-07 the vendor's file carries 20:00-24:00 of the evening before and
+    # 00:00-04:00 of the day (and a late print at 20:00). All are left out and counted; 04:00 and 19:59 stay; a row of
+    # any other date still stops.
+    def moved(day, n, stamps):
+        out_rows = [list(r) for r in _syn_rows(day, random.Random(1))[:n]]
+        for r, at in zip(out_rows, stamps):
+            r[6] = _ts(*at) * 1_000_000_000
+        return out_rows
+    night = [("2026-12-07", 20, 0), ("2026-12-07", 23, 59), ("2026-12-08", 0, 0), ("2026-12-08", 3, 59), ("2026-12-08", 20, 0)]
+    kept = [("2026-12-08", 4, 0), ("2026-12-08", 19, 59)]
+    raw = _newdir(workroot, "night_raw")
+    _write_day(raw, "2026-12-08", moved("2026-12-08", 7, night + kept))
+    out = _newdir(workroot, "night_out")
+    summary = _build(raw, out, "2026-12-08")
+    assert summary["anomalies"]["night_rows"] == 5 and summary["anomalies"]["foreign_rows"] == 0
+    assert summary["rows"] == 2
+    ones = [p for k, p in _pieces_on_disk(out).items() if k[1] == "1"]
+    assert sorted(int(t) for p in ones for t in P.decode_piece(p.read_bytes())["t"]) == [_ts(*k) for k in kept]
+    for i, stray in enumerate([("2026-12-07", 19, 59), ("2026-12-09", 0, 0)]):
+        raw = _newdir(workroot, f"night_stray_raw{i}")
+        _write_day(raw, "2026-12-08", moved("2026-12-08", 6, night[:1] + [stray] + kept))
+        with pytest.raises(BLD.BuildError, match="not on ET date 2026-12-08"):
+            _build(raw, _newdir(workroot, f"night_stray_out{i}"), "2026-12-08")
+    # every hour around a Monday, a Friday, the day after a holiday, and a winter and a summer day: what
+    # overnight_session calls this day's night is left out, 04:00-20:00 stays, and any other instant of another trading
+    # day is refused
+    from api.services import overnight_session as OS
+    row = _syn_rows("2026-12-07", random.Random(1))[0][:6]
+    for day in ("2026-12-07", "2026-12-11", "2026-12-28", "2027-01-19", "2027-07-06"):
+        d0 = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=ET)
+        for h in range(-30, 54):
+            ts = int(d0.timestamp()) + h * 3600
+            at = datetime.fromtimestamp(ts, ET)
+            raw = _newdir(workroot, f"night_hour_{day}_{h}")
+            _write_day(raw, day, [[*row, ts * 1_000_000_000, 7]])
+            got = None
+            try:
+                got = BLD.read_day(raw / day[:4] / f"{day}.csv.gz", day).stats["rows"]
+            except BLD.BuildError:
+                pass
+            mine = OS.trade_date(ts).isoformat() == day
+            same_date = at.strftime("%Y-%m-%d") == day
+            if mine and OS.inside(ts):
+                assert got == 0, (day, at)
+            elif same_date and 4 <= at.hour < 20:
+                assert got == 1, (day, at)
+            elif same_date:
+                assert got == 0, (day, at)                       # 20:00-24:00: the next session's night
+            elif not (at.hour >= 20 and (at + timedelta(days=1)).strftime("%Y-%m-%d") == day):
+                assert got is None, (day, at)
+    # a day before the night session began is read as it was built: its 00:30 row stays, an evening-before row stops
+    raw = _newdir(workroot, "before_raw")
+    _write_day(raw, "2026-11-10", moved("2026-11-10", 3, [("2026-11-10", 0, 30)]))
+    summary = _build(raw, _newdir(workroot, "before_out"), "2026-11-10")
+    assert summary["rows"] == 3 and summary["anomalies"]["night_rows"] == 0
+    raw = _newdir(workroot, "before_raw2")
+    _write_day(raw, "2026-11-10", moved("2026-11-10", 3, [("2026-11-09", 21, 0)]))
+    with pytest.raises(BLD.BuildError, match="not on ET date 2026-11-10"):
+        _build(raw, _newdir(workroot, "before_out2"), "2026-11-10")
+
+    # a listed bad print (bad_prints.json): that minute's high and low are pulled back, in the 1m and in every longer
+    # bar made of it; its neighbours, its volume, and a minute that is not exactly as listed stay
+    t = _ts("2026-11-10", 11, 29)
+    aaa = [list(r) for r in rows if r[0] == "AAA"][:3]
+    for r, m, hl in zip(aaa, (28, 29, 30), ((101, 99), (150, 99), (102, 98))):
+        r[2:6] = ["100.000000", "100.000000", f"{hl[0]}.000000", f"{hl[1]}.000000"]
+        r[6] = _ts("2026-11-10", 11, m) * 1_000_000_000
+    raw = _newdir(workroot, "print_raw")
+    _write_day(raw, "2026-11-10", aaa)
+    path = raw / "2026" / "2026-11-10.csv.gz"
+    for listed, want in (([100, 150, 99, 100], 101), ([100, 149, 99, 100], 150)):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(BLD, "bad_prints", lambda day: [["AAA", t, listed, 101, 99], ["NOPE", t, listed, 101, 99]])
+            dd = BLD.read_day(path, "2026-11-10", frozenset({"AAA"}))
+            with pytest.raises(BLD.BuildError, match=f"{int(want == 101)} of the 2 bad prints listed"):
+                BLD.read_day(path, "2026-11-10")                     # the whole file: every listed minute, or it stops
+            mp.setattr(BLD, "bad_prints", lambda day: [["AAA", t, [100, 150, 99, 100], 101, 99]])
+            assert BLD.read_day(path, "2026-11-10").stats["bad_prints"] == 1
+            mp.setattr(BLD, "NIGHT_DAYS", frozenset({"2026-11-10"}))
+            with pytest.raises(BLD.BuildError, match="no night-session rows"):
+                BLD.read_day(path, "2026-11-10")
+        assert dd.cols["h"].tolist() == [101_000_000, want * 1_000_000, 102_000_000]
+        assert dd.cols["l"].tolist() == [99_000_000, 99_000_000, 98_000_000]
+        assert dd.stats["bad_prints"] == (want == 101)
+        assert [int(x) for x in BLD.aggregate(dd, "15")[0]["h"]] == [want * 1_000_000, 102_000_000]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(BLD, "bad_prints", lambda day: [["AAA", t, [100, 150, 99, 100], 99.5, 99]])
+        with pytest.raises(BLD.BuildError, match="leaves the open or the close out"):
+            BLD.read_day(path, "2026-11-10")
+    for day, items in json.loads((Path(BLD.__file__).parent / "bad_prints.json").read_text(encoding="utf-8"))["days"].items():
+        assert items == sorted(items) and BLD.bad_prints(day) == items
+        for name, at, (o, h, low, c), keep_h, keep_l in items:
+            assert low <= keep_l <= min(o, c) and max(o, c) <= keep_h <= h and (keep_h, keep_l) != (h, low)
+            assert str(_et_date(at)) == day and at % 60 == 0
 
     # rows with NO ticker (the vendor's 2006-08-31 file has nine): left out and counted, and the
     # named rows build exactly as they would without them
