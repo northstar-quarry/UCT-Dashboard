@@ -103,3 +103,18 @@ describe('UCT Signature on the Journal pieces inside a board', () => {
     expect(isTodayLine(bad)).toBe(false)
   })
 })
+
+describe('a board window on a phone, and a widget\'s menu without a pointer', () => {
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const block = (open) => { const i = code.indexOf(open); let d = 0, j = code.indexOf('{', i); const from = j; do { d += code[j] === '{' ? 1 : code[j] === '}' ? -1 : 0; j += 1 } while (d > 0); return i < 0 ? '' : code.slice(from, j) }
+  it('the window is a sheet on the modal rung at phone width (over the floating Log button and the orb)', () => {
+    const phone = block('@media (max-width: 640px)')
+    expect(phone).toMatch(/\.panel\s*\{[^}]*z-index:\s*var\(--z-modal/)
+  })
+  it('with no hover, the menu button is always shown', () => {
+    expect(block('@media (hover: none)')).toMatch(/\.wBtn\s*\{[^}]*opacity:\s*1/)
+  })
+  it('CONTROL: a block that is not in the sheet reads as empty', () => {
+    expect(block('@media (max-width: 12345px)')).toBe('')
+  })
+})

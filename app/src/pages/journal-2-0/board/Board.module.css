@@ -161,7 +161,9 @@
 .said { color: #a9a59b; font-size: 12.5px; margin: 0; padding: 0 14px 8px; }
 
 @media (max-width: 640px) {
-  .panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 82vh; border-radius: 14px 14px 0 0; }
+  /* On a phone a window is a sheet from the bottom: on the modal rung, over the floating Log button and the
+     voice orb (styles/tokens.css: what floats permanently sits BELOW every sheet a person opened). */
+  .panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 82vh; border-radius: 14px 14px 0 0; z-index: var(--z-modal, 1000); }
   .btn, .tab, .input { min-height: 44px; }
   .wBtn { width: 44px; height: 44px; opacity: 1; }
   .row, .field { min-height: 48px; }
@@ -240,3 +242,9 @@
 .heatKey i { display: inline-block; width: 10px; height: 10px; min-height: 0; border-radius: 2px; }
 .heatKey i[data-dir='down'] { margin-left: 8px; }
 .heatCell[data-at] { box-shadow: 0 0 0 1px rgba(248, 247, 243, 0.55); }
+
+/* No pointer to hover with (a phone, a tablet): a widget's menu button is always shown. Without this a widget with
+   its title off would have no visible way into its own settings on a tablet. */
+@media (hover: none) {
+  .wBtn { opacity: 1; }
+}
