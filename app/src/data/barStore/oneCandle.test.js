@@ -153,6 +153,9 @@ describe('before the open and after the close, on a timeframe both sessions shar
       expect(s.deltaFrom, 'the next ask covers it').toBeLessThanOrEqual(et(16))
       expect([s.liveGapFrom, s.status], 'a regular-hours view is whole').toEqual([null, STATUS.CONTEXT])
     }
+    // ...a copy the server SEALED through the close: without it the next ask began at the live candle, and the hour stayed missing
+    const sealed = { type: ACTION.IDB_HIT, payload: { bars: regular, cache_key: 'k', history_rev: 1, series_rev: 1, sealed_spans: [[et(9, 30), et(16)]], complete_through: et(16) } }
+    for (const s of [at1705(sealed, live), at1705(live, sealed)]) expect([s.sealedSpans.length, s.deltaFrom]).toEqual([1, et(16)])
     // a copy of the regular session alone, read a moment ago, still says nothing of the hours after it
     expect(at1705(copy(regular, et(17, 4)), live).extGapFrom).toBe(et(16))
   })
