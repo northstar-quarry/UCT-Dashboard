@@ -153,7 +153,7 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     }
   })
 
-  it('L10 an extended 1h chart typed into: only the pieces of its frame too, held or not; a regular one reads the depth, as before', async () => {
+  it('L10 an extended 1h chart typed into: only the pieces of its frame too, held or not; and a regular one', async () => {
     const { COVER_ROWS } = await import('./coverRows')
     for (const [showExtended, held] of [[true, false], [true, true], [false, false]]) {
       const lake = lakeOf()
@@ -167,7 +167,8 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
       await tick(80)
       const asks = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
       expect(asks.length, `${showExtended} ${held}`).toBe(1)
-      if (showExtended) { expect(asks[0]).toBeGreaterThanOrEqual(COVER_ROWS); expect(asks[0]).toBeLessThan(1000) } else expect(asks[0]).toBeGreaterThan(10000)
+      expect(asks[0]).toBeGreaterThanOrEqual(COVER_ROWS)
+      expect(asks[0]).toBeLessThan(1000)
     }
   })
 
