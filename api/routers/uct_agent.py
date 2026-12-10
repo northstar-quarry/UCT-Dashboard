@@ -278,6 +278,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
             **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
+            # R1 RAIL CHALLENGE (UCT_AGENT_RAIL_REPAIR_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
+            **({"rail_repair": True} if turn.rail_repair_enabled() and user.get("role") == "admin" else {}),
+            # GAP 2 REVERT EXCEPTION (UCT_AGENT_REVERT_EXCEPTION_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
+            **({"revert_exception": True} if turn.revert_exception_enabled() and user.get("role") == "admin" else {}),
             # target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF; turn.target_roles_enabled): ABSENT while off
             **({"target_roles": True} if turn.target_roles_enabled() else {}),
             # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
@@ -775,6 +779,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                     turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
                                  reroute=body.reroute,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
+                                 repair_admin=user.get("role") == "admin",
                                  headline=headline, answer_only=answer_only, v2=v2, ref_targets=body.refTargets,
                                  **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:
