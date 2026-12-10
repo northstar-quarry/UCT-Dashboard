@@ -198,6 +198,14 @@ describe('K4 the server wins on proof', () => {
     expect(s1.status).toBe(STATUS.UPDATING)
     expect(reduce(s1, a, ctx)).toBe(s1)
   })
+  it('a bar kept above an earlier answer stays proved, though nothing else vouches for it', () => {
+    const w = saved('5', NPFD, { vt: null })   // (no stamp: kept only because the first answer says it is not sure)
+    const s1 = reduce(w.s, full('5', uneven(w.yest), { adj_basis: 'a2' }), ctx)
+    expect(todays(s1), 'NON-VACUITY').toEqual(w.today.map((b) => b.t))
+    // a sure answer, its proof short of them, that drops every row of the copy again (its basis is not proved)
+    const s2 = reduce(s1, full('5', uneven(w.yest), { adj_basis: 'a2', series_rev: 1100, tail_status: 'current', complete_through: w.yest.at(-1).t + 300 }), ctx)
+    expect(todays(s2)).toEqual(w.today.map((b) => b.t))
+  })
   it('CONTROL the same answer again is no new proof', () => {
     // (on the branch that deletes them each time it is applied: the plain one is a no-op before the rule is read)
     const u = saved('5', NPFD)
@@ -231,6 +239,21 @@ describe('K5 the server sends them', () => {
   })
 })
 
+describe('K5b a closed live bar', () => {
+  it('stays live: an answer for it from before its last frame does not replace it', () => {
+    const w = saved('5', NPFD)
+    const t = at(WED, hm(10, 40))
+    const hi = px(t).h + 5
+    let s = reduce(w.s, full('5', [...w.yest, ...w.today.slice(0, -1)]), ctx)
+    s = reduce(s, { type: 'push-final', event: { sym: 'THIN', tf: '5', bar: { ...row(t, 1, { h: hi, v: 500 }), t: t * 1000, final: true }, rev: 3000 } }, ctx)
+    const held = () => { const b = s.bars.find((x) => x.t === t); return b && [b.src, b.h] }
+    expect(held(), 'NON-VACUITY').toEqual(['final', hi])
+    s = reduce(s, full('5', [...w.yest, ...w.today.slice(0, -1)], { history_rev: 6, series_rev: 1001 }), ctx)
+    expect(held()).toEqual(['final', hi])
+    s = reduce(s, full('5', [...w.yest, ...w.today.slice(0, -1), row(t)], { history_rev: 6, series_rev: 2000 }), ctx)
+    expect(held()).toEqual(['final', hi])
+  })
+})
 describe('K6 CONTROL replaced as today', () => {
   const gone = (s0, a) => { const s = reduce(s0, a, ctx); expect(todays(s)).toEqual([]); expect(s.keptFrom ?? null).toBe(null) }
   it('a split: no shared close agrees', () => { const w = saved('5', NPFD); gone(w.s, full('5', w.yest.map((b) => row(b.t, 0.5, { v: b.v * 2 })), { history_rev: 6 })) })
