@@ -822,7 +822,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              complete_1m: Optional[Callable[[str], bool]] = None,
              packed: Optional[set] = None,
              series_whole: Optional[Callable[[str, str], bool]] = None,
-             thin: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
+             thin: Optional[Callable[[str], bool]] = None,
+             series_from: Optional[Callable[[str, str, int], Optional[int]]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
@@ -878,6 +879,18 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         series_whole = ffseed_intraday.whole_series(asof)
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
+    # ⭐ SERIES_FROM (2026-12-09): every intraday timeframe (1m included) names, for a symbol packed SHORT of the depth from
+    # every stored row (nothing older stored, none clipped), the server's own `series_from` for the stored series it was
+    # read from (bars_fetch.series_from: THE authority the /api/bars full answer states it through, never a second
+    # computation; the pack is the regular-session grid, whose stored series is `tf` itself, bar_contract.source_series).
+    # A device then holds the whole series while its rows reach back to it (client reducer `wholeFrom`). D / W / M: none
+    # (the daily answer makes no such claim; the full-depth daily pack already says `whole`). The default goes with the
+    # default gate, as `series_whole` does.
+    if series_from is None and complete is None and tf not in fmt.DATE_TFS and _int_env("FFSEED_SERIES_FROM", 1):
+        from api.services import bars_fetch
+        series_from = bars_fetch.series_from
+    if tf not in fmt.DATE_TFS:
+        stats["series_from"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
     last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
     # (2026-12-09) WHERE THE TIME GOES, per step (`stats["secs"]`, logged with the pack): the store reads with the serve
@@ -978,6 +991,14 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 if named:
                     pb.mark_rth_whole(sym)
                     stats["rth_whole"] += 1
+            if series_from is not None and tf not in fmt.DATE_TFS and every_row and not clipped:
+                try:
+                    first = series_from(sym, tf, n)
+                except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                    first = None
+                if first is not None:
+                    pb.mark_series_from(sym, int(first))
+                    stats["series_from"] += 1
         if is_quiet:
             stats["quiet"] += 1
         if last_bucket is not None and int(bars[-1]["t"]) == last_bucket:
