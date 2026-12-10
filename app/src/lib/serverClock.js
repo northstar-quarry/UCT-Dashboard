@@ -22,7 +22,8 @@
 // without `no-store` / `no-cache`), and when its round trip is under SAMPLE_RTT_MIN_MS (no network answers that fast).
 // ⛔ (review of #2733) NEVER THE WALL CLOCK'S JUMPS: the base is monotonic, so an NTP resync of the member's clock (this
 // PC's, today) moves neither the samples nor `serverNow()`. ⛔ IT NEVER GOES BACKWARDS once learned: a smaller offset holds
-// `serverNow()` where it was until the monotonic clock catches up (a roll decided is never undecided mid-bucket). With no
+// `serverNow()` where it was until the monotonic clock catches up (a roll decided is never undecided mid-bucket), but for
+// the one step of a PC found fast (STEP_BACK_MIN_MS, below). With no
 // sample yet it is `Date.now()`, exactly as before (so a page that never heard the server, and every test that moves the
 // member clock with fake timers, see the member clock). ⛔ A SLEEP (the monotonic clock paused while the wall ran on) drops
 // every sample and the wall clock answers, held, until new samples arrive (`_clocksApart`, review of #2733 round 2).
@@ -32,6 +33,18 @@ export const SAMPLE_RTT_MAX_MS = 3000
 /** A round trip shorter than this is a cache, not the network (a real answer from the edge takes tens of ms). */
 export const SAMPLE_RTT_MIN_MS = 2
 export const OFFSET_MAX_MS = 10 * 60 * 1000
+/**
+ * ⭐ (2026-12-10) ONE STEP BACK, WHEN A PC IS FOUND TO BE FAST. The page starts on the member's clock; on a PC 48 s fast,
+ * "never backwards" then stood `serverNow()` still for 48 s, with every decision on it 48 s early. So once, when the
+ * server's time is first known (STEP_BACK_SAMPLES answers in a row within STEP_BACK_AGREE_MS of each other) and it is more
+ * than STEP_BACK_MIN_MS behind what `serverNow()` last said, `serverNow()` steps to it. The chance is spent at that
+ * moment, taken or not. ⛔ STEP_BACK_MIN_MS is over the oldest copy the edge serves as fresh (5 s, with its own `Date`),
+ * so no copy can step an accurate PC back; a smaller error is held, as before. Ages and waits never see the step: they
+ * are timed on `steadyNow()`.
+ */
+export const STEP_BACK_SAMPLES = 3
+export const STEP_BACK_AGREE_MS = 2000
+export const STEP_BACK_MIN_MS = 10_000
 /** The monotonic and wall clocks parting by more than this since the newest sample is a jump (see `_clocksApart`). */
 export const CLOCK_JUMP_MS = 2000
 
@@ -50,6 +63,7 @@ let _last = -Infinity
 let _wall = () => Date.now()
 let _mono = _defaultMono
 let _learned = false          // a sample was ever taken (from then on serverNow never moves backwards, even on the wall)
+let _settled = false         // the server's time is known: the one step back was taken, or was not needed
 let _anchorMono = null        // the two clocks at the newest sample: what `_clocksApart` measures from
 let _anchorWall = null
 let _skew = null              // the server minus the WALL clock at the newest sample (ms): kept through a sleep (below)
@@ -83,6 +97,23 @@ function _clocksApart() {
     _anchorMono = m
     _anchorWall = w
   }
+}
+
+let _elapsed = null           // { mono, wall, extra }: steadyNow's two clocks, and the sleep it has counted
+/**
+ * ⭐ (2026-12-10) HOW MUCH TIME HAS PASSED: what an age, a cooldown or a wait is timed on. `serverNow()` says what time it
+ * is, and for that may stand still or step (above); this only ever runs on, at the rate time passes. The monotonic clock,
+ * plus any sleep it paused through (the wall clock ahead of it by more than CLOCK_JUMP_MS: an age counts the sleep). Not
+ * a time of day: never compared with a bar.
+ */
+export function steadyNow() {
+  const m = _mono()
+  const w = _wall()
+  if (!_elapsed) _elapsed = { mono: m, wall: w, extra: 0 }
+  const drift = (w - _elapsed.wall) - (m - _elapsed.mono)
+  if (drift > CLOCK_JUMP_MS) _elapsed.extra += drift
+  if (Math.abs(drift) > CLOCK_JUMP_MS) { _elapsed.mono = m; _elapsed.wall = w }
+  return m + _elapsed.extra
 }
 
 /** The page's monotonic clock (ms, on the epoch scale): what a sample's `sentAt` / `receivedAt` must be read from. */
@@ -125,11 +156,20 @@ export function noteServerDate(dateHeader, { sentAt, receivedAt, age = null, cac
   const sorted = [..._samples].sort((a, b) => a - b)
   const mid = sorted.length >> 1
   _offset = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+  if (!_settled) {                                   // (above: one step back, when the server's time is first known)
+    const newest = _samples.slice(-STEP_BACK_SAMPLES)
+    if (newest.length === STEP_BACK_SAMPLES && Math.max(...newest) - Math.min(...newest) <= STEP_BACK_AGREE_MS) {
+      _settled = true
+      const t = _mono() + _offset
+      if (_last - t > STEP_BACK_MIN_MS) _last = t
+    }
+  }
   return true
 }
 
 /** The server's time now (ms): the monotonic clock plus the learned offset; the member's clock while nothing is learned.
- *  Once learned it never moves backwards: a smaller offset holds it until the monotonic clock catches up. */
+ *  Once learned it never moves backwards: a smaller offset holds it until the monotonic clock catches up. (Once, a PC
+ *  found fast steps back: STEP_BACK_MIN_MS.) */
 export function serverNow() {
   _clocksApart()
   if (!_samples.length) {
@@ -183,6 +223,8 @@ export function __resetServerClockForTests({ wall, mono } = {}) {
   _offset = 0
   _last = -Infinity
   _learned = false
+  _settled = false
+  _elapsed = null
   _anchorMono = null
   _anchorWall = null
   _skew = null

@@ -37,7 +37,11 @@ afterEach(() => { vi.useRealTimers() })
 
 function boot({ answer = {}, status = 200 } = {}) {
   const calls = []
-  const request = vi.fn((url, opts) => new Promise((resolve, reject) => {
+  // (#4627) a prepare short of its view asks for the rows just older than it holds: the server has none. Kept apart
+  // from `calls`, the asks for the key's own rows, which are what these cases count.
+  const older = []
+  const none = { ticker: 'NDQX', tf: '5', bars: [], contract: 1, grid: 'eth-clock', session: 'rth', cache_key: 'b1:NDQX:5:eth-clock', series_rev: 50, history_rev: 1 }
+  const request = vi.fn((url, opts) => (/[?&]to=/.test(String(url)) ? (older.push(String(url)), Promise.resolve(none)) : new Promise((resolve, reject) => {
     const call = { url: String(url), signal: opts?.signal ?? null, done: false, aborted: false }
     calls.push(call)
     opts?.signal?.addEventListener?.('abort', () => {
@@ -53,7 +57,7 @@ function boot({ answer = {}, status = 200 } = {}) {
         cache_key: 'b1:NDQX:5:eth-clock', series_rev: 50, history_rev: 1, verified_through: NOW, complete_through: CUR,
         tail_status: 'verified', developing: { ...bar(CUR, 1), rev: 51 }, ...answer })
     }
-  }))
+  })))
   const store = createBarStore({
     request, device: null, history: null,
     io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
@@ -63,7 +67,7 @@ function boot({ answer = {}, status = 200 } = {}) {
   const key = keyOf({ sym: 'NDQX', tf: '5' })
   store.registry.dispatch(key, { type: 'idb-hit', key, payload: { bars: SAVED, cache_key: 'b1:NDQX:5:eth-clock', history_rev: 1, series_rev: 40 } })
   const answerAll = () => { for (const c of calls) c.respond() }
-  return { store, pf, key, calls, answerAll }
+  return { store, pf, key, calls, older, answerAll }
 }
 const settled = (p) => { let v = 'PENDING'; p.then((x) => { v = x }, () => { v = 'REJECTED' }); return () => v }
 
@@ -98,6 +102,7 @@ describe('a one-shot ask riding a subscriber\'s request keeps it when the subscr
     const byT = new Map(s.bars.map((b) => [b.t, b]))
     for (const r of ANSWER_ROWS) expect(byT.get(r.t), `row ${r.t}`).toMatchObject({ o: r.o, h: r.h, l: r.l, c: r.c, v: r.v })
     expect(w.calls).toHaveLength(1)                                // nothing asked twice
+    expect(w.older.length, 'NON-VACUITY: the view is short, so its older rows were asked for (#4627)').toBeGreaterThan(0)
   })
 
   it('R2 control: the last subscriber leaving with no one-shot ask riding still aborts its request', async () => {

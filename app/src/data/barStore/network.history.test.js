@@ -76,6 +76,32 @@ describe('BarStore scroll-back from the history lake', () => {
     expect(w.history.olderBars.mock.calls[0][2].bars).toBe(LAKE_WINDOW_BARS)   // a lake window is a piece's size
   })
 
+  it('(review of #4672) older bars nobody waits on (a row ahead, a chart at rest) are asked as such; a member scrolling waits, on the window before his too', async () => {
+    const w = world({ lake: () => new Promise(() => {}) })
+    w.history.raise = vi.fn()
+    const key = keyOf({ sym: 'SIM', tf: '5' })
+    w.net.fetchOnce(key)
+    await vi.advanceTimersByTimeAsync(20)
+    w.net.scrollBack(key, { priority: 'grid' })
+    await vi.advanceTimersByTimeAsync(20)
+    const { wanted, rank } = w.history.olderBars.mock.calls[0][2]
+    expect([wanted(), rank()]).toEqual([false, 2])
+    expect(w.history.raise).not.toHaveBeenCalled()
+    w.net.scrollBack(key)
+    expect(wanted(), 'the member scrolls, behind it').toBe(true)
+    expect(w.history.raise).toHaveBeenCalledTimes(1)
+  })
+
+  it('(review of #4672) a scroll that ends is no longer waited on', async () => {
+    const w = world({ lake: (key, beforeT) => ({ bars: lakeMeets(beforeT, 3), exhausted: false }) })
+    const key = keyOf({ sym: 'SIM', tf: '5' })
+    w.net.fetchOnce(key)
+    await vi.advanceTimersByTimeAsync(20)
+    await scroll(w, key)
+    const { wanted } = w.history.olderBars.mock.calls[0][2]
+    expect(wanted()).toBe(false)
+  })
+
   it('a lake with nothing older hands over to the server window, and is not asked again while the chart holds the key', async () => {
     const w = world({ lake: () => ({ bars: [], exhausted: true }) })
     const key = keyOf({ sym: 'SIM', tf: '5' })

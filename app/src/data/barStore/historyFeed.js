@@ -70,7 +70,8 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
   // that many bars (at least PRIME_PIECES), not just the newest two.
   // `signal` (PR 1.2's date warm: a newer text gives the older date up): an aborted prime asks nothing more and is
   // forgotten, so the same key primes again when it is asked again
-  function prime(key, { pieces = PRIME_PIECES, bars: wantBars, signal = null } = {}) {
+  // `wanted`: is a chart waiting on it now? Only its newest pieces, a first frame's, are ever that (source `warmPieces`).
+  function prime(key, { pieces = PRIME_PIECES, bars: wantBars, signal = null, wanted = null } = {}) {
     const ls = lakeSeriesOfKey(key)
     if (!ls || !ls.series || signal?.aborted) return
     const held = primed.get(key)
@@ -86,7 +87,8 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const own = ac ? ac.signal : null
     Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
       if (!index || !source.warmPieces || own?.aborted || !windowInLake(index, ls)) return undefined
-      return source.warmPieces(ls.sym, ls.series, ls.to != null ? windowPieces(index, ls, bars) : depthPieces(index, ls.series, pieces, bars), own ? { signal: own } : undefined)
+      return source.warmPieces(ls.sym, ls.series, ls.to != null ? windowPieces(index, ls, bars) : depthPieces(index, ls.series, pieces, bars),
+        own || wanted ? { ...(own ? { signal: own } : {}), ...(wanted ? { wanted, first: PRIME_PIECES } : {}) } : undefined)
     }).catch(() => {})
   }
   /** `signal` asks `key`'s prime: its abort ends the prime only if it was the last live asker (then the key is forgotten,
@@ -103,7 +105,9 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     }, { once: true })
   }
 
-  async function olderBars(key, beforeT, { bars: want = 2000, signal, yieldTask } = {}) {
+  // `wanted`: is a chart waiting on these rows now (historyLake/source `loadBars`)? One that says nothing: yes. `rank`:
+  // whose they are when none is (1 a shown chart's, 2 a row around it). Both go to the source as they are (`use`).
+  async function olderBars(key, beforeT, { bars: want = 2000, signal, yieldTask, wanted, rank } = {}) {
     const ls = lakeSeriesOfKey(key)
     if (!ls || !ls.series || !Number.isFinite(beforeT)) return { bars: [], exhausted: true }
     // (2026-12-04) the index promise is shared with every reader of the symbol (windowBars' rule, below): now that a
@@ -111,14 +115,15 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     // index request would fail another chart's read of the same symbol. The pieces still take it (`barsBefore`).
     const index = await source.loadIndex(ls.sym)
     if (!index) return { bars: [], exhausted: true }
-    return barsBefore(ls, index, beforeT, want, signal, yieldTask)
+    return barsBefore(ls, index, beforeT, want, signal, yieldTask, _use(wanted, rank))
   }
 
+  const _use = (wanted, rank) => ({ ...(wanted ? { wanted } : {}), ...(rank ? { rank } : {}) })
   /** How many periods the index holds for a series (0: the lake does not carry it). */
   function periodsAll(index, series) { return periodsFor(index, series).length }
 
   /** The newest `want` bars strictly older than `beforeT` (plus the one AT it, the seam bar), from the newest pieces. */
-  async function barsBefore(ls, index, beforeT, want, signal, yieldTask) {
+  async function barsBefore(ls, index, beforeT, want, signal, yieldTask, use) {
     const periods = periodsFor(index, ls.series, { to: beforeT })
     // Newest first, take pieces until they hold `want` bars older than beforeT. A piece that
     // reaches beforeT holds only part of its bars before it: counted as half, so a short count
@@ -135,7 +140,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     // taken, so these rows are ALL the lake holds before it (a missing index or a failed load is never complete)
     // (an index without this series, a symbol the lake does not carry at this timeframe, is never complete)
     if (!pick.some((e) => e.first < beforeT)) return { bars: [], exhausted: true, complete: periodsAll(index, ls.series) > 0 }
-    const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to: beforeT, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}) })
+    const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to: beforeT, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}), ...use })
     if (!got || !got.t.length) return { bars: [], exhausted: true }
     const { t, o, h, l, c, v } = got
     // the last index with t <= beforeT, and the first of the newest `want` strictly older
@@ -175,7 +180,9 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
   // `newest` (review of #2986, residual): also read the series' NEWEST session (`newest`: its bars), beside the window, so
   // the caller can check the lake's basis against the present key it holds. `splitsStale`: the index's `splits_as_of`
   // lags its newest bar by more than LAKE_SPLITS_STALE_DAYS (a split table that stopped being stamped).
-  async function windowBars(key, { bars: want, signal, yieldTask, newest = false } = {}) {
+  // `wanted`, `rank`: olderBars'.
+  async function windowBars(key, { bars: want, signal, yieldTask, newest = false, wanted, rank } = {}) {
+    const use = _use(wanted, rank)
     const ls = lakeSeriesOfKey(key)
     if (!ls || !ls.series || ls.to == null || !(want > 0)) return null
     // (the index promise is shared with every reader of the symbol: an abort of this read must not reject theirs)
@@ -188,9 +195,9 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     // bars through `through` is NOT KNOWN, the same as one that timed out: the caller must not take an unchecked basis
     const UNKNOWN = {}
     const newestP = newest
-      ? newestSession(ls, index, through, signal).then((rows) => (rows && rows.length ? rows : UNKNOWN), () => (signal?.aborted ? null : UNKNOWN))
+      ? newestSession(ls, index, through, signal, use).then((rows) => (rows && rows.length ? rows : UNKNOWN), () => (signal?.aborted ? null : UNKNOWN))
       : null
-    const bars = await windowRows(ls, index, want, signal, yieldTask)
+    const bars = await windowRows(ls, index, want, signal, yieldTask, use)
     if (!bars.length) return null
     const asOf = typeof index.splits_as_of === 'string' ? Date.parse(`${index.splits_as_of}T00:00:00Z`) / 1000 : NaN
     // (review of #2986, F-C) measured against the wall clock too: a lake whose publishing stopped stalls its newest bar
@@ -212,11 +219,11 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     return out
   }
   /** The bars of the series' newest day in the lake (the last piece's tail), or null. */
-  async function newestSession(ls, index, through, signal) {
+  async function newestSession(ls, index, through, signal, use) {
     const all = periodsFor(index, ls.series, {})
     if (!all.length) return null
     const from = Math.max(all[all.length - 1].first, through - 86400)
-    const got = await source.loadBars(ls.sym, ls.tf, { from, to: through, extended: ls.extended, signal })
+    const got = await source.loadBars(ls.sym, ls.tf, { from, to: through, extended: ls.extended, signal, ...use })
     if (!got || !got.t.length) return null
     const out = []
     for (let k = 0; k < got.t.length; k++) out.push({ t: got.t[k], o: got.o[k], h: got.h[k], l: got.l[k], c: got.c[k], v: got.v[k] })
@@ -226,7 +233,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
   /** ⛔ EXACTLY the newest `want` bars at or before `ls.to` (the origin's count, not scroll-back's "about that many"). The
    *  piece the cutoff falls in holds only part of its bars before it: estimated by its share of the piece's span, and when
    *  the read comes up short with older pieces left, the deficit is read from them (oldest pieces first, prepended). */
-  async function windowRows(ls, index, want, signal, yieldTask) {
+  async function windowRows(ls, index, want, signal, yieldTask, use) {
     const periods = periodsFor(index, ls.series, { to: ls.to })
     const ok = (b) => b.o > 0 && b.h > 0 && b.l > 0 && b.c > 0   // the origin's serve drops a non-positive price
     let rows = []
@@ -236,7 +243,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       let have = rows.length
       for (; i >= 0 && have < want; i--) { pick.unshift(periods[i]); have += barsAtOrBefore(periods[i], ls.to) }
       const to = rows.length ? rows[0].t - 1 : ls.to
-      const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}) })
+      const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}), ...use })
       if (signal?.aborted) throw signal.reason ?? new DOMException('The load was aborted', 'AbortError')
       if (!got || !got.t.length) break
       const { t, o, h, l, c, v } = got
@@ -279,7 +286,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       return err?.status === 401 || err?.status === 403 ? -1 : 0
     })
   }
-  return { olderBars, windowBars, prime, hasSymbol, edgeWarm }
+  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, raise: () => source.raise?.() }
 }
 
 /** The newest bar time the lake holds for `series` (null: none). */
