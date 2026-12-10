@@ -4,7 +4,7 @@
 import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
-import { anchorHistoryDone } from './chart/anchorHistory'
+import { anchorHistoryDone, anchorInGap } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
@@ -21682,6 +21682,11 @@ function StockChartBody({
   // the earliest HELD bars (anchorEarliest), and D/W/M then ask their full depth: while it loads, a name that has bars
   // at the date said it had none. Done: a host's own bars (no longer pending); intraday, its window answered; D/W/M, the
   // full depth asked, settled, and (bar store) no deep history still due.
+  // (2026-12-10) ...and a date the symbol did not trade at (anchorInGap): the last bars before it are shown, and the chart
+  // says so. Once its rows are in: a later bar is held, or no read of them is out.
+  const _gapBar = _anchorBox && _anchorFound >= 0 ? __heavy.filteredBars[_anchorFound] : null
+  const _anchorGap = !!_gapBar && !barsOverridePending && (_anchorFound < __heavy.filteredBars.length - 1 || !isValidating)
+    && anchorInGap(_dateToMs(anchorDate), _dateToMs(_gapBar.t), resolvedTf)
   const _anchorHistoryDone = anchorHistoryDone({
     anchorEarliest: !!anchorEarliest, hasOverride: !!barsOverride, overridePending: !!barsOverridePending, intraday: !!isIntraday,
     validating: !!isValidating, fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf),
@@ -21692,6 +21697,11 @@ function StockChartBody({
       data-bar-currentness={barCurrentness ?? undefined}
       data-bar-tail={typeof _renderedTailT === 'number' ? _renderedTailT : undefined}
       data-live-badge={liveBadge}>
+      {_anchorGap && (
+        <div className={styles.replayBadge} role="status" data-view-date-note="">
+          {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
+        </div>
+      )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
         // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown
         <div className={styles.replayBadge} role="status" data-view-date-note="">

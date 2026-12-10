@@ -5,6 +5,8 @@
 // name that has bars at the date said it had none. Done: a host's own bars (no longer pending); intraday, its window
 // answered; D/W/M, the full depth asked, settled, and (bar store) no deep history still due.
 
+import { parseTf } from './timeframes'
+
 /**
  * @param {object} o
  * @param {boolean} o.anchorEarliest  the date is before the held rows
@@ -27,4 +29,20 @@ export function anchorHistoryDone({ anchorEarliest, hasOverride, overridePending
   let due = false
   try { due = !!deepPending?.() } catch { due = false }
   return !due
+}
+
+/**
+ * ⭐ (2026-12-10, a popular-names sweep: SNDK at 10/14/2018 drew its bars of May 2016, DELL at 2/7/2018 those of 2013, and said
+ * nothing) DID THE SYMBOL NOT TRADE AT THE DATE the chart went to (taken private, and listed again later)? The newest bar
+ * at or before it, the one the view ends on, is further back than any market closure leaves one.
+ * @param {number} dateMs  the date gone to
+ * @param {number} barMs   the bar the view ends on
+ * @param {string} tf      the chart's timeframe code
+ */
+export function anchorInGap(dateMs, barMs, tf) {
+  if (!Number.isFinite(dateMs) || !Number.isFinite(barMs)) return false
+  const { unit, count } = parseTf(tf) || {}
+  const n = Number.isFinite(count) && count > 0 ? count : 1
+  const days = unit === 'months' ? 31 * n + 31 : unit === 'weeks' ? 7 * n + 14 : unit === 'days' ? n + 10 : 10
+  return dateMs - barMs > days * 86_400_000
 }

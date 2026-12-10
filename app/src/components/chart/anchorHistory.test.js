@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { anchorHistoryDone } from './anchorHistory'
+import { anchorHistoryDone, anchorInGap } from './anchorHistory'
 
 const base = { anchorEarliest: true, hasOverride: false, overridePending: false, intraday: false, validating: false, fetchDepth: 12500, fullTarget: 12500, store: true, deepPending: () => false }
 
@@ -26,6 +26,15 @@ describe('anchorHistoryDone', () => {
   it('legacy D/W/M (no store): the full depth asked and settled', () => {
     expect(anchorHistoryDone({ ...base, store: false, deepPending: () => true })).toBe(true)
     expect(anchorHistoryDone({ ...base, store: false, fetchDepth: 2000 })).toBe(false)
+  })
+  it('anchorInGap: further back than any market closure leaves the newest bar', () => {
+    const at = (iso) => Date.parse(`${iso}T00:00:00Z`)
+    const gap = (date, bar, tf) => anchorInGap(at(date), at(bar), tf)
+    // the longest closures: September 2001 (the 10th to the 17th), a holiday weekend
+    for (const tf of ['1', '5', '60', '240', 'D']) expect([gap('2001-09-16', '2001-09-10', tf), gap('2018-10-14', '2016-05-11', tf)], tf).toEqual([false, true])
+    expect([gap('2018-10-14', '2018-10-12', 'W'), gap('2018-10-18', '2018-10-19', 'W'), gap('2018-10-14', '2018-09-14', 'W')]).toEqual([false, false, true])
+    expect([gap('2018-10-31', '2018-10-01', 'M'), gap('2018-12-31', '2018-10-01', '3M'), gap('2018-10-31', '2018-07-01', 'M')]).toEqual([false, false, true])
+    expect([anchorInGap(NaN, 1, 'D'), anchorInGap(1, NaN, 'D')]).toEqual([false, false])
   })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {
     const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
