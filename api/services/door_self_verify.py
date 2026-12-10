@@ -16,6 +16,10 @@ THE CHECKS (each its own function, each with a rail and a mutant in ``tests/test
 * ``check_levels``    every horizontal level sits within its pane's series range.
 * ``check_scale``     a price-pane line sits at price; own-pane lines share one scale (the lane's ``mixed_scale_hint``).
 * ``check_lookahead`` the run on the bars minus the newest ``LOOKAHEAD_CUT`` gives the same values on every shared bar.
+* ``check_drawings``  (Pine lane, 2026-12-09) the chart draws the labels, lines, boxes and tables the script makes: the
+  engine's own drawing-loss note, or a drawing program that leaves nothing on these bars, is a finding. Its repair names
+  the forms the chart carries; a finding that stands is said in one line, so a reply never describes a label the member
+  will not see (frontier run 2026-12-09, event_memory-018 / multi_part-005).
 
 ⛔ THE "VERIFIED" LINE IS FACTS FROM THE RUN, never model-written (``verified_line``). ⛔ A run that cannot happen (no bars,
 no QuickJS, a script with reads the door does not supply here, a refusal by the sandbox) says NOTHING: no line, no
@@ -252,6 +256,67 @@ def check_lookahead(meta: Mapping[str, Any], full: Mapping[str, Any], prefix: Ma
     return out
 
 
+#: the Pine calls that make a drawing, by family (a ``//`` comment is not read)
+_DRAW_NEW_RX = re.compile(r"\b(label|line|box|table|polyline)\s*\.\s*new\s*\(")
+_FAMILY_WORDS = {"label": "labels", "line": "lines", "box": "boxes", "table": "tables", "polyline": "polylines"}
+#: the engine's count in its drawing-loss note ("1 of 1 drawing elements in this script aren't supported yet")
+_LOST_COUNT_RX = re.compile(r"\b(\d+) of (\d+) drawing elements\b")
+#: the finding codes about drawings (said in their own line, `off_line`, and repaired with `DRAWINGS_REPAIR_HINT`)
+DRAWING_CODES = ("drawings-lost", "drawings-none")
+#: what a drawings repair is told the chart carries (each form measured on the host lane 2026-12-09: a label per event
+#: under a numeric condition, a `var` label moved by `label.set_xy` / `label.set_text`, a last-bar label)
+DRAWINGS_REPAIR_HINT = (
+    "Draw it in a form this chart carries: plotshape() or plotchar() with text= for a mark on the bars where something "
+    "happens; or label.new / line.new / box.new under a condition built from numbers (to detect a change of state, "
+    "compare a number such as a state code `s != s[1]`, never the history of a string); or one `var label` moved with "
+    "label.set_xy and label.set_text. If no drawing can be carried, leave it out and do not describe it in the reply.")
+
+
+def drawing_families(source: Any) -> List[str]:
+    """The drawing families THIS script makes (``label.new`` ...), in first-use order, comments not read."""
+    if not isinstance(source, str):
+        return []
+    code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+    seen: List[str] = []
+    for m in _DRAW_NEW_RX.finditer(code):
+        if m.group(1) not in seen:
+            seen.append(m.group(1))
+    return seen
+
+
+def _family_words(families: Sequence[str]) -> str:
+    words = [_FAMILY_WORDS.get(f, f) for f in families] or ["drawings"]
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
+    """The engine's drawing facts for a Pine script (``doorVerifyDrawings.js::drawingsOf``): its own drawing-loss note
+    (`drawingLossOf`, the question the dock's paste check asks), or a drawing program that leaves nothing on these bars.
+    Nothing is said when the engine gave no facts (a runtime-lane script, an old bundle)."""
+    if not isinstance(drawings, Mapping):
+        return []
+    words = _family_words(families)
+    lost = drawings.get("lost")
+    if isinstance(lost, str) and lost.strip():
+        head = lost.split(" (The ", 1)[0].strip().rstrip(".")
+        m = _LOST_COUNT_RX.search(lost)
+        verb = "draws none of" if m and m.group(1) == m.group(2) else "does not draw all of"
+        causes = []
+        for c in (drawings.get("causes") or [])[:2]:
+            if isinstance(c, Mapping) and isinstance(c.get("line"), int) and not isinstance(c.get("line"), bool):
+                why = c.get("why") if isinstance(c.get("why"), str) and c.get("why") else c.get("guard")
+                if isinstance(why, str) and why:
+                    causes.append(f"line {c['line']}: {why}")
+        said = f"the chart {verb} this script's {words} ({head}" + (f"; {'; '.join(causes)}" if causes else "") + ")"
+        return [Finding("drawings-lost", "", said)]
+    live = drawings.get("live")
+    ops = drawings.get("ops")
+    if (isinstance(live, Mapping) and isinstance(ops, int) and ops > 0
+            and not any(isinstance(v, int) and v > 0 for v in live.values())):
+        return [Finding("drawings-none", "", f"its {words} draw nothing on any of these bars")]
+    return []
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
@@ -285,14 +350,22 @@ def verified_line(facts: Mapping[str, Any]) -> str:
 
 
 def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
-    """The one honest line when a finding stands: what looked off, on which bars."""
-    return f"UCT's check on {_where(facts)}: {findings[0].sentence}."
+    """The one honest line when a finding stands: what looked off, on which bars. ⭐ (2026-12-09) A drawings finding is
+    ALWAYS said, in its own sentence, whatever else was found: the reply may describe a drawing the member will not see."""
+    plain = [f for f in findings if f.code not in DRAWING_CODES]
+    drawn = [f for f in findings if f.code in DRAWING_CODES]
+    parts = [f"UCT's check on {_where(facts)}: {plain[0].sentence}."] if plain else []
+    if drawn:
+        lead = "UCT's check" if plain else f"UCT's check on {_where(facts)}"
+        parts.append(f"{lead}: {drawn[0].sentence}, so any such drawing described here is not shown on the chart.")
+    return " ".join(parts)
 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
+    hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
     return (f"[{lane}:verify] UCT ran this on {_where(facts)} and it does not do what was asked: {said}. Fix exactly "
-            f"that and keep everything else.")
+            f"that and keep everything else.{hint}")
 
 
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
@@ -400,7 +473,7 @@ _PINE_LIVE_RX = re.compile(r"\b(barstate\s*\.\s*(islast|isrealtime|islastconfirm
 
 
 def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: Any, live: bool,
-                    bars: Optional[List[Mapping[str, Any]]]) -> Verdict:
+                    bars: Optional[List[Mapping[str, Any]]], families: Sequence[str] = ()) -> Verdict:
     """Run a build through the browser's own engine bundle (``door_verify_engine``) on the chart's own bars and check it.
     ``Verdict(ran=False)`` when it cannot run here (no bundle, no bars, a refusal, a runtime-lane script). NEVER raises."""
     started = time.monotonic()
@@ -427,6 +500,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         cols = answer.get("columns") or {}
         prefix = answer.get("prefix") if isinstance(answer.get("prefix"), Mapping) else None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
+        if lane == "pine":
+            v.findings += check_drawings(answer.get("drawings"), families)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
@@ -502,7 +577,8 @@ def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mappi
     checked. A script the chart hands to the runtime lane is not checked and nothing is said. NEVER raises."""
     if not isinstance(source, str) or not source.strip():
         return Verdict()
-    return _engine_verdict("pine", {"source": source}, message, chart, bool(_PINE_LIVE_RX.search(source)), bars)
+    return _engine_verdict("pine", {"source": source}, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
+                           drawing_families(source))
 
 
 def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:

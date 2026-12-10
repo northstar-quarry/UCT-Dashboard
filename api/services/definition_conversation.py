@@ -682,6 +682,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-06 exam class F) `check_date_setting_asked`
     "envelope:date-setting-asked": (
         "the assistant asked you for the date instead of giving you a date setting, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-09 frontier run) `check_asked_twice`
+    "envelope:asked-twice": (
+        "the assistant asked its question a second time instead of building with its first choice, so nothing was "
+        "offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -2462,6 +2466,27 @@ def check_date_setting_asked(envelope: Mapping[str, Any], message: Any) -> None:
     qs = [q.get("text") for q in (envelope.get("questions") or []) if isinstance(q, Mapping)]
     if qs and all(isinstance(t, str) and re.search(r"\b(?:date|day|when)\b", t, re.I) for t in qs):
         raise _Refused("envelope:date-setting-asked", DATE_SETTING_RULE)
+
+
+#: what the model is told when it asked again while its own question from the last turn was still open
+ASKED_TWICE_RULE = (
+    "your question from the last turn is still open and the member answered with something else, so do not ask "
+    "again: build it now. Take the first choice of your earlier question (or its most common reading), apply the "
+    "member's new words to it, disclose that choice in `assumptions` (as a setting where it is a number), and offer "
+    "the other readings in one sentence of `reply`.")
+
+
+def check_asked_twice(envelope: Mapping[str, Any], state: Any) -> None:
+    """⭐⭐ (2026-12-09 frontier run, "unneeded question" class: 5 of 26 failures) A QUESTION IS ASKED ONCE. "Average the
+    last 5 breakouts" was asked what a breakout is; the member answered "use median instead" and was asked AGAIN, and
+    nothing was ever built. A clarify sent while the last turn's question is still open (`authoring.openQuestions`,
+    which the dock carries from a question turn to the next) is refused; the repair builds with the first choice
+    (`ASKED_TWICE_RULE`). Never raises on a malformed state."""
+    if envelope.get("disposition") != "clarify" or not isinstance(state, Mapping):
+        return
+    still_open = state.get("openQuestions")
+    if isinstance(still_open, list) and any(isinstance(q, Mapping) and q.get("text") for q in still_open):
+        raise _Refused("envelope:asked-twice", ASKED_TWICE_RULE)
 
 
 def check_date_numbers(envelope: Mapping[str, Any], supplied: Mapping[int, str]) -> None:
@@ -18644,6 +18669,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
             if not final:
                 check_date_setting_asked(envelope, message)   # a date the member sets is a setting (exam F)
+                check_asked_twice(envelope, state)             # a question is asked once (frontier 12-09)
             check_day_lengths(envelope, message, chart)        # below a day, a length in days is never that many bars
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)

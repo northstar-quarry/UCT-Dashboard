@@ -2514,9 +2514,44 @@ def _mark_history_complete(ticker: str, tf: str, bars: int | None = None) -> Non
 _HISTFULL_ANY = 1 << 30
 
 
+def series_from(ticker: str, src: str, asked: int) -> int | None:
+    """⭐ THE ONE AUTHORITY FOR `series_from` (2026-12-09; the stamp of review of #4378, moved here from routers/bars.py
+    `_stamp_series_from` so the device packs state the SAME fact through the SAME code, never a second computation): the
+    oldest row the server holds or would fetch for the STORED series `src` (bar_contract.source_series), for an ask
+    `asked` rows deep. Stated only where a full fetch at least that deep is recorded (`_history_complete`, the cache
+    gate's own marker) AND the store still starts at the first row that fetch recorded (histfull_marker.recorded_first:
+    an admin wipe elsewhere and a shallow refill never read as the whole series). None = no claim. Never raises."""
+    try:
+        tk = str(ticker).upper()
+        if not _history_complete(tk, src, int(asked)):
+            return None
+        from api.services import bars_sqlite as _bs
+        from api.services import histfull_marker as _hfm
+        first = _bs.get_first_ts(tk, src)
+        if first is not None and _hfm.recorded_first(tk, src) == int(first):
+            return int(first)
+    except Exception:  # noqa: BLE001 - no claim
+        return None
+    return None
+
+
+def _frozen_state():
+    """The state a nightly seed build reads with (`bars_sanitize.frozen`), or None: every other caller."""
+    from api.services import bars_sanitize
+    return bars_sanitize.frozen.get()
+
+
 def _history_complete(ticker: str, tf: str, bars: int | None = None) -> bool:
     """True when a full fetch at least `bars` deep is recorded (any depth when `bars`
     is None — the daily seasonality caller)."""
+    held = _frozen_state()
+    if held is not None:                   # (a seed build) the persisted marker alone, as it stood when the build began
+        try:
+            from api.services import histfull_marker as _hfm
+            h = _hfm.held(ticker, tf, now=held["at"])
+            return h is not None and (bars is None or int(h[0]) >= int(bars))
+        except Exception:                  # noqa: BLE001 - no claim
+            return False
     try:
         v = cache.get(f"histfull_{ticker}_{tf}")
     except Exception:
@@ -2959,7 +2994,8 @@ def _wm_listing_start(ticker_up: str, tf: str = None):
         return None
     first_d = int(first_d)
     key = f"wmlisting_{ticker_up}_{first_d}"
-    hit = cache.get(key)
+    held = _frozen_state()
+    hit = cache.get(key) if held is None else held["proofs"].get(key)
     if hit is not None:
         return first_d if hit else None
     try:
@@ -5227,7 +5263,8 @@ def _proven_key(ticker_up: str, tf: str) -> str:
 
 def proven_spans(ticker: str, tf: str) -> list:
     """[(lo, hi), ...] unix-second stretches the provider has answered for (merged, sorted)."""
-    got = _proven_cache.get(_proven_key(str(ticker).upper(), tf))
+    key, held = _proven_key(str(ticker).upper(), tf), _frozen_state()
+    got = _proven_cache.get(key) if held is None else held["proofs"].get(key)
     return list(got) if got else []
 
 

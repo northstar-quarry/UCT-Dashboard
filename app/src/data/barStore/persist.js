@@ -673,7 +673,10 @@ export function createPersist({
     const formingT = Number.isFinite(got.formingT) ? { forming_t: got.formingT } : null
     // `through`: the copy's stamp rides on the entry with its marker (reducer `deviceThrough`): what the first answer may
     // keep of the device's rows is what it vouches for (review of #2558, P4-L3)
-    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT } })
+    // `whole_from` (2026-12-09): the server's stated oldest row of the series (the pack's `series_from`, deviceStore/source.js):
+    // the reducer's one rule for it (applyLocal `wholeFrom`), held there to a seed or a join its shared rows prove
+    const wholeFrom = Number.isSafeInteger(got.seriesFrom) ? { whole_from: got.seriesFrom } : null
+    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom } })
     const after = registry.peek(key)
     if (after === before && before && got.of && _WR) {
       _sameAnswer.delete(key)

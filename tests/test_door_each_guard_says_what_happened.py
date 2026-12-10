@@ -169,7 +169,9 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         # (2026-12-06): lines on scales 10x apart in one new pane (a7d0f39); a date the member sets asked as a question (exam class F)
         "envelope:mixed-scale": "check_mixed_scale", "envelope:date-setting-asked": "check_date_setting_asked",
         # (2026-12-07): a new build run on the chart's own bars that does not do what was asked
-        "envelope:self-verify": "check_self_verify"}
+        "envelope:self-verify": "check_self_verify",
+        # (2026-12-09 frontier run): a question asked again while the last turn's question is still open
+        "envelope:asked-twice": "check_asked_twice"}
 
 
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))

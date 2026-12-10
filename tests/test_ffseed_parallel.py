@@ -259,7 +259,7 @@ def test_the_audit_catches_a_child_whose_pack_is_not_the_parents(store, monkeypa
     sees it, discards the child's pack and builds it itself: the build is still the serial one."""
     serial = _digest(_build(1))
 
-    def empty(path):
+    def empty(path, items):
         import pickle
         with open(path, "wb") as fh:
             pickle.dump([], fh)
@@ -398,7 +398,7 @@ def test_the_audit_always_rebuilds_the_split_named_symbols(store, monkeypatch):
         return {"session": "2026-11-19", "symbols": {"SPLT": 4.0}}
     serial = _digest(_build(1, splits=named))
 
-    def empty(path):
+    def empty(path, items):
         import pickle
         with open(path, "wb") as fh:
             pickle.dump([], fh)
@@ -519,13 +519,24 @@ def test_a_child_reads_the_provider_proofs_the_parent_holds(store, monkeypatch):
 def test_the_listing_proofs_reach_a_child(store, tmp_path):
     from api.services import ffseed_pack_child
     from api.services.cache import cache
-    cache.set("wmlisting_BBB_20250101", True, ttl=3600)
+    first = bars_sqlite.get_first_ts("BBB", "D")
+    cache.set(f"wmlisting_BBB_{first}", True, ttl=3600)
     cache.set("something_else", 1, ttl=3600)
-    par._hand_over(str(tmp_path))
-    cache.clear()
-    ffseed_pack_child.load_state(str(tmp_path))
-    assert cache.get("wmlisting_BBB_20250101") is True and cache.get("something_else") is None
-    cache.clear()
+    was = bars_sanitize.frozen.get()
+    try:
+        state = par._hand_over(str(tmp_path))
+        assert list(state["proofs"]) == [f"wmlisting_BBB_{first}"]
+        cache.clear()
+        with bars_sanitize.suppress_meta_warm():
+            assert bars_fetch._wm_listing_start("BBB") is None            # the control: nothing in this process now
+            ffseed_pack_child.load_state(str(tmp_path))
+            assert bars_fetch._wm_listing_start("BBB") == first
+        assert bars_sanitize.frozen.get() == state
+    finally:
+        bars_sanitize.frozen.set(was)
+        from api.services import bars_rebuild
+        bars_rebuild._MTIME_CHECK_S = 2.0
+        cache.clear()
 
 
 def _row(sym, i):
@@ -614,17 +625,103 @@ def test_many_changed_symbols_still_discard_the_childs_pack(store, monkeypatch):
 
 
 @needs_posix
-def test_a_ledger_that_moves_during_the_build_discards_the_pack(ledger, monkeypatch):
-    """The symbols nobody audits would keep the old ledger's values, so nothing is spliced."""
+@pytest.mark.parametrize("limit", ["8", "0"], ids=["spliced", "discarded"])
+def test_a_ledger_published_during_the_build_is_seen_on_every_symbol(ledger, monkeypatch, limit):
+    """BBB's corrections are withdrawn after the children read it. Nothing samples BBB (FFSEED_PARALLEL_AUDIT=0): what
+    every symbol was read with says so."""
     from api.services import bars_corrections as cor
-
-    def change():
-        cor._set_manifest({"version": 4, "symbols": []})
-    _rows_change(monkeypatch, change)
+    monkeypatch.setenv("FFSEED_PARALLEL_AUDIT", "0")
+    monkeypatch.setenv("FFSEED_PARALLEL_SPLICE_MAX", limit)
+    _rows_change(monkeypatch, lambda: cor._set_manifest({"version": 4, "symbols": [], "retired": ["BBB"]}))
     out = _build(4)
     last = dict(par.LAST)
     _same_as_serial(out)
-    assert "a ledger moved" in last["audit"]["D"] and "D" in last["in_parent"]
+    if limit == "8":
+        assert last["spliced"]["D"] == ["BBB"] and last["audit"] == {} and last["in_parent"] == []
+    else:
+        assert "BBB" in last["audit"]["D"] and "D" in last["in_parent"] and last["spliced"] == {}
+
+
+@needs_posix
+def test_a_handover_that_misses_a_ledger_is_seen_on_every_symbol(ledger, monkeypatch):
+    """As on 2026-12-09 (a child without the corrections ledger), with nothing sampled: the corrected symbol is found."""
+    serial = _digest(_build(1))
+    monkeypatch.setattr(par, "ledgers", dict)             # the children are handed no ledger
+    monkeypatch.setenv("FFSEED_PARALLEL_AUDIT", "0")
+    out = _build(4)
+    assert _digest(out) == serial
+    assert all(par.LAST["spliced"][k] == ["BBB"] for k in ("D", "W", "M"))
+
+
+@needs_posix
+@pytest.mark.parametrize("sampled", [True, False])
+def test_metadata_that_arrives_during_the_build_changes_no_pack(store, monkeypatch, sampled):
+    """A split for BBB lands in this process's metadata while the children build. Every pack of the build is read with
+    the state it began with, the ones this process builds too: neither the symbols the audit samples nor the ones it
+    does not are packed two ways."""
+    from api.services import bars_sanitize as san
+    serial = _build(1)
+    _rewrite_halves("BBB", store["split_day"])
+    began = _build(1)
+    if not sampled:
+        monkeypatch.setenv("FFSEED_PARALLEL_AUDIT", "0")
+
+    def arrive():
+        san._META_CACHE.set(san._META_KEY.format("BBB"),
+                            {"ipo": None, "splits": [(store["split_day"].isoformat(), SPLIT_RATIO)], "spinoffs": []},
+                            ttl=3600)
+    _rows_change(monkeypatch, arrive)
+    out = _build(4)
+    last = dict(par.LAST)
+    assert _digest(out) == _digest(began) and json.dumps(out["manifest"]) == json.dumps(began["manifest"])
+    assert last["audit"] == {} and last["spliced"] == {} and last["in_parent"] == []
+    assert _digest(_build(1))["D"] != _digest(began)["D"]             # the control: it would have changed the pack
+    assert _digest(serial)["D"] != _digest(began)["D"]
+
+
+def _rewrite_halves(sym, day):
+    """`sym`'s stored daily before `day` multiplied by SPLIT_RATIO: a split nobody declared yet."""
+    rows = [r for r in bars_sqlite.get_bars(sym, "D", 5000) if r[0] < int(day.strftime("%Y%m%d"))]
+    iso = [f"{str(r[0])[:4]}-{str(r[0])[4:6]}-{str(r[0])[6:]}" for r in rows]
+    bars_sqlite.put_bars(sym, "D", [{"t": t, **{k: round(r[i + 1] * SPLIT_RATIO, 4) for i, k in enumerate("ohlc")},
+                                     "v": r[5]} for t, r in zip(iso, rows)], date_tf=True)
+
+
+@needs_posix
+def test_a_discarded_pack_is_rebuilt_with_the_state_the_build_began_with(store, monkeypatch):
+    """The parent's own rebuild too: D is discarded (a child that died), and metadata that arrived since is not in it."""
+    from api.services import bars_sanitize as san
+    _rewrite_halves("BBB", store["split_day"])
+    began = _digest(_build(1))
+    real = par._run_spec
+
+    def late(spec, counts=None):
+        san._META_CACHE.set(san._META_KEY.format("BBB"),
+                            {"ipo": None, "splits": [(store["split_day"].isoformat(), SPLIT_RATIO)], "spinoffs": []},
+                            ttl=3600)
+        return real(spec, counts)
+    monkeypatch.setattr(par, "_run_spec", late)
+    out = _faulted(monkeypatch, "die:D")
+    assert "D" in par.LAST["in_parent"]
+    assert _digest(out) == began
+
+
+def test_a_frozen_marker_does_not_expire_during_the_build(store, monkeypatch):
+    """`series_from` reads a marker that lasts six hours: one that lapses mid-build would make every copy packed before
+    and after it differ."""
+    from api.services import histfull_marker as hfm
+    monkeypatch.delenv("BARS_HISTFULL_PERSIST", raising=False)
+    t0 = time.time()
+    hfm.record("BBB", "15", 5000, now=t0)
+    lapsed = t0 + hfm.TTL_S + 60
+    monkeypatch.setattr(hfm.time, "time", lambda: lapsed)
+    assert bars_fetch.series_from("BBB", "15", 1000) is None
+    token = bars_sanitize.frozen.set({"meta": {}, "proofs": {}, "at": t0 + 5})
+    try:
+        assert bars_fetch.series_from("BBB", "15", 1000) == bars_sqlite.get_first_ts("BBB", "15")
+        assert bars_fetch.series_from("BBB", "15", 6000) is None      # never deeper than the fetch was
+    finally:
+        bars_sanitize.frozen.reset(token)
 
 
 def test_too_many_differences():
@@ -648,7 +745,7 @@ def test_the_splice_switch_off_discards_on_any_difference(monkeypatch):
 
 # ---- the splice itself
 
-def _packed(tf, series, partial=(), rth_whole=()):
+def _packed(tf, series, partial=(), rth_whole=(), series_from=()):
     from api.services import ffseed_format as fmt
     pb = fmt.PackBuilder(tf, asof=WED.isoformat(), build="B", depth=100, whole=tf == "D")
     for sym, px in series.items():
@@ -658,10 +755,12 @@ def _packed(tf, series, partial=(), rth_whole=()):
         pb.mark_partial(s)
     for s in rth_whole:
         pb.mark_rth_whole(s)
+    for s in series_from:
+        pb.mark_series_from(s, 1000 + ord(s))
     return pb.finish()
 
 
-@pytest.mark.parametrize("tf,mark", [("D", "partial"), ("15", "rth_whole")])
+@pytest.mark.parametrize("tf,mark", [("D", "partial"), ("15", "rth_whole"), ("15", "series_from")])
 def test_a_splice_is_the_pack_one_builder_writes(tf, mark):
     from api.services import ffseed_format as fmt
     theirs = _packed(tf, {"A": 1.5, "B": 2.5, "C": 3.5, "E": 5.0}, **{mark: ["A", "B", "E"]})
@@ -678,5 +777,11 @@ def test_differing_sees_the_marks_and_a_splice_refuses_another_timeframe():
     from api.services import ffseed_format as fmt
     a, b = _packed("15", {"A": 1.0}, rth_whole=["A"]), _packed("15", {"A": 1.0})
     assert par.differing(a, b, ["A"]) == {"A": "rth_whole differs"} and par.differing(a, a, ["A"]) == {}
+    c = _packed("15", {"A": 1.0}, series_from=["A"])
+    assert par.differing(b, c, ["A"]) == {"A": "series_from differs"} and par.differing(c, c, ["A"]) == {}
+    d = fmt.PackBuilder("15", asof=WED.isoformat(), build="B", depth=100)
+    d.add_served("A", fmt.read_served(c, "A"))
+    d.mark_series_from("A", 5)
+    assert par.differing(c, d.finish(), ["A"]) == {"A": "series_from differs"}      # another time, not only its absence
     with pytest.raises(fmt.SeedError):
         fmt.splice(a, _packed("5", {"A": 1.0}), ["A"])
