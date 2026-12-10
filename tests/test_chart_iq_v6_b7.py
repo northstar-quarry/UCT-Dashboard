@@ -176,3 +176,70 @@ def test_higher_low_never_shows_at_the_default_level():
     assert all(m["sens"] >= 4 for m in res["extra"] if m["detail"]["kind"] == "higher_low")
     assert not any(m["detail"]["kind"] == "higher_low" for m in res["marks"])
     assert CX.MIN_LEVEL["higher_low"] == 4
+
+
+def test_go_signal_shows_only_at_level_5(monkeypatch):
+    """Sealed half B: Go signal fired on 8% of the calls and 12% of random dates (the trader reads it intraday)."""
+    S = _S(_bars(_path((150, 120), start=100)))
+    monkeypatch.setattr(CX, "go_signal", lambda S_, j: j == S_.n - 1)
+    res = CX.find(S, _ctx(S), None)
+    assert not any(m["detail"]["kind"] == "go_signal" for m in res["marks"])
+    assert [m["sens"] for m in res["extra"] if m["detail"]["kind"] == "go_signal"] == [5]
+
+
+# ---- r20 B9: Oops trigger ---------------------------------------------------------------------------------------------
+
+def _oops_bars(last_open, last_high, last_close):
+    b = _bars(_path((120, 80), start=100), wiggle=0)
+    pl = b[-1]["l"]
+    ds = _dates(len(b) + 1)
+    b.append({"t": ds[-1], "o": pl * last_open, "h": pl * last_high, "l": pl * last_open * 0.99,
+              "c": pl * last_close, "v": 1e6})
+    return b
+
+
+def test_oops_trigger_opened_under_the_prior_low_and_traded_back_over_it():
+    S = _S(_oops_bars(0.97, 1.01, 0.99))           # back over the low intraday, closed under it: still the trigger
+    ms = [m for m in CX.find(S, _ctx(S))["marks"] if (m.get("detail") or {}).get("kind") == "oops_trigger"]
+    assert ms and ms[-1]["d0"] == S.t(S.n - 1)                 # a level-3 (default) mark on today's bar
+    assert C.LABEL_RES["concepts"].match(ms[-1]["label"])
+
+
+def test_no_oops_trigger_when_price_never_got_back_to_the_prior_low():
+    S = _S(_oops_bars(0.97, 0.995, 0.98))
+    ms = [m for m in _all(CX.find(S, _ctx(S))) if (m.get("detail") or {}).get("kind") == "oops_trigger"
+          and m["d0"] == S.t(S.n - 1)]
+    assert ms == []
+
+
+def test_an_old_oops_is_not_a_trigger():
+    b = _oops_bars(0.97, 1.01, 0.99)
+    ds = _dates(len(b) + 4)
+    for i in range(4):                               # four quiet sessions after it, each inside the one before
+        p = b[-1]
+        b.append({"t": ds[len(b)], "o": p["c"], "h": p["h"] * 0.999, "l": p["l"] * 1.001, "c": p["c"], "v": 1e6})
+    S = _S(b)
+    assert not [m for m in _all(CX.find(S, _ctx(S))) if (m.get("detail") or {}).get("kind") == "oops_trigger"
+                and m["d0"] == S.t(S.n - 5)]
+
+
+# ---- r20: one mark per episode -----------------------------------------------------------------------------------------
+
+def test_one_mark_per_episode_keeps_the_newest_of_each_run():
+    ds = _dates(30)
+    idx = {d: i for i, d in enumerate(ds)}
+    ms = [{"d0": ds[i]} for i in (2, 3, 4, 12, 20, 25)]       # 2-3-4 one run; 12 alone; 20 and 25 one run (5 apart)
+    assert [idx[m["d0"]] for m in CX._one_per_episode(ms, idx)] == [4, 12, 25]
+    assert CX.EPISODE == 5
+
+
+def test_concepts_never_draw_one_kind_twice_within_an_episode():
+    S = _S(_bars(_path((200, 200), (184, 8), (206, 12), (193, 6), (199, 2), start=80), wiggle=0))
+    res = CX.find(S, _ctx(S), None)
+    idx = {S.t(i): i for i in range(S.n)}
+    by = {}
+    for m in _all(res):
+        by.setdefault(m["detail"]["kind"], []).append(idx[m["d0"]])
+    for kind, js in by.items():
+        js.sort()
+        assert all(b - a > CX.EPISODE for a, b in zip(js, js[1:])), kind

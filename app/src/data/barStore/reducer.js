@@ -1428,9 +1428,13 @@ function _applyLocal(state, action, ctx, source) {
   // never-opened symbol often holds the universe pack's newest rows). Two local copies are joined only
   // when the lake's rows prove the held basis over the bars they share: on another basis (a split
   // between the two) or with no bar in common (they could straddle a hole) the held copy stays as it is.
+  // (2026-12-09) `joinProven`: a DEVICE copy seeds the entry, or its rows share bars with what is held that prove one basis
+  // (`basisVerdict`, never a stamp alone): what lets its whole-series mark (`whole_from`) stand on the joined entry below
+  let joinProven = false
   if (_bulk(source) && !state.restSeen) {
     const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
     if (held.length && !heldBasisProof(held)) return state
+    joinProven = source === 'device' && (!held.length || basisVerdict(rows, held) === 'same')
   }
   // ⭐ ...and the other order: a SAVED copy landing after the lake (2026-11-18: the open's lake load
   // waits for the cache read at most HYDRATE_WAIT_MS, prefetch _lakeLoad). The lake's rows carry no
@@ -1562,7 +1566,12 @@ function _applyLocal(state, action, ctx, source) {
     serverFrom: finite(numOrNull(p.server_from)) ? Math.min(state.serverFrom ?? Infinity, numOrNull(p.server_from)) : state.serverFrom,
     // ⭐ (2026-12-09) a restored copy's whole-series mark (persist meta `wholeFrom`), where no server answer of this page
     // judged the series yet; a lake, device or older copy names none: unchanged
-    wholeFrom: !state.restSeen && finite(numOrNull(p.whole_from)) ? numOrNull(p.whole_from) : state.wholeFrom,
+    // ⭐ (2026-12-09, FIX 2) ...AND A DEVICE COPY'S (the pack's `series_from`, the server's same statement): only on a seed or a
+    // join whose shared rows prove one basis (`joinProven`) leaving no interior hole (`localHoleFrom`): a deeper saved copy
+    // joined so is the same series, continuous to the device's rows. Otherwise the device's mark drops (the held one stays).
+    wholeFrom: state.restSeen || !finite(numOrNull(p.whole_from)) ? state.wholeFrom
+      : source !== 'device' || (joinProven && localHoleFrom == null) ? numOrNull(p.whole_from)
+        : state.wholeFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)),
     // (review of #4348 F3) a local copy's proof has no landing time here: one that raises the held proof leaves none
     verifiedAt: numOrNull(p.verified_through ?? p.verifiedThrough) > (state.verifiedThrough ?? -Infinity) ? null : state.verifiedAt,

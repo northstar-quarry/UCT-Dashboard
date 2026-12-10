@@ -47,6 +47,9 @@ def test_every_committed_delta_is_proven_by_the_server_and_names_its_manifest_en
         # the thin-series case: the delta names what the new pack names (`rth_whole`)
         assert tr.get("rth_whole") == (["THIN"] if tf == "5rth" else None)
         assert fmt.read_trailer(new).get("rth_whole") == (["THIN"] if tf == "5rth" else None)
+        # ...and its `series_from` (2026-12-09), the same way
+        assert sorted(tr.get("series_from") or {}) == (["THIN"] if tf == "5rth" else [])
+        assert tr.get("series_from") == fmt.read_trailer(new).get("series_from")
         assert {s: dl.OP_NAMES[e[0]] for s, e in tr["symbols"].items()} == c["ops"]
         e = c["entry"]
         assert (e["bytes"], e["sha256"]) == (len(new), hashlib.sha256(new).hexdigest())

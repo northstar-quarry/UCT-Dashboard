@@ -111,7 +111,10 @@ def test_S7_the_stamp_never_collides_with_the_pack_trailers_whole(monkeypatch):
     trailer = "".join((root / "api/services" / f).read_text(encoding="utf-8")
                       for f in ("ffseed.py", "ffseed_format.py", "ffseed_delta.py"))
     assert 'tr["whole"]' in trailer, "NON-VACUITY: the trailer's own key is where this rail says"
-    assert "series_from" not in trailer
+    # (2026-12-09, FIX 2) the packs now state the SAME fact under the SAME name, through the same authority
+    # (bars_fetch.series_from), and still never as `whole`: the two vocabularies stay apart
+    assert 'tr["series_from"]' in trailer and "series_from = bars_fetch.series_from" in trailer
+    assert 'tr["whole"] = series' not in trailer and "whole=series" not in trailer
 
 
 def test_S8_a_wipe_elsewhere_and_a_shallow_refill_never_stamp_the_new_first_row(store, monkeypatch):

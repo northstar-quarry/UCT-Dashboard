@@ -300,3 +300,22 @@ describe('a board for a part of the trading day', () => {
   })
 })
 
+describe('stripScroll: the open board\'s tab stays in view', () => {
+  it('leaves the strip alone when the tab already shows', async () => {
+    const { stripScroll } = await import('./boardModel')
+    expect(stripScroll(0, 600, 100, 80)).toBe(0)
+    expect(stripScroll(200, 600, 300, 80)).toBe(200)
+  })
+  it('scrolls just far enough, with a little of the neighbour showing, and never below zero', async () => {
+    const { stripScroll } = await import('./boardModel')
+    expect(stripScroll(0, 600, 580, 90)).toBe(580 + 90 + 24 - 600)     // cut off on the right
+    expect(stripScroll(400, 600, 300, 80)).toBe(300 - 24)              // hidden on the left
+    expect(stripScroll(50, 600, 10, 80)).toBe(0)
+    expect(stripScroll(0, 600, 590, 90, 0)).toBe(80)
+  })
+  it('does nothing with boxes it cannot read', async () => {
+    const { stripScroll } = await import('./boardModel')
+    expect(stripScroll(12, 0, 580, 90)).toBe(12)
+    expect(stripScroll(12, 600, NaN, 90)).toBe(12)
+  })
+})
