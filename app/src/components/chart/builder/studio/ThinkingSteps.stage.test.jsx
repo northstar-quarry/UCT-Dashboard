@@ -1,7 +1,8 @@
 // (2026-12-09, plan D1) the dock's steps follow what the door REALLY does, never backwards
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { ThinkingSteps, stepOfStage, stageNote } from './IndicatorStudio'
+import { ThinkingSteps } from './IndicatorStudio'
+import { stepOfStage, stageNote } from './stageWords'
 import { stageOf } from './useIndicatorConversation'
 
 describe('real turn progress', () => {

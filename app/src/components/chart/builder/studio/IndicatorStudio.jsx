@@ -72,6 +72,7 @@ async function rememberReading(memory) {
   } catch { return false }
 }
 import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
+import { stepOfStage, stageNote } from './stageWords'
 import MicButton from './MicButton'
 import CodeView, { codeLines } from './CodeView'
 import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
@@ -117,27 +118,6 @@ function useFloatRect(anchorRef, active) {
     return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true) }
   }, [anchorRef, active])
   return rect
-}
-
-/** (plan D1) The step the door's stage stands for: reading -> 0, matching -> 1, writing/improving -> 2, checking -> 3. */
-export function stepOfStage(stage) {
-  const s = stage && stage.stage
-  return s === 'checking' ? 3 : s === 'writing' || s === 'improving' ? 2 : s === 'matching' ? 1 : 0
-}
-
-const LANE_WORDS = { js: 'a JavaScript indicator', pine: 'a Pine script', formula: 'the formula' }
-
-/** (plan D1) One plain line under the steps: what is being written and how far along, or that a check is being
- *  answered. Never a seconds counter. */
-export function stageNote(stage) {
-  if (!stage) return ''
-  const what = LANE_WORDS[stage.lane] || 'it'
-  const size = typeof stage.written === 'number' && stage.written > 0
-    ? ` · ${stage.written >= 1000 ? `${(stage.written / 1000).toFixed(1)}k` : stage.written} characters so far` : ''
-  if (stage.stage === 'improving') return `Improving ${what} after a check${size}`
-  if (stage.stage === 'writing') return `Writing ${what}${size}`
-  if (stage.stage === 'checking') return 'Running it on your chart’s bars'
-  return ''
 }
 
 /** ⭐ THE WAIT (audit: "a seconds counter and nothing else"): the steps it is doing, one after another. */
