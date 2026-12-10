@@ -1750,7 +1750,8 @@ def _eth_src_rows(ticker: str, bars: int, since: str = "", to: str = "") -> int:
         t = str(ticker).upper()
         newest = bars_sqlite.get_last_ts(t, "15")
         if newest is not None:
-            held = bars_sqlite.count_from(t, "15", int(newest) - _ETH_HELD_DAYS * 86400) * 2 // 3
+            # (counted no further than answers the question: half as many again as it needs)
+            held = bars_sqlite.count_from(t, "15", int(newest) - _ETH_HELD_DAYS * 86400, limit=need * 3 // 2) * 2 // 3
             return max(n, min(need, held, _ETH_SRC_MAX))
     except Exception:                      # noqa: BLE001
         pass

@@ -24,13 +24,15 @@ const _views = new WeakMap()
 // handle, so the widest SHOWN view of a timeframe can be read (pageViewNeed)
 const _viewMembers = new Set()
 const _viewMeta = new WeakMap()
+/** A view's timeframe: a native code's one spelling, a custom code ('240') as it is, never its base's. */
+const _tfOf = (tf) => (tf == null ? null : normTf(tf) ?? String(tf))
 /** The chart painting under `member` shows `span` bars across (the right margin included); `tf`: the timeframe it draws,
  *  `shown()`: is its board on screen now (absent: shown). */
 export function noteMemberView(member, span, { tf = null, shown = null } = {}) {
   if (member && typeof member === 'object' && Number.isFinite(span) && span > 0) {
     if (!_views.has(member) && typeof globalThis.WeakRef === 'function') _viewMembers.add(new globalThis.WeakRef(member))
     _views.set(member, span)
-    _viewMeta.set(member, { tf: tf == null ? null : normTf(tf), shown })
+    _viewMeta.set(member, { tf: _tfOf(tf), shown })
   }
 }
 /**
@@ -44,7 +46,7 @@ export function noteMemberView(member, span, { tf = null, shown = null } = {}) {
 export function __resetPageViewForTests() { _viewMembers.clear() }
 export function pageViewNeed(tf) {
   let need = COVER_ROWS
-  const want = tf == null ? null : normTf(tf)
+  const want = _tfOf(tf)
   for (const ref of _viewMembers) {
     const m = ref.deref()
     if (!m) { _viewMembers.delete(ref); continue }

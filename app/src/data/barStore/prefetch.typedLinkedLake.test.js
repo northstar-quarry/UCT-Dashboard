@@ -171,6 +171,54 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     }
   })
 
+  it('L11 a linked CUSTOM timeframe (4h, 10m) is sized in its base\'s rows, at the view it shows; two charts on one key: the larger', async () => {
+    const asked = async (alsoTfs, span = 0, tf = null) => {
+      const lake = lakeOf()
+      const w = await boot({ lake })
+      const { noteMemberView } = await import('../../components/chart/paintLog')
+      const member = {}
+      if (span) noteMemberView(member, span, { tf })
+      await holdAnswered(w, [w.k('REAL', 'D')])
+      w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs })
+      await tick(50)
+      await w.server.drain()
+      await tick(50)
+      const key = w.k('REAL', alsoTfs[0] === '10' ? '5' : '60')
+      const primes = lake.prime.mock.calls.filter((c) => c[0] === key)
+      expect(primes.map((c) => c[1]?.pieces), `${alsoTfs}: primed as bounded`).toEqual([1])
+      const bars = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
+      expect(bars, `${alsoTfs}`).toEqual([primes[0][1].bars])
+      return [bars[0], member]
+    }
+    const [plain] = await asked(['60'])
+    expect(plain).toBeGreaterThanOrEqual(600)
+    expect(plain).toBeLessThan(700)
+    expect((await asked(['240']))[0], 'four hours a bar').toBeGreaterThanOrEqual(2400)
+    expect((await asked(['240', '60']))[0], 'the larger of the two').toBeGreaterThanOrEqual(2400)
+    expect((await asked(['60', '240']))[0]).toBeGreaterThanOrEqual(2400)
+    expect((await asked(['240'], 1000, '240'))[0], 'its own view: 1,000 bars across').toBeGreaterThanOrEqual(1400 * 4)
+    expect((await asked(['240'], 1000, '60'))[0], 'another timeframe\'s view says nothing of it').toBeLessThan(3000)
+    expect((await asked(['10']))[0], 'two 5m rows a bar, of which the regular session is a part').toBeGreaterThanOrEqual(2 * 600 / 0.41)
+  })
+
+  it('L12 an extended 4h chart typed into is sized the same way', async () => {
+    const lake = lakeOf()
+    const w = await boot({ lake, extended: () => true })
+    const { keyOf } = await import('./types')
+    const key = keyOf({ sym: 'REAL', tf: '60', session: 'eth' })
+    await holdAnswered(w, [w.k('REAL', 'D')])
+    w.pf.warmTypedCandidates(['REAL'], '240', { showExtended: true })
+    w.pf.warmTypedSymbol('REAL', '240', { alsoTfs: [], showExtended: true })
+    await tick(80)
+    await w.server.drain()
+    await tick(80)
+    const bars = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
+    expect(bars.length).toBe(1)
+    expect(bars[0]).toBeGreaterThanOrEqual(2400)
+    expect(bars[0]).toBeLessThan(3000)
+    expect(lake.prime.mock.calls.filter((c) => c[0] === key).every((c) => c[1]?.bars === bars[0] && c[1]?.pieces === 1)).toBe(true)
+  })
+
   it('L5 a load already running for the key (another caller\'s) never carries the typed warm\'s signal', async () => {
     const lake = lakeOf({ ms: 500 })
     const w = await boot({ lake })

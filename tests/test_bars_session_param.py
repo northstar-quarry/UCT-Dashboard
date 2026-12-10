@@ -340,7 +340,7 @@ def _held15(st, hours, monkeypatch, quarters=range(64)):
     real = st.get_bars
     monkeypatch.setattr(bars_fetch._sqlite, "get_bars", lambda s, tf, n: (asked.append((tf, n)), real(s, tf, n))[1])
     monkeypatch.setattr(bars_fetch._sqlite, "count_from",
-                        lambda s, tf, t: sum(1 for r in st._r(tf) if r[0] >= t), raising=False)
+                        lambda s, tf, t, limit=None: min(sum(1 for r in st._r(tf) if r[0] >= t), limit or 10 ** 9), raising=False)
     return asked
 
 
@@ -373,6 +373,21 @@ def test_a_store_that_does_not_plainly_hold_them_is_read_as_before(store, monkey
     assert max(n for tf, n in asked if tf == "15") == bars_fetch._DEEP_REQUEST_THRESHOLD - 1,         "never a read that could be partial past the deep threshold: the synchronous fetch"
 
 
+def test_the_count_stops_at_its_limit(monkeypatch, tmp_path):
+    from api.services import bars_sqlite
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    bars_sqlite._drop_local_conn()
+    bars_sqlite.init_db()
+    try:
+        t0 = et(*TUE, 4, 0)
+        bars_sqlite.put_bars("THIN", "15", [{"t": t0 + 900 * i, "o": 1.0, "h": 1.1, "l": 0.9, "c": 1.0, "v": 5} for i in range(40)])
+        count = bars_sqlite.count_from
+        assert [count("thin", "15", t0), count("THIN", "15", t0, limit=25), count("THIN", "15", t0, limit=90),
+                count("THIN", "15", t0 + 900 * 30, limit=25)] == [40, 25, 40, 10]
+    finally:
+        bars_sqlite._drop_local_conn()
+
+
 def test_an_eth_60m_delta_replay_or_unreadable_count_is_read_as_before(store, monkeypatch):
     _held15(store["store"], 1200, monkeypatch)
     cap = bars_fetch._DEEP_REQUEST_THRESHOLD - 1
@@ -380,7 +395,10 @@ def test_an_eth_60m_delta_replay_or_unreadable_count_is_read_as_before(store, mo
     assert rows("THIN", 600) == 2408 and rows("THIN", 1199) == 3200   # (4,800 stored: the surest two thirds)
     assert rows("THIN", 600, since="1") == cap and rows("THIN", 600, to="2026-11-01") == cap
     assert rows("THIN", 100) == 400 and rows("THIN", 3000) == 12000
-    monkeypatch.setattr(bars_fetch._sqlite, "count_from", lambda *a: 1 / 0)
+    limits = []
+    monkeypatch.setattr(bars_fetch._sqlite, "count_from", lambda s, tf, t, limit=None: (limits.append(limit), 10 ** 9)[1])
+    assert rows("THIN", 600) == 2408 and limits == [2408 * 3 // 2], "counted no further than it needs"
+    monkeypatch.setattr(bars_fetch._sqlite, "count_from", lambda *a, **k: 1 / 0)
     assert rows("THIN", 600) == cap
 
 

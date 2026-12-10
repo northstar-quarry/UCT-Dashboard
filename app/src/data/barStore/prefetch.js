@@ -68,7 +68,7 @@ import { fullBarsFor, firstPaintBarsFor, RTH_VISIBLE_FRACTION } from '../../util
 import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../../utils/historyPrepend'
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
-import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
+import { isNativeTf, fetchTf, baseBarsFor } from '../../components/chart/timeframes'
 import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict } from '../../utils/marketSession'
 import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
 import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
@@ -3012,7 +3012,12 @@ export function createPrefetch(o = {}) {
   // the linked 1h chart, 227 ms against 140) ONLY THE PIECES ITS FRAME DRAWS (`_frameBars` of the charts on the page at that
   // timeframe), here and in `_fetchLinked`: a switch that presses Enter during the load waits for that load (one load per
   // key), and the rest of the depth is scroll-back the shown chart reads once the member stays (network `_payShown`).
-  const _linkedFrame = (k) => _frameBars(k, undefined, pageViewNeed(parseKey(k)?.tf))
+  // ⛔ SIZED BY THE CHARTS' OWN TIMEFRAMES (`tfs`), never the key's: a custom one (2h, 4h, 10m) reads its base's key and needs
+  // several of its rows a bar (the switch's own count: useSymbolHandoff routeView). Two charts on one key: the larger.
+  const _linkedFrame = (T, k, tfs, showExtended = undefined) => Math.max(0, ...tfs.filter((t) => t && keyFor(T, t, { showExtended }) === k)
+    .map((t) => _frameBars(k, showExtended, baseBarsFor(String(t), pageViewNeed(t)))))
+  /** The lake's pieces for that frame, into the browser (the index, then the newest pieces). */
+  const _primeFrame = (k, frame) => { try { if (frame > 0) S().primeLake?.(k, { bars: frame, pieces: 1 }); else S().primeLake?.(k) } catch { /* a warm only */ } }
   function _joinLinked(T, tf, alsoTfs) {
     const own = String(tf)
     const seen = new Set([own, String(fetchTf(own))])
@@ -3023,7 +3028,7 @@ export function createPrefetch(o = {}) {
       const k = keyFor(T, t)
       const p = k ? parseKey(k) : null
       if (!p || p.window || !isIntradayTf(p.tf) || !S().peek(k)) continue
-      if (S().lakePending?.(k)) _joinLake(k, null, _linkedFrame(k))
+      if (S().lakePending?.(k)) _joinLake(k, null, _linkedFrame(T, k, [tf, ...alsoTfs]))
     }
   }
 
@@ -3066,7 +3071,7 @@ export function createPrefetch(o = {}) {
       if (lakes >= LINKED_LAKE_MAX || signal.aborted) return
       if (!S().lakePending?.(k)) return
       lakes++
-      _joinLake(k, signal, _linkedFrame(k))
+      _joinLake(k, signal, _linkedFrame(T, k, [tf, ...alsoTfs]))
     }
     for (const t of Array.isArray(alsoTfs) ? alsoTfs : []) {
       const k0 = String(t)
@@ -3083,7 +3088,7 @@ export function createPrefetch(o = {}) {
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
         if (date) { _joinDeepDate(k, { priority: 'visible', cover, signal }).catch(() => {}); return }
-        try { S().primeLake?.(k) } catch { /* a warm only */ }
+        _primeFrame(k, _linkedFrame(T, k, [tf, ...alsoTfs]))
         const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
         if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
@@ -3111,7 +3116,7 @@ export function createPrefetch(o = {}) {
     const held = S().peek(key)
     // (2026-12-10) the extended 1h chart's own depth is up to 50,000 rows, and no device copy covers Enter meanwhile: its
     // frame's pieces only, as a linked key's (_linkedFrame). Every other timeframe's whole depth, as below.
-    const ownFrame = p.session === 'eth' ? _linkedFrame(key) : 0
+    const ownFrame = p.session === 'eth' ? _linkedFrame(T, key, [tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])]) : 0
     // the flip paints it as it is; or, behind, it was answered a moment ago (Enter asks for itself: prepareForDisplay)
     // ⭐ ...WITH ITS WHOLE DEPTH (2026-11-26, typed vs arrow on a board with a list). A typed LIST member is held this way
     // (the list's warm answered it, ~500-1,100 bars) and nothing joined its lake depth before Enter: the first frame drew
@@ -3138,7 +3143,7 @@ export function createPrefetch(o = {}) {
       // While the pack ingests it cannot vouch either way, so its read is skipped.
       // The lake's index and newest pieces are fetched NOW, before anything is decided (a prefix's
       // index is a cheap 404): by Enter the pieces are in the browser for the lake paint.
-      try { S().primeLake?.(key) } catch { /* a warm only */ }
+      _primeFrame(key, ownFrame)
       // ⭐ (2026-11-28, cold-arch 3.3 item 2) A TICKER THE UNIVERSE HOLDS IS ASKED AT ONCE: neither the pack's daily read
       // (up to INTENT_HYDRATE_RACE_MS) nor the lake's index (up to INTENT_LAKE_INDEX_WAIT_MS, ~130 ms cold) is asked to
       // vouch for it. They stay the authorities for text the universe does not hold (an ETF or a name outside it).
@@ -3359,7 +3364,8 @@ export function createPrefetch(o = {}) {
           return
         }
         if (date) { if (S().deepPending?.(k)) await S().deepPrime?.(k, { priority: 'visible', signal }); return }   // the edge's history
-        try { S().primeLake?.(k) } catch { /* a warm only */ }   // the edge's lake pieces
+        // the edge's lake pieces (2026-12-10: an extended 1h key's, as the typed warm's that follows: one prime per key)
+        _primeFrame(k, p.session === 'eth' ? _linkedFrame(String(p.sym), k, [tf], showExtended) : 0)
       }).catch(() => {})
     }
     return n
