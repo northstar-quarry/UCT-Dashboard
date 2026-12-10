@@ -57,6 +57,29 @@ describe('isModalOpen', () => {
     expect(isModalOpen(document.getElementById('chart'))).toBe(true)
   })
 
+  it('a read-only card the chart click itself opened does not hold the keys off; a dialog beside it still does', () => {
+    document.body.innerHTML = '<div id="chart" tabindex="0"></div><div role="dialog" data-chart-keys-through=""><button id="x">x</button></div>'
+    expect(isModalOpen(document.getElementById('chart'))).toBe(false)
+    expect(isModalOpen(document.getElementById('x')), 'its own close button included').toBe(false)
+    document.body.innerHTML += '<div role="dialog">x</div>'
+    expect(isModalOpen(document.getElementById('chart'))).toBe(true)
+  })
+
+  it('⛔ the opt-out is the earnings card\'s alone: nothing with an input or a question may carry it', () => {
+    const root = path.resolve(process.cwd(), 'src')
+    const users = []
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) { walk(full); continue }
+        if (!/\.jsx?$/.test(entry.name) || /\.test\.jsx?$/.test(entry.name)) continue
+        if (stripComments(fs.readFileSync(full, 'utf8')).includes('data-chart-keys-through')) users.push(path.relative(root, full).split(path.sep).join('/'))
+      }
+    }
+    walk(root)
+    expect(users.sort()).toEqual(['components/chart/EarningsMarkerPopover.jsx', 'utils/modalOpen.js'])
+  })
+
   it('goes back to false when the dialog closes', () => {
     document.body.innerHTML = '<div role="dialog">x</div>'
     expect(isModalOpen()).toBe(true)

@@ -114,7 +114,7 @@ describe('warmTypedSymbol', () => {
       world.idb = { [`${S}_D`]: { bars: [bar('2026-10-01'), bar(t)], savedAt } }
       world.packUsable = seed; world.packBars = seed ? { [S]: SEED } : {}
       const out = await warmTypedSymbol(S, 'D')
-      const paints = dailyCachePaintVerdict(t, savedAt, { hasSeed: seed }) === 'ok'
+      const paints = dailyCachePaintVerdict(t, savedAt, { hasSeed: seed }, Date.now()) === 'ok'   // (no server sample here: serverNow is this)
       expect({ t, savedAt, seed, out }).toEqual({ t, savedAt, seed, out: paints ? 'cache' : 'network' })
       expect(f).toHaveBeenCalledTimes(paints ? 0 : 1)
     }

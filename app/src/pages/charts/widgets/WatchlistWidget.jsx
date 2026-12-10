@@ -9,6 +9,7 @@ import { KIND, channelFor, listRefCtx, usePublish, useChannel } from '../../../l
 import { SubscribeOffer, SubscribedList, ScreenSourceOffer, SUBSCRIBABLE_SOURCES } from './ListSubscription'
 import useListSubscribeEnabled from '../useListSubscribeEnabled'
 import LibraryRail from './LibraryRail'
+import { railPaneWidth } from './railPaneWidth'
 import { useWatchlistLibrary, countOf, readLastList, rememberList, flaggedPick } from './watchlistLibrary'
 import UIcon from '../../../components/ui/UIcon'
 import railStyles from './LibraryRail.module.css'
@@ -104,10 +105,10 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
     if (!splitEl) return undefined
     // measured now, before the first paint (the ResizeObserver reports only after layout, a frame later); a right seed
     // costs no render, a wrong one is corrected here
-    const n = splitEl.clientWidth < RAIL_SIDE_MIN_W
+    const n = railPaneWidth(splitEl) < RAIL_SIDE_MIN_W
     if (n !== narrowRef.current) setNarrow(n)
     if (!view?.ResizeObserver) return undefined
-    const ro = new view.ResizeObserver(() => setNarrow(splitEl.clientWidth < RAIL_SIDE_MIN_W))
+    const ro = new view.ResizeObserver(() => setNarrow(railPaneWidth(splitEl) < RAIL_SIDE_MIN_W))
     ro.observe(splitEl)
     return () => ro.disconnect()
   }, [splitEl])

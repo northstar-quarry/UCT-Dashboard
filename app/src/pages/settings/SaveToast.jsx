@@ -21,8 +21,8 @@ export function SaveToast({ toast }) {
   if (!s) return null
   return (
     <div className={styles.saveToast} role="status" aria-live="polite">
-      <UIcon name="check" size={12} />
-      {s.text}
+      <span className={styles.toastCheck} aria-hidden="true"><UIcon name="check" size={13} gold={false} strokeWidth={2.2} /></span>
+      <span>{s.text}</span>
       {s.undo && (
         <button type="button" className={styles.toastUndo} onClick={() => { const u = s.undo; toast.clear(); u() }}>Undo</button>
       )}

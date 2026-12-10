@@ -62,6 +62,19 @@ TOOLS_ENV = "UCT_AGENT_V2_TOOLS"
 #: call ALONE in its response ends the turn as a `clarify` envelope with {text, choices}, which the browser shows as a question
 #: with choices (steps.js). Off (default): the tool is not offered and every v2 request is byte for byte what it was.
 ASK_ENV = "UCT_AGENT_V2_ASK_ENABLED"
+#: V2 TARGET CHECK (2026-12-08, C:/w/pl-notes/V2-WRONG-CHART-SAFETY-1208.md): exactly "1" turns on the browser's per-step chart
+#: target check for planner v2 (steps.js): an objection goes back to the MODEL as a refused step (a tool error), never a browser
+#: ask; a soft one may be insisted on once. The browser reads it from /api/agent/config `v2_target_check` (ABSENT while off).
+TARGET_CHECK_ENV = "UCT_AGENT_V2_TARGET_CHECK_ENABLED"
+#: V2 FAST-PATH YIELD (DARK, default off = today): exactly "1" tells the browser (config `v2_fastpath: "yield"`) that,
+#: under planner v2, its instant readers answer only the SAFE kinds (app/src/agent/v2FastpathYield.js: UCT's own controls,
+#: the agent's own Undo, guide follow-through, UI authoring, refusals) and every request they would INTERPRET goes to the
+#: v2 loop instead. Never read while the planner is v1. ⛔ Not armed anywhere: arming is an owner decision (it needs the
+#: v2 gaps fixed, live NL evidence, and costs +4-10 s p50 on formerly instant turns).
+FASTPATH_ENV = "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED"
+#: what a soft objection the model INSISTS on becomes: "card" (DEFAULT, AUDIT-2 12-08: an approval card, v1-equivalent safety) or
+#: exactly "apply" (it runs as planned) — apply is an owner decision, never the default
+TARGET_CHECK_INSIST_ENV = "UCT_AGENT_V2_TARGET_CHECK_INSIST"
 ASK_TOOL = "ask_member"
 MAX_ASK_CHARS = 600
 MAX_ASK_CHOICES = 12                         # the browser's MAX_CHOICES (useAgent.js)
@@ -127,6 +140,18 @@ STEP_TIMEOUT = "I stopped there: a step did not report back in time. What is don
 TURN_DEADLINE = "I stopped there: that request ran too long. What is done is shown above; ask for the rest on its own."
 TRUNCATED = "That reply ran long and was cut off; what is done is shown above."
 NO_CHANGE_AFTER_RESEARCH = "no changes after a web lookup in the same turn: ask for the change on its own"
+#: a turn that hit the round cap while its last steps were REFUSED (the model kept retrying): the real reason, not "more steps"
+ROUND_LIMIT_REFUSED = "I stopped there: a step kept being refused, so it was not done. What is done is shown above."
+# ⭐ HONEST COMPLETION (V2-FUNDAMENTALS-1208 gap 6): a step that did not happen is said by UCT in a FIXED sentence, one per
+# action and target ("Not done: <the action's summary> — <why>"), never by the model. A browser refusal/failure gives its own
+# outcome text (UCT's executor wrote it); a call the SERVER refused (the member never saw it) gives one of these fixed reasons.
+NOT_DONE_TARGET = "UCT couldn't tell which item on your board it was for, so nothing was changed"
+NOT_DONE_ARGS = "its details didn't fit what that action accepts, so nothing was changed"
+NOT_DONE_STEP_LIMIT = f"one request runs at most {MAX_STEPS_PER_TURN} steps"
+NOT_DONE_RESEARCH = "UCT makes no changes after a web lookup in the same request"
+NOT_DONE_DATES = "the dates it would cover didn't match your request"
+NOT_DONE_TIMEOUT = "it did not report back in time"
+MAX_NOT_DONE = 6
 ISOLATED_NOTE = ("[UCT showed the member this result on their screen. Its values are shown ONLY to the member and are "
                  "never given to you: do not state, estimate or repeat any value from it.]")
 
@@ -152,6 +177,20 @@ def turn_usd() -> float:
     """The same switch, default and parsing as v1's per-request cap (budget.turn_cap_usd)."""
     from api.services.uct_agent import budget
     return budget.turn_cap_usd()
+
+
+def fastpath_mode() -> str:
+    """"yield" only when UCT_AGENT_V2_FASTPATH_YIELD_ENABLED is exactly "1"; otherwise "all" (today). The config names the
+    yield only when the structured ask is on too (UCT_AGENT_V2_ASK_ENABLED=1): under the yield the readers' local asks
+    (clarify-target, clarify-count) are dropped, so v2 must be able to ask."""
+    return "yield" if os.environ.get(FASTPATH_ENV, "") == "1" else "all"
+
+
+def target_check_mode() -> str | None:
+    """None (off) | "card" (default) | "apply": the v2 target check, and what an insisted soft objection becomes."""
+    if os.environ.get(TARGET_CHECK_ENV, "") != "1":
+        return None
+    return "apply" if os.environ.get(TARGET_CHECK_INSIST_ENV, "") == "apply" else "card"
 
 
 def ask_enabled() -> bool:
@@ -269,13 +308,26 @@ def lean_description(a: dict) -> str:
     return d[cut + 2:] if d.startswith(a["name"] + "(") and cut > 0 else d
 
 
+#: DECLARED ROLES (option 3, UCT_AGENT_TARGET_ROLES_ENABLED): the target kinds that are charts or live on one - their tools
+#: carry an optional `reference` (the chart the member named ONLY as the model to follow); never a query
+CHART_TARGET_KINDS = frozenset({"chart", "indicatorEdits", "indicators", "drawing", "drawingBoards", "chartTemplates"})
+REFERENCE_DESC = "ref of a chart named only as the model to follow, else null"
+
+
+def declares_reference(a: dict) -> bool:
+    return t1.target_roles_enabled() and a.get("target") in CHART_TARGET_KINDS and not a.get("query")
+
+
 def cap_tool(a: dict, lean: bool = False) -> dict:
     """One capability as a strict tool (search layout: every one, deferred; index layout: only once loaded, lean)."""
+    props = {"target": {"type": "string", "description": "a ref from <workspace_context> (or the `as` name of a step earlier in this turn)"},
+             "args": t1.model_safe_schema(a["args"])}
+    required = ["target", "args"]
+    if declares_reference(a):
+        props["reference"] = {"type": ["string", "null"], "description": REFERENCE_DESC}
+        required.append("reference")
     return {"name": tool_name(a["name"]), "description": (lean_description(a) if lean else _description(a))[:1500],
-            "input_schema": {"type": "object",
-                             "properties": {"target": {"type": "string", "description": "a ref from <workspace_context> (or the `as` name of a step earlier in this turn)"},
-                                            "args": t1.model_safe_schema(a["args"])},
-                             "required": ["target", "args"], "additionalProperties": False},
+            "input_schema": {"type": "object", "properties": props, "required": required, "additionalProperties": False},
             "strict": True}
 
 
@@ -481,6 +533,49 @@ def undo_claim_unbacked(steps: list[dict], text: str) -> bool:
     return not undos or any(s.get("status") != "done" for s in undos)
 
 
+def _note_refused(state: dict, cap: dict, target: Any, why: str) -> None:
+    """A capability call the SERVER refused (no step, nothing shown to the member): kept for the turn's Not-done lines."""
+    state.setdefault("server_refused", []).append({"at": len(state["steps"]), "round": state.get("round", 0), "action": cap["name"],
+                                                   "target": target if isinstance(target, str) else None, "why": why})
+
+
+def not_done_lines(state: dict) -> list[str]:
+    """HONEST COMPLETION: ONE fixed sentence per thing the member asked for that did not happen — per (action, target) —
+    carrying the FINAL reason (AUDIT-2 12-08). The rule, over every attempt of the turn in the order it happened (each step,
+    and each capability call the server refused):
+      * the LATEST attempt on an (action, target) decides: done / query / a card still waiting or declined by the member /
+        a step the browser's excluded-chart gate left out (`excluded`, AUDIT-2 W1 — the member was told there) → no line;
+        refused / failed / timed out / never reported back → a line with ITS reason;
+      * an attempt whose target was no ref at all (the server refused it as an unknown target) is the model correcting
+        itself when it RETRIES: a later attempt of the same action in a LATER round supersedes it, and that attempt's own
+        outcome is what counts (a parallel call in the same round is another thing asked for).
+    Never the model's words."""
+    steps = state.get("steps") or []
+    valid = set(state.get("valid_refs") or ()) | set(state.get("aliases") or ())
+    attempts = []                                   # (order, action, target, why | None, round)
+    for i, s in enumerate(steps):
+        missed = s.get("status") in ("refused", "failed", "timeout", "sent") and not s.get("declined") and not s.get("excluded")
+        attempts.append(((i, 1), s["action"], s.get("target"), (s.get("why") or NOT_DONE_TIMEOUT) if missed else None, s.get("round", 0)))
+    for r in state.get("server_refused") or []:    # refused before the step it would have been (`at` steps existed then)
+        attempts.append(((r["at"], 0), r["action"], r["target"], r["why"], r.get("round", 0)))
+    attempts.sort(key=lambda a: a[0])
+    final: dict = {}
+    for k, (_, action, target, why, rnd) in enumerate(attempts):
+        # (AUDIT-2 S1) a RETRY is a later attempt in a LATER round: the model only sees the unknown-target error in the next
+        # round, so a parallel call of the same action in the SAME round is another thing asked for, never a correction
+        if why is not None and target not in valid and any(a[1] == action and a[4] > rnd for a in attempts[k + 1:]):
+            why = None                              # a no-ref attempt, superseded by the model's retry of the same action
+        final[(action, target)] = why               # the latest attempt on this (action, target) decides (first-seen order kept)
+    out = []
+    for (action, _target), why in final.items():
+        if why is None:
+            continue
+        cap = (state.get("caps") or {}).get(action) or {}
+        what = _clean(cap.get("summary") or action, 120).rstrip(" .")
+        out.append(f"Not done: {what} — {_clean(why, 240).rstrip(' .')}.")
+    return out[:MAX_NOT_DONE]
+
+
 def _final(state: dict, reply: str, usage_note: str | None = None) -> dict:
     usage = state["usage"]
     _rails(state)
@@ -499,6 +594,9 @@ def _final(state: dict, reply: str, usage_note: str | None = None) -> dict:
     envelope = {"disposition": "answer", "reply": text, "question": None, "ops": [],
                 "unsupported_category": None, "planner": "v2",
                 "steps": [{k: s[k] for k in ("id", "action", "target", "mode", "status")} for s in state["steps"]]}
+    nd = not_done_lines(state)
+    if nd:
+        envelope["not_done"] = nd                       # HONEST COMPLETION: shown and recorded by the browser (steps.js finish)
     return {"envelope": envelope, "usage": usage, "title": None, "paused": False, "turn_token": state["token"]}
 
 
@@ -564,6 +662,9 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
             text, err = step_result_text(cap_o, res)
             state["results"].append(_tool_result(o["tool_use_id"], text, err))
         _settle_step(state, aw["step"], aw["cap"], res)
+        if res["status"] == "refused":                  # the card was not applied: its outcome is on the member's screen
+            for st in [aw["step"], *[o["step"] for o in aw.get("others") or []]]:
+                st["declined"] = True
         text, err = step_result_text(aw["cap"], res)
         state["results"].append(_tool_result(aw["tool_use_id"], text, err))
         outcome = _run_pending_steps(state, on_event, wait_step)
@@ -633,16 +734,30 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     }
 
 
+def _round_limit_reply(state: dict) -> str:
+    """The round cap's sentence: the REAL reason when the last round's tool calls were all refused (a retry loop)."""
+    last = next((m for m in reversed(state.get("messages") or []) if m.get("role") == "user"), {})
+    res = last.get("content")
+    if isinstance(res, list) and res and all(isinstance(r, dict) and r.get("is_error") for r in res):
+        return ROUND_LIMIT_REFUSED
+    return ROUND_LIMIT
+
+
 def _rounds(state: dict, caller, meter, on_event, wait_step) -> dict:
     from api.services.uct_agent import budget
     model_id = state["model"]
     cap_usd = turn_usd()
     while True:
         if state["round"] >= rounds():
-            return _final(state, ROUND_LIMIT, "round_limit")
+            return _final(state, _round_limit_reply(state), "round_limit")
         # a COPY of the transcript: the request's messages are what the model saw, whatever the loop appends later
         kwargs = dict(model=model_id, max_tokens=max_tokens_for(model_id), system=state["system"], tools=list(state["tools"]),
                       messages=list(state["messages"]))
+        # the LAST allowed round, after tool results: no more tools, so the model writes its own reply over every result
+        # (what ran, what was refused and why) instead of a step that could never be reported back
+        last_round = state["round"] >= 1 and state["round"] == rounds() - 1
+        if last_round:
+            kwargs["tool_choice"] = {"type": "none"}
         e = t1.effort_for(model_id)
         if e:
             kwargs["output_config"] = {"effort": e}
@@ -678,7 +793,7 @@ def _rounds(state: dict, caller, meter, on_event, wait_step) -> dict:
         if getattr(resp, "stop_reason", None) == "max_tokens" and not uses:
             return _final(state, text or TRUNCATED, "max_tokens")
         if not uses:
-            return _final(state, text)
+            return _final(state, text or (_round_limit_reply(state) if last_round else ""))
         if state.get("ask") and len(uses) == 1 and uses[0].get("name") == ASK_TOOL:
             asked = _ask_of(uses[0].get("input"))
             if asked is not None:
@@ -721,6 +836,7 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         state["usage"]["rails"]["unknown_actions"] += 1
         return ("result", _tool_result(uid, f"unknown action: {_clean(name, 60)} is not in this member's catalog (ask a domain tool)", True))
     if len(state["steps"]) >= MAX_STEPS_PER_TURN:
+        _note_refused(state, cap, (inp or {}).get("target") if isinstance(inp, dict) else None, NOT_DONE_STEP_LIMIT)
         return ("result", _tool_result(uid, f"step limit: at most {MAX_STEPS_PER_TURN} steps in one turn", True))
     target = inp.get("target") if isinstance(inp, dict) else None
     args = inp.get("args") if isinstance(inp, dict) else None
@@ -736,8 +852,10 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         props = ", ".join(sorted((cap["args"].get("properties") or {})))
         # W1.1 R-01: the capability's own exact-shape example (manifest `shape`), when it declares one
         ex = f", e.g. {_clean(cap.get('shape'), 600)}" if cap.get("shape") else ""
+        _note_refused(state, cap, target, NOT_DONE_ARGS)
         return ("result", _tool_result(uid, f"args off schema for {cap['name']}: give exactly {{{props}}}{ex}", True))
     if not isinstance(target, str) or target not in state["valid_refs"] | state["aliases"] | extra_aliases:
+        _note_refused(state, cap, target, NOT_DONE_TARGET)
         return ("result", _tool_result(uid, "unknown target: use a ref from <workspace_context> (or an `as` name declared earlier in this turn)", True))
     if cap["name"] == "study.run" and not state.get("study_dates_asked"):
         # ⛔ 2026-12-03: the member's words name a time bound the plan does not carry. ONE tool error the model can act
@@ -747,12 +865,18 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         if why:
             state["study_dates_asked"] = True
             _rails(state)["study_dates"] += 1
+            _note_refused(state, cap, target, NOT_DONE_DATES)
             return ("result", _tool_result(uid, why, True))
     mode = ("apply" if cap["name"] == UNDO_ACTION
             else "query" if cap.get("query") else ("propose" if cap["name"] in state["guarded"] else "apply"))
     if state["researched"] and mode != "query":
+        _note_refused(state, cap, target, NOT_DONE_RESEARCH)
         return ("result", _tool_result(uid, NO_CHANGE_AFTER_RESEARCH, True))
     step = {"id": None, "round": state["round"], "action": cap["name"], "target": target, "args": args, "mode": mode, "status": "sent"}
+    # DECLARED ROLES (option 3): a declared reference that is a valid ref rides on the step (else nothing: master's step)
+    ref = inp.get("reference") if isinstance(inp, dict) else None
+    if declares_reference(cap) and isinstance(ref, str) and ref in state["valid_refs"] | state["aliases"]:
+        step["reference"] = ref
     return ("step", uid, cap, step)
 
 
@@ -810,7 +934,8 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
         step["id"] = f"s{len(state['steps']) + 1}"
         state["steps"].append(step)
         if on_event is not None:
-            ev = {"t": "step", "turnId": state["token"], **{k: step[k] for k in ("id", "round", "action", "target", "args", "mode")}}
+            ev = {"t": "step", "turnId": state["token"], **{k: step[k] for k in ("id", "round", "action", "target", "args", "mode")},
+                  **({"reference": step["reference"]} if step.get("reference") else {})}
             if gid:
                 ev["group"] = {"id": gid, "index": i, "size": len(group)}
             on_event(ev)
@@ -821,10 +946,24 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
         state["usage"]["stages"]["steps"].append(t1._ms(t0))
         if res is None:
             step["status"] = "timeout"
+            # the results that DID come back are what happened: settled before stopping (a done step is never left "sent")
+            for (_u, cap_r, step_r), r in zip(group, results):
+                if r.get("status") == "proposed":
+                    step_r["status"] = "proposed"
+                else:
+                    _settle_step(state, step_r, cap_r, r)
             if call_deadline.expired():                  # the wait ended because the turn did
                 return _final(state, TURN_DEADLINE, "turn_deadline")
             return _final(state, STEP_TIMEOUT, "step_timeout")
         results.append(dict(res))
+    # ONE QUESTION A TURN (V2-FUNDAMENTALS double-question gap; with ask_member offered): a browser screen already ASKED the
+    # member (the step result says `asked`) — the turn ends here with no reply of the model's, so the member never gets a
+    # second question in the same turn. Their answer is the next message. (Without the ask tool: the loop goes on, as before.)
+    if state.get("ask") and any(r.get("asked") is True for r in results):
+        for (uid, cap, step), r in zip(group, results):
+            _settle_step(state, step, cap, r)
+        _rails(state)["asked_by_ui"] = _rails(state).get("asked_by_ui", 0) + 1
+        return _final(state, "", "asked_by_ui")
     if any(r.get("status") == "proposed" for r in results):
         # the group (or one step of it) became ONE approval card: the loop pauses; the card's outcome settles every
         # step that waits on it
@@ -858,6 +997,13 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
 def _settle_step(state: dict, step: dict, cap: dict, res: dict) -> None:
     status = str(res.get("status") or "")
     step["status"] = status if status in ("done", "query", "refused", "failed") else "failed"
+    if step["status"] in ("refused", "failed"):
+        # UCT's own outcome text (the browser's executor wrote it), for the turn's Not-done line; never sent to the model here
+        step["why"] = _clean(res.get("refusal") or res.get("receipt"), 240) or "the step did not take effect"
+    # AUDIT-2 P2 / W1 (12-09): a step the browser's excluded-chart gate left out before it ran — the distinct marker, never its
+    # words. The gate's own line already told the member it was left out, so not_done_lines says nothing more about it.
+    if step["status"] == "refused" and res.get("excluded") is True:
+        step["excluded"] = True
     alias = (step.get("args") or {}).get("as")
     if step["status"] == "done" and isinstance(alias, str) and alias:
         state["aliases"].add(alias)

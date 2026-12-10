@@ -109,7 +109,7 @@
    "name": "chart.setSession",
    "domain": "chart",
    "target": "chart",
-   "summary": "Show or hide pre/post-market (extended hours) on one chart.",
+   "summary": "Show or hide pre/post-market (extended hours) on one chart, or add the overnight session too (24H, 8 PM to 4 AM ET).",
    "hints": null,
    "args": {
     "type": "object",
@@ -118,7 +118,8 @@
       "type": "string",
       "enum": [
        "regular",
-       "extended"
+       "extended",
+       "overnight"
       ]
      }
     },
@@ -6888,7 +6889,7 @@
    "name": "chartReplay.playback",
    "domain": "chartReplay",
    "target": "chart",
-   "summary": "The replay step bar on a chart (its toolbar’s Replay button; the same one replay as Replay Mode, shown on every chart): start it, play, pause, step forward or back by bars (a trading day on intraday), jump to its first or last bar or to a date, speed 1× / 2× / 5× / 10×, exit. A view only; nothing is saved. Undo for start, exit, steps, jumps and speed; none for play / pause.",
+   "summary": "The replay step bar on a chart (its toolbar’s Replay button; the same one replay as Replay Mode, shown on every chart): start it, play, pause, step forward or back by bars (one candle on every timeframe), jump to its first or last bar or to a date, speed 1× / 2× / 5× / 10×, exit. A view only; nothing is saved. Undo for start, exit, steps, jumps and speed; none for play / pause.",
    "hints": "op: enter (start / open the bar replay) | play (resume) | pause | forward | back (bars = how many, 1 when unsaid; \"next bar\" = forward 1) | first | last | date (date = YYYY-MM-DD or a day word: scrub there) | speed (speed = 1, 2, 5 or 10) | exit. bars / date / speed null unless their op. \"Replay as of <date>\" / \"go back to <date>\" / Replay Mode = chart.replay (the cutoff). \"Next bar\" / step with NO bar replay on = chartSetup.stepBars. Replaying a tutorial, video or alert is not this.",
    "args": {
     "type": "object",

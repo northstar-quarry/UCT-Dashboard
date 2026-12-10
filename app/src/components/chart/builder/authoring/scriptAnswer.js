@@ -35,6 +35,8 @@
 // with the cap said in a line. Rails: `scriptCheckCap.test.js`. (The cap's module is loaded with the engine, never at
 // first open.)
 
+import { DRAWINGS_NOTE, drawingLossOf } from '../memberPane/drawingLoss.js'
+
 /** The authoring check's main-thread cap, in ms: the translator's old 10 s window (see the note above). */
 export const SCRIPT_CHECK_CAP_MS = 10000
 /** The headline of a check this window could not make (the engine did not load, a check threw, the cap ran out). */
@@ -98,25 +100,11 @@ export function verdictFrom(status, pane) {
   }
 }
 
-/** The name the engine gives a disclosure about a script's drawings (`engine/ast/objectLoss.js`,
- *  `DRAWING_NOTE_NAME`). A copy, because this module loads the engine only when a script arrives;
- *  `scriptAnswer.test.js` holds it equal to the engine's. */
-export const DRAWINGS_NOTE = 'Drawings'
 /** What the dock leads with when the plots run and the drawings were lost. */
 export const LOST_DRAWINGS_HEADLINE = 'Its plots run on the chart, but its drawings are not all drawn'
-
-/**
- * What the lane that took this script says it could NOT carry of its drawings, in the engine's own
- * words, or null. A document whose RUN owns its drawings carries a disclosure of the same name that
- * is not a loss ("made by the same bar-by-bar run"), so that one is never read as one.
- */
-export function drawingLossOf(pane) {
-  const def = pane && pane.definition
-  if (!def || !def.meta || !Array.isArray(def.meta.disclosures)) return null
-  if (def.compute && def.compute.objects === true) return null
-  const d = def.meta.disclosures.find((x) => x && x.name === DRAWINGS_NOTE && typeof x.note === 'string' && x.note.trim())
-  return d ? clean(d.note) : null
-}
+// ⭐ (2026-12-09) `DRAWINGS_NOTE` and `drawingLossOf` live in `memberPane/drawingLoss.js`, so the door's server-side
+// self-check (`doorVerify/doorVerifyDrawings.js`) asks the SAME question without loading this module's lazy graph
+export { DRAWINGS_NOTE, drawingLossOf }
 
 /** `{pine, errors, round}` as it goes back to the door, or null when there is nothing to send. */
 export function refusalOf(pine, verdict, round) {

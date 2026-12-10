@@ -109,10 +109,13 @@ function isApplied(settings, theme) {
  * `canApplyAll` is true). Applies and closes so the user immediately sees the
  * reskinned chart behind the (now dismissed) blur.
  */
-export default function ChartThemesModal({ open, onClose, onApply, canApplyAll = false, canApplyAllWidgets = false, currentSettings = null, themeVars = null, variant = 'chart' }) {
+export default function ChartThemesModal({ open, onClose, onApply, canApplyAll = false, currentSettings = null, themeVars = null, variant = 'chart' }) {
   // 'widget' variant: opened from a non-chart widget's ⚙ settings. Same gallery, but
-  // the copy + scope reads "this widget" and the chart-only "All charts" scope is gone.
-  const isWidget = variant === 'widget'
+  // the copy reads "this widget" and the chart-only "All charts" scope is gone.
+  // 'board' variant (owner 12-09): Widget settings → Board → Colors. Every pick themes every widget
+  // ('allwidgets'); it is the ONLY place that scope is offered.
+  const isBoard = variant === 'board'
+  const isWidget = variant === 'widget' || isBoard
   const [family, setFamily] = useState('all')
   const [query, setQuery] = useState('')
   // The apply scope STICKS across opens (owner request) — a member who picks
@@ -137,8 +140,8 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
   useEffect(() => { if (open) { setFamily('all'); setQuery('') } }, [open])
   // A scope is only honored when the surface actually supports it — clamp at read
   // time so a stale scope can never fall through to the wrong target.
-  const effScope = (scope === 'allwidgets' && canApplyAllWidgets) ? 'allwidgets'
-    : (scope === 'all' && canApplyAll) ? 'all'
+  const effScope = isBoard ? 'allwidgets'
+    : (scope === 'all' && canApplyAll && !isWidget) ? 'all'
     : 'one'
 
   const shown = useMemo(() => {
@@ -158,7 +161,7 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
         <div className={styles.header}>
           <div className={styles.titleWrap}>
             <span className={styles.title}>{isWidget ? 'UCT Themes' : 'UCT Chart Themes'}</span>
-            <span className={styles.subtitle}>{isWidget ? 'Pick a look — this widget’s data and layout stay put.' : 'Pick a look — your indicators, timeframes and layout stay put.'}</span>
+            <span className={styles.subtitle}>{isBoard ? 'Pick a look for every widget on this board — their data and layout stay put.' : isWidget ? 'Pick a look — this widget’s data and layout stay put.' : 'Pick a look — your indicators, timeframes and layout stay put.'}</span>
           </div>
           <button type="button" className={styles.close} onClick={onClose} aria-label="Close">✕</button>
         </div>
@@ -204,10 +207,14 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
         </div>
 
         <div className={styles.footer}>
+          {/* One place for each scope (owner 12-09): a widget's gallery themes that widget; every widget is themed
+              from Widget settings → Board (the 'board' variant); a chart's gallery themes this chart or all charts. */}
+          {isBoard ? <span className={styles.footLabel}>Applies to every widget on this board. Charts keep their own.</span>
+            : isWidget ? <span className={styles.footLabel}>Applies to this widget. For every widget: Widget settings → Board.</span>
+            : (<>
           <span className={styles.footLabel}>Apply to:</span>
           <div className={styles.scopeSeg} data-guide="chartThemes.scope">
-            <button type="button" className={`${styles.scopeBtn} ${effScope === 'one' ? styles.scopeOn : ''}`} onClick={() => setScope('one')}>{isWidget ? 'This widget' : 'This chart'}</button>
-            {!isWidget && (
+            <button type="button" className={`${styles.scopeBtn} ${effScope === 'one' ? styles.scopeOn : ''}`} onClick={() => setScope('one')}>This chart</button>
             <button
               type="button"
               className={`${styles.scopeBtn} ${effScope === 'all' ? styles.scopeOn : ''}`}
@@ -216,16 +223,8 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
               disabled={!canApplyAll}
               title={canApplyAll ? 'Apply the next pick to every chart in the layout' : 'Available on the Charts workspace'}
             >All charts</button>
-            )}
-            <button
-              type="button"
-              className={`${styles.scopeBtn} ${effScope === 'allwidgets' ? styles.scopeOn : ''}`}
-              data-guide="chartThemes.scope.allwidgets"
-              onClick={() => canApplyAllWidgets && setScope('allwidgets')}
-              disabled={!canApplyAllWidgets}
-              title={canApplyAllWidgets ? 'Apply to every widget in the layout — watchlist, breadth, fundamentals, and the rest' : 'Available on the Charts workspace'}
-            >All widgets</button>
           </div>
+          </>)}
           <span className={styles.footHint}>{CHART_THEMES.length} themes</span>
         </div>
       </div>

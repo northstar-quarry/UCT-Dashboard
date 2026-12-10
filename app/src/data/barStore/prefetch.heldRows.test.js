@@ -103,4 +103,19 @@ describe('prefetch.heldRows', () => {
     expect(pf.heldRows('AAA', 'D', { answered: true })).toBe(0)  // a local copy, whatever `answered` says
     expect(pf.heldRows('AAA', 'D')).toBe(3000)                   // without the option: what is held
   })
+
+  // (2026-12-09, the paired A/B of #4348) INTRADAY: the entry's own answer of this page counts after its ask's network record
+  // was collected (prefetch `_answeredHere`); a copy no server answer reduced (saved, lake, device) still never does
+  it('with answered, intraday: the entry\'s own server answer counts without the network record; a local copy never', () => {
+    const store = stubStore()
+    const pf = createPrefetch({ store })
+    const key = pf.keyFor('AAA', '60', { showExtended: true })
+    store.held.set(key, { bars: rows(200), developing: null, restSeen: true })
+    expect(pf.heldRows('AAA', '60', { showExtended: true, answered: true })).toBe(200)
+    store.filling.add(key)
+    expect(pf.heldRows('AAA', '60', { showExtended: true, answered: true })).toBe(0)   // a window still landing: never
+    store.filling.delete(key)
+    store.held.set(key, { bars: rows(200), developing: null, restSeen: false })
+    expect(pf.heldRows('AAA', '60', { showExtended: true, answered: true })).toBe(0)   // a local copy
+  })
 })

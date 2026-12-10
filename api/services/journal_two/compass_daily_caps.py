@@ -51,6 +51,13 @@ PRE_TRADE_VERDICT = Door(
     "You've hit today's pre-trade verdict limit — it resets at midnight ET.")
 
 
+# Ask and pin (the Journal boards' ask bar): one short model call per question. 60 a day is far
+# past a member thinking out loud, and stops a stuck client.
+ASK_WIDGET = Door(
+    "journal_ask_widget", "JOURNAL_ASK_WIDGET_DAILY_CAP", 60,
+    "You have reached today's limit for questions. It resets at midnight New York time.")
+
+
 def cap(door: Door) -> int:
     """The door's ceiling, read now from its env var."""
     raw = os.environ.get(door.env)

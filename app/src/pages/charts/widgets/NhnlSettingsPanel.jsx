@@ -29,7 +29,7 @@ export default function NhnlSettingsPanel({ settings: s, onChange, onReset, onCl
   title = 'Highs / lows settings', showLogos = null, onToggleLogos = null, widgetType = 'nhnl',
   upLabel = 'Highs', upHint = 'green side', downLabel = 'Lows', downHint = 'red side' }) {
   const panelRef = useRef(null)
-  const { docked, resetLabel, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
+  const { docked, resetLabel, portalTarget } = useDockedPanel({ onReset })   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)
   const [activeTarget, setActiveTarget] = useState(null)
   const [colorPos, setColorPos] = useState(null)
@@ -107,7 +107,7 @@ export default function NhnlSettingsPanel({ settings: s, onChange, onReset, onCl
         <div className={styles.head}>
           {!docked && <span className={styles.title}>{title}</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore settings to defaults">{resetLabel}</button>
+            {resetLabel && <button className={styles.uReset} onClick={onReset} title="Restore settings to defaults">{resetLabel}</button>}
             {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>

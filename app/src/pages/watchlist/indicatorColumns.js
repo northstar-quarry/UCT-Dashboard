@@ -65,3 +65,31 @@ export function toScanColumns(columns, keys, syms) {
   }
   return out
 }
+
+// ─── ⭐ (2026-12-09) A LINK THAT OPENS THE SCREENER WITH ONE INDICATOR COLUMN ADDED ───
+// Create Indicator's save receipt ("Use as a screener column") links here; the Screener (`ScannerShell.jsx`) adds the
+// column to the member's kept columns (`IndicatorColumnsPicker`'s store) and takes the word out of the address.
+export const SCREENER_COLUMN_PARAM = 'indicatorColumn'
+
+/** `/screener?indicatorColumn=<key>` for a well-formed indicator column key, else null. */
+export function screenerColumnHref(key) {
+  return isIndicatorColumnKey(key) ? `/screener?${SCREENER_COLUMN_PARAM}=${encodeURIComponent(key)}` : null
+}
+
+/** The indicator column a page address asks for, or null (a malformed key is ignored, never added). */
+export function columnFromSearch(search) {
+  try {
+    const v = new URLSearchParams(search || '').get(SCREENER_COLUMN_PARAM)
+    return isIndicatorColumnKey(v) ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** `keys` with `key` added last (unchanged when already kept); past `cap` the oldest go first. */
+export function withIndicatorColumn(keys, key, cap = Infinity) {
+  const kept = Array.isArray(keys) ? keys : []
+  if (!isIndicatorColumnKey(key) || kept.includes(key)) return kept
+  const out = [...kept, key]
+  return out.length > cap ? out.slice(out.length - cap) : out
+}

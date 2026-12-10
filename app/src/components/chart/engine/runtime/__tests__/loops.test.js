@@ -173,20 +173,18 @@ describe('the for loop', () => {
       + 'plot(s)\n')).toEqual(all(12))
   })
 
-  it('⛔ a v6 body that grows the array its bound reads is REFUSED, never walked once', () => {
+  it('⛔ a v6 body that grows the array its bound reads never ends: the run stops by name', () => {
     // The array starts with 2 elements; the body pushes one per iteration.
-    // ⚰️ This asserted the read-once answer (3) under `//@version=6`. Pine 6
-    // re-reads the `to` bound before every pass (v6 migration guide), so that
-    // was an unwitnessed semantic served; it is refused by name until a capture
-    // pins the per-pass rule (P3 WS-A). The read-once rule stands for v5 and is
-    // railed in `p3WsaForBoundAndStatements.test.js`.
+    // ⭐ CENSUS-RT-LOOP — v6 re-reads the `to` bound before every pass (User Manual v6, Loops). A body that
+    // grows the array by one each pass never lets the counter reach the bound, so the run stops BY NAME at
+    // the engine ceiling: never the read-once walk of the entry size, never a truncated sum.
     expect(() => runPine(
       'a = array.from(1.0, 2.0)\n'
       + 'float s = 0.0\n'
       + 'for i = 0 to array.size(a) - 1\n'
       + '    s := s + array.get(a, i)\n'
       + '    array.push(a, 9.0)\n'
-      + 'plot(s)\n')).toThrow(/Pine 6 re-reads/)
+      + 'plot(s)\n')).toThrow(/INSTRUCTIONS_PER_BAR_EXCEEDED|LOOP_ITERATIONS|ARRAY_ELEMENTS_EXCEEDED/)
   })
 
   it('walks an array — the shape a watchlist parse is made of', () => {

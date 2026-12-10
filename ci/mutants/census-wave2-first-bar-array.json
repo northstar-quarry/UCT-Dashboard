@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A `var` array filled once under `if barstate.isfirst` with values fixed for the run, read below the fill on every bar (census loop:bounds). Each rule, broken once, must turn the synthetic-fixture rail red.",
+ "mutants": [
+  {
+   "id": "FBA-1",
+   "mutant": "no first-bar fill is modelled (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (fits) {",
+   "to": "      if (false && fits) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFirstBarArray.test.js -t \"text cells\"",
+   "expectRed": "text cells"
+  },
+  {
+   "id": "FBA-2",
+   "mutant": "a pushed value that varies by bar is admitted (bar 0's value served forever)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (!pb || !invariant(pb.argToks)) return null",
+   "to": "    if (!pb) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFirstBarArray.test.js -t \"varies by bar\"",
+   "expectRed": "varies by bar"
+  },
+  {
+   "id": "FBA-4",
+   "mutant": "the guard is not checked to be the first bar",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  if (c.length !== 1 || c[0].kind !== 'ident' || c[0].value !== 'barstate.isfirst') return null",
+   "to": "  if (c.length !== 1 || c[0].kind !== 'ident') return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFirstBarArray.test.js -t \"other than the first bar\"",
+   "expectRed": "other than the first bar"
+  },
+  {
+   "id": "FBA-5",
+   "mutant": "the fill's own write stays an unmodelled writer of the binding below it",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "            tail: (prior.tail || []).concat([{ node: p.node, env: scope, at: locate(p.tok) }]),\n            writers: (prior.writers || []).filter((w) => w.stmt !== stmt),",
+   "to": "            tail: (prior.tail || []).concat([{ node: p.node, env: scope, at: locate(p.tok) }]),\n            writers: (prior.writers || []),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFirstBarArray.test.js -t \"numbers\"",
+   "expectRed": "numbers"
+  },
+  {
+   "id": "FBA-6",
+   "mutant": "the binding ABOVE the fill also forgets the fill's write (a read above sees the filled array on bar 0)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "          const prior = env.get(p.name)\n          env.set(p.name, {",
+   "to": "          const prior = env.get(p.name)\n          prior.perBarStmts = perBarWriteStmts\n          env.set(p.name, {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFirstBarArray.test.js -t \"ABOVE the fill\"",
+   "expectRed": "ABOVE the fill"
+  }
+ ]
+}

@@ -65,7 +65,7 @@ from typing import Callable, Optional
 
 from api.services.bar_rollup import TF_TO_SECONDS, tv_bucket_bounds  # noqa: F401 (TF_TO_SECONDS re-export)
 from api.services import trade_conditions
-from api.services import extended_session
+from api.services import extended_session, overnight_session
 
 _logger = logging.getLogger(__name__)
 
@@ -120,9 +120,21 @@ def _session_minute_ok(sym: str, m_ms: int) -> bool:
         ap = _session_applies.get(sym)
         if ap is None:
             ap = _session_applies[sym] = bool(extended_session.applies(sym))
-        return (not ap) or extended_session.inside(int(m_ms) // 1000)
+        if (not ap) or extended_session.inside(int(m_ms) // 1000):
+            return True
+        # ⭐ THE OVERNIGHT SESSION IS LIVE TOO (2026-12-10). From 21:00 to 04:00 ET on a night before a trading day
+        # (`overnight_session.on_tape`) a stock's trades form live bars like any other session's, so a chart in the
+        # 24-hour view builds its candle tick by tick. Nothing stores them (the live store and the REST developing
+        # row keep their own extended-session rule) and a chart in any other view refuses the frame at its store
+        # (app/src/data/barStore/reducer.js `_offSession`). OVERNIGHT_LIVE_FRAMES_DISABLED=1 closes it again.
+        return _overnight_live() and overnight_session.on_tape(int(m_ms) // 1000)
     except Exception:                      # noqa: BLE001 - the gate must never stop the tape
         return True
+
+
+def _overnight_live() -> bool:
+    import os
+    return os.environ.get("OVERNIGHT_LIVE_FRAMES_DISABLED", "").strip() != "1"
 
 
 def _key_for(tf: str, session: str = "rth") -> str:

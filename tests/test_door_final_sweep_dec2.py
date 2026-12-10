@@ -115,7 +115,7 @@ def test_THE_FINDING_T298_the_pine_lane_is_told_no_lane_reads_an_unlisted_fred_i
 # ═══ T211: quarterly revenue is held ═══════════════════════════════════════════════════════════════════════════════
 
 def test_THE_FINDING_T211_quarterly_revenue_said_unserved_is_a_false_claim():
-    said = ("This does not: no single-quarter gross margin series: single quarters derived from TTM differences, "
+    said = ("Not included: no single-quarter gross margin series: single quarters derived from TTM differences, "
             "revenue-weighted; derived quarters need quarterly revenue (EV-FRV-Q0) which this chart's list does not serve.")
     got = data_catalogue.false_claims(said)
     assert [c["ticker"] for c in got] == ["EV-FRV-Q0"]

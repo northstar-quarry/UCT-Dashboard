@@ -24,7 +24,9 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 #: The runtime's per-bar step limit (`app/src/components/chart/engine/runtime/limits.js`, INSTRUCTIONS_PER_BAR).
-STEP_LIMIT = 200_000
+STEP_LIMIT = 25_000_000
+#: (owner ruling 2026-12-10: raised from 200,000 with limits.js; tests/test_reply_claims.py reads limits.js and fails
+#: if the two ever disagree, so this sentence never names a limit the chart does not enforce.)
 #: Steps one loop iteration costs, measured: IM066's 252 x 24 profile loop came to 200,037 steps (about 33 each).
 STEPS_PER_ITERATION = 33
 #: Said once the estimate reaches this share of the limit.
@@ -237,6 +239,22 @@ def pivot_line(source: Any) -> str:
              "drawn on the bar that confirms it, not on the pivot bar")
     return (f"A pivot is confirmed only {bars} after it forms, so it is {where}; until then the newest bars can still "
             "gain one, and once confirmed it does not change.")
+
+
+#: ⭐⭐ (2026-12-09, communication audit D4) a reply that already says when a pivot is known ("confirmed 10 bars late")
+_PIVOT_SAID = re.compile(r"\b\d+\s+bars?\s+(?:late|later|after)\b|\bconfirm(?:ed|s|ation)?\b", re.I)
+
+
+def pivot_already_said(reply: Any, source: Any, prior_source: Any = None) -> bool:
+    """Is `pivot_line` already told? True when the reply says when a pivot is known, or when the working script (an
+    edit's ``prior_source``) made the same pivot calls, so the member was told on the turn that made them."""
+    if isinstance(reply, str) and _PIVOT_SAID.search(reply):
+        return True
+    if isinstance(prior_source, str) and isinstance(source, str):
+        now = sorted(m.group(0) for m in _PIVOT.finditer(source))
+        before = sorted(m.group(0) for m in _PIVOT.finditer(prior_source))
+        return bool(now) and now == before and _defaults(source) == _defaults(prior_source)
+    return False
 
 
 # ── the JS lane: its title follows the edit, and its loops are estimated against the run's deadline ─────────────────

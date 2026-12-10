@@ -1017,8 +1017,10 @@ HAND_BROKEN_KEEP = 60       # bars a broken primary line stays drawn (dashed): t
 HAND_SWING_LEFT = 20        # bars the swing high must dominate on its left
 HAND_SWING_MIN_AGE = 2      # bars since the swing high
 HAND_SWING_MAX_AGE = 80
-HAND_SWING_BROKEN_KEEP = 15
-HAND_MAX_DIST_ATR = 6.0     # an unbroken swing line further than this from price says nothing now
+HAND_SWING_BROKEN_KEEP = 40  # r13 fix 3 (was 15): the team keeps the line price broke out of / down from (18/21 broken
+                             # truth lines were missed at 15)
+HAND_MAX_DIST_ATR = 6.0     # an unbroken swing line further than this from price says nothing now ...
+HAND_JUST_BROKE_BARS = 3    # ... unless a close went through it within this many bars (r13 fix 3: the breakout day)
 HAND_PROM_AGE = 10          # bars: an older origin's line goes through the most prominent lower high, a younger one is
                             # the tangent
 HAND_TOUCH_ATR = 0.35       # x ATR: a 1-bar swing within this of the line touches it
@@ -1027,9 +1029,9 @@ HAND_SUPPORT_TOUCHES = 3
 HAND_SUPPORT_MAX_AGE = 40   # bars: a rising line is the current leg's (a triangle floor, a flag's rail), not a year's
 HAND_SUPPORT_NEAR_ATR = 1.5
 HAND_BO_LOOK = 150          # bars back for the swing high a breakout took out
-HAND_BO_TOUCHES = 3
+HAND_BO_TOUCHES = 3         # (r13: 2 touches added 0.17 marks/chart and no truth line on train; kept at 3)
 HAND_BO_SPAN = 15           # bars from the high to the break
-HAND_BO_KEEP = 10           # bars a breakout line stays drawn
+HAND_BO_KEEP = 30           # bars a breakout line stays drawn (r13 fix 3: was 10)
 HAND_FLAG_MAX_AGE = 30      # bars: a swing line this young over a pullback may get its lower rail (flag / falling wedge)
 HAND_FLAG_CONVERGE = 1.15   # the lower rail may fall at most this much faster than the top rail
 HAND_FLAG_MIN_W = 0.8       # x ATR: the flag's width at its start
@@ -1200,6 +1202,16 @@ def _hand_breakout(V: _View, side):
     return best[1] if best else None
 
 
+def _hand_just_broke(V: _View, L: Line) -> bool:
+    """A close went through L (by more than BODY_TOL) within the last HAND_JUST_BROKE_BARS bars: the line price is
+    breaking out of (down from) today, whatever its distance (r13 fix 3)."""
+    s = 1.0 if L.side == "resistance" else -1.0
+    for k in range(max(L.b + 1, V.last - HAND_JUST_BROKE_BARS + 1), V.last + 1):
+        if s * (V.c[k] - L.at(k)) / V.atr[k] > BODY_TOL:
+            return True
+    return False
+
+
 def _hand_off(x: Line, y: Line) -> bool:
     """The swing line starts where the primary line's last touch is (the hand-off): two lines, both drawn."""
     return x.side == y.side and x.a != y.a and (any(abs(x.a - q) <= 2 for q in y.touches)
@@ -1366,7 +1378,8 @@ def _hand(V: _View, prev_ids: set):
             keep = HAND_BROKEN_KEEP if L.tier == "primary" else HAND_BO_KEEP if L.breakout else HAND_SWING_BROKEN_KEEP
             if L.broke is not None and V.last - L.broke > keep:
                 continue
-            if L.broke is None and L.tier == "swing" and _dist_now(V, L)[0] > HAND_MAX_DIST_ATR:
+            if (L.broke is None and L.tier == "swing" and _dist_now(V, L)[0] > HAND_MAX_DIST_ATR
+                    and not _hand_just_broke(V, L)):
                 continue
             if side == "support" and not L.flat and (
                     len(L.touches) < HAND_SUPPORT_TOUCHES or L.broke is not None or V.last - L.a > HAND_SUPPORT_MAX_AGE
@@ -1400,7 +1413,9 @@ def _hand_flag(V: _View, L: Line):
         return None
     lo = V.l
     k = V.last
-    b0 = int(L.a - 1 + np.argmin(lo[L.a - 1:L.a + 3])) if L.a >= 1 else L.a
+    # r13 fix 4: the rail starts at the flag high's own bar or just after, never the bar before (a gap-up high day's
+    # lower rail starts at the gap-day low, not the pre-gap low: MEDP, U)
+    b0 = int(L.a + np.argmin(lo[L.a:L.a + 3]))
     if k - b0 < 3:
         return None
     js = np.arange(b0 + 3, k + 1)
@@ -1472,6 +1487,9 @@ def find(S, ctx, prev=None) -> dict:
     empty = {"marks": [], "note": None, "card": None, "now": None}
     if ctx.k - ctx.w0 + 1 < MIN_BARS:
         return empty                      # IPOs: too few bars on screen for ATR and swings to mean anything
+    lo = min(S.l[ctx.w0:])
+    if lo > 0 and max(S.h[ctx.w0:]) / lo - 1 < FLAT_TAPE:
+        return empty                      # r15 H14: a flat tape has no trend line (it drew two on a constant series)
     V, chosen = analyse(S, ctx, prev)
     marks = []
     for i, (kind, x, rails) in enumerate(chosen):
@@ -1480,7 +1498,7 @@ def find(S, ctx, prev=None) -> dict:
             marks.append(_flag_mark(V, x, rails[1], pr))
         else:
             marks.append(_channel_mark(V, x, pr) if kind == "channel" else _line_mark(V, x, pr))
-    kept = geometry_filter(marks, [b["t"] for b in S.bars], S.h, S.l, S.c, V.A)
+    kept = unique_ids(geometry_filter(marks, [b["t"] for b in S.bars], S.h, S.l, S.c, V.A))
     out = {"marks": kept, "note": None, "card": None, "now": None}
     if SENS_EXTRAS:
         try:
@@ -1488,6 +1506,23 @@ def find(S, ctx, prev=None) -> dict:
         except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
             out["extra"] = []
     return out
+
+
+FLAT_TAPE = 0.005           # r15 H14: the visible window's whole range under 0.5% of the price: no trend line
+
+
+def unique_ids(marks: list) -> list:
+    """r16 R1: two lines from the same first anchor and side (a broken line and the active one redrawn from the same
+    high) were built with one id, and the validator dropped one silently. A repeated id takes both anchor dates (still
+    stable day to day: anchors are swing dates)."""
+    seen = set()
+    for m in marks:
+        if m["id"] in seen and len(m.get("pts") or []) >= 2:
+            m["id"] = C.mark_id(AREA, m["pts"][0]["d"], m["pts"][1]["d"], m["role"])
+        if m["id"] in seen:
+            m["id"] = "%s:%d" % (m["id"], len(seen))
+        seen.add(m["id"])
+    return marks
 
 
 # v6.13 sensitivity (owner 12/08): the lines a member sees at levels 4-5 of the trend control. The candidate pool (every
@@ -1499,6 +1534,25 @@ SENS_POOL_CAP = 12             # pool lines considered (pool_pick's own order: t
 SENS_TOUCHES_4 = 3             # touches for a level-4 line
 SENS_PRIORITY = {4: 40, 5: 30}  # under every drawn line's priority (PRIORITY ends at 48)
 SENS_DUP_ATR = 1.0             # an extra this near a drawn line today (same side) is that line (compose DUP_LINE_ATR)
+
+
+BREAK_CLOSES = 2               # r15 H7: closes through a pool line (0.25 ATR beyond it) that make it broken
+BREAK_ATR = 0.25
+
+
+def _pool_break(S, x: dict, side: str, k: int, A: float):
+    """The bar of the first close through a pool line after its second anchor, once BREAK_CLOSES closes went through;
+    None while it holds."""
+    a, b, pa, sl = x["a"], x["b"], x["pa"], x["slope"]
+    first, n = None, 0
+    for j in range(b + 1, k + 1):
+        v = pa + sl * (j - a)
+        if (side == "support" and S.c[j] < v - BREAK_ATR * A) or (side == "resistance" and S.c[j] > v + BREAK_ATR * A):
+            n += 1
+            first = j if first is None else first
+            if n >= BREAK_CLOSES:
+                return first
+    return None
 
 
 def sens_extras(S, ctx, drawn: list) -> list:
@@ -1513,36 +1567,86 @@ def sens_extras(S, ctx, drawn: list) -> list:
         for key in ("now", "upper_now", "lower_now"):
             if isinstance(d.get(key), (int, float)):
                 near_drawn.append(float(d[key]))
-    out, seen = [], set()
+    out, seen, used = [], set(), []
     for x in pool_pick(S, k, SENS_POOL_CAP):
-        side = x["side"]
-        flat = abs(x["slope"]) < POOL_FLAT * A
-        if flat:
-            label = "Support line" if side == "support" else "Resistance line"
-        elif side == "support":
-            label = "Uptrend line" if x["slope"] > 0 else "Support line"
-        else:
-            label = "Downtrend line" if x["slope"] < 0 else "Resistance line"
         if any(abs(x["now"] - q) <= SENS_DUP_ATR * A for q in near_drawn):
             continue
-        a_d, b_d = S.t(x["a"]), S.t(x["b"])
-        word = "lows" if side == "support" else "highs"
         lvl = 4 if x["touch"] >= SENS_TOUCHES_4 else 5
-        text = "Line through the %s and %s %s: %d touches. Now near %s; a close %s it breaks it." % (
-            C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], C.px(x["now"]), "under" if side == "support" else "over")
-        m = K.mark(AREA, "line", side, label, anchors=(a_d, b_d, side), priority=SENS_PRIORITY[lvl], status="active",
-                   hover_title=label, hover_text=text, pts=[(a_d, x["pa"]), (b_d, x["pb"])], d1=None, dash=False,
-                   ext_to=None,
-                   detail={"scale": "linear", "side": side, "trend": ("up" if x["slope"] > 0 else "down"),
-                           "tier": "pool", "touches": x["touch"], "now": C.rp(x["now"]),
-                           "slope": round(x["slope"], 6), "broken": None, "extend_bars": EXTEND_BARS})
+        m = _pool_mark(S, x, A, ref, lvl, SENS_PRIORITY[lvl])
         if m["id"] in seen or not line_geometry(m, dates, S.h, S.l, S.c, A)["ok"]:
             continue
         m["sens"] = lvl
         seen.add(m["id"])
+        used.append(x)
         near_drawn.append(float(x["now"]))
         out.append(m)
+    if SENS5_ALL:
+        out += _level5_lines(S, k, A, ref, drawn, seen, used)
     return out
+
+
+# r20 B6b (owner 12/09: "even the highest sensitivity misses a lot"): level 5 shows every pool line, not the 12 the
+# level-4 pass reads through the v11 proof. Of the 46 trader lines level 5 missed on the train charts, 16 were in the
+# pool past the cap of 12 and 12 were read but cut by the proof (3 touches or a 15-bar span: a 3-8 bar flag line is
+# neither) or by being near a drawn line TODAY though it starts somewhere else. Here a line is kept unless it IS a line
+# already shown (_pool_dup: same price today AND at its first anchor) or shares both anchors with a drawn line.
+SENS5_ALL = True
+SENS5_POOL_CAP = 40            # pool lines read for level 5
+SENS5_MAX = 12                 # level-5 lines at most (common.BUDGET sens trend[4] caps the area in all)
+SENS5_PRIORITY = 20            # under every level-4 extra (SENS_PRIORITY 5: 30)
+
+
+def _level5_lines(S, k: int, A: float, ref: str, drawn: list, seen: set, used: list) -> list:
+    anchors = {tuple(q["d"] for q in (m.get("pts") or [])[:2]) for m in drawn}
+    out = []
+    for x in pool_pick(S, k, SENS5_POOL_CAP):
+        if len(out) >= SENS5_MAX:
+            break
+        if (S.t(x["a"]), S.t(x["b"])) in anchors or any(_pool_dup(x, y, A) for y in used):
+            continue
+        m = _pool_mark(S, x, A, ref, 5, max(5, SENS5_PRIORITY - len(out)))
+        if m["id"] in seen:
+            continue
+        m["sens"] = 5
+        m["detail"]["l5"] = True
+        seen.add(m["id"])
+        used.append(x)
+        out.append(m)
+    return out
+
+
+def _pool_mark(S, x: dict, A: float, ref: str, lvl: int, priority: int) -> dict:
+    """One pool line as a trend mark (active, or broken and dashed to its break)."""
+    k = S.n - 1
+    side = x["side"]
+    flat = abs(x["slope"]) < POOL_FLAT * A
+    if flat:
+        label = "Support line" if side == "support" else "Resistance line"
+    elif side == "support":
+        label = "Uptrend line" if x["slope"] > 0 else "Support line"
+    else:
+        label = "Downtrend line" if x["slope"] < 0 else "Resistance line"
+    a_d, b_d = S.t(x["a"]), S.t(x["b"])
+    word = "lows" if side == "support" else "highs"
+    text = "Line through the %s and %s %s: %d touches. Now near %s; a close %s it breaks it." % (
+        C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], C.px(x["now"]), "under" if side == "support" else "over")
+    m = K.mark(AREA, "line", side, label, anchors=(a_d, b_d, side), priority=priority, status="active",
+               hover_title=label, hover_text=text, pts=[(a_d, x["pa"]), (b_d, x["pb"])], d1=None, dash=False,
+               ext_to=None,
+               detail={"scale": "linear", "side": side, "trend": ("up" if x["slope"] > 0 else "down"),
+                       "tier": "pool", "touches": x["touch"], "now": C.rp(x["now"]),
+                       "slope": round(x["slope"], 6), "broken": None, "extend_bars": EXTEND_BARS})
+    brk = _pool_break(S, x, side, k, A)
+    if brk is not None:
+        # r15 H7: a pool line price has closed through is drawn as broken (dashed, to the break), never as an
+        # active resistance under price / support over it
+        m["status"], m["dash"], m["ext_to"] = "broken", True, S.t(brk)
+        m["detail"]["broken"] = S.t(brk)
+        m["hover"]["title"] = ("%s · broken %s" % (label, C.md(S.t(brk), ref)))[:K.HOVER_TITLE_MAX]
+        m["hover"]["text"] = ("Line through the %s and %s %s: %d touches. Closed %s it %s." % (
+            C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], "under" if side == "support" else "over",
+            C.md(S.t(brk), ref)))[:K.HOVER_TEXT_MAX]
+    return m
 
 
 # ------------------------------------------------------------------------------------------- v11 line geometry
@@ -1632,10 +1736,68 @@ def line_geometry(m: dict, dates, h, l, c, a: float, any_side_fresh: bool = Fals
     return dict(out, ok=False, why="unproved (%d touches over %d bars)" % (n_t, span))
 
 
+TOUCH_ON_LINE_ATR = 0.5     # r16 R2: a claimed touch is a bar whose wick is within 0.5 ATR of the line (or the line is
+TOUCH_IN_BAR_ATR = 0.2      # inside the bar's range +- 0.2 ATR); a line kept from an older fit re-proves every touch
+MAX_DIST_NOW = 0.40         # r16 R2: a line whose value today is more than 40% from the close is not drawn (AMBA kept
+                            # broken lines 60%+ away); the pool's own cap (POOL_MAX_DIST)
+
+
+def _line_fn(m: dict, ix: dict):
+    pts = m.get("pts") or []
+    if len(pts) < 2 or pts[0].get("d") not in ix or pts[-1].get("d") not in ix:
+        return None
+    i0, i1 = ix[pts[0]["d"]], ix[pts[-1]["d"]]
+    p0, p1 = float(pts[0]["p"]), float(pts[-1]["p"])
+    if i1 == i0 or p0 <= 0 or p1 <= 0:
+        return None
+    if (m.get("detail") or {}).get("scale") == "log":
+        import math
+        a0, a1 = math.log(p0), math.log(p1)
+        return lambda i: math.exp(a0 + (a1 - a0) * (i - i0) / (i1 - i0))
+    return lambda i: p0 + (p1 - p0) * (i - i0) / (i1 - i0)
+
+
+def verify_touches(m: dict, dates, h, l, c, a: float) -> bool:
+    """r16 R2: keep only the claimed touches that are ON the line today (a line kept from an older fit carried the touch
+    dates of another fit); False when the line sits more than MAX_DIST_NOW from the close today (not drawn). Edits
+    detail.touches in place. Pure over the bars."""
+    ix = {d: i for i, d in enumerate(dates)}
+    f = _line_fn(m, ix)
+    if f is None:
+        return True
+    k = len(dates) - 1
+    if c[k] > 0 and abs(f(k) / c[k] - 1) > MAX_DIST_NOW:
+        return False
+    d = m.get("detail") or {}
+    side = m.get("role") if m.get("role") in ("support", "resistance") else d.get("base")
+    tl = d.get("touches")
+    lst = tl.get("base") if isinstance(tl, dict) else tl
+    if not isinstance(lst, list):
+        return True
+
+    def on(dt):
+        j = ix.get(dt)
+        if j is None:
+            return True
+        v = f(j)
+        ref = l[j] if side == "support" else h[j]
+        return abs(ref - v) <= TOUCH_ON_LINE_ATR * a or l[j] - TOUCH_IN_BAR_ATR * a <= v <= h[j] + TOUCH_IN_BAR_ATR * a
+
+    good = [x for x in lst if not isinstance(x, str) or on(x)]
+    if len(good) != len(lst):
+        m["detail"] = dict(d, touches=(dict(tl, base=good) if isinstance(tl, dict) else good))
+    return True
+
+
 def geometry_filter(marks: list, dates, h, l, c, a: float, log: Optional[list] = None) -> list:
-    """The trend marks line_geometry passes; each kept mark carries detail.geo (touches / span / trigger)."""
+    """The trend marks line_geometry passes; each kept mark carries detail.geo (touches / span / trigger). r16 R2: the
+    claimed touches are re-proved first (verify_touches) and a line far from price today is not drawn."""
     out = []
     for m in marks:
+        if not verify_touches(m, dates, h, l, c, a):
+            if log is not None:
+                log.append("geometry: %s dropped (over %d%% from the close)" % (m.get("label"), 100 * MAX_DIST_NOW))
+            continue
         g = line_geometry(m, dates, h, l, c, a)
         if not g["ok"]:
             if log is not None:

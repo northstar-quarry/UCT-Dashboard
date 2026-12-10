@@ -50,18 +50,43 @@ THE_FALSE_SENTENCE = "the assistant's change named a part of the indicator that 
 #: (2026-12-04) `envelope:schema` is raised by `check_envelope` (the answer fails the schema) and by `check_not_cut`
 #: (the answer was cut off at the output limit, F022): the one sentence, "not in a form the chart can read ... asking
 #: again usually works", is true of both
-SAME_FINDING_IN_TWO_PLACES = {"model:no-tool", "schema:node", "unsupported:scalar", "envelope:schema"}
+#: (2026-12-10) and, once the scan followed a gate raised through its module constant (`NAMED_GATE`,
+#: `RUNNING_VALUE_GATE`): `named:formula` is raised by `check_named` and `check_named_lines_exact` (a line named for
+#: a checked indicator does not hold its checked formula, read the same way in both: "did not build that named
+#: indicator to UCT's checked formula" is true of each); `unsupported:running-value` by the three running-value checks
+#: (`_refuse_unsettled_running_values`, `_refuse_edits_inside_linked`, `_refuse_closed_running_values`): each refuses
+#: a running value the formula lane cannot hold, and "a kind of running value the assistant cannot write yet" is true
+#: of each
+SAME_FINDING_IN_TWO_PLACES = {"model:no-tool", "schema:node", "unsupported:scalar", "envelope:schema", "named:formula",
+                              "unsupported:running-value"}
+
+
+def module_gate_names(tree):
+    """{NAME: gate} for every module-level `NAME = "<literal>"`: a gate raised through its constant is still raised."""
+    return {node.targets[0].id: node.value.value for node in tree.body
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)}
 
 
 def raisers(source=SOURCE):
-    """{gate: the top-level functions that raise `_Refused` with that gate written as a literal}."""
+    """{gate: the top-level functions that raise `_Refused` with that gate written as a literal, OR through a
+    module-level constant holding the literal (2026-12-10: `BUILD_ANSWERED_GATE` / `LIVE_VALUE_GATE` were raised by
+    name, so the scan saw no owner for them and the rail went red on master). A name it cannot resolve to one literal
+    (a local `gate`, a gate derived with `next(...)` from the table) is not counted: those gates are raised as literals
+    too, where their owner is held."""
+    tree = ast.parse(source)
+    names = module_gate_names(tree)
     out = {}
-    for fn in ast.parse(source).body:
+    for fn in tree.body:
         if isinstance(fn, ast.FunctionDef):
             for node in ast.walk(fn):
-                if (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_Refused" and node.args
-                        and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
-                    out.setdefault(node.args[0].value, set()).add(fn.name)
+                if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_Refused" and node.args):
+                    continue
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    out.setdefault(first.value, set()).add(fn.name)
+                elif isinstance(first, ast.Name) and first.id in names:
+                    out.setdefault(names[first.id], set()).add(fn.name)
     return out
 
 
@@ -98,7 +123,7 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
     # what it read is real: sixteen guard gates (E101 added the intraday read's placement), each with its one owner, and the fourteen ways a reference can be wrong
     # (U-DAILY (e96) added the daily read's two: `check_daily_reads` had borrowed `envelope:reference`)
     raised = raisers()
-    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 62  # (2026-12-07 diag a8476a4) + envelope:one-sided-distance  # (2026-12-07) + envelope:self-verify  # (2026-12-06, a7d0f39 / exam class F) + envelope:mixed-scale, envelope:date-setting-asked  # (2026-12-05) + envelope:named-read-substituted  # (2026-12-04 verify, T149 + a sealed run) + envelope:stub-answer, envelope:removal-unmade  # (2026-12-03, review of #3851) + envelope:compacted-view-edit  # (2026-12-03 regression re-check, T057) + envelope:number-as-yes-no  # (2026-12-02 variety set) + envelope:breakout-includes-bar, envelope:event-as-state, envelope:within-off-by-one  # (2026-12-02, H05 / H40) + envelope:stop-flips-side, envelope:house-rule-added  # (2026-12-02, hidden set H14) + envelope:own-data-not-a-price  # (live re-check 2026-12-02, T129) + envelope:reply-timeframe  # (live re-check of 2026-12-02, T199) + envelope:release-changes  # (review of #3764, H1) + envelope:no-data-build  # (2026-12-02 live verify, T211; #3751 F6) + envelope:ttm-quarter  # (2026-12-02 final sweep, T218) + envelope:unit-scale  # (2026-12-02 final sweep, T242 / T237) + envelope:stop-variant-dropped, envelope:house-rule-dropped  # (2026-12-02 final sweep) + envelope:same-line-twice, envelope:reply-disowns, envelope:flat-around-level  # (2026-12-01, lane D1) + envelope:data-read-unserved  # (lane D2) + envelope:data-read-breadth, envelope:data-read-econ  # (lane L1) + envelope:release-average, envelope:first-claim, envelope:never-true  # (2026-12-01 re-sweep) + envelope:signal-every-bar  # (2026-12-01, sweep) + the five formula shapes and a price over a company total  # (2026-11-30) + envelope:data-read-symbol  # (2026-11-30, G6) + envelope:house-number-unused  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
+    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 65  # (2026-12-10, picture turns) - envelope:picture-number-unstated (now a mend)  # (2026-12-10, capability registry) + envelope:false-limit (master held 65)  # (2026-12-07 diag a8476a4) + envelope:one-sided-distance  # (2026-12-07) + envelope:self-verify  # (2026-12-06, a7d0f39 / exam class F) + envelope:mixed-scale, envelope:date-setting-asked  # (2026-12-05) + envelope:named-read-substituted  # (2026-12-04 verify, T149 + a sealed run) + envelope:stub-answer, envelope:removal-unmade  # (2026-12-03, review of #3851) + envelope:compacted-view-edit  # (2026-12-03 regression re-check, T057) + envelope:number-as-yes-no  # (2026-12-02 variety set) + envelope:breakout-includes-bar, envelope:event-as-state, envelope:within-off-by-one  # (2026-12-02, H05 / H40) + envelope:stop-flips-side, envelope:house-rule-added  # (2026-12-02, hidden set H14) + envelope:own-data-not-a-price  # (live re-check 2026-12-02, T129) + envelope:reply-timeframe  # (live re-check of 2026-12-02, T199) + envelope:release-changes  # (review of #3764, H1) + envelope:no-data-build  # (2026-12-02 live verify, T211; #3751 F6) + envelope:ttm-quarter  # (2026-12-02 final sweep, T218) + envelope:unit-scale  # (2026-12-02 final sweep, T242 / T237) + envelope:stop-variant-dropped, envelope:house-rule-dropped  # (2026-12-02 final sweep) + envelope:same-line-twice, envelope:reply-disowns, envelope:flat-around-level  # (2026-12-01, lane D1) + envelope:data-read-unserved  # (lane D2) + envelope:data-read-breadth, envelope:data-read-econ  # (lane L1) + envelope:release-average, envelope:first-claim, envelope:never-true  # (2026-12-01 re-sweep) + envelope:signal-every-bar  # (2026-12-01, sweep) + the five formula shapes and a price over a company total  # (2026-11-30) + envelope:data-read-symbol  # (2026-11-30, G6) + envelope:house-number-unused  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
     assert {gate: next(iter(raised[gate])) for gate in dc.GUARD_REFUSALS} == {
         "envelope:days-as-bars": "check_day_lengths", "envelope:days-choice-in-days": "check_day_lengths",
         "envelope:date-number": "check_date_numbers", "envelope:bars-back-sign": "_refuse_negative_bars_back",
@@ -119,8 +144,6 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         # ⭐⭐ E106 Unit 7 (2026-11-29): a current level's past values
         "envelope:data-read-current": "check_current_reads",
         "envelope:named-read-substituted": "check_named_reads",
-        # ⭐⭐ G1 (2026-11-29): on a picture turn every number of the change is said as an assumption
-        "envelope:picture-number-unstated": "check_picture_numbers",
         # ⭐⭐ G6 (2026-11-30): a term built for the member's own house number uses it
         "envelope:house-number-unused": "check_house_overrides",
         # ⭐⭐ (2026-11-30): a data read of another symbol UCT does not serve that way
@@ -169,7 +192,13 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         # (2026-12-06): lines on scales 10x apart in one new pane (a7d0f39); a date the member sets asked as a question (exam class F)
         "envelope:mixed-scale": "check_mixed_scale", "envelope:date-setting-asked": "check_date_setting_asked",
         # (2026-12-07): a new build run on the chart's own bars that does not do what was asked
-        "envelope:self-verify": "check_self_verify"}
+        "envelope:self-verify": "check_self_verify",
+        # (2026-12-09 frontier run): a question asked again while the last turn's question is still open
+        "envelope:asked-twice": "check_asked_twice",
+        "envelope:false-limit": "check_capability_claims",
+        # (2026-12-08 maint1 / h2h H08): a build ask, and a question about a value now, answered in words only (raised
+        # through `BUILD_ANSWERED_GATE` / `LIVE_VALUE_GATE`)
+        "envelope:build-answered-in-words": "_converse_turn", "envelope:live-value-answered-in-words": "_converse_turn"}
 
 
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))
@@ -203,21 +232,30 @@ def test_THE_RAIL_CAN_FAIL_the_other_ways():
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))
 def test_a_guards_refusal_resolves_to_ITS_sentence_for_the_member_and_names_its_gate_to_the_model(gate):
     refused = dc._Refused(gate, "outputs[0]: the diagnostic")
-    assert refused.reason == dc.GUARD_REFUSALS[gate] == dc.REFUSALS[gate] != THE_FALSE_SENTENCE
-    assert refused.for_model() == f"[{gate}] {dc.GUARD_REFUSALS[gate]} -- outputs[0]: the diagnostic"
+    assert refused.reason == dc.GUARD_REFUSALS[gate] == dc.REFUSALS[gate] != dc.member_voice(THE_FALSE_SENTENCE)
+    # ⭐⭐ (2026-12-09, communication audit D10) TWO VOICES of ONE sentence: the model and the log read the gate's AUDIT
+    # sentence (third person); the member reads it in the first person with a way forward, derived from it
+    audit = dc.GUARD_AUDIT[gate]
+    assert refused.for_model() == f"[{gate}] {audit} -- outputs[0]: the diagnostic"
+    assert audit.startswith("the assistant ") and "nothing was offered to apply" in audit
     sentence = dc.GUARD_REFUSALS[gate]
-    assert sentence.startswith("the assistant ") and "nothing was offered to apply" in sentence
+    assert sentence == dc.member_voice(audit) and sentence.startswith(("I ", "My "))
+    assert "the assistant" not in sentence and "nothing was offered to apply" not in sentence
+    assert "I changed nothing" in sentence and dc.REFUSAL_WAY_FORWARD in sentence
     # a member's sentence carries no path, no code and no gate name
     assert not any(mark in sentence for mark in ("`", "[", "ops", "envelope", "outputs", "tf(", "_"))
 
 
 def test_the_sentence_that_was_false_still_belongs_to_the_one_check_it_is_true_for():
-    assert dc.REFUSALS[BORROWED] == THE_FALSE_SENTENCE and BORROWED not in dc.GUARD_REFUSALS
-    assert dc._Refused(BORROWED, "ops[0] create: two outputs share one key").reason == THE_FALSE_SENTENCE
+    member = dc.member_voice(THE_FALSE_SENTENCE)                  # (2026-12-09, audit D10) said in the first person
+    assert dc.REFUSALS[BORROWED] == member and BORROWED not in dc.GUARD_REFUSALS
+    assert member.startswith("My change named a part of the indicator that does not exist, so I changed nothing.")
+    assert dc._Refused(BORROWED, "ops[0] create: two outputs share one key").reason == member
 
 
 def test_the_day_length_sentence_is_ONE_string():
-    assert dc.GUARD_REFUSALS["envelope:days-as-bars"] is dc.DAYS_BELOW_A_DAY_MEMBER
+    assert dc.GUARD_AUDIT["envelope:days-as-bars"] is dc.DAYS_BELOW_A_DAY_MEMBER
+    assert dc.GUARD_REFUSALS["envelope:days-as-bars"] == dc.member_voice(dc.DAYS_BELOW_A_DAY_MEMBER)
     assert "counting the days you asked for as bars of this chart" in dc.DAYS_BELOW_A_DAY_MEMBER
     # ⭐⭐ U-DAILY (e96): below a day the assistant builds a daily measure on daily bars (the rail below holds it true)
     assert dc.DAYS_BELOW_A_DAY_MEMBER.endswith("Below a day it builds each daily measure on daily bars, as of the last "
@@ -303,7 +341,7 @@ def test_THE_FINDING_days_refused_twice_tell_the_member_what_happened(conv, clea
     client = model([emits(STAND_IN), emits(STAND_IN)])
     r = conv.converse(DAYS_WORDS, user_id="u1", view=empty_view(0), chart=FIVE)
     assert r["ok"] is False and len(client.calls) == 2
-    assert r["gate"] == "envelope:days-as-bars" and r["reason"] == dc.DAYS_BELOW_A_DAY_MEMBER
+    assert r["gate"] == "envelope:days-as-bars" and r["reason"] == dc.member_voice(dc.DAYS_BELOW_A_DAY_MEMBER)
     assert "does not exist" not in r["reason"] and "envelope" not in r                      # nothing false, nothing to apply
 
 
@@ -329,4 +367,4 @@ def test_CONTROL_a_part_that_does_not_exist_still_reads_as_one(conv, clean_env, 
     bad = env(0, [{"op": "create", "name": "Two", "placement": "pane", "outputs": [{"key": "a", "tree": close}, {"tree": close}]}], reply="Built it.")
     client = model([emits(bad), emits(bad)])
     r = conv.converse("plot the close twice", user_id="u1", view=empty_view(0), chart=CHART)
-    assert r["ok"] is False and len(client.calls) == 2 and r["gate"] == BORROWED and r["reason"] == THE_FALSE_SENTENCE
+    assert r["ok"] is False and len(client.calls) == 2 and r["gate"] == BORROWED and r["reason"] == dc.member_voice(THE_FALSE_SENTENCE)

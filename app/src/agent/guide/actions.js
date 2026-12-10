@@ -135,7 +135,12 @@ export const PANEL_ACTIONS = [
   { id: 'tfRemove', label: 'Deleting a custom timeframe', re: /\b(delete|remove)\b.*\b(custom )?(time ?frames?|intervals?)\b/, steps: [TF_ARROW, { target: ['timeframe.remove', { within: 'chart.timeframeMenu', aria: 'Interval count' }], name: 'the ✕', text: 'Click this ✕ to delete that custom timeframe.', altText: 'You have no custom timeframes yet. Add one here first; each one gets a ✕ in this list.' }] },
   { id: 'tfStar', label: 'Starring a timeframe', re: /\b(star|favou?rite)\w*\b.*\b(time ?frames?|intervals?)\b|\b(time ?frames?|intervals?)\b.*\b(star|favou?rite)\w*\b/, steps: [TF_ARROW, { target: 'timeframe.star', name: 'the star', text: 'Click a star to put that timeframe on the chart’s buttons. Click it again to take it off.' }] },
   { id: 'replayExit', label: 'Leaving replay', re: /\b(exit|leave|stop|end|quit|get out of)\b.*\breplay\w*\b/, steps: [...REPLAY, { target: ['replay.exit', 'replay.panel'], name: 'Exit replay', text: 'Click Exit replay to go back to the live chart.', altText: 'Replay isn’t running, so there’s nothing to exit. Exit replay shows here while it runs.' }] },
-  { id: 'themeAllWidgets', label: 'A theme on all widgets', re: /\bthemes?\b.*\ball (the )?widgets\b|\ball (the )?widgets\b.*\bthemes?\b/, steps: [...THEMES, { target: 'chartThemes.scope.allwidgets', name: 'All widgets', text: 'Click All widgets, then pick a theme. It applies to every widget in the layout.' }] },
+  { id: 'themeAllWidgets', label: 'A theme on all widgets', re: /\bthemes?\b.*\ball (the )?widgets\b|\ball (the )?widgets\b.*\bthemes?\b/, steps: [
+    // One place for every widget's colors (owner 12-09): Widget settings → Board → Colors. A chart's own theme gallery
+    // themes charts only.
+    { target: 'workspace.widgetSettings', name: 'Widget settings', text: 'Click Widget settings.', waitFor: 'widgetSettings.boardTheme' },
+    { target: 'widgetSettings.boardTheme', name: 'Colors', text: 'Open the Colors list, choose A UCT theme…, then pick one. Every widget on the board wears it; charts keep their own.' },
+  ] },
   { id: 'themeAllCharts', label: 'A theme on all charts', re: /\bthemes?\b.*\b(all|every)( my| the)? charts?\b|\b(all|every)( my| the)? charts?\b.*\bthemes?\b/, steps: [...THEMES, { target: 'chartThemes.scope.all', name: 'All charts', text: 'Click All charts, then pick a theme. It applies to every chart in the layout.' }] },
 ]
 

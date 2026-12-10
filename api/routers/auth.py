@@ -10,9 +10,10 @@ import io
 import json
 import re
 import sqlite3
+from datetime import datetime, timezone
 from typing import Literal, Optional
 import uuid
-from fastapi import APIRouter, HTTPException, Request, Response, Depends, UploadFile
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
 from api.services import request_body_cap as body_cap
 from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel, EmailStr, StrictBool
@@ -95,6 +96,7 @@ from api.services.email_service import (
     send_verification_email,
     send_password_reset_email,
     send_welcome_email,
+    send_support_reply_email,
 )
 from api.services.stripe_service import create_checkout_session, create_portal_session, annual_available
 from api.middleware.auth_middleware import get_current_user, get_session_token, PAID_PLANS
@@ -736,6 +738,28 @@ def _terminal_board_tabs_flag(is_admin: bool = False) -> dict:
     return out
 
 
+#: The Journal as a workspace of boards (2026-12-08). The same three-value grammar through the same
+#: parse: unset/0 = off, 1 = every member who has the Journal, admin = admins only. Read PER REQUEST.
+#: A `*_FLAGS` table so the flag ledger's derivation sees the gate by name.
+JOURNAL_WORKSPACE_FLAGS = {
+    "JOURNAL_WORKSPACE_ENABLED": False,       # enablement: the Journal's boards of widgets
+}
+
+
+def _journal_workspace_flag(is_admin: bool = False) -> dict:
+    """`journal_workspace_enabled: True` while the Journal workspace is on for THIS viewer.
+
+    The key is present only when on: unset, off, or a value the parse does not know => `{}`, so
+    the payload is what it was before this flag existed and the client (`=== true`) draws today's
+    Journal. `is_admin` defaults False so a caller that forgets the role fails CLOSED."""
+    out = {}
+    for env_name, default_on in JOURNAL_WORKSPACE_FLAGS.items():
+        scope = _breadth_dc_scope(env_name, default_on)
+        if scope == _SCOPE_ALL or (scope == _ADMIN_ONLY and bool(is_admin)):
+            out[env_name.lower()] = True
+    return out
+
+
 def _preview_payload_keys() -> frozenset:
     """TERM-039: the payload keys whose live value is a RESTRICTED rollout right now.
 
@@ -989,6 +1013,7 @@ def _access_payload(user: dict, plan: str) -> dict:
         **_breadth_dc_flags(is_admin=is_admin),
         **_screener_flags(is_admin=is_admin),
         **_terminal_board_tabs_flag(is_admin=is_admin),
+        **_journal_workspace_flag(is_admin=is_admin),
         # ── TERM-077 — watchlist "copy or link, chosen at import" ──────────
         # Same request-time read and ENABLEMENT polarity as the gates above.
         # ⛔ THE KEY IS PRESENT ONLY WHEN ON. Its ticket's own rail is "flag
@@ -1812,14 +1837,18 @@ class AddTagRequest(BaseModel):
 def admin_add_tag(user_id: str, req: AddTagRequest, user: dict = Depends(get_current_user)):
     """Admin-only: add a tag to a user."""
     _require_admin(user)
-    return add_user_tag(user_id, req.tag.strip())
+    result = add_user_tag(user_id, req.tag.strip())
+    log_activity(user_id, "tag_added", details=f"{req.tag.strip()} by admin {user['email']}")
+    return result
 
 
 @router.delete("/admin/users/{user_id}/tags/{tag}")
 def admin_remove_tag(user_id: str, tag: str, user: dict = Depends(get_current_user)):
     """Admin-only: remove a tag from a user."""
     _require_admin(user)
-    return remove_user_tag(user_id, tag)
+    result = remove_user_tag(user_id, tag)
+    log_activity(user_id, "tag_removed", details=f"{tag} by admin {user['email']}")
+    return result
 
 
 class AdminResetRequest(BaseModel):
@@ -1848,6 +1877,7 @@ def admin_reset_password(req: AdminResetRequest, user: dict = Depends(get_curren
     # the admin's own session belongs to a different user_id and is untouched.
     from api.services.auth_service import revoke_sessions as _revoke
     revoked = _revoke(target_id, keep_token=None)
+    log_activity(target_id, "password_set_by_admin", details=f"by admin {user['email']}; {revoked} session(s) signed out")
     return {"ok": True, "email": req.email, "sessions_revoked": revoked}
 
 @router.post("/admin/verify-email")
@@ -1912,9 +1942,9 @@ def admin_comp_access(req: CompAccessRequest, user: dict = Depends(get_current_u
 
 @router.get("/admin/activity")
 def admin_activity(user: dict = Depends(get_current_user), limit: int = 50):
-    """Admin-only: return recent activity log."""
+    """Admin-only: return recent activity log (at most 500 rows)."""
     _require_admin(user)
-    return get_recent_activity(limit=limit)
+    return get_recent_activity(limit=max(1, min(int(limit), 500)))
 
 
 @router.get("/admin/mrr-history")
@@ -2058,6 +2088,7 @@ def admin_reset_password_by_id(user_id: str, user: dict = Depends(get_current_us
                 send_password_reset_email(row["email"], token, DASHBOARD_URL)
             except Exception as e:
                 print(f"[admin] Failed to send reset email: {e}")
+        log_activity(user_id, "password_reset_sent", details=f"by admin {user['email']}")
         return {"ok": True, "user_id": user_id}
     finally:
         conn.close()
@@ -2207,6 +2238,7 @@ def admin_delete_user_by_id(user_id: str, user: dict = Depends(get_current_user)
             print(f"[admin-delete] journal_two purge failed (non-fatal): {_e}")
             j2_purge_report = {"ok": False, "errors": [str(_e)]}
         _cascade_delete_user(conn, user_id)
+        log_activity(user["id"], "user_deleted", details=f"{row['email']} by admin {user['email']}")
         return {
             "ok": True,
             "user_id": user_id,
@@ -2280,6 +2312,7 @@ def admin_delete_user(req: DeleteUserRequest, user: dict = Depends(get_current_u
             print(f"[delete-user] journal_two purge failed (non-fatal): {_e}")
             j2_purge_report = {"ok": False, "errors": [str(_e)]}
         _cascade_delete_user(conn, target_id)
+        log_activity(user["id"], "user_deleted", details=f"{req.email.lower().strip()} by admin {user['email']}")
         return {
             "ok": True,
             "email": req.email,
@@ -2413,6 +2446,7 @@ def admin_send_announcement(req: dict, user: dict = Depends(get_current_user)):
             except:
                 pass
 
+        log_activity(user["id"], "announcement_sent", details=f"{audience}: {subject[:120]} ({sent}/{len(emails)} sent)")
         return {"ok": True, "sent": sent, "total": len(emails)}
     finally:
         conn.close()
@@ -2902,9 +2936,41 @@ class AdminReplyRequest(BaseModel):
     message: str
 
 
+# A member hears about a reply by email: without it a reply sat unread until they happened to open Support again.
+# One email per burst: a second admin message within REPLY_EMAIL_QUIET_S of the last one, with no member message in
+# between, is part of the same reply and sends nothing.
+REPLY_EMAIL_QUIET_S = 10 * 60
+
+
+def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bool:
+    """True unless the thread's latest message (before this reply) is ours and recent."""
+    if not messages:
+        return True
+    last = messages[-1]
+    if last.get("sender_role") != "admin":
+        return True
+    try:
+        stamp = datetime.fromisoformat(str(last.get("created_at")).replace(" ", "T"))
+    except (TypeError, ValueError):
+        return True
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    return (now - stamp).total_seconds() >= REPLY_EMAIL_QUIET_S
+
+
+def _email_support_reply(email: str | None, display_name: str | None, subject: str | None, text: str, ticket_id: str) -> None:
+    if not email:
+        return
+    try:
+        send_support_reply_email(email, display_name or "", subject or "", text, f"{DASHBOARD_URL}/support?t={ticket_id}")
+    except Exception as e:  # never let a mail hiccup surface as a failed reply
+        print(f"[support] reply email for {ticket_id} failed: {e}", file=sys.stderr)
+
+
 @router.post("/admin/tickets/{ticket_id}/reply")
-def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, user: dict = Depends(get_current_user)):
-    """Admin-only: add an admin reply to a ticket."""
+def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """Admin-only: add an admin reply to a ticket, and email the member that we replied."""
     _require_admin(user)
     if not req.message.strip():
         raise HTTPException(400, "Message is required")
@@ -2914,7 +2980,13 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, user: dict = Depe
         raise HTTPException(404, "Ticket not found")
     if thread["ticket"]["status"] == "open":
         update_ticket_status(ticket_id, "in_progress")
-    return add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="admin")
+    result = add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="admin")
+    log_activity(user["id"], "ticket_replied", details=f"{ticket_id[:8]}: {(thread['ticket'].get('subject') or '')[:80]}")
+    if _should_email_reply(thread.get("messages") or []):
+        t = thread["ticket"]
+        background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
+                            req.message.strip(), ticket_id)
+    return result
 
 
 class TicketStatusRequest(BaseModel):
@@ -2930,7 +3002,9 @@ def admin_ticket_status(ticket_id: str, req: TicketStatusRequest, user: dict = D
         raise HTTPException(400, "Invalid status")
     if req.priority and req.priority not in ("low", "normal", "high", "urgent"):
         raise HTTPException(400, "Invalid priority")
-    return update_ticket_status(ticket_id, req.status, req.priority)
+    result = update_ticket_status(ticket_id, req.status, req.priority)
+    log_activity(user["id"], "ticket_status_changed", details=f"{ticket_id[:8]} -> {req.status}" + (f", {req.priority}" if req.priority else ""))
+    return result
 
 
 # ── Stripe endpoints ────────────────────────────────────────────────────────
@@ -3070,6 +3144,11 @@ _PREFERENCE_KEYS = {
     # P4a (2026-10-17): a member's Today / trade page panel layout, written by Customize layout.
     # Named schema: the SHAPE is checked (`_validate_page_layout`), never the panel ids (R-P4-7).
     "journal_page_layout": "journal_page_layout",
+    # Journal workspace (2026-12-08): a member's boards (which widgets, where, with what settings),
+    # written by journal-2-0/board/useJournalBoards.js; a tablet keeps its own. Named schema: the
+    # SHAPE and the sizes are checked (`_validate_journal_boards`), never the widget types.
+    "journal_boards": "journal_boards",
+    "journal_boards_tablet": "journal_boards",
     "joystick_hub": "joystick_hub",
     "multichart_state": _PREF_OPAQUE,
     "news_widget_settings": _PREF_OPAQUE,
@@ -3464,6 +3543,19 @@ def _validate_page_layout(raw) -> None:
         check_list(blob["trade"])
 
 
+# ── journal_boards (Journal workspace) ────────────────────────────────────────────
+# The rule and its ceilings live in `api/services/journal_two/board_prefs.py`; this is the door.
+def _validate_journal_boards(raw) -> None:
+    """Raise HTTPException(400), with the one sentence, unless `raw` is a boards state the client
+    could have saved (`board_prefs.check`)."""
+    from api.services.journal_two import board_prefs
+
+    try:
+        board_prefs.check(raw)
+    except board_prefs.BoardsRefused:
+        raise HTTPException(status_code=400, detail=board_prefs.REFUSAL)
+
+
 # P5 (R-P5-5): the starter-pack offer's seen state. Exactly the two shapes the offer writes:
 #   {"v": 1, "state": "installed", "pack": <a starter_packs.PACKS key>, "at": <ISO time>}
 #   {"v": 1, "state": "dismissed", "at": <ISO time>}
@@ -3579,6 +3671,8 @@ def _validate_preference(key: str, value: str) -> None:
         _validate_indicator_templates(value)
     elif schema == "journal_page_layout":
         _validate_page_layout(value)
+    elif schema == "journal_boards":
+        _validate_journal_boards(value)
     elif schema == "notebook_starter_pack":
         _validate_starter_pack(value)
     elif schema == "notebook_tips":

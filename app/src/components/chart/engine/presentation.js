@@ -479,9 +479,36 @@ export function presentedPlot(plot, instance, ctx) {
   // ⭐ visual step 9 — ONE marker output's own glyph and location (`presentation.plots[key]
   // .markerShape` / `.markerPosition`), over what its author declared
   const ownMark = effective === 'markers' && !styleChanged ? plotMarkerOverride(instance, plot) : null
-  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark) return plot
+  // ⭐ visual step 10 — ONE output's own colour, for an output whose colour no setting owns
+  // (a style preset applied in the settings panel writes it; a setting-owned colour is written
+  // to its setting instead, `instanceStylePreset.js`)
+  const ownColor = plotColorOverride(instance, plot)
+  // ⭐ visual step 11 — ONE output's own decimals: the axis / crosshair (`precision`) and its chip
+  const ownPrecision = plotPrecisionOverride(instance, plot)
+  // ⭐ visual step 12 — ONE output's value format (price / volume K-M-B / percent): axis, crosshair, chip
+  const ownFormat = plotValueFormatOverride(instance, plot)
+  // ⭐ visual step 15 — the neon Look's glow (drawn under the line, never a value)
+  const ownGlow = plotGlowByMember(instance, plot)
+  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
+    && ownColor === null && ownPrecision === null && ownFormat === null && !ownGlow) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
+  if (ownColor !== null) next.color = ownColor
+  if (ownPrecision !== null) {
+    next.precision = ownPrecision
+    next.legend = { ...(plot.legend && typeof plot.legend === 'object' ? plot.legend : {}), decimals: ownPrecision }
+  }
+  if (ownGlow) next.glow = true
+  if (ownFormat !== null) {
+    next.valueFormat = ownFormat
+    const lg = { ...(next.legend && typeof next.legend === 'object' ? next.legend : {}) }
+    delete lg.compact
+    delete lg.percent
+    if (ownFormat === 'volume') lg.compact = true
+    if (ownFormat === 'percent') lg.percent = true
+    // an output with no chip keeps none (`legend` absent means "no chip")
+    if (next.legend && typeof next.legend === 'object') next.legend = lg
+  }
   // ⭐ A SIDE-BY-SIDE PARTICIPANT TAGS ITS OWN LATEST VALUE ON THE AXIS (owner,
   // 2026-09-30). In a COT pane the guests would otherwise defer to the host and the
   // scale would show Commercials alone; each of the three reads its own net
@@ -585,6 +612,11 @@ export function plotMarkerEditable(def, plot) {
     && typeof plot.marker.shape === 'string')
 }
 
+/** A member's marker text: a non-empty string of at most 24 characters (the schema's cap). */
+export function isMarkerText(v) {
+  return typeof v === 'string' && v.length > 0 && v.length <= 24
+}
+
 /** The glyph / location a member stored for ONE marker output, as a `marker` patch, or `null`. */
 export function plotMarkerOverride(instance, plot) {
   if (!plotMarkerEditable(null, plot)) return null
@@ -594,7 +626,68 @@ export function plotMarkerOverride(instance, plot) {
   const out = {}
   if (MARKER_SHAPE_CHOICES.includes(e.markerShape)) out.shape = e.markerShape
   if (MARKER_POSITION_CHOICES.includes(e.markerPosition)) out.position = e.markerPosition
+  // ⭐ visual step 13 — the marker's own text (plotshape / plotchar `text`), at most 24 characters
+  if (isMarkerText(e.markerText)) out.text = e.markerText
   return Object.keys(out).length ? out : null
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/
+/** Is `v` a colour one output may store as its own (`#rrggbb` / `#rrggbbaa`)? */
+export const isPlotColor = (v) => typeof v === 'string' && HEX_COLOR_RE.test(v)
+
+/** Does ONE output's colour belong to no setting (so the member's choice is stored per output)? */
+export function plotColorEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  if (plot.$refs && plot.$refs.color) return false
+  return !(typeof plot.color === 'string' && plot.color.startsWith('$'))
+}
+
+/** The colour a member stored for ONE output, or `null`. */
+export function plotColorOverride(instance, plot) {
+  if (!plotColorEditable(null, plot)) return null
+  const pres = instance && instance.presentation
+  const e = pres && pres.plots && pres.plots[plot.key]
+  return e && isPlotColor(e.color) ? e.color : null
+}
+
+/** The decimals a member may choose for one output. */
+export const PLOT_PRECISION_CHOICES = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
+
+const entryFor = (instance, plot) => {
+  const pres = instance && instance.presentation
+  const key = plot && plot.key
+  if (!pres || !pres.plots || typeof key !== 'string' || !key) return null
+  const e = pres.plots[key]
+  return e && typeof e === 'object' ? e : null
+}
+
+/** The decimals a member stored for ONE output, or `null`. */
+export function plotPrecisionOverride(instance, plot) {
+  const e = entryFor(instance, plot)
+  return e && PLOT_PRECISION_CHOICES.includes(e.precision) ? e.precision : null
+}
+
+/** The value formats a member may choose for one output: as a price (decimals), as a volume
+ *  (K / M / B) or as a percent (`12.30%`). */
+export const PLOT_VALUE_FORMAT_CHOICES = Object.freeze(['price', 'volume', 'percent'])
+
+/** The value format a member stored for ONE output, or `null` (as the definition draws it). */
+export function plotValueFormatOverride(instance, plot) {
+  const e = entryFor(instance, plot)
+  return e && PLOT_VALUE_FORMAT_CHOICES.includes(e.valueFormat) ? e.valueFormat : null
+}
+
+/** Does ONE output glow (`presentation.plots[key].glow`, written by the neon Look only)? */
+export function plotGlowByMember(instance, plot) {
+  const e = entryFor(instance, plot)
+  return !!(e && e.glow === true)
+}
+
+/** Did the member hide ONE output (`presentation.plots[key].hidden`)? Its column still
+ *  computes (alerts, scans and the other outputs read it); only its ink is not planned. */
+export function plotHiddenByMember(instance, plot) {
+  const e = entryFor(instance, plot)
+  return !!(e && e.hidden === true)
 }
 
 /** The opacities a member may choose for one output (a multiplier on its colour). */

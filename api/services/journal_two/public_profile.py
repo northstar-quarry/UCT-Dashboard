@@ -22,7 +22,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import analytics as analytics_service
-from api.services.journal_two.filters import FilterSpec
+from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec
 from api.services.journal_two.metrics_registry import compute_metrics
 
 _RECENT_TRADES = 20
@@ -116,7 +116,9 @@ def track_record(token: str, conn: sqlite3.Connection | None = None) -> dict[str
         trades = conn.execute(
             "SELECT symbol, side, substr(COALESCE(trading_day_et, exit_date),1,10) AS day, "
             "       pnl_dollar, COALESCE(fees, 0) AS fees, result, r_multiple "
-            "  FROM j2_trades WHERE user_id = ? "
+            # ONE DEFINITION: a trade the member left out of their statistics is in none of the
+            # numbers above, so it is not in the list under them either.
+            f"  FROM j2_trades WHERE user_id = ? {ANALYTICS_INCLUDED_SQL} "
             " ORDER BY COALESCE(trading_day_et, substr(exit_date,1,10)) DESC "
             " LIMIT ?",
             (uid, _RECENT_TRADES),

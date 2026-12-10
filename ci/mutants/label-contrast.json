@@ -1,0 +1,21 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Auto-contrast label text (visual step 12, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "LC-1", "mutant": "the painter ignores the auto-contrast ink",
+     "file": "app/src/components/chart/engine/objectCanvas.js",
+     "from": "ctx.fillStyle = lb.textcolor || autoLabelTextColor(lb.color)",
+     "to": "ctx.fillStyle = lb.textcolor || '#FFFFFF'",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/labelAutoContrast.test.js", "expectRed": "failed"},
+    {"id": "LC-2", "mutant": "a translucent body is treated as solid",
+     "file": "app/src/components/chart/engine/objectCanvas.js",
+     "from": "  if (!c || c.a < 204) return '#FFFFFF'",
+     "to": "  if (!c) return '#FFFFFF'",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/labelAutoContrast.test.js", "expectRed": "failed"},
+    {"id": "LC-3", "mutant": "the 3:1 threshold is dropped",
+     "file": "app/src/components/chart/engine/objectCanvas.js",
+     "from": "white !== null && white < 3 &&",
+     "to": "white !== null &&",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/labelAutoContrast.test.js", "expectRed": "failed"}
+  ]
+}

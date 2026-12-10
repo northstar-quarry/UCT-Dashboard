@@ -1,0 +1,4010 @@
+{
+ "v": 1,
+ "groups": [
+  "Performance",
+  "Edge",
+  "Risk",
+  "Psychology",
+  "Options"
+ ],
+ "widgets": [
+  {
+   "id": "net-pnl",
+   "name": "Net P&L",
+   "group": "Performance",
+   "blurb": "What you made or lost after fees, and from how many trades.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     },
+     {
+      "key": "trades"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "win-rate",
+   "name": "Win rate",
+   "group": "Performance",
+   "blurb": "Share of trades that won, against the period before.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "profit-factor",
+   "name": "Profit factor",
+   "group": "Performance",
+   "blurb": "Gross wins divided by gross losses. Above 1 means winners outweigh losers.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "profit_factor"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "expectancy",
+   "name": "Expectancy",
+   "group": "Performance",
+   "blurb": "What an average trade makes, in dollars and in R.",
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy"
+     },
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "total-r",
+   "name": "Total R",
+   "group": "Performance",
+   "blurb": "The sum of every trade's R multiple.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "total_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "avg-win-loss",
+   "name": "Average win and loss",
+   "group": "Performance",
+   "blurb": "Your average winner, your average loser and the payoff ratio between them.",
+   "w": 6,
+   "h": 3,
+   "minW": 4,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_win"
+     },
+     {
+      "key": "avg_loss"
+     },
+     {
+      "key": "payoff"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "best-worst",
+   "name": "Best and worst trade",
+   "group": "Performance",
+   "blurb": "The largest single win and the largest single loss.",
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "best_trade"
+     },
+     {
+      "key": "worst_trade"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "trade-count",
+   "name": "Trades, wins and losses",
+   "group": "Performance",
+   "blurb": "How many trades closed, and how they split.",
+   "w": 6,
+   "h": 3,
+   "minW": 4,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "wins"
+     },
+     {
+      "key": "losses"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "avg-hold",
+   "name": "Average hold",
+   "group": "Performance",
+   "blurb": "How long you hold a trade, in days.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_hold_days"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "fees",
+   "name": "Fees",
+   "group": "Performance",
+   "blurb": "What commissions and fees took out of your gross result.",
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "fees"
+     },
+     {
+      "key": "gross_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "profitable-days",
+   "name": "Profitable days",
+   "group": "Performance",
+   "blurb": "Share of the days you traded that finished green.",
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "profitable_days_pct"
+     },
+     {
+      "key": "days_traded"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "avg-day",
+   "name": "Average day",
+   "group": "Performance",
+   "blurb": "Your average daily result and how often a day is green.",
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "trading_days",
+    "measures": [
+     {
+      "key": "avg_day_pnl"
+     },
+     {
+      "key": "green_day_pct"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "equity-curve",
+   "name": "Equity curve",
+   "group": "Performance",
+   "blurb": "Running total of your closed-trade results.",
+   "w": 12,
+   "h": 6,
+   "minW": 6,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "cumulative": true
+    }
+   }
+  },
+  {
+   "id": "r-curve",
+   "name": "R curve",
+   "group": "Performance",
+   "blurb": "Running total of R: your results with position size taken out.",
+   "w": 6,
+   "h": 7,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "total_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "cumulative": true
+    }
+   }
+  },
+  {
+   "id": "daily-pnl",
+   "name": "Daily P&L",
+   "group": "Performance",
+   "blurb": "Net result of each day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "bar"
+    }
+   },
+   "look": "columns"
+  },
+  {
+   "id": "day-heat",
+   "name": "Calendar heat map",
+   "group": "Performance",
+   "blurb": "Every day as a square: the stronger the colour, the bigger the day.",
+   "w": 6,
+   "h": 5,
+   "minW": 4,
+   "minH": 4,
+   "look": "months",
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "monthly-pnl",
+   "name": "Monthly P&L",
+   "group": "Performance",
+   "blurb": "Net result of each month.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "bar"
+    }
+   },
+   "look": "columns"
+  },
+  {
+   "id": "monthly-table",
+   "name": "Month by month",
+   "group": "Performance",
+   "blurb": "Net result, trades and win rate for each month.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     },
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "period-compare",
+   "name": "This period against the last",
+   "group": "Performance",
+   "blurb": "Net result, win rate and trade count against the period before.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 3,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "trades"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "compare"
+    },
+    "compare": {
+     "mode": "previous"
+    }
+   }
+  },
+  {
+   "id": "recent-trades",
+   "name": "Recent trades",
+   "group": "Performance",
+   "blurb": "Your latest closed trades.",
+   "w": 6,
+   "h": 7,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     },
+     {
+      "key": "total_r"
+     }
+    ],
+    "range": {
+     "token": "last_20_trades"
+    },
+    "view": {
+     "type": "list"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "best-trades",
+   "name": "Best trades",
+   "group": "Performance",
+   "blurb": "Your ten largest winners.",
+   "w": 6,
+   "h": 8,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     },
+     {
+      "key": "total_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "list"
+    },
+    "sort": {
+     "measure": 0,
+     "dir": "desc",
+     "top": 10
+    }
+   }
+  },
+  {
+   "id": "worst-trades",
+   "name": "Worst trades",
+   "group": "Performance",
+   "blurb": "Your ten largest losers.",
+   "w": 6,
+   "h": 8,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     },
+     {
+      "key": "total_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "list"
+    },
+    "sort": {
+     "measure": 0,
+     "dir": "asc",
+     "top": 10
+    }
+   }
+  },
+  {
+   "id": "goal",
+   "name": "Goal progress",
+   "group": "Performance",
+   "blurb": "Where this month's result stands against your goal.",
+   "w": 4,
+   "h": 4,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "this_month"
+    },
+    "view": {
+     "type": "progress"
+    },
+    "display": {
+     "targetGoal": true
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "setup-net",
+   "name": "Net by setup",
+   "group": "Edge",
+   "blurb": "Where the money was made, setup by setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "setup-expectancy",
+   "name": "Expectancy by setup",
+   "group": "Edge",
+   "blurb": "Average R for each setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "setup-win-rate",
+   "name": "Win rate by setup",
+   "group": "Edge",
+   "blurb": "How often each setup wins.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "setup-table",
+   "name": "Setup scorecard",
+   "group": "Edge",
+   "blurb": "Trades, average R and net result for each setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "expectancy_r"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "symbol-net",
+   "name": "Net by symbol",
+   "group": "Edge",
+   "blurb": "Your ten most profitable symbols.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "symbol"
+    },
+    "view": {
+     "type": "bar"
+    },
+    "sort": {
+     "measure": 0,
+     "dir": "desc",
+     "top": 10
+    }
+   }
+  },
+  {
+   "id": "symbol-losers",
+   "name": "Symbols that cost the most",
+   "group": "Edge",
+   "blurb": "The ten symbols you lost the most on.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "symbol"
+    },
+    "view": {
+     "type": "bar"
+    },
+    "sort": {
+     "measure": 0,
+     "dir": "asc",
+     "top": 10
+    }
+   }
+  },
+  {
+   "id": "symbol-table",
+   "name": "Symbol scorecard",
+   "group": "Edge",
+   "blurb": "Trades, wins and net result by symbol.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "wins"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "symbol"
+    },
+    "view": {
+     "type": "table"
+    },
+    "sort": {
+     "measure": 2,
+     "dir": "desc",
+     "top": 10
+    }
+   }
+  },
+  {
+   "id": "long-short",
+   "name": "Long and short",
+   "group": "Edge",
+   "blurb": "Trades, win rate and net result for each side.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 3,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "side"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "hour-net",
+   "name": "Net by time of day",
+   "group": "Edge",
+   "blurb": "Net result by the hour the trade was opened, Eastern time.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hour_et"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "hour-win-rate",
+   "name": "Win rate by time of day",
+   "group": "Edge",
+   "blurb": "Win rate by the hour the trade was opened.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hour_et"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "hour-expectancy",
+   "name": "Expectancy by time of day",
+   "group": "Edge",
+   "blurb": "Average R by the hour the trade was opened.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hour_et"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "weekday-net",
+   "name": "Net by weekday",
+   "group": "Edge",
+   "blurb": "Net result for each day of the week.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "weekday"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "weekday-expectancy",
+   "name": "Expectancy by weekday",
+   "group": "Edge",
+   "blurb": "Average R for each day of the week.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "weekday"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "hold-net",
+   "name": "Net by hold time",
+   "group": "Edge",
+   "blurb": "Results grouped by how long you held.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hold_bucket"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "hold-expectancy",
+   "name": "Expectancy by hold time",
+   "group": "Edge",
+   "blurb": "Average R grouped by how long you held.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hold_bucket"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "size-expectancy",
+   "name": "Expectancy by position size",
+   "group": "Edge",
+   "blurb": "Average R from your smallest positions to your largest.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "size_quartile"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "regime-net",
+   "name": "Net by market regime",
+   "group": "Edge",
+   "blurb": "Where the money was made: uptrend, under pressure or correction.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "regime"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "regime-expectancy",
+   "name": "Expectancy by market regime",
+   "group": "Edge",
+   "blurb": "Average R in each market regime.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "regime"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "r-distribution",
+   "name": "R distribution",
+   "group": "Edge",
+   "blurb": "How many trades landed in each band of R.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "r_bucket"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "accounts",
+   "name": "Accounts side by side",
+   "group": "Edge",
+   "blurb": "Trades, win rate and net result for each account.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "account"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "r-vs-pnl",
+   "name": "R against P&L",
+   "group": "Edge",
+   "blurb": "Each trade's R against its dollars: shows when size, not edge, drove the result.",
+   "w": 6,
+   "h": 7,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "total_r"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "scatter"
+    }
+   }
+  },
+  {
+   "id": "max-drawdown",
+   "name": "Max drawdown",
+   "group": "Risk",
+   "blurb": "The largest drop from a running peak of your closed-trade results.",
+   "w": 4,
+   "h": 4,
+   "minW": 3,
+   "minH": 3,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "max_drawdown"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "streaks",
+   "name": "Streaks",
+   "group": "Risk",
+   "blurb": "Your current streak and your longest winning and losing runs.",
+   "w": 6,
+   "h": 3,
+   "minW": 4,
+   "minH": 3,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "current_streak"
+     },
+     {
+      "key": "max_win_streak"
+     },
+     {
+      "key": "max_loss_streak"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "open-risk",
+   "name": "Open risk",
+   "group": "Risk",
+   "blurb": "Dollars at risk to your stops across open positions.",
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "open_positions",
+    "measures": [
+     {
+      "key": "open_risk"
+     },
+     {
+      "key": "open_positions"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "open-pnl",
+   "name": "Open P&L",
+   "group": "Risk",
+   "blurb": "Unrealised result across open positions.",
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "open_positions",
+    "measures": [
+     {
+      "key": "unrealised_pnl"
+     },
+     {
+      "key": "open_positions"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "open-positions",
+   "name": "Open positions",
+   "group": "Risk",
+   "blurb": "What you hold now, with open result and risk.",
+   "w": 8,
+   "h": 6,
+   "minW": 5,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "open_positions",
+    "measures": [
+     {
+      "key": "unrealised_pnl"
+     },
+     {
+      "key": "open_risk"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "split": {
+     "by": "symbol"
+    },
+    "view": {
+     "type": "table"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "days-open",
+   "name": "Average days open",
+   "group": "Risk",
+   "blurb": "How long your open positions have been held.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "open_positions",
+    "measures": [
+     {
+      "key": "avg_days_open"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "stop-use",
+   "name": "With and without a stop",
+   "group": "Risk",
+   "blurb": "Trades, win rate and average R for trades that had a stop and those that did not.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 3,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "had_stop"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "drawdown-months",
+   "name": "Drawdown by month",
+   "group": "Risk",
+   "blurb": "The deepest drawdown inside each month.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "max_drawdown"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "mistake-cost",
+   "name": "What each mistake cost",
+   "group": "Psychology",
+   "blurb": "Net result of the trades tagged with each mistake.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     },
+     {
+      "key": "trades"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "mistake"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "emotion-net",
+   "name": "Results by feeling",
+   "group": "Psychology",
+   "blurb": "Net result of the trades tagged with each feeling.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "emotion"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "plan-linked",
+   "name": "Planned and unplanned trades",
+   "group": "Psychology",
+   "blurb": "Trades, average R and net result for trades that followed a plan and those that did not.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 3,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "expectancy_r"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "plan_linked"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "result-split",
+   "name": "Wins, losses and breakeven",
+   "group": "Psychology",
+   "blurb": "How your trades split by result, with the money behind each.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 3,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "result"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "day-result",
+   "name": "Days by weekday",
+   "group": "Psychology",
+   "blurb": "How often each weekday ends green, and its average result.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "trading_days",
+    "measures": [
+     {
+      "key": "green_day_pct"
+     },
+     {
+      "key": "avg_day_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "weekday"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "payoff",
+   "name": "Payoff ratio",
+   "group": "Performance",
+   "blurb": "Your average winner divided by your average loser.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "payoff"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "expectancy-r",
+   "name": "Expectancy in R",
+   "group": "Performance",
+   "blurb": "What the average trade makes, in units of risk.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "gross-net",
+   "name": "Gross, fees and net",
+   "group": "Performance",
+   "blurb": "What you made before costs, what costs took, and what was left.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "gross_pnl"
+     },
+     {
+      "key": "fees"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "days-traded",
+   "name": "Trading days",
+   "group": "Performance",
+   "blurb": "Days you traded, and how many of them made money.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "days_traded"
+     },
+     {
+      "key": "profitable_days"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "monthly-win-rate",
+   "name": "Win rate by month",
+   "group": "Performance",
+   "blurb": "Whether you are winning more often than you used to.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "line"
+    }
+   }
+  },
+  {
+   "id": "monthly-expectancy",
+   "name": "Expectancy by month",
+   "group": "Performance",
+   "blurb": "Average R per trade, month by month, to see whether the edge is holding.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "line"
+    }
+   }
+  },
+  {
+   "id": "r-daily",
+   "name": "R by day",
+   "group": "Performance",
+   "blurb": "Total R made or lost each day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "total_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "bar"
+    }
+   },
+   "look": "columns"
+  },
+  {
+   "id": "setup-payoff",
+   "name": "Payoff by setup",
+   "group": "Edge",
+   "blurb": "Which setups give big winners against small losers.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "payoff"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "setup-profit-factor",
+   "name": "Profit factor by setup",
+   "group": "Edge",
+   "blurb": "Dollars won for each dollar lost, per setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "profit_factor"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "symbol-expectancy",
+   "name": "Expectancy by symbol",
+   "group": "Edge",
+   "blurb": "Average R per trade on each name.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "symbol"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "weekday-win-rate",
+   "name": "Win rate by weekday",
+   "group": "Edge",
+   "blurb": "Which days of the week you win on.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "weekday"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "hold-win-rate",
+   "name": "Win rate by hold time",
+   "group": "Edge",
+   "blurb": "Whether quick trades or patient ones win more often.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hold_bucket"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "hour-trades",
+   "name": "Trades by time of day",
+   "group": "Edge",
+   "blurb": "When you actually trade.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hour_et"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "side-table",
+   "name": "Long and short scorecard",
+   "group": "Edge",
+   "blurb": "Trades, win rate and net for each side.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "side"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "regime-win-rate",
+   "name": "Win rate by market regime",
+   "group": "Edge",
+   "blurb": "How often you win in each kind of market.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "regime"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "origin-table",
+   "name": "Where trades came from",
+   "group": "Edge",
+   "blurb": "Results by how the trade got into the journal.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "origin"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "size-net",
+   "name": "Net by position size",
+   "group": "Risk",
+   "blurb": "Whether your biggest positions pay or cost.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "size_quartile"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "size-win-rate",
+   "name": "Win rate by position size",
+   "group": "Risk",
+   "blurb": "Whether you win less when you size up.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "size_quartile"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "stop-table",
+   "name": "Stops scorecard",
+   "group": "Risk",
+   "blurb": "Trades with a stop against trades without one.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "avg_loss"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "had_stop"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "worst-day-table",
+   "name": "Losses by weekday",
+   "group": "Risk",
+   "blurb": "Your worst trade and average loss on each weekday.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "worst_trade"
+     },
+     {
+      "key": "avg_loss"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "weekday"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "mistake-expectancy",
+   "name": "Expectancy by mistake",
+   "group": "Psychology",
+   "blurb": "What the average trade with each mistake makes, in R.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "mistake"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "mistake-count",
+   "name": "Most common mistakes",
+   "group": "Psychology",
+   "blurb": "How often each mistake shows up.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "mistake"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "emotion-win-rate",
+   "name": "Win rate by feeling",
+   "group": "Psychology",
+   "blurb": "How often you win in each state of mind.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "emotion"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "emotion-table",
+   "name": "Feelings scorecard",
+   "group": "Psychology",
+   "blurb": "Trades, average R and net for each feeling.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "expectancy_r"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "emotion"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "plan-table",
+   "name": "Planned trades scorecard",
+   "group": "Psychology",
+   "blurb": "Trades that came from a plan against those that did not.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "expectancy_r"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "plan_linked"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "mood-day",
+   "name": "Days by mood",
+   "group": "Psychology",
+   "blurb": "How your days go depending on the mood you checked in with.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "trading_days",
+    "measures": [
+     {
+      "key": "avg_day_pnl"
+     },
+     {
+      "key": "green_day_pct"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "mood"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "note-day",
+   "name": "Days with and without a note",
+   "group": "Psychology",
+   "blurb": "Whether the days you journal go better.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "trading_days",
+    "measures": [
+     {
+      "key": "avg_day_pnl"
+     },
+     {
+      "key": "green_day_pct"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "had_day_note"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "routine-consistency",
+   "name": "Routine consistency",
+   "group": "Psychology",
+   "blurb": "How steadily you keep your routines.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "routine_history",
+    "measures": [
+     {
+      "key": "routine_consistency"
+     },
+     {
+      "key": "routine_best_run"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "routine-table",
+   "name": "Routines scorecard",
+   "group": "Psychology",
+   "blurb": "Completion and best run for each routine.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "routine_history",
+    "measures": [
+     {
+      "key": "routine_completion_pct"
+     },
+     {
+      "key": "routine_days_done"
+     },
+     {
+      "key": "routine_best_run"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "routine"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "options-net",
+   "name": "Options net",
+   "group": "Options",
+   "blurb": "Net result of your options strategies, and how many.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "net_pnl"
+     },
+     {
+      "key": "strategies"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "options-win-rate",
+   "name": "Options win rate",
+   "group": "Options",
+   "blurb": "Share of options strategies that won.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "options-quality",
+   "name": "Options profit factor and expectancy",
+   "group": "Options",
+   "blurb": "Dollars won per dollar lost, and the average strategy.",
+   "w": 5,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "profit_factor"
+     },
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "options-strategy",
+   "name": "By option strategy",
+   "group": "Options",
+   "blurb": "Net result of each kind of strategy.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "strategy"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "options-strategy-table",
+   "name": "Option strategy scorecard",
+   "group": "Options",
+   "blurb": "Count, win rate and net for each strategy.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "strategies"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "strategy"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "options-underlying",
+   "name": "Options by underlying",
+   "group": "Options",
+   "blurb": "Which names your options money comes from.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "underlying"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "options-direction",
+   "name": "Options by direction",
+   "group": "Options",
+   "blurb": "Bullish, bearish and neutral strategies compared.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "strategies"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "direction"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "options-monthly",
+   "name": "Options by month",
+   "group": "Options",
+   "blurb": "Net options result, month by month.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "bar"
+    }
+   },
+   "look": "columns"
+  },
+  {
+   "id": "options-curve",
+   "name": "Options equity curve",
+   "group": "Options",
+   "blurb": "Running total of your options results.",
+   "w": 12,
+   "h": 6,
+   "minW": 6,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "options_strategies",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "cumulative": true
+    }
+   }
+  },
+  {
+   "id": "notes-folder",
+   "name": "Notes by folder",
+   "group": "Psychology",
+   "blurb": "Where your writing goes.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "notes",
+    "measures": [
+     {
+      "key": "notes"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "folder"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "notes-month",
+   "name": "Notes by month",
+   "group": "Psychology",
+   "blurb": "How much you have been writing.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "notes",
+    "measures": [
+     {
+      "key": "notes"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "excursions",
+   "name": "Best and worst point",
+   "group": "Risk",
+   "blurb": "How far the average trade ran for you and against you, in R.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_mfe_r"
+     },
+     {
+      "key": "avg_mae_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "exit-efficiency",
+   "name": "Exit efficiency",
+   "group": "Edge",
+   "blurb": "How much of a trade's best point you keep at the exit.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_exit_efficiency"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "exit-setup",
+   "name": "Exit quality by setup",
+   "group": "Edge",
+   "blurb": "Best point, worst point and what you kept, for each setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_mfe_r"
+     },
+     {
+      "key": "avg_mae_r"
+     },
+     {
+      "key": "avg_exit_efficiency"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "exit-hold",
+   "name": "Exit efficiency by hold time",
+   "group": "Edge",
+   "blurb": "Whether you give back more on quick trades or long ones.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_exit_efficiency"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hold_bucket"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "plan-followed",
+   "name": "Rules followed",
+   "group": "Psychology",
+   "blurb": "Average share of your rules you followed on a trade.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_adherence"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "plan-followed-setup",
+   "name": "Rules followed by setup",
+   "group": "Psychology",
+   "blurb": "Which setups you trade by the book.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_adherence"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "plan-followed-month",
+   "name": "Rules followed by month",
+   "group": "Psychology",
+   "blurb": "Whether your discipline is getting better.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_adherence"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "line"
+    }
+   }
+  },
+  {
+   "id": "risk-per-trade",
+   "name": "Risk per trade",
+   "group": "Risk",
+   "blurb": "Average money at risk to the stop, and how much results vary in R.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_risk"
+     },
+     {
+      "key": "r_spread"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "risk-setup",
+   "name": "Risk by setup",
+   "group": "Risk",
+   "blurb": "How much you put at risk on each setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_risk"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "sqn",
+   "name": "System quality",
+   "group": "Edge",
+   "blurb": "Average R against how much R varies: higher means a steadier edge.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sqn"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "sqn-setup",
+   "name": "System quality by setup",
+   "group": "Edge",
+   "blurb": "Which setups have the steadiest edge.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sqn"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "kelly",
+   "name": "Kelly size",
+   "group": "Risk",
+   "blurb": "What the Kelly formula makes of your win rate and payoff.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "kelly"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "win-rate-needed",
+   "name": "Win rate you need",
+   "group": "Edge",
+   "blurb": "Your win rate against the one your payoff needs to break even.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "breakeven_win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "recovery-factor",
+   "name": "Recovery factor",
+   "group": "Risk",
+   "blurb": "Net result divided by the deepest drawdown.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "recovery_factor"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "profit-concentration",
+   "name": "Profit concentration",
+   "group": "Edge",
+   "blurb": "How much of your winnings came from the single best trade.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "top_win_share"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "return-setup",
+   "name": "Average return by setup",
+   "group": "Edge",
+   "blurb": "Average percent made per trade on each setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_return_pct"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "after-result",
+   "name": "After a win and after a loss",
+   "group": "Psychology",
+   "blurb": "How your next trade goes after a winner, a loser or a breakeven.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "prior_result"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "after-result-net",
+   "name": "Net after a win and after a loss",
+   "group": "Psychology",
+   "blurb": "What the trade after a winner makes against the trade after a loser.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "prior_result"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "first-vs-later",
+   "name": "First trade against later ones",
+   "group": "Psychology",
+   "blurb": "Whether your first trade of the day is your best.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_order"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "day-load",
+   "name": "Quiet days against busy days",
+   "group": "Psychology",
+   "blurb": "How trades do on quiet days against busy ones.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_load"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "day-load-net",
+   "name": "Net by how busy the day was",
+   "group": "Psychology",
+   "blurb": "Where the money comes from: one-trade days or many-trade days.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_load"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "sharpe",
+   "name": "Sharpe ratio",
+   "group": "Risk",
+   "blurb": "Average day against how much your days swing.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sharpe"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "sortino",
+   "name": "Sortino ratio",
+   "group": "Risk",
+   "blurb": "Average day against the swing of your red days only.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sortino"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "day-swing",
+   "name": "Day-to-day swing",
+   "group": "Risk",
+   "blurb": "How much one trading day differs from the next.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_spread"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "risk-variation",
+   "name": "Risk consistency",
+   "group": "Risk",
+   "blurb": "How evenly you size risk from trade to trade. Lower is steadier.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "risk_variation"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "steadiness-month",
+   "name": "Steadiness by month",
+   "group": "Risk",
+   "blurb": "Sharpe, Sortino and day swing for each month.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sharpe"
+     },
+     {
+      "key": "day_sortino"
+     },
+     {
+      "key": "day_spread"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "risk-variation-setup",
+   "name": "Risk consistency by setup",
+   "group": "Risk",
+   "blurb": "Which setups you size evenly and which you do not.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "avg_risk"
+     },
+     {
+      "key": "risk_variation"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "expectancy-range",
+   "name": "Expectancy range",
+   "group": "Edge",
+   "blurb": "How sure your average trade is: the low end, the average and the high end.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_low"
+     },
+     {
+      "key": "expectancy"
+     },
+     {
+      "key": "expectancy_high"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "expectancy-range-setup",
+   "name": "Expectancy range by setup",
+   "group": "Edge",
+   "blurb": "Which setups have an edge you can trust: a range wholly above zero.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_low"
+     },
+     {
+      "key": "expectancy"
+     },
+     {
+      "key": "expectancy_high"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "rolling-win-rate",
+   "name": "Rolling win rate",
+   "group": "Edge",
+   "blurb": "Your win rate over your last 20 trades, day by day: is it holding, rising or slipping.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
+  },
+  {
+   "id": "rolling-expectancy",
+   "name": "Rolling expectancy",
+   "group": "Edge",
+   "blurb": "Your average result per trade over your last 20 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
+  },
+  {
+   "id": "rolling-profit-factor",
+   "name": "Rolling profit factor",
+   "group": "Edge",
+   "blurb": "Dollars won per dollar lost over your last 30 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "profit_factor"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 30
+    }
+   }
+  },
+  {
+   "id": "rolling-payoff",
+   "name": "Rolling payoff ratio",
+   "group": "Edge",
+   "blurb": "Average win against average loss over your last 30 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "payoff"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 30
+    }
+   }
+  },
+  {
+   "id": "rolling-edge-long",
+   "name": "Rolling expectancy, 50 trades",
+   "group": "Edge",
+   "blurb": "The slower read of your edge: average result per trade over your last 50 trades.",
+   "w": 12,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 50
+    }
+   }
+  },
+  {
+   "id": "rolling-r",
+   "name": "Rolling expectancy (R)",
+   "group": "Risk",
+   "blurb": "Your average R per trade over your last 20 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
+  },
+  {
+   "id": "next-100",
+   "name": "The next 100 trades",
+   "group": "Risk",
+   "blurb": "Your own trades replayed at random: the chance of a losing 100, and the drawdown to be ready for.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     },
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "drawdown-ahead",
+   "name": "Drawdown to expect",
+   "group": "Risk",
+   "blurb": "The drop a typical 100 trades holds, and the one a bad stretch holds, replaying your own trades.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "next-100-setup",
+   "name": "The next 100 trades by setup",
+   "group": "Risk",
+   "blurb": "Which setups could carry a long losing stretch: each one replayed on its own trades.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     },
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "loss-chance-side",
+   "name": "Chance of a losing 100 by side",
+   "group": "Risk",
+   "blurb": "Longs against shorts: how often 100 trades of each end in a loss.",
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "split": {
+     "by": "side"
+    },
+    "view": {
+     "type": "bar"
+    }
+   },
+   "ownRange": true
+  }
+ ]
+}

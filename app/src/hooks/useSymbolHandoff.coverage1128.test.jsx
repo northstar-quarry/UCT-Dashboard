@@ -13,12 +13,13 @@ import { Activity } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: false }
+const st = { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: false, whole: true }
 const prepareMock = vi.fn(() => new Promise(() => {}))
 const heldRows = vi.fn((sym, tf, opts = {}) => (opts.answered && !st.answered ? 0 : st.rows))
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.displayable,
   lakePending: () => st.lake,
+  holdsWholeSeries: () => st.whole,
   deepPending: () => st.deep,
   holdsBars: () => st.held,
   devicePaints: () => st.device,
@@ -44,7 +45,7 @@ import { BoardVisibilityContext, createBoardVisibility } from '../components/cha
 
 beforeEach(() => {
   vi.useFakeTimers()
-  Object.assign(st, { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: false })
+  Object.assign(st, { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: false, whole: true })
   prepareMock.mockClear(); heldRows.mockClear()
 })
 afterEach(() => { vi.useRealTimers() })
@@ -187,6 +188,8 @@ describe('(4) a run of presses that each outlive their hold never freezes the ch
     expect(h.result.current).toBe('AAA')
     press(h, 'CCC')
     await act(async () => { await vi.advanceTimersByTimeAsync(900) })  // 4.1 s after BBB, 0.9 s after CCC
+    expect(h.result.current).toBe('AAA')                                // (2026-12-09) never forced younger than CHAIN_MIN_OWN_MS
+    await act(async () => { await vi.advanceTimersByTimeAsync(200) })  // 4.3 s after BBB, 1.1 s after CCC
     expect(h.result.current).toBe('CCC')                                // the newest, never the row it left
   })
 
@@ -196,7 +199,7 @@ describe('(4) a run of presses that each outlive their hold never freezes the ch
     press(h, 'BBB')
     await act(async () => { await vi.advanceTimersByTimeAsync(3200) })
     press(h, 'CCC')
-    await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100) })   // (CHAIN_MIN_OWN_MS: CCC's own 1 s first)
     expect(h.result.current).toBe('CCC')
   })
 
@@ -207,7 +210,7 @@ describe('(4) a run of presses that each outlive their hold never freezes the ch
     await act(async () => { await vi.advanceTimersByTimeAsync(3200) })
     expect(h.result.current).toBe('AAA')
     press(h, 'CCC')
-    await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100) })   // (CHAIN_MIN_OWN_MS: CCC's own 1 s first)
     expect(h.result.current).toBe('CCC')
   })
 
@@ -258,6 +261,36 @@ describe('(4) a run of presses that each outlive their hold never freezes the ch
 // guard released onto a row forced at 0 ms (hangIn() = 0): a loading chart, then the fill. A request left without ever
 // running ends the run; so does an <Activity> hide (the keep-alive board), whose cleanups are not a newer request.
 // (Finding 2, accepted as designed: a timeframe change of a symbol still unshown keeps the clock.)
+// ⛔⛔ (2026-12-09, the miss ledger: 30 of 32 'hang' commits 5-350 ms after their click, rows clicked 120-320 ms apart)
+// THE RUN'S BOUND NEVER FORCES A YOUNG SWITCH. Section 4's bound counted from the run's first unshown request, so once a run
+// of fast clicks passed 4 s every new row was forced at 0 ms: a commit that skips the cover check (the chart then paints
+// whatever it holds). The newest row is forced by the run only once it is CHAIN_MIN_OWN_MS old; its own guard stays 4 s.
+describe('(4b) a fast run of unshown clicks never forces the newest row before CHAIN_MIN_OWN_MS', () => {
+  const press = (h, s) => act(() => { h.rerender({ s }) })
+  it('intraday, 25 rows clicked 200 ms apart (5 s), then a new one: held its own 1 s, never forced at 0 ms', async () => {
+    st.displayable = false
+    const h = renderHook(({ s }) => useSymbolHandoff(s, '15', { member: null }), { initialProps: { s: 'AAA' } })
+    for (let i = 0; i < 25; i++) { press(h, `R${i}`); await act(async () => { await vi.advanceTimersByTimeAsync(200) }) }
+    expect(h.result.current, 'non-vacuity: the run is past its 4 s bound, nothing shown').toBe('AAA')
+    press(h, 'NEW')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(h.result.current, 'the run forced a 1 ms old switch').toBe('AAA')
+    await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+    expect(h.result.current, 'the run forced a 0.9 s old switch').toBe('AAA')
+    await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+    expect(h.result.current).toBe('NEW')                              // the run's bound, at CHAIN_MIN_OWN_MS
+  })
+  it('control: a lone switch still holds its own full 4 s', async () => {
+    st.displayable = false
+    const h = renderHook(({ s }) => useSymbolHandoff(s, '15', { member: null }), { initialProps: { s: 'AAA' } })
+    press(h, 'NEW')
+    await act(async () => { await vi.advanceTimersByTimeAsync(3900) })
+    expect(h.result.current).toBe('AAA')
+    await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+    expect(h.result.current).toBe('NEW')
+  })
+})
+
 describe('(5) the hang guard clock and a held key, a keep-alive hide, a timeframe change', () => {
   const SETTLE = { debounceMs: 90, isWarm: () => false }
   const run = (tf, member = null, settle = SETTLE) => renderHook(({ s, t }) => useSymbolHandoff(s, t ?? tf, { member, settle }), { initialProps: { s: 'AAA' } })
@@ -284,7 +317,7 @@ describe('(5) the hang guard clock and a held key, a keep-alive hide, a timefram
     press(h, 'BBB')
     await act(async () => { await vi.advanceTimersByTimeAsync(3200) })
     press(h, 'CCC')
-    await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100) })   // (CHAIN_MIN_OWN_MS: CCC's own 1 s first)
     expect(h.result.current).toBe('CCC')
   })
 
@@ -294,7 +327,7 @@ describe('(5) the hang guard clock and a held key, a keep-alive hide, a timefram
     press(h, 'BBB', 'W')
     await act(async () => { await vi.advanceTimersByTimeAsync(3200) })
     press(h, 'BBB', 'M')
-    await act(async () => { await vi.advanceTimersByTimeAsync(900) })   // 4.1 s after the first request
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100) })   // 4.3 s after the first request (1.1 s after M: CHAIN_MIN_OWN_MS)
     expect(h.result.current).toBe('BBB')
   })
 

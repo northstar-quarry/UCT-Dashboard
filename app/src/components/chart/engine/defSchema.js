@@ -326,6 +326,16 @@ function validateMarker(plot, path, errors) {
   if (m.textFrom !== undefined && !(typeof m.textFrom === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(m.textFrom))) {
     errors.push(`${path}.marker.textFrom: the key of another output of this indicator, got ${fmt(m.textFrom)}`)
   }
+  // ⭐ (2026-12-09, visual step 14) Pine's plotarrow: each arrow long in proportion to |value of `of`|, between `min`
+  // and `max` px
+  if (m.arrow !== undefined) {
+    const a = m.arrow
+    const px = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 400
+    if (!isPlainObject(a) || !(typeof a.of === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(a.of)) || !px(a.min) || !px(a.max)
+      || a.min > a.max || !['arrowUp', 'arrowDown'].includes(m.shape)) {
+      errors.push(`${path}.marker.arrow: { of: <output key>, min, max } (px, 1 to 400, min <= max) on an arrowUp / arrowDown marker, got ${fmt(a)}`)
+    }
+  }
 }
 
 export const RESERVED_PLOT_STYLES = Object.freeze(['zones', 'bgband', 'barcolor', 'fill', 'cross'])
@@ -461,7 +471,7 @@ export const PLOT_ROLES = Object.freeze(['primary', 'secondary', 'context', 'sig
  *  value is withheld, on every surface that reads `chipValueText`. The slim RS
  *  line is the case: its ratio (`0.4378`) means nothing to a member, while the
  *  rating beside it does. Unlike `hide`, the chip is still emitted. */
-export const LEGEND_FIELDS = Object.freeze(['label', 'decimals', 'hide', 'compact', 'showValue'])
+export const LEGEND_FIELDS = Object.freeze(['label', 'decimals', 'hide', 'compact', 'showValue', 'percent'])
 
 /**
  * Line styles an AUTHOR may declare on a plot.
@@ -2524,8 +2534,26 @@ function validateInput(input, index, seenKeys, errors, runtimeDoc = false) {
     `${path}.type`, 'input type', errors,
   )
 
+  // ⭐⭐ PICK ON THE CHART (2026-12-10) — a runtime document's `confirm = true` input
+  // (`runtimeInputs.js::pickOf`): `pick: 'time'` on a `time` input, `pick: 'price'` on a `float`
+  // one. It MAY omit `default` — TradingView never runs the author's default (capture Q-D5), so
+  // an instance stores nothing for it until the member picks. Every other input still needs one.
+  let pickNoDefault = false
+  if (input.pick !== undefined) {
+    const want = input.pick === 'time' ? 'time' : input.pick === 'price' ? 'float' : null
+    if (!runtimeDoc) {
+      errors.push(`${path}.pick: only a pasted Pine script run bar by bar (a runtime document) asks the member to pick on the chart`)
+    } else if (!want) {
+      errors.push(`${path}.pick: expected "time" or "price", got ${fmt(input.pick)}`)
+    } else if (input.type !== want) {
+      errors.push(`${path}.pick: a ${fmt(input.pick)} pick is a ${fmt(want)} input, and this one is ${fmt(input.type)}`)
+    } else {
+      pickNoDefault = !Object.prototype.hasOwnProperty.call(input, 'default')
+    }
+  }
+
   // default (only meaningful once the type is one we understand)
-  if (typeOk) validateInputDefault(input, path, errors)
+  if (typeOk && !pickNoDefault) validateInputDefault(input, path, errors)
 
   // numeric modifiers
   for (const k of ['min', 'max', 'step']) {

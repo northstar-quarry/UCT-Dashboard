@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
-import { useHotkeys } from 'react-hotkeys-hook'
+import useTabHotkey from '../lib/tabHotkey'
 import useJ2Trades from '../hooks/useJ2Trades'
 import useJ2OptionStrategies from '../hooks/useJ2OptionStrategies'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
@@ -250,8 +250,8 @@ export default function TradeJournalTab({ settings }) {
   const [toast, setToast] = useState(null)
 
   // Tab-scoped shortcuts. ('/' + symbol focus is owned by the ScopeBar.)
-  useHotkeys('t', () => setAddOpen(true))
-  useHotkeys('c', () => setPickerOpen((x) => !x))
+  useTabHotkey('t', () => setAddOpen(true))
+  useTabHotkey('c', () => setPickerOpen((x) => !x))
 
   const showToast = useCallback((message, tone = 'info') => {
     setToast({ message, tone })
@@ -401,7 +401,7 @@ export default function TradeJournalTab({ settings }) {
               disabled={trades.length === 0}
               title={trades.length === 0 ? 'No trades to delete' : 'Delete all trades'}
             >
-              <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete All
+              <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete all
             </button>
           )}
           {showShares && (
@@ -419,7 +419,7 @@ export default function TradeJournalTab({ settings }) {
               className="btn btn-primary"
               onClick={() => setAddOpen(true)}
             >
-              + Add Trade
+              + Add trade
             </button>
           )}
         </div>

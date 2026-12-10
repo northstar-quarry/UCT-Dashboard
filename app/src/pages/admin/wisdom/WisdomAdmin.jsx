@@ -530,7 +530,7 @@ function ArchivePanel() {
   return (
     <div>
       <p className={styles.muted}>
-        TSDR trader archive: {stats.records} records · {stats.calls} calls. Paid members read it at /trader-archive.
+        TSDR trader archive: {stats.records} records · {stats.calls} calls. Paid members read it in The Desk, on its Archive tab (/desk?section=archive).
       </p>
       <form className={styles.filterRow} onSubmit={(e) => { e.preventDefault(); setSym(tickerInput.trim().toUpperCase()) }}>
         <label className={styles.noteLabel} htmlFor="archive-ticker">Ticker</label>
@@ -586,7 +586,7 @@ export default function WisdomAdmin() {
   return (
     <div className={styles.page}>
       <header className={styles.head}>
-        <h1 className={styles.h1}><UIcon name="library" size={20} /> Wisdom Loop</h1>
+        <h1 className={styles.h1}>Wisdom loop</h1>
         <p className={styles.sub}>Review queue and loop health. Rulings are the owner&apos;s; every rate shows its n.</p>
       </header>
       <nav className={styles.sections} role="tablist" aria-label="Wisdom admin sections">

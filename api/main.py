@@ -166,6 +166,7 @@ from api.routers import live_prices as live_prices_router
 from api.routers import ticker_meta as ticker_meta_router
 from api.routers import quote_of_the_day as quote_of_the_day_router
 from api.routers import ticker_search as ticker_search_router
+from api.routers import overnight_bars as overnight_bars_router
 from api.routers import compare as compare_router
 from api.routers import breadth_monitor as breadth_monitor_router
 from api.routers import terminal_next_reports
@@ -310,6 +311,7 @@ from api.routers import admin_twitter as admin_twitter_router
 from api.routers import admin_purge as admin_purge_router
 from api.routers import desk as desk_router
 from api.routers import admin_api_health as admin_api_health_router
+from api.routers import admin_stream_health as admin_stream_health_router
 from api.routers import admin_llm_usage as admin_llm_usage_router  # /admin/ai-spend: every Claude call, by feature
 from api.routers import indicator_demand as indicator_demand_router  # Create Indicator demand log + digest
 from api.services import llm_usage as _llm_usage
@@ -1373,6 +1375,16 @@ def _start_breadth_series_warm_background(delay_seconds: int = 5) -> None:
             log.info("[breadth-series-warm] %s", warm_series_deep())
         except Exception:
             log.exception("[breadth-series-warm] failed")
+        # (owner 2026-12-10, "load instantly") the Breadth page's Positioning tab: its overview built once here, so
+        # the first member to open it after a restart is answered from memory (positioning_service.warm)
+        try:
+            import time as _t
+            from api.services import positioning_service
+            _t0 = _t.monotonic()
+            positioning_service.warm()
+            log.info("[positioning-warm] overview in %.1fs", _t.monotonic() - _t0)
+        except Exception:
+            log.exception("[positioning-warm] failed")
 
     threading.Thread(target=_delayed, daemon=True, name="breadth-series-warmer").start()
 
@@ -7004,6 +7016,11 @@ async def lifespan(app: FastAPI):
                 if _rss is not None:
                     # role-aware with several processes (web_roles.mem_line); byte-identical in the single process
                     print(_web_roles.mem_line(_rss, threading.active_count()))
+                    # the pod's cgroup split (page cache vs process memory): one process speaks for the shared cgroup
+                    if _web_roles.role() in ("leader", "solo"):
+                        _cg = _web_roles.cgroup_mem_line()
+                        if _cg:
+                            print(_cg)
                     # TERM-014: retain the sample (dark: RSS_SERIES_ENABLED unset => no I/O).
                     from api.services import rss_series as _rss_series
                     _rss_series.record(_rss, threading.active_count())
@@ -12371,6 +12388,8 @@ app.add_middleware(_AdminGuard)
 from api import rate_limit_policy as _rate_limit_policy
 app.add_middleware(_rate_limit_policy.RateLimitPolicyMiddleware)
 app.include_router(_rate_limit_policy.router)   # GET /api/admin/rate-limit-policy (require_admin)
+from api import quiet_reload_switch as _quiet_reload_switch  # noqa: E402
+app.include_router(_quiet_reload_switch.router)   # GET/PUT /api/admin/quiet-reload (admin or PUSH_SECRET): the instant kill switch
 from starlette.middleware.cors import CORSMiddleware as _CORS
 app.add_middleware(_CORS, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 from starlette.middleware.gzip import GZipMiddleware as _GZipBase
@@ -12526,6 +12545,25 @@ def early_hint_link_header() -> str:
     return result
 
 
+_BUILT_AT_CACHE: str | None = None
+
+
+def _bundle_built_at() -> str:
+    """The frontend build's own time (api/services/build_manifest.built_at), read once like `_bundle_build_id`; ""."""
+    global _BUILT_AT_CACHE
+    if _BUILT_AT_CACHE is not None:
+        return _BUILT_AT_CACHE
+    result = ""
+    try:
+        from api.services import build_manifest as _build_manifest
+
+        result = _build_manifest.built_at(DIST)
+    except Exception:
+        result = ""
+    _BUILT_AT_CACHE = result
+    return result
+
+
 def _deployed_commit() -> str:
     """The commit this process was deployed from (Railway sets it), or ""."""
     return os.environ.get("RAILWAY_GIT_COMMIT_SHA") or ""
@@ -12543,7 +12581,7 @@ def build_json():
     registered here, ahead of the SPA catch-all, which would otherwise hand back index.html.
     """
     return JSONResponse(
-        {"build_id": _bundle_build_id(), "commit": _deployed_commit()},
+        {"build_id": _bundle_build_id(), "commit": _deployed_commit(), "built_at": _bundle_built_at()},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -12563,6 +12601,18 @@ def _volume_wire_date():
         return _VOLUME_WIRE_DATE["date"]
     except Exception:  # noqa: BLE001 - a health answer never fails on its wire date
         return None
+
+
+def _quiet_reload_enabled() -> bool:
+    """May an open page apply a confirmed newer frontend build by itself at a quiet moment (app/src/lib/quietReload.js)?
+    Read on EVERY answer from two layers, both must say yes (api/quiet_reload_switch.py): QUIET_RELOAD_ENABLED (env, kill
+    polarity) and the RUNTIME switch on the volume (`PUT /api/admin/quiet-reload`, instant, no deploy). Fails closed."""
+    try:
+        from api import quiet_reload_switch as _qrs
+
+        return _qrs.enabled()
+    except Exception:
+        return False
 
 
 @app.get("/api/health")
@@ -12592,8 +12642,12 @@ def health():
         # The frontend this process was built with. The update watcher reads /build.json
         # first and falls back to this.
         "build_id": _bundle_build_id(),
+        # ...and when it was built: an open page applies a build by itself only when it is LATER than its own.
+        "built_at": _bundle_built_at(),
         # The commit this process runs, so a frontend release can wait for its backend.
         "commit": _deployed_commit(),
+        # May an open page apply a newer build by itself at a quiet moment (app/src/lib/quietReload.js)? The kill switch.
+        "quiet_reload": _quiet_reload_enabled(),
         # The background lane (api/services/bg_lane.py): knobs in force and, per sweep, items run,
         # busy/paused seconds and when its first and latest item ran. Counters only.
         "bg_lane": _bg_lane_stats(),
@@ -13111,6 +13165,7 @@ app.include_router(quote_stream_router.router, dependencies=_OPEN_READS)
 app.include_router(live_prices_router.router)
 app.include_router(ticker_meta_router.router)
 app.include_router(ticker_search_router.router)
+app.include_router(overnight_bars_router.router)   # the 24-hour chart view's overnight series
 app.include_router(compare_router.router, dependencies=_OPEN_READS)
 from api.routers import delisted as delisted_router
 app.include_router(delisted_router.router)
@@ -13173,6 +13228,7 @@ app.include_router(admin_twitter_router.router)
 app.include_router(admin_purge_router.router)
 app.include_router(desk_router.router)
 app.include_router(admin_api_health_router.router)
+app.include_router(admin_stream_health_router.router)   # GET /api/admin/stream-health (require_admin): #4354's switch-on read
 app.include_router(admin_llm_usage_router.router)
 app.include_router(admin_llm_usage_router.internal_router)  # PUSH_SECRET ingest from other services / sibling repos
 app.include_router(indicator_demand_router.router)  # demand log: member report + admin digest + worker trigger

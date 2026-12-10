@@ -26,9 +26,9 @@ Design constraints (honors the bars-pipeline invariants):
     newest-bar-wins / delta / weekly-key logic is unaffected.
   • Metadata (listing date + split list) is read from cache ONLY, never fetched
     synchronously on the request path (the 524-outage invariant: no unbounded
-    external calls on the serve path). A cold miss serves the un-normalized bars
-    for that step and schedules a bounded, deduped background warm; the next
-    serve is clean.
+    external calls on the serve path). A cold miss schedules a bounded, deduped
+    background warm. (2026-12-10) The cache is the pod's own file first
+    (api/services/split_known.py), so a first answer already knows its splits.
   • The common case (a normal ticker with no reuse gap) is a couple of O(bars)
     passes with NO network and NO metadata lookup.
 
@@ -45,7 +45,7 @@ import logging
 import contextlib
 import contextvars
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 
 from api.services.cache import TTLCache
 
@@ -391,6 +391,8 @@ def _warm_meta(ticker: str) -> None:
             meta = _fetch_meta(ticker)
             _META_CACHE.set(_META_KEY.format(ticker), meta, ttl=_META_TTL)
             _warm_note_success()
+            from api.services import split_known
+            split_known.save_answer(ticker, meta)      # kept on disk: a restart, or another process, does not ask again
         except Exception:
             _warm_note_failure()
             # Cache an empty sentinel briefly so we retry later without hammering.
@@ -411,13 +413,79 @@ def _warm_meta(ticker: str) -> None:
             _warm_inflight.discard(ticker)
 
 
+#: ⭐ THE STATE A NIGHTLY SEED BUILD READS WITH (2026-12-10, ffseed_parallel): {"meta": {cache key: metadata}, "proofs":
+#: {cache key: proof}, "at": the instant it was taken}, or None (every other caller: the live caches). Set, the
+#: corporate-action metadata and the provider proofs (bars_fetch `proven_spans`, `_wm_listing_start`,
+#: `_history_complete`) are read from it alone, so a pack built at 21:00 and one built at 23:00, in two processes, are
+#: built from ONE state: an entry that arrives or expires in between changes neither.
+frozen: contextvars.ContextVar = contextvars.ContextVar("bars_frozen_state", default=None)
+
+
 def _meta_cached(ticker: str) -> dict | None:
-    """Return cached metadata dict, or None (and schedule a warm) on a cold miss."""
+    """Return cached metadata dict (this process's, else the pod's saved answer), or None (and schedule a warm) on a cold
+    miss. A saved answer past its week still serves while it is asked again."""
+    held = frozen.get()
+    if held is not None:
+        return held["meta"].get(_META_KEY.format(ticker))
     m = _META_CACHE.get(_META_KEY.format(ticker))
     if m is not None:
         return m
+    from api.services import split_known
+    k = split_known.known(ticker)
+    if k["meta"] is not None:
+        left = k["at"] + _META_TTL - time.time()
+        if left <= 0:
+            _warm_meta(ticker)
+        _META_CACHE.set(_META_KEY.format(ticker), k["meta"], ttl=max(300.0, left))
+        return k["meta"]
     _warm_meta(ticker)
     return None
+
+
+def _serve_splits(ticker: str, meta: dict | None) -> list:
+    """The splits to heal a served D/W/M series for: FMP's list when this pod has it, and the price vendor's own. A seed
+    build keeps to the one state it froze."""
+    if frozen.get() is not None:
+        return list((meta or {}).get("splits") or [])
+    from api.services import split_known
+    return split_known.splits(ticker, (meta or {}).get("splits"))
+
+
+#: a split this recent, and every W/M answer of the ticker is compared with its own daily (a read of it once per
+#: _BUILT_TTL per process); older ones only where a step of the split's size shows
+_SPLIT_RECENT_DAYS = 60
+
+
+def _today_et() -> date:
+    from api.services import bars_fetch as _bf
+    return _bf._wm_now_et().date()
+
+
+def _periods_on_dailys_scale(ticker: str, bars: list[dict], tf: str, splits: list) -> list[dict] | None:
+    """A stored W/M series with every period put on the scale of the ticker's own (healed) daily, or None when the daily
+    holds none of them. A period's close over the daily's is 1 (right already) or the factor of the listed splits after
+    it (on the old scale). Nothing else moves it, and the newest, still forming, is never moved.
+
+    ⚰️ The step between two periods cannot tell: RUBI (2026-10) listed a 3:2 in a week it fell a third, so its months
+    before were drawn a third too low, though right in the store; and a month holding a split is keyed before it, so a
+    monthly really on the old scale was never corrected until the next month."""
+    daily = {str(b["t"])[:10]: float(b["c"]) for b in _built_periods(ticker, tf)}
+    if not any(str(b["t"])[:10] in daily for b in bars):
+        return None
+    listed = sorted((str(d)[:10], float(r)) for d, r in splits if adjudicable(r) and str(d)[:10] <= _today_et().isoformat())
+    out, f = [dict(bars[-1])], 1.0
+    for b in reversed(bars[:-1]):
+        t = str(b["t"])[:10]
+        if t in daily:
+            q, g, f = float(b["c"]) / daily[t], 1.0, 1.0
+            for d, r in reversed(listed):
+                if d <= t:
+                    break
+                g *= r
+                if abs(q - 1.0) > _DEEPEN_TOL and abs(q / g - 1.0) <= _DEEPEN_TOL:
+                    f = g
+        out.append(scale_bar(dict(b), f))            # (an older period than the daily holds: the next one's scale)
+    return out[::-1]
 
 
 # ── Step 1: ticker-reuse listing cutoff ─────────────────────────────────────
@@ -997,12 +1065,22 @@ def _repair_stored(ticker: str, bars: list[dict], tf: str) -> list[dict]:
         # switch that leaves the faulty computation running and only declines to save
         # its output is not a kill switch; it is the `lesson_gate_that_cannot_fail`
         # shape, and it cost a repair attempt that looked like a no-op.
-        if meta and meta.get("splits") and split_adjust_active():
+        splits = _serve_splits(ticker, meta) if split_adjust_active() else []
+        if splits:
             declined: list = []
-            unadjusted = unadjusted_splits(bars, meta["splits"], declined=declined)
+            unadjusted = unadjusted_splits(bars, splits, declined=declined)
             _note_declined(ticker, tf, declined)
-            if unadjusted:
-                bars = _apply_split_adjust(bars, meta["splits"], unadjusted)
+            since, today = (_today_et() - timedelta(days=_SPLIT_RECENT_DAYS)).isoformat(), _today_et().isoformat()
+            fixed = None
+            if tf in ("W", "M") and (unadjusted or any(since <= str(d) <= today and adjudicable(r) for d, r in splits)):
+                fixed = _periods_on_dailys_scale(ticker, bars, tf, splits)
+            if fixed is not None:
+                moved = any(x["c"] != y["c"] for x, y in zip(fixed, bars))
+                bars = fixed
+                if moved:
+                    _schedule_store_repair(ticker, tf)
+            elif unadjusted:
+                bars = _apply_split_adjust(bars, splits, unadjusted)
                 # ⭐ THE SERVED COPY IS NOW RIGHT AND THE STORE IS STILL WRONG,
                 # AND THAT IS THE DEFECT THIS LINE CLOSES. Everything that does
                 # NOT come through here — the alert evaluator, the nightly
@@ -1061,9 +1139,9 @@ def sanitize_daily_bars(ticker: str, bars: list[dict], tf: str) -> list[dict]:
                 # already carries every split up to it (one split basis). Re-running the heal over
                 # those rescaled production's HUBB 1977 x0.75 on a stale-quote step (tests/
                 # test_split_heal_guards.py).
-                meta = _meta_cached(ticker)
-                if meta and meta.get("splits") and split_adjust_active():
-                    later = _declared_after(meta["splits"], _reb.status().get("end"))
+                splits = _serve_splits(ticker, _meta_cached(ticker)) if split_adjust_active() else []
+                if splits:
+                    later = _declared_after(splits, _reb.status().get("end"))
                     declined: list = []
                     unadjusted = unadjusted_splits(rebuilt, later, declined=declined) if later else []
                     _note_declined(ticker, tf, declined)

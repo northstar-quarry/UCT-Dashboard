@@ -1,6 +1,7 @@
 import { formatCompact } from '../../lib/presentation/presentationPrimitives'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import isModalOpen from '../../utils/modalOpen'
 import styles from './EarningsMarkerPopover.module.css'
 
 // Themed earnings panel shown when an earnings marker is clicked on the chart.
@@ -87,11 +88,19 @@ export default function EarningsMarkerPopover({ data, x, y, sym, beatColor = '#1
   }, [x, y, data])
 
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
+    // ⛔ (2026-12-09) THE CARD NEVER HOLDS A KEY OFF THE CHART. It opens on a chart click, the same click that arms
+    // type-to-search, and its role="dialog" made every key "a key typed under a modal": the ticker typed next was lost,
+    // Enter and all. It is marked `data-chart-keys-through` (utils/modalOpen) and it closes on the first character, so
+    // it never sits over the search box that character opens (its z-index is above it). Escape is still the card's own,
+    // unless a real dialog is over it: the chart under it must not act on the same press.
+    const onKey = (e) => {
+      if (e.key === 'Escape') { if (!isModalOpen()) e.stopPropagation(); onClose?.(); return }
+      if (e.key?.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) onClose?.()
+    }
     const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose?.() }
     // Scroll-wheel zoom / any wheel = the chart moved → dismiss.
     const onWheel = () => onClose?.()
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)   // (capture: the pane stops a ticker character it takes)
     window.addEventListener('wheel', onWheel, { capture: true, passive: true })
     // ⚠️ CAPTURE-PHASE `pointerdown` ON `document`, not a bubble-phase `mousedown`
     // on `window`. Lightweight Charts stops propagation of mouse events on its
@@ -102,7 +111,7 @@ export default function EarningsMarkerPopover({ data, x, y, sym, beatColor = '#1
     // before this popover mounted, so there's no need to defer against a self-close.
     document.addEventListener('pointerdown', onDown, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('wheel', onWheel, { capture: true })
       document.removeEventListener('pointerdown', onDown, true)
     }
@@ -142,7 +151,7 @@ export default function EarningsMarkerPopover({ data, x, y, sym, beatColor = '#1
   }
 
   return createPortal(
-    <div ref={ref} className={styles.pop} style={style} role="dialog" aria-label={`${sym || ''} earnings`} data-escape-layer="">
+    <div ref={ref} className={styles.pop} style={style} role="dialog" aria-label={`${sym || ''} earnings`} data-escape-layer="" data-chart-keys-through="">
       <div className={styles.head}>
         <div className={styles.titleWrap}>
           <span className={styles.title}>{sym ? `${sym} · Earnings` : 'Earnings'}</span>

@@ -28,7 +28,7 @@
       "api/routers/admin_api_health.py": 1,
       "api/routers/earnings.py": 22,
       "api/routers/fmp_adapter_status.py": 1,
-      "api/services/bars_fetch.py": 2,
+      "api/services/bars_fetch.py": 3,
       "api/services/calendar_alerts.py": 2,
       "api/services/catalyst/sources.py": 2,
       "api/services/earnings_estimates.py": 3,
@@ -36,9 +36,10 @@
       "api/services/etf_holdings.py": 1,
       "api/services/implied_store.py": 4,
       "api/services/index_constituents.py": 2,
+      "api/services/member_series.py": 1,
       "api/services/news/adapters/fmp_news.py": 2,
       "api/services/screener/fundamentals_bulk.py": 2,
-      "api/services/ticker_logos.py": 1
+      "api/services/ticker_logos.py": 2
     },
     "forexfactory": {
       "api/routers/calendar.py": 2
@@ -47,6 +48,7 @@
       "api/backfill_rest.py": 2,
       "api/darkpool_flatfile_ingest.py": 1,
       "api/darkpool_massive_ingest.py": 2,
+      "api/flow_print_conditions.py": 1,
       "api/flow_rest_backfill.py": 2,
       "api/massive_flatfiles_worker.py": 1,
       "api/massive_oi_snapshots.py": 2,
@@ -59,7 +61,8 @@
       "api/routers/provenance_quote.py": 1,
       "api/services/audit.py": 2,
       "api/services/bar_stream.py": 2,
-      "api/services/bars_fetch.py": 18,
+      "api/services/bars_fetch.py": 21,
+      "api/services/breadth_custom_backfill.py": 4,
       "api/services/breadth_dividends.py": 3,
       "api/services/breadth_v2_producer.py": 3,
       "api/services/breadth_wick_recon.py": 3,
@@ -67,13 +70,15 @@
       "api/services/etf_holdings.py": 2,
       "api/services/halfday_gap.py": 3,
       "api/services/marketcap/acquire.py": 2,
-      "api/services/massive.py": 16,
+      "api/services/massive.py": 18,
       "api/services/options_universe_log.py": 2,
       "api/services/polygon_extras.py": 2,
       "api/services/polygon_news.py": 2,
       "api/services/polygon_options.py": 2,
+      "api/services/reseal_cleanup.py": 3,
       "api/services/scan_ipo.py": 3,
       "api/services/scan_volume.py": 3,
+      "api/services/ticker_logos.py": 2,
       "api/services/trade_conditions.py": 2,
       "api/services/watchlist_prebuilt_refresh.py": 2,
       "api/ticker_types.py": 2,
@@ -81,7 +86,9 @@
     },
     "polygon_direct": {
       "api/daily_tracker.py": 2,
-      "api/services/marketcap/acquire.py": 4
+      "api/services/breadth_custom_backfill.py": 1,
+      "api/services/marketcap/acquire.py": 4,
+      "api/services/ticker_logos.py": 1
     },
     "yfinance": {
       "api/index_bars.py": 2,
@@ -108,11 +115,21 @@
   },
   "raised": {
     "coingecko:api/routers/admin_api_health.py": "2026-12-03 (feat/coingecko-crypto): CoinGecko joined the census as a provider; the admin key-status list names COINGECKO_API_KEY beside every other vendor key (set / not set only, never the value), the same one reach each provider has there.",
-    "massive:api/services/bars_fetch.py": "11 -> 18, 2026-11-23..25 (8674c32b86, 78d0758c3a, b372996540; bars/stream-ingest): the switch-minute /v3/trades rebuild and the newest-published 1m reference probe, built like the existing aggs fetches on massive._get_client()._get; the adapter would add the local token bucket, the 24h cached-forbidden state and typed errors, so routing is not behaviour-preserving.",
+    "fmp:api/services/bars_fetch.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): 2 -> 3, 6e995e220e (2026-12-08): `cold_chain_unconfigured` (:6486) only checks whether FMP_API_KEY is set; no request.",
+    "fmp:api/services/member_series.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): not a vendor call -- the example host in a validation sentence (`_clean_host`: 'for example financialmodelingprep.com', :622) of I4 member-owned keys (4a34b964c9, 2026-11-30); the module calls only the host a member names, with the member's own key.",
+    "fmp:api/services/ticker_logos.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): 1 -> 2, b327058963 (2026-11-28): the licensed-first chain repeats the existing FMP image-CDN literal (:494 and :502, one per chain branch); no new FMP endpoint.",
+    "massive:api/flow_print_conditions.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): 57caca09ab (2026-12-02, flow alert drill-down, dark): MASSIVE_REST_BASE / MASSIVE_API_KEY (:57-58) for per-contract OPRA condition codes on /v3/trades via urllib (timeout 12 s), cached (12 h closed / 60 s today); every failure returns None and the receipt falls back to the cluster tag.",
+    "massive:api/services/bars_fetch.py": "11 -> 18, 2026-11-23..25 (8674c32b86, 78d0758c3a, b372996540; bars/stream-ingest): the switch-minute /v3/trades rebuild and the newest-published 1m reference probe, built like the existing aggs fetches on massive._get_client()._get; the adapter would add the local token bucket, the 24h cached-forbidden state and typed errors, so routing is not behaviour-preserving. | 2026-12-10 registration (owner item K; master red; the feature owners to review routing): 18 -> 21: d1993b6c41 (2026-11-29, after the 2026-11-27 baseline, never recorded) `_vendor_has_intraday_before` -- one limit=1 /v2/aggs read on massive._get_client()._get (_REST_BASE + _api_key); 6e995e220e (2026-12-08) `cold_chain_unconfigured` (:6484) only checks whether MASSIVE_API_KEY is set.",
+    "massive:api/services/breadth_custom_backfill.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): bc7d18b1ff (2026-12-06, custom-column history backfill on the breadth runner): Massive S3 flat files via boto3 (files.massive.com, MASSIVE_ACCESS_KEY / MASSIVE_SECRET_KEY, :266-268) for daily aggregates in `top_up` (hourly at most), and MASSIVE_API_KEY (:293) for the splits read below; the adapter is REST-only, with no S3 path.",
     "massive:api/services/breadth_v2_producer.py": "2026-09-29 (21d4b0351f), never written down: Massive S3 flat files via boto3 (files.massive.com + S3 keys); the adapter is REST-only, there is no S3 path to route through.",
     "massive:api/services/halfday_gap.py": "2026-11-26 (14c1591c88, #2798): /v3/trades pages via massive._get_client()._get under the settle's own vendor budget; the adapter's _typed_get adds the local token bucket, the 24h cached-forbidden state and typed errors, so routing is not behaviour-preserving.",
     "massive:api/services/marketcap/acquire.py": "2026-10-06 (fc2d8f8848, #280), never written down: offline Market Cap PIT acquisition with its own key argument, injectable base, pacing and worker pool; routing changes its budget and error model.",
+    "massive:api/services/massive.py": "2026-12-10, 17 -> 18, 53af3a67e5 (#4534): `get_rest_json`, the one door other modules read a REST page through without holding the host or the key (it took flow_print_conditions from 2 to 1). Before it, 2026-12-10 registration (owner item K; master red; the feature owners to review routing): 16 -> 17, 6e995e220e (2026-12-08): `list_reference_tickers_complete` -- the whole /v3/reference/tickers listing on the client's own `_get` (never cached, None on any failed page, max_pages 400), read by ticker_search_index.fresh_reference.",
     "massive:api/services/options_universe_log.py": "2026-09-30 (f974dd65e2), never written down: the forward options-universe log with its own paging, retries, time budget and injectable get; routing changes its budget and error model.",
-    "polygon_direct:api/services/marketcap/acquire.py": "2026-10-06 (fc2d8f8848, #280), never written down: same acquisition, api.polygon.io default base and the POLYGON_API_KEY fallback for the key."
+    "massive:api/services/reseal_cleanup.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): 2026-11-29 (#3277/#3279, landed after the 2026-11-27 baseline write and never recorded): the one-off reseal cleanup's `_raw_range` (:71-80) re-reads 5m aggregates EXACTLY as the bad run asked, on massive._get_client()._get (bars_fetch now floors `from`, which would hide the artifact); leader-only, started by POST /internal/reseal-cleanup/start.",
+    "massive:api/services/ticker_logos.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): b327058963 (2026-11-28, licensed sources pass 2, never recorded): `_massive_logo_bytes` fetches the ticker-details branding icon/logo (:425 host allow-list api.massive.com / api.polygon.io, :448 massive._get_client()._api_key added only for those hosts) through the module's own `_url_bytes` (requests, its timeout).",
+    "polygon_direct:api/services/breadth_custom_backfill.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): bc7d18b1ff (2026-12-06): `top_up`'s splits read, api.polygon.io/v3/reference/splits (:295) via urllib (timeout 60 s) with MASSIVE_API_KEY, paginated by next_url.",
+    "polygon_direct:api/services/marketcap/acquire.py": "2026-10-06 (fc2d8f8848, #280), never written down: same acquisition, api.polygon.io default base and the POLYGON_API_KEY fallback for the key.",
+    "polygon_direct:api/services/ticker_logos.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): b327058963 (2026-11-28): the same branding host allow-list (:425) names api.polygon.io, the host Massive's branding URLs may point at."
   }
 }

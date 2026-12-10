@@ -34,10 +34,14 @@ let m, fetchSpy
 beforeEach(async () => {
   vi.resetModules()
   vi.stubEnv('VITE_RS_SPLIT_ENABLED', '1')
-  const [reg, sc, inst, readout, session, overlay] = await Promise.all([
-    import(REG), import('../../components/chart/engine/serverCompute'), import('../../components/chart/engine/instances'),
-    import('../../components/chart/engine/readout'), import('./useStudySession'), import('./studyRsOverlay'),
-  ])
+  // ONE AT A TIME, in dependency order: after `vi.resetModules()`, six concurrent imports of one module graph can hand
+  // `serverCompute` a `secondaryBars` still evaluating (its top-level `subscribe` then reads `_subscribers` in its TDZ)
+  const reg = await import(REG)
+  const sc = await import('../../components/chart/engine/serverCompute')
+  const inst = await import('../../components/chart/engine/instances')
+  const readout = await import('../../components/chart/engine/readout')
+  const session = await import('./useStudySession')
+  const overlay = await import('./studyRsOverlay')
   m = { reg, sc, inst, readout, session, overlay }
   m.sc.clearServerColumns()
   fetchSpy = vi.fn(() => Promise.reject(new Error('no network in a drill')))

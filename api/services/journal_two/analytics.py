@@ -447,14 +447,17 @@ def _distribution_section(
     rows: list[sqlite3.Row], r_map: dict[Any, float] | None = None,
 ) -> dict[str, Any]:
     """Long vs Short, P&L distribution histogram, R-mult buckets, win/loss streaks."""
-    long_pnls = [float(r["pnl_dollar"] or 0) for r in rows if r["side"] == "Long"]
-    short_pnls = [float(r["pnl_dollar"] or 0) for r in rows if r["side"] == "Short"]
+    long_rows = [r for r in rows if r["side"] == "Long"]
+    short_rows = [r for r in rows if r["side"] == "Short"]
 
-    def _side_summary(pnls):
+    def _side_summary(side_rows):
+        # One definition (journal_two.measures): amounts are net of fees, and a win or a loss is
+        # the trade's stored result, so a breakeven trade is neither whatever its fees came to.
+        pnls = [_net_pnl(r) for r in side_rows]
         if not pnls:
             return {"totalPnl": 0.0, "winRate": None, "avgPnl": None, "tradeCount": 0}
-        wins = sum(1 for p in pnls if p > 0)
-        losses = sum(1 for p in pnls if p < 0)
+        wins = sum(1 for r in side_rows if r["result"] == "Win")
+        losses = sum(1 for r in side_rows if r["result"] == "Loss")
         wl = wins + losses
         return {
             "totalPnl": round(sum(pnls), 2),
@@ -464,14 +467,14 @@ def _distribution_section(
         }
 
     long_short = {
-        "long":  _side_summary(long_pnls),
-        "short": _side_summary(short_pnls),
+        "long":  _side_summary(long_rows),
+        "short": _side_summary(short_rows),
     }
 
     # P&L distribution histogram — 20 equal-width buckets
     pnl_buckets: list[dict[str, Any]] = []
     if rows:
-        all_pnls = [float(r["pnl_dollar"] or 0) for r in rows]
+        all_pnls = [_net_pnl(r) for r in rows]
         lo, hi = min(all_pnls), max(all_pnls)
         if lo == hi:
             pnl_buckets = [{"bucket": f"${lo:.0f}-${hi:.0f}", "count": len(all_pnls)}]
@@ -512,7 +515,12 @@ def _distribution_section(
                 "loss" if r["result"] == "Loss" else "be"
             )
             if t == "be":
-                # BE doesn't break a streak; skip (matches typical convention)
+                # A breakeven ENDS the run it interrupts and starts none: the one streak rule
+                # (journal_two.measures._runs), so this list and the streak widgets agree.
+                if cur_type is not None:
+                    streaks.append({"index": len(streaks) + 1, "type": cur_type, "length": cur_len})
+                cur_type = None
+                cur_len = 0
                 continue
             if t == cur_type:
                 cur_len += 1
@@ -554,7 +562,7 @@ def _attribution_section(
     )
 
     for r in rows:
-        pnl = float(r["pnl_dollar"] or 0)
+        pnl = _net_pnl(r)
         result = r["result"]
 
         symbol = r["symbol"]
@@ -664,7 +672,7 @@ def _regime_section(
             continue
         g = by_regime[reg]
         g["count"] += 1
-        g["pnls"].append(float(r["pnl_dollar"] or 0))
+        g["pnls"].append(_net_pnl(r))
         result = r["result"]
         if result == "Win":
             g["wins"] += 1
@@ -788,16 +796,19 @@ def _drawdown_from_series(points: list[tuple[Any, float]]) -> dict[str, Any]:
 def _streaks_from_results(results: list[str]) -> dict[str, Any]:
     """Longest win / longest loss / current streak over a decisive result run.
 
-    `results` is an exit-date-ordered sequence of "Win"/"Loss" with breakevens
-    ALREADY REMOVED (documented decision: BEs are dropped from the sequence — they
-    neither break a streak nor count toward one, the simplest honest convention).
-    `current` = the trailing run: {type: 'win'|'loss'|None, length}.
+    `results` is the exit-date-ordered sequence of EVERY trade's stored result. A breakeven (or
+    anything that is not "Win"/"Loss") ENDS the run it interrupts and starts none: the one streak
+    rule, `journal_two.measures._runs`, so the Risk tab and the streak widgets agree.
+    `current` = the trailing run: {type: 'win'|'loss'|None, length}; None right after a breakeven.
     """
     longest_win = 0
     longest_loss = 0
     cur_type: str | None = None
     cur_len = 0
     for res in results:
+        if res not in ("Win", "Loss"):
+            cur_type, cur_len = None, 0
+            continue
         t = "win" if res == "Win" else "loss"
         if t == cur_type:
             cur_len += 1
@@ -894,13 +905,16 @@ def _risk_section(
     # Net of fees so the Risk-tab drawdown ("money actually kept") agrees with the
     # Equity-tab curve; attribution/distribution/edge stay gross by design (pre-fee
     # edge analysis).
-    points = [
-        (_row_et_day(r, "exit_date"), _net_pnl(r)) for r in ordered
-    ]
-    drawdown = _drawdown_from_series(points)
+    # Walked DAY BY DAY (the one drawdown rule: a dip between two trades of one day is not a
+    # drawdown), so this figure equals the Equity tab's and the drawdown widgets'.
+    by_day: dict[str, float] = {}
+    for r in ordered:
+        d = _row_et_day(r, "exit_date") or ""
+        by_day[d] = by_day.get(d, 0.0) + _net_pnl(r)
+    drawdown = _drawdown_from_series(sorted(by_day.items()))
 
-    # Streaks over the decisive win/loss sequence (BEs removed).
-    streaks = _streaks_from_results([r["result"] for r in decisive])
+    # Streaks over every trade in order: a breakeven ends a run (see _streaks_from_results).
+    streaks = _streaks_from_results([r["result"] for r in ordered])
 
     # Loss-streak odds at the account's win rate + its trades-per-year pace.
     win_rate = wins / decisive_n
@@ -921,6 +935,18 @@ def _risk_section(
     }
 
 
+def _capped_profit_factor(rows) -> float:
+    """The one profit factor (journal_two.measures._profit_factor): what the winning trades made
+    over what the losing trades lost, net, a win or a loss being the trade's STORED result (a
+    breakeven is on neither side). Capped at 5.0, and 5.0 with no losing side: inside the
+    composite score a missing factor would blank the whole score."""
+    sum_wins = sum(p for p in (_net_pnl(r) for r in rows if r["result"] == "Win") if p > 0)
+    sum_losses = abs(sum(p for p in (_net_pnl(r) for r in rows if r["result"] == "Loss") if p < 0))
+    if sum_losses <= 1e-9:
+        return 5.0
+    return min(sum_wins / sum_losses, 5.0)
+
+
 def _edge_score(
     rows: list[sqlite3.Row], r_map: dict[Any, float] | None = None,
 ) -> dict[str, Any]:
@@ -939,7 +965,6 @@ def _edge_score(
     if not rows:
         return {"score": None, "components": None, "trend": []}
 
-    pnls = [float(r["pnl_dollar"] or 0) for r in rows]
     rs = [rv for r in rows if (rv := _rv(r, r_map)) is not None]
     wins = sum(1 for r in rows if r["result"] == "Win")
     losses = sum(1 for r in rows if r["result"] == "Loss")
@@ -949,12 +974,7 @@ def _edge_score(
 
     win_rate = wins / wl
 
-    sum_wins = sum(p for p in pnls if p > 0)
-    sum_losses = abs(sum(p for p in pnls if p < 0))
-    if sum_losses == 0:
-        profit_factor = 5.0  # capped
-    else:
-        profit_factor = min(sum_wins / sum_losses, 5.0)
+    profit_factor = _capped_profit_factor(rows)
 
     if len(rs) >= 2:
         mean_r = sum(rs) / len(rs)
@@ -991,10 +1011,7 @@ def _edge_score(
         if slc_wl == 0 or len(slc_rs) < 2:
             continue
         wr = slc_wins / slc_wl
-        slc_pnls = [float(r["pnl_dollar"] or 0) for r in slc]
-        sw = sum(p for p in slc_pnls if p > 0)
-        sl = abs(sum(p for p in slc_pnls if p < 0))
-        pf = 5.0 if sl == 0 else min(sw / sl, 5.0)
+        pf = _capped_profit_factor(slc)
         m = sum(slc_rs) / len(slc_rs)
         sd = (sum((r - m) ** 2 for r in slc_rs) / len(slc_rs)) ** 0.5
         rc = max(0.0, min(1.0, 1.0 - (sd / 3.0)))
@@ -1641,8 +1658,11 @@ def _options_section(
         win_rate = (wins / len(decided)) if decided else None
         rs_valid = [r for r in rs if r is not None]
         avg_r = (sum(rs_valid) / len(rs_valid)) if rs_valid else None
-        sum_wins = sum(p for p in pnls if p > 0)
-        sum_losses = abs(sum(p for p in pnls if p < 0))
+        # The one profit factor (journal_two.measures._profit_factor): a win or a loss is the
+        # trade's STORED result, a breakeven is on neither side. (It was the sign of the amount,
+        # so a scratch the member marked breakeven fed one side.)
+        sum_wins = sum(p for p, res in zip(pnls, results) if res == "Win" and p > 0)
+        sum_losses = abs(sum(p for p, res in zip(pnls, results) if res == "Loss" and p < 0))
         if sum_losses == 0:
             profit_factor = None if sum_wins == 0 else float("inf")
         else:
@@ -1658,7 +1678,7 @@ def _options_section(
             "profitFactor": None if profit_factor is None else round(profit_factor, 3),
         }
 
-    eq_pnls = [float(r["pnl_dollar"] or 0) for r in trade_rows]
+    eq_pnls = [_net_pnl(r) for r in trade_rows]
     eq_rs = [r["r_multiple"] for r in trade_rows]
     eq_results = [r["result"] for r in trade_rows]
 

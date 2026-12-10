@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Census cause codes: every refusal and dropped object op carries a structured cause code and an identifier subject stamped where the guard decides; the clear counts carry engine cause codes only. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "CC-1",
+   "mutant": "withCause never stamps the cause",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    this.cause = cause || null\n    this.subject = causeSubject(subject)\n",
+   "to": "    this.cause = null\n    this.subject = causeSubject(subject)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/censusCause.test.js",
+   "expectRed": "request:tf-unservable"
+  },
+  {
+   "id": "CC-2",
+   "mutant": "a literal unserved timeframe is filed as computed",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "tfLiteral !== null ? 'request:tf-unservable' : 'request:tf-computed',",
+   "to": "'request:tf-computed',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/censusCause.test.js",
+   "expectRed": "tf-unservable"
+  },
+  {
+   "id": "CC-3",
+   "mutant": "fromError drops the cause from the refusal value",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (err.cause) value.cause = err.cause\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/censusCause.test.js",
+   "expectRed": "request:"
+  },
+  {
+   "id": "CC-4",
+   "mutant": "causeSubject lets prose through",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  return /^[A-Za-z0-9_][\\w.:-]{0,79}$/.test(t) ? t : null\n",
+   "to": "  return t || null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/censusCause.test.js",
+   "expectRed": "keeps identifiers and drops prose"
+  },
+  {
+   "id": "CC-5",
+   "mutant": "a dropped cell text records no drop cause",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "            noteDropCause('cell:text', op, r)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/censusCause.test.js",
+   "expectRed": "structured drop cause"
+  },
+  {
+   "id": "CC-6",
+   "mutant": "a request.* data call is filed under its guard",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "guard === 'pine:request' ? 'request:data-unservable' : `${ns}:unheld`",
+   "to": "guard",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/censusCause.test.js",
+   "expectRed": "data-unservable"
+  },
+  {
+   "id": "CC-7",
+   "mutant": "the clear counts let a non-engine family through",
+   "file": "tools/pine_coverage/census_full.py",
+   "from": "    return bool(CAUSE_CODE_RE.match(c or \"\")) and c.split(\":\", 1)[0] in CAUSE_FAMILIES\n",
+   "to": "    return bool(CAUSE_CODE_RE.match(c or \"\"))\n",
+   "rail": "python -m pytest tests/test_pine_census_full.py -q -p no:cacheprovider -k test_row_causes",
+   "expectRed": "test_row_causes"
+  },
+  {
+   "id": "CC-8",
+   "mutant": "the clear counts ignore the dropped ops' causes",
+   "file": "tools/pine_coverage/census_full.py",
+   "from": "            out.add(d.get(\"cause\") or d.get(\"guard\"))\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_pine_census_full.py -q -p no:cacheprovider -k test_row_causes",
+   "expectRed": "test_row_causes"
+  }
+ ]
+}

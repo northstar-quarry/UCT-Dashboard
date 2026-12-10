@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A non-`var` array made and pushed inside a block (incl. block-local `array.from`), read in that block by the object lane (census loop:bounds). Each rule, broken once, must turn the synthetic-fixture rail red.",
+ "mutants": [
+  {
+   "id": "BLA-1",
+   "mutant": "a block-local array declaration is never made a vector (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "          env.set(nameTok.value, { ...vec, writers: [], blockVector: true })",
+   "to": "          env.set(nameTok.value, { ...vec, writers: [], blockVector: false })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectBlockArray.test.js -t \"text cells\"",
+   "expectRed": "text cells"
+  },
+  {
+   "id": "BLA-2",
+   "mutant": "a later write other than a sibling push is ignored (the array is modelled anyway)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        if (!ok) return false",
+   "to": "        if (false && !ok) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectBlockArray.test.js -t \"any other write\"",
+   "expectRed": "any other write"
+  },
+  {
+   "id": "BLA-3",
+   "mutant": "a history-keeping call pushed under a varying guard is modelled",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        if (condCallMark(ctx, pb.argToks, pb.name) || (prior.tail || []).length + 1 > VEC.MAX_PER_BAR_SLOTS) {",
+   "to": "        if ((prior.tail || []).length + 1 > VEC.MAX_PER_BAR_SLOTS) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectBlockArray.test.js -t \"history-keeping\"",
+   "expectRed": "history-keeping"
+  },
+  {
+   "id": "BLA-4",
+   "mutant": "a push in a block is not a new binding for the ops below it (object lane scope)",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "          if (pushed && !pushed.includes('.') && !st.synthetic && !(st.sub && st.sub.length)) {",
+   "to": "          if (false && pushed && !pushed.includes('.') && !st.synthetic && !(st.sub && st.sub.length)) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectBlockArray.test.js -t \"statement order\"",
+   "expectRed": "statement order"
+  }
+ ]
+}

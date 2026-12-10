@@ -126,14 +126,18 @@ def test_two_setups_pf_expectancy_winrate(db_conn):
     assert abs(ep["avgR"] - 0.25) < 1e-9
 
 
-def test_profit_factor_none_when_no_losses(db_conn):
+def test_profit_factor_is_the_cap_with_wins_and_no_losses_and_none_with_neither(db_conn):
     from api.services.journal_two import playbook_stats
     acc = _seed_account(db_conn)
     _insert_trade(db_conn, user_id="u_pb", account_id=acc["id"], setup="VCP", result="Win", pnl=200, r=1.0)
     _insert_trade(db_conn, user_id="u_pb", account_id=acc["id"], setup="VCP", result="Win", pnl=100, r=1.0)
     out = _by_setup(playbook_stats.get_playbook_stats("u_pb", acc["id"], conn=db_conn))
-    assert out["VCP"]["profitFactor"] is None   # no losing denominator
+    # the one profit factor (journal_two.measures): wins and no losses is the cap, as every widget says
+    assert out["VCP"]["profitFactor"] == 5.0
     assert out["VCP"]["expectancy"] == 150.0
+    _insert_trade(db_conn, user_id="u_pb", account_id=acc["id"], setup="Flat", result="BE", pnl=0, r=0.0)
+    out = _by_setup(playbook_stats.get_playbook_stats("u_pb", acc["id"], conn=db_conn))
+    assert out["Flat"]["profitFactor"] is None  # nothing on either side
 
 
 # ── Blank-setup exclusion (v1 documented choice) ─────────────────────────────
@@ -149,12 +153,12 @@ def test_blank_setup_trades_excluded(db_conn):
     assert {r["setup"] for r in out} == {"VCP"}
 
 
-# ── analytics_included (ruling R-T3-T7-R3): opt-in, default unchanged ────────
+# ── a trade left out of the statistics counts nowhere (one definition, 2026-12-09) ────────
+# Before: opt-in for Your trading year only (ruling R-T3-T7-R3), every other reader counted it.
 
 
-def test_the_default_counts_an_excluded_trade_and_analytics_included_drops_it(db_conn):
-    """Every existing reader keeps today's count; only an explicit opt-in (Your trading year)
-    applies ANALYTICS_INCLUDED_SQL. A flipped default reds the first assertion."""
+def test_an_excluded_trade_is_left_out_for_every_reader(db_conn):
+    """ANALYTICS_INCLUDED_SQL is always applied; the old opt-in argument changes nothing."""
     from api.services.journal_two import playbook_stats
     acc = _seed_account(db_conn)
     _insert_trade(db_conn, user_id="u_pb", account_id=acc["id"], setup="VCP", result="Win", pnl=100, r=1.0)
@@ -162,11 +166,9 @@ def test_the_default_counts_an_excluded_trade_and_analytics_included_drops_it(db
                         pnl=-900, r=-9.0)
     db_conn.execute("UPDATE j2_trades SET analytics_excluded = 1 WHERE id = ?", (bad,))
     db_conn.commit()
-    default = _by_setup(playbook_stats.get_playbook_stats("u_pb", acc["id"], conn=db_conn))
-    assert default["VCP"]["tradeCount"] == 2 and default["VCP"]["expectancyR"] == -4.0
-    included = _by_setup(playbook_stats.get_playbook_stats("u_pb", acc["id"], conn=db_conn,
-                                                           analytics_included=True))
-    assert included["VCP"]["tradeCount"] == 1 and included["VCP"]["expectancyR"] == 1.0
+    for kw in ({}, {"analytics_included": True}, {"analytics_included": False}):
+        got = _by_setup(playbook_stats.get_playbook_stats("u_pb", acc["id"], conn=db_conn, **kw))
+        assert got["VCP"]["tradeCount"] == 1 and got["VCP"]["expectancyR"] == 1.0, kw
 
 
 # ── Exit efficiency (excursion join, coverage counts) ────────────────────────

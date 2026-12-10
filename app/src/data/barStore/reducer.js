@@ -44,7 +44,7 @@
 //     over the rows the answer also carries — never by a single close compared to a tolerance.
 
 import { bucketStartUnix, computeBarTime, isRthBar, etDateOf, etMinuteOfDay } from '../../components/chart/barTime'
-import { isHolidayISO } from '../../utils/marketSession'
+import { isHolidayISO, TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { foldOffGridBars, offGrid } from '../../components/chart/offGridBars'
 import { isSaneLivePriceFor } from '../../components/chart/liveTickBaseline'
@@ -53,11 +53,13 @@ import {
 } from '../../lib/liveBarMerge'
 import { seriesIsSigned } from './seriesDomain'
 import {
-  ACTION, DEV_SRC, isDateTf, parseKey, dateLabelToUnix,
+  ACTION, DEV_SRC, isDateTf, isIntradayTf, parseKey, dateLabelToUnix,
 } from './types'
 import { deriveStatus } from './status'
-import { clampToExtendedSession } from './extendedSession'
+import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from './extendedSession'
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
+import { serverPrice } from '../deviceStore/price'
+import { pairCandidate } from '../../lib/cryptoPairs'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -78,14 +80,22 @@ export function initialState(key, ctx = {}) {
   const s = {
     key, sym: p.sym, tf: p.tf,
     bars: EMPTY_BARS, developing: null,
-    completeThrough: null, verifiedThrough: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
+    completeThrough: null, verifiedThrough: null, verifiedAt: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
     cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, serverFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
+    // ⭐ (2026-12-09) THE OLDEST ROW OF THE NAME'S WHOLE SERIES (unix s), or null: the server's newest full intraday answer
+    // STATED it (`series_from`: every row an ask that deep can bring starts there). The series is whole while the
+    // held rows reach back to it (prefetch holdsWholeSeries: an entry rebuilt or saved shorter proves nothing). Deltas keep
+    // it; persist saves it with the copy (decodeEntry restores it)
+    wholeFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
     gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
     lakeOnly: false,
     // ⭐ (review of #2721) the closed bucket (unix s) the switch painted this copy without: UPDATING until held (ACTION.AWAIT_CLOSED)
     awaitingClosed: null,
+    // ⛔⛔ (2026-12-10) the first (unix s) of the proved local bars kept above a full answer that lacks them
+    // (`_keepNewerProved`), or null: UPDATING while any is held (status.js), and never saved (persist)
+    keptFrom: null,
     // ⭐⭐ (2026-11-18) the route's `newest_bar_is_forming` WITH the bar it describes ({t, forming}), or null
     newestForming: null,
   }
@@ -164,7 +174,9 @@ function toBar(r, tf, extra) {
   // dropped) is the server's (`bars_fetch._fmt_sqlite_bars`); a breadth count is signed, and the positive-only rule here
   // dropped 3,307 of NYAD's 4,399 days. Not by registry: a row must not depend on whether the registry has landed.
   if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) return null
-  return { t, o, h, l, c, v: _vol(r.v ?? r.volume), ...extra }
+  const v = r.v ?? r.volume
+  // (`vu`: the copy does not know this bar's volume, which is not the same as none: `_noTradeDay`)
+  return v == null ? { t, o, h, l, c, v: 0, vu: true, ...extra } : { t, o, h, l, c, v: _vol(v), ...extra }
 }
 
 const freezeBar = (b) => (Object.isFrozen(b) ? b : Object.freeze(b))
@@ -197,7 +209,9 @@ function devToRow(d) {
   // A forming row restored from the caches (LOCAL) closes as a local row: it never ranks 'rest'.
   const rank = d.src === DEV_SRC.TICK || d.provisional || d.ticked ? 'tick'
     : (d.src === DEV_SRC.SERVER ? 'rest' : (d.src === DEV_SRC.LOCAL ? 'local' : 'push'))
-  return freezeBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v, rev: d.rev ?? null, fin: false, src: rank })
+  // a bar ticks made or touched TRADED: no volume on it means unknown (`vu`), never none
+  const vu = rank === 'tick' && !(d.v > 0) ? { vu: true } : null
+  return freezeBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v, rev: d.rev ?? null, fin: false, src: rank, ...vu })
 }
 
 // ── closed-row merge (the one rule for `bars`) ───────────────────────────────
@@ -392,6 +406,7 @@ function _mergeRows(state, rows, span, skip) {
   let changed = false
   let i = 0, j = 0
   const room = _bucketRoom(state.tf)
+  const grain = !pairCandidate(state.sym)      // (a currency pair is served to every digit the vendor gave: 4 decimals show)
   const inSpan = (t) => span && t >= span[0] && finite(span[1]) && _endsBy(t, span[1], state, room)
   const strip = (r) => { if (!('_sealed' in r)) return freezeBar(r); const { _sealed, ...b } = r; return freezeBar(b) }
   if (skip) {
@@ -416,13 +431,29 @@ function _mergeRows(state, rows, span, skip) {
       out.push(strip(r)); changed = true; j++
     } else {
       if (_wins(r, h, state) && !_sameBar(r, h)) {
-        if (_restates(r, h)) { _restatedRev.set(h, Math.max(revOf(_restatedRev.get(h)), revOf(r.rev))); out.push(h) }
-        else { out.push(strip(r)); changed = true }
+        const d = grain ? _asDrawn(r, h) : r
+        if (_sameBar(d, h)) out.push(h)            // (the same answer again, the drawn prices put back: nothing changed)
+        else if (_restates(d, h)) { _restatedRev.set(h, Math.max(revOf(_restatedRev.get(h)), revOf(d.rev))); out.push(h) }
+        else { out.push(strip(d)); changed = true }
       } else out.push(h)
       i++; j++
     }
   }
   return changed ? out : held
+}
+
+/**
+ * ⛔ A CANDLE IS NOT REDRAWN FOR A DIFFERENCE BELOW THE SERVER'S OWN GRAIN (2026-12-10). The grain is 4 decimals
+ * (bars_fetch PRICE_DP) and the device packs hold it, but bars-api's store kept the live feed's longer prices until #4497
+ * and still holds those rows: AEIS 222.9513 from the device, 222.951321 in the answer 0.2 s later (60 of one sweep's 89
+ * redraws). The row `inc` takes the place of `held` with the prices already drawn, where all four are the same price at
+ * that grain. A price under 1 has none to spare, nor has a currency pair (`_mergeRows`): they are compared as they are.
+ */
+function _asDrawn(inc, held) {
+  const same = (a, b) => a === b || (a >= 1 && b >= 1 && serverPrice(a) === serverPrice(b))
+  if (inc.o === held.o && inc.h === held.h && inc.l === held.l && inc.c === held.c) return inc
+  return same(inc.o, held.o) && same(inc.h, held.h) && same(inc.l, held.l) && same(inc.c, held.c)
+    ? { ...inc, o: held.o, h: held.h, l: held.l, c: held.c } : inc
 }
 
 /**
@@ -543,7 +574,10 @@ function isForeign(state, obj) {
 // ── snapshot finalize (identity-stable, frozen, status) ──────────────────────
 
 const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'historyEpoch', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
-const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional']
+// ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
+// on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
+// 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -552,8 +586,34 @@ function _sameFields(a, b) {
   return ka.every((k) => a[k] === b[k] || (Number.isNaN(a[k]) && Number.isNaN(b[k])))
 }
 
+/**
+ * ⛔ (2026-12-10, the ticker sweep: RDACU and BTCK drew 2-3 days their stock did not trade) A DAY WITH NO TRADE IS NO
+ * CANDLE, HERE AS ON THE SERVER. The server drops a daily bar of volume 0 whose four prices are equal from every answer,
+ * except the NEWEST (api/services/bars_fillers.py: a session not traded yet is the chart's present). So each evening the
+ * device's pack and the saved copy rightly end with one, and the next day it stayed behind, a flat candle for a day
+ * that never traded. Once a later day is held (a row, or the forming bar) it goes. Read over the newest rows only: an
+ * older one can only come from an answer, which the server has cleaned. ⛔ A series that shows no volume at all there (an
+ * index, a breadth line) is never read for it. ⛔ UNKNOWN IS NOT ZERO (review of #4504): only a row a copy or an answer
+ * STATES as volume 0 counts. A day ticks opened while the stream was down carries no volume and did trade (`vu`, which
+ * the saved copy keeps as a null volume); a live feed's row (push, final, tick) is never one.
+ */
+const NO_TRADE_LOOK = 32
+function dropNoTradeDays(bars, dev) {
+  const lo = Math.max(0, bars.length - NO_TRADE_LOOK)
+  const end = dev ? bars.length : bars.length - 1        // (exclusive: the newest bar stays)
+  let traded = false, found = false
+  for (let i = lo; i < bars.length; i++) {
+    const b = bars[i]
+    if (b.v > 0) traded = true
+    else if (i < end && _noTradeDay(b)) found = true
+  }
+  return found && traded ? bars.filter((b, i) => i < lo || i >= end || !_noTradeDay(b)) : bars
+}
+const _noTradeDay = (b) => b.v === 0 && !b.vu && (b.src === 'rest' || b.src === 'local') && b.o === b.c && b.h === b.c && b.l === b.c
+
 function finalize(prev, next, ctx) {
   const n = { ...prev, ...next }
+  if (n.tf === 'D' && n.bars.length > 1 && (n.bars !== prev.bars || n.developing?.t !== prev.developing?.t)) n.bars = dropNoTradeDays(n.bars, n.developing)
   // the closed bucket the switch painted this copy without: settled once the copy holds it (a row at or after it, or a
   // developing bar of a later bucket)
   if (n.awaitingClosed != null) {
@@ -568,6 +628,7 @@ function finalize(prev, next, ctx) {
     if ((n.bars.length || n.developing) && n.error === 'no_data') n.error = null
     if (n.error !== 'no_data') n.noDataReason = null   // (a confirming no_data keeps the server's own reason: applyError)
   }
+  if (n.keptFrom != null && !_holdsKept(n)) n.keptFrom = null   // (the last kept bar is replaced, or gone)
   let { bars } = n
   // Depth cap: trims the OLDEST rows on tail growth, but never below the depth the user
   // scrolled back to (`depthFloor`, raised by scroll-back) — deep history a scroll just
@@ -1052,7 +1113,9 @@ function applyRest(state, action, ctx, kind) {
   if (contract) {
     if (p.developing) {
       const d = toBar(p.developing, state.tf, {})
-      if (d) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
+      // (2026-12-10) the answer's forming bar obeys the session rule like every other live door (`_offSession`):
+      // a server that still sends an overnight one (its store holds overnight minutes) opens nothing here.
+      if (d && !_offSession(state, d.t)) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
     }
   } else if (rows.length) {
     const last = rows[rows.length - 1]
@@ -1082,7 +1145,9 @@ function applyRest(state, action, ctx, kind) {
     const vouched = finite(state.deviceThrough) ? state.deviceThrough : -Infinity
     const kept = working.bars.filter((b) => !(b.src === 'local' && b.t > newestIn && bucketEnd(b.t, working) > vouched))
     const d = state.developing
-    const dropDev = !!d && d.src === DEV_SRC.LOCAL && !d.ticked && d.t > newestIn
+    // ⭐ (2026-12-10) ...NOT the forming bar the stamp holds a whole minute of: those minutes are the server's own, and the
+    // candle the member is looking at would vanish (SXC 60m, EGBN, AAUC: 0.2 - 2 s). It stays LOCAL, under `keptFrom`.
+    const dropDev = !!d && d.src === DEV_SRC.LOCAL && !d.ticked && d.t > newestIn && !(vouched >= d.t + 60)
     if (kept.length !== working.bars.length || dropDev) {
       state = Object.freeze({ ...state, bars: Object.freeze(kept), developing: dropDev ? null : d,
         baseRev: state.baseRev + 1, devRev: state.devRev + (dropDev ? 1 : 0) })
@@ -1197,6 +1262,13 @@ function applyRest(state, action, ctx, kind) {
     // (review of #3448) the oldest row a SERVER answer carried: never lowered by a lake or device copy
     serverFrom: rows.length ? Math.min(state.serverFrom ?? Infinity, rows[0].t) : state.serverFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through)),
+    // (2026-12-08, review of #4348 F3) WHEN THE ANSWER THAT SET `verifiedThrough` LANDED (ms, the store's clock): the after-close
+    // lag guard (prefetch `_closeProofLanded`) times THAT answer, never a later one that set nothing (a delta refused above
+    // returns before this line). Stamped when the answer RAISES the proof (or brings the first landing a held proof has):
+    // one restating it keeps the earlier landing, the conservative one, and a re-applied answer stays a no-op (S10).
+    verifiedAt: numOrNull(p.verified_through) != null
+      && (state.verifiedThrough == null || state.verifiedAt == null || numOrNull(p.verified_through) > state.verifiedThrough)
+      ? (ctx?.nowMs ?? Date.now()) : state.verifiedAt,
     seriesRev: inSeries != null ? Math.max(inSeries, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: inHist != null ? Math.max(inHist, state.historyRev ?? -Infinity) : state.historyRev,
     // the epoch the copy's history_rev is in (the bar contract's `history_epoch`); an answer naming none: unknown
@@ -1211,6 +1283,14 @@ function applyRest(state, action, ctx, kind) {
     tailStatus: (p.tail_status != null && (inSeries == null || state.seriesRev == null || inSeries >= state.seriesRev))
       ? p.tail_status : state.tailStatus,
     source: 'rest', restSeen: true, needsFull: false, error: null,
+    // ⭐ (2026-12-09, second review of #4378) THE WHOLE SERIES IS THE SERVER'S STATEMENT, NEVER A ROW COUNT: a FULL intraday
+    // answer's `series_from` (api/routers/bars.py `_stamp_series_from`: the oldest row the server holds or would fetch,
+    // stamped only where a full fetch that deep is recorded). A count lied both ways: every ETH 60m answer is read from a
+    // capped 15m slice (short of its ask, ~300 of 600 hours), and the store serves what it holds while it backfills. A
+    // full answer without the stamp clears it (an older server, a backfill: not proven, as on master); a delta keeps it.
+    wholeFrom: kind === 'full'
+      ? (isIntradayTf(state.tf) && p.filling !== true && finite(numOrNull(p.series_from)) ? numOrNull(p.series_from) : null)
+      : state.wholeFrom,
     pendingHistoryRev: kind === 'full' ? null : state.pendingHistoryRev,
     // (B1) a delta inside a staged rise's backoff: its rows land, the rev stays the old one, one poll of the wait is spent
     ...(backoff ? { historyRev: state.historyRev, historyEpoch: state.historyEpoch,
@@ -1408,9 +1488,13 @@ function _applyLocal(state, action, ctx, source) {
   // never-opened symbol often holds the universe pack's newest rows). Two local copies are joined only
   // when the lake's rows prove the held basis over the bars they share: on another basis (a split
   // between the two) or with no bar in common (they could straddle a hole) the held copy stays as it is.
+  // (2026-12-09) `joinProven`: a DEVICE copy seeds the entry, or its rows share bars with what is held that prove one basis
+  // (`basisVerdict`, never a stamp alone): what lets its whole-series mark (`whole_from`) stand on the joined entry below
+  let joinProven = false
   if (_bulk(source) && !state.restSeen) {
     const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
     if (held.length && !heldBasisProof(held)) return state
+    joinProven = source === 'device' && (!held.length || basisVerdict(rows, held) === 'same')
   }
   // ⭐ ...and the other order: a SAVED copy landing after the lake (2026-11-18: the open's lake load
   // waits for the cache read at most HYDRATE_WAIT_MS, prefetch _lakeLoad). The lake's rows carry no
@@ -1540,7 +1624,17 @@ function _applyLocal(state, action, ctx, source) {
     restFrom: C != null ? (state.restFrom ?? (bars[0]?.t ?? null)) : state.restFrom,
     // (review of #3448) a restored copy's own marker (persist meta `serverFrom`; a lake / device copy names none: unchanged)
     serverFrom: finite(numOrNull(p.server_from)) ? Math.min(state.serverFrom ?? Infinity, numOrNull(p.server_from)) : state.serverFrom,
+    // ⭐ (2026-12-09) a restored copy's whole-series mark (persist meta `wholeFrom`), where no server answer of this page
+    // judged the series yet; a lake, device or older copy names none: unchanged
+    // ⭐ (2026-12-09, FIX 2) ...AND A DEVICE COPY'S (the pack's `series_from`, the server's same statement): only on a seed or a
+    // join whose shared rows prove one basis (`joinProven`) leaving no interior hole (`localHoleFrom`): a deeper saved copy
+    // joined so is the same series, continuous to the device's rows. Otherwise the device's mark drops (the held one stays).
+    wholeFrom: state.restSeen || !finite(numOrNull(p.whole_from)) ? state.wholeFrom
+      : source !== 'device' || (joinProven && localHoleFrom == null) ? numOrNull(p.whole_from)
+        : state.wholeFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)),
+    // (review of #4348 F3) a local copy's proof has no landing time here: one that raises the held proof leaves none
+    verifiedAt: numOrNull(p.verified_through ?? p.verifiedThrough) > (state.verifiedThrough ?? -Infinity) ? null : state.verifiedAt,
     seriesRev: rev != null ? Math.max(rev, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: hist ?? state.historyRev,
     // ⭐ (review of #3438, E2) the epoch the copy's history_rev was in, persisted with it (an optional meta field: a copy
@@ -1564,6 +1658,13 @@ function _applyLocal(state, action, ctx, source) {
     // `deviceThrough`: the copy's stamp (persist: the newest minute the device applied), what the first answer may keep of
     // the device's rows (applyRest, P4-L3). Set with the marker and gone with it.
     ...(source === 'device' ? { deviceRows: true, deviceThrough: numOrNull(p.through) } : {}),
+    // ⭐ `deviceExt` (2026-12-10): the device's rows hold BOTH sessions (an extended-hours pack's, persist `eth`), so an
+    // extended view may draw them (prefetch.deviceRefusalOf). ⛔ Only of a seed, or of a join its shared rows prove leaving
+    // no hole; a regular-session copy on the entry, before or after it, takes the mark away: its older rows lack the
+    // pre- and post-market the server's answer would add.
+    ...(source === 'device' && (p.eth === true || state.deviceExt) ? {
+      deviceExt: p.eth === true && joinProven && localHoleFrom == null && (state.deviceRows !== true || state.deviceExt === true),
+    } : {}),
   }, ctx)
 }
 
@@ -1595,6 +1696,7 @@ function applyPush(state, action, ctx, isFinal) {
   // A bar's `t` is its bucket start; a frame off the grid is malformed (folding is the
   // ingest's job for stored rows — a live frame is never re-keyed).
   if (!isDateTf(state.tf) && bucketOf(f.t, state) !== f.t) return state
+  if (_offSession(state, f.t)) return state            // no live bucket outside the session (see `_offSession`)
   // I4 by trade time, in unix: the newest trade must lie inside the frame's own bucket.
   if (f.tradeTs != null) {
     const ts = Math.floor(f.tradeTs / 1000)
@@ -1689,7 +1791,19 @@ export function tickAdmission(state, ev) {
   const t = bucketOf(ts, state)
   if (!finite(t)) return null
   if ((last && t <= last.t) || (dev && t < dev.t)) return null
+  if (_offSession(state, t)) return null
   return { price, ts, t }
+}
+
+// ⭐ (2026-12-10) THE EXTENDED-SESSION RULE, AT THE LIVE DOORS TOO. A stored row outside a stock's extended session is
+// dropped at ingest (`clampToExtendedSession`, below); a LIVE price was not judged, because until overnight trading
+// began (2026-12-06) none arrived there. Since then the quote feed carries prints from 20:00 to 04:00 ET, and each
+// opened a developing bucket: a flat candle with no volume at the current minute, drawn after the 19:55 bar on every
+// intraday chart at night (seen 2026-12-09 23:05 ET). A tick or a push frame whose bucket lies outside the session
+// opens nothing. The overnight session has its own series, drawn in the 24-hour view from real bars
+// (components/chart/useOvernightBars.js). D/W/M and a name with no session (a pair, a future) are not judged.
+function _offSession(state, t) {
+  return !isDateTf(state.tf) && typeof t === 'number' && sessionClampApplies(state.sym) && !inExtendedSession(t)
 }
 
 function applyTick(state, action, ctx) {
@@ -1961,6 +2075,120 @@ function applyError(state, action, ctx) {
  * @param {{nowMs?:number, streamLive?:boolean, session?:'rth'|'eth', depthCap?:number}} [ctx]
  * @returns {import('./types').Snapshot}  `state` itself when nothing changed
  */
+/** Does the entry hold a bar kept above an answer that lacked it (`keptFrom`): a LOCAL row, or forming bar, from there on? */
+function _holdsKept(s) {
+  if (s.developing && s.developing.src === DEV_SRC.LOCAL && s.developing.t >= s.keptFrom) return true
+  for (let i = s.bars.length - 1; i >= 0 && s.bars[i].t >= s.keptFrom; i--) if (s.bars[i].src === 'local') return true
+  return false
+}
+/** The newest of the bars an answer shares with the entry that are read for "the same prices" (`_sharesAClose`). */
+const KEPT_SHARED_ROWS = 60
+/** Does a bar the answer and the entry both hold close the same (within BASIS_EPS)? A split, or another basis: none does. */
+function _sharesAClose(bars, p, tf) {
+  const closes = new Map()
+  for (const b of p.bars) closes.set(normT(b.t ?? b.time, tf), Number(b.c ?? b.close))
+  let seen = 0
+  for (let i = bars.length - 1; i >= 0 && seen < KEPT_SHARED_ROWS; i--) {
+    const c = closes.get(bars[i].t)
+    if (c === undefined) continue
+    seen++
+    if (c > 0 && bars[i].c > 0 && Math.abs(c / bars[i].c - 1) <= BASIS_EPS) return true
+  }
+  return false
+}
+/**
+ * ⛔⛔ (2026-12-10, the market-hours sweeps: about ten charts in 1,800) AN ANSWER THAT LACKS THE SESSION'S NEWEST BARS DOES NOT
+ * TAKE THEM OFF THE CHART. NPFD 5m lost its seven bars of the day at the first answer, NPKI 1m its whole session, SXC 60m
+ * its one, and a later answer brought them back. P4-L3 (a device copy's complete candles stay) made the rule of every
+ * proved bar, whichever branch of applyRest took it: a risen history, an unproven basis, P3-L1. Intraday, never a window.
+ *   KEPT (a FULL answer): an in-session bar newer than everything the answer carries, that is PROVED (a server's or a live
+ *     feed's row; a saved copy's, under the proof saved with it; a device copy's, under its stamp), where the answer is of
+ *     the same prices (`_sharesAClose`, the same cache_key and adj_basis). As LOCAL rows: the server's own replace them.
+ *     ⛔ An `unverified` answer (the server served its store before it had caught up: 5 - 16 s for a name outside the live 5m
+ *     feed) takes NONE away, proved or not, but a killed device copy's (P6-L2: its data may be wrong).
+ *     `keptFrom` says where they start: the entry is UPDATING, its polls re-ask, and nothing of it is saved (P3-L1's reason:
+ *     a copy's rows never come back as the server's).
+ *   THE SERVER WINS ON PROOF: a LATER answer that asked for them and still lacks one whose end its `complete_through`, or its
+ *     `verified_through` (less the write lag), passes; never an `unverified` one. (An answer's own complete_through
+ *     removes what it seals without at once, as ever: mergeRows.)
+ * Bars the session rule keeps out of the answer (after hours, under a regular-hours answer) are not missing from it.
+ */
+function _keepNewerProved(before, out, action, kind, ctx) {
+  if (out === before || !out.restSeen || isDateTf(out.tf)) return out
+  const p = action.payload || {}
+  if (!Array.isArray(p.bars) || parseKey(out.key)?.window) return out
+  const ends = (t) => bucketEnd(t, out)
+  let { bars, developing } = out
+  let from = before.keptFrom
+  // what an answer proves of the bars kept above an earlier one
+  const says = p.tail_status !== 'unverified'
+  const ct = says ? numOrNull(p.complete_through) : null, vt = says ? numOrNull(p.verified_through) : null
+  // (NEW proof only, one past what was held: the same answer again, or an older one, says nothing it had not said)
+  const proof = Math.max(ct != null && ct > (before.completeThrough ?? -Infinity) ? ct : -Infinity,
+    vt != null && vt > (before.verifiedThrough ?? -Infinity) ? vt - TAIL_LAG_WINDOW_MS / 1000 : -Infinity)
+  const since = numOrNull(p.since)
+  const gone = (t) => before.keptFrom != null && t >= before.keptFrom && (kind === 'full' || (since != null && since <= t)) && ends(t) <= proof
+  if (from != null) {
+    if (bars.some((b) => b.src === 'local' && gone(b.t))) bars = bars.filter((b) => !(b.src === 'local' && gone(b.t)))
+    if (developing?.src === DEV_SRC.LOCAL && gone(developing.t)) developing = null
+    from = (bars.find((b) => b.t >= before.keptFrom && b.src === 'local')
+      ?? (developing?.src === DEV_SRC.LOCAL && developing.t >= before.keptFrom ? developing : null))?.t ?? null
+  }
+  if (kind === 'full' && p.bars.length) {
+    let top = p.developing ? normT(p.developing.t, out.tf) : -Infinity
+    for (const b of p.bars) { const t = normT(b.t ?? b.time, out.tf); if (t > top) top = t }
+    const rth = (parseKey(out.key)?.session ?? p.session ?? 'rth') !== 'eth' && sessionClampApplies(out.sym)
+    const missing = (t) => t > top && (!rth || isRthBar(t))
+    const stamp = Math.max(before.verifiedThrough ?? -Infinity, before.completeThrough ?? -Infinity,
+      before.deviceRows && finite(before.deviceThrough) ? before.deviceThrough : -Infinity)
+    const unsure = p.tail_status === 'unverified'
+    const killed = before.deviceRows === true && !finite(before.deviceThrough)
+    // (a bar kept above an earlier answer was proved then: kept, it is LOCAL, and an answer whose basis is not proved drops
+    // every local row again, each time it is applied)
+    const already = (t) => before.keptFrom != null && t >= before.keptFrom
+    const proved = (b) => (b.src === 'local' && already(b.t)) || (unsure && !(killed && b.src === 'local')) || b.src === 'rest' || b.src === 'final' || b.src === 'push' || (b.src === 'local' && ends(b.t) <= stamp)
+    const dev = before.developing
+    const devProved = !!dev && missing(dev.t) && !gone(dev.t) && (!developing || developing.t < dev.t)
+      && ((dev.src === DEV_SRC.LOCAL && already(dev.t)) || (unsure && !(killed && dev.src === DEV_SRC.LOCAL)) || dev.src === DEV_SRC.SERVER || dev.src === DEV_SRC.PUSH || (dev.src === DEV_SRC.LOCAL && stamp >= dev.t + 60))
+    const lost = []
+    if (_tailNewer(before, top)) {
+      const has = new Set()
+      for (let i = bars.length - 1; i >= 0 && bars[i].t > top; i--) has.add(bars[i].t)
+      for (let i = before.bars.length - 1; i >= 0 && before.bars[i].t > top; i--) {
+        const b = before.bars[i]
+        if (!has.has(b.t) && missing(b.t) && proved(b) && !gone(b.t)) lost.unshift({ ...b, src: 'local' })
+      }
+    }
+    if ((lost.length || devProved) && !_identityChange(before, p).ckChanged && _sharesAClose(before.bars, p, out.tf)) {
+      if (lost.length) bars = mergeRows({ ...out, bars }, lost)
+      if (devProved) {
+        // (the answer's own forming bar ended when the kept one began: it is a closed row now, never dropped for it)
+        if (developing) bars = closeDeveloping({ ...out, developing }, bars).bars
+        // ⛔ A LIVE FEED'S FORMING BAR STAYS THE LIVE FEED'S, as under an answer that deletes nothing. Named a saved copy's, the
+        // next answer merged it as one, and the frame after that brought its high down (S4).
+        developing = dev.src === DEV_SRC.PUSH ? dev : Object.freeze({ ...dev, src: DEV_SRC.LOCAL })
+      }
+      ;({ bars, developing } = settleDeveloping({ ...out, bars, developing }, bars, developing))
+    }
+    // ...and the ones the merge itself left (no branch took them): marked whatever the closes say. (Asked of those too, the
+    // same answer again would mark what it had not: the entry then holds the answer's own rows, which always agree.)
+    let first = developing?.src === DEV_SRC.LOCAL && missing(developing.t) ? developing.t : null
+    for (let i = bars.length - 1; i >= 0 && bars[i].t > top; i--) if (bars[i].src === 'local' && missing(bars[i].t)) first = bars[i].t
+    if (first != null) from = Math.min(first, from ?? Infinity)
+  }
+  if (bars === out.bars && developing === out.developing && from === out.keptFrom) return out
+  // (`liveGapFrom` named: this is the answer's, which settles the live gap, not a live frame that opens one)
+  const kept = finalize(out, { bars, developing, keptFrom: from, liveGapFrom: out.liveGapFrom }, ctx)
+  return _sameEntry(before, kept) ? before : kept   // (the same answer again changes nothing: S10)
+}
+/** Does `b` hold exactly what `a` does (its rows, its forming bar and every mark), whatever objects hold it? */
+function _sameEntry(a, b) {
+  if (a.bars.length !== b.bars.length || a.status !== b.status || !(a.developing === b.developing || _sameFields(a.developing, b.developing))) return false
+  if (![...BASE_FIELDS, ...META_FIELDS].every((f) => a[f] === b[f] || (f === 'sealedSpans' && JSON.stringify(a[f]) === JSON.stringify(b[f])))) return false
+  return a.bars.every((x, i) => { const y = b.bars[i]; return x === y || (x.src === y.src && _sameBar(x, y)) })
+}
+const _tailNewer = (s, t) => s.bars.length > 0 && s.bars[s.bars.length - 1].t > t
+
 export function reduce(state, action, ctx = {}) {
   if (!state || !action) return state
   // S7: an action addressed to another key never touches this one.
@@ -1983,9 +2211,10 @@ export function reduce(state, action, ctx = {}) {
       // ⛔⛔ (2026-11-30) ...and a risen history never visibly shrinks the shown chart (`_riseNeverShrinks`). The network
       // asks it on every full answer it lands (`neverShrink`); the reducer alone, asked nothing, still replaces exactly as
       // the server's answer says (the contract rails' pure model)
-      return action.neverShrink && out !== state ? _riseNeverShrinks(state, action, joined, joined !== out, ctx) : joined
+      const risen = action.neverShrink && out !== state ? _riseNeverShrinks(state, action, joined, joined !== out, ctx) : joined
+      return _keepNewerProved(state, risen, action, 'full', ctx)
     }
-    case ACTION.REST_DELTA: return _notLakeOnly(state, applyRest(state, action, ctx, 'delta'))
+    case ACTION.REST_DELTA: return _keepNewerProved(state, _notLakeOnly(state, applyRest(state, action, ctx, 'delta')), action, 'delta', ctx)
     case ACTION.REST_ERROR: return applyError(state, action, ctx)
     case ACTION.PUSH_BAR: return applyPush(state, action, ctx, false)
     case ACTION.PUSH_FINAL: return applyPush(state, action, ctx, true)

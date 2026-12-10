@@ -233,6 +233,9 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
       // ⭐ engine 84 train (#1988 C1 x #1993): an `input.time` default's exchange zone is asked only where there are
       // bars at all, the class's own first question ('none' or not), so two builds in one class read it alike
       "const exchangeZone = bars.length > 0 && bindConsts['syminfo.timezone'] === 'America/New_York' ? 'America/New_York' : null",
+      // PICK ON THE CHART: "are there bars at all" (the count's class `none`): a run waits for a `confirm = true` pick,
+      // the door's compile check (no bars) stands the default in (`bindPickInput`)
+      'if (bars.length > 0) throw awaitingPickRefusal(call, name, at)',
     ]
     expect(reads.filter((r) => !KNOWN.includes(r))).toEqual([])
     for (const k of KNOWN) expect(reads, k).toContain(k)

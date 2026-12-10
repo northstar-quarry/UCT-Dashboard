@@ -6,7 +6,7 @@ six area developers is ``AREA_API.md`` in this folder.
 
 Importing this package is cheap: nothing here touches the bars database until ``analyze`` is called.
 """
-VERSION = "v6.13"
+VERSION = "v6.26"
 UI_VERSION = "ciq-ui-1"
 ENGINE = "v6"
 

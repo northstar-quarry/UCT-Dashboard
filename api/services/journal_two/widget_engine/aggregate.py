@@ -598,6 +598,28 @@ def _sort(groups: list[Group], plan: dict, fld: Any | None) -> list[Group]:
         g.label, g.label2 or ""))
 
 
+S_ROLLING_SHORT = "This line needs {n} trades to start. There are {have} here so far."
+
+
+def rolling_of(plan: dict) -> int | None:
+    """The plan's rolling window (a count of trades), or None."""
+    n = (plan.get("display") or {}).get(wplan.ROLLING_KEY)
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
+
+
+def rolling_windows(rows: list[dict], n: int) -> dict[str, list[dict]]:
+    """For each day in `rows`: the last `n` rows up to and including that day's last one, in exit
+    order (`id` is the exit instant). A day reached before `n` rows exist has an empty window: the
+    line starts at the first day that has `n` trades behind it, never a number over fewer. `evaluate` draws from
+    this and `drill` lists from it, so a point opens exactly the trades it measured."""
+    ordered = sorted((r for r in rows if r.get("day") is not None),
+                     key=lambda r: (str(r["day"])[:10], r["id"]))
+    out: dict[str, list[dict]] = {}
+    for i, r in enumerate(ordered):
+        out[str(r["day"])[:10]] = ordered[i + 1 - n:i + 1] if i + 1 >= n else []
+    return out
+
+
 # ── evaluate ───────────────────────────────────────────────────────────────────────────────────
 
 def evaluate(rows: list[dict], plan: dict, catalog: Any, *,
@@ -681,12 +703,21 @@ def evaluate(rows: list[dict], plan: dict, catalog: Any, *,
             if out_then:
                 notes.append(_missing_note(then, src.unit, out_then))
         order_key = getattr(by, "order_from", None)
+        roll = rolling_of(plan)
+        windows = rolling_windows(counted, roll) if roll else None
         for (k1, k2), grp in buckets.items():
             l1, l2 = labels[(k1, k2)]
+            if windows is not None:
+                win = windows.get(str(k1)[:10], [])
+                if win:                  # a day reached before the window fills draws no point
+                    groups.append(Group(key=k1, label=l1, values=GroupValues(cells(win), len(win))))
+                continue
             groups.append(Group(key=k1, label=l1, values=GroupValues(cells(grp), len(grp)),
                                 key2=(k2 if then is not None else None), label2=l2,
                                 order=grp[0].get(order_key) if order_key else None))
         groups = _sort(groups, plan, by)
+        if windows is not None and counted and not groups and split_empty is None:
+            split_empty = S_ROLLING_SHORT.format(n=roll, have=len(counted))
 
     total_cells = cells(counted)
     total = GroupValues(total_cells, len(counted))

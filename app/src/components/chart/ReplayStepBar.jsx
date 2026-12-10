@@ -16,7 +16,7 @@ import styles from './ReplayStepBar.module.css'
 const SPEED_OPTIONS = REPLAY_SPEEDS.map((s) => ({ value: s, label: `${s}x` }))
 
 export default function ReplayStepBar({
-  label = '', unit = 'candle', playing = false, speed = 1, canBack = true, canForward = true,
+  label = '', playing = false, speed = 1, canBack = true, canForward = true,
   onBack, onForward, onPlayPause, onSpeed, onExit, bottom = 38, left = null,
 }) {
   const ref = useRef(null)
@@ -33,7 +33,8 @@ export default function ReplayStepBar({
     const raf = requestAnimationFrame(() => { try { setHot(!!host.matches(':hover')) } catch { /* no :hover support */ } })
     return () => { cancelAnimationFrame(raf); host.removeEventListener('pointerenter', on); host.removeEventListener('pointerleave', off) }
   }, [])
-  const word = unit === 'day' ? 'day' : 'candle'
+  // one candle per step on every timeframe (owner 12-09: intraday steps candle by candle too)
+  const word = 'candle'
   return (
     <div
       ref={ref}
@@ -70,7 +71,7 @@ export default function ReplayStepBar({
         btnClassName={styles.speed}
       />
       <span className={styles.divider} aria-hidden="true" />
-      <span className={styles.date} title={unit === 'day' ? 'Intraday replay steps one trading day at a time' : undefined}>
+      <span className={styles.date}>
         {label}
       </span>
       <button type="button" className={styles.icon} onClick={onExit} title="Exit replay" aria-label="Exit replay">

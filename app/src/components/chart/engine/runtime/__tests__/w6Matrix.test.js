@@ -312,12 +312,11 @@ describe('⭐ the one table: every matrix member is a collection member, classif
     for (const n of ['matrix.add_row', 'matrix.add_col', 'matrix.remove_row', 'matrix.remove_col']) expect(ARRAY_FNS[n].writes).toBe('size')
     expect(ARRAY_FNS['matrix.set'].writes).toBe('elements')
   })
-  it('a v6 `for` whose bound reads `matrix.rows` and whose body adds a row is refused (the bound can move); in v5 it runs', () => {
+  it('a v6 `for` whose bound reads `matrix.rows` and whose body adds a row is re-read each pass (it grows the walk); in v5 it runs', () => {
     const src = 'm = matrix.new<float>(1, 1, close)\nfor i = 0 to matrix.rows(m) - 1\n    matrix.add_row(m)\n    if matrix.rows(m) > 3\n        break\nplot(matrix.rows(m))'
-    const b = build(src)
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:loop')
-    expect(b.refusal.message).toContain('matrix.add_row')
+    // ⭐ CENSUS-RT-LOOP — v6 re-reads the bound: rows 1→2 (pass 0), →3 (pass 1), →4 (pass 2), then break
+    expect(build(src).ok).toBe(true)
+    expect(runPine(src)[0]).toEqual(per(() => 4))
     // v5 reads the bound once: one pass over a 1-row matrix adds one row
     expect(runPine(src, 5)[0]).toEqual(per(() => 2))
   })

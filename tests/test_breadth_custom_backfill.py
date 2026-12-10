@@ -329,3 +329,34 @@ def test_a_history_says_where_its_time_went(root):
     for phase in ("members", "read", "adjust", "math", "send"):
         assert f"{phase} " in line
     assert "lazy" not in line
+
+
+def test_a_saved_scan_column_counts_only_what_passed_the_scan_each_day(root, monkeypatch):
+    """(owner 2026-12-09) "the number of stocks each day that fill out that scan": the member's scan is re-run on
+    every past session from the scanner's archive; a day the archive lacks has no value."""
+    from api.services.screener import asof_archive, asof_scan
+    path, days, *_ = root
+    cube = cube_mod.Cube(cbf.Source(str(path), ref_map=REF))
+    cube.refresh()
+    everyone = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"num": 0}]}})
+    base = dict(cbf.history_cube(everyone, cube, chunk=cbf.CHUNK))
+    archived = [int(d.replace("-", "")) for d in days[-120:-1]]          # the newest day is not archived
+    monkeypatch.setattr(asof_archive, "available_sessions", lambda force=False: archived)
+    calls = []
+
+    def passing(spec, session, statics, avail):
+        calls.append(session)
+        assert spec == {"filters": ["x"]} and statics == {"AAA": {"sector": "Tech"}} and avail == archived
+        return None if session not in archived else ["aaa"]               # one stock passed, lower case on purpose
+    monkeypatch.setattr(asof_scan, "passing_on", passing)
+    rule = bc.validate({**everyone, "within": {"scan": "s1", "name": "My scan", "owner": "m1"}})
+    assert bcd.history_support(rule) == (True, None)
+    scan = cbf.ScanDays({"spec": {"filters": ["x"]}, "statics": {"AAA": {"sector": "Tech"}}})
+    got = dict(cbf.history_cube(rule, cube, chunk=cbf.CHUNK, scan=scan))
+    on = [d for d in got]
+    assert on and set(on) <= {d for d in days[-120:-1]}                   # only archived days have a value
+    assert days[-1] not in got
+    assert all(got[d] == (1 if base.get(d) else 0) for d in on)           # AAA, when it was in the universe
+    assert all(v <= base[d] for d, v in got.items())
+    watch = bc.validate({**everyone, "within": {"list": "w1", "name": "Mine"}})
+    assert bcd.history_support(watch)[0] is False                         # a watchlist still starts today

@@ -213,7 +213,8 @@ def test_budget_shape():
         assert set(C.BUDGET[dev]) == set(C.AREAS) | {"global"}
         assert all(C.BUDGET[dev][a] >= 1 for a in C.AREAS)
     # v7 (owner 12/07 "more lines, more patterns, more candles"): caps raised; gap 50 = Deepvue's Gap Limit
-    assert C.BUDGET["desktop"] == {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "global": 90}
+    assert C.BUDGET["desktop"] == {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "ref": 3, "concepts": 8,
+                                    "global": 90}
     assert C.BUDGET["phone"]["global"] == 20
     for a in C.AREAS:                                     # a phone never draws more than a desktop
         assert C.BUDGET["phone"][a] <= C.BUDGET["desktop"][a]

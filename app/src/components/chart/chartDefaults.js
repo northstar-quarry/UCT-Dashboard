@@ -758,6 +758,9 @@ function mergeChartSettingsRaw(userSettings) {
     // so an untouched (or switched-off) blob merges byte-identically. Undeclared keys are dropped here — keep listed.
     ...(parsed.sessionBreaks === true ? { sessionBreaks: true } : {}),
     ...(parsed.preMarketLevels === true ? { preMarketLevels: true } : {}),
+    // The session toggle's third state, 24H (viewSession.js `resolveShowOvernight`): overnight bars on intraday
+    // charts. Same rule: kept only while ON, so every blob without it merges byte-identically.
+    ...(parsed.overnightSession === true ? { overnightSession: true } : {}),
     // Markers → Events → Next earnings date (chartViewOptions.js): same rule — kept only while ON, keep listed.
     ...(parsed.nextEarningsMarker === true ? { nextEarningsMarker: true } : {}),
     // Markers → Your activity → Price alerts (chartViewOptions.js): same rule — kept only while ON, keep listed.

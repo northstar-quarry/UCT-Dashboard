@@ -418,22 +418,21 @@ describe('F6 — what is not drawn on the SPY captures, why, and whose it is', (
   }, T)
 
   // ⭐ P2 RE-PIN (2026-10-30): `line.set_xloc` is carried now — the 2 bound lines are
-  // drawn (2 of 2, `vendorHarness.p2SetXloc` grades them id for id). The 40 labels
-  // are unchanged: their run is over the per-bar instruction budget.
-  it('poor-man\'s volume profile: the 40 row labels read a last-bar loop over the instruction budget (`runtime:INSTRUCTIONS_PER_BAR`); the 2 bound lines are drawn (P2 carries `line.set_xloc`) — same on RDDT, from the listing', () => {
+  // drawn (2 of 2, `vendorHarness.p2SetXloc` grades them id for id).
+  // ⭐⭐ OWNER RULING RE-PIN (2026-12-10): the 40 labels' last-bar loop took 227,730
+  // instructions against the old 200,000 per-bar budget (`runtime:INSTRUCTIONS_PER_BAR`).
+  // The owner raised that budget to 25,000,000, so the run is served and the 40 labels are
+  // drawn, agreeing with TradingView's count on both captures.
+  it('poor-man\'s volume profile: the 40 row labels\' last-bar loop now runs under the raised per-bar budget and all 40 are drawn; the 2 bound lines are drawn (P2 carries `line.set_xloc`) — same on RDDT, from the listing', () => {
     for (const id of ['poor-man039s-volume-profile-rddt-1d-2026-09-28', 'poor-man039s-volume-profile-spy-1d-2026-10-03']) {
       const c = cap(id)
-      expect(runtimeValuesOn(c, true)).toMatchObject({ served: false, reason: 'runtime:INSTRUCTIONS_PER_BAR' })
+      expect(runtimeValuesOn(c, true).served, id).toBe(true)
       const d = doorDiagnostics(c)
       expect(d.unsupported).toEqual([])
       expect(d.dropReasons).toEqual({})
       const v = graded(id)
-      // ⭐ OZ RE-PIN (2026-11-09): the 40 labels are now withheld BY NAME
-      // (`objects:not-computable`, every one carries a value the run could not compute)
-      // rather than counted as 0 — a stated refusal, not a silent zero.
-      expect([family(v, 'lines').ours, family(v, 'labels').ours]).toEqual([2, null])
-      expect(family(v, 'labels').withheld).toBe(true)
-      // ⭐ P2b — and the RENDER state draws them (the grade counts what the script holds)
+      expect([family(v, 'lines').ours, family(v, 'labels').ours], id).toEqual([2, 40])
+      expect(family(v, 'labels').agree, id).toBe(true)
       const o = ours(id)
       expect(o.objects.drawn.lines, id).toBe(2)
       expect(o.objects.dropped.line, id).toBe(0)

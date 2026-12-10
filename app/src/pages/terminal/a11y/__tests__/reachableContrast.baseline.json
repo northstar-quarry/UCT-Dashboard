@@ -356,8 +356,8 @@
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
     "pages/charts/density/WidgetSettingsSection.module.css": {
-      "count": 7,
-      "why": "menu/sheet inks (--menu-text, -dim, -faint, -accent) read under AA on catalog themes' raised surfaces - a TOKEN fix (tokens.css / appThemes.js), not per-file | the Chart settings Widgets section (2026-12-08): reached from the Terminal through ChartWidget; drawn on the graphite menu, where these inks read 6-9:1"
+      "count": 11,
+      "why": "menu/sheet inks (--menu-text, -dim, -faint, -accent) read under AA on catalog themes' raised surfaces - a TOKEN fix (tokens.css / appThemes.js), not per-file | the Chart settings Widgets section (2026-12-08): reached from the Terminal through ChartWidget; drawn on the graphite menu, where these inks read 6-9:1 | +4 (2026-12-09) the saved-looks row (Save look, its note, the delete x and its hover): the same menu inks on the same graphite menu, same token fix"
     },
     "pages/charts/grid/MultiChartGrid.module.css": {
       "count": 4,

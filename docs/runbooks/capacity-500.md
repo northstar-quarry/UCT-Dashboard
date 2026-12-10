@@ -300,3 +300,75 @@ When the topology run lands, record here per case: offered / OK req/s, p50 / p95
 | (after #2962 merges AND section 7 measures the topology) | `railway variables --service bars-api --set BARS_API_WORKERS=12`. This restarts bars-api for ~10-20 s, during which the edge serves from web. Do it outside market hours, then verify the boot: `/api/health` on the bars-api service ×20 shows one `role: leader`, several `pid`s, and `workers` = the value set. | `railway variables --service bars-api --set BARS_API_WORKERS=1` (restart). A delete does not restart: redeploy after it. |
 
 No Railway resource or replica change was made by this work. The limits are already at the plan maximum, and the processes change needs #2962 on master first.
+
+## 10. The serving path today and the simplest path to 500 (2026-12-09, capacity-500)
+
+Sources: `railway status --json` and `railway metrics` (12-08 session, 14:30-21:00Z), plain GETs of each service's
+`/api/health`, the code paths named. No variable value was read, nothing was load-tested on production.
+
+### 10.1 Who answers a chart switch and the hot reads
+
+| read | first stop | origin (Railway service) | copies running |
+|---|---|---|---|
+| `/api/bars`, `/api/bars-history`, `/api/hist`, `/api/seed` | Worker `bars-edge-router` (R2 lake, seed pieces, edge tail) | `bars-api`; hedge to `web` after 1.2 s, breaker 20 s | 1 replica x **14 processes** (`/api/health` `workers: 14`; cgroup 32 vCPU) |
+| `/api/stream/bars`, `/api/stream/quotes` (price push) | Worker (`STREAM_EDGE_ALL=1`) | `stream-edge` | **1** instance live (`numReplicas: 4` is set, the live deployment 7f821adb carries 1); caps per process: bars 300 (`STREAM_MAX_SUBSCRIBERS`), quotes 200 |
+| ticker-meta, ticker-ipo, chart/markers, research/snapshot, delisted, single-stock-etfs | Worker cache (entitled members) | `web-front` -> `web` follower | web-front 2 replicas; web 1 replica x 4 processes (leader + 3 followers) |
+| `/api/live-prices` (15 s with the push healthy, else 2 s) | none | `web-front` -> `web` follower from the shared quote store; a stale row is the leader's | as above |
+| `/api/stream/prices` (one per <=50 list tickers) | none | `web` **LEADER only** (a FEED, never a follower) | 1 process, cap 300 |
+| `/api/auth/me`, `/api/watchlists`, layouts, prefs | none | `web` follower | 3 |
+| `/api/watchlists/{id}`, `/api/perf/beacon` and every POST | none | `web` leader | 1 |
+
+12-08 session: web-front 131.9K requests (CPU max 0.26 of 2 vCPU), bars-api 70.5K (CPU avg 0.25 / max 1.1 vCPU,
+memory max 11.7 GB, p50 15 / p95 253 ms), stream-edge 7.4K (0.07 vCPU, 133 MB), web CPU avg 1.4 / max 2.9 vCPU,
+memory avg 10.5 / **max 31.6 GB of 32** (33.0 GB in the 12 h to 04:40Z).
+
+### 10.2 What binds at 500 members
+
+1. **stream-edge with one instance**: 500 members hold 500 bars streams and 500 quote streams against 300 / 200 per
+   process. Refused members fall back to tail polls and the 2 s price poll (+150 req/s on web). Four instances: 1,200 / 800.
+2. **`/api/stream/prices` on web's leader**: 500+ connections against the cap of 300, each a 0.25 s Python loop on the
+   leader's GIL. Over the cap the answer is 503 and the client keeps the push plus the 15 s poll: no wrong number, only
+   the Finnhub-fallback candle ticks (`realtimeCandle`) are missing for those members. Raise the cap only after the
+   staging run (10.4) reads the leader's loop lag at 300 / 600 / 1,000 price streams.
+3. **web memory** at the container maximum with ~0 members (the leader's 26 GB reserve clamps `WEB_WORKERS` to 4).
+   web takes no replica (volume) and no bigger container. It is the one unsized risk; it is not a 2-day change.
+4. **bars-api** cannot take a replica (volume) and needs none: 14 processes at ~210 req/s each (section 7, runner) =
+   ~2,900 req/s, or ~1,450 at the local/2 assumption, against 1,503 req/s at the edge-first peak and 216 with edge tails.
+
+**Postgres and Redis are not on the 2-day path.** Every extra serving copy 500 needs is a process inside one container
+(web 4, bars-api 14) reading the volume's SQLite under WAL, plus the edge. Postgres buys web REPLICAS (several
+containers), which only the ~1,000-member step (section 6) or the auth.db write triggers
+(`postgres-migration-trigger.md`) need. The shared quote store already sits in `/dev/shm` inside the container.
+
+### 10.3 Owner click-steps (Railway Pro list prices: $10/GB-month RAM, $20/vCPU-month, $0.05/GB egress, $0.15/GB-month volume)
+
+| # | step | price per month |
+|---|---|---|
+| 1 | stream-edge: deploy the 4 replicas already set (Deployments -> deploy the staged change, or Redeploy). Outside RTH: it restarts every chart stream. | idle +$6 (3 x 0.13 GB + 0.04 vCPU); at 500 ~$30 compute + push egress (#2751 estimate ~240 GB a session day = ~$250) |
+| 2 | web-front: 2 -> 3 replicas, only if the staging run shows > 50% CPU on either | +$3-5 |
+| 3 | bars-api, web: no setting change (14 and 4 processes already live) | bars-api RAM at 500 ~17-28 GB: +$110-220 over today's ~$60 |
+| 4 | the staging environment of 10.4, deleted after the run | ~$25-45 for a 2-day window |
+
+### 10.4 Staging load test (for the owner to approve)
+
+1. **Environment** (owner): Railway -> New environment `staging` with `web`, `web-front`, `bars-api`, `stream-edge` only.
+   ⛔ NOT `stream-ingest` and no vendor key on any staging service: a second vendor socket on the key kicks
+   production's. Blank every webhook, mail, payment and storage-WRITE credential; set `LOCAL_LIGHT_MODE=1` and
+   `HTTP(S)_PROXY=http://127.0.0.1:9` on web and bars-api (no outbound call, as `serve-local` does). Same replica and
+   process counts as production after step 1 above. Volumes: a copy of production's bars-api and web volumes (Railway
+   volume backup -> restore into staging) so caches are as warm as production's.
+2. **Members**: inside the staging web container,
+   `python tools/load/member_load.py seed --staging --auth-db /data/auth.db --members 500 --out /tmp/tokens.json`
+   (`--staging` allows `/data` only where `RAILWAY_ENVIRONMENT_NAME` says staging).
+3. **Mix**: an admin saves `GET /api/admin/perf/field-switches` (the members' own switch counts) as JSON;
+   `--field-mix` takes its in-session timeframe and typed shares.
+4. **Generator**: two 8-core machines, 250 members each, so neither generator is the ceiling (section 7): two
+   GitHub runners (a `workflow_dispatch` job), or a one-off `loadgen` service in the staging environment. Each:
+   `member_load.py run --target https://web-front-staging...up.railway.app --bars-target https://bars-api-staging... --stream-target https://stream-edge-staging... --allow-host <each> --field-mix field.json --steps 50,100,200,300,400,500 --hold-s 120`.
+   The harness refuses every production domain even when named; a Railway host must say `staging`.
+   No edge in front: every read reaches the origin, the worst case for it.
+5. **Pass**: at 500, every route p95 under its section 5 alarm, `bars;dur` p99 < 250 ms, 0 timeouts, < 0.5% shed;
+   web leader loop lag (the `[cpu-probe]` lines) p95 < 250 ms; no 503 `at_capacity` on stream-edge; memory under
+   section 5's alarms. Record the table in section 7's format.
+6. **Price**: runners ~$0.03/min x 2 x ~60 min = ~$4; staging compute for the window (~20 GB RAM, up to ~20 vCPU busy
+   for an hour) ~$5-10; volume copies ~100 GB = ~$15 a month, prorated. Total ~$25-45 with a 2-day window.

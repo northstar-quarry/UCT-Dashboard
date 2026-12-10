@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The census production lane as production runs it (2026-12-09): a host-refused script counts clean only when the runtime lane's own result is clean AND the server admits it (not killed, not closed-bar-only, not placing orders); the host verdict is kept as cleanHostOnly. Each rule broken once must turn its rail red. 2026-12-09 (run half): a runtime-on row whose run half served (cleanByRunHalf) is credited runtime-run-half on the same gates, never on a host-listed script.",
+ "mutants": [
+  {
+   "id": "MS-1",
+   "mutant": "admission is not asked",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "and a.get(\"status\") in SERVED_ADMISSION and",
+   "to": "and",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_not_admitted_killed_or_unknown_is_not_served"
+  },
+  {
+   "id": "MS-2",
+   "mutant": "the closed-bar-only rule is dropped (the run-half branch keeps it since the owner ruling of 2026-12-10)",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": " and not a.get(\"historyOnly\")",
+   "to": "",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_a_run_half_answers_to_the_runtime_lanes_gates"
+  },
+  {
+   "id": "MS-3",
+   "mutant": "a runtime-lane refusal of its own is ignored",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "            and not any(str((x or {}).get(\"guard\") or \"\").startswith(\"runtime:\") for x in st.get(\"refusals\") or []))",
+   "to": "            )",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_runtime_result_must_itself_be_clean"
+  },
+  {
+   "id": "MS-4",
+   "mutant": "a lossy runtime result counts",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "            and st.get(\"lossVerdict\") in (\"clean\", None) and not st.get(\"withheldObjects\")",
+   "to": "            and not st.get(\"withheldObjects\")",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_runtime_result_must_itself_be_clean"
+  },
+  {
+   "id": "MS-5",
+   "mutant": "an order-placing strategy is credited by the runtime branch",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "return not places_orders(u) and a.get(",
+   "to": "return a.get(",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_an_order_placing_strategy_is_never_served_by_the_runtime_branch"
+  },
+  {
+   "id": "MS-6",
+   "mutant": "the host-only verdict is not kept",
+   "file": "tools/pine_coverage/census_full.py",
+   "from": "r[\"cleanHostOnly\"] = host_only",
+   "to": "pass",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_assemble_rewrites_production_rows_and_keeps_the_host_verdict"
+  },
+  {
+   "id": "MS-7",
+   "mutant": "a served run half is not credited",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "        return \"runtime-run-half\"",
+   "to": "        return None",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_a_served_run_half_is_credited_as_runtime_run_half"
+  },
+  {
+   "id": "MS-8",
+   "mutant": "the host known-divergence list is ignored for a run half",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": ".get(\"cleanByRunHalf\")) and not host_listed:",
+   "to": ".get(\"cleanByRunHalf\")):",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_a_run_half_on_a_host_listed_script_is_not_credited"
+  },
+  {
+   "id": "MS-9",
+   "mutant": "a run half that did not serve is credited",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "if bool((rt_row or {}).get(\"cleanByRunHalf\")) and not host_listed:",
+   "to": "if not host_listed:",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_a_run_half_that_did_not_serve_is_not_credited"
+  },
+  {
+   "id": "MS-10",
+   "mutant": "assemble never consults the run half",
+   "file": "tools/pine_coverage/census_full.py",
+   "from": " or rt_row.get(\"cleanByRunHalf\"))",
+   "to": ")",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_assemble_records_runtime_run_half_and_keeps_the_host_verdict"
+  },
+  {
+   "id": "MS-11",
+   "mutant": "assemble does not ask the host known-divergence list",
+   "file": "tools/pine_coverage/census_full.py",
+   "from": ", cm.is_host_listed(src))",
+   "to": ")",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_assemble_asks_the_host_known_divergence_list_for_a_run_half"
+  },
+  {
+   "id": "MS-CB1",
+   "mutant": "(owner ruling 2026-12-10) a history-only runtime document's closed-bar result is not credited",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "        a = dict(a, historyOnly=False)",
+   "to": "        pass",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_closed_bar_history_only_runtime_document_is_served_on_its_closed_bars"
+  },
+  {
+   "id": "MS-CB2",
+   "mutant": "(owner ruling 2026-12-10) the run-half branch credits closed-bar history too",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "    if not runtime_admitted(u, admission):\n        return None",
+   "to": "    if not runtime_admitted(u, admission, closed_bars_served=True):\n        return None",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_a_run_half_answers_to_the_runtime_lanes_gates"
+  }
+ ]
+}

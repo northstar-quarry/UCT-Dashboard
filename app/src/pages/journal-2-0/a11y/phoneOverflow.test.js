@@ -70,11 +70,18 @@ describe('a row of buttons wraps instead of pushing the page sideways', () => {
   })
 })
 
-describe('Help: the header bleeds exactly as far as the page is padded', () => {
+describe('Help: the header never bleeds past the page padding', () => {
   const text = css('pages/Support.module.css')
 
-  it('the header margin is derived from the page padding variables', () => {
-    expect(baseRule(text, '.header')).toMatch(/margin:\s*calc\(-1 \* var\(--page-pad-top[^)]*\)\)\s*calc\(-1 \* var\(--page-pad-x/)
+  // Since the UCT Signature rebuild (2026-12-09) Help's header sits INSIDE the padding, like Settings': no negative
+  // margin at all, so it cannot reach past the page edge at any width. A bleed added back must be derived from the
+  // --page-pad-* variables the two tests below keep honest.
+  it('the header has no negative margin, or one derived from the page padding variables', () => {
+    const header = baseRule(text, '.header')
+    expect(header, 'a base .header rule').not.toBeNull()
+    const margin = /margin:\s*([^;]+);/.exec(header)?.[1] || ''
+    const derived = /^calc\(-1 \* var\(--page-pad-top[^)]*\)\)\s*calc\(-1 \* var\(--page-pad-x/.test(margin)
+    expect(derived || !/-\s*\d|calc\(-/.test(margin), `.header margin: ${margin}`).toBe(true)
   })
 
   it('at 640px and under the variables move WITH the padding', () => {

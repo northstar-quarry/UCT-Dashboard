@@ -498,3 +498,25 @@ describe('Chart Settings: Chart movement (owner 12-03)', () => {
     expect(last(onChange).scaleTime).toEqual({})
   })
 })
+
+// (2026-12-10) Overnight session: the session toggle's 24H as a switch. One per-chart key, kept only while on.
+describe('Chart Settings — Overnight session is the session toggle\'s 24H', () => {
+  it('is off by default, turns extended hours on with it, and leaves no key behind when switched off', () => {
+    const onChange = vi.fn()
+    const off = mergeChartSettings(JSON.stringify({ ...base(), extendedHoursShading: false }))
+    const { rerender } = render(<ChartSettingsModal open settings={off} onChange={onChange} />)
+    openTab('Canvas')
+    expect(sw('Overnight session').getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(sw('Overnight session'))
+    expect(last(onChange).overnightSession).toBe(true)
+    expect(last(onChange).extendedHoursShading).toBe(true)
+    const on = mergeChartSettings(JSON.stringify(last(onChange)))
+    expect(on.overnightSession).toBe(true)
+    rerender(<ChartSettingsModal open settings={on} onChange={onChange} />)
+    expect(sw('Overnight session').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(sw('Overnight session'))
+    const back = mergeChartSettings(JSON.stringify(last(onChange)))
+    expect('overnightSession' in back).toBe(false)       // absent again: the blob is what it was
+    expect(back.extendedHoursShading).toBe(true)
+  })
+})

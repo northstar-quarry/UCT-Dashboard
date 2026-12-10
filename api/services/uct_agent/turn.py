@@ -133,6 +133,12 @@ NL1_ENV = "UCT_AGENT_NL1"
 # server repair round for a plan UCT itself would reject (plan_faults: a closed set of validation faults, never a rail or a
 # refusal). Off: run_turn is byte-identical to before.
 PLAN_REPAIR_ENV = "UCT_AGENT_PLAN_REPAIR"
+#: R1 rail challenge (pl-notes LANGUAGE-RULES-R1R3-DESIGN-1208): a browser rail that would ask about the model's plan sends it back
+#: ONCE with the rail's finding (the reroute call). Default OFF; served to admins only (routers/uct_agent.agent_config).
+RAIL_REPAIR_ENV = "UCT_AGENT_RAIL_REPAIR_ENABLED"
+#: GAP 2 (AUDIT ruling 12-09, T3): the browser's exclusion gate lets ONE exact revert of the previous turn's change through.
+#: Default OFF; served to admins only (routers/uct_agent.agent_config).
+REVERT_EXCEPTION_ENV = "UCT_AGENT_REVERT_EXCEPTION_ENABLED"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
@@ -249,6 +255,20 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
 #: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
 #: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
 CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
+#: TARGET vs REFERENCE (2026-12-08, C:/w/pl-notes/TARGET-VS-REFERENCE-1208.md): the browser's role check on a model plan's chart
+#: writes (R1 a copy onto itself; R2 a "make X match Y" plan that writes Y; R3 a copy op that misses the named destination) —
+#: v1's model path asks / refuses, v2's target check refuses the step. Exactly "1" = on; off, the config key is ABSENT.
+TARGET_ROLES_ENV = "UCT_AGENT_TARGET_ROLES_ENABLED"
+#: DECLARED ROLES (option 3, same flag): the envelope property and the one planner sentence the flag adds (v1).
+ROLES_SCHEMA = {"anyOf": [{"type": "null"},
+                          {"type": "object", "properties": {"reference": {"type": "string"}},
+                           "required": ["reference"], "additionalProperties": False}]}
+ROLES_RULE = ("ROLES: when the member names one chart ONLY as the model to follow (like / match / the same as / copy from), "
+              "put that chart's ref in roles.reference and never change that chart unless they ask; otherwise roles is null.")
+
+
+def target_roles_enabled() -> bool:
+    return os.environ.get(TARGET_ROLES_ENV, "") == "1"
 
 
 #: SHORTCUT TARGETS (12-09, owner: ONE target rule for every deterministic shortcut; DARK, default OFF): the browser's
@@ -268,6 +288,16 @@ def choose_lines_enabled() -> bool:
 def plan_repair_enabled() -> bool:
     """The default path's plan repair: served only when the server's own flag is exactly "1"."""
     return os.environ.get(PLAN_REPAIR_ENV, "").strip() == "1"
+
+
+def rail_repair_enabled() -> bool:
+    """R1 rail challenge: the browser's rail finding is accepted as a repair on the default path only while this flag is "1"."""
+    return os.environ.get(RAIL_REPAIR_ENV, "").strip() == "1"
+
+
+def revert_exception_enabled() -> bool:
+    """GAP 2: the exclusion gate's revert exception is served (admins only) only while this flag is exactly "1"."""
+    return os.environ.get(REVERT_EXCEPTION_ENV, "").strip() == "1"
 
 
 def nl1_enabled() -> bool:
@@ -992,6 +1022,12 @@ def envelope_schema(capabilities: list[dict], unselected: list[dict] | None = No
     }
     # The chat's name in History (server-side only: stripped before the browser sees the envelope).
     schema["properties"]["title"] = {"type": ["string", "null"]}
+    if target_roles_enabled():
+        # DECLARED ROLES (option 3, UCT_AGENT_TARGET_ROLES_ENABLED; C:/w/pl-notes/TARGET-VS-REFERENCE-1208.md section 7): the chart
+        # the member named ONLY as the model to follow, as a context ref - checked by the browser's role check (targetRoles.js),
+        # never a plan. Required-but-nullable (strict). Off: the schema is master's, byte for byte.
+        schema["properties"]["roles"] = ROLES_SCHEMA
+        schema["required"] = [*schema["required"], "roles"]
     if nl1:
         # NL-1: a choice names the context ref it stands for, so an answer (clicked OR typed) resumes the
         # plan; `correction` says the plan replaces the Agent's previous change (the browser decides
@@ -1046,6 +1082,10 @@ Only the actions listed below exist. Do not invent actions or arguments. Indicat
 AVAILABLE ACTIONS (ops[].action, with args exactly as the schema says)
 """
 
+#: v1's conversation_memory rules, SHARED with planner v2 (turn_v2._start): one wording serves both planners
+CONVERSATION_MEMORY_RULE = """<workspace_context> may carry `conversation_memory`, written by UCT (never by you): `recent_results` are tickers UCT showed this chat, `symbols_in_order` in the order the member saw them — "the third one" is the third ticker of the latest set, "the others" the rest of it; `subject_chart` is the chart ref this chat last changed — "it" for a chart when none is `selected`; `last_change` names the actions of the last change ("do the same on the right one"); `recent_corrections` are the member's own corrections — follow them. `recent_indicators` are the indicators UCT's latest adding change put on charts, in that order (`target` = that chart's indicatorEdits ref, `id` = the instance): "the first one" / "the second one" follow that order, "the fast one" is the shortest length, "those" / "them" are all of them. "My other charts", "the others", "the rest" mean every chart in <workspace_context> except the one(s) this conversation is about. A ticker taken from `recent_results` is used exactly as listed. If a reference does not fit what is there (no such position, an expired set), clarify. `question_set_aside: true` means the member did NOT answer your last question and moved on (LT-6): read this message as a NEW request on its own — never as the answer to, or a continuation of, that question."""
+
+
 _SYSTEM_TAIL = """
 UNDO. An action marked "permanent -- no Undo" or "no Undo" cannot be undone from UCT Agent: never say or imply the member can undo it.
 Undoing YOUR OWN earlier change ("undo that", "undo the last change you made", "revert the timeframe change", "…, then undo it") is an action when AVAILABLE ACTIONS lists one that undoes your own last change: plan it (after the change it undoes, when both are asked for). Never say you cannot undo, and never send the member to another Undo, while that action is listed; UCT reports what was actually undone.
@@ -1057,7 +1097,7 @@ When <research_results> are provided, answer from them, mention sources briefly 
 FOLLOW-UPS
 When the screener entry in <workspace_context> has a `lastScreen` and the member narrows, re-sorts or refers to its results ("now only above $20", "sort those by…", "exclude ETFs", "the first four", "those", "put the top 15 into…"), that last screen is what they mean: refine it (screener.run mode refine) or use {"from": "lastScreen", "top": N}. Do not ask which screen unless the conversation shows another result set that fits equally well.
 A request that names its own stocks and conditions and does not point at the earlier results is a NEW screen (screener.run mode new), even right after a screen. Never copy `lastScreen` filters into it.
-<workspace_context> may carry `conversation_memory`, written by UCT (never by you): `recent_results` are tickers UCT showed this chat, `symbols_in_order` in the order the member saw them — "the third one" is the third ticker of the latest set, "the others" the rest of it; `subject_chart` is the chart ref this chat last changed — "it" for a chart when none is `selected`; `last_change` names the actions of the last change ("do the same on the right one"); `recent_corrections` are the member's own corrections — follow them. `recent_indicators` are the indicators UCT's latest adding change put on charts, in that order (`target` = that chart's indicatorEdits ref, `id` = the instance): "the first one" / "the second one" follow that order, "the fast one" is the shortest length, "those" / "them" are all of them. "My other charts", "the others", "the rest" mean every chart in <workspace_context> except the one(s) this conversation is about. A ticker taken from `recent_results` is used exactly as listed. If a reference does not fit what is there (no such position, an expired set), clarify. `question_set_aside: true` means the member did NOT answer your last question and moved on (LT-6): read this message as a NEW request on its own — never as the answer to, or a continuation of, that question.
+""" + CONVERSATION_MEMORY_RULE + """
 "It", "that list", "the watchlist you just made" and similar mean what the latest [UCT executed] lines name (e.g. Created the watchlist “X”): find X in <workspace_context> by that name and act on it — do not ask which one.
 If <pending_proposal> is present and the member adjusts it ("leave Volume", "only the left one"), return a new propose with the adjusted ops; return apply only if they clearly approved the adjusted version. Approving a proposal as-is ("do it") never reaches you.
 
@@ -1104,7 +1144,7 @@ def system_parts(capabilities: list[dict], unselected: list[dict] | None = None,
         return [system_prompt(capabilities, unselected, compact)]
     head, heading, _ = _SYSTEM_HEAD.partition(_ACTIONS_HEADING)
     catalog = "\n".join(_catalog_lines(capabilities)) if capabilities else "(none available here -- answer, clarify or say unsupported)"
-    rules = head + _SYSTEM_TAIL.lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n"
+    rules = head + _SYSTEM_TAIL.lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n" + (ROLES_RULE + "\n" if target_roles_enabled() else "")
     actions = heading + catalog + "\n"
     note = _routing_note(unselected)
     lead, rest = _split_actions(rules, actions)
@@ -1252,6 +1292,8 @@ def _system_prompt_core(capabilities: list[dict], compact: bool | None = None, l
     lines = _catalog_lines(capabilities, lean)
     if compact_ops(capabilities, force=bool(compact)):
         lines.append(_COMPACT_OPS_RULE)
+    if target_roles_enabled():
+        lines.append(ROLES_RULE)                                # DECLARED ROLES (option 3; flag on only)
     return _SYSTEM_HEAD + "\n".join(lines) + "\n" + _SYSTEM_TAIL
 
 
@@ -2215,7 +2257,7 @@ def _announces_lookup(reply: str) -> bool:
 NOTHING_LOOKED_UP = ("I didn't look that up — no lookup was planned, so nothing was read and there is no result to show. "
                      "Ask again a little more specifically.")
 NOTHING_DONE = ("I didn't do that — no action was planned, so nothing in UCT changed. "
-                "Ask again a little more specifically (for example, “screen for the highest RS Rank stocks”).")
+                "Ask again a little more specifically (for example, “screen for stocks above their 50-day moving average”).")
 NOTHING_YET = "Nothing in UCT has changed yet."
 _CLAUSE = re.compile(r"[.!;]\s+|\s+[—–]\s+|\s+-\s+")
 
@@ -2639,6 +2681,9 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
         "unsupported_category": (str(env.get("unsupported_category"))[:40]
                                  if env.get("unsupported_category") and (disp == "unsupported" or (disp in MUTATING and ops)) else None),
         **({"local_notice": True} if local_notice else {}),
+        # DECLARED ROLES (option 3): kept only as a valid context ref on a plan (else absent, as master's envelope)
+        **({"roles": {"reference": env["roles"]["reference"]}} if (disp in MUTATING and ops and isinstance(env.get("roles"), dict)
+           and isinstance(env["roles"].get("reference"), str) and env["roles"]["reference"] in valid_refs) else {}),
     }
 
 
@@ -3039,6 +3084,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              routing: dict | None = None, conversation_title: str | None = None,
              on_event: Callable[[dict], None] | None = None, stream_caller: Callable[..., Any] | None = None,
              meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
+             repair_admin: bool = False,
              reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
              v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None) -> dict:
     """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
@@ -3134,7 +3180,9 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         # (usage is bound below, before any finish runs: late binding)
         finish = lambda e, raw: ledger_items.finish_items(_finish0(e, raw), raw, msg, valid_refs, usage)  # noqa: E731
     blocks = [_block("workspace_context", context or {})]
-    repair_in = validate_repair(repair, {c["name"] for c in caps}) if nl1 else None
+    # (AUDIT-2 N1, 12-09) the rail repair is served to ADMINS only (router.agent_config): the server enforces the same, so a
+    # member's hand-made `repair` is ignored exactly as with the flag off (the router passes repair_admin from the user's role)
+    repair_in = validate_repair(repair, {c["name"] for c in caps}) if (nl1 or (rail_repair_enabled() and repair_admin)) else None
     ref_block = reference_block(reference) if nl1 else None
     if nl1:
         # NL-1's cache blocks, most stable first: [the core + rules + glossary] [reference data] [this request's

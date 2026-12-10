@@ -165,6 +165,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import unicodedata
 from collections import OrderedDict
 from typing import Any, Mapping, Optional
 
@@ -305,6 +306,20 @@ CREATE TABLE IF NOT EXISTS definition_status_headlines (
 );
 CREATE INDEX IF NOT EXISTS idx_definition_status_headlines_owner
   ON definition_status_headlines(user_id, def_id, version, id DESC);
+
+-- ⭐ E4 NAMED VERSIONS (2026-12-09): the member's own name for one saved version. APPEND-ONLY like
+-- every table here (the newest row of a version is its name; a blank name is a NULL row that clears
+-- it), so naming a version never touches the version row a pin points at.
+CREATE TABLE IF NOT EXISTS definition_version_labels (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    TEXT    NOT NULL,
+  def_id     TEXT    NOT NULL,
+  version    INTEGER NOT NULL,
+  label      TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_definition_version_labels_owner
+  ON definition_version_labels(user_id, def_id, version, id DESC);
 
 CREATE TABLE IF NOT EXISTS definition_listings (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1787,6 +1802,10 @@ def validate_input_specs(definition: dict) -> None:
             raise ValueError(
                 f"inputs[{i}].type: {kind!r} is declared only by a pasted Pine script run bar by bar "
                 "(a runtime document) — nothing else reads it")
+        # ⭐ PICK ON THE CHART (2026-12-10, `defSchema.js`): a runtime document's `confirm = true`
+        # time input (`pick: "time"`) carries NO default; the member's pick is its value.
+        if kind == "time" and spec.get("pick") == "time" and "default" not in spec:
+            continue
         d = spec.get("default")
         if kind == "time" and (isinstance(d, bool) or not isinstance(d, int)
                                or abs(d) > TIME_INPUT_MAX_ABS_MS):
@@ -4479,7 +4498,76 @@ def history(user_id: Any, def_id: str) -> list[dict]:
             "SELECT * FROM user_definitions WHERE user_id=? AND def_id=? ORDER BY version",
             (str(user_id), def_id),
         ).fetchall()
-    return [_row_to_dict(r) for r in rows]
+        labels = _version_labels(c, user_id, def_id)
+    return [dict(_row_to_dict(r), label=labels.get(r["version"])) for r in rows]
+
+
+# ═══ named versions (E4) ═══════════════════════════════════════════════════
+
+#: The longest name a member may give one saved version, in characters after cleaning.
+MAX_VERSION_LABEL_CHARS = 60
+
+
+def _version_labels(c: sqlite3.Connection, user_id: Any, def_id: str) -> dict:
+    """``{version: name}`` of one of the member's definitions: each version's NEWEST label row, and only
+    the versions whose newest row names them (a cleared name is a NULL row)."""
+    out: dict = {}
+    for r in c.execute(
+            "SELECT version, label FROM definition_version_labels WHERE user_id=? AND def_id=?"
+            " ORDER BY id", (str(user_id), def_id)):
+        out[r["version"]] = r["label"]
+    return {v: t for v, t in out.items() if isinstance(t, str) and t}
+
+
+def clean_version_label(label: Any) -> Optional[str]:
+    """A member's version name as stored: plain text on one line, or None (the name is cleared).
+
+    Control and format characters are dropped (newlines, tabs, zero-width and bidi marks: a name is
+    one line and reads the way it looks), runs of white space become one space, and the ends are
+    trimmed. ``None`` or an empty result clears the name. Raises ``ValueError`` with the member's
+    sentence when it is not text or is longer than `MAX_VERSION_LABEL_CHARS` after cleaning.
+    """
+    if label is None:
+        return None
+    if not isinstance(label, str):
+        raise ValueError("A version name is text.")
+    kept = "".join(" " if unicodedata.category(ch) in ("Zs", "Zl", "Zp") or ch in "\t\n\r"
+                   else ("" if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn") else ch)
+                   for ch in label)
+    text = re.sub(r" {2,}", " ", kept).strip()
+    if not text:
+        return None
+    if len(text) > MAX_VERSION_LABEL_CHARS:
+        raise ValueError(f"A version name is at most {MAX_VERSION_LABEL_CHARS} characters.")
+    return text
+
+
+def set_version_label(user_id: Any, def_id: str, version: Any, label: Any) -> Optional[dict]:
+    """Name (or, with an empty name, un-name) ONE saved version of the caller's OWN definition.
+
+    Returns ``{def_id, version, label}``, or None when the caller has no such version: a definition
+    of another member is not theirs to name and reads exactly like one that does not exist (the
+    ownership check reads the caller's OWN rows only). APPEND-ONLY: a label row is added beside the
+    version; the version row itself, its document, its hash and its creation time are untouched,
+    and no version is appended.
+    """
+    _check_def_id(def_id)
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise ValueError("version: a saved version number")
+    text = clean_version_label(label)
+    with _WRITE_LOCK, contextlib.closing(_connect()) as c:
+        _ensure(c)
+        owned = c.execute(
+            "SELECT 1 FROM user_definitions WHERE user_id=? AND def_id=? AND version=?",
+            (str(user_id), def_id, version),
+        ).fetchone()
+        if owned is None:
+            return None
+        c.execute(
+            "INSERT INTO definition_version_labels (user_id, def_id, version, label, created_at)"
+            " VALUES (?,?,?,?,?)", (str(user_id), def_id, version, text, int(time.time())))
+        c.commit()
+    return {"def_id": def_id, "version": version, "label": text}
 
 
 # ═══ sharing ════════════════════════════════════════════════════════════════

@@ -123,7 +123,7 @@ export default function NewsPanel() {
         <label className={`${styles.muted} ${styles.pick}`}>
           Kind{' '}
           <Select value={kind} onChange={(e) => setPv({ filters: { kind: e.target.value } })} className={styles.chip}
-            data-testid="terminal-news-kind"
+            data-testid="terminal-news-kind" data-reload-safe=""
             options={[{ value: '', label: 'Every kind' },
               // a kind kept from an earlier visit stays on the list while the tape holds none of it
               ...(kind && !kinds.some((k) => k.kind === kind) ? [{ value: kind, label: `${kind} (none now)` }] : []),

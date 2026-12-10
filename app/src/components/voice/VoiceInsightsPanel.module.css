@@ -28,8 +28,8 @@
   font-weight: 700;
   padding: 1px 8px;
   border-radius: var(--radius-pill);
-  letter-spacing: 1px;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .headerActions {
   display: inline-flex;
@@ -142,8 +142,8 @@
 }
 .rowKind {
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  text-transform: none;
+  letter-spacing: 0;
   font-weight: 700;
 }
 .rowSymbol {
@@ -182,7 +182,7 @@
   margin-top: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--ut-gold, #dcbb5e);
+  color: var(--set-bright, var(--text-bright));
   text-decoration: none;
 }
 .noteDoor:hover {
@@ -201,16 +201,16 @@
 .statusPending {
   color: var(--gain);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .statusDelivered {
   color: var(--text-muted);
 }
 .statusDismissed {
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .rowActions {

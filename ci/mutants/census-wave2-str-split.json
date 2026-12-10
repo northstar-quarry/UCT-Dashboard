@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "`str.split` of a text fixed before bar 0 is an array of its pieces, read by the object lane (census loop:bounds). Each rule, broken once, must turn the synthetic-fixture rail red.",
+ "mutants": [
+  {
+   "id": "SPL-1",
+   "mutant": "a `str.split` right-hand side is not an array (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  if (head && head.kind === 'ident' && head.value === 'str.split' && isPunct(rhs[1], '(')",
+   "to": "  if (false && head && head.kind === 'ident' && head.value === 'str.split' && isPunct(rhs[1], '(')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectSplitArray.test.js -t \"input string split\"",
+   "expectRed": "input string split"
+  },
+  {
+   "id": "SPL-2",
+   "mutant": "an empty piece is served (Pine's answer not pinned)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  return parts.some((p) => p === '') ? null : parts",
+   "to": "  return parts",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectSplitArray.test.js -t \"empty piece\"",
+   "expectRed": "empty piece"
+  },
+  {
+   "id": "SPL-3",
+   "mutant": "a read never settles a split array's pieces",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if ((vec.sizeNode || vec.splitNodes) && !vec.sizeFolded) size = this.foldVectorSize(vec)",
+   "to": "    if (vec.sizeNode && !vec.sizeFolded) size = this.foldVectorSize(vec)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectSplitArray.test.js -t \"input string split\"",
+   "expectRed": "input string split"
+  },
+  {
+   "id": "SPL-4",
+   "mutant": "the static text reader no longer follows a split array to its split",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (b.kind === 'vector' && b.splitNodes) {",
+   "to": "      if (false && b.kind === 'vector' && b.splitNodes) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/engine52ServeNeverDefault.test.js -t \"untouched str.split\"",
+   "expectRed": "untouched str.split"
+  },
+  {
+   "id": "SPL-5",
+   "mutant": "a `str.split` in a block or a function body is read as a fixed split",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        if (vec && !vec.splitNodes) {",
+   "to": "        if (vec) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/watchlistDashboard.test.js -t \"SYMBOL column\"",
+   "expectRed": "SYMBOL column"
+  }
+ ]
+}

@@ -941,7 +941,7 @@ function removalTargetRefusal(w, host, removed, { selected, subject, picked, kno
   const meant = all.filter(c => ids.has(c.ref)).map(label)
   return `Which chart should I close? ${meant.length ? `You named ${listOf([...new Set(meant)])}, but` : 'Your words leave that chart out, but'} this would have closed ${listOf([...new Set(bad.map(label))])}, so nothing was changed. Say which chart to close — for example “close ${meant[0] || label(bad[0])}”.`
 }
-export function chartRailRefusal(plan, { words = '', host = null, mode = 'apply', subject = null, picked = null, made = null, lists = null, out = null, previous = null, previousLabel = null } = {}) {
+export function chartRailRefusal(plan, { words = '', host = null, mode = 'apply', subject = null, picked = null, made = null, lists = null, out = null, previous = null, previousLabel = null, listed = null } = {}) {
   if (!plan?.ok) return null
   const w = String(words || '')
   const effects = chartEffects(plan, host)
@@ -998,7 +998,7 @@ export function chartRailRefusal(plan, { words = '', host = null, mode = 'apply'
     {
       const before = new Set(liveCharts(host).map(c => up(c.symbol)).filter(Boolean))
       // (a ticker the words set aside — "but not NVDA", "leave TSLA", "except AMD" — is never one they ask to see)
-      const setAside = (t) => tickerSetAside(w, t)
+      const setAside = (t) => tickerSetAside(w, t) || !!listed?.has?.(up(t))   // (A1: railStructure.listedTickers — on a named list, not the board)
       const asked = spokenTickers(w, [...before, ...known]).filter(t => !before.has(t) && !setAside(t))
       // (every ticker the words ask to SEE — a shown one counts as on the board only while it STAYS there: #1275 reuse.
       //  ⛔ AUDIT probe 52a: a SHOWN ticker counts only when a see verb governs it and it is never the object of a change)

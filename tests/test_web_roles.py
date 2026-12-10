@@ -6,6 +6,9 @@ Mutation proof (run before calling these done; restore from a saved copy, never 
     3. elect() takes the lock in the single process  -> test_the_single_process_takes_no_lock RED
     4. _try_lock() without the non-blocking flag     -> test_a_second_process_is_a_follower RED (hangs -> timeout)
     5. mem_line() appends the role when solo         -> test_the_mem_line_is_byte_identical_in_the_single_process RED
+    6. CGROUP_FIELDS loses "file"                    -> test_the_cgroup_line_splits_page_cache_from_process_memory RED
+    7. cgroup_mem_line() catches OSError only        -> test_the_cgroup_line_is_silent_without_cgroup_v2 RED
+    8. main.py's memwatch drops the leader gate      -> test_only_the_leader_logs_the_pods_cgroup_line RED
 """
 from __future__ import annotations
 
@@ -156,6 +159,42 @@ def test_the_mem_line_is_byte_identical_in_the_single_process():
 def test_the_mem_line_names_the_role_with_several_processes(monkeypatch):
     monkeypatch.setattr(web_roles, "_role", "follower")
     assert web_roles.mem_line(812.0, 9) == "[mem] rss_mb=812.0 threads=9 role=follower pid=%d" % os.getpid()
+
+
+def _fake_cgroup(tmp_path, current, stat):
+    root = tmp_path / "cg"
+    root.mkdir()
+    (root / "memory.current").write_text("%d\n" % current)
+    (root / "memory.stat").write_text("".join("%s %d\n" % kv for kv in stat))
+    return str(root)
+
+
+def test_the_cgroup_line_splits_page_cache_from_process_memory(tmp_path):
+    # the 12-08 shape: a 31 GB graph that is ~26 GB of page cache over ~5 GB of processes
+    mb = 1 << 20
+    root = _fake_cgroup(tmp_path, 31_600 * mb, [
+        ("anon", 5_100 * mb), ("file", 26_000 * mb), ("kernel", 300 * mb), ("file_mapped", 90 * mb),
+        ("file_dirty", 12 * mb), ("shmem", 64 * mb), ("sock", 40 * mb), ("slab", 210 * mb),
+        ("active_file", 9_000 * mb)])
+    assert web_roles.cgroup_mem_line(root) == (
+        "[mem-cg] current_mb=31600 anon_mb=5100 file_mb=26000 file_dirty_mb=12 shmem_mb=64 sock_mb=40 slab_mb=210")
+
+
+def test_the_cgroup_line_is_silent_without_cgroup_v2(tmp_path):
+    assert web_roles.cgroup_mem_line(str(tmp_path / "absent")) is None
+    bad = _fake_cgroup(tmp_path, 0, [])
+    with open(os.path.join(bad, "memory.current"), "w") as f:
+        f.write("max\n")
+    assert web_roles.cgroup_mem_line(bad) is None
+
+
+def test_only_the_leader_logs_the_pods_cgroup_line():
+    # every process shares the one cgroup: the leader (or the single process) speaks for it, a follower never does
+    src = open(os.path.join(ROOT, "api", "main.py"), encoding="utf-8").read()
+    loop = src[src.index("def _web_memwatch"):]
+    loop = loop[:loop.index("_mw_time.sleep(60)")]
+    gate = loop.index('if _web_roles.role() in ("leader", "solo"):')
+    assert gate < loop.index("_web_roles.cgroup_mem_line()")
 
 
 def test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal():

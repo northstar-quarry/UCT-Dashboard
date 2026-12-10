@@ -125,7 +125,7 @@ const CURRENT_TEXT = 'The saved version this draft started from.'
  * rows, identities attached).
  * @param {object[]} versions
  * @param {{currentDef: object|null, currentVersion: number|null, workingDef?: object|null}} ctx
- * @returns {{version, name, at, current, usable, why, text, doc, lines}[]}
+ * @returns {{version, name, at, current, label, def, usable, why, text, doc, lines}[]}
  */
 export function savedVersionRows(versions, { currentDef = null, currentVersion = null, workingDef = null } = {}) {
   const rows = []
@@ -137,6 +137,10 @@ export function savedVersionRows(versions, { currentDef = null, currentVersion =
       name: (def && isObj(def.meta) && typeof def.meta.name === 'string' && def.meta.name.trim()) || 'Untitled',
       at: Number.isFinite(Number(v.created_at)) ? Number(v.created_at) : null,
       current: v.version === currentVersion,
+      // ⭐ E4 — the member's own name for this version (`version_label`), and the version's document as served, which
+      // Compare reads (`versionDiff.js`). Neither decides whether the version can come back.
+      label: typeof v.label === 'string' && v.label.trim() ? v.label.trim() : null,
+      def,
       usable: false, why: null, text: '', doc: null, lines: null,
     }
     rows.push(row)

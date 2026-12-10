@@ -411,6 +411,63 @@ def history_columns(sess) -> set:
     return set(sess.columns) | set(STATIC_COLUMNS) | asof_columns.derivable(sess.columns)
 
 
+def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upto) -> dict:
+    """{ticker: {column: value}} for the columns the scan reads on one archived session: the session's own, today's
+    statics, and what `asof_columns.derive` works out from them (another session, today's classification)."""
+    from . import asof_archive, asof_columns
+    need = set(spec_columns(spec))
+    rows = {}
+    for t in sess.tickers:
+        r = {}
+        st = statics.get(t) or {}
+        for c in need:
+            if c in sess.columns:
+                r[c] = sess.value(c, t)          # NaN → None
+            elif c in st:
+                r[c] = st[c]
+        rows[t] = r
+    derived = need & set(asof_columns.QUERY_DERIVED)
+    if derived:
+        avail_set = set(avail)
+        asof_columns.derive(derived, session, sess, statics, rows,
+                            load=lambda s: asof_archive.load(s) if s in avail_set else None,
+                            calendar=calendar_upto(session, 30))
+    return rows
+
+
+def static_columns(spec: dict) -> list:
+    """The static (today's classification) columns a scan reads: all a past day needs from today's rows."""
+    return [c for c in spec_columns(spec) if c in STATIC_COLUMNS]
+
+
+def statics_for(spec: dict) -> dict:
+    """{TICKER: {static column: value}} for just the columns the scan reads (small enough to hand to the runner)."""
+    cols = set(static_columns(spec))
+    if not cols:
+        return {}
+    return {t: {k: v for k, v in st.items() if k in cols} for t, st in _today_statics().items()
+            if any(k in cols for k in st)}
+
+
+def passing_on(spec: dict, session: int, statics: dict, avail: list) -> "list | None":
+    """(owner 2026-12-09: a Monitor column counting "the stocks that fit a scan I made, each day") the tickers passing
+    the scan on one archived session, or None when that session is not archived or the scan reads a criterion that
+    day does not hold. The same rows and WHERE as a past-day scan (`run`); no forward returns. `avail` = the
+    archived sessions, ascending (also the calendar here: no bars store needed, so the breadth runner can call it)."""
+    from . import asof_archive
+    import bisect
+    if session not in set(avail):
+        return None
+    sess = asof_archive.load(session)
+    if sess is None or refusals(spec, history_columns(sess)):
+        return None
+
+    def calendar_upto(s: int, n: int) -> list:
+        i = bisect.bisect_right(avail, s)
+        return list(avail[max(0, i - n - 1):i])
+    return evaluate(spec, _rows_for(spec, session, sess, statics, avail, calendar_upto))
+
+
 def run(spec: dict, requested) -> dict:
     """The whole answer for one scan on one past day."""
     from . import asof_archive, filters as scr_filters
@@ -454,24 +511,7 @@ def run(spec: dict, requested) -> dict:
     need = set(spec_columns(spec))
     if need & {"optionable", "shortable"}:
         receipt["notes"].append(OPTIONS_NOTE)
-    rows = {}
-    for t in sess.tickers:
-        r = {}
-        st = statics.get(t) or {}
-        for c in need:
-            if c in sess.columns:
-                r[c] = sess.value(c, t)          # NaN → None
-            elif c in st:
-                r[c] = st[c]
-        rows[t] = r
-    # what a past day answers through today's classification or a second session (asof_columns.derive)
-    from . import asof_columns
-    derived = need & set(asof_columns.QUERY_DERIVED)
-    if derived:
-        avail_set = set(avail)
-        asof_columns.derive(derived, session, sess, statics, rows,
-                            load=lambda s: asof_archive.load(s) if s in avail_set else None,
-                            calendar=_calendar_upto(session, 30))
+    rows = _rows_for(spec, session, sess, statics, avail, _calendar_upto)
     tickers = evaluate(spec, rows)
     shown = tickers[:MAX_RESULT_ROWS]
     # what came next, measured from the ENTRY (T+1's close, `entry_session`), never the screened day's close: the

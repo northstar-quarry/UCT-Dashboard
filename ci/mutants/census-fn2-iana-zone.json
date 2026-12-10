@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "census-fn2: timestamp(zone, ...) and <field>(t, zone) in any IANA zone (clockFns.js). Each rule, broken once, must turn runtimeClockCalls.test.js red.",
+ "mutants": [
+  {
+   "id": "IZ-1",
+   "mutant": "an IANA name is never canonicalised (the old refusal)",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "  if (!m) return ianaFormatter(s) === null ? null : `iana:${s}`",
+   "to": "  if (!m) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeClockCalls.test.js",
+   "expectRed": "IANA zone"
+  },
+  {
+   "id": "IZ-2",
+   "mutant": "an IANA zone's parts are never read",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "  if (typeof zone === 'string' && zone.startsWith('iana:')) return ianaParts(ms, zone.slice(5))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeClockCalls.test.js",
+   "expectRed": "IANA zone is served"
+  },
+  {
+   "id": "IZ-3",
+   "mutant": "a fall-back hour takes the LATER instant",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "    return hits.length ? Math.min(...hits) : wall - before * 60000",
+   "to": "    return hits.length ? Math.max(...hits) : wall - before * 60000",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeClockCalls.test.js",
+   "expectRed": "fall-back hour"
+  },
+  {
+   "id": "IZ-4",
+   "mutant": "a gap is read at the offset AFTER the change",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "    return hits.length ? Math.min(...hits) : wall - before * 60000",
+   "to": "    return hits.length ? Math.min(...hits) : wall - ianaOffsetMin(wall + 86400000, name) * 60000",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeClockCalls.test.js",
+   "expectRed": "fall-back hour"
+  },
+  {
+   "id": "IZ-5",
+   "mutant": "an abbreviation is accepted as a zone",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "const IANA_NAME = /^[A-Za-z]+(?:\\/[A-Za-z0-9_+-]+)+$/",
+   "to": "const IANA_NAME = /^[A-Za-z]+(?:\\/[A-Za-z0-9_+-]+)*$/",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeClockCalls.test.js",
+   "expectRed": "abbreviation"
+  }
+ ]
+}

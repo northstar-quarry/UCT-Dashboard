@@ -57,7 +57,8 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "market_tide_rth_warm",              # (2026-12-08) each scope's answer on the volume
                                "theme_index_prewarm",               # (2026-12-08) each theme's base on the volume
                                "breadth_live_tip",                  # (2026-12-08) the tip + minute sample, reads on the volume
-                               "company_news_fmp"}                  # (2026-12-08) company_news.db only
+                               "company_news_fmp",                  # (2026-12-08) company_news.db only
+                               "j2_excursion_catchup"}              # (2026-12-09) j2_trade_excursions rows only
 
 
 def test_unset_it_is_dark_and_the_leader_runs_everything(movable):

@@ -19,6 +19,7 @@
 // module-level functions use one lazily created default store (no side effect on import).
 
 import { createRegistry } from './registry'
+import { noteChartSession } from '../deviceStore/extHours'
 import { ewShadowHook } from '../deviceStore/ewShadowFlag'
 import { createPersist } from './persist'
 import { createNetwork } from './network'
@@ -27,7 +28,7 @@ import { createLiveFeed } from './liveFeed'
 import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
-import { serverNow } from '../../lib/serverClock'
+import { serverNow, serverStampNow } from '../../lib/serverClock'
 import { barBudget, registerBarHolder } from '../../lib/barBudget'
 
 export { keyOf, parseKey } from './types'
@@ -56,6 +57,9 @@ const DEFAULT_UNTIL = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UNAV
 export function createBarStore(o = {}) {
   // ⭐ (2026-11-25) the server's clock (lib/serverClock.js): the registry's `nowMs` decides every status and bucket roll
   const now = o.timers?.now ?? serverNow
+  // (review of #4330) a write's stamp (`startedAt`, compared with the saved `savedAt`, barsMemCache): the server's RAW
+  // estimate, never serverNow's never-backwards hold, which runs up to the member clock's error ahead in a page's first seconds
+  const stamp = o.timers?.now ?? serverStampNow
   const setTimer = o.timers?.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = o.timers?.clearTimer ?? ((h) => clearTimeout(h))
   // (the page budget's registry share and recent-symbol tier, lib/barBudget.js: the touch tier keeps less)
@@ -84,7 +88,7 @@ export function createBarStore(o = {}) {
     ...(o.isHidden ? { isHidden: o.isHidden } : {}), ...(o.onVisible ? { onVisible: o.onVisible } : {}),
   })
   // `o.device`: the on-device bar store (deviceStore/source); omitted = the app's, off unless switched on
-  const persist = o.persist ?? createPersist({ registry, io: o.io, setTimer, clearTimer, now, ...(o.idle ? { idle: o.idle } : {}),
+  const persist = o.persist ?? createPersist({ registry, io: o.io, setTimer, clearTimer, now, stamp, ...(o.idle ? { idle: o.idle } : {}),
     // a kill seen on this page re-asks the keys holding device rows now (network.kick: only a key a chart is on)
     onDeviceKill: (keys) => { for (const k of keys) network.kick(k) },
     // a device copy joining the lake's rows of a key a chart shows, its answer on the way, waits for idle (persist _joinWaits)
@@ -118,6 +122,7 @@ export function createBarStore(o = {}) {
   }
 
   function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false } = {}) {
+    noteChartSession(key, session === 'eth')   // (the device copy this chart's read asks for: deviceStore/extHours.js)
     let a = active.get(key)
     if (!a) {
       a = { n: 0, stops: [], sessions: new Map() }
@@ -263,7 +268,7 @@ export function createBarStore(o = {}) {
         if (ok(s) && s.restSeen) return s
         if (signal?.aborted) return s
         const rev0 = s.baseRev
-        const startedAt = now()
+        const startedAt = stamp()
         const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover })
         req.then(() => {
           const cur = registry.peek(key)
@@ -308,6 +313,8 @@ export function createBarStore(o = {}) {
     historyComplete: (key) => !!network.historyComplete?.(key),
     /** D/W/M: is the deep sealed history still due for `key` (network.deepPending)? */
     deepPending: (key) => !!network.deepPending?.(key),
+    /** Intraday: neither the server nor the lake has an older row for `key` (network.nothingOlder). */
+    nothingOlder: (key) => !!network.nothingOlder?.(key),
     /** D/W/M: the deep history failed, was shed, or answered partial for now (network.deepUnavailable): not settled. */
     deepUnavailable: (key) => !!network.deepUnavailable?.(key),
     /** The hang guard's last look: a cut D/W/M tail whose cover never went out asks it now (network.coverNow). */
@@ -430,6 +437,9 @@ export function getBarStore() {
   if (!_default) {
     _default = createBarStore({ history: appHistoryFeed(), minuteFeed: appMinuteFeed })
     _wireFlush()
+    // the keys this page holds, for the quiet reload to warm the same copies again after it (lib/quietReload.js
+    // HELD_KEYS_GLOBAL, pinned equal): a global, so that chunk never imports this one
+    try { globalThis.__uctBarStoreKeys = () => _default?.registry.keys() ?? [] } catch { /* none */ }
     // (what the app's registry holds, next to the other caches' shares: `window.__uctBarBudget()`, lib/barBudget.js)
     registerBarHolder('registry', () => {
       const r = _default?.registry

@@ -39,6 +39,8 @@ from typing import Optional
 
 import numpy as np
 
+from api.services import breadth_custom_levels as bcl
+
 _log = logging.getLogger(__name__)
 
 # ── the store ─────────────────────────────────────────────────────────────────────────────────────
@@ -155,8 +157,11 @@ def _unpack(blob: bytes, rows: int, n: Optional[int] = None) -> np.ndarray:
 _EXTRA_LEVELS = ("rsi_ag14", "rsi_al14", "market_cap", "sector_code", "industry_code", "theme_code", "atr14",
                  "adr_pct20", "earn_ord", "ipo_ord") + tuple(
     f"in_{u}" for u in UNIVERSES)
+#: (owner 2026-12-09, step 3) a stock's own multi-day history. ⛔ APPENDED: a stored minute's levels are read by row
+#: position, and a block written before these rows existed reads them as NaN (`_unpack`).
+_HISTORY_LEVELS = tuple(f"back_{b}" for b in bcl.MORE_BACK) + ("up_streak", "down_streak", "since_max52", "vol_avg50")
 _LEVEL_ROWS = (list(LEVEL_KEYS) + [f"sma_sum_{w}" for w in SMA_WINDOWS] + [f"sma_ok_{w}" for w in SMA_WINDOWS]
-               + [f"back_{b}" for b in BACK_BARS] + list(_EXTRA_LEVELS))
+               + [f"back_{b}" for b in BACK_BARS] + list(_EXTRA_LEVELS) + list(_HISTORY_LEVELS))
 
 
 def _level_arrays(levels: dict) -> list:
@@ -177,6 +182,9 @@ def _level_arrays(levels: dict) -> list:
     back = levels.get("back") or {}
     out += [back.get(b, nan) for b in BACK_BARS]
     out += [nan if levels.get(k) is None else levels[k] for k in _EXTRA_LEVELS]
+    more = levels.get("back_more") or {}
+    out += [more.get(b, nan) for b in bcl.MORE_BACK]
+    out += [nan if levels.get(k) is None else levels[k] for k in _HISTORY_LEVELS[len(bcl.MORE_BACK):]]
     return out
 
 
@@ -463,8 +471,13 @@ def _field_specs() -> dict:
     }
     for w in SMA_WINDOWS:
         f[f"sma_{w}"] = (f"the {w}-day average", "price")
-    for b in BACK_BARS:
+    for b in sorted(BACK_BARS + bcl.MORE_BACK):
         f[f"close_{b}d_ago"] = (f"the close {b} trading days ago", "price")
+    # (owner 2026-12-09, step 3) a stock's own run of days
+    f["up_days"] = ("days in a row it has closed up (today counts once it is up)", "days")
+    f["down_days"] = ("days in a row it has closed down (today counts once it is down)", "days")
+    f["days_since_52w_high"] = ("trading days since its last 52-week closing high (0 = at one now)", "days")
+    f["avg_volume_50d"] = ("the 50-day average volume", "volume")
     # (owner 2026-12-06)
     f["vwap"] = ("today's VWAP", "price")
     f["rsi_14"] = ("the 14-day RSI", "index")
@@ -740,6 +753,19 @@ def _field(name: str, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> np.
     if name in ("low_52w", "low_20d"):
         prior = lv[_LI["min52" if name == "low_52w" else "min20"]].astype(np.float64)
         return np.where(np.isnan(prior), np.nan, np.fmin(prior, np.fmin(lo, px)))
+    if name in ("up_days", "down_days"):
+        run = lv[_LI["up_streak" if name == "up_days" else "down_streak"]].astype(np.float64)
+        prev = lv[_LI["prev_close"]].astype(np.float64)
+        with np.errstate(invalid="ignore"):
+            moved = px > prev if name == "up_days" else px < prev
+        return np.where(np.isnan(px) | np.isnan(prev), np.nan, np.where(moved, np.nan_to_num(run) + 1.0, 0.0))
+    if name == "days_since_52w_high":
+        since = lv[_LI["since_max52"]].astype(np.float64)
+        prior = lv[_LI["max52"]].astype(np.float64)
+        with np.errstate(invalid="ignore"):
+            return np.where(np.isnan(px), np.nan, np.where(px >= prior, 0.0, since + 1.0))
+    if name == "avg_volume_50d":
+        return lv[_LI["vol_avg50"]].astype(np.float64)
     if name.startswith("close_") and name.endswith("d_ago"):
         return lv[_LI[f"back_{int(name[6:-5])}"]].astype(np.float64)
     raise ValueError(f"unknown field {name}")
@@ -761,6 +787,51 @@ MEASURES = ("count", "pct", "net", "ratio", "median", "mean")
 WEIGHTS = ("market_cap", "volume")
 STATS = ("median", "mean")
 MAX_CONDS = 8
+#: (owner 2026-12-09: "top-performing theme on the day … the column would list which theme") a column whose answer is
+#: a NAME: the top / bottom sector, industry, theme or stock by a score, each session.
+PICKS = ("top", "bottom")
+PICK_GROUPS = CATEGORIES + ("stock",)
+PICK_STATS = ("median", "mean", "pct", "count")
+PICK_MAX = 5
+#: a group with fewer stocks than this that day is not ranked (a 1-stock theme up 30% is not "the top theme")
+PICK_MIN_SIZE = 3
+#: (owner 2026-12-09) how a number is SHOWN: a ✓ / ✗ against a threshold, or the member's own words for ranges.
+#: Presentation only (`_PRESENTATION_KEYS`): the history behind it is the same number.
+MAX_BANDS = 6
+#: (owner 2026-12-09) a column built from the Monitor's own columns (and the member's other custom columns), each
+#: session: "(new highs − new lows) ÷ universe", "A/D × 100". Every built-in column has its full history, so a formula
+#: column has its history the moment it is saved. Keys = the Monitor's columns (Breadth.jsx COLS), numeric ones only.
+FORMULA_COLUMNS = {
+    "breadth_score": "Health", "uct_exposure": "UCT Exposure", "up_4pct_today": "Up 4%+ today",
+    "down_4pct_today": "Down 4%+ today", "ratio_5day": "5-day up/down ratio", "ratio_10day": "10-day up/down ratio",
+    "up_20pct_5d": "Up 20% in 5 days", "down_20pct_5d": "Down 20% in 5 days",
+    "up_25pct_quarter": "Up 25% in a quarter", "down_25pct_quarter": "Down 25% in a quarter",
+    "up_25pct_month": "Up 25% in a month", "down_25pct_month": "Down 25% in a month",
+    "up_50pct_month": "Up 50% in a month", "down_50pct_month": "Down 50% in a month",
+    "magna_up": "Up 13% in 34 days", "magna_down": "Down 13% in 34 days", "universe_count": "Universe (stocks)",
+    "pct_above_5sma": "% above 5-day SMA", "pct_above_10sma": "% above 10-day SMA",
+    "pct_above_20sma": "% above 20-day SMA", "pct_above_40sma": "% above 40-day SMA",
+    "pct_above_50sma": "% above 50-day SMA", "pct_above_100sma": "% above 100-day SMA",
+    "pct_above_150sma": "% above 150-day SMA", "pct_above_200sma": "% above 200-day SMA",
+    "sp500_close": "S&P 500 close", "qqq_close": "QQQ close", "vix": "VIX", "mcclellan_osc": "McClellan Oscillator",
+    "stage2_count": "Stage 2 count", "stage4_count": "Stage 4 count", "spy_dist_days": "SPY distribution days",
+    "qqq_dist_days": "QQQ distribution days", "rsp_spy_ratio": "RSP/SPY", "iwm_qqq_ratio": "IWM/QQQ",
+    "vix_term_structure": "VIX term structure", "new_52w_highs": "52-week highs", "new_52w_lows": "52-week lows",
+    "new_20d_highs": "20-day highs", "new_20d_lows": "20-day lows", "new_ath": "All-time highs",
+    "hvc_52w": "52-week high-volume closes", "atr_ext_7": "Extended 7× ATR", "net_new_high_low": "Net new highs − lows",
+    "near_52w_high": "Near 52-week high", "hi_ratio": "52-week high %", "lo_ratio": "52-week low %",
+    "adv_decline": "Advance/decline", "advancing": "Advancing", "declining": "Declining",
+    "adv_decline_cum": "A/D line", "up_vol_ratio": "Up volume ratio", "cnn_fear_greed": "CNN Fear & Greed",
+    "aaii_spread": "AAII bull-bear spread", "naaim": "NAAIM exposure", "cboe_putcall": "CBOE put/call",
+}
+EXPR_OPS = {"add": "+", "sub": "−", "mul": "×", "div": "÷"}
+MAX_EXPR_LEAVES = 8
+_CUSTOM_REF = re.compile(r"custom:[0-9a-f]{12}")
+#: (owner 2026-12-09) math ACROSS DAYS on any number column: its N-day average, change, streak, percentile, thrust.
+#: Worked out from the column's stored history (the same history as the plain column: `over` is not part of the key)
+#: by the website (customColumns.deriveSeries), so it is instant and every past day has it.
+OVER_N = {"avg": (2, 250), "sum": (2, 250), "change": (1, 250), "pct_change": (1, 250), "max": (2, 250),
+          "min": (2, 250), "percentile": (20, 6000), "zscore": (20, 6000)}
 
 
 class RuleError(ValueError):
@@ -896,12 +967,43 @@ def validate(rule) -> dict:
     if not isinstance(rule, dict):
         raise RuleError("a rule must be an object")
     measure = rule.get("measure", "count")
-    if measure not in MEASURES:
-        raise RuleError("measure is count, pct, net, ratio, median or mean")
+    if measure not in MEASURES + PICKS + ("formula", "groups"):
+        raise RuleError("measure is count, pct, net, ratio, median, mean, top, bottom, groups or formula")
     universe = rule.get("universe") or "uct"
     if universe not in UNIVERSES:
         raise RuleError(f"universe is one of {', '.join(UNIVERSES)}")
     budget = [0]
+    if measure in PICKS:
+        return _validate_pick(rule, measure, universe, budget)
+    if measure == "groups":
+        if rule.get("group") not in CATEGORIES:
+            raise RuleError("group is sector, industry or theme")
+        out = _validate_pick({**rule, "n": 1}, measure, universe, budget)
+        t = rule.get("test")
+        if not (isinstance(t, list) and len(t) == 2 and t[0] in OPS):
+            raise RuleError("test is [op, number]: what a group's score must meet")
+        out["test"] = [t[0], _num(t[1], "test")]
+        if rule.get("as", "count") not in ("count", "pct"):
+            raise RuleError("as is count or pct")
+        if rule.get("as") == "pct":
+            out["as"] = "pct"
+        for k, check in (("over", _check_over), ("show", _check_show)):
+            if rule.get(k) is not None:
+                out[k] = check(rule[k])
+        if rule.get("better") in BETTER:
+            out["better"] = rule["better"]
+        return out
+    if measure == "formula":
+        out = {"measure": "formula", "expr": _check_expr(rule.get("expr"), [0])}
+        from api.services import breadth_custom_series as bcs
+        if len(formula_series(out)) > bcs.MAX_SERIES:
+            raise RuleError(f"a formula reads at most {bcs.MAX_SERIES} data series")
+        for k, check in (("over", _check_over), ("show", _check_show)):
+            if rule.get(k) is not None:
+                out[k] = check(rule[k])
+        if rule.get("better") in BETTER:
+            out["better"] = rule["better"]
+        return out
     if measure in STATS:
         # (owner 2026-12-06) "the median stock's % change": `of` the term, optionally only where `when`
         out = {"measure": measure, "of": _check_term(rule.get("of"))}
@@ -929,7 +1031,314 @@ def validate(rule) -> dict:
     # (owner 2026-12-05) the member's own "good when": kept only when they chose it; else it is read off the rule
     if rule.get("better") in BETTER:
         out["better"] = rule["better"]
+    if rule.get("over") is not None:
+        out["over"] = _check_over(rule["over"])
+    if rule.get("show") is not None:
+        out["show"] = _check_show(rule["show"])
     return out
+
+
+def _check_expr(e, leaves: list, depth: int = 0) -> dict:
+    """{"col": KEY} | {"num": X} | {"series": TICKER} | {"add"|"sub"|"mul"|"div": [expr, expr]}. KEY = a Monitor
+    column or "custom:<id>"; TICKER = any series UCT serves as daily bars (breadth_custom_series, owner 2026-12-10)."""
+    if not isinstance(e, dict) or len(e) != 1:
+        raise RuleError("a formula part is one of col, num, series, add, sub, mul, div")
+    if depth > 4:
+        raise RuleError("the formula nests too deeply")
+    (k, v), = e.items()
+    if k in ("col", "num", "series"):
+        leaves[0] += 1
+        if leaves[0] > MAX_EXPR_LEAVES:
+            raise RuleError(f"a formula uses at most {MAX_EXPR_LEAVES} numbers and columns")
+        if k == "num":
+            return {"num": _num(v, "num")}
+        if k == "series":
+            from api.services import breadth_custom_series as bcs
+            t = bcs.normalize(v)
+            if t is None:
+                raise RuleError(f"there is no data series {v!r}")
+            return {"series": t}
+        if not isinstance(v, str) or not (v in FORMULA_COLUMNS or _CUSTOM_REF.fullmatch(v)):
+            raise RuleError(f"there is no Monitor column {v!r}")
+        return {"col": v}
+    if k in EXPR_OPS:
+        if not (isinstance(v, list) and len(v) == 2):
+            raise RuleError(f"{k} needs two parts")
+        return {k: [_check_expr(v[0], leaves, depth + 1), _check_expr(v[1], leaves, depth + 1)]}
+    raise RuleError(f"unknown formula part {k!r}")
+
+
+def _check_over(o) -> dict:
+    """{"avg"|"sum"|"change"|"pct_change"|"max"|"min"|"percentile"|"zscore": N} | {"streak": [op, X]}
+    | {"days": [N, op, X]} | {"thrust": [N, LOW, HIGH]}."""
+    if not isinstance(o, dict) or len(o) != 1:
+        raise RuleError("over is one of avg, sum, change, pct_change, max, min, percentile, zscore, streak, days, thrust")
+    (k, v), = o.items()
+    if k in OVER_N:
+        lo, hi = OVER_N[k]
+        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+            raise RuleError(f"{k} is a whole number of sessions, {lo}-{hi}")
+        return {k: v}
+    if k == "streak":
+        if not (isinstance(v, list) and len(v) == 2 and v[0] in OPS):
+            raise RuleError("streak is [op, number]")
+        return {"streak": [v[0], _num(v[1], "streak")]}
+    if k == "days":
+        if not (isinstance(v, list) and len(v) == 3 and isinstance(v[0], int) and not isinstance(v[0], bool)
+                and 2 <= v[0] <= 250 and v[1] in OPS):
+            raise RuleError("days is [sessions 2-250, op, number]")
+        return {"days": [v[0], v[1], _num(v[2], "days")]}
+    if k == "thrust":
+        if not (isinstance(v, list) and len(v) == 3 and isinstance(v[0], int) and not isinstance(v[0], bool)
+                and 2 <= v[0] <= 250):
+            raise RuleError("thrust is [sessions 2-250, low, high]")
+        lo_, hi_ = _num(v[1], "thrust low"), _num(v[2], "thrust high")
+        if lo_ >= hi_:
+            raise RuleError("a thrust goes from below the low to above the high")
+        return {"thrust": [v[0], lo_, hi_]}
+    raise RuleError(f"unknown over {k!r}")
+
+
+def formula_refs(rule: dict) -> list:
+    """The columns a formula reads, in order (duplicates once)."""
+    out: list = []
+
+    def walk(e):
+        (k, v), = e.items()
+        if k == "col" and v not in out:
+            out.append(v)
+        elif k in EXPR_OPS:
+            walk(v[0])
+            walk(v[1])
+    if rule.get("measure") == "formula":
+        walk(rule["expr"])
+    return out
+
+
+def formula_series(rule: dict) -> list:
+    """The outside data series a formula reads (tickers), in order (duplicates once)."""
+    out: list = []
+
+    def walk(e):
+        (k, v), = e.items()
+        if k == "series" and v not in out:
+            out.append(v)
+        elif k in EXPR_OPS:
+            walk(v[0])
+            walk(v[1])
+    if rule.get("measure") == "formula":
+        walk(rule["expr"])
+    return out
+
+
+def formula_value(expr: dict, get) -> Optional[float]:
+    """The formula on one session; `get(key)` = that column's value (None when it has none). Division by 0 → None."""
+    (k, v), = expr.items()
+    if k == "num":
+        return v
+    if k in ("col", "series"):
+        x = get(v if k == "col" else f"series:{v}")
+        return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
+    a, b = formula_value(v[0], get), formula_value(v[1], get)
+    if a is None or b is None:
+        return None
+    if k == "add":
+        return a + b
+    if k == "sub":
+        return a - b
+    if k == "mul":
+        return a * b
+    return a / b if b != 0 else None
+
+
+def formula_points(rule: dict, rows: list, custom: Optional[dict] = None) -> list:
+    """[[date, value]] oldest first, over the Monitor's rows ({date, <key>: value}) and the member's other custom
+    columns' stored series ({"custom:<id>": {date: value}}) and outside data ({"series:<T>": {date: close}}). A formula
+    of outside data alone runs over that data's own sessions (back past the Monitor's first day)."""
+    custom = custom or {}
+    out = []
+    by_day = {r.get("date"): r for r in rows if r.get("date")}
+    days = set(by_day)
+    if not formula_refs(rule):
+        days = set()
+        for t in formula_series(rule):
+            days |= set(custom.get(f"series:{t}") or {})
+        days = days or set(by_day)
+    for d in sorted(days):
+        r = by_day.get(d) or {}
+        v = formula_value(rule["expr"], lambda k: (custom.get(k) or {}).get(d) if k.startswith(("custom:", "series:"))
+                          else r.get(k))
+        if v is not None and math.isfinite(v):
+            out.append([d, round(v, 4)])
+    return out
+
+
+def _check_show(s) -> dict:
+    """{"check": [op, X]} → ✓ when the value op X, else ✗; {"bands": [[X, words], …], "else": words} → the words of
+    the first band the value is under (ascending X), else the `else` words."""
+    if not isinstance(s, dict):
+        raise RuleError("show is a check or bands")
+    if "check" in s:
+        v = s["check"]
+        if not (isinstance(v, list) and len(v) == 2 and v[0] in OPS):
+            raise RuleError("check is [op, number]")
+        return {"check": [v[0], _num(v[1], "check")]}
+    if "bands" in s:
+        bands = s["bands"]
+        if not (isinstance(bands, list) and 1 <= len(bands) <= MAX_BANDS):
+            raise RuleError(f"bands is 1-{MAX_BANDS} [number, words] pairs")
+        out = []
+        for b in bands:
+            if not (isinstance(b, list) and len(b) == 2 and isinstance(b[1], str) and b[1].strip()):
+                raise RuleError("a band is [number, words]")
+            out.append([_num(b[0], "band"), " ".join(b[1].split())[:24]])
+        out.sort(key=lambda b: b[0])
+        rest = " ".join(str(s.get("else") or "").split())[:24]
+        if not rest:
+            raise RuleError("bands need the words for values above the last band (else)")
+        return {"bands": out, "else": rest}
+    raise RuleError("show is a check or bands")
+
+
+def shown(rule: dict, value) -> Optional[str]:
+    """The value as the rule's `show` words ("✓", "✗", "Risk-on"), or None when it is shown as a number."""
+    s = rule.get("show")
+    if not s or not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        return None
+    if "check" in s:
+        op, x = s["check"]
+        return "✓" if bool(OPS[op](value, x)) else "✗"
+    for upper, words in s["bands"]:
+        if value < upper:
+            return words
+    return s["else"]
+
+
+def _validate_pick(rule: dict, measure: str, universe: str, budget: list) -> dict:
+    """{"measure": "top"|"bottom", "group": sector|industry|theme|stock, "stat": median|mean|pct|count,
+    "of": term (median / mean, and a stock's own score), "when": cond (pct / count: the share / number of the group's
+    stocks meeting it; median / mean / stock: only those stocks), "n": 1-5}."""
+    group = rule.get("group")
+    if group not in PICK_GROUPS:
+        raise RuleError("group is sector, industry, theme or stock")
+    out: dict = {"measure": measure, "group": group}
+    if group == "stock":
+        out["of"] = _check_term(rule.get("of"))
+    else:
+        stat = rule.get("stat") or ("median" if rule.get("of") is not None else "pct")
+        if stat not in PICK_STATS:
+            raise RuleError("stat is median, mean, pct or count")
+        out["stat"] = stat
+        if stat in STATS:
+            out["of"] = _check_term(rule.get("of"))
+        elif rule.get("when") is None:
+            raise RuleError(f"a {stat} needs a when")
+    if rule.get("when") is not None:
+        out["when"] = _check_cond(rule["when"], budget)
+    n = rule.get("n", 1)
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= PICK_MAX:
+        raise RuleError(f"n is 1-{PICK_MAX}")
+    if n != 1:
+        out["n"] = n
+    if rule.get("within") is not None:
+        out["within"] = _check_within(rule["within"])
+    if universe != "uct":
+        out["universe"] = universe
+    if rule.get("among") is not None:
+        out["among"] = _check_cond(rule["among"], budget)
+    return out
+
+
+def _group_scores(rule: dict, fr, lv, ctx: Ctx, have: np.ndarray, tickers=None) -> tuple:
+    """(scores: units × days, labels, one) for a top / bottom / groups rule: each sector / industry / theme's score
+    (its stocks' median / mean of `of`, or the % / number of them meeting `when`; NaN under PICK_MIN_SIZE stocks), or
+    each stock's own `of`. `have` = stocks (one frame) or stocks × days (a block)."""
+    one = np.ndim(have) == 1
+    have2 = have[:, None] if one else have
+    shp = have2.shape
+
+    def as2(a):
+        a = np.asarray(a, dtype=np.float64)
+        if a.ndim == 0:
+            return np.full(shp, float(a))
+        return np.broadcast_to(a[:, None] if a.ndim == 1 else a, shp)
+    group = rule["group"]
+    with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        hit = as2(_mask(rule["when"], fr, lv, ctx)) > 0.5 if rule.get("when") else None
+        if group == "stock":
+            vals = as2(_term(rule["of"], fr, lv, ctx))
+            ok = have2 & ~np.isnan(vals)
+            if hit is not None:
+                ok &= hit
+            scores = np.where(ok, vals, np.nan)
+            labels = list(tickers if tickers is not None else ctx.tickers or [])
+        else:
+            stat = rule["stat"]
+            codes = np.asarray(lv[_LI[f"{group}_code"]], dtype=np.float64)
+            codes = codes[:, -1] if codes.ndim == 2 else codes
+            labels = list((ctx.vocab or {}).get(group) or [])
+            vals = as2(_term(rule["of"], fr, lv, ctx)) if stat in STATS else None
+            scores = np.full((len(labels), shp[1]), np.nan)
+            for code in np.unique(codes[~np.isnan(codes)]).astype(int):
+                if not 0 <= code < len(labels):
+                    continue
+                rows = codes == code
+                pop = have2[rows]
+                size = pop.sum(axis=0)
+                if stat in STATS:
+                    sel = pop & ~np.isnan(vals[rows])
+                    if hit is not None:
+                        sel &= hit[rows]
+                    m = np.where(sel, vals[rows], np.nan)
+                    s = np.nanmedian(m, axis=0) if stat == "median" else np.nanmean(m, axis=0)
+                else:
+                    k = (hit[rows] & pop).sum(axis=0).astype(np.float64)
+                    s = k if stat == "count" else 100.0 * k / np.maximum(size, 1)
+                scores[code] = np.where(size >= PICK_MIN_SIZE, s, np.nan)
+    return scores, labels, one
+
+
+def pick(rule: dict, fr, lv, ctx: Ctx, have: np.ndarray, tickers=None):
+    """A top / bottom rule's answer: the names, comma-joined: str | None for one frame (`have` = stocks), or a list
+    per day for a block (`have` = stocks × days). Ties keep the vocabulary / ticker order."""
+    scores, labels, one = _group_scores(rule, fr, lv, ctx, have, tickers)
+    sign = 1.0 if rule["measure"] == "top" else -1.0
+    n = int(rule.get("n", 1))
+    days = scores.shape[1]
+    if not labels or scores.shape[0] == 0:
+        return None if one else [None] * days
+    key = np.where(np.isnan(scores), np.inf, -sign * scores)
+    take = min(n, key.shape[0])
+    if take < key.shape[0]:
+        part = np.argpartition(key, take - 1, axis=0)[:take]          # the best `take` per day, unordered
+    else:
+        part = np.broadcast_to(np.arange(key.shape[0])[:, None], key.shape)
+    out = []
+    for d in range(days):
+        idx = part[:, d]
+        col = key[idx, d]
+        order = np.lexsort((idx, col))                               # by score, ties by vocabulary / ticker order
+        names = [labels[idx[j]] for j in order if np.isfinite(col[j])]
+        out.append(", ".join(names) if names else None)
+    return out[0] if one else out
+
+
+def group_breadth(rule: dict, fr, lv, ctx: Ctx, have: np.ndarray):
+    """(owner 2026-12-09, step 4) breadth OF GROUPS: how many sectors / industries / themes (or what % of those with a
+    score that day) pass `test` on their score: "how many themes are up today", "% of sectors with most of their
+    stocks above the 50-day". A number for one frame, a list per day for a block."""
+    scores, labels, one = _group_scores(rule, fr, lv, ctx, have)
+    op, x = rule["test"]
+    with np.errstate(invalid="ignore"):
+        ok = ~np.isnan(scores)
+        hit = (OPS[op](scores, x) & ok).sum(axis=0)
+        n = ok.sum(axis=0)
+    if rule.get("as") == "pct":
+        vals = [round(100.0 * float(h) / float(k), 1) if k else None for h, k in zip(hit, n)]
+    else:
+        vals = [int(h) if k else None for h, k in zip(hit, n)]
+    return vals[0] if one else vals
 
 
 # ── which way is good, and when the line starts (owner 2026-12-05) ────────────────────────────────
@@ -972,7 +1381,10 @@ def better_of(rule: dict) -> str:
     """"higher" or "lower": the member's choice, else read off the rule. A net (strong minus weak) reads higher."""
     if rule.get("better") in BETTER:
         return rule["better"]
-    if rule.get("measure") in ("net", "ratio") or rule.get("measure") in STATS or not rule.get("when"):
+    if rule.get("measure") == "formula":            # (owner 2026-12-10) read off what its parts mean
+        from api.services import breadth_custom_shade as bcsh
+        return "lower" if bcsh.shade_of(rule)["tone"] == "lower" else "higher"
+    if rule.get("measure") in ("net", "ratio") or rule.get("measure") in STATS + PICKS + ("groups",) or not rule.get("when"):
         return "higher"
     return "lower" if _lean(rule["when"]) < 0 else "higher"
 
@@ -1078,7 +1490,7 @@ def _start_epoch(session_date: str, minutes: int = LATE_START_MIN) -> float:
 
 
 #: what the member reads it as, not what it counts: flipping "Good when" keeps the same values (and history)
-_PRESENTATION_KEYS = ("better",)
+_PRESENTATION_KEYS = ("better", "show", "over")
 
 
 def rule_key(rule: dict) -> str:
@@ -1328,6 +1740,12 @@ def evaluate(rule: dict, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> 
     if not have.any() and (rule.get("universe") or "uct") != "uct" and not (_universe_mask(rule, lv)).any():
         return {"value": None, "count": 0, "of": 0}
     if have.any() and _unknown_field(rule, fr, lv, ctx, have):
+        return {"value": None, "count": 0, "of": 0}
+    if rule["measure"] in PICKS:
+        return {"value": pick(rule, fr, lv, ctx, have), "count": int(have.sum()), "of": int(have.sum())}
+    if rule["measure"] == "groups":
+        return {"value": group_breadth(rule, fr, lv, ctx, have), "count": int(have.sum()), "of": int(have.sum())}
+    if rule["measure"] == "formula":                 # read off the Monitor's own columns, not the stocks
         return {"value": None, "count": 0, "of": 0}
     return _measure(rule, fr, lv, ctx, have)
 
@@ -1699,9 +2117,109 @@ def _say_cond(c: dict) -> str:
     return joiner.join(parts) if len(parts) <= 2 else ", ".join(parts[:-1]) + joiner + parts[-1]
 
 
-def readback(rule: dict) -> str:
-    out = _readback(rule)
-    return out[:-1] + f", split by {rule['by']}." if rule.get("by") else out
+def readback(rule: dict, names: Optional[dict] = None) -> str:
+    """`names` = {"custom:<id>": the member's name for it} (a formula reading another custom column)."""
+    m = rule.get("measure")
+    out = (_readback_pick(rule) if m in PICKS else _readback_formula(rule, names) if m == "formula"
+           else _readback_groups(rule) if m == "groups" else _readback(rule))
+    out = out[:-1] + f", split by {rule['by']}." if rule.get("by") else out
+    out = _say_over(rule["over"], out) if rule.get("over") else out
+    return out[:-1] + _say_show(rule["show"]) + "." if rule.get("show") else out
+
+
+def _say_expr(e: dict, names: Optional[dict], top: bool = True) -> str:
+    (k, v), = e.items()
+    if k == "num":
+        return _fmt_num(v)
+    if k == "series":
+        return f"{v}'s daily close"
+    if k == "col":
+        return (names or {}).get(v) or ("your column" if v.startswith("custom:") else FORMULA_COLUMNS.get(v, v))
+    inner = f"{_say_expr(v[0], names, False)} {EXPR_OPS[k]} {_say_expr(v[1], names, False)}"
+    return inner if top else f"({inner})"
+
+
+def _readback_formula(rule: dict, names: Optional[dict] = None) -> str:
+    src = "from the data series' daily closes" if not formula_refs(rule) else (
+        "from the Monitor's columns and outside data" if formula_series(rule) else "from the Monitor's columns")
+    return f"Each session, {_say_expr(rule['expr'], names)}, {src}."
+
+
+def _say_over(o: dict, base: str) -> str:
+    """"Each minute, the % of stocks where …" → "The 10-session average of: the % of stocks where …"."""
+    (k, v), = o.items()
+    what = base[0].lower() + base[1:]
+    if what.startswith("each minute, ") or what.startswith("each session, "):
+        what = what.split(", ", 1)[1]
+    head = {
+        "avg": f"The {v}-session average of", "sum": f"The {v}-session total of",
+        "change": f"The change over {v} session{'s' if v != 1 else ''} in",
+        "pct_change": f"The % change over {v} session{'s' if v != 1 else ''} in",
+        "max": f"The highest in {v} sessions of", "min": f"The lowest in {v} sessions of",
+        "percentile": f"Where today ranks (0-100) among the last {v} sessions of",
+        "zscore": f"How many standard deviations today is from its {v}-session average, for",
+    }.get(k)
+    if k == "streak":
+        head = f"Sessions in a row it {_OP_WORDS[v[0]]} {_fmt_num(v[1])}, for"
+    elif k == "days":
+        head = f"How many of the last {v[0]} sessions it {_OP_WORDS[v[1]]} {_fmt_num(v[2])}, for"
+    elif k == "thrust":
+        head = (f"1 on a thrust (from below {_fmt_num(v[1])} to above {_fmt_num(v[2])} within {v[0]} sessions), "
+                f"else 0, for")
+    return f"{head}: {what}"
+
+
+def _say_show(s: dict) -> str:
+    if "check" in s:
+        op, x = s["check"]
+        return f", shown as ✓ when it {_OP_WORDS[op]} {_fmt_num(x)} (else ✗)"
+    parts = [f"{w} under {_fmt_num(x)}" for x, w in s["bands"]]
+    return f", shown as {', '.join(parts)}, else {s['else']}"
+
+
+def _readback_groups(rule: dict) -> str:
+    """"Each minute, the number of themes whose median % change … is above 0 (themes with at least 3 stocks)." """
+    many = {"industry": "industries"}.get(rule["group"], rule["group"] + "s")
+    head = f"the % of {many}" if rule.get("as") == "pct" else f"the number of {many}"
+    stat, when = rule["stat"], _say_cond(rule["when"]) if rule.get("when") else None
+    if stat in STATS:
+        score = f"the {stat} of {_say_term(rule['of'])} across its stocks" + (f" where {when}" if when else "")
+    elif stat == "pct":
+        score = f"the % of its stocks where {when}"
+    else:
+        score = f"the number of its stocks where {when}"
+    op, x = rule["test"]
+    return (f"Each minute, {head} whose score ({score}) {_OP_WORDS[op]} {_fmt_num(x)} "
+            f"({many} with at least {PICK_MIN_SIZE} stocks).")
+
+
+def _readback_pick(rule: dict) -> str:
+    """"Each minute, the top theme by the median of the % change from yesterday's close to price now (at least 3
+    stocks)." """
+    u = rule.get("universe") or "uct"
+    pop = "stocks" if u == "uct" else f"{UNIVERSE_LABEL[u]} stocks"
+    n = int(rule.get("n", 1))
+    word = rule["measure"]
+    group = rule["group"]
+    many = {"industry": "industries"}.get(group, group + "s")
+    head = f"the {word} {n} {many}" if n > 1 else f"the {word} {group}"
+    when = _say_cond(rule["when"]) if rule.get("when") else None
+    among = f", among {pop} where {_say_cond(rule['among'])}" if rule.get("among") else (
+        f", among {pop}" if u != "uct" else "")
+    if group == "stock":
+        by = f"by {_say_term(rule['of'])}"
+        only = f", counting only stocks where {when}" if when else ""
+        return f"Each minute, {head} {by}{among}{only}."
+    stat = rule["stat"]
+    if stat in STATS:
+        by = f"by the {stat} of {_say_term(rule['of'])} across its stocks"
+        if when:
+            by += f" where {when}"
+    elif stat == "pct":
+        by = f"by the % of its stocks where {when}"
+    else:
+        by = f"by the number of its stocks where {when}"
+    return f"Each minute, {head} {by}{among} (at least {PICK_MIN_SIZE} stocks)."
 
 
 def _readback(rule: dict) -> str:
@@ -1879,6 +2397,12 @@ or_high_45; 1 hour = or_high_60).
 Time: price_Nm_ago / high_Nm_ago / low_Nm_ago = the price / the day's high / the day's low N minutes ago (N 1-390);
 price_at_HHMM / high_at_HHMM / low_at_HHMM = the price at / the day's high as of a time today, 24-hour ET, 0931-1600
 (price_at_1000, high_at_1400).
+Multi-day: close_Nd_ago for N in 2, 3, 5, 10, 21, 42, 65, 126, 252 ("up 30% in 3 months" = change_pct close_65d_ago→price
+>= 30; 6 months = 126, 1 year = 252). up_days / down_days = closes in a row up / down including today ("up 3 days in
+a row" = up_days >= 3). days_since_52w_high ("hit a 52-week high in the last 10 days" = days_since_52w_high <= 10).
+Relative strength among stocks = rank of a change_pct ("RS 90+ over 6 months" = rank of change_pct close_126d_ago→price
+>= 90). "Inside day" = day_high < prev_high and day_low > prev_low. "Outside day" = day_high > prev_high and day_low <
+prev_low. "Volume dry-up" = volume < times avg_volume_50d 0.5.
 
 Grammar:
   rule := {"measure": M, "when": cond, "minus": cond (net / ratio), "of": term (median / mean),
@@ -1892,6 +2416,52 @@ Grammar:
     among: narrows the stocks first (a sector, a market-cap band); pct, median, ranks are then out of those stocks.
     W: one of the member's own lists or saved scans, by id, from the list below: {"list": ID} or {"scan": ID}.
     by: split the metric into one bar per sector / industry / theme ("… by sector", "per theme").
+  A NAME answer ("which theme is strongest today", "weakest sector", "top 3 stocks by relative volume"):
+    {"measure": "top"|"bottom", "group": "sector"|"industry"|"theme"|"stock", "stat": S, "of": term, "when": cond,
+     "n": 1-5 (how many names, default 1), "universe"/"among"/"within" as above}
+    group sector / industry / theme: ranked by S: "median"|"mean" of `of` across its stocks (`when` optional: only
+      those stocks), or "pct"|"count" = the % / number of its stocks where `when`. "Top theme" with no score named =
+      median of change_pct prev_close→price. Groups with fewer than 3 stocks are skipped.
+    group stock: ranked by `of` itself (no stat); `when` optional (only those stocks).
+  A FORMULA over the Monitor's own columns (they all have full history), for anything built from them
+    ("net new highs as a % of the universe", "advancers divided by decliners", "VIX minus its term structure"):
+    {"measure": "formula", "expr": E}   E := {"col": KEY} | {"num": X} | {"series": TICKER}
+                                            | {"add"|"sub"|"mul"|"div": [E, E]}
+    KEY: one of the Monitor columns listed below, or "custom:<id>" for one of the member's own columns (listed below
+    when they have any). Use a formula ONLY when the ask is built from these columns or outside data, not from
+    stock conditions.
+    OUTSIDE DATA, in a formula: {"series": TICKER} = that series' daily close each session (full history, each value
+    from the day it was public). TICKER is any stock / ETF symbol (sector ETFs XLK XLF XLE XLV XLY XLP XLI XLB XLU
+    XLRE XLC; SMH IGV KRE XBI ARKK; bonds TLT IEF SHY HYG LQD JNK; dollar UUP; gold GLD, silver SLV, oil USO, copper
+    CPER, natural gas UNG; IWM RSP DIA MDY EEM EFA FXI EWJ) or one of: INDEX:SPX INDEX:NDX INDEX:RUT INDEX:DJX;
+    CRYPTO:BTCUSD; yields ECON:UST3M ECON:UST2Y ECON:UST5Y ECON:UST10Y ECON:UST30Y, spreads ECON:UST10Y2Y
+    ECON:UST10Y3M, real yield ECON:UST10YTIPS, breakeven ECON:UST10YBE, dollar index ECON:USDOLLARIDX, fed funds
+    ECON:USFEDFUNDSU, Fed balance sheet ECON:USFEDBAL, reverse repo ECON:USRRP, TGA ECON:USTGA, CPI YoY ECON:USCPIYOY,
+    core CPI YoY ECON:USCORECPIYOY; credit spreads FRED:BAMLH0A0HYM2 (high yield) FRED:BAMLC0A0CM (investment grade)
+    FRED:BAMLH0A3HYC (CCC); FRED:NFCI financial conditions, FRED:STLFSI4 financial stress, FRED:M2SL M2,
+    FRED:PAYEMS payrolls, FRED:JTSJOL job openings, FRED:MORTGAGE30US, FRED:SOFR; volatility CBOE:VIX CBOE:VIX9D
+    CBOE:VIX3M CBOE:VIX6M CBOE:VVIX CBOE:SKEW CBOE:VXN CBOE:RVX; sentiment AAII:BULLS AAII:BEARS SENT:NAAIM;
+    UCT volume breadth VOL:UVOL VOL:DVOL VOL:UDR VOL:TRIN; exchange breadth NYSE:AD NASDAQ:AD NYSE:MCO;
+    COT positioning COT:<CODE>:LARGE|COMM|SMALL (net contracts: large specs, commercials, small traders) with CODE
+    ES (S&P 500) NQ YM VI (VIX) ZN ZB ZT ZF (Treasuries) DX (dollar) E6 J6 B6 (euro, yen, pound) GC SI HG PL (metals)
+    CL NG (oil, gas) ZC ZS ZW (grains) BTC ETH. Ratios are a div ("copper / gold" = div[series CPER, series GLD]),
+    a relative-strength line is a div too ("XLK vs the S&P" = div[series XLK, series SPY]); a % change or average
+    of one is an `over` on the formula. At most 4 different series in one formula.
+  over (optional, on any number answer incl. formula): math ACROSS SESSIONS on the column's own daily values
+    {"avg": N} N-session average | {"sum": N} | {"change": N} today minus N sessions ago | {"pct_change": N}
+    | {"max": N} | {"min": N} | {"percentile": N} where today ranks 0-100 among the last N sessions (20-6000)
+    | {"zscore": N} | {"streak": [op, X]} sessions in a row the value op X ("days in a row above 60%")
+    | {"days": [N, op, X]} how many of the last N sessions the value op X ("3 of the last 5 days")
+    | {"thrust": [N, LOW, HIGH]} 1 when the value went from below LOW to above HIGH within N sessions, else 0
+      ("a breadth thrust": the % of stocks up today, thrust [10, 40, 61.5])
+  BREADTH OF GROUPS ("how many themes are up today", "% of sectors with more than half their stocks above the 50-day"):
+    {"measure": "groups", "group": "sector"|"industry"|"theme", "stat": S, "of": term, "when": cond,
+     "test": [op, X], "as": "count"|"pct"}   each group's score as in a NAME answer; counts the groups whose score
+    op X ("as": "pct" = out of the groups with a score). "Theme is up" = median change_pct prev_close→price > 0.
+  show (optional, on any number answer): how the number is displayed
+    {"check": [op, X]} = ✓ when the value op X, else ✗ ("check mark when more than 60% are above the 50-day")
+    {"bands": [[X1, "words"], [X2, "words"]], "else": "words"} = the words of the first band the value is below
+      (ascending X), else the else words ("Risk-off under 40, Neutral under 60, else Risk-on")
   cond := {"all":[cond,...]} | {"any":[cond,...]} | {"not":cond} | {"cmp":[term, op, term]}   op: ">" ">=" "<" "<="
         | {"is":["sector"|"industry"|"theme", [NAME, ...]]} (names from the lists below; a word like "semiconductor"
           matches every industry containing it)
@@ -1919,6 +2489,7 @@ name (2-5 words, Title case only on the first word)."""
 def _system() -> str:
     vocab = _static_meta()["vocab"]
     out = _SYSTEM_HEAD
+    out += "\n\nMonitor columns (KEY: meaning): " + "; ".join(f"{k}: {v}" for k, v in FORMULA_COLUMNS.items()) + "."
     for cat in CATEGORIES:
         if vocab.get(cat):
             out += f"\n\n{cat.title()} names: " + "; ".join(vocab[cat]) + "."
@@ -1949,7 +2520,7 @@ def _ask_claude(text: str, client=None, fix: Optional[str] = None, mine: Optiona
     client = client or _client()
     model = model or MODEL
     content = "Metric: " + text.strip()
-    for kind in ("lists", "scans"):
+    for kind in ("lists", "scans", "columns"):
         rows = (mine or {}).get(kind) or []
         if rows:
             content += f"\n\nThe member's {kind} (id: name): " + "; ".join(
@@ -1976,7 +2547,8 @@ def _ask_claude(text: str, client=None, fix: Optional[str] = None, mine: Optiona
 
 def _cache_key(text: str, universe: Optional[str], mine: Optional[dict]) -> str:
     t = " ".join((text or "").lower().replace("’", "'").split())
-    names = sorted(f"{k}:{r['id']}:{r['name']}" for k in ("lists", "scans") for r in (mine or {}).get(k) or [])
+    names = sorted(f"{k}:{r['id']}:{r['name']}" for k in ("lists", "scans", "columns")
+                   for r in (mine or {}).get(k) or [])
     return hashlib.sha256(json.dumps([t, universe or "", names, MODEL]).encode()).hexdigest()[:32]
 
 
@@ -2039,7 +2611,7 @@ def compile_text(text: str, client=None, universe: Optional[str] = None, mine: O
     hit = template(text)
     if hit:
         rule = validate(_in_universe(hit["rule"], universe))
-        return {"ok": True, "rule": rule, "name": hit["name"], "readback": readback(rule), "source": "template"}
+        return {"ok": True, "rule": rule, "name": hit["name"], "readback": readback(rule, _col_names(mine)), "source": "template"}
     if client is None and not os.environ.get("ANTHROPIC_API_KEY"):
         return {"ok": False, "reason": "Only the common forms work right now (for example: at the high of the day, "
                                        "up 3% from the open, above the 50-day, above VWAP)."}
@@ -2048,7 +2620,7 @@ def compile_text(text: str, client=None, universe: Optional[str] = None, mine: O
     if hit:
         try:
             rule = validate(bind_refs(validate(hit["rule"]), owner or "", mine))
-            return {"ok": True, "rule": rule, "name": hit["name"], "readback": readback(rule), "source": "cache"}
+            return {"ok": True, "rule": rule, "name": hit["name"], "readback": readback(rule, _col_names(mine)), "source": "cache"}
         except RuleError:
             pass                                 # the member's list went away: build it again
     fix = None
@@ -2071,7 +2643,7 @@ def compile_text(text: str, client=None, universe: Optional[str] = None, mine: O
                 continue
             name = (out.get("name") or "Custom metric").strip()[:40]
             _remember(ck, {"rule": rule, "name": name})
-            return {"ok": True, "rule": rule, "name": name, "readback": readback(rule), "source": "claude"}
+            return {"ok": True, "rule": rule, "name": name, "readback": readback(rule, _col_names(mine)), "source": "claude"}
     except Exception as e:                        # noqa: BLE001 - the member gets a plain answer, never a stack
         _log.warning("[breadth_custom] compile failed: %s", e)
         return {"ok": False, "reason": "The metric builder is unavailable right now. Try again in a minute."}
@@ -2080,15 +2652,21 @@ def compile_text(text: str, client=None, universe: Optional[str] = None, mine: O
 
 # ── a member's metrics ────────────────────────────────────────────────────────────────────────────
 
+def _col_names(mine: Optional[dict]) -> dict:
+    return {str(c["id"]): c["name"] for c in (mine or {}).get("columns") or []}
+
+
 def list_metrics(owner: str) -> list:
     with _conn() as c:
         rows = c.execute("SELECT id, name, rule, text, created_at FROM metric WHERE owner=? ORDER BY created_at",
                          (owner,)).fetchall()
+    names = {f"custom:{mid}": name for mid, name, *_ in rows}
     out = []
     for mid, name, rule, text, at in rows:
         r = json.loads(rule)
-        out.append({"id": mid, "key": f"custom:{mid}", "name": name, "rule": r, "text": text,
-                    "measure": r["measure"], "readback": readback(r), "created_at": at,
+        from api.services import breadth_custom_shade as bcsh
+        out.append({"shade": bcsh.shade_of(r), "id": mid, "key": f"custom:{mid}", "name": name, "rule": r, "text": text,
+                    "measure": r["measure"], "readback": readback(r, names), "created_at": at,
                     "better": better_of(r), "late_start": late_start(r), "start_min": start_minutes(r),
                     "universe": r.get("universe") or "uct", "by": r.get("by"),
                     "within": r.get("within")})

@@ -118,7 +118,7 @@ function pageHarness(t = IN_SESSION) {
   w.postMessage = (m) => { w.posted.push(m) }
   const clock = { t }
   const c = createDeviceClient({
-    makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => 'https://x.test/seed/latest.json', now: () => clock.t,
+    makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => 'https://x.test/seed/latest.json', now: () => clock.t, serverClock: () => clock.t,
     visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 77, clearIntervalFn: () => {},
   })
   c.start()

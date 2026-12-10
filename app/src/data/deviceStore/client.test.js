@@ -129,7 +129,9 @@ describe('device client', () => {
       visible: () => vis, onVisibilityChange: (cb) => { onChange = cb }, setIntervalFn: (fn) => { ticks.push(fn) },
     })
     c.start()
-    const live = () => w.posted.filter((m) => m.op === 'live').map((m) => m.visible)
+    // (the at-open ask, client.js FEED_AT_OPEN: one more, marked; client.catchUpGate.test G4 holds it)
+    expect(w.posted.filter((m) => m.op === 'live' && m.atOpen === true)).toHaveLength(1)
+    const live = () => w.posted.filter((m) => m.op === 'live' && !m.atOpen).map((m) => m.visible)
     expect(live()).toEqual([true])
     vis = false; onChange()
     expect(live()).toEqual([true, false])

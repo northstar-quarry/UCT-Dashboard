@@ -5,7 +5,7 @@
  */
 
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import useJ2DayDetail from '../../hooks/useJ2DayDetail'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import usePreferences from '../../../../hooks/usePreferences'
@@ -71,8 +71,16 @@ function formatLongDate(date) {
   })
 }
 
+// Where "back" goes: the board the member opened the day from, else the Calendar (as before). Only a
+// path inside the Journal is honoured: `from` is router state, and a link must never leave the section.
+export function backTarget(from) {
+  if (typeof from === 'string' && from.startsWith('/journal/boards')) return { to: from, label: 'Boards' }
+  return { to: '/journal?j2tab=calendar', label: 'Calendar' }
+}
+
 export default function DayDetailPage() {
   const { date } = useParams()
+  const back = backTarget(useLocation().state?.from)
   const navigate = useNavigate()
   const [drawerTrade, setDrawerTrade] = useState(null)
   const { accountId, account } = useJ2SelectedAccount()
@@ -101,7 +109,7 @@ export default function DayDetailPage() {
   return (
     <div className={styles.wrap}>
       <div className={styles.topBar}>
-        <Link to="/journal?j2tab=calendar" className={styles.backLink}>← Calendar</Link>
+        <Link to={back.to} className={styles.backLink}>← {back.label}</Link>
       </div>
 
       <div className={styles.layout}>

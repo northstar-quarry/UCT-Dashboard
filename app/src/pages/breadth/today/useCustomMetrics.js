@@ -86,7 +86,11 @@ const pathUrl = key => `${CUSTOM_URL}/${key.slice('custom:'.length)}/path?limit=
 
 async function fetchPaths(swrKey) {
   const ids = swrKey.slice('custom-paths|'.length).split(',')
-  const out = await Promise.all(ids.map(id => jsonFetcher(pathUrl(id)).catch(() => null)))
+  // ⛔ (TERM-033) a metric whose path could not be read is a named failure (`ok: false`, `error`), never dropped as if
+  // it had no line: the readers merge only `ok` paths (usePanelFeeds), and the failure stays in the data to be read
+  const out = await Promise.all(ids.map(id => jsonFetcher(pathUrl(id)).catch(e => ({
+    id, ok: false, error: String(e?.status ?? e?.message ?? e ?? 'error'),
+  }))))
   return out.filter(Boolean)
 }
 

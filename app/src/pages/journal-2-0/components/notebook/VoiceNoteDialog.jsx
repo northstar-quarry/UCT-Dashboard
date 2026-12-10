@@ -10,6 +10,7 @@ import {
 } from '../../lib/voiceNote'
 import { AI_SUMMARY_ACTION_LABELS } from './AskInsertView'
 import styles from './VoiceNoteDialog.module.css'
+import { useReloadHold } from '../../../../lib/useReloadHold'
 
 /**
  * Wave 11 lane 11A — turn speech into a finished note.
@@ -72,7 +73,8 @@ export default function VoiceNoteDialog({
     return () => { live = false }
   }, [])
 
-  // A reload or a closed tab with an unsaved recording asks first.
+  // A reload or a closed tab with an unsaved recording asks first; the quiet reload waits (and for an upload too).
+  useReloadHold(unsaved || busy, 'a voice note')
   useEffect(() => {
     if (!unsaved) return undefined
     const guard = (e) => { e.preventDefault(); e.returnValue = '' }

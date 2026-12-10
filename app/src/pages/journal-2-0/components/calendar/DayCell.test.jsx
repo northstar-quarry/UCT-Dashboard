@@ -80,3 +80,24 @@ describe('DayCell tilt glyph', () => {
     expect(screen.queryByTitle(/Tilt day/)).toBeNull()
   })
 })
+
+describe('DayCell opens the day page', () => {
+  it('and says where it was opened from, so the day page can go back to a board', async () => {
+    const { Routes, Route, useLocation } = await import('react-router-dom')
+    const { fireEvent } = await import('@testing-library/react')
+    function Day() {
+      const l = useLocation()
+      return <output data-testid="day">{l.pathname + ' from ' + l.state?.from}</output>
+    }
+    const { container } = render(
+      <MemoryRouter initialEntries={['/journal/boards?b=risk']}>
+        <Routes>
+          <Route path="/journal/boards" element={<DayCell cell={cell} summary={{ pnlDollar: 5, pnlPercent: 0.01, rSum: 0, tradeCount: 1 }} mode="pct" basis="closed" />} />
+          <Route path="*" element={<Day />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(container.querySelector('button, [role="button"]') || container.firstChild)
+    expect(screen.getByTestId('day').textContent).toBe('/journal-2-0/calendar/2026-06-09 from /journal/boards?b=risk')
+  })
+})

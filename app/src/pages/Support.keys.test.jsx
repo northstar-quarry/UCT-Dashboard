@@ -81,7 +81,7 @@ describe('Help > Walkthroughs on keys (W14-keys)', () => {
   it('switch off: no Walkthroughs, no skip link', async () => {
     latchNotebookFlags({ ...SWITCH_ON, notebook_getting_started_enabled: false })
     renderSupport('/support#walkthroughs')
-    await screen.findByText('New Ticket', {}, { timeout: 3000 })
+    await screen.findByText('New ticket', {}, { timeout: 3000 })
     expect(screen.queryByText('Walkthroughs')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Skip to Walkthroughs' })).toBeNull()
   })

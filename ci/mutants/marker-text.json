@@ -1,0 +1,26 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Per-output marker text in the indicator settings panel (visual step 13, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "MT-1", "mutant": "the stored text does not reach the drawn marker",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "  if (isMarkerText(e.markerText)) out.text = e.markerText\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerTextInspector.test.jsx", "expectRed": "failed"},
+    {"id": "MT-2", "mutant": "no length cap",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "v.length > 0 && v.length <= 24",
+     "to": "v.length > 0",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerTextInspector.test.jsx", "expectRed": "failed"},
+    {"id": "MT-3", "mutant": "emptying the box stores an empty text instead of returning to the author's",
+     "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+     "from": "'markerText', v === '' || v === authorText ? null : v,",
+     "to": "'markerText', v === authorText ? null : v || 'x',",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerTextInspector.test.jsx", "expectRed": "failed"},
+    {"id": "MT-4", "mutant": "the writer refuses marker text",
+     "file": "app/src/components/chart/engine/instanceControls.js",
+     "from": "  markerText: { ok: (v) => isMarkerText(v),",
+     "to": "  markerText: { ok: (v) => false,",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerTextInspector.test.jsx", "expectRed": "failed"}
+  ]
+}

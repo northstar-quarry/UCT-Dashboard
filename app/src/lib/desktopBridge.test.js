@@ -140,3 +140,32 @@ describe('reportDesktopEvent', () => {
     expect(() => reportDesktopEvent('signed_in')).not.toThrow()
   })
 })
+
+describe('getDesktopDiskSpace (the device store free-disk floor)', () => {
+  it('null in a browser and on a shell without disk-space (an old app): unknown, never full', async () => {
+    const { getDesktopDiskSpace } = await import('./desktopBridge')
+    await expect(getDesktopDiskSpace()).resolves.toBeNull()
+    const getDiskSpace = vi.fn(async () => ({ free: 1, total: 2 }))
+    window.uctDesktop = makeBridge({ getDiskSpace })            // the method alone, capability not listed
+    await expect(getDesktopDiskSpace()).resolves.toBeNull()
+    expect(getDiskSpace).not.toHaveBeenCalled()
+  })
+
+  it("passes only {free, total} from a shell that lists it; anything else, a throw or a rejection is null", async () => {
+    const { getDesktopDiskSpace } = await import('./desktopBridge')
+    const GiB = 1024 ** 3
+    const shell = (getDiskSpace) => { window.uctDesktop = makeBridge({ capabilities: ['disk-space'], getDiskSpace }) }
+    shell(async () => ({ free: 4 * GiB, total: 256 * GiB, at: 5, path: 'C:/Users/x' }))
+    await expect(getDesktopDiskSpace()).resolves.toEqual({ free: 4 * GiB, total: 256 * GiB, at: 5 })
+    shell(async () => ({ free: 4 * GiB, total: 256 * GiB, at: 'x' }))                 // an unusable `at` is dropped, never passed on
+    await expect(getDesktopDiskSpace()).resolves.toEqual({ free: 4 * GiB, total: 256 * GiB })
+    for (const bad of [null, { free: '1', total: 2 }, { free: 3, total: 2 }, { free: -1, total: 2 }, { free: 1, total: 0 }, { free: NaN, total: 2 }]) {
+      shell(async () => bad)
+      await expect(getDesktopDiskSpace()).resolves.toBeNull()
+    }
+    shell(() => { throw new Error('ipc gone') })
+    await expect(getDesktopDiskSpace()).resolves.toBeNull()
+    shell(() => Promise.reject(new Error('no handler')))
+    await expect(getDesktopDiskSpace()).resolves.toBeNull()
+  })
+})

@@ -16,6 +16,9 @@ import { memoryIO } from './io'
 import { seedPackOf, synthBars } from './testing/fixtures'
 import { createDeviceClient } from './client'
 import { createDeviceSource } from './source'
+// W / M reads OFF at load, whatever the app's default (deviceStore/tfs reads the key once): this file states the off half too.
+vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
+vi.unstubAllGlobals()
 
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const ASOF = '2026-11-18'                                  // a Wednesday
@@ -122,7 +125,7 @@ function pageHarness() {
   w.postMessage = (m) => { w.posted.push(m) }
   const clock = { t: T0 }   // (the as-of evening: before the next session opens, sessions.absentProofUntil)
   const c = createDeviceClient({
-    makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => 'https://x.test/seed/latest.json', now: () => clock.t,
+    makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => 'https://x.test/seed/latest.json', now: () => clock.t, serverClock: () => clock.t,
     visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 77, clearIntervalFn: () => {},
   })
   const answer = async (k, res) => {

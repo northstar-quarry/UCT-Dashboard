@@ -222,7 +222,10 @@ FAMILIES: dict[str, Family] = {
          "/api/entity", "/api/terminal-next",
          # FT-056 Market Tide: one market-wide computed read, cached and refreshed off the
          # request, polled by the panel like the other dashboard reads.
-         "/api/options/market-tide"),
+         "/api/options/market-tide",
+         # The Breadth page's Positioning tab (62d083b5f8): paid, read-only arithmetic over
+         # existing stores, cached ten minutes in-process -- the sibling of /api/cot above.
+         "/api/positioning"),
     ),
     "research": Family(
         TIER_STANDARD,
@@ -271,6 +274,10 @@ FAMILIES: dict[str, Family] = {
          "/api/pine-runtime-telemetry",
          # The Pine support loop (gap counts + opt-in mismatch reports).
          "/api/indicator-support",
+         # The Create Indicator demand loop's "Report issue" press (3a49c76b09): one signed-in
+         # member POST per press (get_current_user), the sibling of /api/indicator-support's
+         # reports. Not a public write: an anonymous caller is refused before any body is kept.
+         "/api/indicator-demand",
          # The Pine library store the chart's translators fetch an `import` line from.
          "/api/pine",
          # Chart IQ (934f2673e7, paid and dark behind CHART_IQ_ENABLED): pattern recognition
@@ -320,7 +327,13 @@ FAMILIES: dict[str, Family] = {
         "this ceiling ~40 symbol switches a minute of headroom without spending the research "
         "or flow budgets. (One family, not two: the positioning routes carry {sym} MID-path, "
         "so a concrete request can only ever match at /api/options/positioning.)",
-        ("/api/options/positioning", "/api/options-screener"),
+        ("/api/options/positioning", "/api/options-screener",
+         # The Discord flow alert's receipt (91d7a1f1ce): the JSON read and its server-rendered
+         # page, both verifying the signed scope token. TAPE-DERIVED (the alert contract's
+         # prints from the vendor's /v3/trades, aggregated for any valid link, per-print rows
+         # for a paid session), and reachable WITHOUT a session (the summary tier), so it is
+         # keyed per IP: this standard-tier bucket, never the flow family's bulk one.
+         "/api/alert-receipt", "/flow/alert"),
     ),
     "ai": Family(
         TIER_COSTLY,

@@ -147,6 +147,7 @@ const TickerResearchSurface = lazy(() => import('./pages/journal-2-0/surfaces/Ti
 const SetupsBoard = lazy(() => import('./pages/journal-2-0/components/notebook/SetupsBoard'))
 const JournalSurface = lazy(() => import('./pages/journal-2-0/surfaces/JournalSurface'))
 const InsightsSurface = lazy(() => import('./pages/journal-2-0/surfaces/InsightsSurface'))
+const BoardsSurface = lazy(() => import('./pages/journal-2-0/surfaces/BoardsSurface'))
 const CompassSurface = lazy(() => import('./pages/journal-2-0/surfaces/CompassSurface'))
 const CommunitySurface = lazy(() => import('./pages/journal-2-0/surfaces/CommunitySurface'))
 const AccountsSurface = lazy(() => import('./pages/journal-2-0/surfaces/AccountsSurface'))
@@ -218,6 +219,8 @@ const CatalystsHistory = lazy(() => import('./pages/CatalystsHistory'))
 const Support = lazyPage('/support', () => import('./pages/Support'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Admin = lazy(() => import('./pages/Admin'))
+// The admin pages' frame loads with them, never in the first-open bundle every member downloads.
+const AdminSubpage = lazy(() => import('./components/admin/AdminSubpage'))
 const ChartHealth = lazy(() => import('./pages/admin/ChartHealth'))
 const PatternAdmin = lazy(() => import('./pages/admin/PatternAdmin'))
 const LandingAnalytics = lazy(() => import('./pages/admin/LandingAnalytics'))
@@ -777,6 +780,9 @@ export default function App() {
                   {/* Legacy grouped route — redirects to calendar/notebook. */}
                   <Route path="journal" element={<JournalSurface />} />
                   <Route path="insights" element={<InsightsSurface />} />
+                  {/* The Journal workspace (boards of widgets), dark behind journal_workspace_enabled:
+                      the surface sends anyone without it back to Today. */}
+                  <Route path="boards" element={<BoardsSurface />} />
                   <Route path="compass" element={<CompassSurface />} />
                   <Route path="community" element={<CommunitySurface />} />
                   <Route path="accounts" element={<AccountsSurface />} />
@@ -795,14 +801,14 @@ export default function App() {
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/admin" element={<Admin />} />
                 <Route path="/catalysts/history" element={<CatalystsHistory />} />
-                <Route path="/admin/chart-health" element={<ChartHealth />} />
-                <Route path="/admin/patterns" element={<PatternAdmin />} />
-                <Route path="/admin/pattern-review" element={<PatternReview />} />
-                <Route path="/admin/rare-preview" element={<RarePreview />} />
-                <Route path="/admin/landing-analytics" element={<LandingAnalytics />} />
-                <Route path="/admin/ai-spend" element={<AiSpend />} />
-                <Route path="/admin/indicator-demand" element={<IndicatorDemand />} />
-                <Route path="/admin/wisdom" element={<WisdomAdmin />} />
+                <Route path="/admin/chart-health" element={<AdminSubpage title="Chart health"><ChartHealth /></AdminSubpage>} />
+                <Route path="/admin/patterns" element={<AdminSubpage title="Pattern verification"><PatternAdmin /></AdminSubpage>} />
+                <Route path="/admin/pattern-review" element={<AdminSubpage title="Pattern review"><PatternReview /></AdminSubpage>} />
+                <Route path="/admin/rare-preview" element={<AdminSubpage title="Rare-pattern preview"><RarePreview /></AdminSubpage>} />
+                <Route path="/admin/landing-analytics" element={<AdminSubpage title="Landing analytics"><LandingAnalytics /></AdminSubpage>} />
+                <Route path="/admin/ai-spend" element={<AdminSubpage title="AI spend"><AiSpend /></AdminSubpage>} />
+                <Route path="/admin/indicator-demand" element={<AdminSubpage title="Indicator demand"><IndicatorDemand /></AdminSubpage>} />
+                <Route path="/admin/wisdom" element={<AdminSubpage title="Wisdom loop"><WisdomAdmin /></AdminSubpage>} />
               </Route>
             </Route>
 

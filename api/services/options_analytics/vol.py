@@ -54,10 +54,10 @@ _bars: Callable[[str], list] = _default_bars
 
 
 def _bar_date(b: dict) -> Optional[str]:
-    try:
-        return _dt.datetime.fromtimestamp(int(b["t"]) / 1000, _dt.timezone.utc).astimezone(_ET).date().isoformat()
-    except (KeyError, TypeError, ValueError, OSError):
-        return None
+    # the session's date, never the New York date of the stamp (massive.agg_bar_session_date)
+    from api.services import massive
+    d = massive.agg_bar_session_date(b)
+    return d.isoformat() if d else None
 
 
 def _completed_closes(sym: str, today: Optional[str] = None) -> Optional[list]:

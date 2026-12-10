@@ -26,8 +26,11 @@ AREA_TYPES = {
     "candle": ("marker",),
     "cycle": ("marker",),
     "gap": ("band",),
+    "ref": ("line", "level"),      # r19 B3: an AVWAP curve (pts, one per session) and a weekly level
+    "concepts": ("marker",),       # r19 B7: the traders' named setups + IBD / Market School signals (v6/concepts.py)
 }
-TAG_TYPES = {("sr", "level"), ("sr", "band"), ("pattern", "pivot")}      # C7: the tag column is S/R + pivot only
+TAG_TYPES = {("sr", "level"), ("sr", "band"), ("pattern", "pivot"),      # C7: the tag column is S/R + pivot ...
+             ("ref", "level")}                                           # ... and (r19 B3) the weekly levels, tagged W
 
 READ_LINE_MAX = 90
 HOVER_TITLE_MAX = 48
@@ -38,7 +41,8 @@ MARK_KEYS = ("id", "area", "type", "role", "label", "tag", "priority", "status",
 PAYLOAD_KEYS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state",
                 "cycle_now", "candle_now", "notes", "card", "budget", "series", "areas", "validated")
 OPTIONAL_PAYLOAD_KEYS = ("requested", "built_s", "debug", "notice", "context",   # context: v6/context.py (pipeline)
-                         "plan")                                                 # plan: v6/plan.py (compose, after the areas)
+                         "plan",                                                 # plan: v6/plan.py (compose, after the areas)
+                         "facts")                                                # facts: v6/facts.py (r19 B1 fact row)
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -254,6 +258,11 @@ def validate(payload) -> list:
             p.append("cycle_now %r" % (cn,))
         else:
             p += ["cycle_now: %s" % s for s in C.check(cn.get("phase")) + C.check(cn.get("line"))]
+            if cn.get("state") is not None:
+                if not isinstance(cn["state"], str):
+                    p.append("cycle_now.state %r" % (cn["state"],))
+                else:
+                    p += ["cycle_now.state: %s" % s for s in C.check(cn["state"])]
     kn = payload.get("candle_now")
     if kn is not None:
         if not (isinstance(kn, dict) and isinstance(kn.get("text"), str)):
@@ -276,6 +285,17 @@ def validate(payload) -> list:
                     p += ["card.%s: %s" % (k, x) for x in C.check(s)]
     if payload.get("plan") is not None:
         p += ["plan: %s" % x for x in validate_plan(payload["plan"])]
+    fa = payload.get("facts")
+    if fa is not None:                            # r19 B1: the fact row's words pass the same guard as every member text
+        items = fa.get("items") if isinstance(fa, dict) else None
+        if not isinstance(items, list):
+            p.append("facts.items must be a list")
+        else:
+            for it in items:
+                if not (isinstance(it, dict) and isinstance(it.get("key"), str) and isinstance(it.get("text"), str)):
+                    p.append("facts item %r" % (it,))
+                else:
+                    p += ["facts.%s: %s" % (it["key"], x) for x in C.check(it["text"])]
     try:                                          # the router returns this dict through a JSON encoder
         json.dumps(payload, allow_nan=False)
     except (TypeError, ValueError) as e:
@@ -324,7 +344,8 @@ def validate(payload) -> list:
 # appear: it is a separate card, never mark text. Odds, win rates, scores, targets, "EP" and persona names stay banned.
 PLAN_ALLOWED = ("stop", "size", "position", "ATR", "R multiple")
 PLAN_STATUSES = ("trigger", "no trigger")
-PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle")
+PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle", "pullback",   # pullback: r15 H3
+                "avwap")                                                               # r19 B3: AVWAP reclaim
 PLAN_STOP_KINDS = ("tight", "structure")
 PLAN_RISK_MAX = 2.0           # UCT: never more than 2% of the account on one trade
 
@@ -355,8 +376,8 @@ def validate_plan(plan) -> list:
     if plan.get("status") == "trigger":
         if not (isinstance(t, dict) and _num(t.get("price")) and t["price"] > 0 and t.get("source") in PLAN_SOURCES):
             p.append("trigger %r" % (t,))
-        elif not any(isinstance(s, dict) and s.get("kind") == "tight" for s in stops):
-            p.append("a trigger needs its tight stop")
+        elif not any(isinstance(s, dict) and s.get("kind") == "tight" for s in stops) and not plan.get("stop_note"):
+            p.append("a trigger needs its tight stop (or a stop_note saying why there is none)")
     elif t is not None or stops:
         p.append("no trigger: trigger and stops must be empty (never invent one)")
     for s in stops:

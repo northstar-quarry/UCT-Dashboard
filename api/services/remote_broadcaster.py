@@ -60,6 +60,10 @@ class _BarQueue(asyncio.Queue):
     appended), so a slow reader gets the CURRENT value of the forming candle plus every final, and the
     queue stays a few frames deep instead of filling."""
 
+    #: frames this queue lost to drop-oldest (`RemoteBroadcaster._put`): any loss ends the no-trade watermark of the SSE
+    #: connection that reads it (api/routers/stream.py), since a dropped frame may be the only proof a bucket traded.
+    drops = 0
+
     def conflate(self, msg: dict) -> bool:
         if not self._queue:
             return False
@@ -120,6 +124,15 @@ class RemoteBroadcaster:
         self.candle_sink: Optional[Callable[[dict], None]] = None
         self.counters = {"batches": 0, "bars_in": 0, "frames_out": 0, "dropped": 0,
                          "conflated": 0, "prices_in": 0, "mirror_resets": 0}
+        # ⭐ THE NO-TRADE WATERMARK (ingest_runtime WM_ENV; 2026-12-08): ingest's latest `ext.wm` for this feed connection
+        # ({e, m, n, since: {(sym, key): ms}}), and, per key, the count `n` of the desired send that last (re)included it.
+        # A stamp counts only when ingest had applied that send (wm.n >= it): a stamp ingest took before a remove and
+        # re-add reached it would vouch for the gap in between. Both are void on every new feed connection (feed_client).
+        self._wm: Optional[dict] = None
+        self._wm_gen = None
+        self._wm_incl: dict = {}
+        self._wm_prev_keys: frozenset = frozenset()
+        self.wm_counters = {"received": 0, "refused": 0, "voided": 0}
 
     # ── subscription management (the SSE routes, the quote feed) ─────────────
 
@@ -279,6 +292,7 @@ class RemoteBroadcaster:
                 "last_emit_age_s": (round(_time.time() - self._last_emit_wall, 1)
                                     if self._last_emit_wall else None),
                 "feed_fresh": self.feed_fresh(),
+                "no_trade_watermark": {"held": self._wm is not None, **self.wm_counters},
                 "vendor_up": self._vendor_up,
                 "last_batch_age_s": (None if self._fresh_mono is None
                                      else round(self._mono() - self._fresh_mono, 2)),
@@ -287,9 +301,76 @@ class RemoteBroadcaster:
 
     # ── the data plane (the feed client, on the uvicorn loop) ────────────────
 
+    # ── the no-trade watermark (see __init__) ──────────────────────────────
+
+    def void_watermark(self, gen=None) -> None:
+        """A new feed connection (`gen`, feed_client) or a new ingest epoch: nothing ingest said before stands."""
+        with self._lock:
+            self._wm = None
+            if gen is not None:
+                self._wm_gen = gen
+                self._wm_incl = {}
+                self._wm_prev_keys = frozenset()
+            self.wm_counters["voided"] += 1
+
+    def note_desired_sent(self, keys, n: int, gen) -> None:
+        """The feed client sent desired #`n` of connection `gen` holding `keys`: a key new in it is (re)included at `n`,
+        a key it lacks is no longer covered."""
+        keys = frozenset(keys)
+        with self._lock:
+            if gen != self._wm_gen:
+                return                       # a note from an earlier connection, landing late
+            prev = self._wm_prev_keys
+            for k in keys - prev:
+                self._wm_incl[k] = int(n)
+            for k in prev - keys:
+                self._wm_incl.pop(k, None)
+            self._wm_prev_keys = keys
+
+    def _take_watermark(self, wm) -> None:
+        """Under the lock: ingest's `ext.wm`, or refuse the whole of it (a malformed one is no statement)."""
+        try:
+            e, m, n, s = wm["e"], wm["m"], wm["n"], wm["s"]
+            if not all(type(x) is int for x in (e, m, n)) or not isinstance(s, dict):
+                raise ValueError("shape")
+            since = {}
+            for name, ms in s.items():
+                sym, _, key = str(name).partition("|")
+                if not sym or key not in fp.KEY_SPEC or type(ms) is not int:
+                    raise ValueError("entry")
+                since[(sym, key)] = ms
+        except Exception:  # noqa: BLE001 - refused: the last good one is dropped too (never a stale statement)
+            self._wm = None
+            self.wm_counters["refused"] += 1
+            return
+        if self._wm is not None and self._wm["e"] != e:
+            self.wm_counters["voided"] += 1
+        self._wm = {"e": e, "m": m, "n": n, "since": since}
+        self.wm_counters["received"] += 1
+
+    def watermark_for(self, entries) -> Optional[dict]:
+        """One SSE connection's `through` statement: {"e", "m", "since": {i: ms}} for the `entries` [(sym, key, sub_ms)]
+        ingest vouches for, `since` = the later of ingest's stamp and the connection's own subscribe instant (frames
+        before it never reached this queue), or None (no statement: no watermark, a stale feed, the vendor down)."""
+        if not self.feed_fresh():
+            return None
+        with self._lock:
+            wm = self._wm
+            if wm is None:
+                return None
+            out = {}
+            for i, (sym, key, sub_ms) in enumerate(entries):
+                st = wm["since"].get((sym, key))
+                inc = self._wm_incl.get((sym, key))
+                if st is None or inc is None or wm["n"] < inc:
+                    continue
+                out[i] = max(int(st), int(sub_ms))
+            return {"e": wm["e"], "m": wm["m"], "since": out}
+
     def reset_mirror(self) -> None:
         """A new ingest epoch (ingest restarted): its state is new, drop the mirror.
         Subscriber queues, the legacy filter and the rev clock are kept."""
+        self.void_watermark()
         with self._lock:
             self._bars.clear()
             self._prices.clear()
@@ -304,6 +385,11 @@ class RemoteBroadcaster:
             st = batch.status
             if isinstance(st, dict) and "connect" in st:
                 self._vendor_up = bool(st["connect"])
+                if not self._vendor_up:
+                    self._wm = None          # the vendor socket is down: no statement stands
+            _x = getattr(batch, "ext", None)
+            if isinstance(_x, dict) and "wm" in _x:
+                self._take_watermark(_x["wm"])
             self.counters["batches"] += 1
             if batch.bars:
                 frames = fp.relay_bars(batch.bars, self.legacy, self.revs, int(self._clock_ms()))
@@ -371,5 +457,9 @@ class RemoteBroadcaster:
                 q.get_nowait()
                 q.put_nowait(msg)
                 self.counters["dropped"] += 1
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                q.drops = getattr(q, "drops", 0) + 1   # the SSE connection's watermark ends here (_BarQueue.drops)
             except Exception:  # noqa: BLE001
                 pass

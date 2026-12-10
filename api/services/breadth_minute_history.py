@@ -265,15 +265,20 @@ def health() -> dict:
 # ── runner: publish ───────────────────────────────────────────────────────────────────────────────────────────
 
 def build_shards(paths_db: str, daily_db: str, out_dir: str) -> dict:
-    """Cut `paths_db` into {(universe, year): shard_path}: only sessions the daily pass checkpointed 'done'."""
+    """Cut `paths_db` into {(universe, year): shard_path}: only sessions the frozen grind's daily pass checkpointed
+    'done', and live-era universe-sessions `breadth_path_live` kept (listed in `path_live_session` only after a
+    re-run reproduced the published rows)."""
     os.makedirs(out_dir, exist_ok=True)
     d = sqlite3.connect("file:%s?mode=ro" % daily_db, uri=True)
     done = {r[0] for r in d.execute("SELECT date FROM pass_checkpoint WHERE status='done'")}
     d.close()
     src = sqlite3.connect("file:%s?mode=ro" % paths_db, uri=True)
+    live: set = set()
+    if src.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='path_live_session'").fetchone():
+        live = {(u, dt) for u, dt in src.execute("SELECT universe, date FROM path_live_session")}
     groups: dict = {}
     for u, dt in src.execute("SELECT universe, date FROM session_path ORDER BY universe, date"):
-        if dt in done and u in UNIVERSES:
+        if (dt in done or (u, dt) in live) and u in UNIVERSES:
             groups.setdefault((u, int(dt[:4])), []).append(dt)
     out = {}
     for (u, y), dates in groups.items():
@@ -341,3 +346,15 @@ def days_back(end_iso: str, sessions: int) -> str:
     """A calendar start that holds at least `sessions` sessions before `end_iso` (weekends + a holiday margin)."""
     d = date.fromisoformat(end_iso) - timedelta(days=int(sessions * 7 / 5) + 4)
     return d.isoformat()
+
+
+def session_ohlc(universe: str, session_date: str, metric: str) -> Optional[tuple]:
+    """(o, h, l, c) of one published session — its minute path rolled up, closing at the authoritative close — or
+    None when the history does not hold it or its path did not roll up ('ok')."""
+    for rec in _read_sessions(universe, session_date, session_date):
+        if rec.get("date") != session_date:
+            continue
+        c = session_candles(rec, metric)
+        if c:
+            return (c[0][1][0], max(b[1] for _t, b in c), min(b[2] for _t, b in c), c[-1][1][3])
+    return None

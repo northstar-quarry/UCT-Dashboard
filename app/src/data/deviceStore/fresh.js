@@ -17,7 +17,7 @@
 
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 import { earlyCloseOn } from '../../lib/marketClock/nyseCalendar'
-import { DAILY_TODAY_MAX_AGE_MS } from '../../utils/marketSession'
+import { DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix } from '../../utils/marketSession'
 import { prevSessionISO, sessionISO } from './sessions'
 
 export const DEVICE_FRESH_MS = 120_000
@@ -32,8 +32,14 @@ export function closeMinuteOf(iso) {
 
 const dayUnix = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000
 
+// ⛔ (2026-12-08) NO DEFAULT CLOCK. Both rules below take the time from their caller, who reads the SERVER'S clock
+// (lib/serverClock.serverNow: the bar store's registry, prefetch, persist, the chart). A default `Date.now()` was the
+// member's clock, 48 s fast on the bench PC: a copy read 48 s older than it was, and a bucket began 48 s early. A
+// caller that names no time gets "no": never fresh, never in session (the server's answer is waited for, as before).
+
 /** Is the regular session open at `nowMs` (a session day, 09:30 to its close: 13:00 on an early-close day)? */
-export function inRegularSession(nowMs = Date.now()) {
+export function inRegularSession(nowMs) {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
   const nowSec = Math.floor(nowMs / 1000)
   const today = etDateLabel(nowSec)
   const mod = etMinuteOfDay(nowSec)
@@ -43,11 +49,20 @@ export function inRegularSession(nowMs = Date.now()) {
 /**
  * @param {number} through   unix s the copy is complete up to
  * @param {string} tf        store tf ('1' ... '60', 'D', 'W', 'M')
- * @param {number} [nowMs]
+ * @param {number} nowMs    the SERVER'S time now (lib/serverClock.serverNow), never the member's clock
+ * @param {object} [o]
+ * @param {boolean} [o.extended]  an intraday copy judged for an EXTENDED view: the last 2 minutes while 04:00 to the extended
+ *                          close runs, else through the last extended close (20:00, or 17:00 on an early-close day)
  */
-export function deviceCopyFresh(through, tf, nowMs = Date.now()) {
+export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
   if (typeof through !== 'number' || !Number.isFinite(through)) return false
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
   const nowSec = Math.floor(nowMs / 1000)
+  if (extended && !DATE_TFS.has(String(tf))) {
+    if (sessionRunningAt(nowSec, true)) return through * 1000 >= nowMs - DEVICE_FRESH_MS
+    const end = closedSessionCloseUnix(nowSec, true)
+    return end != null && through >= end
+  }
   const today = etDateLabel(nowSec)
   const mod = etMinuteOfDay(nowSec)
   const close = closeMinuteOf(today)

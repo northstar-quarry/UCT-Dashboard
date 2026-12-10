@@ -105,7 +105,26 @@ export function parseTrailer(bytes, dataEnd, { tf = null } = {}) {
     row.set(syms[i], i)
   }
   return { tf: T, tunit: tr.tunit, comp: tr.comp, build: tr.build ?? null, asof: tr.asof ?? null, count: n, row, ...cols,
-    ...wholeOf(tr, 'pack'), ...rthWholeOf(tr, 'pack', row) }
+    ...wholeOf(tr, 'pack'), ...rthWholeOf(tr, 'pack', row), ...seriesFromOf(tr, 'pack', row) }
+}
+
+/**
+ * SERIES_FROM (2026-12-09, intraday packs; the server's `ffseed_format.PackBuilder.mark_series_from`, stated through
+ * bars_fetch.series_from, the SAME authority as the /api/bars full answer's `series_from`): symbol -> the oldest row
+ * (unix s) the server holds or would fetch of the stored series. One optional key: absent, none is named (every older
+ * pack). Malformed, or a name the file does not hold: the file is refused. Returns {seriesFrom: Map} for an index.
+ */
+export function seriesFromOf(tr, what, row = null) {
+  if (!Object.hasOwn(tr, 'series_from')) return { seriesFrom: new Map() }
+  const m = tr.series_from
+  if (!m || typeof m !== 'object' || Array.isArray(m)) fail(`${what}: series_from`)
+  const out = new Map()
+  for (const [k, v] of Object.entries(m)) {
+    if ((row && !row.has(k)) || !Number.isSafeInteger(v) || v < 0) fail(`${what}: series_from`)
+    out.set(k, v)
+  }
+  if (!out.size) fail(`${what}: series_from`)
+  return { seriesFrom: out }
 }
 
 /**

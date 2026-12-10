@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A6/K1 host-partial-over-cap rails restored with a synthetic fixture after #4342 cleared vdubus. Each mutant must turn its rail red.",
+ "mutants": [
+  {
+   "id": "HPC-1",
+   "mutant": "the decline always blames the run half (host share never named)",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "why: hostBytes > DOCUMENT_BYTE_BUDGET\n",
+   "to": "why: false && hostBytes > DOCUMENT_BYTE_BUDGET\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx -t \"A6 SYNTHETIC\"",
+   "expectRed": "A6 SYNTHETIC"
+  },
+  {
+   "id": "HPC-2",
+   "mutant": "same, read by the oversize-keep door rail",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "why: hostBytes > DOCUMENT_BYTE_BUDGET\n",
+   "to": "why: hostBytes < DOCUMENT_BYTE_BUDGET\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/oversizeKeep.test.jsx -t \"K1 SYNTHETIC\"",
+   "expectRed": "K1 SYNTHETIC"
+  }
+ ]
+}

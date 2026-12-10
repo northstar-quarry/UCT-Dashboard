@@ -45,8 +45,11 @@ function bucket(prefix = DEFAULT_PREFIX) {
       asked.push(r ? `get ${key}@${r.offset}+${r.length}` : `get ${key}`);
       const v = store.get(key);
       if (v === undefined) return null;
+      const httpEtag = `"${v.length}-${key.length}-${v[0] ?? 0}"`;
+      const inm = opts && opts.onlyIf && typeof opts.onlyIf.get === "function" ? opts.onlyIf.get("if-none-match") : null;
+      if (inm && inm.split(",").map((x) => x.trim()).includes(httpEtag)) return { size: v.length, httpEtag };   // no body
       const part = r ? v.subarray(r.offset, r.offset + r.length) : v;
-      return { size: v.length, body: streamOf(part), arrayBuffer: async () => part.slice().buffer };
+      return { size: v.length, httpEtag, body: streamOf(part), arrayBuffer: async () => part.slice().buffer };
     },
     async head(key) {
       asked.push(`head ${key}`);
@@ -198,6 +201,22 @@ test("the manifest is short-lived and never copied at the edge", async () => {
   assert.equal(cache.m.size, 0);
 });
 
+test("(2026-12-09) the manifest carries its ETag; a re-check that names it is 304 with no body, a stale one is 200", async () => {
+  const first = await ask("/api/seed/v1/latest.json");
+  const etag = first.res.headers.get("etag");
+  assert.ok(etag && etag.startsWith('"'), String(etag));
+  const same = await ask("/api/seed/v1/latest.json", { headers: { "if-none-match": etag } });
+  assert.equal(same.res.status, 304);
+  assert.equal(same.body.length, 0);
+  assert.equal(same.res.headers.get("etag"), etag);
+  assert.equal(same.res.headers.get("cache-control"), "private, max-age=60");
+  const stale = await ask("/api/seed/v1/latest.json", { headers: { "if-none-match": '"an-older-build"' } });
+  assert.equal(stale.res.status, 200);
+  assert.equal(JSON.parse(new TextDecoder().decode(stale.body)).build, FIX.build);
+  const none = await ask("/api/seed/v1/latest.json", { headers: { "if-none-match": etag }, cookie: false });
+  assert.equal(none.res.status, 401);                        // entitlement first, always
+});
+
 test("no entitlement, no bytes: 401 and the bucket is never asked", async () => {
   for (const cookie of [false, "uct_chart_edge=v1.bad.sig", `uct_chart_edge=${await mint({ ent: "render" })}`]) {
     const { res, env } = await ask(`/api/seed/v1/${FIX.build}/5.ffs`, { cookie });
@@ -229,6 +248,14 @@ test("only the two exact path forms reach the bucket", async () => {
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/W.ffs`), null);          // W and M have no ext pack
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/5.delta.ffs`), null);    // no delta form
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/other/5.ffs`), null);
+  // the extended-hours packs: their own manifest, builds and deltas under eth/
+  assert.deepEqual(parseSeedPath("/api/seed/v1/eth/latest.json"), { kind: "manifest", key: "eth/latest.json" });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/60.ffs`), { kind: "pack", key: `eth/${FIX.build}/60.ffs`, build: FIX.build, tf: "60", eth: true });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/1.delta.ffs`),
+    { kind: "pack", key: `eth/${FIX.build}/1.delta.ffs`, build: FIX.build, tf: "1", eth: true, delta: true });
+  for (const bad of ["eth/other.json", `eth/${FIX.build}/D.ffs`, `eth/${FIX.build}/../5.ffs`, "eth/latest.json/x", `eth/${FIX.build}/latest.json`]) {
+    assert.equal(parseSeedPath(`/api/seed/v1/${bad}`), null, bad);
+  }
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/../5.ffs`), null);
   assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/M.delta.ffs`),
     { kind: "pack", key: `${FIX.build}/M.delta.ffs`, build: FIX.build, tf: "M", delta: true });

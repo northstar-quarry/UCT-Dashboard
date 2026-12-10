@@ -21,7 +21,7 @@
 //   - a read looks in the main pack, then in the ext pack (_lookup); the answer is marked `ext` and its rule 'ext:<rule>';
 //   - it is downloaded only beside a main pack of the SAME build, and after every main file (ingestAll, tfs.SLOTS);
 //   - its "no room" is its own record (never the marker a main download reads), and a main pack that finds no room
-//     removes the ext packs and asks again (_evictExt): if both do not fit, main wins;
+//     removes the ext packs and asks again (_evictSide): if both do not fit, main wins;
 //   - a manifest that names no ext pack for a timeframe whose main pack is that build's removes the one held.
 // A new build is a new generation: the old one keeps serving until the new one is committed, then is
 // closed and deleted. A crash at any point leaves either the old committed generation or the new one.
@@ -56,7 +56,7 @@
 //       period, never a loop on a browser that cannot hold the seed (a private window, a tiny quota, a full disk).
 //       Any other write failure removes the partial too, without the marker.
 //       ⭐ MAIN WINS ON A REFUSED WRITE TOO (2026-12-08): a main pack (or its delta) whose write the disk refuses first
-//       removes the ext packs (_evictExt) and tries once more; only a second refusal records "no room". In a browser
+//       removes the ext packs (_evictSide) and tries once more; only a second refusal records "no room". In a browser
 //       that is the real full-disk signal: Chrome's estimate() is not the disk (M5b).
 //   M5b THE PC'S OWN FREE DISK (2026-12-08, owner: "make sure they have the space and can handle it on their PCs").
 //       ⛔ estimate().quota IS NOT THE DISK'S FREE SPACE. Chrome reports usage + 10 GiB to every page (the static
@@ -68,7 +68,7 @@
 //       min(2 GiB, 10% of the disk) (chromium storage/browser/quota/quota_settings.cc + quota_features.cc), below
 //       which Chrome starts evicting sites' data (quota_temporary_storage_evictor.cc `diskspace_shortage`). An ext pack
 //       needs EXT_FLOOR_EXTRA_BYTES more, so it never takes the room the main packs' next generation needs, and held ext
-//       packs go (_evictExt) once the free disk is under the main floor. A floor refusal records NOTHING: the measure
+//       packs go (_evictSide) once the free disk is under the main floor. A floor refusal records NOTHING: the measure
 //       costs nothing, so every next ingest asks again, and the full set comes back as soon as the room does.
 //       Unknown free disk (every browser) changes nothing: the PC is then guarded by the browser's own eviction of
 //       best-effort data (the store asks persist() only for a member who set it ON by hand: client.js) and by the
@@ -93,15 +93,17 @@ import { createSha256 } from './sha256'
 import { deriveFromDaily } from './resample'
 import { isoOfYmd, nextSessionISO, absentClaimUntil } from './sessions'
 import { closeMinuteOf } from './fresh'
-import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
+import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 
-import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot } from './tfs'
+import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot,
+  ETH_TFS, ALL_SLOTS, ethSlot, isEthSlot, isSideSlot, packTfOf } from './tfs'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 export { STORED_TFS, DERIVED_TFS, SERVED_TFS } from './tfs'
 
 // (a slot: a timeframe, or 'x' + a stored timeframe for its EXT pack, tfs.js)
-const NAME_RE = /^(x?(?:1|5|15|30|60|D)|W|M)\.(\d+)\.(pack|ok|prog)$/
+// (...or 'e' + an intraday one for its extended-hours pack)
+const NAME_RE = /^(x?(?:1|5|15|30|60|D)|e(?:1|5|15|30|60)|W|M)\.(\d+)\.(pack|ok|prog)$/
 const packName = (tf, gen) => `${tf}.${gen}.pack`
 const okName = (tf, gen) => `${tf}.${gen}.ok`
 const progName = (tf, gen) => `${tf}.${gen}.prog`
@@ -183,8 +185,8 @@ function _asofMaxOf(index) {
   if (a && typeof a.length === 'number') for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]
   return m > 0 ? isoOfYmd(m) : null
 }
-/** Slots whose "no room" is their own record and blocks nothing else: the W / M packs and the ext packs. */
-const _ownRoom = (slot) => PACK_TFS.includes(String(slot)) || isExtSlot(slot)
+/** Slots whose "no room" is their own record and blocks nothing else: the W / M packs, the ext and extended-hours packs. */
+const _ownRoom = (slot) => PACK_TFS.includes(String(slot)) || isSideSlot(slot)
 const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {} })
 /** A state file's contents, kept only where well-formed (anything else is forgotten: the safe direction is to try).
  *  ⭐ CAPPED WHEN READ (review of #2563, LOW-4): a record written while the clock ran ahead never locks this browser
@@ -198,7 +200,7 @@ function _stateOf(j, nowMs) {
     if (_ownRoom(tf) && p && Number.isFinite(p.until) && Number.isFinite(p.at)) out.packNoRoom[tf] = { ...p, until: Math.min(p.until, nowMs + NO_ROOM_RETRY_MS) }
   }
   for (const [tf, b] of Object.entries(j?.bad || {})) {
-    if (SLOTS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
+    if (ALL_SLOTS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
         && b.tries > 0 && (b.until === null || Number.isFinite(b.until))) {
       const wait = BAD_PACK_RETRY_MS[Math.min(b.tries, BAD_PACK_RETRY_MS.length) - 1]
       out.bad[tf] = { ...b, until: b.until === null ? null : Math.min(b.until, nowMs + wait) }
@@ -254,6 +256,13 @@ function _splitsOf(m) {
  * named in two lists is claimed by neither (the build never does that: a list that does is not believed).
  */
 export const ABSENT_FILE = 'absent.json'
+/** (2026-12-10) the tickers whose W / M a device builds from its D copy (manifest `wm_from_d`; tfs.js setDeviceWmNamed) */
+export const WM_FILE = 'wm-from-d.json'
+/** The list in a manifest's `wm_from_d`, or null: anything but a non-empty list of names is none. */
+function _wmOf(m) {
+  const a = m?.wm_from_d?.symbols
+  return Array.isArray(a) && a.length && a.every((s) => typeof s === 'string' && s) ? a : null
+}
 function _absentOf(m) {
   const a = m?.absent
   if (!a || typeof a.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.asof) || !Array.isArray(a.tfs) || !Array.isArray(a.symbols)) return null
@@ -307,6 +316,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   /** (2026-12-06) THE ABSENT LIST (_absentOf, ABSENT_FILE): the symbols the build proved have no intraday bars. Handed out
    *  only by `absentFor`, under its guards; no read of a pack ever looks at it. */
   let absent = null
+  /** (2026-12-10) the manifest's `wm_from_d` list, or null (WM_FILE) */
+  let wmNamed = null
   /** tf → { gen, build, handle, index, bytes, scratch, bad } */
   const live = new Map()
   /** live.js overlay of today's bars (attachLive), or null */
@@ -368,7 +379,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tb = new Uint8Array(tlen)
     const dataEnd = size - PACK_TAIL_BYTES - tlen
     h.read(tb, dataEnd)
-    return parseTrailer(tb, dataEnd, { tf: tfOfSlot(tf) })
+    return parseTrailer(tb, dataEnd, { tf: packTfOf(tf) })
   }
   /** Open the newest valid generation of one stored timeframe (`gens`: _scan's map for it). */
   async function _openTf(tf, gens) {
@@ -489,6 +500,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // before the ext pack existed. `ext` false (a page's measurement switch, client.EXT_PACKS_KEY): the ext pack is not
     // looked at. Not in the main pack: 'missing' when the ext pack is held (or not asked) and does not hold it either,
     // 'no-ext-file' when no ext pack of this timeframe is held.
+    // ⭐ AN EXTENDED-HOURS PACK (tfs.ETH_TFS), asked for by its slot: that file and no other
+    if (isEthSlot(tf)) {
+      const L = live.get(tf)
+      if (!L || typeof sym !== 'string') return { out: null, why: 'no-file' }
+      const name = _rowName(L, sym)
+      return name == null ? { out: null, why: 'missing' } : _serveEth(L, name, tf)
+    }
     const M = live.get(String(tf))
     const X = ext && EXT_TFS.includes(String(tf)) ? live.get(extSlot(tf)) : null
     if ((!M && !X) || typeof sym !== 'string') return { out: null, why: 'no-file' }
@@ -515,6 +533,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // RTH_WHOLE (codec.rthWholeOf): the copy is every regular-session bar the server can serve of the symbol. Said only
     // of a copy handed out complete (never a cut or behind one below); today's overlay only appends, so it survives.
     const rthWhole = L.index.rthWhole?.has(S) === true
+    // SERIES_FROM (codec.seriesFromOf): the server's stated oldest row of the series (source.js `seriesFrom`). Said only of a
+    // copy handed out complete, like `rthWhole`; today's overlay only appends, so it survives.
+    const seriesFrom = L.index.seriesFrom?.get(S)
     // the seed is complete through the end of its as-of day (built after that day's 20:00 ET close)
     seed.through = Date.UTC(+asof.slice(0, 4), +asof.slice(5, 7) - 1, +asof.slice(8, 10)) / 1000 + 86400
     // ...unless its rows stop before that session's last bucket (_shortOfClose). Then:
@@ -538,6 +559,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     if (whole) seed.whole = true
     if (rthWhole) seed.rthWhole = true
+    if (Number.isSafeInteger(seriesFrom)) seed.seriesFrom = seriesFrom
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
       seed.asof = asof
@@ -560,9 +582,29 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     out.through = Math.max(seed.through, add.through)
     if (whole) out.whole = true
     if (rthWhole) out.rthWhole = true
+    if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
     // today's forming bar is the copy's last row (forming.js): said so, for W / M and the reader
     if (add.forming && add.cols) out.forming = add.forming
     return { out, why: 'ok' }
+  }
+  /** The copy of `S` in an extended-hours pack `L`: the pack's rows of both sessions, complete through the extended close of
+   *  their as-of day, then today's (live.js, the same slot). Under the split guard; only a proven pack. */
+  function _serveEth(L, S, slot) {
+    const i = L.index.row.get(S)
+    const asof = isoOfYmd(L.index.asof[i])
+    if (!_basisHolds(S, asof)) return { out: null, why: 'split' }
+    if (L.proven !== true) return { out: null, why: 'unproven' }
+    let seed
+    try { seed = _decodeRow(L, i) } catch { L.bad++; return { out: null, why: 'bad' } }
+    if (!seed) return { out: null, why: 'bad' }
+    const through = fromChartTime(Date.UTC(+asof.slice(0, 4), +asof.slice(5, 7) - 1, +asof.slice(8, 10)) / 1000 + 20 * 3600)
+    const add = overlay ? overlay.read(S, slot, asof) : null
+    const out = add?.cols ? _append(seed, add.cols) : seed
+    out.through = Math.max(through, add?.through ?? 0)
+    if (add?.forming && add.cols) out.forming = add.forming
+    const seriesFrom = L.index.seriesFrom?.get(S)
+    if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
+    return { out, why: add ? 'ok' : `seed-only:${!overlay ? 'no-overlay' : overlay.why ? overlay.why(S, slot, asof) : 'refused'}` }
   }
   /** The seed's columns followed by the overlay's bars that are newer than its last one. */
   function _append(seed, add) {
@@ -603,6 +645,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         if (all.includes(SPLITS_FILE)) {
           try { const j = await _readJson(SPLITS_FILE); splits = _splitsOf({ splits: j && { session: j.session, symbols: Object.fromEntries((j.symbols || []).map((x) => [x, 1])) } }) } catch { splits = null }
         }
+        if (all.includes(WM_FILE)) {
+          try { wmNamed = _wmOf({ wm_from_d: await _readJson(WM_FILE) }) } catch { wmNamed = null }
+        }
         if (all.includes(ABSENT_FILE)) {
           try { absent = _absentOf({ absent: await _readJson(ABSENT_FILE) }) } catch { absent = null }
         }
@@ -611,7 +656,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         return _scan(all)
       })()
-      for (const tf of SLOTS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
+      for (const tf of ALL_SLOTS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
       opening = Promise.all([listing, ...tfOpening.values()]).then(() => api.info())
       return opening
     },
@@ -679,6 +724,17 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       try { await _writeJson(ABSENT_FILE, file) } catch { /* memory still holds it */ }
       try { onEvent?.({ type: 'absent' }) } catch { /* listener */ }
     },
+
+    /** (2026-12-10) The manifest's `wm_from_d` list, kept as the absent list is: none in the manifest clears the one held. */
+    async setWmNamed(manifest) {
+      const a = _wmOf(manifest)
+      if (a === wmNamed || (a && wmNamed && a.length === wmNamed.length && a.every((s, i) => s === wmNamed[i]))) return
+      wmNamed = a
+      try { await _writeJson(WM_FILE, a ? { symbols: a } : null) } catch { /* memory still holds it */ }
+      try { onEvent?.({ type: 'wm' }) } catch { /* listener */ }
+    },
+    /** The tickers whose W / M a page may build from its D copy, or null. */
+    wmNamed: () => wmNamed,
 
     /**
      * (2026-12-06) THE SYMBOLS PROVED TO HAVE NO BARS AT `tf`, as this engine can vouch for them NOW:
@@ -748,6 +804,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       for (const L of live.values()) if (L.asofMax && _dayHolds(L.asofMax)) return true
       return false
     },
+    /** (2026-12-09) The newest as-of session ('YYYY-MM-DD') any held MAIN timeframe file holds, or null (none held):
+     *  what the leader compares with the build it expects (successor.js). */
+    heldAsof() {
+      let m = null
+      for (const [slot, L] of live) if (!isSideSlot(slot) && L.asofMax && (m == null || L.asofMax > m)) m = L.asofMax
+      return m
+    },
     /**
      * Is a generation of `slot` held that NO LONGER passes the split guard today (every read of it answers 'split')?
      * The usual morning: the copy is of the build before last night's (the member was away when it was published), so
@@ -777,14 +840,19 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Diagnostics: the M5 / M7 records (a copy). */
     ingestState() { return JSON.parse(JSON.stringify(state)) },
 
-    /** M5b: the PC's real free disk as the host measured it now ({free, total} bytes), or null (unknown). A malformed
-     *  measure is unknown, the safe direction for the member's speed (M5 and the refused write still hold). */
+    /** M5b: the PC's real free disk as the host measured it now ({free, total} bytes, and `at`: the host's measure time),
+     *  or null (unknown). A malformed measure is unknown, the safe direction for the member's speed (M5 and the refused write still hold). */
     setDisk(d) {
       // ⛔ a NUMBER or nothing (review of #4332): Number(null) / Number('') / Number(false) is 0, a "full disk" that would
       // evict every ext pack
       const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
       const free = num(d?.free), total = num(d?.total)
-      disk = free !== null && free >= 0 ? { free, total: total !== null && total > 0 ? total : null, at: now() } : null
+      // ⭐ (2026-12-08) `at`: when the HOST measured (the desktop shell's statfs time, ms). A measure no newer than the
+      // one applied (another window's cached answer, or an older one arriving late) is IGNORED: it predates bytes this
+      // engine already counted in `spent`, so applying it would hand that room out twice. No `at`: applied as before.
+      const measuredAt = num(d?.at)
+      if (measuredAt !== null && disk?.measuredAt != null && measuredAt <= disk.measuredAt) return
+      disk = free !== null && free >= 0 ? { free, total: total !== null && total > 0 ? total : null, at: now(), measuredAt } : null
       spent = 0
     },
     /** Diagnostics (workerCore `info`.space): what is held, the free-space verdict and the records that keep a pack away. */
@@ -792,7 +860,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const held = { main: {}, ext: {} }
       let bytes = 0
       let packs = 0
-      for (const [slot, L] of live) { (isExtSlot(slot) ? held.ext : held.main)[tfOfSlot(slot)] = L.bytes; bytes += Number(L.bytes) || 0; packs++ }
+      for (const [slot, L] of live) { (isSideSlot(slot) ? held.ext : held.main)[tfOfSlot(slot)] = L.bytes; bytes += Number(L.bytes) || 0; packs++ }
       const d = _diskNow()
       return {
         packs, bytes, held,
@@ -840,8 +908,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       // (`ext`: the ext packs held, by timeframe; `tfs` is the main files only, as before)
       const tfs = {}
       const ext = {}
-      for (const [slot, L] of live) (isExtSlot(slot) ? ext : tfs)[tfOfSlot(slot)] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
-      return { tfs, ext }
+      const eth = {}
+      for (const [slot, L] of live) (isEthSlot(slot) ? eth : isExtSlot(slot) ? ext : tfs)[tfOfSlot(slot)] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
+      return Object.keys(eth).length ? { tfs, ext, eth } : { tfs, ext }
     },
 
     /**
@@ -875,9 +944,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
       // M5b: the PC's free disk is already under the main floor: the ext packs go first, main stays
       const d = _diskNow()
-      if (d && d.free < diskFloorOf(d.total)) await _evictExt('disk')
+      if (d && d.free < diskFloorOf(d.total)) {
+        await _evictSide('disk', isEthSlot)
+        if (_diskNow().free < diskFloorOf(d.total)) await _evictSide('disk', isExtSlot)
+      }
       await api.setSplits(manifest)
       await api.setAbsent(manifest)   // (2026-12-06) beside the splits: the list of this manifest, or none
+      await api.setWmNamed(manifest)
       const out = []
       for (const tf of SLOTS) {
         const x = isExtSlot(tf)
@@ -892,13 +965,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         if (!e || typeof e !== 'object' || (only && !only.includes(tf))) continue
         if (signal?.aborted) break
-        const url = base ? new URL(e.url, base).href : e.url
-        // the delta's url resolves against the manifest like the pack's (a malformed one is refused in ingest)
-        let delta = e.delta
-        if (delta && typeof delta === 'object' && typeof delta.url === 'string' && delta.url && base) {
-          try { delta = { ...delta, url: new URL(delta.url, base).href } } catch { delta = { ...delta, url: '' } }
-        }
-        try { out.push(await api.ingest({ build: manifest.build, ...e, tf, url, delta }, { signal })) } catch (err) {
+        try { out.push(await api.ingest(_entryAt(manifest, e, tf, base), { signal })) } catch (err) {
           out.push(_pub({ tf, status: 'error', error: String(err?.message || err) }))
         }
         // M5: after an intraday no-room the next timeframe would not fit either; after D's (the big one) it may
@@ -906,6 +973,21 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         // (W / M come last and block nothing: a W without room still lets M try)
         // (nor does an ext pack's: its record is its own)
         if (last?.status === 'no-room' && last.tf !== 'D' && !PACK_TFS.includes(last.tf) && last.ext !== true) break
+      }
+      return out
+    },
+
+    /** The extended-hours packs of THEIR manifest (tfs.ETH_TFS), one at a time. Nothing of a main or ext pack moves. */
+    async ingestEth(manifest, { base = null } = {}) {
+      await api.open()
+      const out = []
+      for (const tf of ETH_TFS) {
+        const e = manifest?.tfs?.[tf]
+        if (!e || typeof e !== 'object') continue
+        if (api.ingestBlocked()) break
+        try { out.push(await api.ingest(_entryAt(manifest, e, ethSlot(tf), base))) } catch (err) {
+          out.push({ tf: ethSlot(tf), status: 'error', error: String(err?.message || err) })
+        }
       }
       return out
     },
@@ -918,6 +1000,16 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     },
   }
 
+  /** A manifest's entry `e` as `ingest` takes it, its urls against the manifest's (`base`). A malformed delta url is
+   *  refused in ingest. */
+  function _entryAt(manifest, e, tf, base) {
+    const url = base ? new URL(e.url, base).href : e.url
+    let delta = e.delta
+    if (delta && typeof delta === 'object' && typeof delta.url === 'string' && delta.url && base) {
+      try { delta = { ...delta, url: new URL(delta.url, base).href } } catch { delta = { ...delta, url: '' } }
+    }
+    return { build: manifest.build, ...e, tf, url, delta }
+  }
   /** What an ingest answers, as a caller reads it: an ext slot's result names its timeframe and says `ext`. */
   const _pub = (r) => (r && isExtSlot(r.tf) ? { ...r, tf: tfOfSlot(r.tf), ext: true } : r)
   const _genEvent = (slot, build, gen) => {
@@ -937,13 +1029,16 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *  True when something was removed (the caller asks the room again). `forTf` 'disk': the PC's free disk fell under
    *  the main floor (M5b). The records expire on the usual schedule, and the next ingest after that asks again: the
    *  full set comes back once there is room (never a one-way downgrade). */
-  async function _evictExt(forTf) {
+  // ⛔ (2026-12-10) THE EXTENDED-HOURS PACKS GO FIRST, and on their own: they are an addition (the server answers those charts
+  // without them), the ext packs are every ticker outside the main universe. `which`: the slots to give up.
+  const _givesUpFor = (tf) => (isEthSlot(tf) ? [] : isExtSlot(tf) ? [isEthSlot] : [isEthSlot, isExtSlot])
+  async function _evictSide(forTf, which) {
     let all
     try { all = _scan(await io.list()) } catch { return false }
     let any = false
     const at = now()
-    for (const slot of SLOTS) {
-      if (!isExtSlot(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
+    for (const slot of ALL_SLOTS) {
+      if (!which(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
       spent -= Number(live.get(slot)?.bytes) || 0   // M5b: what a held pack gave back to the disk
       await _dropSlot(slot)
       state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf } }
@@ -955,7 +1050,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
   function _checkEntry(entry) {
     const tf = String(entry?.tf)
-    if (!SLOTS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
+    if (!ALL_SLOTS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
         || !Number.isSafeInteger(entry.bytes) || entry.bytes <= PACK_TAIL_BYTES || !SHA_RE.test(entry.sha256 || '')) {
       throw new IngestError(`ingest: bad manifest entry for ${tf}`)
     }
@@ -997,7 +1092,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     _fresh.add(out)
     return out
   }
-  /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictExt). */
+  /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictSide). */
   function _clearNoRoom(tf) {
     if (_ownRoom(tf)) { if (state.packNoRoom?.[tf]) { const p = { ...state.packNoRoom }; delete p[tf]; state.packNoRoom = p } } else state.noRoom = null
   }
@@ -1022,11 +1117,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     const d = _diskNow()
     if (out.ok && d) {
-      const floor = diskFloorOf(d.total, isExtSlot(slot))
+      const floor = diskFloorOf(d.total, isSideSlot(slot))
       if (d.free - bytes < floor) out = { ok: false, why: 'disk-floor', free: d.free, need: bytes + floor, floor }
     }
     lastRoom = { at: now(), slot, bytes, verdict: out.ok ? 'ok' : out.why, quotaFree: Number.isFinite(quota - usage) ? quota - usage : null,
-      ...(d ? { diskFree: d.free, floor: diskFloorOf(d.total, isExtSlot(slot)) } : {}) }
+      ...(d ? { diskFree: d.free, floor: diskFloorOf(d.total, isSideSlot(slot)) } : {}) }
     return out
   }
   /** M5 (review of #2563, LOW-4): the bytes of THIS build's resumable partial download of `tf` already on disk (its
@@ -1079,16 +1174,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
 
   /** ⭐ MAIN WINS ON A REFUSED WRITE TOO (M5, 2026-12-08): a main pack whose write the disk refused takes the ext packs'
-   *  room (_evictExt) and tries ONCE more; only the second refusal stands as "no room". ⛔ ONLY A REFUSAL OF THIS
+   *  room (_evictSide) and tries ONCE more; only the second refusal stands as "no room". ⛔ ONLY A REFUSAL OF THIS
    *  ATTEMPT (`_fresh`, review of #4332): a "no room" a stored record answers (ingestBlocked) is never retried, or every
    *  ingest on a full disk would evict the ext packs, clear the record and download again. */
   async function _ingestAny(entry, opts = {}) {
-    const r = await _ingestOnce(entry, opts)
+    let r = await _ingestOnce(entry, opts)
     const tf = String(entry?.tf)
-    if (!_fresh.has(r) || r.why !== 'write' || isExtSlot(tf) || !(await _evictExt(tf))) return r
-    _clearNoRoom(tf)
-    await _saveState()
-    return _ingestOnce(entry, opts)
+    for (const which of _givesUpFor(tf)) {
+      if (!_fresh.has(r) || r.why !== 'write') return r
+      if (!(await _evictSide(tf, which))) continue
+      _clearNoRoom(tf)
+      await _saveState()
+      r = await _ingestOnce(entry, opts)
+    }
+    return r
   }
 
   async function _ingestOnce(entry, opts = {}) {
@@ -1107,8 +1206,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const deltaFirst = entry.delta != null && !_deltaRefusal(entry, cur)
     const want = entry.bytes - (deltaFirst ? 0 : await _resumableBytes(tf, entry))
     let room = await _room(want, tf)
-    // a MAIN pack short of room takes the ext packs' (_evictExt), then asks once more
-    if (!room.ok && !isExtSlot(tf) && await _evictExt(tf)) room = await _room(want, tf)
+    // a MAIN pack short of room takes the extended-hours packs', then the ext packs' (an ext pack the former's), asking again
+    for (const which of _givesUpFor(tf)) if (!room.ok && await _evictSide(tf, which)) room = await _room(want, tf)
     if (!room.ok) {
       await _dropUncommitted(tf)
       // M5b: under the PC's free-disk floor: nothing recorded, the next ingest measures again
@@ -1187,7 +1286,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   async function _ingestDelta(tf, entry, cur, { signal = null } = {}) {
     const d = entry.delta
     const bytes = await _fetchDelta(tf, d, signal)
-    const dt = parseDelta(bytes, { tf: tfOfSlot(tf) })
+    const dt = parseDelta(bytes, { tf: packTfOf(tf) })
     if (dt.build !== entry.build) throw new IngestError(`delta: ${tf} builds ${dt.build}, the manifest says ${entry.build}`)
     if (dt.base !== d.base || dt.base !== cur.build) throw new IngestError(`delta: ${tf} applies to ${dt.base}, held ${cur.build}`)
     // the new build's symbol set, before a byte is written: what the manifest says the full pack holds
@@ -1233,6 +1332,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         // the new build's whole / partial, exactly as its full pack says them (delta.parseDelta: the delta carries them)
         ...(dt.whole ? { whole: true, partial: [...dt.partial].sort() } : {}),
         ...(dt.rthWhole.size ? { rth_whole: [...dt.rthWhole].sort() } : {}),
+        ...(dt.seriesFrom?.size ? { series_from: Object.fromEntries([...dt.seriesFrom].sort((a, b) => (a[0] < b[0] ? -1 : 1))) } : {}),
       }
       const tb = _enc.encode(JSON.stringify(tr))
       const tail = new Uint8Array(PACK_TAIL_BYTES)
@@ -1254,6 +1354,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       }
       if (index.rthWhole.size !== dt.rthWhole.size || [...dt.rthWhole].some((x) => !index.rthWhole.has(x))) {
         throw new IngestError('delta: the new file reads back another rth_whole')
+      }
+      const sfWant = dt.seriesFrom ?? new Map()
+      if (index.seriesFrom.size !== sfWant.size || [...sfWant].some(([k, v]) => index.seriesFrom.get(k) !== v)) {
+        throw new IngestError('delta: the new file reads back another series_from')
       }
       let buf = new Uint8Array(4096)
       for (const [sym, e] of Object.entries(symbols)) {

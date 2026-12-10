@@ -115,12 +115,19 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "to breadth_live_share.pkl (atomic), which the leader's live routes, drill and universes read on a change "
         "(breadth_live.adopt_shared; it computes only once that copy is PRODUCER_GRACE_S past its TTL); the "
         "universes' state + anchor come from the leader's compute through the volume (adopt_tip_state)"),
+    # 2026-12-09 (Journal workspace, 1d): a NEW task, born here. It never ran on the leader, so there is no leader
+    # copy to step aside: with the jobs process off, the nightly 03:10 run is what computes these rows.
+    "j2_excursion_catchup": (
+        "api.services.journal_two.excursion_jobs:start_catchup_in_jobs",
+        "best and worst move for trades closed in the last 5 days, every 20 min in the session: each result is a "
+        "j2_trade_excursions row in auth.db (WAL, short writes), and every reader reads that table"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
 #: WEB_JOBS_MOVED named it, so a move ships as one reviewed change instead of a hand edit of a Railway variable.
 #: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
-MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip")
+MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
+                                      "j2_excursion_catchup")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

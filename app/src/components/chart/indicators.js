@@ -456,7 +456,11 @@ export function computeVWAP(bars, price = null) {
     if (hour === memoHour) {
       dayKey = memoKey
     } else {
-      dayKey = etDayKey(bar.t * 1000)
+      // An OVERNIGHT bar (`bar.on`, the 24-hour view's own series: useOvernightBars) belongs to the trading day its
+      // session ends in, so its day is read four hours on: the anchor moves from midnight to 20:00 ET, the start of
+      // that session, and the 04:00 open continues the same day. No other bar carries the mark, so every other
+      // series (a store row, a pair, a future) buckets exactly as before.
+      dayKey = etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)
       memoHour = hour; memoKey = dayKey
     }
     if (dayKey !== currentDay) { cumPV = 0; cumVol = 0; currentDay = dayKey; broken = false }
@@ -497,7 +501,7 @@ export function computeVWAPDeviation(bars) {
     if (hour === memoHour) {
       dayKey = memoKey
     } else {
-      dayKey = etDayKey(bar.t * 1000)
+      dayKey = etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)   // an overnight bar: see computeVWAP
       memoHour = hour; memoKey = dayKey
     }
     if (dayKey !== currentDay) { cumPV = 0; cumPV2 = 0; cumVol = 0; currentDay = dayKey }

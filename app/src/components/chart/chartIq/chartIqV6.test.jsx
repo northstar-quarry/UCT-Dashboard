@@ -325,13 +325,14 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
     expect(defaultLayers().view).toBe('focus')
     window.localStorage.removeItem(VIEW_KEY)
   })
-  it('draws the base + pivot and the nearest S and R; never trendlines, candles or cycle, even with every switch on', () => {
+  it('draws the base + pivot, the nearest S and R, the top trendline and a second support; never candles or cycle', () => {
     const got = selectMarks(FIX, { ...ALL, view: 'focus' }).map((x) => x.m)
-    expect(got.filter((m) => ['trend', 'candle', 'cycle'].includes(m.area))).toEqual([])
+    expect(got.filter((m) => ['candle', 'cycle'].includes(m.area))).toEqual([])
+    expect(got.filter((m) => m.area === 'trend').map((m) => m.id)).toEqual(['trend:2026-09-03:support'])   // r13 fix 1
     const nonGap = got.filter((m) => m.area !== 'gap').map((m) => m.id)
     expect(nonGap).toEqual(expect.arrayContaining(['pattern:2026-11-02:box', 'pattern:2026-11-02:pivot', 'sr:104.00', 'sr:112.00']))
-    expect(nonGap).not.toContain('sr:98.00')                     // the far levels are Full-only
-    expect(nonGap).not.toContain('sr:125.00')
+    expect(nonGap).toContain('sr:98.00')                         // r13 fix 2: the second support (base floor)
+    expect(nonGap).not.toContain('sr:125.00')                    // the far resistance is Full-only
     const close = FIX.bars[FIX.bars.length - 1].c
     const near = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
     for (const g of got.filter((m) => m.area === 'gap')) expect(near(g)).toBeLessThanOrEqual(2 * wilderAtr(FIX.bars))
@@ -340,8 +341,8 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
     const p = { ...FIX, plan: { ...PLAN, trigger: { ...PLAN.trigger, mark_id: 'sr:125.00' } } }
     const got = focusMarks(p, ALL).map((m) => m.id)
     expect(got).toEqual(expect.arrayContaining(['sr:125.00', 'sr:98.00']))
-    const items = got.filter((id) => !id.startsWith('gap:') && id !== 'pattern:2026-11-02:pivot')   // base + pivot = one item
-    expect(items.length).toBeLessThanOrEqual(FOCUS_MAX)
+    const items = got.filter((id) => !id.startsWith('gap:') && !id.startsWith('trend:') && id !== 'pattern:2026-11-02:pivot')   // base + pivot = one item
+    expect(items.length).toBeLessThanOrEqual(FOCUS_MAX + 1)          // r13: + one second support (and the trendline, excluded)
   })
   it('a switch turned off stays off in Focus', () => {
     expect(focusMarks(FIX, { ...defaultAreas(), sr: false }).filter((m) => m.area === 'sr')).toEqual([])
@@ -350,7 +351,7 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
     const { container } = mount({ areas: { ...ALL, view: 'focus' } })
     expect(container.querySelectorAll('[data-chart-iq-marker="candle"], [data-chart-iq-marker="cycle"]')).toHaveLength(0)
     expect(container.querySelectorAll('[data-chart-iq-ribbon], [data-chart-iq-series]')).toHaveLength(0)
-    expect(container.querySelectorAll('[data-chart-iq-line="line"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-chart-iq-line="line"]')).toHaveLength(1)   // r13 fix 1: the top trendline
   })
   it('the panel control writes the view through onLayer and remembers it', () => {
     const seen = []

@@ -12,7 +12,7 @@
  *  so a print preset tells lines apart without colour. Okabe–Ito (2008) is the colour-blind palette. */
 export const STYLE_PRESETS = Object.freeze({
   minimal: Object.freeze({ palette: ['#c9a84c', '#9598a1', '#787b86', '#b2b5be', '#5d606b'], width: 1 }),
-  neon: Object.freeze({ palette: ['#00f5ff', '#ff2bd6', '#39ff14', '#ffea00', '#ff5f1f'], width: 2 }),
+  neon: Object.freeze({ palette: ['#00f5ff', '#ff2bd6', '#39ff14', '#ffea00', '#ff5f1f'], width: 2, glow: true }),
   terminal: Object.freeze({ palette: ['#00ff41', '#7dff9a', '#00b32c', '#c8ffd1', '#008f11'], width: 1 }),
   print: Object.freeze({ palette: ['#000000', '#444444', '#000000', '#777777', '#222222'], width: 2,
     lineStyles: ['solid', 'dashed', 'dotted', 'largeDashed', 'solid'] }),

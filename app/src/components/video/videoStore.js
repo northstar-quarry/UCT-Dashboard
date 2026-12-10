@@ -2,6 +2,8 @@
 // useSyncExternalStore pattern of pages/desk/videoProgress.js: module-level
 // state + a listener set + getSnapshot. Drives GlobalVideoLayer's mode:
 //   closed → no video | docked → theater over the Desk slot | mini → floating
+import { addReloadCheck } from '../../lib/reloadHolds'
+
 const POS_KEY = 'desk_video_pos'
 
 // Last free-drag position of the mini (top-left, viewport px), or null = default.
@@ -24,6 +26,8 @@ let state = {
   startAtReq: null, // one-shot { sec, youtube_id, nonce } from play(..., { startAt }) — see consumeStartAt
 }
 const listeners = new Set()
+// An open Desk video (docked or mini, playing or paused at a moment) would close on a reload: it holds the quiet reload.
+addReloadCheck(() => (state.mode !== 'closed' ? 'a Desk video open' : null))
 
 // The live Desk theater slot DOM node — kept OUTSIDE `state` so it never
 // triggers a re-render. GlobalVideoLayer reads it every animation frame to pin

@@ -1,4 +1,4 @@
-import { measuresOf, cellOf, fmtValue, cellSpeech, PF_CAP, SMALL_SAMPLE, figureNotesOf } from './builtModel'
+import { measuresOf, cellOf, fmtValue, cellSpeech, PF_CAP, SMALL_SAMPLE, figureNotesOf, signedValue } from './builtModel'
 import { useCellGroup } from './cellGroup'
 import { CountLine, FigureNotes } from './Counts'
 import styles from './builtViews.module.css'
@@ -28,7 +28,7 @@ export function changeText(now, then, fmt) {
 const BAR_W = 220
 const BAR_H = 10
 
-export default function CompareView({ params, onDrill }) {
+export default function CompareView({ params, onDrill, board = false }) {
   const p = params || {}
   const measures = measuresOf(p)
   const value = p.value && typeof p.value === 'object' ? p.value : {}
@@ -54,7 +54,7 @@ export default function CompareView({ params, onDrill }) {
           <div key={`m${i}`} className={styles.metric}>
             <span className={`${styles.metricBody} ${drill ? styles.drillable : ''}`} {...mark}>
               <span className={styles.metricLabel}>{label}</span>
-              <span className={`${styles.metricValue} ${now.hidden ? styles.metricHidden : toneOf(now.value)}`}>
+              <span className={`${styles.metricValue} ${now.hidden ? styles.metricHidden : toneOf(board ? signedValue(now) : now.value)}`}>
                 {now.text}
                 {now.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
               </span>
@@ -63,7 +63,7 @@ export default function CompareView({ params, onDrill }) {
                 height={BAR_H * 2 + 4} preserveAspectRatio="none" aria-hidden="true">
                 {typeof now.value === 'number' && (
                   <rect x={0} y={0} height={BAR_H} width={Math.max(1, (Math.abs(now.value) / extent) * BAR_W)}
-                    className={now.value < 0 ? styles.barNeg : styles.barPos} />
+                    className={board && signedValue(now) === null ? styles.barPlain : now.value < 0 ? styles.barNeg : styles.barPos} />
                 )}
                 {typeof then?.value === 'number' && (
                   <rect x={0} y={BAR_H + 4} height={BAR_H} width={Math.max(1, (Math.abs(then.value) / extent) * BAR_W)}

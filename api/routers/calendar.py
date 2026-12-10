@@ -3137,6 +3137,7 @@ def _past_reactions(target: str, day: dict) -> dict:
     cached 24h by the caller) — todaysChangePerc is meaningless for past days.
     """
     from concurrent.futures import ThreadPoolExecutor
+    from api.services import massive as _massive_mod
     from api.services.massive import get_agg_bars
 
     d = date.fromisoformat(target)
@@ -3165,7 +3166,11 @@ def _past_reactions(target: str, day: dict) -> dict:
                 c  = b.get("c")
                 if ts is None or c is None:
                     continue
-                ds = datetime.fromtimestamp(ts / 1000, tz=_ET).strftime("%Y-%m-%d")
+                # the session's date, never the stamp's New York date (massive.agg_bar_session_date)
+                _sd = _massive_mod.agg_bar_session_date(b)
+                if _sd is None:
+                    continue
+                ds = _sd.isoformat()
                 closes.append((ds, float(c)))
             idx = next((i for i, (ds, _) in enumerate(closes) if ds >= target_ms_day), None)
             if idx is None:

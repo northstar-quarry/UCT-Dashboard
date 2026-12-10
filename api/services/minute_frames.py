@@ -441,6 +441,25 @@ def decode_frame(data: bytes) -> dict:
     return out
 
 
+def frame_symbols(data: bytes) -> list:
+    """The symbols a RAW (or gzip) frame names (its symbol table only: no record is read)."""
+    buf = maybe_gunzip(bytes(data))
+    if len(buf) < _HDR.size + 4 or buf[:4] != MAGIC:
+        raise FrameError("not a minute frame")
+    end = len(buf) - 4
+    n_sym, pos = _get_varint(buf, _HDR.size)
+    symbols, prev = [], b""
+    for _ in range(n_sym):
+        if pos + 2 > end:
+            raise FrameError("truncated symbol table")
+        shared, ln = buf[pos], buf[pos + 1]
+        b = prev[:shared] + buf[pos + 2:pos + 2 + ln]
+        pos += 2 + ln
+        symbols.append(b.decode("ascii"))
+        prev = b
+    return symbols
+
+
 def _read_records(buf, pos: int, n: int, symbols: list, with_av: bool):
     """`n` records (the block record layout above) -> ({sym: row}, new pos)."""
     rows = {}

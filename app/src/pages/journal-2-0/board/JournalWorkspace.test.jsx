@@ -1,0 +1,553 @@
+// The workspace page, drawn for real over a faked server: what a member sees and what each control asks for.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { SWRConfig } from 'swr'
+
+const prefs = vi.hoisted(() => ({ value: {}, setPref: null, loading: false, readFailed: false }))
+vi.mock('../../../hooks/usePreferences', () => ({
+  default: () => ({ prefs: prefs.value, setPref: prefs.setPref, loading: prefs.loading, readFailed: prefs.readFailed }),
+}))
+vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'acc-1' }) }))
+vi.mock('../../../hooks/useBreakpoint', () => ({ useIsPhone: () => false, useIsTablet: () => false, useIsTouch: () => false }))
+vi.mock('react-grid-layout', () => {
+  const Grid = ({ children }) => <div data-testid="grid">{children}</div>
+  return { default: Grid, WidthProvider: C => C }
+})
+vi.mock('react-grid-layout/css/styles.css', () => ({}))
+const session = vi.hoisted(() => ({ now: 'postclose' }))
+const builder = vi.hoisted(() => ({ opens: [], fail: false }))
+vi.mock('../components/notebook/widgetBuilder/openWidgetBuilder.js', () => ({
+  openWidgetBuilder: (opts) => {
+    if (builder.fail) throw new Error('no')
+    builder.opens.push(opts)
+    const host = document.createElement('div'); host.setAttribute('data-widget-builder-root', ''); document.body.appendChild(host)
+    return () => host.remove()
+  },
+}))
+vi.mock('./sessionNow', () => ({ sessionNow: () => session.now }))
+vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
+
+import JournalWorkspace, { ASK_OWN, ASK_SAMPLE } from './JournalWorkspace'
+import { BOARDS_PREF } from './boardModel'
+import { PRESETS } from './presets'
+
+const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {}, ...explain })
+let explain = {}
+let posts
+let myWidgets
+let asks
+let creates
+let askAnswer
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const ASKED_PLAN = { v: 1, source: 'closed_trades', measures: [{ key: 'win_rate' }], range: { token: 'ytd' }, split: { by: 'setup' }, view: { type: 'bar' } }
+function fakeServer() {
+  posts = []
+  asks = []
+  explain = {}
+  creates = []
+  askAnswer = () => json({ plan: ASKED_PLAN, name: 'Win rate by setup, year to date', payload: { summary: 'Win rate for closed trades by setup, year to date. 42 trades.' } })
+  myWidgets = [{ id: 'def-7', name: 'Friday fades' }, { id: 'def-8', name: 'Old one', archived: true }]
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
+    const u = String(url)
+    const body = init.body ? JSON.parse(init.body) : null
+    if (u.endsWith('/widget-definitions/board')) {
+      posts.push(body)
+      return new Response(JSON.stringify({ cards: body.cards.map(c => ({ key: c.key, payload: number('Net P&L', 1234) })) }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (u.endsWith('/def-7/archive')) return json({ id: 'def-7', archived: false })
+    if (u.endsWith('/widget-definitions/ask')) { asks.push(body); return askAnswer(body) }
+    if (u.endsWith('/api/j2/widget-definitions') && init.method === 'POST') {
+      creates.push({ body, key: init.headers['Idempotency-Key'] })
+      return json({ id: 'def-asked', name: body.name })
+    }
+    if (u.endsWith('/api/j2/widget-definitions')) return myWidgets ? new Response(JSON.stringify({ widgets: myWidgets }), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 500 })
+    if (u.endsWith('/widget-definitions/vocabulary')) return json({ measures: [{ key: 'net_pnl', label: 'Net P&L', meaning: 'What you kept after fees.' }] })
+    if (u.includes('/vocabulary')) return new Response(JSON.stringify({ field: 'setup', values: ['Flag', 'VCP'] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
+  })
+}
+const draw = () => render(
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <MemoryRouter><JournalWorkspace /></MemoryRouter>
+  </SWRConfig>,
+)
+const lastCards = () => posts[posts.length - 1].cards
+
+beforeEach(() => { prefs.value = {}; prefs.setPref = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+describe('the Journal workspace', () => {
+  it('opens a new member on the starter boards, the first one chosen', async () => {
+    draw()
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map(t => t.textContent)).toEqual(PRESETS.filter(p => p.starter).map(p => p.name))
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(PRESETS[0].widgets.length)
+  })
+
+  it('moves between boards with the arrow keys, wrapping, and focus follows the chosen tab', async () => {
+    draw()
+    const names = PRESETS.filter(p => p.starter).map(p => p.name)
+    screen.getByRole('tab', { name: names[0] }).focus()
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[0] }), { key: 'ArrowRight' })
+    await waitFor(() => expect(document.activeElement.textContent).toBe(names[1]))
+    expect(screen.getByRole('tab', { name: names[1] }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[1] }), { key: 'ArrowLeft' })
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[0] }), { key: 'ArrowLeft' })
+    await waitFor(() => expect(document.activeElement.textContent).toBe(names[names.length - 1]))
+  })
+
+  it('asks for the whole board in ONE request, with the account and the default range', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards()).toHaveLength(PRESETS[0].widgets.length)
+    const net = lastCards().find(c => c.def.measures?.[0]?.key === 'net_pnl' && c.def.view?.type === 'number')
+    expect(net.settings).toEqual({ range: { token: 'last_90d' }, accountId: 'acc-1' })
+    await waitFor(() => expect(screen.getAllByTestId('engine-widget').length).toBeGreaterThan(0))
+  })
+
+  it('sends a filter to every widget that follows the board', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Flag' }))
+    await waitFor(() => expect(lastCards().some(c => c.settings.scope)).toBe(true))
+    for (const c of lastCards()) expect(c.settings.scope).toEqual({ setups: ['Flag'] })
+    expect(screen.getByRole('button', { name: 'Setup · 1' })).toBeTruthy()
+    // Clearing goes back to a view already loaded (no new request inside a second): the bar says so.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByRole('button', { name: 'Setup' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it('adds a widget from the picker and says so', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    const before = screen.getAllByTestId('board-widget').length
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const picker = screen.getByTestId('widget-picker')
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'drawdown' } })
+    fireEvent.click(picker.querySelector('[data-widget="max-drawdown"]'))
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(before + 1)
+    expect(within(picker).getByRole('status').textContent).toMatch(/added to Overview/)
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(before)
+  })
+
+  it('removes a widget only while customizing', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    const before = screen.getAllByTestId('board-widget').length
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(before - 1)
+  })
+
+  it('gives a widget a range of its own and asks the engine for it', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings for Net P&L' }))
+    const panel = screen.getByTestId('widget-settings')
+    fireEvent.click(within(panel).getByRole('button', { name: /Date range/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'This year' }))
+    await waitFor(() => expect(lastCards().some(c => c.settings.range?.token === 'ytd')).toBe(true))
+    expect(lastCards().filter(c => c.settings.range?.token === 'ytd')).toHaveLength(1)
+  })
+
+  it('a widget\'s settings window offers its fine settings, and each one is applied and undone by Reset', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings for Net P&L' }))
+    const panel = screen.getByTestId('widget-settings')
+    // Before its numbers arrive the widget is known by its plan's view; the frame's settings are always there.
+    expect(within(panel).getByRole('checkbox', { name: /Show the title/ }).getAttribute('aria-checked')).toBe('true')
+    const frame = () => screen.getAllByTestId('board-widget').find(w => w.getAttribute('aria-label') === 'Net P&L')
+    expect(frame().getAttribute('data-head')).toBeNull()
+    fireEvent.click(within(panel).getByRole('checkbox', { name: /Show the title/ }))
+    expect(frame().getAttribute('data-head')).toBe('off')
+    expect(frame().getAttribute('aria-label')).toBe('Net P&L')          // still named for a screen reader
+    fireEvent.click(within(panel).getByRole('button', { name: /^Card/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'No card' }))
+    expect(frame().getAttribute('data-card')).toBe('bare')
+    // While customizing, the title bar is back: it is the handle a widget is moved by.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Reset' }))
+    expect(frame().getAttribute('data-head')).toBeNull()
+    expect(frame().getAttribute('data-card')).toBeNull()
+    expect(within(panel).getByRole('checkbox', { name: /Show the title/ }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('a widget with no title keeps its title bar while customizing', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings for Net P&L' }))
+    fireEvent.click(within(screen.getByTestId('widget-settings')).getByRole('checkbox', { name: /Show the title/ }))
+    fireEvent.click(within(screen.getByTestId('widget-settings')).getByRole('button', { name: 'Done' }))
+    const frame = () => screen.getAllByTestId('board-widget').find(w => w.getAttribute('aria-label') === 'Net P&L')
+    expect(frame().getAttribute('data-head')).toBe('off')
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    expect(frame().getAttribute('data-head')).toBeNull()
+  })
+
+  it('saves the boards after a change, and never before the stored ones were read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    prefs.loading = true
+    const view = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    expect(prefs.setPref).not.toHaveBeenCalled()
+    view.unmount()
+    expect(prefs.setPref).not.toHaveBeenCalled()
+
+    prefs.loading = false
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    expect(prefs.setPref).toHaveBeenCalledTimes(1)
+    expect(prefs.setPref.mock.calls[0][0]).toBe(BOARDS_PREF)
+    expect(JSON.parse(prefs.setPref.mock.calls[0][1]).boards[0].widgets).toHaveLength(PRESETS[0].widgets.length - 1)
+  })
+
+  it('lets stored boards win over a change made before they arrived, and never writes that change', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    prefs.loading = true
+    const cache = new Map()
+    // A new element each time: handing React the same one back would skip the render.
+    const tree = () => (
+      <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+        <MemoryRouter><JournalWorkspace /></MemoryRouter>
+      </SWRConfig>
+    )
+    const view = render(tree())
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    prefs.loading = false
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} }) }
+    view.rerender(tree())
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Mine'])
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    view.unmount()
+    expect(prefs.setPref).not.toHaveBeenCalled()
+  })
+
+  it('keeps and saves a new member\'s first change once the server says nothing is stored', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    prefs.loading = true
+    const cache = new Map()
+    // A new element each time: handing React the same one back would skip the render.
+    const tree = () => (
+      <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+        <MemoryRouter><JournalWorkspace /></MemoryRouter>
+      </SWRConfig>
+    )
+    const view = render(tree())
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    prefs.loading = false
+    view.rerender(tree())
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(PRESETS[0].widgets.length - 1)
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    expect(prefs.setPref).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes nothing when the stored boards could not be read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    prefs.readFailed = true
+    const view = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    view.unmount()
+    expect(prefs.setPref).not.toHaveBeenCalled()
+  })
+
+  it('opens on the boards the member stored', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-2', boards: [
+      { id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Second', widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3, title: 'My hit rate' }] },
+    ], settings: { range: 'ytd', side: 'Long' } }) }
+    draw()
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Mine', 'Second'])
+    expect(screen.getByRole('tab', { name: 'Second' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'My hit rate' })).toBeTruthy()
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards()[0].settings).toEqual({ range: { token: 'ytd' }, accountId: 'acc-1', scope: { sides: ['Long'] } })
+  })
+
+  it('says so in every widget when the board could not load, instead of loading forever', async () => {
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ detail: { code: 'busy', message: 'Still working on your other widgets. Try again in a moment.' } }), { status: 429, headers: { 'content-type': 'application/json' } }))
+    draw()
+    await waitFor(() => expect(screen.queryAllByText('Loading', { selector: 'p' })).toHaveLength(0))
+    const said = screen.getAllByTestId('board-widget').map(w => w.textContent)
+    expect(said.length).toBe(PRESETS[0].widgets.length)
+    for (const t of said) expect(t).toMatch(/Try again|could not/i)
+  })
+
+  it('draws a piece of the Journal without asking the engine, and says it keeps its own filters once the board has one', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
+      { id: 'w-1', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 12, w: 3, h: 3 }] }], settings: {} }) }
+    draw()
+    expect(screen.getByTestId('part-widget').dataset.part).toBe('trade-log')
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards().map(c => c.key)).toEqual(['w-2'])
+    expect(screen.queryByTestId('own-filters')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
+    expect(screen.getByTestId('own-filters').textContent).toBe('Uses its own filters')
+  })
+
+  it('lists the widgets the member built, and one added to a board runs by its id under its own name', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const mine = await screen.findByTestId('my-widgets')
+    const row = await within(mine).findByRole('button', { name: /Friday fades/ })
+    expect(within(mine).queryByText(/Old one/)).toBeNull()                 // an archived widget is not offered
+    fireEvent.click(row)
+    await waitFor(() => expect(lastCards().some(c => c.defId === 'def-7')).toBe(true))
+    const card = lastCards().find(c => c.defId === 'def-7')
+    expect('def' in card).toBe(false)
+    expect(card.settings.range).toEqual({ token: 'last_90d' })
+    expect(card.settings.accountId).toBe('acc-1')
+    expect(screen.getAllByTestId('board-widget').some(w => w.textContent.includes('Friday fades'))).toBe(true)
+    expect(within(mine).getByText('On this board')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Find a widget or a stat'), { target: { value: 'zzzz' } })
+    expect(screen.queryByTestId('my-widgets')).toBeNull()
+    expect(screen.getByText('No widget matches that.')).toBeTruthy()
+  })
+
+  it('says the answer shows example numbers when the member has too few trades of their own', async () => {
+    askAnswer = () => json({ plan: ASKED_PLAN, name: 'Win rate by weekday', payload: { summary: '118 trades.', sample: true } })
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const bar = await screen.findByTestId('ask-bar')
+    fireEvent.change(within(bar).getByLabelText('Ask in your own words'), { target: { value: 'win rate by weekday' } })
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ask' }))
+    const answer = await screen.findByTestId('ask-answer')
+    expect(answer.textContent).toContain(ASK_SAMPLE)
+    expect(answer.textContent).not.toContain(ASK_OWN)
+  })
+  it('asks in the member\'s own words: the answer is shown first, and only "Add to this board" saves and places it', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const bar = await screen.findByTestId('ask-bar')
+    const ask = within(bar).getByRole('button', { name: 'Ask' })
+    expect(ask.disabled).toBe(true)                                        // nothing typed
+    fireEvent.change(within(bar).getByLabelText('Ask in your own words'), { target: { value: '  win rate by setup this year ' } })
+    fireEvent.click(ask)
+    const answer = await screen.findByTestId('ask-answer')
+    expect(asks).toEqual([{ question: 'win rate by setup this year' }])
+    expect(answer.textContent).toContain('Win rate by setup, year to date')
+    expect(answer.textContent).toContain('Win rate for closed trades by setup, year to date. 42 trades.')
+    expect(answer.textContent).toContain(ASK_OWN)
+    expect(answer.textContent).not.toContain(ASK_SAMPLE)
+    expect(creates).toEqual([])                                            // asking saved nothing
+    const before = screen.getAllByTestId('board-widget').length
+    fireEvent.click(within(answer).getByRole('button', { name: 'Add to this board' }))
+    await waitFor(() => expect(lastCards().some(c => c.defId === 'def-asked')).toBe(true))
+    expect(creates.length).toBe(1)
+    expect(creates[0].body).toEqual({ name: 'Win rate by setup, year to date', plan: ASKED_PLAN })
+    expect(creates[0].key).toMatch(/^[0-9a-f-]{36}$/)
+    expect(screen.getAllByTestId('board-widget').length).toBe(before + 1)
+    expect(screen.queryByTestId('ask-answer')).toBeNull()
+    expect(screen.getByText(/Win rate by setup, year to date added to /)).toBeTruthy()
+  })
+
+  it('"Not this" drops an answer without saving, and a refusal is said in the server\'s own words', async () => {
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const bar = await screen.findByTestId('ask-bar')
+    const type = v => fireEvent.change(within(bar).getByLabelText('Ask in your own words'), { target: { value: v } })
+    type('win rate by setup')
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ask' }))
+    fireEvent.click(within(await screen.findByTestId('ask-answer')).getByRole('button', { name: 'Not this' }))
+    expect(screen.queryByTestId('ask-answer')).toBeNull()
+    expect(creates).toEqual([])
+    askAnswer = () => json({ detail: { code: 'compass_off', message: 'Asking in your own words comes with Compass. Turn Compass on in Settings to use it.' } }, 403)
+    type('what is the weather')
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ask' }))
+    expect(await within(bar).findByText('Asking in your own words comes with Compass. Turn Compass on in Settings to use it.')).toBeTruthy()
+    expect(screen.queryByTestId('ask-answer')).toBeNull()
+    askAnswer = () => json({ detail: 'x' }, 500)
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ask' }))
+    expect(await within(bar).findByText('x')).toBeTruthy()
+    // searching the list puts the ask bar away
+    fireEvent.change(screen.getByLabelText('Find a widget or a stat'), { target: { value: 'net' } })
+    expect(screen.queryByTestId('ask-bar')).toBeNull()
+  })
+
+  it('"Build your own" opens the builder in place, and the widget it saves is added to this board', async () => {
+    builder.opens.length = 0
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    fireEvent.click(await screen.findByTestId('build-your-own'))
+    await waitFor(() => expect(builder.opens.length).toBe(1))
+    expect(builder.opens[0]).toMatchObject({ editor: null, start: 'examples' })
+    expect(typeof builder.opens[0].navigate).toBe('function')
+    const before = screen.getAllByTestId('board-widget').length
+    // the builder edits a widget the member already had: nothing is added for that
+    const { postJson } = await import('../lib/builtWidgets')
+    await postJson('/def-7/archive', {})
+    await new Promise(r => setTimeout(r, 30))
+    expect(screen.getAllByTestId('board-widget').length).toBe(before)
+    // then it saves a new one
+    myWidgets = [...myWidgets, { id: 'def-built', name: 'Gap fades by hour' }]
+    await postJson('', { name: 'Gap fades by hour', plan: ASKED_PLAN })
+    await waitFor(() => expect(lastCards().some(c => c.defId === 'def-built')).toBe(true))
+    expect(screen.getAllByTestId('board-widget').length).toBe(before + 1)
+    expect(screen.getByText(/^Gap fades by hour added to /)).toBeTruthy()
+    // the picker's own list shows it without being reopened
+    expect(within(screen.getByTestId('my-widgets')).getByText('Gap fades by hour')).toBeTruthy()
+    // once the builder has closed, a later save elsewhere adds nothing
+    document.querySelector('[data-widget-builder-root]').remove()
+    await new Promise(r => setTimeout(r, 1700))
+    myWidgets = [...myWidgets, { id: 'def-later', name: 'Later' }]
+    await postJson('', { name: 'Later', plan: ASKED_PLAN })
+    await new Promise(r => setTimeout(r, 50))
+    expect(lastCards().some(c => c.defId === 'def-later')).toBe(false)
+  })
+
+  it('says so when the builder cannot be opened', async () => {
+    builder.fail = true
+    try {
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+      fireEvent.click(await screen.findByTestId('build-your-own'))
+      expect(await screen.findByText('The builder could not be opened. Try again in a moment.')).toBeTruthy()
+    } finally { builder.fail = false }
+  })
+
+  it('a widget\'s settings explain it in the server\'s own words: its sentence, what each figure means, range and rows', async () => {
+    explain = { summary: 'Net P&L for closed trades in the last 90 days. 3 trades.', rangeLabel: 'Last 90 days', scopeLabel: 'All my accounts', count: 3, sample: false, asOf: '2026-12-09T15:00:00Z', notice: 'Two trades have no fees recorded.',
+      // as the engine sends them: a label and no key, except a member's own formula field
+      measures: [{ label: 'Net P&L', fmt: 'money' }, { label: 'Net P&L: Conviction', fmt: 'number' }, { label: 'Unlisted', fmt: 'number' }, { key: 'f1', label: 'My ratio', fmt: 'number' }] }
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Settings for / })[0])
+    const box = await screen.findByTestId('what-this-shows')
+    expect(box.textContent).toContain('Net P&L for closed trades in the last 90 days. 3 trades.')
+    await within(box).findAllByText('What you kept after fees.')
+    const hint = (label) => within(box).getByText(label, { exact: true }).querySelector('span')?.textContent
+    expect(hint('Net P&L')).toBe('What you kept after fees.')
+    expect(hint('Net P&L: Conviction')).toBe('What you kept after fees.')
+    expect(hint('Unlisted')).toBe('')
+    expect(hint('My ratio')).toBe('Your own field.')
+    expect(box.textContent).toContain('RangeLast 90 days')
+    expect(box.textContent).toContain('AccountsAll my accounts')
+    expect(box.textContent).toContain('Read3 rows')
+    expect(box.textContent).toMatch(/As ofDec 9/)
+    expect(box.textContent).toContain('Two trades have no fees recorded.')
+    expect(box.textContent).not.toContain('example numbers')
+  })
+
+  it('says when a widget is showing example numbers, and explains nothing for a widget with no answer', async () => {
+    explain = { summary: 'Net P&L.', sample: true, count: 1 }
+    const { unmount } = draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Settings for / })[0])
+    const box = await screen.findByTestId('what-this-shows')
+    expect(box.textContent).toContain('These are example numbers.')
+    expect(box.textContent).toMatch(/Read1 row(?!s)/)
+    expect(box.textContent).not.toContain('Range')
+    unmount()
+    globalThis.fetch = vi.fn(async () => json({ detail: { code: 'failed', message: 'x' } }, 500))
+    draw()
+    const btn = await screen.findAllByRole('button', { name: /^Settings for / })
+    fireEvent.click(btn[0])
+    await screen.findByTestId('widget-settings')
+    expect(screen.queryByTestId('what-this-shows')).toBeNull()
+  })
+
+  it('says so when the member has built nothing, or when their widgets cannot be read', async () => {
+    myWidgets = []
+    const { unmount } = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    expect(await screen.findByText('You have not built a widget yet.')).toBeTruthy()
+    expect(screen.getByTestId('build-your-own')).toBeTruthy()
+    unmount()
+    myWidgets = null
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    expect(await screen.findByText('Your own widgets could not be read. Try again in a moment.')).toBeTruthy()
+  })
+
+  it('the settings window changes the page it sits on, and Restore puts every choice back', async () => {
+    draw()
+    const page = screen.getByTestId('journal-workspace')
+    expect([page.dataset.spacing, page.dataset.style, page.dataset.palette]).toEqual(['roomy', 'cards', 'classic'])
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const win = screen.getByTestId('journal-settings')
+    expect(within(win).getByRole('button', { name: 'Restore UCT defaults' }).disabled).toBe(true)
+    fireEvent.click(within(win).getByRole('button', { name: /^Spacing/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Compact' }))
+    fireEvent.click(within(win).getByRole('button', { name: /^Up and down colours/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Blue and orange' }))
+    fireEvent.click(within(win).getByRole('checkbox', { name: /Click a number to open its trades/ }))
+    expect([page.dataset.spacing, page.dataset.palette]).toEqual(['compact', 'blue'])
+    expect(within(win).getByRole('checkbox', { name: /Click a number/ }).getAttribute('aria-checked')).toBe('false')
+    await act(async () => { await new Promise(r => setTimeout(r, 600)) })
+    const saved = JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).settings
+    expect(saved).toEqual({ spacing: 'compact', palette: 'blue', noDrill: true })
+    fireEvent.click(within(win).getByRole('button', { name: 'Restore UCT defaults' }))
+    expect([page.dataset.spacing, page.dataset.style, page.dataset.palette]).toEqual(['roomy', 'cards', 'classic'])
+  })
+
+  it('opens on the first board when the member asked for that, whichever board was open last', async () => {
+    const boardsOf = (settings) => JSON.stringify({ v: 1, boardId: 'b-2', settings, boards: [
+      { id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Two', widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3 }] }] })
+    prefs.value = { [BOARDS_PREF]: boardsOf({}) }
+    const { unmount } = draw()
+    expect(screen.getByRole('tab', { name: 'Two' }).getAttribute('aria-selected')).toBe('true')
+    unmount()
+    prefs.value = { [BOARDS_PREF]: boardsOf({ openOn: 'first' }) }
+    draw()
+    expect(screen.getByRole('tab', { name: 'One' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('opens on the board for the time of day when the member asked for that and set one', async () => {
+    const boardsOf = (settings, session) => JSON.stringify({ v: 1, boardId: 'b-1', settings, boards: [
+      { id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Two', ...(session ? { session } : {}), widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3 }] }] })
+    session.now = 'market'
+    for (const [settings, held, opens] of [
+      [{ openOn: 'session' }, 'market', 'Two'],          // the board for now
+      [{ openOn: 'session' }, 'premarket', 'One'],       // a board for another part of the day: where they were
+      [{ openOn: 'session' }, null, 'One'],              // no board set for it
+      [{}, 'market', 'One'],                             // not asked for
+    ]) {
+      prefs.value = { [BOARDS_PREF]: boardsOf(settings, held) }
+      const { unmount } = draw()
+      expect(screen.getByRole('tab', { name: opens }).getAttribute('aria-selected'), JSON.stringify([settings, held])).toBe('true')
+      unmount()
+    }
+  })
+
+  it('sets which part of the day a board is for, from the boards menu', async () => {
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Boards' }))
+    const menu = screen.getByTestId('boards-panel')
+    fireEvent.click(within(menu).getByRole('button', { name: /^This board is for/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'After the close' }))
+    await act(async () => { await new Promise(r => setTimeout(r, 600)) })
+    const saved = JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards
+    expect(saved.map(b => b.session || null)).toEqual(['postclose', ...saved.slice(1).map(() => null)])
+  })
+
+  it('says a widget from a newer version needs a reload, and keeps it', async () => {
+    prefs.value = { [BOARDS_PREF]: { v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'from-the-future', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} } }
+    draw()
+    expect(screen.getByText(/needs a newer version/)).toBeTruthy()
+    expect(posts).toHaveLength(0)
+  })
+})

@@ -7,7 +7,7 @@
 // reports to its panel header. (completeness.rail.test.js requires every panel module to have a
 // test file; before 2026-10-07 these three had none.)
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { PanelFreshnessContext } from '../../../components/terminal'
 
@@ -40,13 +40,14 @@ afterEach(() => {
 })
 
 describe('GP — ChartPanel embeds StockChart as-is', () => {
-  it('follows the security and the typed timeframe, daily by default, read-only chrome', () => {
+  it('follows the security and the typed timeframe, daily by default, read-only chrome', async () => {
     const { rerender } = render(<ChartPanel sym="NVDA" />)
     expect(screen.getByTestId('terminal-chart-panel')).toHaveAttribute('data-tf', 'D')
     expect(seen.chart.at(-1)).toMatchObject({ sym: 'NVDA', tf: 'D', showDrawingTools: false, hideReplay: true })
     // A linked group moving to AMD, `GP W` typed: the same chart follows both.
     rerender(<ChartPanel sym="AMD" tf="W" />)
-    expect(seen.chart.at(-1)).toMatchObject({ sym: 'AMD', tf: 'W' })
+    // (2026-12-09) the old candles stay until AMD's can paint, or cannot be had (here: no server) and the chart says so
+    await waitFor(() => expect(seen.chart.at(-1)).toMatchObject({ sym: 'AMD', tf: 'W' }), { timeout: 6000 })
     expect(screen.getByTestId('stub-stockchart')).toHaveTextContent('AMD')
   })
 })

@@ -1,0 +1,26 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Look presets in the indicator settings panel, and an output's own colour (visual step 10, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "LP-1", "mutant": "a setting-owned colour is stored per output instead (two authorities)",
+     "file": "app/src/components/chart/instanceStylePreset.js",
+     "from": "    next = refs.color\n",
+     "to": "    next = false\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/lookPresetInspector.test.jsx", "expectRed": "failed"},
+    {"id": "LP-2", "mutant": "an output's own colour is not drawn",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "  if (ownColor !== null) next.color = ownColor\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/lookPresetInspector.test.jsx", "expectRed": "failed"},
+    {"id": "LP-3", "mutant": "the preset width is skipped",
+     "file": "app/src/components/chart/instanceStylePreset.js",
+     "from": "    if (LINE_WIDTH_CHOICES.includes(preset.width)) {\n",
+     "to": "    if (false) {\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/lookPresetInspector.test.jsx", "expectRed": "failed"},
+    {"id": "LP-4", "mutant": "the panel offers no Look",
+     "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+     "from": "    if (presetOutputsOf(def).length && presetOutputsOf(def).every((p) => plotOpacityEditable(def, p))) {\n",
+     "to": "    if (false) {\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/lookPresetInspector.test.jsx", "expectRed": "failed"}
+  ]
+}

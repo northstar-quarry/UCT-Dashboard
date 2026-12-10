@@ -35,6 +35,7 @@ import Sheet from '../../components/mobile/Sheet'
 import FreshnessBadge from '../../components/provenance/FreshnessBadge'
 import Provenance from '../../components/provenance/Provenance'
 import { PanelFreshnessContext, PanelLinkContext, PanelListContext, PanelSkeleton, PanelState, PanelViewContext, SecurityHeadline, TerminalPanelContext } from '../../components/terminal'
+import { PanelShownSymContext } from '../../components/terminal/terminalPanel'
 import Select from '../../components/ui/Select'
 import UIcon from '../../components/ui/UIcon'
 import { useIsPhone } from '../../hooks/useBreakpoint'
@@ -289,7 +290,12 @@ export function Panel({
 }) {
   const r = resolvePanel(panel, syms, auth)
   const Comp = r.state === 'ready' && !panel.popout ? panelComponent(r.name) : null
-  const title = [r.sym, panel.code, ...(panel.args || [])].filter(Boolean).join(' ')
+  // ⭐ (2026-12-09) a price chart reports the security whose candles are on screen (usePanelShownSym): while it still
+  // holds the old one, the title and the headline name that one, never a new name and price over old candles
+  const [shownSym, setShownSym] = useState(null)
+  const isChart = r.name === 'Chart'
+  const headSym = isChart && r.sym && shownSym ? shownSym : r.sym
+  const title = [headSym, panel.code, ...(panel.args || [])].filter(Boolean).join(' ')
   const full = fullHref(r)
   const linkable = isLinkable(panel)
   // Only the FOCUSED panel publishes its numbered rows (row <GO> addresses the focused list),
@@ -313,15 +319,18 @@ export function Panel({
   // narrow panel on a wide screen and not only a phone.
   useLayoutEffect(() => watchPanelFit(bodyRef.current), [])
   const share = shareDecision(r.fn, r.variant)
-  const shareMeta = useMemo(() => ({ code: panel.code, command: title, label: r.fn?.label || '', sym: r.sym || '', report: freshness }),
-    [panel.code, title, r.fn, r.sym, freshness])
+  const shareMeta = useMemo(() => ({ code: panel.code, command: title, label: r.fn?.label || '', sym: headSym || '', report: freshness }),
+    [panel.code, title, r.fn, headSym, freshness])
   // ONE header per panel: what the embedded component learns about the frame it sits in, so a
   // page can drop its own title and page padding (components/terminal/terminalPanel.js).
   const flush = !!(r.name && FLUSH_PANELS.has(r.name))
   const frame = useMemo(() => ({ code: panel.code, density, inset: !flush }), [panel.code, density, flush])
   // `attempt` is bumped by the crashed state's "Try again": a new key remounts the body.
   const [attempt, setAttempt] = useState(0)
-  const identity = `${panel.code}:${r.sym || ''}:${(panel.args || []).join(' ')}#${attempt}`
+  // ⛔ (2026-12-09) ...AND A PRICE CHART IS NOT REMOUNTED BY A NEW SECURITY. Keyed on it, every pick destroyed the chart and
+  // built another: a black panel, then a first frame at the default zoom. Its security is a prop, as on /charts; a crash
+  // still clears on the next pick (resetKey below).
+  const identity = `${panel.code}:${isChart ? '' : r.sym || ''}:${(panel.args || []).join(' ')}#${attempt}`
   // A panel's links say WHERE they act from: `next` opens beside this panel, `here` re-runs a
   // command in this panel's own slot. Everything else reaches the shell untouched.
   const runHere = useCallback((text, o) => {
@@ -473,7 +482,7 @@ export function Panel({
       </header>
       {/* Wave 3 (#2): ONE headline line per one-stock panel — price, % change, volume vs
           average, next earnings — drawn by the frame so no panel carries its own copy. */}
-      {r.state === 'ready' && r.sym && !panel.popout && <SecurityHeadline sym={r.sym} onRun={(t) => runHere(t)} />}
+      {r.state === 'ready' && r.sym && !panel.popout && <SecurityHeadline sym={headSym} onRun={(t) => runHere(t)} />}
       <div ref={bodyRef} className={`${styles.panelBody} ${flush && !panel.popout ? styles.panelBodyFlush : ''}`}
         data-inset={flush && !panel.popout ? 'flush' : 'inset'} data-testid={`terminal-body-${index}`}>
         {panel.popout && (
@@ -482,13 +491,14 @@ export function Panel({
             action={<button type="button" className={styles.chip} onClick={onBringBack}>Bring it back</button>} />
         )}
         {Comp && (
-          <ErrorBoundary key={identity} fallback={<div className={styles.panelState}><PanelCrashed code={panel.code} onRetry={() => setAttempt((n) => n + 1)} /></div>}>
+          <ErrorBoundary key={identity} resetKey={r.sym || ''} fallback={<div className={styles.panelState}><PanelCrashed code={panel.code} onRetry={() => setAttempt((n) => n + 1)} /></div>}>
             {/* V8: a fresh Provider per panel identity (same key as the ErrorBoundary above) so
                 switching security/args clears a stale badge rather than carrying the previous
                 security's freshness into the next one's loading state. */}
             <PanelFreshnessContext.Provider value={setFreshness} key={identity}>
               <PanelListContext.Provider value={listApi}>
               <PanelLinkContext.Provider value={linkedSym}>
+              <PanelShownSymContext.Provider value={setShownSym}>
               <TerminalPanelContext.Provider value={frame}>
               <PanelViewContext.Provider value={viewApi}>
                 {/* ONE loading treatment: the same skeleton a panel shows while its own data
@@ -504,6 +514,7 @@ export function Panel({
                 </Suspense>
               </PanelViewContext.Provider>
               </TerminalPanelContext.Provider>
+              </PanelShownSymContext.Provider>
               </PanelLinkContext.Provider>
               </PanelListContext.Provider>
             </PanelFreshnessContext.Provider>
@@ -2035,7 +2046,7 @@ export default function TerminalShell() {
         )}
         {!isPhone && arrangements.length > 1 && (
           <Select className={styles.arrSelect} value={arrangement.id} aria-label="Arrangement"
-            title="How the panels are arranged" data-testid="terminal-arrangement"
+            title="How the panels are arranged" data-testid="terminal-arrangement" data-reload-safe=""
             options={arrangements.map((a) => ({ value: a.id, label: a.label }))}
             onChange={(e) => onArrangement(e.target.value)} />
         )}

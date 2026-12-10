@@ -89,7 +89,7 @@ export default function CatalystRulesPanel() {
   return (
     <div className={adminStyles.healthSection}>
       <div className={adminStyles.sectionTitle}>
-        Catalyst Curator — Learned Rules
+        Catalyst curator: learned rules
       </div>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
@@ -100,7 +100,7 @@ export default function CatalystRulesPanel() {
         </span>
         <button disabled={busy} onClick={learnNow} style={{ fontSize: 11, marginLeft: 'auto' }}
                 title="Distill notes into rules now (normally runs 8:30 PM ET)">
-          {busy ? '…' : 'run learner now'}
+          {busy ? 'Running\u2026' : 'Run the learner now'}
         </button>
       </div>
 
@@ -149,13 +149,13 @@ export default function CatalystRulesPanel() {
       <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
         <Input aria-label="New rule"
           type="text"
-          placeholder="hand-add a durable rule (e.g. cut biotech names on dilution offerings)"
+          placeholder="Add a rule by hand, e.g. cut biotech names on dilution offerings"
           value={newRule}
           onChange={(e) => setNewRule(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && addRule()}
           style={{ flex: 1, padding: '4px 8px', fontSize: 13 }}
         />
-        <button disabled={busy} onClick={addRule}>{busy ? '…' : '+ Add'}</button>
+        <button disabled={busy} onClick={addRule}>{busy ? 'Adding\u2026' : 'Add rule'}</button>
       </div>
       {error && <div style={{ color: '#f87171', fontSize: 12 }}>{error}</div>}
 

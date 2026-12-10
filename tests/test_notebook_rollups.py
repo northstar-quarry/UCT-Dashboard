@@ -236,6 +236,27 @@ def test_source_the_trades_linked_to_this_note(client, db_path):
         assert _value(client, n, name)[0] == pytest.approx(want), name
 
 
+def test_linked_trades_sum_net_of_fees_and_the_win_rate_leaves_breakevens_out(client, db_path):
+    """The one definition (journal_two.measures): P&L is what a trade made after its fees; the win
+    rate is wins over wins and losses."""
+    from api.services.auth_db import get_connection
+    ids = [_insert_trade(db_path, "u1", 2.0, 200), _insert_trade(db_path, "u1", -1.0, -100),
+           _insert_trade(db_path, "u1", 0.0, 3, result="BE"), _insert_trade(db_path, "u1", 0.0, -2, result="BE")]
+    conn = get_connection()
+    conn.execute(f"UPDATE j2_trades SET fees = 4 WHERE id IN ({','.join('?' * len(ids))})", ids)
+    conn.commit()
+    conn.close()
+    n = _note(client, "plan", *[_trade_embed(t) for t in ids])
+    for name, cfg, want in [
+        ("Net", {"aggregate": "sum", "tradeField": "pnl_dollar"}, 85.0),          # 196 - 104 - 1 - 6
+        ("Best", {"aggregate": "max", "tradeField": "pnl_dollar"}, 196.0),
+        ("Wins", {"aggregate": "win_rate", "tradeField": "result", "optionId": "Win"}, 50.0),
+        ("Scratches", {"aggregate": "win_rate", "tradeField": "result", "optionId": "BE"}, 50.0),
+    ]:
+        assert _rollup(client, name, {"source": "trades", **cfg}).status_code == 200
+        assert _value(client, n, name)[0] == pytest.approx(want), name
+
+
 def test_a_position_that_closed_into_one_trade_counts_as_that_trade(client, db_path):
     pid = uuid.uuid4().hex
     _insert_trade(db_path, "u1", 1.5, 150, position_id=pid)
@@ -402,3 +423,13 @@ def test_the_table_sorts_by_a_rollup(client, r_prop):
     f = json.dumps([{"propertyId": pid, "op": "gte", "value": 3}])
     got = {r["id"] for r in client.get("/api/j2/notes", params={"propertyFilter": f}).json()["notes"]}
     assert got == {parents[1], parents[2]}
+
+
+def test_a_number_win_rate_leaves_zeros_out_like_every_other_win_rate():
+    """One definition (2026-12-09): above zero over above-or-below zero; a zero is a breakeven."""
+    from api.services.journal_two import note_computed as nc
+    cfg = {"aggregate": "win_rate", "source": "trades", "tradeField": "r_multiple"}
+    value, reason = nc._aggregate(cfg, None, [2.0, 1.0, -1.0, 0.0, 0, None], 6, 6)
+    assert reason is None and value == pytest.approx(200 / 3)      # 2 of 3 decided; it read 2 of 5 = 40
+    value, reason = nc._aggregate(cfg, None, [0.0, 0, None], 3, 3)
+    assert value is None and "above or below zero" in reason

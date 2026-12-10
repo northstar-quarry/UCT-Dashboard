@@ -4,7 +4,9 @@
 //
 // ⭐ ONE COMPONENT, TWO DOORS. `BuilderSheet` mounts it for a SAVED definition
 // (edit mode) and `ScanResults` mounts it behind an "Evidence" button; both hand
-// it the same `{defId, defHash, tf}`.
+// it the same `{defId, defHash, tf}`. (2026-12-09) A third, Create Indicator's
+// save receipt ("How has it done?", `studio/SaveReceipt.jsx`), hands it the same
+// three for the definition just saved (`EvidenceTab.doors.test.js` names all three).
 //
 // ⛔ NEVER A NAKED HIT RATE (spec §4). The only layout this file knows renders
 // the screen's number and the baseline's number in ONE cell, joined by "vs"; a

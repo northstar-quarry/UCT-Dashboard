@@ -19,12 +19,13 @@ import { names, build, computeFor } from './inspectDoors'
  * @param {string|null} [props.tf]
  * @param {string|null} [props.sym]
  * @param {(line: number) => void} [props.onGoToLine]
+ * @param {boolean} [props.defaultOpen]  open on mount (the dock asks behind its own toggle)
  */
-export default function InspectBarPanel({ source, bars, tf = null, sym = null, onGoToLine = null }) {
+export default function InspectBarPanel({ source, bars, tf = null, sym = null, onGoToLine = null, defaultOpen = false }) {
   const compute = useMemo(() => computeFor({ tf, sym }), [tf, sym])
   if (!memberPaneEnabled()) return null
   return (
     <InspectBar source={source} bars={bars} tf={tf || 'D'} names={names} build={build} compute={compute}
-      onGoToLine={onGoToLine} sym={sym} />
+      onGoToLine={onGoToLine} sym={sym} defaultOpen={defaultOpen} />
   )
 }

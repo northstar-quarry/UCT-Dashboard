@@ -659,9 +659,10 @@ def pine_runtime_admission(script, registry) -> list[str]:
 #     RUN drawing them) AND `objectsPaired`, a positive count of the records that
 #     grade paired (`objectsV2.pairedNothing` false: a MATCH that paired nothing
 #     compared nothing). U1 (2026-11-15) admits line, label, delete and
-#     collection on that evidence, graded on y (owner ruling G1); `obj:box` passes
-#     it too but is WITHHELD by ruling (its v4 default border colour is wrong on
-#     the runtime lane: inside-bar-boxes-rddt-1d-2026-11-14), absent from the registry;
+#     collection on that evidence, graded on y (owner ruling G1). `obj:box` was
+#     withheld at U1 (its v4 default border colour was wrong on the runtime lane:
+#     inside-bar-boxes-rddt-1d-2026-11-14) and has since been admitted with the
+#     count-at-cap carve-out (`objects:count-at-cap`, 749d8dfd0c, 2026-11-16); it is in the registry;
 #   * ⛔ AND NO ENTRY OF AN `obj:*` ROW MAY CARRY AN x GRADE THAT DIVERGES
 #     (`objectsX: DIVERGE`, U13): one wrong bar vetoes the whole family, whatever
 #     else its evidence says (coordinator ruling 2026-11-15). Where an x grade
@@ -674,6 +675,14 @@ def pine_runtime_admission(script, registry) -> list[str]:
 #     it BY NAME on a chart whose newest bar is forming or not known to be closed
 #     (`runtime_definitions.runtime_admission` -> `historyOnly`, `runtimeKill.js::
 #     runtimeFormingRefusalOf`).
+#     ⭐⭐ OWNER RULING (2026-12-10, "count closed-bar drawings as served"): on that chart a
+#     RUNTIME DOCUMENT is no longer refused whole. It is run on every bar before the newest,
+#     as closed history (the evidence this scope admits), and the newest bar alone is withheld
+#     by name (`nativeRegistry.js::closedBarsAnswer`, `runtimeKill.js::
+#     runtimeFormingCutSentenceOf`; rail `runtime/__tests__/historyOnlyClosedBars.test.js`).
+#     The census credits that closed-bar result (`coverage_map.runtime_admitted`,
+#     `closed_bars_served`). A run half and a run colour are still refused whole there, and
+#     are not credited. Nothing the forming bar computes is drawn.
 #
 # Pure: no env, no I/O, never raises; a malformed row admits nothing. Whether an
 # evidence id is a real capture graded MATCH is held by the rail

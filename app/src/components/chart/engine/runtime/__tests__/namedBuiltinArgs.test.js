@@ -51,6 +51,18 @@ const PAIRS = {
   'array.new<float>(initial_value =, size =), either order': [
     'var a = array.new<float>(initial_value = 2.0, size = 2)\narray.push(a, close)\nplot(array.sum(a))\n',
     'var a = array.new<float>(2, 2.0)\narray.push(a, close)\nplot(array.sum(a))\n'],
+  'array.unshift(id, value =)': [
+    'var a = array.new_float(0)\narray.unshift(a, value = close)\nplot(array.get(a, 0) + array.size(a))\n',
+    'var a = array.new_float(0)\narray.unshift(a, close)\nplot(array.get(a, 0) + array.size(a))\n'],
+  'array.push(value =, id =), either order': [
+    'var a = array.new_float(0)\narray.push(value = close, id = a)\nplot(array.sum(a))\n',
+    'var a = array.new_float(0)\narray.push(a, close)\nplot(array.sum(a))\n'],
+  'array.set(id, value =, index =)': [
+    'var a = array.new_float(2, 0.0)\narray.set(a, value = close, index = 1)\nplot(array.get(a, 1))\n',
+    'var a = array.new_float(2, 0.0)\narray.set(a, 1, close)\nplot(array.get(a, 1))\n'],
+  'array.insert(id, index =, value =)': [
+    'var a = array.new_float(1, 5.0)\narray.insert(a, index = 0, value = close)\nplot(array.get(a, 0) - array.get(a, 1))\n',
+    'var a = array.new_float(1, 5.0)\narray.insert(a, 0, close)\nplot(array.get(a, 0) - array.get(a, 1))\n'],
   'array.new_int(size =) alone': [
     'var a = array.new_int(size = 4)\nplot(array.size(a))\n',
     'var a = array.new_int(4)\nplot(array.size(a))\n'],
@@ -84,6 +96,9 @@ describe('A2 — what stays refused, by name', () => {
   })
   it('a positional argument after a named one', () => {
     refused('var a = array.new_float(size = 3, 1.5)\nplot(array.size(a))\n', /a named argument `size` on `array.new_float`/)
+  })
+  it('an array write: a name the reference does not list (`val`)', () => {
+    refused('var a = array.new_float(0)\narray.unshift(a, val = close)\nplot(array.size(a))\n', /a named argument `val` on `array.unshift`/)
   })
   it('a parameter skipped before one that is given (no default is invented)', () => {
     refused('var color c = na\nc := color.rgb(red = 10, blue = 20)\nbgcolor(c)\n', /a named argument `red` on `color.rgb`/)

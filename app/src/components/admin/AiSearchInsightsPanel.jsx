@@ -83,8 +83,7 @@ export default function AiSearchInsightsPanel() {
   return (
     <div className={styles.healthSection}>
       <div className={styles.sectionTitle}>
-        <UIcon name="compass" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-        AI Search Insights
+        AI Search: what members ask
       </div>
 
       {/* Lane 1 — Today · live (in-memory usage) */}

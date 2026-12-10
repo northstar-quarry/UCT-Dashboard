@@ -20,6 +20,11 @@
 // the day file too, so re-reading cannot repair it; the overlay stays unusable until tomorrow and
 // the charts ask the server (live.js). Nor does a frame the decoder REFUSED (`refused`: the publisher's
 // own bytes, the same in the day file). A new seed with more symbols re-syncs too (resync('seed')).
+// ⭐ (2026-12-09) UNLESS THE PUBLISHER REPAIRED IT: the publisher now repairs its own holes and declares it in head.json;
+// the consumer tells this feed (`repaired`) when the repair covers every publisher gap held here, and the feed re-syncs
+// through the day file, which holds the repaired minutes. Not bound by RESYNC_MAX_PER_DAY (a repair is the publisher's
+// own word, rare), but taken at most REPAIR_RESYNCS_PER_REPAIR times per repair, RESYNC_MIN_MS apart: a day file that
+// does not hold what the head declared can never make a device re-read it every minute.
 
 import { createMinuteFrameConsumer } from '../../lib/minuteFrames/consumer'
 import { etDateLabel } from '../../components/chart/barTime'
@@ -28,23 +33,27 @@ import { STORED_TFS } from './tfs'
 export const VISIBLE_FRESH_MS = 90_000
 export const RESYNC_MIN_MS = 120_000
 export const RESYNC_MAX_PER_DAY = 6
+export const REPAIR_RESYNCS_PER_REPAIR = 2
 const RESYNCABLE = new Set(['not-received', 'link-mismatch'])
 
 /**
  * @param {object} o
  * @param {object} o.overlay                 live.js createLiveOverlay()
  * @param {Function} [o.load]                () => {createMinuteFrameConsumer} (tests inject a fake)
- * @param {Function} [o.now]
+ * @param {Function} [o.now]               the member's clock: the visibility window and the re-sync bound (durations)
+ * @param {Function} [o.clock]             the SERVER'S time (workerCore `clock`: the pages' posted skew; default `now`):
+ *                                           the consumer's (which minute file is due, today's ET day) and the re-sync's day
  * @param {(sym:string) => boolean} [o.accept]  symbols worth rolling up (the seed's): the rollup holds
  *                                           no state for any other (the feed carries 8.5-12k symbols)
  * @param {object} [o.consumerOpts]          extra options for createMinuteFrameConsumer (tests)
  * @param {(info:object) => void} [o.onFrame]  told each frame the LIVE consumer applied, after the overlay took it
  *                                           (its frameDone info). workerCore tells the pages (lib/minuteFrames/applied.js).
  *                                           It never reaches the overlay and can never cost it a frame.
+ * @param {() => boolean} [o.eth]            roll up the extended clock hours too (extHours.js); read per consumer
  */
 const _bundled = () => ({ createMinuteFrameConsumer })
 
-export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(), accept = null, consumerOpts = {}, onFrame = null } = {}) {
+export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(), clock = now, accept = null, consumerOpts = {}, onFrame = null, eth = () => false } = {}) {
   let mod = null
   let consumer = null
   let generation = 0          // ⛔ a stopped consumer's catch-up still in flight writes NOTHING (see _sinkFor)
@@ -52,6 +61,18 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
   let lastVisibleAt = -Infinity
   let lastResyncAt = -Infinity
   const resyncs = { day: null, n: 0, reasons: [] }
+  /** The publisher's declared repairs taken: repairedAt -> { n, at } (see the header). */
+  const repairsTaken = new Map()
+
+  /** The consumer says the publisher repaired every gap this device holds: re-sync from the day file (bounded). */
+  function onRepaired(info) {
+    const id = info?.repairedAt
+    if (!Number.isFinite(id)) return
+    const t = now()
+    const took = repairsTaken.get(id) ?? { n: 0, at: -Infinity }
+    if (took.n >= REPAIR_RESYNCS_PER_REPAIR || t - took.at < RESYNC_MIN_MS) return
+    if (api.resync('repair', { force: true })) repairsTaken.set(id, { n: took.n + 1, at: t })
+  }
 
   const isVisible = () => now() - lastVisibleAt < VISIBLE_FRESH_MS
 
@@ -71,6 +92,8 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       },
       // the server's day rows after the close (codec FLAG_DAILY; live.js)
       daily: (info) => { if (live()) overlay.sink.daily?.(info) },
+      // the publisher repaired the hole this device holds (consumer.js): start over from the day file that has it
+      repaired: (info) => { if (live()) Promise.resolve().then(() => onRepaired(info)).catch(() => {}) },
       gap(info) {
         if (!live()) return
         overlay.sink.gap(info)
@@ -82,7 +105,7 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
   function _create() {
     const gen = ++generation
     return mod.createMinuteFrameConsumer({
-      sink: _sinkFor(gen), isVisible, rollup: { tfs: [...STORED_TFS], ...(accept ? { accept } : {}) }, ...consumerOpts,
+      sink: _sinkFor(gen), isVisible, now: clock, rollup: { tfs: eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(accept ? { accept } : {}) }, ...consumerOpts,
     })
   }
 
@@ -112,7 +135,7 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
     resync(reason = 'manual', { force = false } = {}) {
       if (!consumer || !mod) return false
       const t = now()
-      const d = etDateLabel(Math.floor(t / 1000))     // the ET day, not the overlay's (a clear empties that)
+      const d = etDateLabel(Math.floor(clock() / 1000))   // the server's ET day, not the overlay's (a clear empties that)
       if (resyncs.day !== d) { resyncs.day = d; resyncs.n = 0 }
       if (!force && (t - lastResyncAt < RESYNC_MIN_MS || resyncs.n >= RESYNC_MAX_PER_DAY)) return false
       lastResyncAt = t

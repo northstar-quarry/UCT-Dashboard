@@ -70,6 +70,7 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -79,6 +80,8 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
+from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
                                      lookback_class)
 from api.services.ast_table import superlinear_windows
@@ -461,9 +464,12 @@ def composed_schema() -> Dict[str, Any]:
 #: What the model reads for `reply` (`composed_schema`). ⛔ Never invites a stand-in: nothing fills it in later.
 REPLY_DESCRIPTION = (
     "Your own words to the member, shown to them EXACTLY as you write them: nothing fills this in or rewrites it "
-    "later, so it is always the real sentence, never a stand-in word. Write it after the ops, as one or two plain "
-    "sentences: for a change, what you built; for an answer, the answer; for unsupported, what cannot be done and why. "
-    "It is never applied and never the read-back of the indicator.")
+    "later, so it is always the real sentence, never a stand-in word. Write it after the ops, as at most four short "
+    "plain sentences: for a change, what you built and how to read it (each line, marker and fill with its colour and "
+    "place) and the numbers you chose that the member did not give (adjustable in the settings); for an answer, the "
+    "answer; for unsupported, what cannot be done and why. If the ops build only some of the things the member named, "
+    "say which named part is not built. It is never applied and never the read-back of the indicator. "
+    + reply_voice.ONE_NEXT_STEP_RULE)
 
 
 #: ⭐ 2026-11-18 -- A NOTE SAYS WHO SAID IT. The door's own notes ("Built to UCT's checked formula
@@ -551,7 +557,15 @@ DAYS_BELOW_A_DAY_MEMBER = (
     "the assistant kept counting the days you asked for as bars of this chart, which is a different measure, so "
     "nothing was offered to apply. Below a day it builds each daily measure on daily bars, as of the last "
     "finished day")
-GUARD_REFUSALS: Mapping[str, str] = {
+#: ⭐⭐ (2026-12-09, communication audit D10) a whole turn past its ceiling, in the first person with a way forward: the
+#: window says this same sentence (`memberWords.TOOK_TOO_LONG`, held word for word by `tests/test_turn_guards.py`)
+TOOK_TOO_LONG = ("I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll "
+                 "build that, then add the rest.")
+#: ⭐⭐ (2026-12-09, communication audit D10) TWO VOICES. `GUARD_AUDIT` is each gate's audit sentence, in the third person
+#: ("the assistant looked back one bar more ..."): the repair turn and the log read it (`_Refused.for_model`). The member
+#: reads `GUARD_REFUSALS`, the same sentence in the FIRST person with a way forward (`member_voice`), derived from the
+#: audit sentence so the two can never say different things.
+GUARD_AUDIT: Mapping[str, str] = {
     "envelope:days-as-bars": DAYS_BELOW_A_DAY_MEMBER,
     "envelope:days-choice-in-days": (
         "the assistant kept offering a version on this chart's bars under the name of the days you asked for, so "
@@ -610,9 +624,6 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant called a number adjustable that is not one of this indicator's settings, so nothing was offered to apply"),
     "envelope:input-unwired": (
         "the assistant added a setting that no part of the formula reads, so nothing was offered to apply"),
-    # ⭐⭐ G1 (2026-11-29) -- `check_picture_numbers`: on a picture turn every number is said as an assumption
-    "envelope:picture-number-unstated": (
-        "the assistant used a number from your picture without saying it assumed it, so nothing was offered to apply"),
     "envelope:data-read-placement": (
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
@@ -682,6 +693,13 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-06 exam class F) `check_date_setting_asked`
     "envelope:date-setting-asked": (
         "the assistant asked you for the date instead of giving you a date setting, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-09 frontier run) `check_asked_twice`
+    "envelope:asked-twice": (
+        "the assistant asked its question a second time instead of building with its first choice, so nothing was "
+        "offered to apply"),
+    # ⭐⭐ (2026-12-10, capability registry) `check_capability_claims`: a limit the registry proves false
+    "envelope:false-limit": (
+        "the assistant said something cannot be done here that UCT does, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -770,8 +788,8 @@ GUARD_REFUSALS: Mapping[str, str] = {
 #: gates are the concierge's own (same ledger, same reason a member reads) and
 #: are reported under ``dc.REFUSALS``. ⛔ Disjoint from every other door's phrases
 #: (``tests/test_p2_truth_server.py`` asserts it).
-REFUSALS: Mapping[str, str] = {
-    **GUARD_REFUSALS,
+_REFUSALS_AUDIT: Mapping[str, str] = {
+    **GUARD_AUDIT,
     # ⭐ THE NAMED-INDICATOR LIBRARY (`named_indicators.py`)
     # ⭐⭐ (2026-12-06 exam class R) an addition asked in the same pane, answered without building it here
     "envelope:same-pane-unbuilt": (
@@ -821,15 +839,16 @@ REFUSALS: Mapping[str, str] = {
     "resolve:expansion-size": (
         "the formula is too large for one chart formula once its functions are written out in full"),
     "converse:too-large": (
-        "this conversation turn carries more than the assistant may read at once"),
+        "this conversation is more than I can read at once; start a new conversation, or ask for one part of it"),
     # ⭐ 2026-11-18 (after the contract-check incident): an answer refused for its SIZE, before
     # anything examines it (`answer_size_problem`)
     "envelope:formula-size": (
         "the UCT Agent wrote a formula too large to check, so nothing was changed"),
     # ⭐ 2026-11-18 (ruling): a whole turn passed its wall-clock ceiling (`TURN_CEILING_S`). Said in
     # full, as the member reads it; the window says this same sentence (`memberWords.TOOK_TOO_LONG`).
-    "internal:timeout": (
-        "That took too long on our side and nothing was changed. Try again."),
+    # ⭐⭐ (2026-12-09, communication audit D10) a retry of an 88-second turn likely times out again: the way forward is a
+    # SMALLER ask, said in the first person
+    "internal:timeout": TOOK_TOO_LONG,
     "converse:view": (
         "the indicator view sent with this turn is not one the assistant can read"),
     # ⭐⭐ (2026-12-03 regression re-check, T177) said as what happened, never the plumbing's word for it: the member read
@@ -869,8 +888,8 @@ REFUSALS: Mapping[str, str] = {
         "was offered to apply"),
     # ⭐ PHASE 5 -- the cross-context bounds (``crossContext.json``).
     "unsupported:symbol-ambiguous": (
-        "those letters also name a market index or commodity outside UCT's bar store, "
-        "so which instrument they mean can't be settled"),
+        "those letters also name a market index or commodity UCT has no prices for, so I can't tell which one you "
+        "mean; say the company's name or a different ticker"),
     # ⭐⭐ (2026-11-30, gap #1) the number is the bounds file's (12, the fetch budget), never restated here
     "unsupported:symbol-count": (
         "an indicator made here may read at most %d other symbols"
@@ -881,6 +900,41 @@ REFUSALS: Mapping[str, str] = {
         "the change that came back reads a symbol your request did not name, so nothing "
         "was offered to apply"),
 }
+
+#: what the member reads after the first-person sentence of a refused build: the way forward
+REFUSAL_WAY_FORWARD = "Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
+#: the audit sentence's own words that read wrongly once "the assistant" is "I"
+_FIRST_PERSON_FIXES = (
+    ("the assistant's ", "my "), ("the UCT Agent's ", "my "), (" its reply", " my reply"), (" its change", " my change"),
+    (" its question", " my question"), (" its first choice", " my first choice"), (" its formula", " my formula"),
+    ("saying it assumed it", "saying I assumed it"), ("saying it cannot read it", "saying I cannot read it"),
+    ("further back than it said", "further back than I said"), ("what it could read", "what I could read"),
+    ("Below a day it builds", "Below a day I build"), ("instead of what its change builds", "instead of what my change builds"),
+    ("saying what it built", "saying what I built"), ("I said it removed", "I said I removed"),
+    ("the bars it left out", "the bars I left out"), ("where it builds a readout", "where I build a readout"),
+)
+
+
+def member_voice(sentence: Any) -> Any:
+    """⭐⭐ (2026-12-09, communication audit D10) An audit sentence ("the assistant X, so nothing was offered to apply")
+    as the member reads it: first person ("I X, so I changed nothing."), with `REFUSAL_WAY_FORWARD`. Any sentence that
+    is not about the assistant is returned as it is."""
+    if not isinstance(sentence, str):
+        return sentence
+    t = sentence.strip()
+    if not re.match(r"(?:the assistant|the UCT Agent)(?:'s)?\b", t):
+        return sentence
+    t = re.sub(r"^the (?:assistant|UCT Agent)(?!')", "I", t)
+    for old, new in _FIRST_PERSON_FIXES:
+        t = t.replace(old, new)
+    t = t[:1].upper() + t[1:]
+    t = re.sub(r",? (and|so) nothing was (?:offered to apply|changed)\b", r", \1 I changed nothing", t)
+    t = t.rstrip(". ") + "."
+    return t if re.search(r"\bask(?:ing)? again\b", t, re.I) else f"{t} {REFUSAL_WAY_FORWARD}"
+
+
+GUARD_REFUSALS: Mapping[str, str] = {gate: member_voice(said) for gate, said in GUARD_AUDIT.items()}
+REFUSALS: Mapping[str, str] = {gate: member_voice(said) for gate, said in _REFUSALS_AUDIT.items()}
 
 #: Gates that END the turn with no repair: about this door's limits, not a
 #: mistake the model could correct.
@@ -1085,6 +1139,95 @@ def _call_timeout(client: Any) -> Any:
     return httpx.Timeout(float(read), connect=min(CONNECT_TIMEOUT_S, float(read)))
 
 
+def bounded_client(shared: Any) -> Any:
+    """The shared Anthropic client for ONE door model call, in ANY lane: no HTTP retries, and inside a bounded turn the
+    read bound cut to what is left of it (`_call_timeout`). ⭐⭐ (2026-12-09) the JS and Pine lanes used the client's 60 s
+    bound alone, so a hand-off call ran past the 90 s ceiling and `_bounded_turn` answered nothing while it spent."""
+    timeout = _call_timeout(shared)
+    return (shared.with_options(max_retries=dc.MAX_HTTP_RETRIES) if timeout is None
+            else shared.with_options(max_retries=dc.MAX_HTTP_RETRIES, timeout=timeout))
+
+
+# ⭐⭐ (2026-12-09 speed, class A) A DOOR CALL IS STREAMED, AND ITS BOUND IS THE TURN, NOT A FLAT MINUTE. Every class-A
+# failure since 12-06 was a generation-heavy answer that was still being written when the client's 60 s read bound cut it
+# (healthy calls reach ~5k output tokens in 58-60 s), so the member got nothing while 25-30 s of the 90 s turn were left
+# unused. Unstreamed, the read bound is the whole call's length; streamed, it is only the longest SILENCE, so the call
+# now writes until `STREAM_RESERVE_S` before the turn's ceiling (a timer closes the stream there) and a call that stops
+# sending bytes for the client's own bound is still cut as before. Outside a bounded turn, with `DOOR_STREAM=0`, or for
+# a client with no `messages.stream` (a test stub), the call is exactly the unstreamed one it was.
+#: kill switch: `DOOR_STREAM=0` puts every door call back on the unstreamed path
+DOOR_STREAM_ENV = "DOOR_STREAM"
+#: seconds of the turn a streamed call leaves for the door's own work after it (self-verify, gates, the reply)
+STREAM_RESERVE_S = 8.0
+#: a streamed call cut this close to its end was cut by the turn's bound (the timer and a rig's own cut can race)
+_STREAM_CUT_SLACK_S = 1.0
+
+
+def door_streaming() -> bool:
+    """Are door model calls streamed (`DOOR_STREAM`, on unless 0/false/off/no)? Never raises."""
+    try:
+        return (os.environ.get(DOOR_STREAM_ENV) or "1").strip().lower() not in ("0", "false", "off", "no")
+    except Exception:                               # noqa: BLE001
+        return True
+
+
+def _turn_cut_error(cause: Optional[BaseException] = None) -> BaseException:
+    import anthropic
+    import httpx
+    err = anthropic.APITimeoutError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+    err.__cause__ = cause
+    return err
+
+
+def door_create(shared: Any, **request: Any) -> Any:
+    """ONE door model call, in ANY lane: the answer message, or the SDK's error (an `APITimeoutError` when the turn's
+    bound cut it, with `_TURN_BOUND_CALL` set). Streamed inside a bounded turn (see above), else `bounded_client`'s
+    unstreamed call. The answer is the same `Message` either way (`get_final_message`)."""
+    left = turn_seconds_left()
+    stream = getattr(getattr(shared, "messages", None), "stream", None)
+    if left is None or not door_streaming() or not callable(stream):
+        return bounded_client(shared).messages.create(**request)
+    import httpx
+    wall = max(1.0, left - max(TURN_MARGIN_S, STREAM_RESERVE_S))
+    base = getattr(shared, "timeout", None)
+    read = base.read if isinstance(base, httpx.Timeout) else base
+    silence = float(read) if isinstance(read, (int, float)) and not isinstance(read, bool) and read > 0 else wall
+    silence = max(1.0, min(silence, wall))
+    client = shared.with_options(max_retries=dc.MAX_HTTP_RETRIES,
+                                 timeout=httpx.Timeout(silence, connect=min(CONNECT_TIMEOUT_S, silence)))
+    ends = time.monotonic() + wall
+    fired = threading.Event()
+    _TURN_BOUND_CALL.set(False)
+    with client.messages.stream(**request) as live:
+        def cut() -> None:
+            fired.set()
+            try:
+                live.close()
+            except Exception:                       # noqa: BLE001 -- the reader sees the closed stream
+                pass
+        timer = threading.Timer(wall, cut)
+        timer.daemon = True
+        timer.start()
+        cause: Optional[BaseException] = None
+        try:
+            for _event in live:
+                if time.monotonic() >= ends:
+                    fired.set()
+                    break
+            if not fired.is_set():
+                return live.get_final_message()
+        except Exception as exc:                    # noqa: BLE001 -- re-raised, classified
+            if not (fired.is_set() or time.monotonic() >= ends - _STREAM_CUT_SLACK_S):
+                if isinstance(exc, httpx.TimeoutException):     # a SILENCE past the client's bound: as unstreamed
+                    raise _turn_cut_error(exc) from exc
+                raise
+            cause = exc
+        finally:
+            timer.cancel()
+    _TURN_BOUND_CALL.set(True)                      # the TURN's bound ended it: the turn's timeout, as unstreamed
+    raise _turn_cut_error(cause)
+
+
 def _timed_out(exc: BaseException) -> bool:
     """A model call that ran out its time after the request was sent (never a connect-phase timeout)."""
     try:
@@ -1278,8 +1421,8 @@ class _Refused(Exception):
         self.soft = soft
 
     def for_model(self) -> str:
-        """The repair turn's verdict: the gate, its phrase and the diagnostic."""
-        phrase = _member_tree_phrase(self.gate)
+        """The repair turn's verdict: the gate, its AUDIT phrase (third person, `GUARD_AUDIT`) and the diagnostic."""
+        phrase = _REFUSALS_AUDIT.get(self.gate) or _member_tree_phrase(self.gate)
         return f"[{self.gate}] {phrase}" + (f" -- {self.detail}" if self.detail else "")
 
 
@@ -1331,9 +1474,11 @@ def colour_words_text() -> str:
 #: Checked by `tests/test_door_sweep_dec2.py` (every gate accepts it; on 5-minute bars it fires once a session).
 OPENING_RANGE_ONCE_RULE = (
     "THE FIRST BREAK OF THE OPENING RANGE EACH SESSION (\"one arrow per day\", \"only the first breakout\"): "
-    "close > openingRangeHigh(N) && (sessionfirst || offset 1 of accum(close, sessionfirst ? close : max(self, close), "
-    "300) <= openingRangeHigh(N)), and for the low side close < openingRangeLow(N) && (sessionfirst || offset 1 of "
-    "accum(close, sessionfirst ? close : min(self, close), 300) >= openingRangeLow(N)). An opening range reaches back "
+    "regularhours && close > openingRangeHigh(N) && (regularfirst || offset 1 of accum(close, regularfirst ? close : "
+    "max(self, close), 300) <= openingRangeHigh(N)), and for the low side regularhours && close < openingRangeLow(N) && "
+    "(regularfirst || offset 1 of accum(close, regularfirst ? close : min(self, close), 300) >= openingRangeLow(N)) "
+    "(regularfirst is the 09:30 bar and regularhours the regular session, so on a chart with premarket bars nothing "
+    "fires before the open and a premarket close never hides the session's first break). An opening range reaches back "
     "one whole session, the entire lookback budget, so NOTHING may be wrapped around it: no offset, average, crossOver, "
     "barssince, valuewhen or accum of openingRangeHigh / openingRangeLow; compare and combine it only.")
 _OPENING_RANGE_CALLS = frozenset({"openingRangeHigh", "openingRangeLow"})
@@ -1721,7 +1866,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "That is for CHANGING an indicator already built. Asked together with a NEW named indicator that has a standard "
     "default (\"kalman filter on close, smooth it out\"), the words say what the "
     "indicator is for: build it at its standard settings, state them in `assumptions`, and offer the tuning in one "
-    "sentence of `reply`. Ask only when no reasonable default exists.\n"
+    "sentence of `reply` (its ONE closing offer). Ask only when no reasonable default exists.\n"
     "  * unsupported: the request needs something not offered here. Emit `ops: []` and "
     "say so plainly in `reply`, in one sentence. Then offer, in one more sentence, the "
     "CLOSEST THING TO WHAT WAS ASKED that can be built: the same indicator without the part "
@@ -1740,7 +1885,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  `reply` is shown to the member as your words; the read-back of the indicator is "
     "computed separately from the RESULT. Keep it to at most four short sentences of "
     "plain English: no formula syntax unless the member used it, no internal names, "
-    "ids or field names.\n"
+    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + "\n"
     + READ_BACK_TIMING_RULE +
     "\n"
     "SOURCE OF TRUTH AND DATA\n"
@@ -1794,7 +1939,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "set_placement. Per-bar color of a line or histogram: set_color_rule (rule "
     "sign = up color at or above zero, down below; rising = up when higher than the "
     "bar before; condition = up when a yes/no output is true; none = one color). "
-    "SEVERAL colors by state (up to four, counting `otherwise`) -- a histogram bright green "
+    # ⭐⭐ (2026-12-10, capability registry) the cap is the FORMULA's (`capabilities.json`, from colorStates.js), never the
+    # chart's: "candles take at most four colours here" was said to a member whose ask a script draws (frontier
+    # volatility_regime-029)
+    f"SEVERAL colors by state (up to {capability_registry.registry()['lanes']['formula']['max_color_states']} "
+    "in a formula, counting `otherwise`; that is the formula's limit, never the chart's: more colours, or a smooth "
+    "gradient on the candles, the background or by another series, a script draws, see WHAT UCT CAN DRAW) -- a histogram bright green "
     "above zero and rising, dark green above zero and falling, red below zero and falling, "
     "orange below zero and rising; candles green in an uptrend, yellow in consolidation, red in "
     "a downtrend: set_color_states (`output` for a line / histogram, whose states may name a "
@@ -2165,7 +2315,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * IRRELEVANT: anything the definition does not depend on. Never ask about it.\n"
     # ⭐⭐ (2026-12-01, capability sweep: thirteen questions on requests with one standard reading)
     "  * A STANDARD READING IS NOT A QUESTION. Where the words have one reading traders mean by default, build it, say "
-    "the reading in `assumptions`, and offer the other reading in one sentence of `reply`; never ask. For example: '%b' "
+    "the reading in `assumptions`, and offer the other reading as the ONE closing offer of `reply` (never a second offer); never ask. For example: '%b' "
     "is Bollinger %B (20, 2); '<SYMBOL> on my chart' is that symbol's close as a line; 'new highs minus new lows' is the "
     "market's breadth line UCT publishes (its new 52-week highs minus its new 52-week lows); a 'quarterly open line' is "
     "the open of the quarter each bar is in; 'insider buying markers' mark each session of net insider buying above "
@@ -2175,7 +2325,7 @@ CONVERSE_SYSTEM_PROMPT = (
     # each new breakout" was answered with questions about the stop's style, the breakout and the ATR settings
     "WHAT THE WORDS ALREADY STATE IS SETTLED: never ask about a part of the rule the request says (when it starts, what "
     "resets it, what it is measured on, which side it is on); build it as written, give each part the words leave open "
-    "its common default, say each default in `assumptions`, and offer to change them in one sentence of `reply`. "
+    "its common default, say each default in `assumptions`, and offer to change them as the ONE closing offer of `reply` (never a second offer). "
     # ⭐⭐ (2026-12-03 regression re-check, T129) "inside day yesterday, then arrow on the 5 min when price breaks
     # yesterday's high" on a daily chart was asked "build it for the 5-minute chart or this daily one?" and "trades above
     # or closes above?": the words named the timeframe, and a break has a standard reading
@@ -2185,7 +2335,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "(they can ask again on a chart of that timeframe). A CHOICE WITH A STANDARD DEFAULT IS AN ASSUMPTION, NEVER A "
     "QUESTION: a break of a level is a CLOSE through it (crossOver(close, level); crossUnder below) unless the member's "
     "earlier choice says otherwise, said in `assumptions`, with trading through it intrabar (the high above it) offered "
-    "in one sentence of `reply`.\n"
+    "as the ONE closing offer of `reply` (never a second offer).\n"
     # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
     "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
@@ -2216,7 +2366,8 @@ def system_prompt() -> str:
     return (prompt + dc.vocabulary_text(chart_table()) + "\n\nUCT DATA (each read as sym(<id>, close))\n"
             + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE
             + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
-            + "\n\n" + door_build_rules.text("formula"))        # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + door_build_rules.text("formula")         # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + capability_registry.prompt_text("formula"))  # ⭐⭐ (2026-12-10) what each lane draws, generated
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -2453,6 +2604,27 @@ def check_date_setting_asked(envelope: Mapping[str, Any], message: Any) -> None:
     qs = [q.get("text") for q in (envelope.get("questions") or []) if isinstance(q, Mapping)]
     if qs and all(isinstance(t, str) and re.search(r"\b(?:date|day|when)\b", t, re.I) for t in qs):
         raise _Refused("envelope:date-setting-asked", DATE_SETTING_RULE)
+
+
+#: what the model is told when it asked again while its own question from the last turn was still open
+ASKED_TWICE_RULE = (
+    "your question from the last turn is still open and the member answered with something else, so do not ask "
+    "again: build it now. Take the first choice of your earlier question (or its most common reading), apply the "
+    "member's new words to it, disclose that choice in `assumptions` (as a setting where it is a number), and offer "
+    "the other readings as the ONE closing offer of `reply` (never a second offer).")
+
+
+def check_asked_twice(envelope: Mapping[str, Any], state: Any) -> None:
+    """⭐⭐ (2026-12-09 frontier run, "unneeded question" class: 5 of 26 failures) A QUESTION IS ASKED ONCE. "Average the
+    last 5 breakouts" was asked what a breakout is; the member answered "use median instead" and was asked AGAIN, and
+    nothing was ever built. A clarify sent while the last turn's question is still open (`authoring.openQuestions`,
+    which the dock carries from a question turn to the next) is refused; the repair builds with the first choice
+    (`ASKED_TWICE_RULE`). Never raises on a malformed state."""
+    if envelope.get("disposition") != "clarify" or not isinstance(state, Mapping):
+        return
+    still_open = state.get("openQuestions")
+    if isinstance(still_open, list) and any(isinstance(q, Mapping) and q.get("text") for q in still_open):
+        raise _Refused("envelope:asked-twice", ASKED_TWICE_RULE)
 
 
 def check_date_numbers(envelope: Mapping[str, Any], supplied: Mapping[int, str]) -> None:
@@ -6632,6 +6804,8 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "removal-unmade",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
+                                               # (2026-12-10, capability registry) a false limit's sentence is cut
+                                               "false-limit",
                                                # (2026-12-04, T077 + round 6) soft everywhere: an assumption's
                                                # sentence is cut, a label's real read is said (`PRIOR_LABEL_NOTE`)
                                                "prior-as-current"))
@@ -6924,6 +7098,28 @@ def check_reply_timeframe(envelope: Mapping[str, Any], chart: Any) -> None:
     raise refused
 
 
+def check_capability_claims(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-10, capability registry) A LIMIT IS SAID ONLY WHERE THE REGISTRY SAYS IT. A sentence of the reply (or
+    of an assumption) that says UCT cannot do, draw or serve something the formula lane draws or UCT serves
+    (`capability_registry.false_limits`: "UCT serves no new-lows count", "a table can't be drawn here") is refused for
+    its repair, which is told what the registry holds and to build it. A true limit (a NOT-served family: the order
+    book, a forecast, one fund's 13F book) and the formula's OWN limit that a script lane draws (handed to the script
+    lanes: `_lane_limit_sentences`) pass untouched. A WORDING gate: on the last attempt the false sentence is cut and
+    what UCT serves is said (`fail_soft`)."""
+    texts = [envelope.get("reply")] + [a.get("text") for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
+    said = " ".join(t if isinstance(t, str) else str((t or {}).get("untrusted_text") or "") if isinstance(t, Mapping)
+                    else "" for t in texts)
+    found = capability_registry.false_limits(said, "formula")
+    if not found:
+        return
+    note = capability_registry.held_note(found)
+    refused = _Refused("envelope:false-limit", capability_registry.repair_note(found, "formula"),
+                       soft={"cut": [c["sentence"] for c in found], **({"note": note} if note else {})})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, *, final: bool = False,
                          softened: Optional[List[str]] = None) -> Dict[str, Any]:
     """The checks above, in one call at the door. Returns the patch to go on with: on the last attempt (``final``) a
@@ -6937,7 +7133,9 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message),
               (check_reply_timeframe, chart),
               # ⭐⭐ (2026-12-02 variety set) a breakout's window, an event built as a state, a window one bar long
-              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart)]
+              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart),
+              # ⭐⭐ (2026-12-10, capability registry) a limit the registry proves false is repaired, never shipped
+              (check_capability_claims,)]
     out = repair_release_window(envelope, message, chart)   # (2026-12-07 ruling) N bars unless releases are named
     for _pass in range(3 if final else 1):
         before = out
@@ -7070,6 +7268,10 @@ _DATA_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tupl
          ("UCTA{n}",)),
         (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?highs?\b", ("UCTNH", "UCTATH")),
         (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?lows?\b", ("UCTNL",)),
+        # ⭐⭐ (2026-12-10, frontier breadth-030) "NH-NL" / "net new highs" name BOTH legs: a turn handed only one was told
+        # UCT "serves no new-lows count" (UCTNL is served)
+        (r"\bnh\s*[-/]\s*nl\b|\bnhnl\b|\bnet\s+new\s+highs\b|\bhighs?\s*(?:-|minus|less)\s*(?:new\s+)?lows?\b",
+         ("UCTNH", "UCTNL")),
         (r"\bbalance\s+sheet\b|\bwalcl\b", ("FRED:WALCL",)),
         # (part 2) the indexes and Bitcoin: each its chart's own bars (`formula_data_reads_uct`)
         (r"(?<![A-Za-z0-9:])\^?vix\b", ("CBOE:VIX",)),
@@ -7831,8 +8033,8 @@ def mend_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> Tuple[Mapp
 # reader's switch and file rules (`indicator_from_image`: `INDICATOR_VISION_ENABLED`, the media types, the 5 MB ceiling),
 # read there, never restated here, and refused by that door's own gates and sentences before anything is spent.
 # ⛔ A PICTURE DOES NOT DETERMINE A FORMULA. Every number the assistant takes from it is an ASSUMPTION the member sees,
-# on its slot, so it is one tap to change in the indicator's numbers (`check_picture_numbers` refuses a change that
-# uses one silently). Whether a number was really legible cannot be checked by code; the instructions forbid claiming one.
+# on its slot, so it is one tap to change in the indicator's numbers (`mend_picture_numbers` says one the model left
+# unsaid). Whether a number was really legible cannot be checked by code; the instructions forbid claiming one.
 # --------------------------------------------------------------------------- #
 
 PICTURE_NOTE = (
@@ -7899,16 +8101,23 @@ def _number_words(value: float) -> List[str]:
     return sorted(out)
 
 
-def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
-    """⭐⭐ G1 -- ON A PICTURE TURN, EVERY NUMBER OF THE CHANGE IS SAID. A number in a tree this change writes that the
-    member did not type came from the picture or from a default, and either way it is an assumption the member sees:
-    an assumption on its slot, or one whose words carry the number. One that is in neither is refused, with the repair."""
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) the mend's name in `usage.mended`, and the line it writes
+MEND_PICTURE_NUMBERS = "picture-number-assumed"
+PICTURE_ASSUMED_LINE = "assumed {value} for {slot}, not readable in the picture"
+#: the patch's own ceiling on assumptions (`patchSchema.json`, `assumptions.maxItems`)
+_ASSUMPTIONS_MAX = 12
+
+
+def _unstated_picture_numbers(envelope: Mapping[str, Any], message: Any) -> List[Tuple[str, float]]:
+    """``(slot, value)`` for each number of a picture-turn change that the member did not type and no assumption says
+    (on its slot, or in its words), in the order the change writes them."""
     if envelope.get("disposition") not in (None, "change"):
-        return
+        return []
     typed = {float(m.group(0)) for m in _TYPED_NUMBER.finditer(str(message or ""))}
     said = [a for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
     slots = {a.get("slot") for a in said if isinstance(a.get("slot"), str)}
     text = " ".join(str(a.get("text") or "") for a in said)
+    out: List[Tuple[str, float]] = []
     for op in envelope.get("ops") or []:
         if not isinstance(op, Mapping):
             continue
@@ -7930,15 +8139,40 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
                 # (a zero line and "the bar before" are the grammar's, never a number read from a picture)
                 if float(value) == 0 or (value == 1 and slot.endswith(("#n", ".n"))):
                     continue
-                if float(value) in typed or slot in slots:
+                if float(value) in typed or slot in slots or any(s == slot for s, _v in out):
                     continue
                 if any(re.search(rf"(?<![\w.]){re.escape(w)}(?![\d])", text) for w in _number_words(float(value))):
                     continue
-                raise _Refused(
-                    "envelope:picture-number-unstated",
-                    f"{slot} is {value:g}, a number the member did not type, and no assumption says it. On a picture "
-                    f"turn every number you take from the picture, or use as a default because the picture does not "
-                    f"show it, goes in `assumptions` with its slot id ({slot}) and what it is.")
+                out.append((slot, float(value)))
+    return out
+
+
+def mend_picture_numbers(envelope: Mapping[str, Any], message: Any) -> Tuple[Mapping[str, Any], int]:
+    """⭐⭐ G1 -- ON A PICTURE TURN, EVERY NUMBER OF THE CHANGE IS SAID. A number in a tree this change writes that the
+    member did not type came from the picture or from a default, and either way it is an assumption the member sees.
+    ⭐⭐ (2026-12-10, recreate-from-a-picture run) one the model left unsaid is SAID BY THE DOOR, on its slot
+    (`PICTURE_ASSUMED_LINE`), and the turn goes on: refusing it (`envelope:picture-number-unstated`, the old gate) cost a
+    second paid call and, when that one also left a number unsaid, the whole build. The number stays a setting the
+    member can change. ``(envelope, n)``, n the lines written; past the patch's ceiling on assumptions the rest share
+    one line. Never raises (the envelope as it came)."""
+    try:
+        unstated = _unstated_picture_numbers(envelope, message)
+        if not unstated:
+            return envelope, 0
+        kept = [a for a in envelope.get("assumptions") or []]
+        room = _ASSUMPTIONS_MAX - len(kept)
+        if room <= 0:
+            return envelope, 0
+        lines = [{"slot": slot, "text": PICTURE_ASSUMED_LINE.format(value=f"{value:g}", slot=slot), "by": "uct"}
+                 for slot, value in unstated]
+        if len(lines) > room:
+            rest = unstated[room - 1:]
+            folded = "; ".join(PICTURE_ASSUMED_LINE.format(value=f"{v:g}", slot=s) for s, v in rest)
+            lines = lines[:room - 1] + [{"text": folded[:300], "by": "uct"}]
+        return {**envelope, "assumptions": kept + lines}, len(unstated)
+    except Exception:                              # noqa: BLE001 -- the turn goes on as it was
+        logger.exception("[converse] the picture-number mend failed")
+        return envelope, 0
 
 
 #: ⭐⭐ (2026-12-03, frontier F115) what a weekly or monthly chart's fact says of a length in days: settled, never asked
@@ -9988,7 +10222,7 @@ _LENGTH_NUMBERS = re.compile(r"(?<![\w.])(\d{1,4})(?![\w.])")
 LENGTHS_NOT_A_NAME_RULE = (
     "these words, with a crossover or a stack of the member's lengths, mean that many PLAIN exponential averages (one "
     "per length the member wrote), not the indicator that shares the name. Build those, say in `assumptions` that the "
-    "words were read as separate averages, and offer the named indicator in one sentence of `reply`")
+    "words were read as separate averages, and offer the named indicator as the ONE closing offer of `reply` (never a second offer)")
 
 
 def lengths_over_a_name(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:
@@ -14412,11 +14646,8 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
     """ONE Anthropic call. ⛔ ``system`` and ``tools`` are constants. ⭐⭐ (T199 / T165) inside a bounded turn its read
     bound is what is left of the turn, and its connect phase is short (`_call_timeout`)."""
     from api.services.engine import _get_anthropic_client
-    shared = _get_anthropic_client()
-    timeout = _call_timeout(shared)
-    client = (shared.with_options(max_retries=dc.MAX_HTTP_RETRIES) if timeout is None
-              else shared.with_options(max_retries=dc.MAX_HTTP_RETRIES, timeout=timeout))
-    msg = client.messages.create(
+    msg = door_create(
+        _get_anthropic_client(),
         model=dc.MODEL,
         max_tokens=dc.MAX_TOKENS,
         system=system_blocks(),
@@ -14488,6 +14719,12 @@ def _request_for(messages: List[dict]) -> Dict[str, Any]:
 
     ⭐ G1: a picture is billed by its pixels, never its bytes (a 5 MB upload is resized), so it is counted here as the
     picture reader's own worst case (`IMAGE_TOKENS_WORST`), not as megabytes of base64 a failed call would charge."""
+    return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": priced_messages(messages)}
+
+
+def priced_messages(messages: List[dict]) -> List[dict]:
+    """``messages`` as `dc.charge_unreported` prices them: each picture as the picture reader's worst case in tokens
+    (`IMAGE_TOKENS_WORST`), never its base64 bytes. Every lane that sends a picture (this one, both script lanes)."""
     from api.services import indicator_from_image as vision
 
     def priced(block: Any) -> Any:
@@ -14495,9 +14732,8 @@ def _request_for(messages: List[dict]) -> Dict[str, Any]:
             return {"type": "image", "source": {"type": "base64", "data": "x" * vision.IMAGE_TOKENS_WORST}}
         return block
 
-    sent = [{**m, "content": [priced(b) for b in m["content"]]} if isinstance(m, Mapping) and isinstance(m.get("content"), list)
+    return [{**m, "content": [priced(b) for b in m["content"]]} if isinstance(m, Mapping) and isinstance(m.get("content"), list)
             else m for m in messages]
-    return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": sent}
 
 
 #: ⭐⭐ (2026-12-04, frontier F022, local rig) AN ANSWER CUT AT THE OUTPUT LIMIT IS A FRAGMENT, SAID AS ONE. A 12-month
@@ -15176,18 +15412,24 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
              repair_gate: Optional[str] = None,
              browser_codes: Optional[str] = None,
              input_wrapper: Optional[str] = None,
-             examples: Optional[int] = None, mended: Optional[str] = None) -> Dict[str, Any]:
+             examples: Optional[int] = None, mended: Optional[str] = None,
+             house: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The turn's cost record: returned to the caller as ``usage`` and logged.
+
+    ⭐⭐ (2026-12-10) ``house`` is the turn's HOUSE calls (`door_spec.house_calls`: the intent spec, behind DOOR_SPEC):
+    UCT checking its own work, never charged to the member. They are LISTED (``calls`` counts them, ``per_call`` holds
+    them marked ``house``) and priced apart (``house_usd``); ``usd`` and the token totals stay the member's own.
 
     ⛔ SHAPE ONLY. Model id, token counts, call count, dollars, the outcome code
     (turn kind or gate) -- never the prompt, the member's words, the view, the
     envelope or any definition content.
     """
+    house = [dict(h) for h in house or [] if isinstance(h, Mapping)]
     usage: Dict[str, Any] = {
         "model": dc.MODEL,
-        "calls": len(calls),
+        "calls": len(calls) + len(house),
         "max_calls": MAX_MODEL_CALLS,
-        "per_call": [dict(c) for c in calls],
+        "per_call": [dict(c) for c in calls] + house,
         "input_tokens": sum(c["input_tokens"] for c in calls),
         "output_tokens": sum(c["output_tokens"] for c in calls),
         "usd": round(sum(c["usd"] for c in calls), 6),
@@ -15204,6 +15446,9 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
         "mended": mended,
         "conversation": None,
     }
+    if house:
+        usage["house_calls"] = len(house)
+        usage["house_usd"] = round(sum(float(h.get("usd") or 0.0) for h in house), 6)
     key = conversation_key(conversation_id)
     if key is not None:
         with _CONVERSATIONS_LOCK:
@@ -15330,8 +15575,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     made their own (a flip the member pressed); anything else in it is ignored (``house_terms.clean_readings``).
 
     ⭐⭐ G1: ``image`` is a picture of a chart sent with this turn (``{media_type, data}``, base64), or None. It is
-    read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``), and a
-    picture turn is a formula turn only (the script lane, which would not see the picture, is not tried).
+    read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``, refused
+    there before anything is spent). ⭐⭐ (2026-12-10) A picture turn takes the ordinary routes (`_with_script_lane`),
+    and every script call of it sees the picture too: what the formula lane declines from it, a script lane draws.
 
     ``saved`` reads this member's OWN saved indicators (`saved(user_id)` -> their definitions), or
     None for a turn that offers no usual choice (every test that does not ask for one). It is
@@ -15367,6 +15613,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
+    spec_handle = None                             # ⭐⭐ (2026-12-10) the turn's intent spec (`door_spec`), when switched on
     # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
     # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
     asked_value = saved_value_ask(message) if accepts_saved_value(accepts) and image is None else None
@@ -15389,15 +15636,16 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             def formula_turn():
                 # (F010; review of #3851) the timeframes the member's words name, for `asked_timeframes`
                 with timeframes_in_words(message):
-                    return _converse_turn(message, user_id=user_id, view=view, authoring=authoring,
+                    return _converse_kept(message, user_id=user_id, view=view, authoring=authoring,
                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls,
                                           trace=trace, admin=admin, examples=examples is True,
                                           refused_by_browser=browser_refusal, memory=memory, cancelled=cancelled,
                                           saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
                                           readings=readings, working=working)
 
-            carried_picture = None
-            if image is not None and _view_is_empty(view):
+            # ⭐⭐ (2026-12-10) the picture is refused by the reader's own gates before ANY lane is tried (said, no call)
+            picture, carried_picture = picture_of(image)
+            if carried_picture is None and image is not None and _view_is_empty(view):
                 # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
                 # it in silence; said, with no call, unless the words ask for a new indicator
                 pic_prior, pic_refusal = carried_script(script)
@@ -15405,13 +15653,19 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 if stand_in is not None and carried_intent(message, stand_in, chart,
                                                            can_add_built_ins(accepts, addable)) != CARRIED_NEW:
                     carried_picture = picture_with_script_answer(view)
-            result = carried_picture if carried_picture is not None else _bounded_turn(
-                (formula_turn if image is not None else
-                 lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
-                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
-                                           admin=admin, accepts=accepts, script_refusal=script_refusal,
-                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
-                                           carried=script, kept=refused_patch_rule(browser_refusal))),
+            if carried_picture is None:
+                spec_handle = door_spec.start_for_turn(message, view=view, chart=chart, script=script,
+                                                       user_id=user_id, cap_usd=cap_usd,
+                                                       conversation_id=conversation_id, image=image,
+                                                       snippets=snippets, working=working, authoring=authoring)
+            result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
+                spec_handle,
+                lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
+                                          snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
+                                          admin=admin, accepts=accepts, script_refusal=script_refusal,
+                                          cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
+                                          carried=script, kept=refused_patch_rule(browser_refusal),
+                                          picture=picture)),
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
@@ -15443,6 +15697,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
+    result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
+                                   working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
     latency_ms = int((time.monotonic() - started) * 1000)
     outcome = result.get("turn") if result.get("ok") else result.get("gate")
     try:
@@ -15451,7 +15707,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    repair_gate=trace.get("repair_gate"),
                                    browser_codes=trace.get("browser_codes"),
                                    input_wrapper=trace.get("input_wrapper"),
-                                   examples=trace.get("examples"), mended=trace.get("mended"))
+                                   examples=trace.get("examples"), mended=trace.get("mended"),
+                                   house=door_spec.house_calls(spec_handle))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
     logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
@@ -15660,10 +15917,11 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             examples=usage.get("examples"),
             mended=usage.get("mended"),
             usd=usage.get("usd"),
+            house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
-            cache_read_tokens=sum(int(c.get("cache_read_tokens") or 0) for c in per_call),
-            cache_write_tokens=sum(int(c.get("cache_creation_tokens") or 0) for c in per_call),
+            cache_read_tokens=sum(int(c.get("cache_read_tokens") or 0) for c in per_call if not c.get("house")),
+            cache_write_tokens=sum(int(c.get("cache_creation_tokens") or 0) for c in per_call if not c.get("house")),
             latency_ms=latency_ms,
             op_kinds=",".join(o for o in ops if isinstance(o, str)) or None,
             preflight=bool(result.get("preflight")),
@@ -16712,7 +16970,8 @@ def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
-                      can_add: Any = frozenset(), carried: Any = None, kept: Optional[str] = None) -> Dict[str, Any]:
+                      can_add: Any = frozenset(), carried: Any = None, kept: Optional[str] = None,
+                      picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """⭐ THE ASSISTANT WRITES PINE (`script_conversation`): where a script turn stands beside the
     formula turn. With the lane closed (the default: the switch is off, or the account is not an
     admin, or the browser does not accept a script) this IS the formula turn, untouched.
@@ -16727,7 +16986,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         failed for any other reason leaves the formula turn's own answer standing.
       * ⭐⭐ (2026-12-03, frontier F024) ``kept``: what the formula patch the app refused this turn measured
         (`refused_patch_rule`). When the formula lane's repair declines and a script answers instead, the script is
-        told to build THAT quantity and rule (`KEEP_REFUSED_RULE`), never the member's words read afresh."""
+        told to build THAT quantity and rule (`KEEP_REFUSED_RULE`), never the member's words read afresh.
+      * ⭐⭐ (2026-12-10) ``picture``: a picture turn's picture (`picture_of` accepted it). Every script call of the turn
+        sees it, so a picture the formula lane declines (boxes, labels, segments, tables) is drawn by a script lane."""
     from api.services import script_conversation as sc
     # ⭐⭐ (2026-12-02) THE WORKING SCRIPT, read first: one over its lane's size cap is refused by name, and a follow-up
     # about a script is never answered by a formula built from its words alone (the lane closed included)
@@ -16780,7 +17041,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
                               strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
-                              turns=turns, prior=pine_prior, kept=keep, built_in=built_in)
+                              turns=turns, prior=pine_prior, kept=keep, built_in=built_in, picture=picture)
 
     def built_in_or_build(result: Dict[str, Any], entry_id: Optional[str]) -> Dict[str, Any]:
         # ⭐⭐ (round 6) the model said the built-in covers everything asked: the door's own offer (or, for a browser that
@@ -16811,7 +17072,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["handed_off"] = True
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=prior, kept=keep)
+                           turns=turns, prior=prior, kept=keep, picture=picture)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -17082,6 +17343,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     lane_limit = (ok_with_lane_limit(result) or lookback_limit or stand_in) and another_call_fits()
     if lane_limit:
         trace["patch_lane_limit_rerouted"] = True
+        # ⭐⭐ (2026-12-10) the formula's own limits the registry names (a script lane draws them), flagged in the trace
+        named = capability_registry.trace_entry(capability_registry.lane_limits(result.get("reply"), "formula"))
+        if named:
+            trace["capability_claims"] = named
         result = (without_lookback_limit(result) if lookback_limit
                   else result if stand_in else without_lane_limit(result))
     if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
@@ -17940,8 +18205,11 @@ _LANE_BUDGET_SENTENCE = re.compile(
 def _lane_limit_sentences(reply: Any) -> List[str]:
     if not isinstance(reply, str) or not reply.strip():
         return []
+    # ⭐⭐ (2026-12-10, capability registry) and every sentence the registry reads as the FORMULA's own limit that a
+    # script lane draws ("candles take at most four colours here", "the gradient can only follow a line's own value")
     return [s for s in re.split(r"(?<=[.!?])\s+", reply.strip())
-            if _LANE_LIMIT_SENTENCE.match(s) or _LANE_BUDGET_SENTENCE.match(s)]
+            if _LANE_LIMIT_SENTENCE.match(s) or _LANE_BUDGET_SENTENCE.match(s)
+            or capability_registry.lane_limits(s, "formula")]
 
 
 def ok_with_lane_limit(result: Mapping[str, Any]) -> bool:
@@ -18203,6 +18471,32 @@ def with_strategy_sentence(result: Mapping[str, Any]) -> Dict[str, Any]:
         if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
             out["envelope"] = {**out["envelope"], "reply": out["reply"]}
     return out
+
+
+#: ⭐⭐ (2026-12-10, paired grading of DOOR_SPEC=check) the build a SPEC REPAIR started from, kept for the turn: it ships
+#: whenever the repair does not end in a build that passes the check AND runs (`door_check.keeps_repair`), whatever
+#: ended the repair attempt (a gate, the clock, a cap; `_converse_kept`). Never set outside ``DOOR_SPEC=check``.
+_SPEC_KEPT: "contextvars.ContextVar[Optional[List[Dict[str, Any]]]]" = contextvars.ContextVar("door_spec_kept",
+                                                                                              default=None)
+
+
+def _converse_kept(message: Any, **kwargs: Any) -> Dict[str, Any]:
+    """`_converse_turn`, with the original build of a spec repair shipped when the repair attempt ends in no
+    build (`_SPEC_KEPT`)."""
+    kept: List[Dict[str, Any]] = []
+    token = _SPEC_KEPT.set(kept)
+    try:
+        result = _converse_turn(message, **kwargs)
+    finally:
+        _SPEC_KEPT.reset(token)
+    if kept and not (isinstance(result, Mapping) and result.get("ok")):
+        trace = kwargs.get("trace")
+        if isinstance(trace, dict):
+            trace["spec_repair"] = "original"
+        spent = {k: result[k] for k in ("tokens", "cost_usd", "attempts")
+                 if isinstance(result, Mapping) and k in result}
+        return {**kept[0], **spent}
+    return result
 
 
 def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
@@ -18638,6 +18932,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
             if not final:
                 check_date_setting_asked(envelope, message)   # a date the member sets is a setting (exam F)
+                check_asked_twice(envelope, state)             # a question is asked once (frontier 12-09)
             check_day_lengths(envelope, message, chart)        # below a day, a length in days is never that many bars
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
@@ -18660,7 +18955,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_ADJUSTABLE_CLAIM) if x)
             check_adjustable_claims(envelope, view)            # a number called adjustable is a setting (hidden set)
             if picture:
-                check_picture_numbers(envelope, message)       # a number from the picture is said (G1)
+                # a number from the picture is said (G1): by the door, when the model left it unsaid (2026-12-10)
+                envelope, assumed = mend_picture_numbers(envelope, message)
+                if assumed:
+                    logger.info("[converse] mended %s on attempt=%d", MEND_PICTURE_NUMBERS, attempts)
+                    trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_PICTURE_NUMBERS) if x)
             # ⭐⭐ (2026-12-04 verify) an unasked rename is taken out and the edit ships (`mend_output_renames`); the
             # gate after it holds only a patch that was nothing but such a rename
             envelope, renames_kept = mend_output_renames(envelope, message, view, turns)
@@ -18772,6 +19071,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if refused.gate == SELF_VERIFY_GATE:
                 verify_repaired = True
                 trace["verify_repaired"] = True
+            if refused.gate == capability_registry.GATE:
+                # ⭐⭐ (2026-12-10) a limit the registry proves false, flagged by attempt (the repair is told to build it)
+                trace.setdefault("false_limit", []).append(attempts)
             if refused.gate in SCHEMA_REPAIR_GATES:
                 # (diag a8476a4) WHICH field failed, by path only, at INFO
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
@@ -18782,6 +19084,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["repair_unfit"] = True
                 logger.info("[converse] no repair after attempt=%d gate=%s: %.0f s of the turn left", attempts,
                             refused.gate, turn_seconds_left() or 0.0)
+            if _SPEC_KEPT.get():
+                break                              # a spec repair refused: the kept build ships (`_converse_kept`)
             if not final:
                 # ⭐ P3 COST DIAGNOSIS: WHY a turn paid for a repair -- the gate CODE
                 # and the attempt number only (no prompt, member text or model output).
@@ -18856,7 +19160,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                   registry=clarify_registry(), readings=readings,
                                   max_chars=MAX_MESSAGE_CHARS,
                                   defaulted=term_defaults) if envelope.get("disposition") == "change" else []
-        return {
+        own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
+        result = {
             **({"flips": flips} if flips else {}),
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
             **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
@@ -18872,9 +19177,30 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             "attempts": attempts,
             "model": dc.MODEL,
             **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
-            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(
-                door_self_verify.verify_formula(envelope, message, chart, view, working=working))) else {}),
+            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(own_run)) else {}),
         }
+        # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
+        # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
+        # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.
+        spec_kept = _SPEC_KEPT.get()
+        if spec_kept:
+            if door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
+                                       spec_kept[1], working):
+                trace["spec_repair"] = "kept"
+                return result
+            trace["spec_repair"] = "original"
+            return {**spec_kept[0], "tokens": tokens, "cost_usd": round(cost_usd, 6), "attempts": attempts}
+        if (spec_kept is not None and turn == "patch" and not own_run.findings and not final
+                and attempts < MAX_MODEL_CALLS and another_call_fits()):
+            found = door_check.spec_findings("formula", envelope, working, door_check.record_of(own_run))
+            if found:
+                spec_kept.extend([result, own_run])
+                trace["spec_repair"] = "tried"
+                logger.info("[converse] repair after attempt=%d gate=%s", attempts, door_check.GATE)
+                messages = _repair_turns(messages, msg, tool_input,
+                                         _Refused(door_check.GATE, door_check.repair_note(found)))
+                continue
+        return result
 
     refused = last or _Refused("model:no-tool", "no patch in the answer")
     # what each attempt was refused for: the outer door decides who may read it

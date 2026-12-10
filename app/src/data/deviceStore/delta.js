@@ -28,7 +28,7 @@
 // encoder (testing/fixtures.js) builds packs from served rows; this one encodes exact integer columns.
 
 import { gunzipSync, gzipSync } from 'fflate'
-import { DeviceFormatError, PACK_TAIL_BYTES, SEED_TUNIT, hasComp, inflateBlob, wholeOf, rthWholeOf } from './codec'
+import { DeviceFormatError, PACK_TAIL_BYTES, SEED_TUNIT, hasComp, inflateBlob, wholeOf, rthWholeOf, seriesFromOf } from './codec'
 
 export const DELTA_MAGIC = 'UFFSDLT2'
 /** The magics this reader takes → their version (2: gzip trailer; 1: plain JSON trailer). */
@@ -101,6 +101,8 @@ export function parseDelta(bytes, { tf = null } = {}) {
     ...wholeOf(tr, 'delta'),
     // ...and its `rth_whole` (codec.rthWholeOf), carried the same way
     ...rthWholeOf(tr, 'delta'),
+    // ...and its `series_from` (codec.seriesFromOf), carried the same way
+    ...seriesFromOf(tr, 'delta'),
   }
 }
 

@@ -40,8 +40,11 @@ describe('ChartIqContextStrip', () => {
     render(<ChartIqPanel data={WITH} layers={defaultAreas()} onLayer={() => {}} />)
     const strip = screen.getByTestId('chart-iq-context')
     expect(screen.getByTestId('chart-iq-panel').contains(strip)).toBe(true)
-    expect(strip.style.position).toBe('absolute')
-    expect(strip.style.top).toBe('100%')
+    // r19 B1: the strip and the fact row hang together in one block under the read
+    const under = screen.getByTestId('chart-iq-under')
+    expect(under.contains(strip)).toBe(true)
+    expect(under.style.position).toBe('absolute')
+    expect(under.style.top).toBe('100%')
     fireEvent.click(screen.getByTestId('chart-iq-strip'))
     expect(screen.queryByTestId('chart-iq-context')).toBeNull()
   })

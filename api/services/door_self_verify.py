@@ -16,6 +16,10 @@ THE CHECKS (each its own function, each with a rail and a mutant in ``tests/test
 * ``check_levels``    every horizontal level sits within its pane's series range.
 * ``check_scale``     a price-pane line sits at price; own-pane lines share one scale (the lane's ``mixed_scale_hint``).
 * ``check_lookahead`` the run on the bars minus the newest ``LOOKAHEAD_CUT`` gives the same values on every shared bar.
+* ``check_drawings``  (Pine lane, 2026-12-09) the chart draws the labels, lines, boxes and tables the script makes: the
+  engine's own drawing-loss note, or a drawing program that leaves nothing on these bars, is a finding. Its repair names
+  the forms the chart carries; a finding that stands is said in one line, so a reply never describes a label the member
+  will not see (frontier run 2026-12-09, event_memory-018 / multi_part-005).
 
 ⛔ THE "VERIFIED" LINE IS FACTS FROM THE RUN, never model-written (``verified_line``). ⛔ A run that cannot happen (no bars,
 no QuickJS, a script with reads the door does not supply here, a refusal by the sandbox) says NOTHING: no line, no
@@ -49,6 +53,14 @@ EVERY_BAR_MIN = 20
 PRICE_SCALE_LOW, PRICE_SCALE_HIGH = 0.2, 5.0
 #: a level may sit this share of its pane's span beyond the series' own range
 LEVEL_SLACK = 0.5
+
+#: ⭐⭐ (2026-12-10, local rig) A LINE WITH ALMOST NO VALUES IS NOT WORKING. VOL:UDR and VOL:TRIN had 3 finite values
+#: in 1,500 bars and the door said the line "plots with values". Under this share of its bars (on at least
+#: ``SPARSE_MIN_BARS`` bars) a line has too little history to use, unless its values are one unbroken run to the newest
+#: bar of at least ``SPARSE_MIN_VALUES`` (a long look-back's warmup on the check's short window, not missing data).
+SPARSE_SHARE = 0.05
+SPARSE_MIN_BARS = 40
+SPARSE_MIN_VALUES = 5
 
 LINE_TYPES = ("line", "histogram", "value", "area")
 EVENT_TYPES = ("marker", "background")
@@ -89,6 +101,8 @@ class Verdict:
     findings: List[Finding] = field(default_factory=list)
     facts: Dict[str, Any] = field(default_factory=dict)
     seconds: float = 0.0
+    #: (2026-12-10, plan step 4) what the run DREW, for `door_check` / `door_describe` (`run_record`); empty when not run
+    record: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -146,6 +160,17 @@ def tf_word(tf: str) -> str:
 
 # ------------------------------------------------------------------------------------------------------------ checks
 
+def _sparse(col: Any) -> bool:
+    """A column with values on under ``SPARSE_SHARE`` of its bars that is not a warmup (one unbroken run of at least
+    ``SPARSE_MIN_VALUES`` values ending on the newest bar)."""
+    col = list(col or [])
+    at = [i for i, v in enumerate(col) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+    if len(col) < SPARSE_MIN_BARS or not at or len(at) >= SPARSE_SHARE * len(col):
+        return False
+    warmup = at[-1] == len(col) - 1 and at[-1] - at[0] + 1 == len(at)
+    return not (warmup and len(at) >= SPARSE_MIN_VALUES)
+
+
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
@@ -155,6 +180,10 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
         name = _label(key, spec)
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
+        elif _sparse(columns.get(key)):
+            out.append(Finding("plots-sparse", key,
+                               f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
+                               f"history to use, so it is not working on this chart"))
         elif not intent.constant_ok and len(vals) >= 2 and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
     return out
@@ -252,6 +281,91 @@ def check_lookahead(meta: Mapping[str, Any], full: Mapping[str, Any], prefix: Ma
     return out
 
 
+#: the Pine calls that make a drawing, by family (a ``//`` comment is not read)
+_DRAW_NEW_RX = re.compile(r"\b(label|line|box|table|polyline)\s*\.\s*new\s*\(")
+_FAMILY_WORDS = {"label": "labels", "line": "lines", "box": "boxes", "table": "tables", "polyline": "polylines"}
+#: the engine's count in its drawing-loss note ("1 of 1 drawing elements in this script aren't supported yet")
+_LOST_COUNT_RX = re.compile(r"\b(\d+) of (\d+) drawing elements\b")
+#: the finding codes about drawings (said in their own line, `off_line`, and repaired with `DRAWINGS_REPAIR_HINT`)
+DRAWING_CODES = ("drawings-lost", "drawings-none")
+#: what a drawings repair is told the chart carries (each form measured on the host lane 2026-12-09: a label per event
+#: under a numeric condition, a `var` label moved by `label.set_xy` / `label.set_text`, a last-bar label)
+DRAWINGS_REPAIR_HINT = (
+    "Draw it in a form this chart carries: plotshape() or plotchar() with text= for a mark on the bars where something "
+    "happens; or label.new / line.new / box.new under a condition built from numbers (to detect a change of state, "
+    "compare a number such as a state code `s != s[1]`, never the history of a string); or one `var label` moved with "
+    "label.set_xy and label.set_text. If no drawing can be carried, leave it out and do not describe it in the reply.")
+
+
+def drawing_families(source: Any) -> List[str]:
+    """The drawing families THIS script makes (``label.new`` ...), in first-use order, comments not read."""
+    if not isinstance(source, str):
+        return []
+    code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+    seen: List[str] = []
+    for m in _DRAW_NEW_RX.finditer(code):
+        if m.group(1) not in seen:
+            seen.append(m.group(1))
+    return seen
+
+
+def _family_words(families: Sequence[str]) -> str:
+    words = [_FAMILY_WORDS.get(f, f) for f in families] or ["drawings"]
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
+    """The engine's drawing facts for a Pine script (``doorVerifyDrawings.js::drawingsOf``): its own drawing-loss note
+    (`drawingLossOf`, the question the dock's paste check asks), or a drawing program that leaves nothing on these bars.
+    Nothing is said when the engine gave no facts (a runtime-lane script, an old bundle)."""
+    if not isinstance(drawings, Mapping):
+        return []
+    words = _family_words(families)
+    lost = drawings.get("lost")
+    if isinstance(lost, str) and lost.strip():
+        head = lost.split(" (The ", 1)[0].strip().rstrip(".")
+        m = _LOST_COUNT_RX.search(lost)
+        verb = "draws none of" if m and m.group(1) == m.group(2) else "does not draw all of"
+        causes = []
+        for c in (drawings.get("causes") or [])[:2]:
+            if isinstance(c, Mapping) and isinstance(c.get("line"), int) and not isinstance(c.get("line"), bool):
+                why = c.get("why") if isinstance(c.get("why"), str) and c.get("why") else c.get("guard")
+                if isinstance(why, str) and why:
+                    causes.append(f"line {c['line']}: {why}")
+        said = f"the chart {verb} this script's {words} ({head}" + (f"; {'; '.join(causes)}" if causes else "") + ")"
+        return [Finding("drawings-lost", "", said)]
+    live = drawings.get("live")
+    ops = drawings.get("ops")
+    if (isinstance(live, Mapping) and isinstance(ops, int) and ops > 0
+            and not any(isinstance(v, int) and v > 0 for v in live.values())):
+        return [Finding("drawings-none", "", f"its {words} draw nothing on any of these bars")]
+    return []
+
+
+def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any = None) -> Dict[str, Any]:
+    """(2026-12-10, plan step 4) WHAT THE RUN DREW, small: each output's type, label, colour, defined and distinct
+    values and (for a marker, background or bar colour) the bars it fired on, and the engine's drawing facts as given
+    (Pine: ``{live, ops, lost}``; JavaScript: ``{count, kinds}``). Never raises."""
+    outs: Dict[str, Any] = {}
+    try:
+        for key, spec in _outputs(meta).items():
+            col = columns.get(key) or []
+            vals = _finite(col)
+            row = {"type": str(spec.get("type", "line")), "label": _label(key, spec),
+                   "color": spec.get("color") if isinstance(spec.get("color"), str) else None,
+                   "hidden": bool(spec.get("hidden")), "finite": len(vals),
+                   "distinct": len({round(v, 9) for v in vals[:2000]})}
+            if row["type"] in EVENT_TYPES + ("barcolor",):
+                row["fired"] = len(_fired(col))
+            outs[key] = row
+        draw = dict(drawings) if isinstance(drawings, Mapping) else None
+        if draw is not None:
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds")}
+        return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
+    except Exception:                                  # noqa: BLE001
+        return {"outputs": outs, "drawings": None}
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
@@ -264,6 +378,8 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
 # ------------------------------------------------------------------------------------------------------- the words
 
 def _where(facts: Mapping[str, Any]) -> str:
+    if not all(k in facts for k in ("bars", "sym", "tf")):
+        return "this chart's bars"                 # (2026-12-10) a spec finding with no run behind it
     return f"{facts['bars']} {facts['sym']} {tf_word(facts['tf'])} bars"
 
 
@@ -285,14 +401,24 @@ def verified_line(facts: Mapping[str, Any]) -> str:
 
 
 def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
-    """The one honest line when a finding stands: what looked off, on which bars."""
-    return f"UCT's check on {_where(facts)}: {findings[0].sentence}."
+    """The one honest line when a finding stands: what looked off, on which bars. ⭐ (2026-12-09) A drawings finding is
+    ALWAYS said, in its own sentence, whatever else was found: the reply may describe a drawing the member will not see."""
+    plain = [f for f in findings if f.code not in DRAWING_CODES]
+    drawn = [f for f in findings if f.code in DRAWING_CODES]
+    parts = [f"UCT's check on {_where(facts)}: {plain[0].sentence}."] if plain else []
+    if drawn:
+        lead = "UCT's check" if plain else f"UCT's check on {_where(facts)}"
+        parts.append(f"{lead}: {drawn[0].sentence}, so any such drawing described here is not shown on the chart.")
+    return " ".join(parts)
 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
-    return (f"[{lane}:verify] UCT ran this on {_where(facts)} and it does not do what was asked: {said}. Fix exactly "
-            f"that and keep everything else.")
+    hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
+    lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
+            else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
+    return (f"[{lane}:verify] {lead} does not do what was asked: {said}. Fix exactly "
+            f"that and keep everything else.{hint}")
 
 
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
@@ -383,6 +509,7 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
                 prefix = None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.record = run_record(meta, cols, full.get("drawings"))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -400,7 +527,7 @@ _PINE_LIVE_RX = re.compile(r"\b(barstate\s*\.\s*(islast|isrealtime|islastconfirm
 
 
 def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: Any, live: bool,
-                    bars: Optional[List[Mapping[str, Any]]]) -> Verdict:
+                    bars: Optional[List[Mapping[str, Any]]], families: Sequence[str] = ()) -> Verdict:
     """Run a build through the browser's own engine bundle (``door_verify_engine``) on the chart's own bars and check it.
     ``Verdict(ran=False)`` when it cannot run here (no bundle, no bars, a refusal, a runtime-lane script). NEVER raises."""
     started = time.monotonic()
@@ -427,7 +554,10 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         cols = answer.get("columns") or {}
         prefix = answer.get("prefix") if isinstance(answer.get("prefix"), Mapping) else None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
+        if lane == "pine":
+            v.findings += check_drawings(answer.get("drawings"), families)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.record = run_record(meta, cols, answer.get("drawings"))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)
@@ -502,7 +632,8 @@ def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mappi
     checked. A script the chart hands to the runtime lane is not checked and nothing is said. NEVER raises."""
     if not isinstance(source, str) or not source.strip():
         return Verdict()
-    return _engine_verdict("pine", {"source": source}, message, chart, bool(_PINE_LIVE_RX.search(source)), bars)
+    return _engine_verdict("pine", {"source": source}, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
+                           drawing_families(source))
 
 
 def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:

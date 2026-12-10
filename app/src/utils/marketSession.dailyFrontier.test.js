@@ -26,46 +26,46 @@ describe('dailySessionsMissingForPaint', () => {
   })
 
   it('a tail at the frontier is missing nothing', () => {
-    expect(dailySessionsMissingForPaint('2026-09-09')).toBe(0)
+    expect(dailySessionsMissingForPaint('2026-09-09', 8, Date.now())).toBe(0)
   })
 
   it('one session behind = 1', () => {
-    expect(dailySessionsMissingForPaint('2026-09-08')).toBe(1)
+    expect(dailySessionsMissingForPaint('2026-09-08', 8, Date.now())).toBe(1)
   })
 
   // DISCRIMINATING: Mon 2026-09-07 is Labor Day. A weekday-only walk back from
   // Wed 09-09 lands on 09-07 at k=2 and would answer 3 for a 09-04 tail. The NYSE
   // calendar answers 2. A calendar-blind implementation reds on both lines.
   it('skips an NYSE full holiday (Labor Day, Mon 2026-09-07)', () => {
-    expect(dailySessionsMissingForPaint('2026-09-04')).toBe(2)
-    expect(dailySessionsMissingForPaint('2026-09-07')).toBe(2)   // the closure itself is not a session
+    expect(dailySessionsMissingForPaint('2026-09-04', 8, Date.now())).toBe(2)
+    expect(dailySessionsMissingForPaint('2026-09-07', 8, Date.now())).toBe(2)   // the closure itself is not a session
   })
 
   it('skips weekends: Fri 09-04 -> Thu 09-03 -> Wed 09-02', () => {
-    expect(dailySessionsMissingForPaint('2026-09-03')).toBe(3)
-    expect(dailySessionsMissingForPaint('2026-09-02')).toBe(4)
-    expect(dailySessionsMissingForPaint('2026-09-01')).toBe(5)
+    expect(dailySessionsMissingForPaint('2026-09-03', 8, Date.now())).toBe(3)
+    expect(dailySessionsMissingForPaint('2026-09-02', 8, Date.now())).toBe(4)
+    expect(dailySessionsMissingForPaint('2026-09-01', 8, Date.now())).toBe(5)
   })
 
   // The framing reserve and the whitespace seed both consume THIS list, so its
   // contents — not just its length — are load-bearing: a reserve of n against a
   // seed of m lands the first frame off by (n - m).
   it('returns the missing session DATES, ascending, ending at the frontier', () => {
-    expect(dailyMissingSessionsForPaint('2026-09-08')).toEqual(['2026-09-09'])
-    expect(dailyMissingSessionsForPaint('2026-09-04')).toEqual(['2026-09-08', '2026-09-09'])
-    expect(dailyMissingSessionsForPaint('2026-09-02')).toEqual(['2026-09-03', '2026-09-04', '2026-09-08', '2026-09-09'])
-    expect(dailyMissingSessionsForPaint('2026-09-09')).toEqual([])
+    expect(dailyMissingSessionsForPaint('2026-09-08', 8, Date.now())).toEqual(['2026-09-09'])
+    expect(dailyMissingSessionsForPaint('2026-09-04', 8, Date.now())).toEqual(['2026-09-08', '2026-09-09'])
+    expect(dailyMissingSessionsForPaint('2026-09-02', 8, Date.now())).toEqual(['2026-09-03', '2026-09-04', '2026-09-08', '2026-09-09'])
+    expect(dailyMissingSessionsForPaint('2026-09-09', 8, Date.now())).toEqual([])
   })
 
   it('is bounded by cap — a years-old tail costs O(cap), never O(years)', () => {
-    expect(dailySessionsMissingForPaint('2015-01-02', 8)).toBe(8)
-    expect(dailySessionsMissingForPaint('2015-01-02', 2)).toBe(2)
+    expect(dailySessionsMissingForPaint('2015-01-02', 8, Date.now())).toBe(8)
+    expect(dailySessionsMissingForPaint('2015-01-02', 2, Date.now())).toBe(2)
   })
 
   it('a future or malformed tail is missing nothing', () => {
-    expect(dailySessionsMissingForPaint('2099-01-01')).toBe(0)
-    expect(dailySessionsMissingForPaint(null)).toBe(0)
-    expect(dailySessionsMissingForPaint('')).toBe(0)
+    expect(dailySessionsMissingForPaint('2099-01-01', 8, Date.now())).toBe(0)
+    expect(dailySessionsMissingForPaint(null, 8, Date.now())).toBe(0)
+    expect(dailySessionsMissingForPaint('', 8, Date.now())).toBe(0)
   })
 
   // Outside RTH the frontier is the last CLOSED session, so a yesterday tail is
@@ -73,8 +73,8 @@ describe('dailySessionsMissingForPaint', () => {
   it('follows the frontier outside RTH (pre-open Wed: frontier is Tue)', () => {
     vi.setSystemTime(new Date('2026-09-09T12:00:00Z'))   // 08:00 EDT, pre-open
     expect(expectedDailyTailForPaintET()).toBe('2026-09-08')
-    expect(dailySessionsMissingForPaint('2026-09-08')).toBe(0)
-    expect(dailySessionsMissingForPaint('2026-09-04')).toBe(1)
+    expect(dailySessionsMissingForPaint('2026-09-08', 8, Date.now())).toBe(0)
+    expect(dailySessionsMissingForPaint('2026-09-04', 8, Date.now())).toBe(1)
   })
 })
 

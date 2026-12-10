@@ -1,0 +1,31 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Pine's plotarrow in the JS lane (visual step 14, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "PA-1", "mutant": "a down arrow on a zero value",
+     "file": "app/src/components/chart/engine/jsLane/prelude.js",
+     "from": "av !== null && av < 0 ? -av : null;",
+     "to": "av !== null && av <= 0 ? -av : null;",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePlotarrow.test.js", "expectRed": "failed"},
+    {"id": "PA-2", "mutant": "arrow length not scaled by the value",
+     "file": "app/src/components/chart/engine/markerPrimitive.js",
+     "from": "      m.arrowPx = arrow.min + r * (arrow.max - arrow.min)\n",
+     "to": "      m.arrowPx = arrow.max\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePlotarrow.test.js", "expectRed": "failed"},
+    {"id": "PA-3", "mutant": "the up arrows sit above the bar",
+     "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+     "from": "marker: { shape: 'arrowUp', position: 'belowBar', arrow } },",
+     "to": "marker: { shape: 'arrowUp', position: 'aboveBar', arrow } },",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePlotarrow.test.js", "expectRed": "failed"},
+    {"id": "PA-4", "mutant": "the painted up arrow grows from the high",
+     "file": "app/src/components/chart/engine/markerPrimitive.js",
+     "from": "  const ref = up ? (Number.isFinite(bar.low) ? bar.low : bar.value)",
+     "to": "  const ref = up ? (Number.isFinite(bar.high) ? bar.high : bar.value)",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePlotarrow.test.js", "expectRed": "failed"},
+    {"id": "PA-5", "mutant": "the up and down arrows scale separately",
+     "file": "app/src/components/chart/engine/markerPrimitive.js",
+     "from": "    const src = scaleColumn || column\n",
+     "to": "    const src = column\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePlotarrow.test.js", "expectRed": "failed"}
+  ]
+}

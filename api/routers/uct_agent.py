@@ -279,7 +279,22 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"shortcut_targets": True} if turn.shortcut_targets_enabled() else {}),
             # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
-            **({"plan_repair": True} if turn.plan_repair_enabled() else {})}
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
+            # R1 RAIL CHALLENGE (UCT_AGENT_RAIL_REPAIR_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
+            **({"rail_repair": True} if turn.rail_repair_enabled() and user.get("role") == "admin" else {}),
+            # GAP 2 REVERT EXCEPTION (UCT_AGENT_REVERT_EXCEPTION_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
+            **({"revert_exception": True} if turn.revert_exception_enabled() and user.get("role") == "admin" else {}),
+            # target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF; turn.target_roles_enabled): ABSENT while off
+            **({"target_roles": True} if turn.target_roles_enabled() else {}),
+            # v2 structured ask (UCT_AGENT_V2_ASK_ENABLED, default OFF; turn_v2.ask_enabled): ABSENT while off, so the browser's v2
+            # step result never says `asked` and its body is master's (AUDIT B1, #4368)
+            **({"v2_ask": True} if turn_v2.ask_enabled() else {}),
+            # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
+            # while off, so the browser's v2 step path is unchanged
+            **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {}),
+            # v2 fast-path yield (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED exactly "1", default off; planner v2 only): ABSENT otherwise, so this body
+            # is master's whenever it is off or the planner is v1
+            **({"v2_fastpath": "yield"} if turn_v2.planner() == "v2" and turn_v2.fastpath_mode() == "yield" and turn_v2.ask_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:
@@ -341,9 +356,14 @@ class StepIn(BaseModel):
     result: Optional[Any] = None
     isolated: Optional[bool] = None
     added: Optional[list] = None                       # refs a DONE step created (a new chart): [{ref, kind, label}]
+    #: ONE QUESTION A TURN: a browser screen asked the member a question for this step (turn_v2._send_group ends the turn)
+    asked: Optional[bool] = None
     #: Research S4-1: the server result-store refs a STUDY step produced (rs:<turn>:<node>), never values. Validated
     #: and capped by `_study_refs`; the model's view of them is study.forward's, read from the caller's own store.
     study_refs: Optional[list] = None
+    #: AUDIT-2 P2 / W1 (12-09): a refused step the browser's excluded-chart gate left out before it ran (steps.runGroup). The
+    #: member was told by the gate's own line, so turn_v2 gives it no Not-done line. Only `true` is kept (the key is dropped else).
+    excluded: Optional[bool] = None
 
 
 #: a study result ref (study/store.ref_for): rs:<turn id>:<node id>; at most STUDY_REFS_MAX per step
@@ -456,9 +476,13 @@ def agent_turn_step(body: StepIn, user: dict = Depends(require_admin_dark)):
     if not entry or entry[1] != str(user["id"]):
         raise HTTPException(status_code=404, detail="No step is waiting for that turn.")
     res = body.model_dump()
+    if res.get("asked") is not True:
+        res.pop("asked", None)                         # ONE QUESTION A TURN: only a step a screen asked about carries it
     refs = _study_refs(res.pop("study_refs", None))
     if refs:
         res["study_refs"] = refs
+    if res.get("excluded") is not True:
+        res.pop("excluded", None)
     res["result"], dropped = agent._strip_isolated(res.get("result"))
     if res["result"] is agent._DROPPED:
         res["result"] = None
@@ -604,6 +628,11 @@ def agent_turn_stream(body: TurnIn, background: BackgroundTasks, user: dict = De
                              background=background)
 
 
+def _with_conversation(on_event, cid: str):
+    """planner v2's event sink with the turn's conversation id on every `step` event (other events unchanged)."""
+    return lambda e: on_event({**e, "conversationId": cid} if isinstance(e, dict) and e.get("t") == "step" else e)
+
+
 def _turn(body: TurnIn, background: BackgroundTasks, user: dict, on_event=None, on_expired=None) -> dict:
     """⭐ PHASE 0B ADMISSION, in order: the member's in-flight slot and the request-rate windows
     (limits.py — a reroute continues its request and takes no new window place), then the existing
@@ -746,6 +775,10 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
         token, v2 = _v2_register(uid)
         v2["step_groups"] = body.stepGroups is True
         clock.on_expire(lambda: _v2_unregister(token))
+        # CONTINUITY (V2-FUNDAMENTALS-1208 gap 2): each step event names the chat, so the receipts the browser records WHILE
+        # the turn runs land in it (on a new chat the browser has no id until the final event; a record without one opens
+        # another chat, and the next turn's history would miss what this turn did)
+        on_event = _with_conversation(on_event, cid)
     # The browser's NL-1 repair (useAgent.js) IGNORES a failed repair and goes on with its first plan: the member never
     # sees that failure, so it is never written to the transcript (the chat on reload and the next turn's history must
     # match what the member saw). Every other failure is shown to the member and stored.
@@ -763,6 +796,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                     turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
                                  reroute=body.reroute,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
+                                 repair_admin=user.get("role") == "admin",
                                  headline=headline, answer_only=answer_only, v2=v2, ref_targets=body.refTargets,
                                  **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:

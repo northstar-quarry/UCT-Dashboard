@@ -1,0 +1,54 @@
+/* Widget settings → Board: Colors, then one list of looks, then Customize. UCT Signature: graphite ground,
+   gold only on focus; the chosen look is marked by a lighter row and a check. */
+.page { display: flex; flex-direction: column; gap: 14px; }
+.card { padding: 0 14px; }
+.row { min-height: 54px; gap: 16px; padding: 8px 0; }
+.rowText { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.rowHint { font-size: 11px; color: #8f8b82; line-height: 1.35; }
+
+.label { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--menu-text, #ededed); margin: 0 2px 6px; }
+.label span { font-size: 11px; font-weight: 400; color: #8f8b82; }
+
+.list { padding: 4px; display: flex; flex-direction: column; gap: 1px; }
+.listLabel { font-size: 11px; color: #8f8b82; padding: 10px 8px 4px; }
+.lookRow { display: flex; align-items: center; gap: 6px; border-radius: 7px; padding-right: 8px; }
+.lookRow:hover { background: #1a1b1f; }
+.lookRowOn, .lookRowOn:hover { background: #222328; }
+.lookPick {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px 4px 6px 6px;
+  border: none; background: none; cursor: pointer; text-align: left; color: inherit;
+}
+.lookPick:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; border-radius: 7px; }
+.thumb { flex: 0 0 64px; width: 64px; border-radius: 5px; overflow: hidden; }
+.lookText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lookName { font-size: 12.5px; font-weight: 600; color: var(--menu-text, #ededed); }
+.lookBlurb { font-size: 11px; color: #8f8b82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.check { flex-shrink: 0; color: var(--menu-text, #ededed); }
+
+.rowBtn {
+  flex-shrink: 0; height: 24px; padding: 0 10px; border: 1px solid #33343a; border-radius: 6px; background: transparent; cursor: pointer;
+  font-size: 11.5px; font-weight: 500; color: var(--menu-text, #ededed); white-space: nowrap;
+}
+.rowBtn:hover:not(:disabled) { background: #2a2b30; }
+.rowBtn:disabled { opacity: 0.45; cursor: default; }
+.rowBtn:focus-visible, .del:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.saveForm { display: flex; gap: 4px; flex-shrink: 0; }
+.saveInput {
+  width: 130px; height: 24px; box-sizing: border-box; padding: 0 8px; border: 1px solid #33343a; border-radius: 6px;
+  background: #18191d; color: var(--menu-text, #ededed); font-size: 11.5px;
+}
+.saveInput:focus { outline: none; border-color: #5a5b60; }
+.del { flex-shrink: 0; width: 24px; height: 24px; border: none; border-radius: 5px; background: none; color: #8f8b82; cursor: pointer; font-size: 11px; }
+.del:hover { color: var(--menu-text, #ededed); background: #2a2b30; }
+
+.more { border-top: 1px solid var(--menu-divider, #232429); padding-top: 2px; }
+.moreBtn {
+  width: 100%; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 2px;
+  background: none; border: none; cursor: pointer; text-align: left;
+  font-size: 12.5px; font-weight: 600; color: var(--menu-text, #ededed);
+}
+.moreBtn:disabled { cursor: default; }
+.moreBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; border-radius: 4px; }
+.moreSub { flex: 1 1 auto; font-size: 11px; font-weight: 400; color: #8f8b82; }
+.chev { color: #a9a59b; transition: transform 0.14s ease; }
+.chevOpen { color: #a9a59b; transform: rotate(180deg); transition: transform 0.14s ease; }

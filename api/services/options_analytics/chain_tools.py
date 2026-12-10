@@ -126,12 +126,13 @@ def contract_history(sym: str, occ: str, *, today: Optional[_dt.date] = None) ->
     today = today or _dt.datetime.now(_ET).date()
     bars = _bars(occ.upper(), (today - _dt.timedelta(days=CONTRACT_HISTORY_DAYS)).isoformat(),
                  today.isoformat()) or []
+    from api.services.massive import agg_bar_session_date as _session_date
     pts = []
     for b in bars:
-        try:
-            d = _dt.datetime.fromtimestamp(int(b["t"]) / 1000, _dt.timezone.utc).astimezone(_ET).date().isoformat()
-        except (KeyError, TypeError, ValueError, OSError):
+        _d = _session_date(b)   # the session's date, never the stamp's New York date
+        if _d is None:
             continue
+        d = _d.isoformat()
         pts.append({"date": d, "open": b.get("o"), "high": b.get("h"), "low": b.get("l"),
                     "close": b.get("c"), "volume": b.get("v")})
     return {"symbol": sym, "contract": occ.upper(), **parsed, "label": "vendor",

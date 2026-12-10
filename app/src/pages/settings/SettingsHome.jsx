@@ -1,7 +1,9 @@
 // The Settings overview home (owner's pick B, 2026-12-06). One screen that says how everything is set, grouped the
 // way the sidebar thinks (You / Tools / Connected), with the few things worth fixing on top. A tile opens its page.
 // Colours come from the app theme tokens, so a light theme gets a light home.
+import { useState } from 'react'
 import UIcon from '../../components/ui/UIcon'
+import { useAvatarUrl, initialsOf } from './useAvatar'
 import styles from './SettingsHome.module.css'
 
 const GROUPS = [
@@ -10,22 +12,31 @@ const GROUPS = [
   { id: 'connected', label: 'Connected' },
 ]
 
-function initials(name) {
-  return String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || '?'
-}
-
-export default function SettingsHome({ sections, status, needs, user, planLine, onGo, changed = [], onReset = null }) {
+export default function SettingsHome({ sections, status, needs, user, planLine, onGo, onPermission, changed = [], onReset = null }) {
   const name = user?.display_name || user?.full_name || 'Your account'
+  const [avatarUrl] = useAvatarUrl(user?.id)
+  const [asking, setAsking] = useState(false)
+  // "Allow" asks the browser right here (the one click it promises) instead of sending the member to another page.
+  const act = async (n) => {
+    if (n.ask === 'notifications' && typeof window !== 'undefined' && 'Notification' in window) {
+      setAsking(true)
+      try { onPermission?.(await window.Notification.requestPermission()) } catch { onGo(n.section, n.card) }
+      finally { setAsking(false) }
+      return
+    }
+    onGo(n.section, n.card)
+  }
   return (
     <div className={styles.home}>
       <div className={styles.hero}>
         <div className={`${styles.card} ${styles.me}`}>
-          {user?.avatar_url
-            ? <img className={styles.ava} src={user.avatar_url} alt="" />
-            : <span className={styles.ava} aria-hidden="true">{initials(name)}</span>}
+          {avatarUrl
+            ? <img className={styles.ava} src={avatarUrl} alt="" />
+            : <span className={styles.ava} aria-hidden="true">{initialsOf(name)}</span>}
           <div className={styles.meText}>
             <div className={styles.name}>{name}</div>
-            <div className={styles.dim}>{planLine}</div>
+            {user?.email && user.email !== name && <div className={styles.dim}>{user.email}</div>}
+            <div className={styles.plan}>{planLine}</div>
           </div>
           <button type="button" className={styles.btn} onClick={() => onGo('account', 'profile')}>Edit profile</button>
         </div>
@@ -35,14 +46,14 @@ export default function SettingsHome({ sections, status, needs, user, planLine, 
             <span>{needs.length ? 'Needs you' : 'All set'}</span>
             {needs.length > 0 && <span className={styles.count}>{needs.length}</span>}
           </div>
-          {needs.length === 0 && <div className={styles.dim}>Nothing needs your attention.</div>}
+          {needs.length === 0 && <div className={styles.dim}>Nothing needs your attention. Sign-in, alerts and email are in order.</div>}
           {needs.map((n) => (
             <div key={n.id} className={styles.need}>
               <div className={styles.needText}>
                 <div>{n.title}</div>
                 <div className={styles.dim}>{n.detail}</div>
               </div>
-              <button type="button" className={`${styles.btn} ${styles.pri}`} onClick={() => onGo(n.section, n.card)}>{n.action}</button>
+              <button type="button" className={`${styles.btn} ${styles.pri}`} disabled={asking && !!n.ask} onClick={() => act(n)}>{n.action}</button>
             </div>
           ))}
         </div>
@@ -58,13 +69,13 @@ export default function SettingsHome({ sections, status, needs, user, planLine, 
               {list.map((s) => (
                 <button key={s.id} type="button" className={styles.tile} onClick={() => onGo(s.id)}>
                   <span className={styles.tileHead}>
-                    <span className={styles.ic} aria-hidden="true"><UIcon name={s.icon} size={13} /></span>
-                    <span className={styles.tileTitle}>{s.label}</span>
+                    <span className={styles.ic} aria-hidden="true"><UIcon name={s.icon} size={15} gold={false} /></span>
+                    <span className={styles.go} aria-hidden="true"><UIcon name="chevronRight" size={14} gold={false} /></span>
                   </span>
+                  <span className={styles.tileTitle}>{s.label}</span>
                   <span className={styles.lines}>
                     {(status[s.id] || []).map((line, i) => <span key={i} className={i ? styles.dim : undefined}>{line}</span>)}
                   </span>
-                  <span className={styles.go} aria-hidden="true">{s.desc ? `${s.desc} →` : '→'}</span>
                 </button>
               ))}
             </div>

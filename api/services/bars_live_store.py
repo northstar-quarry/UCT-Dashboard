@@ -248,6 +248,17 @@ LIVE_LATE_S = float(os.environ.get("BARS_LIVE_LATE_S", "30"))
 #: tf ("1" / "5") -> sym -> the start (unix s) of the newest row this tier wrote whole for it (`_write_rows`).
 _own_last: dict[str, dict[str, int]] = {"1": {}, "5": {}}
 _late = {"rows": 0, "refused_tickers": 0, "unnamed_batches": 0}
+#: (2026-12-08, the switch-on read for the stream's no-trade watermark) HOW late, past the LIVE_LATE_S margin, each
+#: `late_rows` row was (its bucket's end + LIVE_LATE_S -> the write), per tf: "<=15" .. ">300" seconds.
+LATE_PAST_EDGES_S = (15, 30, 60, 120, 300)
+_late_past = {tf: {k: 0 for k in [f"<={e}" for e in LATE_PAST_EDGES_S] + [f">{LATE_PAST_EDGES_S[-1]}"]} for tf in ("1", "5")}
+
+
+def _late_past_key(past_s: float) -> str:
+    for e in LATE_PAST_EDGES_S:
+        if past_s <= e:
+            return f"<={e}"
+    return f">{LATE_PAST_EDGES_S[-1]}"
 
 
 def _now_wall() -> float:
@@ -284,6 +295,7 @@ def _note_written(tf: str, rows: list, skip=frozenset()) -> None:
                 # last ten minutes: a repair's history is not lateness): the proof had already vouched for it
                 if sym in covered and now - 600 <= ts + step < floor:
                     _late["rows"] += 1
+                    _late_past[tf][_late_past_key(floor - (ts + step))] += 1
 
 
 def proven_through_s(ticker: str, tf: str = "5") -> Optional[int]:
@@ -325,6 +337,77 @@ def daily_alive() -> bool:
         return _view.daily_alive()
     t = _state["daily_last_ok_mono"]
     return t is not None and (_now_mono() - t) <= DAILY_ALIVE_S
+
+
+# ⛔⛔ (2026-12-10, the ticker sweep) THE DAILY POLL'S LAST SUCCESS OUTLIVES THIS PROCESS. `daily_last_ok_wall` lived only
+# in the memory of the process that polls, and the poll stops at 20:00 ET. So a bars-api restart after 20:00 (and any
+# follower process) knew of no success until 04:00 the next session, `bars_fetch._wm_daily_poll_settled` said "not
+# settled", the W/M overlay never ran, and every symbol's FIRST W/M answer all night was the stored table: completed
+# weeks frozen as their first partial bar, replaced on the chart a moment later. Measured on production 2026-12-10
+# 03:00Z: 30 of 40 random symbols outside the W pack answered 1 to 4 wrong completed weeks first (XLPD's week of
+# 12-04 closed 36.79, really 34.30). The success is kept in bars.db, so it travels with the rows it vouches for: a
+# fresh or replaced database has none, and unknown still reads as not settled.
+_DAILY_OK_DDL = ("CREATE TABLE IF NOT EXISTS live_daily_ok ("
+                 "id INTEGER PRIMARY KEY CHECK (id = 1), wall REAL NOT NULL)")
+#: seconds between saves (the poll succeeds every DAILY_POLL_S)
+DAILY_OK_SAVE_S = 60.0
+#: ⛔ seconds the save may wait, for the store's write lock and again for SQLite's. It runs in the thread that takes the
+#: poll's reports: a wait of DAILY_ALIVE_S there (the tier's busy timeout alone is 30 s) would read as a dead poll and
+#: turn daily coverage off mid-session. A save that cannot have the lock is dropped; the next report tries again.
+DAILY_OK_WAIT_S = 1.0
+#: seconds a read of the saved value is held (a process that does not poll asks on every W/M read)
+DAILY_OK_READ_S = 30.0
+_daily_ok = {"saved_mono": None, "read_mono": None, "read": None}
+
+
+def _save_daily_ok(wall: float) -> bool:
+    """Keep the poll's success for the processes after this one, at most every DAILY_OK_SAVE_S. Never raises."""
+    now = _now_mono()
+    last = _daily_ok["saved_mono"]
+    if last is not None and now - last < DAILY_OK_SAVE_S:
+        return False
+    from api.services import bars_sqlite
+    try:
+        if not bars_sqlite._WRITE_LOCK.acquire(timeout=DAILY_OK_WAIT_S):
+            return False
+        c = busy = None
+        try:
+            c = bars_sqlite._conn()
+            busy = int(c.execute("PRAGMA busy_timeout").fetchone()[0])
+            c.execute(f"PRAGMA busy_timeout={int(DAILY_OK_WAIT_S * 1000)}")
+            c.execute(_DAILY_OK_DDL)
+            c.execute("INSERT OR REPLACE INTO live_daily_ok(id, wall) VALUES (1, ?)", (float(wall),))
+            c.commit()
+        finally:
+            try:
+                bars_sqlite._rollback_quietly(c)       # a save that failed leaves no transaction open on this thread
+                if busy is not None:
+                    c.execute(f"PRAGMA busy_timeout={busy}")
+            finally:
+                bars_sqlite._WRITE_LOCK.release()
+        _daily_ok["saved_mono"] = now
+        return True
+    except Exception as e:  # noqa: BLE001 - this process still knows; only a later one would not
+        _log.warning("[bars-live] daily success save failed: %s", e)
+        return False
+
+
+def daily_last_ok_wall() -> Optional[float]:
+    """When (unix s) the daily poll last succeeded: this process's own success, the leader's (a follower), or the one
+    saved in bars.db by a process before this one. None: unknown."""
+    wall = _view.view().get("daily_last_ok_wall") if _view is not None else _state["daily_last_ok_wall"]
+    if wall is not None:
+        return float(wall)
+    now = _now_mono()
+    if _daily_ok["read_mono"] is None or now - _daily_ok["read_mono"] >= DAILY_OK_READ_S:
+        from api.services import bars_sqlite
+        try:
+            row = bars_sqlite._conn().execute("SELECT wall FROM live_daily_ok WHERE id = 1").fetchone()
+            _daily_ok["read"] = float(row[0]) if row else None
+        except Exception:  # noqa: BLE001 - no table: a fresh or replaced database
+            _daily_ok["read"] = None
+        _daily_ok["read_mono"] = now
+    return _daily_ok["read"]
 
 
 def covered(ticker: str, tf: str) -> bool:
@@ -604,6 +687,12 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
                 continue  # a bucket the stream does not fully own
             row = (sym, ts, float(o), float(h), float(l), float(c), int(v or 0))
             clean.append(row)
+        # (review of #4433, F3) a row of a bucket OLDER than the ticker's newest written one: a late minute rebuilt it
+        # (bars_live_ingest RETIRED_BUCKETS, or the bucket just before the newest, seconds late). Its derived 15m/30m/60m
+        # are re-derived after the write where a stored derived bucket NEWER than the one containing it exists
+        # (`_derived_stale_for`: the read path re-derives only from each tier's newest stored bucket onward).
+        own5 = _own_last["5"]
+        rewritten = [(r_[0], r_[1]) for r_ in clean if r_[1] < own5.get(r_[0], r_[1])]
         b0 = min_ts - BUCKET_S
         moved_b0 = set()
         for m in payload.get("minutes") or ():
@@ -627,6 +716,10 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
     n = _write_rows("5", clean) if clean else 0
     if rebuild:
         n += _write_b0(rebuild, epoch)
+    for sym_, ts_ in rewritten:
+        if _derived_stale_for(sym_, ts_):
+            _rederive_rewritten(sym_, ts_)
+    _queue_late_repairs(payload.get("repair"), min_ts)
     with _lock:
         _state["rows_written"] += n
         # ⛔ Only now (this push's buckets are on disk) may the proof cover them (review of #2708, round 2): set before the
@@ -1025,13 +1118,152 @@ def _write_b0(syms: Iterable[str], epoch) -> int:
         return _write_rows("5", rows) if rows else 0
 
 
+# ── LATE MINUTES (review of #4433): a rebuilt bucket's derived tiers, and same-day repair of one the stream cannot rebuild ──
+#: (F2) The forwarder asks for a bucket it could not rebuild (a late minute older than its retired window: `repair` in
+#: the push). It is re-read from the vendor through the premarket re-heal's own path (`_reheal_one`: the vendor's 5m,
+#: material differences only, undo-logged, paced by the settle's token bucket), on one worker thread, so the bar heals
+#: within minutes instead of at the night's settle. Bounded and deduped.
+LATE_REPAIR_MAX = 5000
+_late_q: list = []
+_late_q_set: set = set()
+_late_q_lock = threading.Lock()
+_late_wake = threading.Event()
+_late_worker: dict = {"thread": None}
+_late_fix = {"queued": 0, "repaired": 0, "unchanged": 0, "failed": 0, "dropped": 0, "refused": 0, "rederived": 0}
+
+
+def _rederive_rewritten(sym: str, ts: int) -> int:
+    """(F3) A 5m bucket OLDER than the derived tiers' newest was rewritten: the read path derives 15m/30m/60m only from
+    each tier's newest stored bucket onward, so the stored derived buckets that CONTAIN it are re-derived here from the
+    stored 5m (`_settle_rederive`: only series the store holds, material differences only). Never raises."""
+    try:
+        d, _held, _clean = _settle_rederive(sym, int(ts), int(ts) + BUCKET_S, _now_wall())
+    except Exception as e:  # noqa: BLE001 - the 5m write stands; the night's settle re-derives the day
+        _log.warning("[bars-live] re-derive after a rebuilt bucket %s %s failed: %s", sym, ts, e)
+        return 0
+    if d:
+        with _lock:
+            _late_fix["rederived"] += d
+    return d
+
+
+def _derived_stale_for(sym: str, ts: int) -> bool:
+    """(F3) Would the read path leave a derived bucket containing 5m `ts` as it is? True when, for any of 15m/30m/60m,
+    the NEWEST STORED bucket of that tier is newer than the one containing `ts` (the read derives only from the newest
+    stored bucket onward). Never raises (unreadable: True, the re-derive itself decides)."""
+    from api.services import bars_fetch, bars_sqlite
+    try:
+        for tf in ("15", "30", "60"):
+            last = bars_sqlite.get_last_ts(sym, tf)
+            if last is not None and bars_fetch._derived_bucket_start(tf, int(ts)) < int(last):
+                return True
+        return False
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _queue_late_repairs(asks, min_ts: int) -> None:
+    """(F2) The push's repair asks: buckets of this epoch the stream owns, on the 5m grid; queued once each."""
+    if not asks:
+        return
+    added = False
+    with _late_q_lock:
+        for a in asks:
+            try:
+                sym, ts = str(a[0]).upper(), int(a[1])
+            except Exception:  # noqa: BLE001
+                _late_fix["refused"] += 1
+                continue
+            if ts < min_ts or ts % BUCKET_S or not sym:
+                _late_fix["refused"] += 1
+                continue
+            if (sym, ts) in _late_q_set:
+                continue
+            if len(_late_q) >= LATE_REPAIR_MAX:
+                _late_fix["dropped"] += 1
+                continue
+            _late_q.append((sym, ts))
+            _late_q_set.add((sym, ts))
+            _late_fix["queued"] += 1
+            added = True
+        if added and LATE_REPAIR_THREAD and (_late_worker["thread"] is None or not _late_worker["thread"].is_alive()):
+            t = threading.Thread(target=_cpu_pin.bg(_late_repair_loop), daemon=True, name="bars-live-late-repair")
+            _late_worker["thread"] = t
+            t.start()
+    if added:
+        _late_wake.set()
+
+
+#: (tests) False: no worker thread is started; `late_repair_drain()` runs the queue on the caller's thread.
+LATE_REPAIR_THREAD = True
+
+
+def late_repair_one(sym: str, ts: int) -> dict:
+    """(F2) Re-read one 5m bucket from the vendor and write it if it differs materially (`_reheal_one`), then re-derive
+    the derived buckets containing it (`_rederive_rewritten`: the re-heal re-derives only buckets that END by its
+    range)."""
+    out = _reheal_one(sym, "5", int(ts), int(ts) + BUCKET_S)
+    if out.get("replaced"):
+        _rederive_rewritten(sym, ts)
+    return out
+
+
+def _late_repair_next():
+    with _late_q_lock:
+        item = _late_q.pop(0) if _late_q else None
+        if item is not None:
+            _late_q_set.discard(item)
+    return item
+
+
+def _late_repair_run(item) -> None:
+    try:
+        out = late_repair_one(*item)
+        key = "repaired" if out.get("replaced") else "unchanged"
+    except Exception as e:  # noqa: BLE001 - one bucket's failure never stops the queue
+        key = "failed"
+        from api.services.log_redaction import redact
+        _log.warning("[bars-live] late repair %s %s failed: %s", item[0], item[1], redact(str(e)))
+    with _lock:
+        _late_fix[key] += 1
+
+
+def late_repair_drain() -> int:
+    """Run every queued repair on this thread (tests, and an operator's manual drain). Returns how many ran."""
+    n = 0
+    while True:
+        item = _late_repair_next()
+        if item is None:
+            return n
+        _late_repair_run(item)
+        n += 1
+
+
+def _late_repair_loop() -> None:
+    while True:
+        item = _late_repair_next()
+        if item is None:
+            _late_wake.clear()
+            if not _late_wake.wait(60):
+                with _late_q_lock:
+                    if not _late_q:
+                        _late_worker["thread"] = None
+                        return
+            continue
+        _late_repair_run(item)
+
+
 def _write_rows(tf: str, rows: list[tuple]) -> int:
     """One transaction for the whole batch, through the store's own write path so the
     impossible-bar gate still applies."""
     from api.services import bars_sqlite
+    from api.services.bars_fetch import _px
     by_sym: dict[str, list[dict]] = {}
     for sym, ts, o, h, l, c, v in rows:
-        by_sym.setdefault(sym, []).append({"t": ts, "o": o, "h": h, "l": l, "c": c, "v": v})
+        # ⛔ (2026-12-10, the ticker sweep) EVERY LIVE ROW AT THE STORE'S GRAIN (`bars_fetch.PRICE_DP`), as every provider
+        # row is. The feed's price went in as received (28.836561), so the served candle differed from the device's own
+        # (28.8366: app/src/data/deviceStore/price.js mirrors this grain) and the chart redrew it after the first paint.
+        by_sym.setdefault(sym, []).append({"t": ts, "o": _px(o), "h": _px(h), "l": _px(l), "c": _px(c), "v": v})
     # ⛔ A row the store refused (the impossible-bar gate) must never be vouched for by the per-ticker proof, and ONE
     # refused ticker must not cost the others theirs (review of #2738: a 1m push is the covered universe in one batch;
     # skipping the whole batch put every liquid name on the 30 s floor). The store names the refused tickers; a store
@@ -1634,6 +1866,7 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
     """Today's daily bar per ticker from the provider's whole-market snapshot `day`.
     A ticker with no regular-session print yet (zeros) gets no row: its newest stored
     daily bar (yesterday) is then the truth, exactly as the provider's daily series."""
+    from api.services.bars_fetch import _px
     from api.services.vendor_symbols import app_symbol
     out = []
     for t in tickers:
@@ -1646,6 +1879,7 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
             o, h, l, c, v = (float(day.get(k) or 0) for k in ("o", "h", "l", "c", "v"))
         except (TypeError, ValueError):
             continue
+        o, h, l, c = _px(o), _px(h), _px(l), _px(c)   # the store's grain, so `_seed_last_from_store` compares like with like
         if not sym or min(o, h, l, c) <= 0:
             continue
         out.append((sym, today_ymd, o, h, l, c, int(v)))
@@ -1766,9 +2000,10 @@ def apply_daily_report(msg) -> None:
     with _lock:
         _daily_seen.update(payload or ())
         _state["daily_last_ok_mono"] = _now_mono()
-        _state["daily_last_ok_wall"] = time.time()
+        wall = _state["daily_last_ok_wall"] = time.time()
         _state["daily_rows_written"] += int(n or 0)
         _state["daily_polls"] += 1
+    _save_daily_ok(wall)
 
 
 def _daily_listener(q) -> None:
@@ -3068,6 +3303,21 @@ def _settle_loop() -> None:
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
                     spike_backfill_step(now)
+            # the settled night's fill of the bars every ticker lacks (off unless BARS_NIGHT_FILL is set)
+            from api.services import bars_night_fill as _night
+            _ymd_due = _night.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _night.run_night(_ymd_due)
+            # then the 15m / 30m / 60m bars that reach past our own 5m (BARS_OWN_WICKS: dry, the default; 1; undo; or 0)
+            from api.services import bars_own_wicks as _own
+            _ymd_due = _own.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _own.run(_ymd_due)
+            # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
+            from api.services import bars_vendor_check as _vcheck
+            _ymd_due = _vcheck.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _vcheck.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
@@ -3438,11 +3688,25 @@ def status() -> dict:
                             member_empty_refused=_member_guard["empty_refused"])
         s["checkpoint"] = {k: v for k, v in _ckpt.items() if k != "last_mono"}
         s["late_rows"] = _late["rows"]
+        s["late_minute_fix"] = dict(_late_fix, pending=len(_late_q))
+        s["late_rows_past_s"] = {tf: dict(h) for tf, h in _late_past.items()}
         s["proof_refused_tickers"] = _late["refused_tickers"]
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
         s["live_late_s"] = LIVE_LATE_S
         s["settle"] = dict(_settle, enabled=SETTLE_ENABLED)
+        try:
+            from api.services import bars_night_fill as _night
+            s["night_fill"] = _night.status()
+            from api.services import bars_vendor_check as _vcheck
+            s["vendor_check"] = _vcheck.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
+        try:
+            from api.services import split_auto
+            s["split_auto"] = split_auto.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
         if enabled1():
             m1 = {k: v for k, v in _s1.items() if k != "m1_last_push_mono"}
             m1.update(covered1=len(_covered1), gap1_pending=len(_gap1_from),
@@ -3468,6 +3732,7 @@ def _reset_for_tests() -> None:
     _restored = None
     _view = None
     _ckpt.update({"last_mono": None, "saves": 0, "save_errors": 0, "loaded": None, "adopted": 0})
+    _daily_ok.update(saved_mono=None, read_mono=None, read=None)
     with _lock:
         for k in _state:
             _state[k] = 0 if isinstance(_state[k], int) and k not in (
@@ -3506,6 +3771,11 @@ def _reset_for_tests() -> None:
                         started_at=None, finished_at=None, dry=None)
         _member_guard.update(empty_refused=0)
         _late.update(rows=0, refused_tickers=0, unnamed_batches=0)
+        for _k in _late_fix:
+            _late_fix[_k] = 0
+        for _h in _late_past.values():
+            for _k in _h:
+                _h[_k] = 0
         _settle_bucket.update(tokens=None, at=None)
         _settle.update(done_ymd=None, running=False, tickers=0, changed_tickers=0, rows_replaced=0, rows_immaterial=0,
                        seals_touched=0,
@@ -3513,3 +3783,6 @@ def _reset_for_tests() -> None:
         _reheal.update(running=False, day=None, slot=None, slots_done=[], passes=0, yielded=0, skipped_busy=0,
                        ended=None, started_at=None, finished_at=None, last=None, **{k: 0 for k in _REHEAL_COUNTS})
     _m1_wakeup.clear()
+    with _late_q_lock:
+        _late_q.clear()
+        _late_q_set.clear()

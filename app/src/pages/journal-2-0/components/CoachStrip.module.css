@@ -129,3 +129,28 @@
     flex: 1 1 auto;
   }
 }
+
+/* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
+   text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page
+   itself is unchanged. ── */
+:global([data-jboard-part]) .row {
+  border-color: transparent;
+  border-radius: 7px;
+  background: rgba(248, 247, 243, 0.035);
+}
+:global([data-jboard-part]) .openBtn,
+:global([data-jboard-part]) .actionBtn {
+  border-color: transparent;
+  border-radius: 7px;
+  background: rgba(248, 247, 243, 0.06);
+}
+:global([data-jboard-part]) .openBtn:hover,
+:global([data-jboard-part]) .actionBtn:hover {
+  border-color: transparent;
+  color: #f8f7f3;
+  background: rgba(248, 247, 243, 0.11);
+}
+:global([data-jboard-part]) .warning {
+  border-left-color: #a9a59b;
+  background: rgba(248, 247, 243, 0.035);
+}

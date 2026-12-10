@@ -1,0 +1,15 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "CENSUS-CAUSE: a v3/v4 bare `security(...)` that `securityAsNode` declines is stamped with the same cause `request.security` gets (`securityDeclineReason`), instead of refusing unstamped as `pine:request|security`.",
+ "mutants": [
+  {
+   "id": "S1",
+   "mutant": "the bare legacy site no longer asks securityDeclineReason (the unstamped refusal returns)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (name === 'security') {\n        const decline = this.securityDeclineReason(node)",
+   "to": "      if (name === 'never') {\n        const decline = this.securityDeclineReason(node)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/censusCause.test.js",
+   "expectRed": "a v4 bare security() the door declines names why"
+  }
+ ]
+}

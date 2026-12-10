@@ -60,7 +60,7 @@ describe('`clockFns.js` — the arithmetic, against instants written out by hand
     expect(canonicalZone('UTC-5')).toBe('fixed:-300')
     expect(canonicalZone('GMT+0530')).toBe('fixed:330')
     expect(canonicalZone('GMT+5:30')).toBe('fixed:330')
-    expect(canonicalZone('Asia/Tokyo')).toBe(null)
+    expect(canonicalZone('Asia/Tokyo')).toBe('iana:Asia/Tokyo')
     expect(canonicalZone('UTC+15')).toBe(null)
   })
   it('`timestamp` in New York reads EST in winter and EDT in summer, before 1990 too', () => {
@@ -120,8 +120,41 @@ describe('⭐⭐ `timestamp` in the run', () => {
     expect(o[0]).toBe(Date.UTC(2024, 0, 2, 15))
   })
   it('⛔ a zone this engine does not answer for refuses by name', () => {
-    const r = refusalOf(`${HEAD5}${STATE}plot(timestamp("Asia/Tokyo", 2024, 1, 2, 10, 0) + x)\n`)
-    expect(r.message).toMatch(/Asia\/Tokyo/)
+    const r = refusalOf(`${HEAD5}${STATE}plot(timestamp("Mars/Olympus_Mons", 2024, 1, 2, 10, 0) + x)\n`)
+    expect(r.message).toMatch(/Mars\/Olympus_Mons/)
+  })
+  it('census-fn2: any IANA zone is served, at its own offset (hand-written UTC instants)', () => {
+    const [o] = runAll(`${HEAD5}${STATE}plot(timestamp("Asia/Tokyo", 2024, 1, 2, 10, 0) + x * 0)\n`)
+    expect(o[0]).toBe(Date.UTC(2024, 0, 2, 1, 0))
+    const [p, q] = runAll(`${HEAD5}${STATE}s = timestamp("Europe/Sofia", year, month, dayofmonth, 16, 30)\nplot(s + x * 0)\nplot(hour(time, "Europe/Sofia") + x * 0)\n`)
+    expect(p[0]).toBe(Date.UTC(2024, 0, 2, 14, 30))   // EET, UTC+2 in January
+    expect(q[0]).toBe(16)                             // 14:30 UTC is 16:30 in Sofia
+  })
+})
+
+describe('census-fn2 — `clockFns.js` over an IANA zone, against offsets written out by hand', () => {
+  it('canonicalises an Area/Location name the database holds; never an abbreviation or an unknown name', () => {
+    expect(canonicalZone('Europe/Sofia')).toBe('iana:Europe/Sofia')
+    expect(canonicalZone('America/Argentina/Buenos_Aires')).toBe('iana:America/Argentina/Buenos_Aires')
+    expect(canonicalZone('Mars/Olympus_Mons')).toBe(null)
+    expect(canonicalZone('EST')).toBe(null)
+    expect(canonicalZone('America/New_York')).toBe('exchange')
+  })
+  const sofia = 'iana:Europe/Sofia'
+  it('winter, summer and a half-hour zone', () => {
+    expect(timestampMs(sofia, 2024, 1, 2, 16, 30, 0)).toBe(Date.UTC(2024, 0, 2, 14, 30))
+    expect(timestampMs(sofia, 2024, 7, 2, 16, 30, 0)).toBe(Date.UTC(2024, 6, 2, 13, 30))
+    expect(timestampMs('iana:Asia/Kolkata', 2024, 7, 2, 9, 15, 0)).toBe(Date.UTC(2024, 6, 2, 3, 45))
+    expect(instantField('minute', Date.UTC(2024, 6, 2, 3, 45), 'iana:Asia/Kolkata')).toBe(15)
+    expect(instantField('hour', Date.UTC(2024, 6, 2, 3, 45), 'iana:Asia/Kolkata')).toBe(9)
+    expect(instantField('dayofweek', Date.UTC(2024, 6, 2, 22, 0), sofia)).toBe(4) // Wed 01:00 Sofia
+  })
+  it('the same rules as New York at the changes: earlier instant in a fall-back hour, the old offset in a gap', () => {
+    // EU: 2024-10-27 04:00 EEST -> 03:00 EET (01:00 UTC); 03:30 happens twice, EEST first
+    expect(timestampMs(sofia, 2024, 10, 27, 3, 30, 0)).toBe(Date.UTC(2024, 9, 27, 0, 30))
+    // 2024-03-31 03:00 EET -> 04:00 EEST (01:00 UTC); 03:30 does not exist, read at EET (+2)
+    expect(timestampMs(sofia, 2024, 3, 31, 3, 30, 0)).toBe(Date.UTC(2024, 2, 31, 1, 30))
+    expect(timestampMs(sofia, 2024, 3, 31, 4, 30, 0)).toBe(Date.UTC(2024, 2, 31, 1, 30))
   })
   // coverage-b3: SEVEN ARGUMENTS ARE ALWAYS (zone, y, mo, d, h, mi, s). Pine has no other
   // seven-argument `timestamp`. A zone held by a `simple string` PARAMETER (chrono_utils/7

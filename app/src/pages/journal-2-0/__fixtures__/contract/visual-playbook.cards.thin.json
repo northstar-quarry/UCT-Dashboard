@@ -33,6 +33,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "win",
             "pnlDollar": 800.0,
@@ -89,6 +90,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "win",
             "pnlDollar": 800.0,
@@ -145,6 +147,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "loss",
             "pnlDollar": -400.0,
@@ -201,6 +204,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "loss",
             "pnlDollar": -400.0,
@@ -257,6 +261,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "win",
             "pnlDollar": 800.0,
@@ -313,6 +318,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "loss",
             "pnlDollar": -400.0,
@@ -369,6 +375,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "win",
             "pnlDollar": 800.0,
@@ -425,6 +432,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "loss",
             "pnlDollar": -400.0,
@@ -481,6 +489,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "win",
             "pnlDollar": 800.0,
@@ -537,6 +546,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "win",
             "pnlDollar": 800.0,
@@ -593,6 +603,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "win",
             "pnlDollar": 800.0,
@@ -649,6 +660,7 @@
         "trades": [
           {
             "entryDate": "2026-09-30T14:00:00Z",
+            "excluded": false,
             "exitDate": "2026-10-01T15:00:00Z",
             "outcome": "loss",
             "pnlDollar": -400.0,

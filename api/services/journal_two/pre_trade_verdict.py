@@ -204,12 +204,15 @@ def _hard_checks(*, user_id: str, account_id: str, params: dict, conn) -> dict |
     if daily_limit_pct is not None and account_size > 0:
         threshold_dollar = -float(daily_limit_pct) * account_size / 100.0
         rows = conn.execute(
-            """SELECT pnl_dollar FROM j2_trades
+            # Today is the ET trading day (filters._DAY) and the loss is NET of fees, so this is
+            # the figure the calendar shows for today. A trade left out of the statistics still
+            # counts here: the money was lost (the W10-R33 rule for loss limits).
+            """SELECT pnl_dollar, fees FROM j2_trades
                WHERE user_id = ? AND account_id = ?
-                 AND substr(exit_date, 1, 10) = ?""",
+                 AND COALESCE(trading_day_et, substr(exit_date, 1, 10)) = ?""",
             (user_id, account_id, today_iso),
         ).fetchall()
-        net = sum(float(r["pnl_dollar"] or 0) for r in rows)
+        net = sum(float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows)
         if net <= threshold_dollar:
             return {
                 "label": "SKIP",

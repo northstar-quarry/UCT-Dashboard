@@ -1,6 +1,7 @@
 // GP's panel: what it hands the shared chart.
 //   * a registered GP (a stock, an index) hands the chart exactly what it always did, with live
-//     updates ON and nothing extra;
+//     updates ON and nothing extra, and (2026-12-09) the /charts switch: one chart kept across securities, so it frames
+//     the next one as /charts does (keepPresentOnSymbolChange, carryDragPlacement off);
 //   * the one other caller, the currency-pair panel, can switch live updates off and add the
 //     daily-only switches.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -13,13 +14,15 @@ import ChartPanel from './ChartPanel'
 beforeEach(() => chartSpy.mockReset())
 afterEach(cleanup)
 
+const SWITCH = { keepPresentOnSymbolChange: true, carryDragPlacement: false }
+
 describe('GP hands the chart', () => {
   it('for a stock: the same props as ever, live updates on, nothing extra', () => {
     render(<ChartPanel sym="NVDA" tf="5" />)
-    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'NVDA', tf: '5', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: true })
+    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'NVDA', tf: '5', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: true, ...SWITCH })
     cleanup()
     render(<ChartPanel sym="SPY" />)
-    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'SPY', tf: 'D', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: true })
+    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'SPY', tf: 'D', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: true, ...SWITCH })
   })
 
   it('for a currency pair: live updates off and the daily-only switches', () => {

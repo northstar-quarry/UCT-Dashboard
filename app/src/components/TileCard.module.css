@@ -62,3 +62,62 @@
   align-items: center;
   gap: 8px;
 }
+
+/* Inside a Journal board widget the frame already draws the card and its title: the tile a piece of the Journal
+   brings with it lies flat (no second box, no second title), keeping only its own actions. */
+:global([data-jboard-part]) > .tile,
+:global([data-jboard-part]) > div > .tile:only-child {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+:global([data-jboard-part]) > .tile > .header,
+:global([data-jboard-part]) > div > .tile:only-child > .header {
+  justify-content: flex-end;
+  padding: 0;
+  border-bottom: 0;
+}
+:global([data-jboard-part]) > .tile > .header > .title,
+:global([data-jboard-part]) > div > .tile:only-child > .header > .title {
+  display: none;
+}
+:global([data-jboard-part]) > .tile > .body,
+:global([data-jboard-part]) > div > .tile:only-child > .body {
+  padding: 0;
+}
+
+/* ── UCT Signature skin (TileCardSkin 'signature', the Settings page) ─────────────────────────────────────────
+   docs/uct-signature-style.md: a soft card on a darker panel, a sentence-case 15px title, a grey line icon, no
+   decorative edge, no rule under the header. Colours come from the --set-* names Settings.module.css derives from
+   the member's app theme, with the spec's own values as the fallback. */
+/* (2026-12-09) The --set-* inks are the Settings page's (pages/Settings.module.css .page, derived per app theme). Their
+   fallbacks here are the THEME TOKENS those names derive from, never Graphite literals: a TileCard read anywhere else
+   (the Terminal reaches it) gets the theme's own inks (terminalReachableContrast). */
+.sig {
+  background: var(--set-card, #17181b);
+  border: 1px solid var(--set-edge, #26282c);
+  border-radius: 12px;
+  overflow: visible;
+  height: auto;
+}
+.sig::before { display: none; }
+.sig .header {
+  padding: 16px 20px 2px;
+  border-bottom: 0;
+  min-height: 24px;
+}
+.sig .title {
+  display: inline-flex; align-items: center; gap: 9px;
+  font-size: 14.5px; font-weight: 650; letter-spacing: -0.005em; text-transform: none;
+  color: var(--set-bright, var(--text-bright));
+}
+.sig .titleIcon { margin: 0; vertical-align: 0; color: var(--set-dim, var(--text-muted)); flex: none; }
+.sig .badge {
+  font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 2px 8px;
+  border-radius: 6px; background: var(--set-soft, var(--bg-hover)); color: var(--set-dim, var(--text-muted)); border: 0;
+}
+.sig .body { padding: 6px 20px 16px; overflow: visible; }
+
+/* A card whose panel renders nothing (its feature is off for this member) takes no space at all. */
+.sig:has(> .body:empty) { display: none; }

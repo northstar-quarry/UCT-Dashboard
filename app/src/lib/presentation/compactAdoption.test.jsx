@@ -30,7 +30,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 
 import { fmtVol, fmtRevenue, fmtShares } from '../../utils/profileFormat'
-import { fmtCompact, fmtSignedCompact } from '../../pages/cot/cotFormat'
+import { fmtCompact, fmtSignedCompact, sentenceCase } from '../../pages/cot/cotFormat'
+import { GROUPS } from '../../pages/cot/cotRead'
 import ProfileSection from '../../components/research/sections/ProfileSection'
 import PositioningRail from '../../pages/cot/PositioningRail'
 import { withPromotion, boundaryMoves } from './__fixtures__/compactBoundary'
@@ -307,10 +308,14 @@ describe('rendered: the COT positioning rail shows the same WoW text', () => {
         const cells = within(row).getAllByRole('cell')
         byLabel[cells[0].textContent] = cells[2].textContent
       }
-      expect(byLabel['Commercials']).toBe(ORACLE_fmtSignedCompact(deltas.commercials))
-      expect(byLabel['Large Specs']).toBe(ORACLE_fmtSignedCompact(deltas.largeSpecs))
-      expect(byLabel['Small Specs']).toBe(ORACLE_fmtSignedCompact(deltas.smallSpecs))
-      expect(byLabel['Open Interest']).toBe(ORACLE_fmtSignedCompact(deltas.oi))
+      // (2026-12-09) the rows are keyed by the label the rail RENDERS: each group's short name in sentence case
+      // (`sentenceCase(def.short)`, since 62d083b5f8), read from the rail's own source, never restated here
+      const label = (key) => sentenceCase(GROUPS.find((g) => g.key === key).short)
+      expect(Object.keys(byLabel)).toEqual([...GROUPS.map((g) => label(g.key)), 'Open interest'])
+      expect(byLabel[label('commercials')]).toBe(ORACLE_fmtSignedCompact(deltas.commercials))
+      expect(byLabel[label('largeSpecs')]).toBe(ORACLE_fmtSignedCompact(deltas.largeSpecs))
+      expect(byLabel[label('smallSpecs')]).toBe(ORACLE_fmtSignedCompact(deltas.smallSpecs))
+      expect(byLabel['Open interest']).toBe(ORACLE_fmtSignedCompact(deltas.oi))
     })
   }
 })

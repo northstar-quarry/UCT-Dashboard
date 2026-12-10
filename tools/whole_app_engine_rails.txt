@@ -55,6 +55,10 @@
 # tests/fixtures/js_drawings_parity.json (the marker shapes the lane is told, run in the sandbox).
 # 2026-12-08 (visual step 3): + jsLaneLineStyle.test.js, which reads tests/fixtures/js_drawings_parity.json (the JS
 # lane's line styles, run in the sandbox).
+# 2026-12-09 (visual step 13): + jsLaneBarcolorChar.test.js, which reads tests/fixtures/js_drawings_parity.json (the
+# JS lane's barcolor and plotchar outputs, run in the sandbox).
+# 2026-12-09 (visual step 14): + jsLanePlotarrow.test.js, which reads tests/fixtures/js_drawings_parity.json (the
+# JS lane's plotarrow, run in the sandbox).
 # 2026-12-05 (capability matrix, Set E spread stand-in): + ast/spreadEstimate.test.js, which reads
 # api/data/spread_estimate.json (the bid-ask spread estimate every lane is handed).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
@@ -123,9 +127,11 @@ src/components/chart/engine/heldSpanFollowsChart.test.js
 src/components/chart/engine/heldWithholds.savedCopies.test.js
 src/components/chart/engine/hostKnownDivergence.test.js
 src/components/chart/engine/inputActive.test.js
+src/components/chart/engine/jsLaneBarcolorChar.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneLineStyle.test.js
 src/components/chart/engine/jsLaneMarkerShape.test.js
+src/components/chart/engine/jsLanePlotarrow.test.js
 src/components/chart/engine/jsLaneTimeParity.test.js
 src/components/chart/engine/nativeRegistry.test.js
 src/components/chart/engine/paneLayout.test.js

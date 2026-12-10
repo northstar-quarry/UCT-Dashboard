@@ -178,6 +178,24 @@
     "edge_w": 1.0,
     "min_px": 1.0
   },
+  "ref": {
+    "avwap_event": "#f778ba",
+    "avwap_anchor": "#39c5cf",
+    "avwap_w": 1.3,
+    "avwap_alpha": 0.9,
+    "weekly_dash": [
+      8,
+      4
+    ],
+    "weekly_w": 1.2,
+    "weekly_alpha": 0.8
+  },
+  "concepts": {
+    "bull": "#e3b341",
+    "bear": "#ff7b72",
+    "neutral": "#8b949e",
+    "glyph_px": 7
+  },
   "tag": {
     "w_px": 118,
     "h_px": 17,
@@ -197,6 +215,8 @@
     "trend": 6,
     "pattern": 6,
     "pivot": 7,
+    "ref": 6,
+    "concepts": 8,
     "ribbon": 7,
     "marker": 8,
     "label": 9,

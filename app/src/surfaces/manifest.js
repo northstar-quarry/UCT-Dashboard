@@ -98,6 +98,7 @@ export const MANIFEST = [
   r("(index)", "TodaySurface", "child"),
   r("trades", "TradesSurface", "child"),
   r("calendar", "CalendarSurface", "child"),
+  r("boards", "BoardsSurface", "child"),
   r("notebook", "NotebookSurface", "child"),
   r("notebook/research/:symbol", "TickerResearchSurface", "child"),
   r("notebook/setups", "SetupsBoard", "child"),

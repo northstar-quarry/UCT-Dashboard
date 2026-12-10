@@ -47,6 +47,8 @@ export const MAX_SWITCH_SENDS = 40
 const SWITCH_MAX_CELLS = 64
 const SWITCH_MAX_CELL_LEN = 32
 const SWITCH_MAX_COUNTERS = 16
+/** (2026-12-09) the daily hold's rules (lib/switchSpeed SWITCH_HOLD_WHY: 4 triggers x 4 rules x 2) */
+const SWITCH_MAX_HOLDS = 64
 const SWITCH_MAX_INT = 100000
 
 /** The body cap the server holds (api/services/perf_beacon.py MAX_BODY_BYTES): an interactions report is fitted under it. */
@@ -134,7 +136,15 @@ export function switchesField(raw) {
     if (!wholeNumber(v, SWITCH_MAX_INT)) return undefined
     counters.push(v)
   }
-  return { v: raw.v, cells, counters }
+  // (2026-12-09, optional) `holds`: whole numbers only, or the report is not sent; absent when the instrument has none
+  if (raw.holds === undefined) return { v: raw.v, cells, counters }
+  if (!Array.isArray(raw.holds) || raw.holds.length > SWITCH_MAX_HOLDS) return undefined
+  const holds = []
+  for (const v of raw.holds) {
+    if (!wholeNumber(v, SWITCH_MAX_INT)) return undefined
+    holds.push(v)
+  }
+  return { v: raw.v, cells, counters, holds }
 }
 
 /**

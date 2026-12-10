@@ -7,7 +7,7 @@ import UIcon from '../../ui/UIcon'
 export default function ChartIqToolbarButton({ active, onToggle, daily = true }) {
   const title = !daily
     ? (active ? 'Chart IQ: ON (shows on the Daily timeframe)' : 'Chart IQ reads daily charts: switch to 1D to see it')
-    : (active ? 'Chart IQ: ON (click to hide)' : 'Chart IQ: support/resistance, trendlines, patterns, candles, cycle, gaps')
+    : (active ? 'Chart IQ: ON (click to hide)' : 'Chart IQ: support/resistance, trendlines, patterns, candles, cycle, gaps, AVWAP and weekly levels')
   return (
     <button
       type="button"

@@ -2164,6 +2164,12 @@ _UNDO_POST_SQL = ("UPDATE split_heal_undo AS u SET o2 = x.o, h2 = x.h, l2 = x.l,
                   "AND x.ticker = u.ticker AND x.tf = u.tf AND x.ts = u.ts")
 
 
+#: (2026-12-10) the store's 4 decimals, as every other writer keeps (`scale_bar`, `bars_fetch._px`): x / (1/6) left
+#: 14.879999999999999 in the rows, a price the device packs cannot encode, so the timeframe dropped off devices. Never
+#: rounded away to 0.
+_SCALED = ", ".join(f"{k} = max(round({k} / ?, 4), 0.0001)" for k in ("o", "h", "l", "c"))
+
+
 def apply_split_basis(ticker: str, plans: dict) -> dict:
     """THE intraday split heal's write: ONE short transaction PER SERIES of `ticker`.
 
@@ -2182,7 +2188,7 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
     A reader sees the old basis + old stamp or the new basis + new stamp of a series, never a
     mix; series are independent row sets (one client key each), so the lock is held per
     series, not for the whole ticker. Returns {"status", "rows", "rows_by_tf", "rescaled",
-    "by_tf": {tf: {"status": "applied"|"raced", "rows", "held_ms"}}}."""
+    "by_tf": {tf: {"status": "applied"|"raced", "rows", "held_ms", "rev" after it, "at_ms" of its undo}}}."""
     from api.services import adjustment_basis as _ab
     tkr = ticker.upper()
     plans = {str(tf): p for tf, p in (plans or {}).items()}
@@ -2202,7 +2208,7 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                         if int(series_meta(tkr, tf, _conn_override=c)["rev"]) != int(p.get("rev") or 0):
                             c.rollback()
                             _rolled_back(c)
-                            by_tf[tf] = {"status": "raced", "rows": 0,
+                            by_tf[tf] = {"status": "raced", "rows": 0, "rev": None, "at_ms": None,
                                          "held_ms": (time.perf_counter() - t0) * 1000.0}
                             break
                         # An entry is (boundary, ratio): every row BEFORE the boundary; or a SPAN (lo, hi, ratio):
@@ -2225,7 +2231,7 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             f = float(ratio)
                             if len(ent) == 3:
                                 cur = c.execute(
-                                    "UPDATE ohlcv SET o = o / ?, h = h / ?, l = l / ?, c = c / ?, "
+                                    f"UPDATE ohlcv SET {_SCALED}, "
                                     "v = CAST(round(v * ?) AS INTEGER) "
                                     "WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?",
                                     (f, f, f, f, f, tkr, tf, ent[0], ent[1]))
@@ -2234,10 +2240,8 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             boundary = ent[0]
                             # Every price of the rows BEFORE the boundary / ratio, volume x
                             # ratio (`bars_sanitize.split_factor` / `scale_bar` semantics).
-                            # Prices are NOT rounded: a 4-decimal round would erase a
-                            # sub-penny name, and the provider's adjusted values are floats.
                             cur = c.execute(
-                                "UPDATE ohlcv SET o = o / ?, h = h / ?, l = l / ?, c = c / ?, "
+                                f"UPDATE ohlcv SET {_SCALED}, "
                                 "v = CAST(round(v * ?) AS INTEGER) "
                                 "WHERE ticker=? AND tf=? AND ts < ?",
                                 (f, f, f, f, f, tkr, tf, int(boundary)))
@@ -2266,13 +2270,14 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                                 raise
                             _create_meta_tables(c)
                             c.execute(_ADJ_STAMP_SQL, (tkr, tf, stamp))
+                        rev_after = int(series_meta(tkr, tf, _conn_override=c)["rev"])
                         c.commit()
                         _committed(c)
                     except BaseException:
                         c.rollback()
                         _rolled_back(c)
                         raise
-                by_tf[tf] = {"status": "applied", "rows": n,
+                by_tf[tf] = {"status": "applied", "rows": n, "rev": rev_after, "at_ms": healed_at,
                              "held_ms": (time.perf_counter() - t0) * 1000.0}
                 if n:
                     _track(((tkr, tf),))
@@ -2959,6 +2964,33 @@ def get_last_ts(ticker: str, tf: str) -> int | None:
         (ticker.upper(), tf),
     ).fetchone()
     return row[0] if row and row[0] is not None else None
+
+
+def ts_bounds(ticker: str, tf: str) -> tuple[int, int] | None:
+    """(oldest, newest) stored ts of (ticker, tf), or None if no rows (bars_rth_window). Two index seeks: ONE query
+    asking MIN and MAX together cannot use sqlite's min/max optimisation and walks the whole series (0.83 ms on AAPL 5m,
+    against ~0.01 ms for the two)."""
+    lo = get_first_ts(ticker, tf)
+    if lo is None:
+        return None
+    hi = get_last_ts(ticker, tf)
+    return (lo, hi) if hi is not None else None
+
+
+def count_from(ticker: str, tf: str, from_ts: int, limit: int | None = None) -> int:
+    """How many stored (ticker, tf) rows have ts >= from_ts: one index range, no row read (bars_rth_window). `limit`:
+    counted no further than that many."""
+    if limit is not None:
+        row = _conn().execute(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? LIMIT ?)",
+            (ticker.upper(), tf, int(from_ts), max(0, int(limit))),
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else 0
+    row = _conn().execute(
+        "SELECT COUNT(*) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?",
+        (ticker.upper(), tf, int(from_ts)),
+    ).fetchone()
+    return int(row[0]) if row and row[0] is not None else 0
 
 
 def has_daily_trade_after(ticker: str, after_ymd: int) -> bool:
@@ -4229,6 +4261,60 @@ def unjoined_writes(ticker: str, tf: str) -> list[dict]:
     return [dict(zip(("ts_min", "ts_max", "rows", "written_at_ms", "source"), r)) for r in rows]
 
 
+# ── A LONGER WICK THAT COMES LATER (2026-12-10) ─────────────────────────────────
+# ⛔ The vendor adds late and bad prints to its bars AFTER our evening read, so any re-read of a finished session may
+# bring one in, over a bar that never had it or that the spike repair had cleaned. 2026-12-07 11:25 ET came back on the
+# 15m of SPY (724.02), META (644.385), CRWD and some 20 more: a 30m / 60m heal stored the vendor's 15m of up to 14 days
+# (`bars_fetch._delta_intraday`), while our 5m and 60m stayed clean. Every write comes through `put_bars`, so it is
+# judged here, whichever read it is (that heal, the 8-hour refreshes, the full-depth fetches, the packs' pass):
+#   * a bar the spike repair changed (it, or a shorter bar inside it) never gets a longer wick again;
+#   * a bar of an EARLIER ET day never gets one on the very open and close it has, whatever the volume (the vendor
+#     check's rule, `bars_vendor_check.wrong`). Never the series' newest bar: that one may have been caught forming.
+# Held to it: what a READ stores (inside `provider_check`, as every fetch does). Not a repair that names its own check
+# (`checked_at=`: the settle, whose read of a day is the one that counts and whose pass ends with the spike repair; the
+# reseal reconcile) or names none. Off: BARS_KEEP_WICKS=0.
+_WICK_TFS = ("1", "5", "15", "30", "60")
+_kept_wicks = {"rows": 0, "writes": 0}
+
+
+def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
+    """`rows` (a replacing intraday write of one series) without those that may not be written (see the block above).
+    Never raises: what cannot be read leaves the write as it is."""
+    if not rows or os.environ.get("BARS_KEEP_WICKS", "1") == "0":
+        return rows
+    try:
+        held = {int(r[0]): r[1:] for r in c.execute(
+            "SELECT ts, o, h, l, c FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?",
+            (ticker, tf, min(r[2] for r in rows), max(r[2] for r in rows))) if None not in r}
+        longer = {}
+        for r in rows:
+            old = held.get(r[2])
+            if old is not None and None not in r[3:7]:
+                (o, h, l, cl), (o0, h0, l0, c0) = ([round(float(x), 4) for x in b] for b in (r[3:7], old))
+                if h > h0 or l < l0:
+                    longer[r[2]] = (o, cl) == (o0, c0)
+        if not longer:
+            return rows
+        from zoneinfo import ZoneInfo
+        from api.services import spike_repair
+        et, step = ZoneInfo("America/New_York"), int(tf) * 60
+        now = datetime.now(et)
+        today = int(datetime(now.year, now.month, now.day, tzinfo=et).timestamp())
+        newest = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (ticker, tf)).fetchone()[0]
+        repaired = [k for src in ("1", "5", "15") if int(src) <= int(tf)
+                    for k in spike_repair.repaired_keys(ticker, src, min(longer), max(longer) + step)]
+        drop = {t for t, same in longer.items()
+                if (same and t < today and t != newest) or any(t <= k < t + step for k in repaired)}
+        if drop:
+            _kept_wicks["rows"] += len(drop)
+            _kept_wicks["writes"] += 1
+            _logger.info(f"[sqlite] {ticker} tf={tf}: {len(drop)} bar(s) kept as they are: the write only lengthened a wick")
+        return [r for r in rows if r[2] not in drop]
+    except Exception as e:                               # noqa: BLE001
+        _logger.warning(f"[sqlite] late wicks of {ticker} tf={tf} not judged: {type(e).__name__}")
+        return rows
+
+
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
              on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None) -> int:
     """Upsert bars.  date_tf=True means bar["t"] is 'YYYY-MM-DD' → YYYYMMDD int.
@@ -4299,6 +4385,15 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                             c.rollback()                 # nothing to write: release the write lock
                             _rolled_back(c)
                         return 0
+                _kept = len(rows)
+                if not date_tf and on_conflict != "ignore" and tf in _WICK_TFS and checked_at is None and _ck is not None:
+                    rows = _without_late_wicks(c, ticker, tf, rows)
+                _kept -= len(rows)
+                if not rows and not snapped_rows:
+                    if began:
+                        c.rollback()                     # every bar stays as it is: release the write lock
+                        _rolled_back(c)
+                    return _kept
                 _kinds = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, replace=(on_conflict != "ignore"), kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
@@ -4323,7 +4418,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                 c.commit()
                 _committed(c)
             _track(((ticker, tf),))
-            return len(rows) + len(snapped_rows)
+            return len(rows) + len(snapped_rows) + _kept
         except sqlite3.OperationalError as e:
             if began:
                 _rollback_quietly(c)

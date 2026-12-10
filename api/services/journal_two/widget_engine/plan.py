@@ -67,6 +67,12 @@ PROPERTY_FIELD = "property"
 FORMULA_PREFIX = "formula:"
 #: The display keys wave 10 adds. Each is written only when set.
 WAVE10_DISPLAY = ("cumulative", "targetGoal", "stopAfter", "quadrants")
+#: `display.rolling`: a line by day whose every point is the measures over the last N trades up to
+#: that day. It is not in `WAVE10_DISPLAY`: it needs no newer plan format.
+ROLLING_KEY = "rolling"
+ROLLING_WINDOWS = (10, 20, 30, 50, 100)
+ROLLING_SOURCE = "closed_trades"
+ROLLING_SPLIT = "day"
 #: Formula ids, f1 to f5 (`widget_formula.MAX_FORMULAS`).
 _FORMULA_ID_RE = re.compile(r"f[1-5]")
 #: The aggregation of a formula measure, in the words `summary()` uses.
@@ -161,6 +167,9 @@ S_FORMULA_SPLIT_NUMBER = "Use Bucket to split by a number."
 S_PROP_REQUIRED = "Pick a property for this filter."
 S_PROP_MEASURE = "Pick a number property to add up."
 S_CUMULATIVE = "A running total works on a line of totals, like Net P&L or Total R."
+S_ROLLING = "A rolling line works on closed trades, as a line by day."
+S_ROLLING_WINDOW = "A rolling line covers the last 10, 20, 30, 50 or 100 trades."
+S_ROLLING_AND_TOTAL = "A line is either rolling or a running total, not both."
 S_GOAL_RANGE = "A goal target needs today, this week, this month or year to date."
 S_GOAL_MEASURE = "A goal target works with Net P&L."
 S_GOAL_AND_TARGET = "Pick a number target or your goal, not both."
@@ -733,6 +742,17 @@ def _check_display_w10(rd: dict, display: dict, plan: dict, catalog: Catalog,
         if vtype != "line" or any(_measure_kind(m, catalog, compiled) != "sum" for m in measures):
             raise PlanError(S_CUMULATIVE)
         display["cumulative"] = True
+    if ROLLING_KEY in rd:
+        n = rd[ROLLING_KEY]
+        if not _is_int(n) or n not in ROLLING_WINDOWS:
+            raise PlanError(S_ROLLING_WINDOW)
+        split = plan.get("split") or {}
+        if vtype != "line" or plan["source"] != ROLLING_SOURCE \
+                or split.get("by") != ROLLING_SPLIT or split.get("then"):
+            raise PlanError(S_ROLLING)
+        if display.get("cumulative"):
+            raise PlanError(S_ROLLING_AND_TOTAL)
+        display[ROLLING_KEY] = n
     if "targetGoal" in rd:
         _need(rd["targetGoal"] is True)
         if display["target"] is not None:
@@ -947,7 +967,7 @@ def validate_plan(raw: dict, catalog: Catalog, *, extra_filters: int = 0) -> dic
     # display
     rd = _only_keys(raw.get("display", {}),
                     {"title", "titleAuto", "subtitle", "accent", "showN", "target",
-                     *WAVE10_DISPLAY})
+                     *WAVE10_DISPLAY, ROLLING_KEY})
     accents = tuple(getattr(catalog, "accents", ()) or ())
     display = {
         "title": rd.get("title", ""),
@@ -1222,7 +1242,10 @@ def summary(plan: dict, catalog: Catalog, count: int | None, unit: str, names: A
     `_measure_label`."""
     parts = []
     split = plan.get("split")
-    if split:
+    roll = (plan.get("display") or {}).get(ROLLING_KEY)
+    if split and roll:
+        parts.append(f"over the last {roll} trades at each day")
+    elif split:
         s = f"split by {_field_label(plan, catalog, split['by'])}"
         if split.get("then"):
             s += f" then {_field_label(plan, catalog, split['then'])}"
@@ -1262,7 +1285,10 @@ def default_name(plan: dict, catalog: Catalog, names: Any = None, cut: bool = Tr
     it whole (a public copy numbers property names first and cuts after, W10-R74)."""
     name = _measure_labels(plan, catalog, names)
     split = plan.get("split")
-    if split:
+    roll = (plan.get("display") or {}).get(ROLLING_KEY)
+    if split and roll:
+        name += f" over the last {roll} trades"
+    elif split:
         by = [_field_label(plan, catalog, split["by"])]
         if split.get("then"):
             by.append(_field_label(plan, catalog, split["then"]))

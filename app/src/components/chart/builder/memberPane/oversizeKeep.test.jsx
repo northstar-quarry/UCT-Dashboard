@@ -30,6 +30,7 @@ import {
   setRuntimeCapabilityAdmission, latchRuntimeAdmission, __resetRuntimeAdmission, runtimeFormingRefusalOf,
 } from '../../engine/runtimeKill'
 import { saveUserDefinition } from '../../../../hooks/useUserDefinitions'
+import { DEFAULT_LIMITS } from '../../engine/runtime/limits'
 
 const paneProps = []
 vi.mock('../../pane/ChartPane', () => ({
@@ -68,6 +69,30 @@ afterEach(() => {
 })
 
 describe('⭐⭐ the door: the preview stays the host answer; what Add keeps rides beside it', () => {
+  // ⭐ K1 SYNTHETIC — #4342 left no committed HOST-PARTIAL subject past the cap (vdubus now draws every op). This
+  // fixture is written here (never vendor source): last-bar labels the host carries push its document past the cap
+  // alone, and one loop label the host loses makes it partial — the run half is declined naming the host document,
+  // and what Add keeps is decided on the SAME count.
+  it('K1 SYNTHETIC — a host-partial script past the cap: the decline names the host bytes, the keep uses the same count', () => {
+    runtimeOn()
+    const src = ['//@version=5', 'indicator("host partial over cap", overlay = true)', 'm = ta.sma(close, 5)', 'plot(m, "m")',
+      'if barstate.islast',
+      ...Array.from({ length: 450 }, (_, k) => `    label.new(bar_index - ${k % 50}, high + ${k}, "s${k}")`),
+      '    for i = 0 to 4', '        if close[i] > open[i]', '            label.new(bar_index - i, high[i], "up")'].join(LF)
+    const d = door(src)
+    expect(d.ok, d.reason).toBe(true)
+    const bytes = storedBytesOf(d.definition)
+    expect(bytes).toBeGreaterThan(DOCUMENT_BYTE_BUDGET)
+    expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
+    const m = /^the document is (\d+) bytes as the store counts it WITHOUT the run half/.exec(d.runHalfDeclined.why)
+    expect(m, d.runHalfDeclined.why).toBeTruthy()
+    expect(Number(m[1])).toBe(bytes)
+    expect(d.oversize).toMatchObject({ guard: DOCUMENT_SIZE_GUARD, bytes, cap: DOCUMENT_BYTE_BUDGET })
+    expect(d.oversize.refusal).toBeUndefined()
+    expect(d.oversize.saveAs.definition.compute.kind).toBe('runtime')
+    expect(d.oversize.saveAs.definition.compute.source).toBe(src)
+    expect(d.oversize.saveAs.bytes).toBeLessThanOrEqual(DOCUMENT_BYTE_BUDGET)
+  })
   it('K1 — vdubus, runtime pane on: the host preview, and the runtime-lane document Add saves instead, with its notes', () => {
     runtimeOn()
     const d = door()
@@ -93,7 +118,7 @@ describe('⭐⭐ the door: the preview stays the host answer; what Add keeps rid
     expect(d.oversize.saveAs.lead).toBe(keepAnotherWaySentence(bytes))
     // the per-bar step budget, said before Add in the budget's own words and number (coordinator ruling 2026-11-21)
     expect(d.oversize.saveAs.budget).toBe(keepStepBudgetSentence())
-    expect(d.oversize.saveAs.budget).toBe('On some charts this kept form may go past the number of steps a script may take on one bar (at most 200000); there it stops and says so by name, and draws nothing rather than part of it.')
+    expect(d.oversize.saveAs.budget).toBe(`On some charts this kept form may go past the number of steps a script may take on one bar (at most ${DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR}); there it stops and says so by name, and draws nothing rather than part of it.`)
     const names = d.oversize.saveAs.notes.map((n) => n.name)
     expect(names).toEqual(expect.arrayContaining(['Drawn bar by bar', 'Settles one bar later']))
     expect(keep.meta.repaint).toBe('preview-repaints')

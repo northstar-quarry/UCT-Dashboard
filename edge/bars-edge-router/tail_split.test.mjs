@@ -53,3 +53,13 @@ test("withoutSplitFields restores the client's answer exactly (complete_t droppe
   const p = { a: 1, bars: [1], z: 2, complete_t: 5 };
   assert.equal(JSON.stringify(withoutSplitFields(p)), JSON.stringify({ a: 1, bars: [1], z: 2 }));
 });
+
+// (2026-12-09, second review of #4378) a field of the tier's answer the halves do not name travels with the tail half into
+// the stitched answer: `series_from` (api/routers/bars.py `_stamp_series_from`) reaches the client unchanged
+test("a stitched answer keeps the tail half's series_from", () => {
+  const c = FIX.cases.find((x) => x.expected !== null && x.closed && x.tail);
+  const got = stitch(c.closed, { ...c.tail, series_from: 1765000000 });
+  assert.notEqual(got, null);
+  assert.equal(got.series_from, 1765000000);
+  assert.equal(withoutSplitFields({ ...c.tail, series_from: 1765000000 }).series_from, 1765000000);
+});

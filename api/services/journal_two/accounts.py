@@ -1047,7 +1047,7 @@ def _account_metrics(
     spec: FilterSpec | None = None,
 ) -> dict[str, Any]:
     sql = (
-        "SELECT pnl_dollar, result, exit_date "
+        "SELECT pnl_dollar, fees, result, exit_date, trading_day_et "
         "  FROM j2_trades "
         " WHERE user_id = ? AND account_id = ? "
         # FIX-C: account stat aggregate — skip trades the reconstruction can't
@@ -1078,7 +1078,8 @@ def _account_metrics(
             "expectancy": None,
         }
 
-    pnls = [float(r["pnl_dollar"] or 0) for r in rows]
+    # One definition (journal_two.measures): a result is NET, what the trade made after its fees.
+    pnls = [float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows]
     wins = [p for p, r in zip(pnls, rows) if r["result"] == "Win"]
     losses = [p for p, r in zip(pnls, rows) if r["result"] == "Loss"]
     bes = [p for p, r in zip(pnls, rows) if r["result"] == "BE"]
@@ -1102,12 +1103,18 @@ def _account_metrics(
 
     expectancy = total_pnl / len(pnls) if pnls else None
 
-    # Drawdown — running peak vs current
+    # Drawdown: running peak vs current, walked DAY BY DAY on the ET trading day (the one drawdown
+    # rule: two trades of one day are that day's net, never a dip between them).
+    from api.services.journal_two.calendar import _row_et_day
+    by_day: dict[str, float] = {}
+    for p, r in zip(pnls, rows):
+        d = _row_et_day(r, "exit_date")
+        by_day[d] = by_day.get(d, 0.0) + p
     peak = starting_balance
     max_dd = 0.0
     max_dd_pct = 0.0
     running = starting_balance
-    for p in pnls:
+    for _day, p in sorted(by_day.items()):
         running += p
         if running > peak:
             peak = running
@@ -1170,7 +1177,7 @@ def goal_progress(
         year_start = today_et.replace(month=1, day=1)
 
         sql = (
-            "SELECT exit_date, trading_day_et, pnl_dollar "
+            "SELECT exit_date, trading_day_et, pnl_dollar, fees "
             "  FROM j2_trades "
             " WHERE user_id = ? AND account_id = ? "
             "   AND exit_date >= ? "
@@ -1194,7 +1201,7 @@ def goal_progress(
         for r in rows:
             d_str = _row_et_day(r, "exit_date")
             d = Date.fromisoformat(d_str)
-            pnl = float(r["pnl_dollar"] or 0)
+            pnl = float(r["pnl_dollar"] or 0) - float(r["fees"] or 0)     # net, as Calendar is
             if d >= year_start:
                 yearly_pnl += pnl
             if d >= month_start:

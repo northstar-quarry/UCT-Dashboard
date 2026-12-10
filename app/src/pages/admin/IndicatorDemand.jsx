@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import styles from './IndicatorDemand.module.css'
+import LearningSet from './LearningSet'
 
 // Admin: what members asked Create Indicator for and did not get, as a ranked fix list.
 // Reads the demand loop (api/services/indicator_demand.py): the weekly digest stored on the web volume, with the
@@ -47,7 +48,7 @@ export default function IndicatorDemand() {
     <div className={styles.page}>
       <div className={styles.head}>
         <div>
-          <h1 className={styles.h1}>Create Indicator demand</h1>
+          <h1 className={styles.h1}>Indicator demand</h1>
           <p className={styles.sub}>
             Every refusal, clarifying question, stand-in, failed build and Report issue press, grouped by gate and by
             similar wording, ranked by distinct members x recency. A cluster the nightly $0 replay once reproduced and
@@ -95,6 +96,8 @@ export default function IndicatorDemand() {
           )}
         </>
       )}
+
+      <LearningSet />
     </div>
   )
 }

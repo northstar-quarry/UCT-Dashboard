@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -94,18 +95,22 @@ def scan_for_duplicates(user_id: str, conn: sqlite3.Connection | None = None) ->
         if not manual or not broker:
             return {"flagged": 0}
         flagged = 0
+        # Only a broker trade of the same symbol and side can match (`confidence` is 0 for any
+        # other), so each hand-entered trade is scored against that bucket alone: a 5,000-row
+        # import against a 5,000-trade broker book is thousands of scores, not 25 million.
+        by_key: dict[tuple, list[dict]] = {}
+        for b in broker:
+            by_key.setdefault((b["symbol"], b["side"]), []).append(b)
+        # every pair already flagged, in any state (pending, merged, dismissed): one read
+        seen = {(r["manual_trade_id"], r["broker_trade_id"]) for r in conn.execute(
+            "SELECT manual_trade_id, broker_trade_id FROM j2_broker_dup_flags WHERE user_id = ?",
+            (user_id,)).fetchall()}
         for m in manual:
-            for b in broker:
+            for b in by_key.get((m["symbol"], m["side"]), ()):
                 c = confidence(m, b)
                 if c < THRESHOLD:
                     continue
-                # Upsert pending flag (skip if a row already exists in any state).
-                exists = conn.execute(
-                    "SELECT 1 FROM j2_broker_dup_flags "
-                    "WHERE user_id = ? AND manual_trade_id = ? AND broker_trade_id = ?",
-                    (user_id, m["id"], b["id"]),
-                ).fetchone()
-                if exists:
+                if (m["id"], b["id"]) in seen:
                     continue
                 conn.execute(
                     "INSERT INTO j2_broker_dup_flags "
@@ -119,6 +124,42 @@ def scan_for_duplicates(user_id: str, conn: sqlite3.Connection | None = None) ->
     finally:
         if owned:
             conn.close()
+
+
+#: members with a scan thread running (one at a time each; a second ask while one runs is
+#: remembered and run once more when it ends, so the newest trade is never missed).
+_scanning: dict[str, bool] = {}
+_scan_lock = threading.Lock()
+
+
+def _scan_worker(user_id: str, scan) -> None:
+    while True:
+        try:
+            scan(user_id)
+        except Exception:  # noqa: BLE001 -- a duplicate flag is advice; never an error to anyone
+            pass
+        with _scan_lock:
+            if _scanning.get(user_id):
+                _scanning[user_id] = False        # asked again while running: once more
+                continue
+            _scanning.pop(user_id, None)
+            return
+
+
+def scan_soon(user_id: str, *, scan=None, start=None) -> bool:
+    """Flag likely duplicates right after a hand entry or a file import, OFF the request path.
+    Until 2026-12-09 only a broker sync ran the scan, so a trade typed in after its broker copy
+    had synced sat unflagged until the next sync. True when a thread was started; False when
+    one is already running for this member (it will run once more). `scan`/`start` are for tests."""
+    with _scan_lock:
+        if user_id in _scanning:
+            _scanning[user_id] = True
+            return False
+        _scanning[user_id] = False
+    t = threading.Thread(target=_scan_worker, args=(user_id, scan or scan_for_duplicates),
+                         daemon=True, name="j2-dup-scan")
+    (start or (lambda th: th.start()))(t)
+    return True
 
 
 def list_flags(user_id: str, status: str = "pending",

@@ -74,8 +74,8 @@ describe('the scan board and the Charts workspace', () => {
     expect(got.filter((f) => f === WORKSPACE || f.startsWith('agent/'))).toEqual([])
   })
 
-  it('the drop rule stays a small pure module: the widget registry and the grid size, nothing else', () => {
-    expect(importsOf(RULE).sort()).toEqual(['pages/charts/rowHeight.js', 'widgets/registry.js'])
+  it('the drop rule stays a small pure module: the widget registry, the grid size and the pure gap filler, nothing else', () => {
+    expect(importsOf(RULE).sort()).toEqual(['pages/charts/placement/arrange.js', 'pages/charts/rowHeight.js', 'widgets/registry.js'])
     expect(read(RULE)).not.toMatch(/from 'react'|document\.|window\./)
     expect(closure(RULE).size).toBeLessThan(10)
   })

@@ -195,9 +195,12 @@ def test_structure_prefers_the_handle_then_a_named_structural_support_and_refuse
         c = 60.0 + 2.0 * (k - 39)
         run[k].update(o=c - 1, h=c + 1, l=c - 1.5, c=c)
     far = [level("support", 100.0 * (1 - PL.STRUCT_REACH) - 5, run[20]["t"], structural="holding")]
-    pl = ok(PL.build(payload(run, sr=far)))
-    assert pl["trigger"]["source"] == "day high" and C.ema([b["c"] for b in run], 20)[-1] < 101 * (1 - PL.STRUCT_REACH)
-    assert stop(pl, "structure") is None and pl["structure_note"] == PL.NO_STRUCTURE
+    e20 = C.ema([b["c"] for b in run], 20)[-1]
+    assert e20 < 101 * (1 - PL.STRUCT_REACH)
+    # r15 H3: this straight run is 2+ ATR over its 10 EMA, so the plan itself withholds the trigger; the structure rule
+    # is read directly at the day-high trigger it would have had
+    assert PL.find_structure(payload(run, sr=far), 101.0, 98.5, 100.0, e20) is None
+    assert PL.build(payload(run, sr=far))["status"] == "no trigger"
 
 
 def test_the_20_ema_is_the_structure_stop_when_it_sits_under_the_tight_stop():
@@ -271,7 +274,8 @@ def test_compose_ships_the_plan_and_the_payload_stays_valid(no_areas):
                                 level("support", 97.0, S.t(ctx.k - 30), structural="holding")])
     p = compose.analyze("TEST", bars=bars)
     assert K.validate(p) == [] and p["validated"] is True
-    assert p["plan"]["trigger"]["source"] == "day high" and stop(p["plan"], "structure")["price"] == 97.0
+    # r16 N11: the prior-day high (101.5) sits within 0.25 ATR over the day high (101): the same call, the stable one
+    assert p["plan"]["trigger"]["source"] == "trigger level" and stop(p["plan"], "structure")["price"] == 97.0
 
 
 def test_a_plan_bug_never_takes_the_chart_down(no_areas, monkeypatch):

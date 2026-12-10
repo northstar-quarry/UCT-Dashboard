@@ -71,6 +71,7 @@ import { isRthBar } from '../../components/chart/barTime'
 import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { cookieKillsChartSpeed } from '../../lib/chartSpeed'
 import { inRegularSession } from '../deviceStore/fresh'
+import { serverNow } from '../../lib/serverClock'
 import { serverPrice } from '../deviceStore/price'
 import { ACTION, parseKey } from './types'
 
@@ -335,7 +336,8 @@ function _onVisible(cb) {
  * @param {object} o
  * @param {object} o.store              the BarStore (`registry`, `isActive`)
  * @param {Function} [o.fetchImpl]      fetch(url, init)
- * @param {Function} [o.now]            ms clock
+ * @param {Function} [o.now]            ms clock: the SERVER'S (lib/serverClock.serverNow), so the minute it asks for is
+ *                                      the one the server has published, and the session is the server's
  * @param {Function} [o.visible]        is the app visible (lib/deskVisibility.isAppVisible)?
  * @param {Function} [o.killed]         has the server killed the chart speed switches NOW (a fresh cookie read)?
  * @param {Function} [o.inSession]      is the regular session open at `ms` (deviceStore/fresh.inRegularSession)?
@@ -347,7 +349,7 @@ function _onVisible(cb) {
  * @param {object} [o.consumerOpts] / [o.feederOpts]   tests
  */
 export function createPageMinuteFeed({
-  store, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), visible = isAppVisible, killed = _killedNow,
+  store, fetchImpl = (...a) => fetch(...a), now = serverNow, visible = isAppVisible, killed = _killedNow,
   inSession = inRegularSession, onVisible = _onVisible, cacheOnly = false, consumerOpts = {}, feederOpts = {},
   makeChannel = (name) => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(name) : null),
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),

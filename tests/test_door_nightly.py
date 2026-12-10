@@ -170,3 +170,92 @@ def test_cluster_tool_reads_the_store(tmp_path, monkeypatch):
 def test_yesterday_is_utc():
     from datetime import datetime, timezone
     assert dtc.yesterday(datetime(2026, 12, 7, 0, 30, tzinfo=timezone.utc)) == "2026-12-06"
+
+
+# ── phase 3: --learning (a saved learning-set export) ───────────────────────
+
+def _export(tmp_path: Path) -> Path:
+    items = [
+        {"id": "learn:1", "learning_id": 1, "message": "fixed ask: weekly vwap bands", "expected": "build",
+         "chart": {"sym": "NVDA", "tf": "5m"}, "kind": "refusal", "judgeable": True},
+        {"id": "learn:2", "learning_id": 2, "message": "still refused: dark pool prints", "expected": "build",
+         "chart": {"sym": "SPY", "tf": "D"}, "kind": "build_failed", "judgeable": True},
+        {"id": "learn:3", "learning_id": 3, "message": "fixed ask: box the opening range", "expected": "build",
+         "kind": "not_what_i_meant", "judgeable": False, "followup": True},
+        {"id": "learn:4", "learning_id": 4, "message": "   ", "expected": "build"},
+    ]
+    p = tmp_path / "learning_set.json"
+    p.write_text(json.dumps({"contract": "uct.learning-set/1", "items": items}), encoding="utf-8")
+    return p
+
+
+def test_load_learning_reads_an_export(tmp_path):
+    items = dn.load_learning(_export(tmp_path))
+    assert [i["id"] for i in items] == ["learn:1", "learn:2", "learn:3"]          # an item without words is skipped
+    assert items[0]["chart"] == {"sym": "NVDA", "tf": "5m"} and items[2]["chart"] == {"sym": "AAPL", "tf": "D"}
+    assert [i["judgeable"] for i in items] == [True, True, False]
+    assert dn.body_of(items[0])["message"] == "fixed ask: weekly vwap bands"
+    sealed = tmp_path / "set_a_sealed.json"
+    sealed.write_text("[]")
+    with pytest.raises(AssertionError):
+        dn.load_learning(sealed)
+
+
+def test_a_learning_item_that_builds_is_a_fix_candidate_only_when_judgeable(tmp_path):
+    items = dn.load_learning(_export(tmp_path))
+    rows = [{"id": "learn:1", "passed": True, "why": "built"}, {"id": "learn:2", "passed": False, "why": "not built"},
+            {"id": "learn:3", "passed": True, "why": "built"}]
+    s = dn.summarize_learning(items, rows)
+    assert [e["id"] for e in s["now_passing"]] == ["learn:1"]
+    assert [e["id"] for e in s["built_needs_a_look"]] == ["learn:3"]
+    assert s["still_failing"] == 1
+
+
+def test_main_runs_learning_items_apart_from_the_frozen_set(tmp_path, monkeypatch):
+    t = _teardown(tmp_path / "t")
+    out = tmp_path / "out"
+    sent = []
+
+    class R:
+        def __init__(self, b):
+            self.b = b
+
+        def read(self):
+            return self.b
+
+    def urlopen(req, timeout=0):
+        if isinstance(req, str):
+            return R(b'{"build_id":"local-door-cli"}')
+        msg = json.loads(req.data)["message"]
+        sent.append(msg)
+        if msg.startswith("fixed ask") or msg.startswith("dev ask"):
+            return R(b'{"ok":true,"envelope":{"ops":[1]}}')
+        return R(b'{"ok":false,"gate":"concept:ungrounded","reason":"no"}')
+    monkeypatch.setattr(dn.urllib.request, "urlopen", urlopen)
+    assert dn.main(["--out", str(out), "--teardown", str(t), "--limit", "2", "--learning", str(_export(tmp_path))]) == 0
+    (j,) = out.glob("door_nightly_*.json")
+    doc = json.loads(j.read_text())
+    assert len(sent) == 5                                           # 2 frozen + 3 learning
+    assert doc["summary"]["items"] == 2 and doc["summary"]["pass_rate"] == 1.0   # the baseline never sees them
+    assert all(not r["id"].startswith("learn:") for r in doc["rows"])
+    assert [e["learning_id"] for e in doc["learning"]["now_passing"]] == [1]
+    assert [e["learning_id"] for e in doc["learning"]["built_needs_a_look"]] == [3]
+    text = j.with_suffix(".txt").read_text()
+    assert "LEARNING ITEMS 3: now passing 1" in text and "FIX? learn:1" in text
+
+
+def test_without_learning_the_report_is_unchanged(tmp_path, monkeypatch):
+    t = _teardown(tmp_path / "t")
+    out = tmp_path / "out"
+
+    class R:
+        def __init__(self, b):
+            self.b = b
+
+        def read(self):
+            return self.b
+    monkeypatch.setattr(dn.urllib.request, "urlopen", lambda req, timeout=0: R(
+        b'{"build_id":"x"}' if isinstance(req, str) else b'{"ok":true,"envelope":{"ops":[1]}}'))
+    assert dn.main(["--out", str(out), "--teardown", str(t), "--limit", "1"]) == 0
+    (j,) = out.glob("door_nightly_*.json")
+    assert "learning" not in json.loads(j.read_text()) and "LEARNING" not in j.with_suffix(".txt").read_text()

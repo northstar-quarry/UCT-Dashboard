@@ -169,6 +169,18 @@ class _MassiveRestClient:
         resp.raise_for_status()
         return resp.json()
 
+    def get_rest_json(self, path: str, *, timeout: float = 12.0) -> dict:
+        """One page of a read this module has no method of its own for: `path` is `/v3/...` with its query, or the
+        `next_url` the last page answered. The host and the key are added HERE, so a caller holds neither, and a
+        `next_url` of any other host is refused rather than sent the key. Raises on anything but a 2xx JSON body."""
+        if path.startswith(_REST_BASE + "/"):
+            path = path[len(_REST_BASE):]
+        if not path.startswith("/") or path.startswith("//"):
+            raise ValueError("not a path of Massive's REST API")
+        if "apiKey=" not in path:
+            path += f"{'&' if '?' in path else '?'}apiKey={self._api_key}"
+        return self._get(_REST_BASE + path, timeout=timeout)
+
     def _typed_get(self, path: str, *, timeout: Optional[float] = None) -> dict:
         """Shared typed transport for the NEW ProviderResult-returning
         methods (`get_quote`/`get_batch_quotes`) — rate-limited, raises
@@ -1432,6 +1444,24 @@ def get_etf_open_snapshots(tickers: list[str], failures: list | None = None) -> 
         if failures is not None:
             failures.append("client")
         return {}
+
+
+def agg_bar_session_date(bar):
+    """The trading session (a `date`) of one vendor DAILY aggregate, or None.
+
+    The vendor stamps a daily bar at the start of its trading day. Until 2026-12-04 that
+    was midnight New York. Since the 2026-12-07 session (overnight trading, the 23-hour
+    day) it is 21:00 New York the EVENING BEFORE: the bar for Monday 12/07 is stamped
+    Sunday 12/06 21:00 ET (measured 2026-12-09). Read in New York time that is the wrong
+    day; read in UTC both stamps are the session's own date (00:00 ET = 04:00 or 05:00 UTC,
+    21:00 ET the evening before = 01:00 or 02:00 UTC), so UTC is the one reading that is
+    right for every bar. The chart's own daily path (`bars_fetch._massive_raw_to_iso`)
+    has always read it this way. Daily bars only: an intraday bar's time is its own."""
+    from datetime import datetime, timezone
+    try:
+        return datetime.fromtimestamp(int(bar["t"]) / 1000, timezone.utc).date()
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return None
 
 
 def get_agg_bars(ticker: str, from_date: str, to_date: str) -> list[dict]:

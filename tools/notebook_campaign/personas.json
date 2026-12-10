@@ -206,12 +206,12 @@
   },
   "busy_srv": {
    "text": "Busy right now. Try again in a moment.",
-   "source": "api/services/journal_two/widget_engine/run.py:68",
+   "source": "api/services/journal_two/widget_engine/run.py:69",
    "fragment": "BUSY = \"Busy right now. Try again in a moment.\""
   },
   "too_long_srv": {
    "text": "This is a lot of data to add up. Try a shorter range or fewer splits.",
-   "source": "api/services/journal_two/widget_engine/run.py:69"
+   "source": "api/services/journal_two/widget_engine/run.py:70"
   },
   "last_result": {
    "text": "Showing the last result.",

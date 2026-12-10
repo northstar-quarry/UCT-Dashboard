@@ -11,8 +11,15 @@ import styles from './MobileCharts.module.css'
  * top-right of the symbol strip (`MobileSymbolStrip`) — the owner wants this
  * bottom row free for shortcut tools. Don't reintroduce a second timeframe
  * door here.
+ *
+ * ⭐ (2026-12-09) A FIFTH, OPTIONAL DOOR: Create indicator, one tap (it was the Indicators sheet's first row, two
+ * taps). The SAME opener the sheet row and the desktop top bar use (`toolbarApiRef.openCreateIndicator`, through
+ * `MobileChartsApp.createIndicator`); shown only when the host hands it `onCreateIndicator` (an account that may use
+ * Create Indicator), so a member who cannot use it never sees a dead control.
  */
-export default function MobileChartToolbar({ onOpenType, onOpenIndicators, onOpenWatchlist, onOpenMore, indicatorCount = 0 }) {
+export const CREATE_INDICATOR_TOOLBAR_LABEL = 'Create indicator'
+
+export default function MobileChartToolbar({ onOpenType, onOpenIndicators, onOpenWatchlist, onOpenMore, indicatorCount = 0, onCreateIndicator = null }) {
   return (
     <div className={styles.toolbar} role="toolbar" aria-label="Chart controls" data-testid="mobile-chart-toolbar">
       <button type="button" className={styles.tbBtn} onClick={onOpenType} aria-label="Chart type" aria-haspopup="dialog">
@@ -33,6 +40,12 @@ export default function MobileChartToolbar({ onOpenType, onOpenIndicators, onOpe
           {indicatorCount > 0 && <span className={styles.tbBadge} aria-hidden="true">{indicatorCount}</span>}
         </span>
       </button>
+      {typeof onCreateIndicator === 'function' && (
+        <button type="button" className={styles.tbBtn} onClick={onCreateIndicator} aria-label={CREATE_INDICATOR_TOOLBAR_LABEL}
+          title="Describe an indicator in plain words and build it on this chart" data-testid="mobile-create-indicator">
+          <UIcon name="sparkle" size={19} gold={false} />
+        </button>
+      )}
       <button type="button" className={styles.tbBtn} onClick={onOpenWatchlist} aria-label="Watchlist">
         <UIcon name="star" size={19} gold={false} />
       </button>

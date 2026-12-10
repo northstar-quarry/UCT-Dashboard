@@ -26,7 +26,7 @@
 // nobody reads again.
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
-import { tickNumberText, tickNumberWhy } from '../pineTextFormat.js'
+import { tickNumberText, tickNumberWhy, volumeNumberText } from '../pineTextFormat.js'
 import { timestampMs, instantField, INSTANT_FIELDS } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
@@ -272,7 +272,25 @@ export const RUN_TEXT_FNS = Object.freeze({
     returns: 'string',
     fn: (v, tick) => (typeof v === 'string' ? v : typeof v === 'number' ? runTickText(v, tick) : ''),
   },
+  // ⭐⭐ CENSUS-RT-TEXT — `str.tostring(x, format.volume)`: the host lane's ONE volume formatter
+  // (`pineTextFormat.js::volumeNumberText`, H5 step 84: the M / B renderings captures pin). Where it
+  // withholds (below one million, a trimmed third decimal, a tie, …) the run stops BY NAME
+  // (`format:volume-uncaptured`), never prints a guess.
+  'str.tostring/volume': {
+    args: ['any'],
+    returns: 'string',
+    fn: (v) => (typeof v === 'string' ? v : typeof v === 'number' ? runVolumeText(v) : ''),
+  },
 })
+
+/** ⭐ CENSUS-RT-TEXT — a number in volume units, or a NAMED stop (`runNumberText`'s rule). */
+function runVolumeText(v) {
+  const s = volumeNumberText(v)
+  if (s !== null) return s
+  const err = new Error(`\`str.tostring\` of ${v} through \`format.volume\` has no text a capture settles (format:volume-uncaptured), so it is not printed rather than printed differently`)
+  err.guard = 'format:volume-uncaptured'
+  throw err
+}
 
 /** ⭐⭐ CBC-FMT — a number this lane prints, or a NAMED stop. ⛔ The one formatter answers
  *  `null` where no capture settles the text (`formatNumberWhy`: a tie the two readings

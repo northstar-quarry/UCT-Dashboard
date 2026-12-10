@@ -304,12 +304,11 @@ describe('⭐ the one table: every map member is a collection member, classified
     for (const n of names) expect(['none', 'elements', 'size']).toContain(ARRAY_FNS[n].writes)
     for (const n of ['map.put', 'map.put_all', 'map.remove', 'map.clear']) expect(ARRAY_FNS[n].writes).toBe('size')
   })
-  it('a v6 `for` whose bound reads `map.size` and whose body puts is refused (the bound can move); in v5 it runs', () => {
+  it('a v6 `for` whose bound reads `map.size` and whose body puts is re-read each pass (it grows the walk); in v5 it runs', () => {
     const src = 'm = map.new<int, float>()\nm.put(0, close)\nfor i = 0 to map.size(m) - 1\n    map.put(m, i + 1, close)\n    if map.size(m) > 3\n        break\nplot(map.size(m))'
-    const b = build(src)
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:loop')
-    expect(b.refusal.message).toContain('map.put')
+    // ⭐ CENSUS-RT-LOOP — v6 re-reads the bound: size 1→2 (pass 0), →3, →4, then break
+    expect(build(src).ok).toBe(true)
+    expect(runPine(src)[0]).toEqual(per(() => 4))
     expect(runPine(src, 5)[0]).toEqual(per(() => 2))
   })
   it('each is gated at the C18 object door (master held none)', () => {

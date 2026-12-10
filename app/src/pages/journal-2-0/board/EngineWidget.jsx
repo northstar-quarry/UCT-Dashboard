@@ -1,0 +1,109 @@
+// One engine widget on a journal board, LIVE: it draws the payload the board's one request brought
+// back (useBoardData) with the Notebook's own views, and a click or Enter on a number, bar, point,
+// cell or row opens the trades behind it (DrillPanel, the only request a widget itself makes).
+// A Notebook embed of the same widget is a frozen snapshot; this is not. Nothing here fetches on mount.
+import { useEffect, useRef, useState } from 'react'
+import NumberView from '../components/notebook/widgets/builtViews/NumberView'
+import TableView from '../components/notebook/widgets/builtViews/TableView'
+import TableAlt from '../components/notebook/widgets/builtViews/TableAlt'
+import CompareView from '../components/notebook/widgets/builtViews/CompareView'
+import BarView from '../components/notebook/widgets/builtViews/BarView'
+import LineView from '../components/notebook/widgets/builtViews/LineView'
+import ScatterView from '../components/notebook/widgets/builtViews/ScatterView'
+import HeatView from '../components/notebook/widgets/builtViews/HeatView'
+import ListView from '../components/notebook/widgets/builtViews/ListView'
+import ProgressView from '../components/notebook/widgets/builtViews/ProgressView'
+import DrillPanel from '../components/notebook/widgets/builtViews/DrillPanel'
+import { CoverageNote, Footnotes } from '../components/notebook/widgets/builtViews/Counts'
+import { LOG_TRADE_HREF } from '../components/notebook/widgets/builtViews/builtModel'
+import { LOOKS } from './DayViews'
+import { FAILED_SENTENCE, LOADING_SENTENCE, NOT_APPLIED, unappliedScope } from './boardWords'
+import { lookOf, shapeRows, kindOf } from './widgetLook'
+import { progressNoticeOf } from '../components/notebook/widgets/builtViews/builtModel'
+import s from './Board.module.css'
+
+const VIEWS = {
+  number: NumberView, compare: CompareView, table: TableView, bar: BarView, line: LineView,
+  scatter: ScatterView, heat: HeatView, list: ListView, progress: ProgressView,
+  // A board widget may draw a bar payload its own way (catalogue `look`): upright columns or a calendar heat map.
+  ...Object.fromEntries(Object.entries(LOOKS).map(([k, V]) => [`bar:${k}`, V])),
+}
+const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
+/** The frame body's own padding (top and bottom), the gap between a widget's blocks, and the least change in the
+ *  room worth a re-layout. */
+const BODY_PAD = 18
+const BLOCK_GAP = 8
+const TALL_STEP = 6
+/** How tall a line chart may be: the frame body's height less its padding and less everything else the widget
+ *  draws (legend, notes). The rest is measured, so a widget with long notes keeps them in view. */
+export function lineRoom(bodyH, blocks, chartH) {
+  const rest = blocks.reduce((a, h) => a + h, 0) + BLOCK_GAP * Math.max(0, blocks.length - 1) - chartH
+  return Math.max(0, Math.floor(bodyH - BODY_PAD - Math.max(0, rest)))
+}
+export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, title = null, opts = null }) {
+  const [drill, setDrill] = useState(null)
+  const seq = useRef(0)
+  const wrap = useRef(null)
+  const refocus = useRef(null)
+  // The room the frame's body gives a line or bar chart: a line is drawn that tall, and bars share it (up to twice
+  // their natural row), instead of leaving a gap under the chart.
+  const [room, setRoom] = useState(0)
+  useEffect(() => {
+    const inner = wrap.current
+    const body = inner?.parentElement
+    if (!body || typeof ResizeObserver !== 'function') return undefined
+    const read = () => {
+      const svg = inner.querySelector('[data-testid="built-line-view"], [data-testid="built-bar-view"]')
+      if (!svg) return
+      const next = lineRoom(body.clientHeight, [...inner.children].map((el) => el.offsetHeight), svg.getBoundingClientRect().height)
+      setRoom((prev) => (Math.abs(prev - next) < TALL_STEP ? prev : next))
+    }
+    const ro = new ResizeObserver(read)
+    ro.observe(body)
+    read()
+    return () => ro.disconnect()
+  }, [card])
+  useEffect(() => {
+    if (drill || !refocus.current) return
+    const el = refocus.current
+    refocus.current = null
+    if (el.isConnected && typeof el.focus === 'function') el.focus()
+  }, [drill])
+
+  if (!card) return <p className={s.wNote} role="status">{LOADING_SENTENCE}</p>
+  if (!card.payload) return <p className={s.wNote} role="status">{(typeof card.message === 'string' && card.message) || FAILED_SENTENCE}</p>
+  const raw = card.payload
+  const view = typeof raw.view === 'string' && Object.hasOwn(VIEWS, raw.view) ? raw.view : 'number'
+  // The member's own look for this widget (its settings window), and the rows in their order and count.
+  const fine = lookOf(kindOf({ table: asTable, view, look }), opts)
+  const p = shapeRows(raw, fine)
+  const empty = typeof p.empty === 'string' && p.empty && !p.tooLarge ? p.empty : null
+  const onDrill = drillable && !empty
+    ? (cell, what, opener) => {
+      if (drill && opener && drill.opener === opener) return
+      seq.current += 1
+      setDrill({ cell, what, opener, n: seq.current })
+    }
+    : null
+  const View = VIEWS[viewKey(view, look)]
+  const skipped = unappliedScope(asked, p.scope)
+  return (
+    <div className={s.wInner} ref={wrap} data-testid="engine-widget" data-view={view}>
+      {empty
+        ? <p className={s.wNote}>{empty}{p.sourceKey === 'closed_trades' && <>{' '}<a className={s.wLink} href={LOG_TRADE_HREF}>Log a trade</a></>}</p>
+        : asTable && view !== 'table'
+          ? <TableAlt params={p} onDrill={onDrill} look={fine} board />
+          : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} height={(view === 'line' || view === 'bar') && room ? room : undefined} />}
+      {!empty && fine.notes && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} />}
+      {/* A goal widget says its own notice in place of its bar (ProgressView): never twice. */}
+      {typeof p.notice === 'string' && p.notice && !(view === 'progress' && progressNoticeOf(p) !== null) && <p className={s.wSmall}>{p.notice}</p>}
+      {skipped.length > 0 && <p className={s.wSmall} data-testid="scope-not-applied">{NOT_APPLIED(skipped)}</p>}
+      {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
+      {!empty && fine.notes && <Footnotes params={p} />}
+      {drill && (
+        <DrillPanel key={drill.n} params={{ ...p, live: true }} cell={drill.cell} what={drill.what} opener={drill.opener}
+          onClose={(back) => { refocus.current = back ? drill.opener || null : null; setDrill(null) }} container={wrap} />
+      )}
+    </div>
+  )
+}

@@ -52,6 +52,27 @@ day's `today.bin` (read back from R2 at start) and links its first frame to the 
 there through `prev_seq`; minutes it was not alive for are simply missing, and every reader
 sees the hole the same way.
 
+⭐ THE PUBLISHER REPAIRS ITS OWN HOLE (2026-12-09, after the 12-09 mid-session deploy). A hole in the regular session
+(`not-published` or `incomplete` on every device) made every device's overlay unusable for the rest of the day
+(deviceStore/live.js `gapRth`), so every chart asked the server until tomorrow. Every seq of the day that is not
+PROVEN (never published, or published INCOMPLETE; from today.bin at resume, from each frame built) is now held in
+`unproven`. Once the feed is whole again (the newest frame is complete) and the hole's newest minute is
+MINUTE_FRAMES_REPAIR_SETTLE_S old, a CHILD process (`_repair_child`: its own Massive budget, never the reader's GIL,
+PACED: REPAIR_PER_MIN_RTH) reads the vendor's 1m aggregates for EVERY symbol that traded today (the whole-market
+snapshot's tickers plus every symbol in today's frames; none is skipped) over the hole's span, the very URL and row format bars-api's 1m read uses
+(`bars_fetch._fetch_intraday_range`; `server_minute_row` is pinned equal to it by the tests). ⛔ STRICT: a symbol's
+answer counts only when every page says status OK, and an empty one only by the server's own `clean_empty` rule (one
+page, OK, a result count of zero); silence is never "no trade". One symbol unproven and NOTHING is published: the hole
+stays marked and devices keep refusing their copy, as before. Each repaired frame is decoded again and must equal the
+vendor rows exactly, or nothing is published. The repair is DECLARED: today.bin is rewritten with the repaired frames
+in place (and the frames after them relinked through `prev_seq`, so the chain is whole), rolled with the next frame,
+and head.json names `repaired_at_ms` and what is still `unproven`. A device holding a publisher gap reads the head and,
+when none of its gap is unproven any more, re-syncs through today.bin (consumer.js / liveFeed.js): `gapRth` lifts. The
+minute FILES are never rewritten (immutable at the edge): the repair lives in today.bin.
+⛔ A HANDOVER CANNOT CLOSE THE HOLE BY OVERLAP: Massive allows one socket, so a new deployment waits
+INGEST_CONNECT_GRACE_S before it connects (overlapSeconds 0, railway.ingest.json), and two publishers would race the
+same seqs and today.bin. The repair is what covers a restart.
+
 THE DAY'S DAILY BAR, ALL SESSION (MINUTE_FRAMES_WITH_DAILY, default ON since 2026-11-28). From the regular
 OPEN (09:30 ET) to 20:00, every frame carries a DAILY section (minute_frames
 FLAG_DAILY): each symbol's daily bar for the day exactly as the server holds it, i.e. the row bars-api
@@ -77,6 +98,7 @@ from __future__ import annotations
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import asyncio
+import bisect
 import json
 import logging
 import os
@@ -115,6 +137,57 @@ def _with_av() -> bool:
 
 def _with_daily() -> bool:
     return _flag("MINUTE_FRAMES_WITH_DAILY", "1")
+
+
+def _repair_on() -> bool:
+    """MINUTE_FRAMES_REPAIR (default ON): the publisher repairs its own holes (see the header)."""
+    return _flag("MINUTE_FRAMES_REPAIR", "1")
+
+
+#: a hole is repaired only once its newest minute is this old (s): the vendor's late prints and corrections settle
+REPAIR_SETTLE_S = _env_float("MINUTE_FRAMES_REPAIR_SETTLE_S", 90.0)
+#: a repair that failed is tried again after this (s), at most REPAIR_MAX_PER_DAY times a day
+REPAIR_RETRY_S = _env_float("MINUTE_FRAMES_REPAIR_RETRY_S", 300.0)
+REPAIR_MAX_PER_DAY = int(_env_float("MINUTE_FRAMES_REPAIR_MAX_PER_DAY", 6))
+#: a repair child that has not answered in this long (s) is stopped: the repair failed
+REPAIR_MAX_S = _env_float("MINUTE_FRAMES_REPAIR_MAX_S", 1800.0)
+# ⛔ THE REPAIR IS PACED, NEVER BURST (review of #4396). `massive._take_token` never waits: an empty bucket refuses
+# at once. Unpaced, 8 workers spent the child's 1800-token bucket in ~20 s (~90 requests/s on the key the members'
+# fills use) and every later symbol got three instant refusals, so the repair failed (2697/3000 unproven in 0.8 s,
+# simulated with the real bucket). Now every vendor read waits its turn on one pacer (`_Pacer`: evenly spaced at the
+# rate, no burst), a LOCAL refusal waits a token (never an attempt), a vendor 429 or a transient failure backs off
+# 1/4/10 s as `massive.get_grouped_daily_frame` does, and the first symbol that stays unproven stops the repair.
+# THE RATE. Every other Massive caller is a process with its own 300/min bucket (MASSIVE_RATE_LIMIT_PER_MIN, 5/s);
+# the plan lists unlimited calls (docs/runbooks/capacity-500.md), so the only way the repair can reach a member is the
+# vendor throttling the shared key. During the regular session the repair holds to REPAIR_PER_MIN_RTH, 600/min
+# (10/s, two processes' worth, never a burst); outside it REPAIR_PER_MIN, 1800/min (30/s).
+REPAIR_PER_MIN_RTH = _env_float("MINUTE_FRAMES_REPAIR_PER_MIN_RTH", 600.0)
+REPAIR_PER_MIN = _env_float("MINUTE_FRAMES_REPAIR_PER_MIN", 1800.0)
+REPAIR_WORKERS = int(_env_float("MINUTE_FRAMES_REPAIR_WORKERS", 4))
+#: a vendor 429 or a transient failure: waits before the 2nd and 3rd try (s); then the symbol is unproven
+REPAIR_BACKOFF_S = (1.0, 4.0, 10.0)
+REPAIR_TRIES = 3
+#: a local bucket that never refills is a broken process: this many waits for one read, then it is unproven
+REPAIR_LOCAL_SHED_MAX = 600
+
+
+def repair_rate(now_ms: int) -> float:
+    """The repair's pace (requests a minute) at `now_ms`: REPAIR_PER_MIN_RTH inside the regular session, else
+    REPAIR_PER_MIN."""
+    day, seq = mf.seq_of_minute(int(now_ms) // 60000)
+    if seq >= 0 and _is_trading_day(day) and regular_open_seq(day) <= seq < regular_close_seq(day):
+        return REPAIR_PER_MIN_RTH
+    return REPAIR_PER_MIN
+
+
+def _is_trading_day(day: int) -> bool:
+    """Is `day` an NYSE session (a weekday, not a holiday)? Holes on other days hold no trade worth a repair."""
+    from datetime import date
+    try:
+        from api.services.nyse_calendar import NYSE_HOLIDAYS_YYYYMMDD
+    except Exception:  # noqa: BLE001 - unreadable calendar: treat it as a session (repair, never skip on a guess)
+        NYSE_HOLIDAYS_YYYYMMDD = frozenset()
+    return date(day // 10000, day // 100 % 100, day % 100).weekday() < 5 and int(day) not in NYSE_HOLIDAYS_YYYYMMDD
 
 
 def regular_open_seq(day: int) -> int:
@@ -168,7 +241,8 @@ class Publisher:
                  late_keep_min: Optional[int] = None, with_av: Optional[bool] = None,
                  prefix: Optional[str] = None, epoch: Optional[int] = None,
                  now_ms: Optional[Callable[[], int]] = None,
-                 daily: Optional[Callable[[int], Optional[dict]]] = None):
+                 daily: Optional[Callable[[int], Optional[dict]]] = None,
+                 repair: Optional[Callable[[dict, Callable[[dict], None]], None]] = None):
         self.put = put
         self.get = get
         self.live = live or (lambda: True)
@@ -206,6 +280,16 @@ class Publisher:
                       "last_frame_bytes": 0, "last_encode_ms": 0.0, "last_frame_at_ms": None}
         # FIRST AM bar of each (symbol, minute), by its arrival after the minute's end (see the header)
         self.first_lag = [0] * (len(FIRST_LAG_EDGES_MS) + 1)
+        # THE HOLE REPAIR (see the header). `repair(job, done)` starts one off the loop and calls done(result) once.
+        self.repair = repair
+        self.unproven: set = set()                 # today's seqs not proven: never published, or INCOMPLETE
+        self.repairing: frozenset = frozenset()    # minutes a repair owns: the stream's late news for them is dropped
+        self.repair_job: Optional[dict] = None     # the repair in flight
+        self.repair_result: Optional[dict] = None  # its answer, applied with the next frame (encode thread)
+        self.repair_attempts = 0
+        self.repair_last_ms = -10 ** 15
+        self.repaired_at_ms: Optional[int] = None  # the newest repair today (head.json: devices re-sync on it)
+        self.force_roll = False
 
     # ── ingest (the reader's loop; must stay O(1)) ────────────────────────────────
 
@@ -289,12 +373,12 @@ class Publisher:
             return prepared
         if old["day"] != day or not old["frames"]:
             return prepared
-        pos, end = 16, len(buf) - 12            # header, trailer + CRC (decode_today proved both)
-        while pos < end:
-            (ln,) = struct.unpack_from("<I", buf, pos)
-            frame = bytes(buf[pos + 4:pos + 4 + ln])
-            writer.add(frame, struct.unpack_from("<I", frame, 12)[0])
-            pos += 4 + ln
+        present, incomplete = set(), set()
+        for seq, frame in _today_entries(buf):
+            writer.add(frame, seq)
+            present.add(seq)
+            if frame[5] & mf.FLAG_INCOMPLETE:
+                incomplete.add(seq)
         floor, resumed = old["seq"], len(old["frames"])
         # Frames published after the last roll are in R2 as minute files but not in today.bin:
         # head.json names the newest, so carry those in too (at most roll_every - 1 of them).
@@ -315,8 +399,14 @@ class Publisher:
                 if frame is not None:
                     writer.add(frame, seq)
                     floor, resumed = seq, resumed + 1
-        prepared.update(floor=floor, resumed=resumed)
-        _log.info("[minute-frames] resuming %s: %d frame(s) through seq %d", _iso(day), resumed, floor)
+                    present.add(seq)
+                    if frame[5] & mf.FLAG_INCOMPLETE:
+                        incomplete.add(seq)
+        # every seq through the floor that is not PROVEN: never published (a restart, a late first frame) or INCOMPLETE
+        unproven = {s for s in range(floor + 1) if s not in present} | incomplete
+        prepared.update(floor=floor, resumed=resumed, unproven=unproven)
+        _log.info("[minute-frames] resuming %s: %d frame(s) through seq %d, %d unproven", _iso(day), resumed, floor,
+                  len(unproven))
         return prepared
 
     def start_day(self, prepared: dict) -> None:
@@ -327,6 +417,12 @@ class Publisher:
         self.last_seq = prepared["floor"] if prepared["floor"] >= 0 else mf.NO_SEQ
         self.today_seq = self.last_seq
         self.stats["resumed_frames"] += prepared["resumed"]
+        self.unproven = set(prepared.get("unproven") or ())
+        self.repairing = frozenset()
+        self.repair_job = self.repair_result = None
+        self.repair_attempts = 0
+        self.repaired_at_ms = None
+        self.force_roll = False
         self.published.clear()
         self.late.clear()
         self.replace.clear()
@@ -404,10 +500,15 @@ class Publisher:
             self.published[minute] = dict(rows)
             return None
         blocks = [(minute, mf.KIND_ONTIME, rows)]
+        # ⛔ the ONE guard for a minute a repair owns: its rows are that minute's truth, and a late bar or correction
+        # riding a later frame would replay over them on every device, so late news for it is not carried
+        repairing = self.repairing
         for lm in sorted(self.late):
-            blocks.append((lm, mf.KIND_LATE, self.late[lm]))
+            if lm not in repairing:
+                blocks.append((lm, mf.KIND_LATE, self.late[lm]))
         for rm in sorted(self.replace):
-            blocks.append((rm, mf.KIND_REPLACE, self.replace[rm]))
+            if rm not in repairing:
+                blocks.append((rm, mf.KIND_REPLACE, self.replace[rm]))
         self.late, self.replace = {}, {}
         self.published[minute] = dict(rows)
         for old in [k for k in self.published if k < minute - self.late_keep]:
@@ -416,6 +517,12 @@ class Publisher:
         complete = max(self.last_not_live_ms, self.last_connect_ms) < end_ms
         frame = {"day": day, "seq": seq, "prev_seq": self.last_seq, "minute": minute,
                  "blocks": blocks, "complete": complete}
+        # the seqs this frame skips (a restart's hole, the day's late first frame) and this one if it is incomplete
+        lo = 0 if self.last_seq == mf.NO_SEQ else self.last_seq + 1
+        if seq > lo:
+            self.unproven.update(range(lo, seq))
+        if not complete:
+            self.unproven.add(seq)
         self.last_seq = seq
         self.stats["frames"] += 1
         if not rows:
@@ -457,6 +564,8 @@ class Publisher:
         """Encode every built frame, add it to today, queue its uploads. Runs on a worker thread
         in production (the tests call it inline). Returns how many frames it encoded."""
         frames, self._enc = self._enc, []
+        if frames and self.repair_result is not None:
+            self._apply_repair()                    # before the frame, which then rolls today.bin (a new today_seq)
         for fr in frames:
             t0 = time.perf_counter()
             daily = self._daily_rows(fr["day"], fr["seq"])
@@ -474,7 +583,11 @@ class Publisher:
             self.today.add(raw, fr["seq"])
             self.uploads.append((frame_key(fr["day"], fr["seq"], self.prefix), gz, "application/octet-stream"))
             rolled = False
-            if fr["seq"] % self.roll_every == self.roll_every - 1 or fr["seq"] == mf.SESSION_MINUTES - 1:
+            if (fr["seq"] % self.roll_every == self.roll_every - 1 or fr["seq"] == mf.SESSION_MINUTES - 1
+                    or self.force_roll):
+                # a repair rolls with the next frame: the edge keeps today.bin under the head's today_seq, and this
+                # seq was never rolled, so no member is served the copy from before the repair
+                self.force_roll = False
                 self.uploads.append((today_key(fr["day"], self.prefix), self.today.snapshot(),
                                      "application/octet-stream"))
                 self.today_seq = fr["seq"]
@@ -483,11 +596,123 @@ class Publisher:
             head = {"day": fr["day"], "seq": fr["seq"], "hhmm": mf.hhmm_of_seq(fr["seq"]),
                     "today_seq": None if self.today_seq == mf.NO_SEQ else self.today_seq,
                     "epoch": self.epoch, "at_ms": self._now(), "complete": fr["complete"],
-                    "rolled": rolled, "grace_ms": self.grace_ms}
+                    "rolled": rolled, "grace_ms": self.grace_ms,
+                    # the repair, declared (see the header): what is still unproven today, and when it last repaired
+                    "unproven": _ranges(self.unproven), "repaired_at_ms": self.repaired_at_ms}
             self.uploads.append((head_key(fr["day"], self.prefix),
                                  json.dumps(head, separators=(",", ":")).encode(), "application/json"))
             self.stats["last_frame_at_ms"] = self._now()
+        if frames:
+            self._maybe_start_repair(frames[-1])
         return len(frames)
+
+    # ── the hole repair (encode thread; the fetch runs in a child process) ──────────
+
+    def _maybe_start_repair(self, newest: dict) -> bool:
+        """Start a repair of every unproven seq once the feed is whole again (see the header). Returns True if one
+        started."""
+        if self.repair is None or self.repair_job is not None or not self.unproven or self.today is None:
+            return False
+        now = self._now()
+        day = newest["day"]
+        hi = max(self.unproven)
+        if (not newest["complete"] or newest["seq"] <= hi or self.today.day != day
+                or now < (mf.minute_of_seq(day, hi) + 1) * 60000 + REPAIR_SETTLE_S * 1000
+                or now - self.repair_last_ms < REPAIR_RETRY_S * 1000 or self.repair_attempts >= REPAIR_MAX_PER_DAY
+                or not _is_trading_day(day)):
+            return False
+        seqs = sorted(self.unproven)
+        entries = _today_entries(mf.maybe_gunzip(self.today.snapshot()))
+        have = {s: raw for s, raw in entries}
+        order = sorted(have)
+        epochs = {}
+        for s in seqs:
+            # an INCOMPLETE frame keeps its own epoch; a seq never published takes the epoch of the frame its run
+            # joins (that frame was its epoch's first, and still carries the epoch's full DAILY set after it)
+            i = bisect.bisect_right(order, s)
+            src = s if s in have else (order[i] if i < len(order) else None)
+            epochs[s] = struct_u32(have[src], 20) if src is not None else self.epoch
+        job = {"day": day, "seqs": seqs, "epochs": epochs,
+               "originals": {s: have[s] for s in seqs if s in have},
+               "symbols": sorted(set().union(*(mf.frame_symbols(raw) for _, raw in entries)) if entries else ()),
+               "per_min": repair_rate(now), "started_ms": now}
+        # from here the stream's late news for these minutes is not carried (on_am): the repair owns them
+        self.repairing = self.repairing | {mf.minute_of_seq(day, s) for s in seqs}
+        self.repair_job = job
+        self.repair_attempts += 1
+        self.repair_last_ms = now
+        self.stats["repair_started"] = self.stats.get("repair_started", 0) + 1
+        _log.info("[minute-frames] repair %d of %s: %d unproven seq(s) %s", self.repair_attempts, _iso(day),
+                  len(seqs), _ranges(seqs)[:8])
+        try:
+            self.repair(job, self._repair_done)
+        except Exception as e:  # noqa: BLE001 - a repair that will not start leaves the hole marked, never wrong
+            self._repair_done({"ok": False, "why": f"start: {e}"[:200]})
+        return True
+
+    def _repair_done(self, result: dict) -> None:
+        """ANY THREAD: the repair's answer. Applied with the next frame (`encode_pending`)."""
+        self.repair_result = result if isinstance(result, dict) else {"ok": False, "why": "no answer"}
+
+    def _apply_repair(self) -> bool:
+        """ENCODE THREAD: put a proven repair into today.bin, or record why not. Returns True if it was applied."""
+        res, self.repair_result = self.repair_result, None
+        job, self.repair_job = self.repair_job, None
+        took_s = round((self._now() - job["started_ms"]) / 1000, 1) if job else None
+        if not job or not res.get("ok") or self.today is None or self.today.day != job["day"]:
+            self.stats["repair_failed"] = self.stats.get("repair_failed", 0) + 1
+            self.stats["repair_last"] = {"ok": False, "why": str((res or {}).get("why"))[:200], "took_s": took_s}
+            _log.warning("[minute-frames] repair refused (%s), the hole stays marked", self.stats["repair_last"]["why"])
+            return False
+        new = res.get("frames") or {}
+        try:
+            for s, raw in new.items():
+                hdr = mf.decode_frame(raw)                   # whole, or nothing is applied
+                if hdr["seq"] != s or hdr["day"] != job["day"] or hdr["flags"] & mf.FLAG_INCOMPLETE:
+                    raise mf.FrameError(f"repaired frame {s} is not a complete frame of the day")
+            if not set(job["seqs"]) <= set(new):
+                raise mf.FrameError("the repair does not cover every seq it was asked for")
+        except mf.FrameError as e:
+            self.stats["repair_failed"] = self.stats.get("repair_failed", 0) + 1
+            self.stats["repair_last"] = {"ok": False, "why": f"verify: {e}"[:200], "took_s": took_s}
+            _log.warning("[minute-frames] repair refused (%s), the hole stays marked", e)
+            return False
+        merged = dict(_today_entries(mf.maybe_gunzip(self.today.snapshot())))
+        merged.update(new)
+        # the frames after the hole, AS TODAY.BIN HOLDS THEM NOW (some were encoded while the repair ran): a LATE /
+        # REPLACE block for a repaired minute would replay the stream's partial view over the vendor's rows on every
+        # device, so it is taken out (everything else in the frame kept, exactly; a frame that does not survive that
+        # refuses the repair)
+        minutes = {mf.minute_of_seq(job["day"], s) for s in job["seqs"]}
+        window = {t for s in job["seqs"] for t in range(s + 1, s + self.late_keep + 3)} - set(new)
+        try:
+            for s in sorted(window & set(merged)):
+                cut = strip_repaired_minutes(merged[s], minutes)
+                if cut is not None:
+                    merged[s] = cut
+                    self.stats["repair_stripped"] = self.stats.get("repair_stripped", 0) + 1
+        except mf.FrameError as e:
+            self.stats["repair_failed"] = self.stats.get("repair_failed", 0) + 1
+            self.stats["repair_last"] = {"ok": False, "why": f"strip: {e}"[:200], "took_s": took_s}
+            _log.warning("[minute-frames] repair refused (%s), the hole stays marked", e)
+            return False
+        writer = mf.TodayWriter(day=job["day"], epoch=self.epoch)
+        prev = mf.NO_SEQ
+        for s in sorted(merged):
+            writer.add(relink(merged[s], prev), s)
+            prev = s
+        self.today = writer
+        self.unproven -= set(job["seqs"])
+        self.repaired_at_ms = self._now()
+        self.force_roll = True
+        self.stats["repaired"] = self.stats.get("repaired", 0) + 1
+        self.stats["repaired_seqs"] = self.stats.get("repaired_seqs", 0) + len(job["seqs"])
+        self.stats["repair_last"] = {"ok": True, "seqs": len(job["seqs"]), "took_s": took_s,
+                                     **{k: res.get(k) for k in ("symbols", "requests", "rows", "fetch_s",
+                                                                "per_min")}}
+        _log.info("[minute-frames] repaired %s: %d seq(s) %s in %ss (%s)", _iso(job["day"]), len(job["seqs"]),
+                  _ranges(job["seqs"])[:8], took_s, self.stats["repair_last"])
+        return True
 
     def flush_uploads(self, max_queue: int = 120) -> int:
         """Write queued objects in order; stop at the first failure (the rest retry next time,
@@ -523,9 +748,356 @@ class Publisher:
                 "with_av": self.with_av, "with_daily": self.daily is not None,
                 "daily_feed": getattr(self.daily, "counts", None),
                 "grace_s": self.grace_ms / 1000,
+                "unproven": _ranges(self.unproven), "repair_in_flight": self.repair_job is not None,
+                "repaired_at_ms": self.repaired_at_ms,
                 "am_first_lag_ms": dict(zip([f"<={e}" for e in FIRST_LAG_EDGES_MS] + [f">{FIRST_LAG_EDGES_MS[-1]}"],
                                             self.first_lag)),
                 **self.stats}
+
+
+# ── the hole repair: pure helpers (both threads) and the child process ─────────────
+
+def struct_u32(raw: bytes, pos: int) -> int:
+    import struct
+    return struct.unpack_from("<I", raw, pos)[0]
+
+
+def _today_entries(buf: bytes) -> list:
+    """RAW (gunzipped) today bytes -> [(seq, raw frame)], in file order (the container `decode_today` proves)."""
+    import struct
+    out = []
+    pos, end = 16, len(buf) - 12            # header, trailer + CRC
+    while pos < end:
+        (ln,) = struct.unpack_from("<I", buf, pos)
+        frame = bytes(buf[pos + 4:pos + 4 + ln])
+        out.append((struct.unpack_from("<I", frame, 12)[0], frame))
+        pos += 4 + ln
+    return out
+
+
+def relink(raw: bytes, prev_seq: int) -> bytes:
+    """The frame with its `prev_seq` set (and its CRC recomputed); the very bytes when it already says so."""
+    import struct
+    import zlib
+    if struct_u32(raw, 16) == prev_seq & 0xFFFFFFFF:
+        return raw
+    b = bytearray(raw)
+    struct.pack_into("<I", b, 16, prev_seq & 0xFFFFFFFF)
+    struct.pack_into("<I", b, len(b) - 4, zlib.crc32(bytes(b[:-4])) & 0xFFFFFFFF)
+    return bytes(b)
+
+
+def _ranges(seqs) -> list:
+    """{3, 4, 5, 9} -> [[3, 5], [9, 9]]."""
+    out: list = []
+    for s in sorted(seqs):
+        if out and s == out[-1][1] + 1:
+            out[-1][1] = s
+        else:
+            out.append([s, s])
+    return out
+
+
+class RepairUnproven(Exception):
+    """A vendor answer that does not PROVE what it says (see the header): the repair publishes nothing."""
+
+
+def server_minute_row(bar: dict) -> tuple:
+    """One vendor 1m aggregate as bars-api stores and serves it (`bars_fetch._fetch_intraday_range`: prices at the
+    store's 4 dp, volume a whole number, a missing or null volume 0), as a frame row (o, h, l, c, v). The tests pin
+    it equal to that read on the same answers; bars_fetch itself is not imported here (stream-ingest never loads the
+    web stack: tests/test_stream_ingest_skeleton.py)."""
+    v = bar.get("v")
+    return (round(float(bar["o"]), 4), round(float(bar["h"]), 4), round(float(bar["l"]), 4),
+            round(float(bar["c"]), 4), float(int(0 if v is None else v)))
+
+
+def minute_aggs_path(vendor_sym: str, from_ms: int, to_ms: int) -> tuple:
+    """The 1m range read bars-api makes (`bars_fetch._fetch_intraday_range`), as (path, params)."""
+    return (f"/v2/aggs/ticker/{vendor_sym}/range/1/minute/{int(from_ms)}/{int(to_ms)}",
+            {"adjusted": "true", "sort": "asc", "limit": 50000})
+
+
+def vendor_minute_bars(get, get_next, vendor_sym: str, from_ms: int, to_ms: int, max_pages: int = 60) -> list:
+    """Every 1m aggregate the vendor holds for `vendor_sym` in [from_ms, to_ms], PROVEN complete: every page status
+    OK, every page read; an empty answer only by the server's own strict rule (bars_fetch `clean_empty`: one page,
+    status OK, a result count of zero, no results). Anything else RAISES RepairUnproven (or the transport's error)."""
+    path, params = minute_aggs_path(vendor_sym, from_ms, to_ms)
+    data = get(path, params)
+    out: list = []
+    for page in range(max_pages):
+        if not isinstance(data, dict) or data.get("status") != "OK":
+            raise RepairUnproven(f"{vendor_sym}: status {data.get('status') if isinstance(data, dict) else None!r}")
+        rows = data.get("results")
+        if rows is None:
+            rows = []
+        if not isinstance(rows, list):
+            raise RepairUnproven(f"{vendor_sym}: results is not a list")
+        nxt = data.get("next_url")
+        if page == 0 and not rows and not nxt:
+            if data.get("resultsCount") != 0:
+                raise RepairUnproven(f"{vendor_sym}: an empty answer without a zero count")
+            return []
+        out.extend(rows)
+        if not nxt:
+            if not out:
+                # pages that all came back empty: bars_fetch does not call that clean either (only page 0 can be)
+                raise RepairUnproven(f"{vendor_sym}: {page + 1} empty pages")
+            return out
+        data = get_next(nxt)
+    raise RepairUnproven(f"{vendor_sym}: more than {max_pages} pages")
+
+
+def snapshot_universe(snap) -> dict:
+    """{app symbol: vendor ticker} of every ticker in a whole-market snapshot (every ticker that printed today is in
+    it), PROVEN whole: status OK, a ticker list, its count when the answer names one."""
+    if not isinstance(snap, dict) or snap.get("status") != "OK":
+        raise RepairUnproven(f"snapshot status {snap.get('status') if isinstance(snap, dict) else None!r}")
+    tickers = snap.get("tickers")
+    if not isinstance(tickers, list) or not tickers:
+        raise RepairUnproven("snapshot without tickers")
+    if "count" in snap and snap.get("count") != len(tickers):
+        raise RepairUnproven(f"snapshot count {snap.get('count')} for {len(tickers)} tickers")
+    out = {}
+    for t in tickers:
+        vt = t.get("ticker") if isinstance(t, dict) else None
+        sym = _vendor_app_symbol(vt) if vt else None
+        if sym:                                     # the stream drops an unmapped ticker too (on_am)
+            out[sym] = vt
+    return out
+
+
+class _Pacer:
+    """One queue for every vendor read of a repair: evenly spaced at `per_min`, no burst (see REPAIR_PER_MIN_RTH)."""
+
+    def __init__(self, per_min: float, clock=time.monotonic, sleep=time.sleep):
+        import threading
+        self.gap = 60.0 / max(1.0, float(per_min))
+        self._clock, self._sleep, self._lock = clock, sleep, threading.Lock()
+        self._next = clock()
+
+    def wait(self) -> None:
+        with self._lock:
+            now = self._clock()
+            at = max(now, self._next)
+            self._next = at + self.gap
+        if at > now:
+            self._sleep(at - now)
+
+
+def _read_proven(read, sym: str, *, sleep, shed_wait: float):
+    """`read()` for one symbol, PROVEN or RepairUnproven: a local bucket refusal waits a token (not a try); a vendor
+    429, a transient or a network failure is tried REPAIR_TRIES times, REPAIR_BACKOFF_S apart; an unproven answer, a
+    refused credential or a not-found is unproven at once."""
+    from api.services import provider_errors as _pe
+    tries, sheds = 0, 0
+    while True:
+        try:
+            return read()
+        except RepairUnproven:
+            raise
+        except _pe.ProviderRateLimited as e:
+            if getattr(e, "status", None) != 429:     # OUR bucket said no: the request never left
+                sheds += 1
+                if sheds > REPAIR_LOCAL_SHED_MAX:
+                    raise RepairUnproven(f"{sym}: the local budget refused {sheds} times") from e
+                sleep(shed_wait)
+                continue
+            err = e
+        except (_pe.ProviderNotConfigured, _pe.ProviderAuthError, _pe.ProviderNotFound) as e:
+            raise RepairUnproven(f"{sym}: {type(e).__name__}: {e}"[:160]) from e
+        except Exception as e:  # noqa: BLE001 - transient, network: tried again
+            err = e
+        tries += 1
+        if tries >= REPAIR_TRIES:
+            raise RepairUnproven(f"{sym}: {tries} tries, last {type(err).__name__}: {err}"[:160]) from err
+        sleep(REPAIR_BACKOFF_S[min(tries - 1, len(REPAIR_BACKOFF_S) - 1)])
+
+
+def strip_repaired_minutes(raw: bytes, minutes) -> Optional[bytes]:
+    """The frame without its LATE / REPLACE blocks for `minutes` (re-encoded, verified exact), or None when it has
+    none. Raises FrameError when the re-encoded frame is not the old one minus those blocks."""
+    f = mf.decode_frame(raw)
+    if not any(b["kind"] != mf.KIND_ONTIME and b["minute"] in minutes for b in f["blocks"]):
+        return None
+    keep = [(b["minute"], b["kind"], dict(b["rows"])) for b in f["blocks"]
+            if b["kind"] == mf.KIND_ONTIME or b["minute"] not in minutes]
+    want = {**f, "blocks": keep}
+    new = _encode_like(want, prev_seq=f["prev_seq"], epoch=f["epoch"], blocks=keep,
+                       with_av=bool(f["flags"] & mf.FLAG_AV), complete=not (f["flags"] & mf.FLAG_INCOMPLETE))
+    if not _same_frame(new, want):
+        raise mf.FrameError(f"frame {f['seq']} does not survive taking out the repaired minutes")
+    return new
+
+
+def _strip_blocks(frame: dict, minutes) -> list:
+    """A decoded frame's LATE / REPLACE blocks that do not name one of `minutes`, as encode blocks."""
+    return [(b["minute"], b["kind"], dict(b["rows"])) for b in frame["blocks"]
+            if b["kind"] != mf.KIND_ONTIME and b["minute"] not in minutes]
+
+
+def _encode_like(frame: dict, *, prev_seq: int, epoch: int, blocks: list, with_av: bool, complete: bool) -> bytes:
+    daily = frame.get("daily") or None
+    return mf.encode_frame(day=frame["day"], seq=frame["seq"], prev_seq=prev_seq, epoch=epoch,
+                           minute=frame["minute"], blocks=blocks, with_av=with_av, complete=complete,
+                           daily=daily, daily_stale=bool(frame.get("daily_stale")))
+
+
+def _same_frame(raw: bytes, want: dict) -> bool:
+    """Does `raw` decode to exactly `want` (header, every block, the daily section)?"""
+    got = mf.decode_frame(raw)
+    keys = ("day", "seq", "minute", "epoch")
+    if any(got[k] != want[k] for k in keys) or bool(got.get("daily_stale")) != bool(want.get("daily_stale")):
+        return False
+    if (got.get("daily") or None) != (want.get("daily") or None):
+        return False
+    norm = lambda bl: [(b[0], b[1], {k: tuple(v) for k, v in b[2].items()}) for b in bl]   # noqa: E731
+    return norm([(b["minute"], b["kind"], b["rows"]) for b in got["blocks"]]) == norm(want["blocks"])
+
+
+def build_repair(job: dict, *, get, get_next, to_vendor, workers: int = REPAIR_WORKERS,
+                 per_min: Optional[float] = None, clock=time.monotonic, sleep=time.sleep) -> dict:
+    """THE REPAIR (child process; pure apart from `get` / `get_next`, the vendor reads, and the clock). -> {"ok": True,
+    "frames": {seq: raw}, ...} or {"ok": False, "why"}. Strict: every symbol proven, every frame verified, or nothing.
+    Paced (REPAIR_PER_MIN_RTH), and it stops at the first symbol that stays unproven."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    t0 = clock()
+    per_min = float(per_min or job.get("per_min") or REPAIR_PER_MIN_RTH)
+    pacer = _Pacer(per_min, clock=clock, sleep=sleep)
+    shed_wait = max(0.005, 60.0 / per_min)
+    counts = {"requests": 0}
+    lock = threading.Lock()
+
+    def paced(fn, *a):
+        pacer.wait()
+        with lock:
+            counts["requests"] += 1
+        return fn(*a)
+
+    pget = lambda path, params: paced(get, path, params)      # noqa: E731
+    pnext = lambda url: paced(get_next, url)                  # noqa: E731
+    day, seqs = int(job["day"]), sorted(job["seqs"])
+    minute_of = {s: mf.minute_of_seq(day, s) for s in seqs}
+    minutes = set(minute_of.values())
+    lo, hi = min(minutes) * 60000, max(minutes) * 60000
+    try:
+        snap = _read_proven(lambda: pget(SNAPSHOT_PATH, None), "snapshot", sleep=sleep, shed_wait=shed_wait)
+        universe = snapshot_universe(snap)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "why": f"snapshot: {e}"[:200], "requests": counts["requests"]}
+    for s in job.get("symbols") or ():
+        universe.setdefault(s, to_vendor(s))         # in today's frames, not in the snapshot: read too
+    # ⛔ EVERY symbol is read (review of #4396): no snapshot field is a documented, fresh-checked proof that a ticker
+    # did not print in the hole, and a skip on a lagging snapshot would publish a frame missing a trade, as proven
+    reads = sorted(universe.items())
+    stop = threading.Event()
+
+    def one(item):
+        sym, vt = item
+        if stop.is_set():
+            return sym, None, None                       # the repair already failed: no more reads
+        try:
+            return sym, _read_proven(lambda: vendor_minute_bars(pget, pnext, vt, lo, hi), sym, sleep=sleep,
+                                     shed_wait=shed_wait), None
+        except Exception as e:  # noqa: BLE001
+            stop.set()                                   # fail fast: one unproven symbol and nothing is published
+            return sym, None, f"{type(e).__name__}: {e}"[:160]
+
+    rows = {m: {} for m in minutes}
+    unproven = []
+    with ThreadPoolExecutor(max(1, int(workers)), initializer=_cpu_pin.to_background) as ex:
+        for sym, bars, why in ex.map(one, reads):
+            if bars is None:
+                if why:
+                    unproven.append((sym, why))
+                continue
+            try:
+                for b in bars:
+                    m = int(b["t"]) // 60000
+                    if m in minutes:
+                        if sym in rows[m]:
+                            raise RepairUnproven("two aggregates for one minute")
+                        rows[m][sym] = server_minute_row(b)
+            except Exception as e:  # noqa: BLE001 - a bar the server could not store either
+                stop.set()
+                unproven.append((sym, f"{type(e).__name__}: {e}"[:120]))
+    fetch_s = round(clock() - t0, 1)
+    stats = {"requests": counts["requests"], "fetch_s": fetch_s, "symbols": len(universe),
+             "per_min": per_min}
+    if unproven:
+        return {"ok": False, "why": f"unproven: {unproven[0][0]}: {unproven[0][1]}"[:200], **stats}
+    frames = {}
+    for s in seqs:
+        m = minute_of[s]
+        orig = mf.decode_frame(job["originals"][s]) if s in (job.get("originals") or {}) else None
+        want = {"day": day, "seq": s, "minute": m, "epoch": int(job["epochs"][s]),
+                "blocks": [(m, mf.KIND_ONTIME, rows[m])], "daily": None, "daily_stale": False}
+        if orig is not None:
+            # an INCOMPLETE frame: its own minute is the vendor's, its late news for minutes NOT repaired and its
+            # daily section stay (dropping those would lose them: later frames carry only what changed after)
+            if orig["seq"] != s or orig["minute"] != m:
+                return {"ok": False, "why": f"original frame {s} is not seq {s}", **stats}
+            want["blocks"] += [(bm, k, {x: tuple(r)[:5] for x, r in br.items()}) for bm, k, br in _strip_blocks(orig, minutes)]
+            want["daily"], want["daily_stale"] = orig.get("daily") or None, bool(orig.get("daily_stale"))
+        raw = _encode_like(want, prev_seq=s - 1 if s > 0 else mf.NO_SEQ, epoch=want["epoch"], blocks=want["blocks"],
+                           with_av=False, complete=True)
+        if not _same_frame(raw, want):
+            return {"ok": False, "why": f"repaired frame {s} does not decode to the vendor rows", **stats}
+        frames[s] = raw
+    return {"ok": True, "frames": frames, "rows": sum(len(r) for r in rows.values()), **stats}
+
+
+def _repair_child(q, job: dict, workers: int) -> None:
+    """CHILD PROCESS: the repair's vendor reads on ITS OWN Massive budget (a process's bucket is its own), off the
+    reader's GIL, at the job's pace (`job["per_min"]`, see REPAIR_PER_MIN_RTH). Puts one result on `q`."""
+    try:
+        per_min = float(job.get("per_min") or REPAIR_PER_MIN_RTH)
+        os.environ["MASSIVE_RATE_LIMIT_PER_MIN"] = str(per_min * 1.1)
+        from api.services import massive, massive_adapter
+        # the bucket only backs the pacer up (a tenth above its rate, so an evenly paced read never meets an empty
+        # bucket), and never starts full: no burst
+        massive._MASSIVE_RATE_LIMIT_PER_MIN = per_min * 1.1
+        massive._bucket_tokens = min(float(massive._bucket_tokens), 1.0)
+
+        def get(path, params):
+            return massive_adapter.get(path, data_class="bars", activity="minute_frame_publisher.repair",
+                                       params=params, timeout=20).value
+
+        def get_next(url):
+            return massive_adapter.get_next(url, data_class="bars", activity="minute_frame_publisher.repair",
+                                            timeout=20).value
+
+        q.put(build_repair(job, get=get, get_next=get_next, to_vendor=massive.to_polygon_symbol, workers=workers,
+                           per_min=per_min))
+    except Exception as e:  # noqa: BLE001
+        q.put({"ok": False, "why": f"child: {type(e).__name__}: {e}"[:200]})
+
+
+def spawn_repair(job: dict, done: Callable[[dict], None]) -> None:
+    """Run one repair in a child process; `done(result)` is called once, from a waiter thread (REPAIR_MAX_S at most)."""
+    import multiprocessing as mp
+    import threading
+    ctx = mp.get_context("spawn")
+    q = ctx.Queue()
+    proc = ctx.Process(target=_repair_child, args=(q, job, REPAIR_WORKERS), daemon=True,
+                       name="minute-frames-repair")
+    proc.start()
+
+    def wait():
+        try:
+            res = q.get(timeout=REPAIR_MAX_S)
+        except Exception:  # noqa: BLE001 - no answer in time: the repair failed
+            res = {"ok": False, "why": f"no answer in {REPAIR_MAX_S:.0f}s"}
+        try:
+            if proc.is_alive():
+                proc.terminate()
+            proc.join(5)
+        except Exception:  # noqa: BLE001
+            pass
+        done(res)
+
+    threading.Thread(target=_cpu_pin.bg(wait), daemon=True, name="minute-frames-repair-wait").start()
 
 
 # ── the process's one publisher + its loop task ───────────────────────────────────
@@ -785,7 +1357,8 @@ def publisher() -> Publisher:
                 daily = DailyFeed()
             except Exception as e:  # noqa: BLE001 - no daily section, the frames go on
                 _log.warning("[minute-frames] daily feed did not start: %s", e)
-        _publisher = Publisher(put=_default_put, get=_default_get, live=_socket_live, daily=daily)
+        _publisher = Publisher(put=_default_put, get=_default_get, live=_socket_live, daily=daily,
+                               repair=spawn_repair if _repair_on() else None)
     return _publisher
 
 

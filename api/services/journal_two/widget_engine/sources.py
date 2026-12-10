@@ -327,6 +327,30 @@ def _r_bucket(r: Any) -> str | None:
 
 
 QUARTILES = ("Q1 (smallest)", "Q2", "Q3", "Q4 (largest)")
+#: The Journal workspace (2026-12-08): where a trade sits in the run of trades the widget read.
+#: All three are worked out over the rows of ONE scan, in exit order, so a range or a filter
+#: changes what "the trade before" is: it is the trade before it among the trades shown.
+PRIOR_RESULTS = ("After a win", "After a loss", "After a breakeven")
+DAY_ORDERS = ("First trade of the day", "Later trades")
+DAY_LOADS = ("1 trade that day", "2 to 3 trades", "4 or more trades")
+
+
+def _sequence(rows: list[dict]) -> None:
+    """Set `prior_result`, `day_order` and `day_load` on each row, in place."""
+    per_day: dict = {}
+    for r in rows:
+        per_day[r.get("day")] = per_day.get(r.get("day"), 0) + 1
+    seen: set = set()
+    prev = None
+    for r in sorted(rows, key=lambda x: x["id"]):
+        r["prior_result"] = (None if prev is None else
+                             {"Win": PRIOR_RESULTS[0], "Loss": PRIOR_RESULTS[1]}.get(prev, PRIOR_RESULTS[2]))
+        prev = r.get("result")
+        day = r.get("day")
+        r["day_order"] = None if day is None else DAY_ORDERS[1 if day in seen else 0]
+        seen.add(day)
+        k = per_day.get(day, 0)
+        r["day_load"] = None if day is None else DAY_LOADS[0 if k <= 1 else 1 if k <= 3 else 2]
 
 
 def _quartiles(sizes: list[float | None]) -> list[str | None]:
@@ -433,6 +457,10 @@ CLOSED_FIELDS: dict[str, Field] = {f.key: f for f in [
     _f("plan_linked", "Linked to a trading plan note", "bool", split=True,
        fmt=_yes_no("Linked to a trading plan", "No trading plan linked")),
     _f("r_bucket", "R bucket", "enum", split=True, bucket=R_BUCKETS, missing="no R"),
+    _f("prior_result", "The trade before", "enum", split=True, bucket=PRIOR_RESULTS,
+       missing="no earlier trade"),
+    _f("day_order", "First or later trade of the day", "enum", split=True, bucket=DAY_ORDERS),
+    _f("day_load", "Trades that day", "enum", split=True, bucket=DAY_LOADS),
 ]}
 
 
@@ -505,6 +533,7 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
         out.append(base)
     for row, q in zip(out, _quartiles([r.pop("_size") for r in out])):
         row["size_quartile"] = q
+    _sequence(out)
     return out
 
 

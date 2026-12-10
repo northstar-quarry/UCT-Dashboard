@@ -3,7 +3,7 @@
  * Spec §11.1, §14.6.
  *
  * Pure presentational. Consumes a summary object from `summaryStats()`
- * in calculations.js. BE trades excluded from Win Rate, Avg Win, Avg
+ * in calculations.js. BE trades excluded from Win rate, Avg win, Avg
  * Loss per §14.6 — the summary object already honors this.
  */
 
@@ -37,7 +37,7 @@ export default function StatsGrid({ summary }) {
   return (
     <div className={styles.grid} role="group" aria-label="Trade summary stats">
       <Card
-        label="Total Trades"
+        label="Total trades"
         value={summary.totalTrades}
         sublabel={
           hasTrades
@@ -46,21 +46,21 @@ export default function StatsGrid({ summary }) {
         }
       />
       <Card
-        label="Win Rate"
+        label="Win rate"
         value={summary.winRate == null ? dash : percent(summary.winRate, { dp: 1, isRatio: false })}
       />
       <Card
-        label="Avg Win"
+        label="Avg win"
         value={summary.avgWinPercent == null ? dash : percent(summary.avgWinPercent, { dp: 2, signed: true })}
         valueClass={summary.avgWinPercent != null ? styles.pos : ''}
       />
       <Card
-        label="Avg Loss"
+        label="Avg loss"
         value={summary.avgLossPercent == null ? dash : percent(summary.avgLossPercent, { dp: 2, signed: true })}
         valueClass={summary.avgLossPercent != null ? styles.neg : ''}
       />
       <Card
-        label="Avg P&L / Trade"
+        label="Avg P&L / trade"
         value={summary.avgPnlPerTrade == null ? dash : moneySigned(summary.avgPnlPerTrade)}
         valueClass={
           summary.avgPnlPerTrade > 0
@@ -71,7 +71,7 @@ export default function StatsGrid({ summary }) {
         }
       />
       <Card
-        label="Profit Factor"
+        label="Profit factor"
         value={hasTrades ? formatPF(summary.profitFactor) : dash}
       />
       <Card
@@ -82,21 +82,21 @@ export default function StatsGrid({ summary }) {
         }
       />
       <Card
-        label="Largest Win"
+        label="Largest win"
         value={hasTrades && summary.largestWin > 0 ? money(summary.largestWin) : dash}
         valueClass={summary.largestWin > 0 ? styles.pos : ''}
       />
       <Card
-        label="Largest Loss"
+        label="Largest loss"
         value={hasTrades && summary.largestLoss < 0 ? money(summary.largestLoss) : dash}
         valueClass={summary.largestLoss < 0 ? styles.neg : ''}
       />
       <Card
-        label="Avg Hold"
+        label="Avg hold"
         value={summary.avgHold == null ? dash : holdDaysDisplay(summary.avgHold)}
       />
-      <Card label="Max Consec. Wins" value={summary.maxConsecWins} />
-      <Card label="Max Consec. Losses" value={summary.maxConsecLosses} />
+      <Card label="Max consec. wins" value={summary.maxConsecWins} />
+      <Card label="Max consec. losses" value={summary.maxConsecLosses} />
     </div>
   )
 }

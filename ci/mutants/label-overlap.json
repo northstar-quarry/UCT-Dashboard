@@ -1,0 +1,31 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Avoid label overlap, an opt-in per indicator (visual step 16, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "LO-1", "mutant": "every indicator's tags move (the opt-in ignored)",
+     "file": "app/src/components/chart/engine/labelDeclutter.js",
+     "from": "movable: avoidIds.has(String(key).split('::')[0]),",
+     "to": "movable: true,",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/labelOverlapOptIn.test.jsx", "expectRed": "failed"},
+    {"id": "LO-2", "mutant": "off is not today: the pass runs with nothing opted in",
+     "file": "app/src/components/chart/engine/labelDeclutter.js",
+     "from": "  if (!avoidIds || !avoidIds.size || !placed || !placed.size) return out\n",
+     "to": "  if (!placed || !placed.size) return out\n  if (!avoidIds || !avoidIds.size) avoidIds = new Set([...placed.keys()].map((k) => String(k).split('::')[0]))\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/labelOverlapOptIn.test.jsx", "expectRed": "failed"},
+    {"id": "LO-3", "mutant": "a tag pushed past its pane's bottom stays there",
+     "file": "app/src/components/chart/engine/labelDeclutter.js",
+     "from": "      if (band && Number.isFinite(band.bottom) && top + it.height > band.bottom) {",
+     "to": "      if (false) {",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/labelOverlapOptIn.test.jsx", "expectRed": "failed"},
+    {"id": "LO-4", "mutant": "the switch stores off as false instead of clearing",
+     "file": "app/src/components/chart/engine/instanceControls.js",
+     "from": "      else delete presentation.avoidLabelOverlap\n",
+     "to": "      else presentation.avoidLabelOverlap = false\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/labelOverlapOptIn.test.jsx", "expectRed": "failed"},
+    {"id": "LO-5", "mutant": "fixed tags are placed after movable ones (a movable tag above a fixed one never moves)",
+     "file": "app/src/components/chart/engine/labelDeclutter.js",
+     "from": "(a.movable === b.movable ? a.top - b.top : a.movable ? 1 : -1)",
+     "to": "(a.top - b.top)",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/labelOverlapOptIn.test.jsx", "expectRed": "failed"}
+  ]
+}

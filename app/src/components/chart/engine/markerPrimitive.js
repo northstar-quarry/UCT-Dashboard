@@ -49,6 +49,7 @@ const isNative = (m) => LWC_MARKER_SHAPES.includes(m.shape)
  */
 export function paintGlyphMarkers(ctx, markers, m) {
   for (const mk of markers) {
+    if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
     const glyph = GLYPH_OF[mk.shape]
     if (!glyph) continue
     const x = m.timeToX(mk.time)
@@ -72,6 +73,31 @@ export function paintGlyphMarkers(ctx, markers, m) {
     }
     ctx.restore()
   }
+}
+
+/** ⭐ (2026-12-09, visual step 14) Pine's plotarrow glyph: a stem `arrowPx` long with a head, pointing up from below
+ *  the bar's low (`pineArrowUp`) or down from above its high (`pineArrowDown`). */
+export const PINE_ARROW_HEAD = 6
+function paintPineArrow(ctx, mk, m) {
+  const x = m.timeToX(mk.time)
+  const bar = m.barAt(mk.time)
+  if (x == null || !bar) return
+  const up = mk.shape === 'pineArrowUp'
+  const ref = up ? (Number.isFinite(bar.low) ? bar.low : bar.value) : (Number.isFinite(bar.high) ? bar.high : bar.value)
+  const y0 = m.priceToY(ref)
+  if (y0 == null || !Number.isFinite(y0)) return
+  const len = Math.max(PINE_ARROW_HEAD, mk.arrowPx)
+  const tip = up ? y0 + GLYPH_GAP : y0 - GLYPH_GAP
+  const tail = up ? tip + len : tip - len
+  const head = up ? tip + PINE_ARROW_HEAD : tip - PINE_ARROW_HEAD
+  ctx.save()
+  ctx.strokeStyle = mk.color || '#2962FF'
+  ctx.fillStyle = mk.color || '#2962FF'
+  ctx.lineWidth = 2
+  ctx.beginPath(); ctx.moveTo(x, head); ctx.lineTo(x, tail); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(x, tip); ctx.lineTo(x - PINE_ARROW_HEAD / 2 - 1, head); ctx.lineTo(x + PINE_ARROW_HEAD / 2 + 1, head)
+  ctx.closePath(); ctx.fill()
+  ctx.restore()
 }
 
 /** A series primitive drawing the extended-shape markers on the series it is attached to. */
@@ -160,9 +186,17 @@ export function compactValue(v) {
 }
 
 export function markersFor({ column, times, marker, color,
-  condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null }) {
+  condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null,
+  scaleColumn = null }) {
   const out = []
   if (!column || !times || !marker) return out
+  // ⭐ (visual step 14) Pine's plotarrow: |value| / the largest |value| of the column, between min and max px
+  const arrow = marker.arrow && typeof marker.arrow === 'object' ? marker.arrow : null
+  let arrowMax = 0
+  if (arrow) {
+    const src = scaleColumn || column
+    for (let j = 0; j < src.length; j += 1) if (Number.isFinite(src[j]) && Math.abs(src[j]) > arrowMax) arrowMax = Math.abs(src[j])
+  }
   const n = Math.min(
     typeof column.length === 'number' ? column.length : 0,
     times.length,
@@ -191,6 +225,11 @@ export function markersFor({ column, times, marker, color,
       m.text = marker.text ? `${marker.text} ${compactValue(textColumn[i])}` : compactValue(textColumn[i])
     }
     if (Number.isFinite(marker.size)) m.size = marker.size
+    if (arrow) {
+      m.shape = marker.shape === 'arrowDown' ? 'pineArrowDown' : 'pineArrowUp'
+      const r = arrowMax > 0 ? Math.min(1, Math.abs(column[i]) / arrowMax) : 0
+      m.arrowPx = arrow.min + r * (arrow.max - arrow.min)
+    }
     out.push(m)
   }
   return out

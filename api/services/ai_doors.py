@@ -142,6 +142,18 @@ DOORS: dict[str, Door] = {
     "api/services/journal_two/pre_trade_verdict.py": Door(
         "member", "POST .../coach/pre-trade-verdict; a chat tool",
         "nothing", gap="no counter exists to meter; not wired in this ticket"),
+    # 2026-12-10 (master red, the census found it; owner item K, registration only): 8de109bdf1 (2026-12-09,
+    # "Journal boards: ask in your own words") gave the boards' ask bar its own `messages.create`
+    # (AnthropicAskClient: anthropic.Anthropic at :85, messages.create at :92). Described as the code has it;
+    # whether it gets an ai_meters key or the population cap is the feature owner's call, not a census fix's.
+    "api/services/journal_two/widget_engine/ask.py": Door(
+        "member", "POST /api/j2/widget-definitions/ask (require_paid, Compass on): the question and the widget "
+        "vocabulary only, never a row of the member's",
+        "compass_daily_caps.ASK_WIDGET 60/member/ET day (JOURNAL_ASK_WIDGET_DAILY_CAP; daily_counters, durable, "
+        "fails open) + 10/minute route rate + compass_cost_guard (in-process, off unless COMPASS_COST_CAP_DAILY > 0); "
+        "llm_models.SONNET, max_tokens 700, <= 2 calls per question (ATTEMPTS: one re-ask after a refused plan), "
+        "0 HTTP retries, timeout JOURNAL_ASK_LLM_TIMEOUT_SECS (default REQUEST_PATH_LONG 120 s)",
+        gap="no ai_meters key and no population cap: the Compass daily door and the cost guard bound it"),
     "api/services/journal_two/trade_review.py": Door(
         "member", "trade-reviews generate / regenerate",
         "idempotent per trade except regenerate; no counter",
@@ -232,43 +244,50 @@ DOORS: dict[str, Door] = {
         gap="in-process windows, not the durable store this meter surface reads"),
     "api/services/definition_conversation.py": Door(
         "operator", "POST /api/user-definitions/converse (require_paid + require_admin: "
-        "ADMIN-ONLY while conversational authoring is dark, 2026-10-06)",
+        "ADMIN-ONLY while conversational authoring is dark, 2026-10-06); also every model call of its "
+        "Pine and JavaScript script turns (script_conversation / script_js_conversation -> door_create)",
         "SHARES the concierge's budget: the same 40/hour/member window + the same "
         "per-member daily $ ledger (in-process), capped at CONVERSE_USER_CAP_DAILY "
         "(default = CONCIERGE_USER_CAP_DAILY, $0.75) or, for role admin, "
         "CONVERSE_ADMIN_CAP_DAILY (default $10) + catalyst member budget; 2 calls max "
         "per turn, 0 HTTP retries, input byte caps refused before any call",
         gap="in-process windows, not the durable store this meter surface reads"),
-    # 2026-11-23 (master red, the census found it): ea76054779 (2026-11-19, Studio S1/S3) gave Create
-    # Indicator's assistant a SCRIPT turn with its own `messages.create`. It runs only inside the /converse
-    # door above and is classified WITH it, so the llm_budget keys its calls were already charged under
-    # (an unlisted door is non-member, so `*background` applies) do not change here. Whether the converse
-    # door and this lane become `member` now that a create-indicator cohort can be released is the spend
-    # owner's call, not a census fix's.
-    "api/services/script_conversation.py": Door(
-        "operator", "the script turn inside POST /api/user-definitions/converse (require_paid + "
-        "require_create_indicator_access: admins, plus the create-indicator cohort when "
-        "CREATE_INDICATOR_COHORT_ENABLED releases it); lane switch CONVERSE_SCRIPT_ENABLED "
-        "(admin = admin accounts only, all = every account that door admits; unset = off)",
-        "SHARES /converse's budget: the same 40/hour/member window (in-process) + the member's "
-        "`concierge:<user>` daily $ allowance on catalyst_cost_log (durable; the conversation cap, "
-        "the admin cap for role admin) + catalyst member budget, both checked before EVERY call; "
-        "<= 2 calls per script turn (MAX_SCRIPT_CALLS), <= 2 engine-refusal repair rounds per "
-        "request (MAX_REPAIR_ROUNDS), 0 HTTP retries",
+    # 2026-12-10 (master red, the census found it; registration only): 2948868a22 (#4464, 2026-12-09, "stream every
+    # door model call") moved the Pine and JavaScript script turns' own `messages.create` (rows here since ea76054779
+    # and e388457bbc) into `definition_conversation.door_create`, so script_conversation.py and
+    # script_js_conversation.py no longer call a model themselves and their rows were deleted. Those calls are now
+    # this /converse row's (the census and the usage ledger both attribute a call to the module that makes it); both
+    # old rows were `operator` like this one and charged the same `concierge:<user>` allowance, so no llm_budget key
+    # and no kind moves. Script lane bounds, unchanged in code: <= 2 calls per Pine turn (MAX_SCRIPT_CALLS) or JS turn
+    # (MAX_CALLS), <= 2 repair rounds per request (MAX_REPAIR_ROUNDS), lane switch CONVERSE_SCRIPT_ENABLED,
+    # access require_create_indicator_access.
+    # 2026-12-10 (master red, the census found it; owner item K, registration only): c24dd91777 (2026-12-07,
+    # "a built script with an empty reply gets one cheap reply call") gave the two script lanes (now the /converse row's) a shared
+    # reply-only `messages.create` (`model_reply`, :158). It runs only inside those lanes and charges the same
+    # `concierge:<user>` allowance, so it is classified WITH them; no budget moves.
+    "api/services/script_reply.py": Door(
+        "operator", "the reply-only call of the Pine and JavaScript script turns inside POST "
+        "/api/user-definitions/converse (script_conversation / script_js_conversation), made only when a script "
+        "BUILT with an empty reply",
+        "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
+        "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call; ONE call "
+        "per turn, only while the turn has room (definition_conversation.soft_repair_fits / schema_repair_fits); "
+        "model definition_concierge.MODEL, max_tokens 200, effort low, 0 HTTP retries, timeout 20 s cut to the "
+        "turn's time left (>= 3 s)",
         gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
-    # 2026-12-02 (master red, the census found it): e388457bbc (2026-11-28, the script lane) gave the same
-    # /converse door a JavaScript turn with its own `messages.create`. It opens only where the Pine script
-    # lane above opens (`script_conversation.lane_open`, inside `definition_conversation._with_script_lane`)
-    # and charges the same `concierge:<user>` allowance, so it is classified WITH that lane; no budget moves.
-    "api/services/script_js_conversation.py": Door(
-        "operator", "the JavaScript script turn inside POST /api/user-definitions/converse, reached only "
-        "through the script lane above (script_conversation.lane_open: CONVERSE_SCRIPT_ENABLED and an "
-        "account that door admits) when the browser accepts `js`",
-        "SHARES /converse's budget: the same 40/hour/member window (in-process) + the member's "
-        "`concierge:<user>` daily $ allowance on catalyst_cost_log (durable) + catalyst member budget, "
-        "both checked before EVERY call; <= 2 calls per turn (MAX_CALLS), <= 2 sandbox-refusal repair "
-        "rounds per request (MAX_REPAIR_ROUNDS), 0 HTTP retries",
-        gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
+    # 2026-12-10 (plan "capable of anything", step 1): the intent spec of a /converse turn, one call, behind
+    # DOOR_SPEC (unset = off in production). HOUSE COST: UCT checking its own work is never charged to the member's
+    # `concierge:<user>` allowance; it is written under its own BACKGROUND ledger ticker and listed in the turn's usage.
+    "api/services/door_spec.py": Door(
+        "background", "the intent-spec call of a turn inside POST /api/user-definitions/converse "
+        "(definition_conversation.converse -> door_spec.start_for_turn), made only when DOOR_SPEC is shadow, "
+        "check or describe (unset = off); no call on the fast path (door_spec.fast_path)",
+        "HOUSE cost: catalyst cost_guard.may_synthesize (the background limit of the shared $15 ceiling) checked "
+        "before the call; ledger ticker `_DOOR_SPEC` (door_spec.HOUSE_TICKER), NEVER the member's `concierge:<user>` "
+        "allowance; ONE call per turn, only inside a /converse turn the door admitted; model "
+        "definition_concierge.MODEL, max_tokens 3000, effort low (DOOR_SPEC_EFFORT), 0 HTTP retries, timeout 45 s",
+        gap="no ai_meters key and no population cap: one call per admitted /converse turn, under the background "
+            "limit"),
     "api/services/uct_agent/turn.py": Door(
         "operator", "POST /api/agent/turn (require_paid + require_admin: ADMIN-ONLY while UCT Agent "
         "is dark, 2026-10-07); opt-in research via the shared Perplexity client",

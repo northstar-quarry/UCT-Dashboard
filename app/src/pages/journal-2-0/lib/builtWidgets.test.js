@@ -220,6 +220,16 @@ describe('drillBuilt', () => {
     expect(body.snapshotCount).toBe(47)
     expect(body.snapshotAt).toBe('2026-10-20T14:00:00Z')
     expect(body.defId).toBe('d-1')
+    expect('live' in body).toBe(false)
+  })
+  it('a live board widget sends live and no snapshot to compare with', async () => {
+    fetchSpy.mockResolvedValueOnce(reply(200, { rows: [], more: 0 }))
+    await drillBuilt({ ...PARAMS, live: true, scope: { sides: ['Long'] } }, { label: 'Flag' })
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body)
+    expect(body.live).toBe(true)
+    expect(body.cell).toEqual({ label: 'Flag' })
+    expect(body.settings.scope).toEqual({ sides: ['Long'] })
+    expect('snapshotCount' in body || 'snapshotAt' in body).toBe(false)
   })
 })
 

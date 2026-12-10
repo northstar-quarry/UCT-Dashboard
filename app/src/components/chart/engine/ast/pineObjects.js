@@ -1683,6 +1683,17 @@ export function collectObjectOps(stmts, h) {
 
       // ── a bare call statement ────────────────────────────────────────────
       if (word && h.isPunct(t[1], '(')) {
+        // ⭐⭐ CENSUS-WAVE2 — A PUSH IN A BLOCK (`array.push(v, e)` / `v.push(e)`) is a new binding of
+        // `v` where the block's fold modelled it (a block-local vector, `pine.js::foldStatements`):
+        // `scopeFor` reads that record; with none, the name is opaque past the push (`pine:reassign`),
+        // as for any reassignment this reader cannot follow.
+        {
+          const pushed = word === 'array.push' ? (t[2] && t[2].kind === 'ident' && h.isPunct(t[1], '(') ? String(t[2].value) : null)
+            : word.endsWith('.push') ? word.slice(0, -'.push'.length) : null
+          if (pushed && !pushed.includes('.') && !st.synthetic && !(st.sub && st.sub.length)) {
+            localScope = [...localScope, { name: pushed, toks: t, st, reassign: true }]
+          }
+        }
         const ns = nsOf(word)
         if (ns === 'array') {
           const method = methodOf(word)

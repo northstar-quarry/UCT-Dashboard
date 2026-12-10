@@ -632,6 +632,7 @@ def cmd_assemble(a):
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     rows, inputs, lane_lines, stores, reports = {}, [], [], set(), []
+    rt_rows = {}
     shard_dirs = sorted(d for d in os.listdir(a.shards) if os.path.isdir(os.path.join(a.shards, d)))
     if len(shard_dirs) != a.of:
         sys.exit("expected %d shard directories under %s, found %d" % (a.of, a.shards, len(shard_dirs)))
@@ -650,6 +651,13 @@ def cmd_assemble(a):
             if rc.row_lane(r) != a.lane and r.get("stuck") != "killed":
                 sys.exit("row %s is lane %s, not %s" % (r["key"], rc.row_lane(r), a.lane))
             rows[r["key"]] = l if l.endswith("\n") else l + "\n"
+        if a.lane == rc.LANE_PRODUCTION:
+            rt_path = os.path.join(sd, "rt", "census.jsonl")
+            if os.path.exists(rt_path):
+                for l in open(rt_path, encoding="utf-8"):
+                    if l.strip():
+                        r = json.loads(l)
+                        rt_rows[r["key"]] = r
     if len(stores) != 1:
         sys.exit("the shards were measured with different library stores")
     for key in sorted(rows):
@@ -665,6 +673,8 @@ def cmd_assemble(a):
         if sha256_text(read_text(p)) != want[key]["sha256"]:
             sys.exit("local text of %s is not the text the runner measured" % key)
         inputs.append({"key": key, "path": p, "cap": 8})
+    if a.lane == rc.LANE_PRODUCTION:
+        rows = member_served_rows(rows, rt_rows, {i["key"]: i["path"] for i in inputs})
     with open(os.path.join(out, "census.jsonl"), "w", encoding="utf-8", newline="\n") as f:
         for key in sorted(rows):
             f.write(rows[key])
@@ -682,6 +692,78 @@ def cmd_assemble(a):
     print("ASSEMBLED %s: %d rows (%d population scripts, %d examples), %d population scripts unmeasured -> %s" % (
         a.lane, n, sum(1 for k in rows if not k.startswith("example:")), sum(1 for k in rows if k.startswith("example:")),
         len(missing), out))
+
+
+def member_served_rows(rows, rt_rows, paths):
+    """⭐⭐ 2026-12-09 (owner decision, delegated) — THE PRODUCTION LANE AS PRODUCTION RUNS IT. Production runs the
+    runtime pane for every member (PINE_RUNTIME_STAGE=all, capability admission on), so each production row's `clean`
+    becomes `coverage_map.member_served` (the host verdict, OR the runtime lane's own clean result on a script the
+    server admits). The old host-only verdict is kept, unchanged, as `cleanHostOnly`, so history stays comparable.
+    A row whose runtime-on row or source is missing keeps its host verdict (no runtime credit without evidence).
+    ⭐ 2026-12-09 (coordinator): a runtime-on row whose RUN HALF served (`cleanByRunHalf`) is credited too, on the
+    same admission, `servedBy: runtime-run-half` (`coverage_map.served_by`).
+    {key: jsonl line} in, the same out."""
+    import coverage_map as cm
+    import parity_roadmap as prm
+    from api.services import runtime_definitions as rt
+    reg = rt.admitted_capabilities()
+    admitted, history_only = set(reg["admitted"]), set(reg.get("historyOnly") or [])
+    allow = rt.graded_allow_list()
+    out = {}
+    for key, line in rows.items():
+        r = json.loads(line)
+        if "servedBy" in r:
+            # ⭐ 2026-12-10 (`serve` on the runner): a row credited once is never credited again (its `clean` is
+            # then the member-served verdict, which read as host-only would double-count)
+            out[key] = line if line.endswith("\n") else line + "\n"
+            continue
+        host_only = bool(r.get("clean"))
+        by = "host" if host_only else None
+        p = paths.get(key)
+        rt_row = rt_rows.get(key)
+        if not host_only and rt_row and p and (cm.runtime_own_clean(rt_row) or rt_row.get("cleanByRunHalf")):
+            src = read_text(p)
+            by = cm.served_by(r, rt_row, cm.order_usage_of(src), src,
+                              prm._admission(src, admitted, allow, history_only), cm.is_host_listed(src))
+        r["cleanHostOnly"] = host_only
+        r["clean"] = by is not None
+        r["servedBy"] = by
+        out[key] = json.dumps(r, ensure_ascii=False) + "\n"
+    return out
+
+
+def cmd_serve(a):
+    """RUNNER (2026-12-10). THE PRODUCTION ROWS AS PRODUCTION SERVES THEM, CREDITED WHERE THE SOURCES ARE. census9's
+    production rows were reported raw: `member_served_rows` runs only in the operator's `assemble`, which needs a
+    local source cache the operator no longer had, so the runtime-served scripts (315+) were not counted. The runner
+    holds every source of its shard (items.json, sha-verified by `shard`), so it credits its own rows before they are
+    sealed: prod/census.jsonl is rewritten with `clean` (member-served), `cleanHostOnly` and `servedBy`. Idempotent;
+    a missing runtime-on lane leaves every row its host verdict (no credit without evidence)."""
+    items = json.load(open(a.items, encoding="utf-8"))
+    paths = {i["key"]: i["path"] for i in items}
+    prod_path = os.path.join(a.prod, "census.jsonl")
+    rows = {}
+    for l in open(prod_path, encoding="utf-8"):
+        if l.strip():
+            rows[json.loads(l)["key"]] = l if l.endswith("\n") else l + "\n"
+    rt_rows = {}
+    rt_path = os.path.join(a.rt, "census.jsonl")
+    if os.path.exists(rt_path):
+        for l in open(rt_path, encoding="utf-8"):
+            if l.strip():
+                r = json.loads(l)
+                rt_rows[r["key"]] = r
+    served = member_served_rows(rows, rt_rows, paths)
+    tmp = prod_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        for key in sorted(served):
+            f.write(served[key])
+    os.replace(tmp, prod_path)
+    by = {}
+    for line in served.values():
+        k = json.loads(line).get("servedBy") or "not-clean"
+        by[k] = by.get(k, 0) + 1
+    print("SERVED production rows %d: %s" % (len(served), " ".join("%s=%d" % kv for kv in sorted(by.items()))))
 
 
 # ── operator: the record the full map carries, and the full-population demand view ───────────────────
@@ -932,7 +1014,45 @@ def cmd_report(a):
 
 # ── RUNNER: per-reason SOLE-blocker counts for the clear step summary (counts only, no source text) ──────
 CLEAR_SUMMARY_REASONS = ("loop:empty", "update:props")
-CLEAR_COUNTS_SCHEMA = "uct.pine-census-full-clear-counts/v1"
+CLEAR_COUNTS_SCHEMA = "uct.pine-census-full-clear-counts/v2"   # v2: + per-lane `causes`
+# an engine cause CODE (`request:tf-unservable`, `pine:state`): lower-case words and colons, never a script's
+# identifier. A code outside this shape is counted under "other" (the subject never leaves the sealed rows).
+CAUSE_CODE_RE = re.compile(r"^[a-z][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)+$")
+# ⛔ and its FIRST word is an engine family, so a drop key that carries a script's name (`fn:<name>`) never passes
+CAUSE_FAMILIES = frozenset((
+    "pine", "request", "runtime", "budget", "builtin", "text-value", "cell", "interpret", "probe", "script",
+    "other-symbol", "lower-tf", "strategy", "line", "linefill", "label", "box", "polyline", "table", "array",
+    "matrix", "map", "str", "syminfo", "ticker", "timeframe", "session", "barstate", "chart", "color", "log",
+    "alert", "currency", "earnings", "dividends"))
+
+
+def is_cause_code(c):
+    return bool(CAUSE_CODE_RE.match(c or "")) and c.split(":", 1)[0] in CAUSE_FAMILIES
+
+
+def row_causes(row):
+    """The cause codes behind one census row (every step's refusals, runtime probe and dropped ops), as a set.
+    Codes only: the subject identifiers stay in the sealed rows."""
+    out = set()
+    for st in (row or {}).get("steps") or []:
+        for r in st.get("refusals") or []:
+            out.add(r.get("cause") or r.get("guard"))
+        rp = st.get("rtProbe") or {}
+        if rp.get("guard"):
+            out.add(rp.get("cause") or rp.get("guard"))
+        for d in st.get("dropCauses") or []:
+            out.add(d.get("cause") or d.get("guard"))
+    return {c for c in out if c}
+
+
+def cause_counts(rows_not_clean):
+    """{code: scripts} over the not-clean rows; a code that is not an engine code shape counts as `other`."""
+    n = {}
+    for row in rows_not_clean:
+        for c in row_causes(row):
+            k = c if is_cause_code(c) else "other"
+            n[k] = n.get(k, 0) + 1
+    return dict(sorted(n.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
 def clear_summary(items, rows, ref):
@@ -957,8 +1077,9 @@ def clear_summary(items, rows, ref):
     sole["other drop reasons"] = sum(n for r, n in counts.items() if r not in CLEAR_SUMMARY_REASONS)
     # the keys behind the counts, for the SEALED file only (`--keys-out`): script key -> its sole drop reason
     sole_keys = {k: r for k, r in ((k, cm.sole_drop_of(cl, w)) for k, (cl, w) in zip(keys, pairs)) if r}
+    causes = cause_counts([rows[k] for k, (cl, _w) in zip(keys, pairs) if not cl])
     return {"scripts": len(pairs), "notClean": sum(1 for cl, _ in pairs if not cl), "soleDrop": sole,
-            "soleKeys": sole_keys}
+            "soleKeys": sole_keys, "causes": causes}
 
 
 def cmd_clear_summary(a):
@@ -976,7 +1097,8 @@ def cmd_clear_summary(a):
         sealed[os.path.basename(os.path.normpath(lane_dir))] = s["soleKeys"]
         # ⛔ counts only (integers and the NAMED reasons): this file is uploaded UNSEALED for `gh run download`
         counts[os.path.basename(os.path.normpath(lane_dir))] = {
-            "scripts": s["scripts"], "notClean": s["notClean"], "soleDrop": dict(s["soleDrop"])}
+            "scripts": s["scripts"], "notClean": s["notClean"], "soleDrop": dict(s["soleDrop"]),
+            "causes": dict(s["causes"])}
         out.append("sole drop blockers, %s: %d scripts, %d not clean; %s" % (
             os.path.basename(os.path.normpath(lane_dir)), s["scripts"], s["notClean"],
             ", ".join("`%s` %d" % kv for kv in s["soleDrop"].items())))
@@ -1049,6 +1171,11 @@ def main(argv=None):
     p.add_argument("--lane", required=True, choices=("production", "runtime-on"))
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_assemble)
+    p = sub.add_parser("serve")
+    p.add_argument("--items", required=True)
+    p.add_argument("--prod", required=True, help="the production lane's cache dir (census.jsonl rewritten)")
+    p.add_argument("--rt", required=True, help="the runtime-on lane's cache dir")
+    p.set_defaults(fn=cmd_serve)
     p = sub.add_parser("stamp")
     p.add_argument("--population", required=True)
     p.add_argument("--map", required=True)

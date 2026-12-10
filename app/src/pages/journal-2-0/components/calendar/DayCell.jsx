@@ -6,7 +6,7 @@
  * by metric intensity (% / $ / R modes).
  */
 
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import UIcon from '../../../../components/ui/UIcon'
 import { useFeatureFlag } from '../../featureFlags'
 import {
@@ -27,6 +27,7 @@ import styles from './DayCell.module.css'
  */
 export default function DayCell({ cell, summary, mode = 'pct', isToday = false, basis = 'closed' }) {
   const navigate = useNavigate()
+  const here = useLocation()
   // Tilt is a psychology signal — gate its glyph on the same kill-switch as the
   // Analytics psychology section so the two revert together.
   const psychologyOn = useFeatureFlag('psychology')
@@ -38,7 +39,8 @@ export default function DayCell({ cell, summary, mode = 'pct', isToday = false, 
                         summary?.pnlPercent
   const bg = cellBackground(value, mode)
 
-  const onClick = () => navigate(`/journal-2-0/calendar/${cell.date}`)
+  // `from` lets the day page send the member back where they were (a board holds this calendar too)
+  const onClick = () => navigate(`/journal-2-0/calendar/${cell.date}`, { state: { from: here.pathname + here.search } })
 
   // In account-balance basis, every day carries a real net-liq change (even
   // with no closed trades — open positions still mark to market), so show the

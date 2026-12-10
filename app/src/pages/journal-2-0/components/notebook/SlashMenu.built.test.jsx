@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { Parser } from 'acorn'
 import jsx from 'acorn-jsx'
 import {
-  SLASH_GROUPS, SlashList, menuItems, builtItems, __builtLoad, __resetBuilt, __resetMine, __resetPicks,
+  SLASH_GROUPS, SlashList, menuItems, builtItems, __builtLoad, __resetBuilt, __resetMine, __resetPicks, snapshotCommand,
 } from './SlashMenu'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { buildExtensions } from '../../lib/tiptap'
@@ -293,13 +293,14 @@ describe('the Mine group (wave 8 on)', () => {
     expect(build[0]).toMatchObject({ title: 'Build a widget', cmd: 'build' })
     await build[0].command({ editor: ed, range: { from: 1, to: 7 } })
     // Follow-up A fix round 1 (I4): the builder is handed the insert door the press ran in (none here).
-    expect(openWidgetBuilder).toHaveBeenLastCalledWith({ editor: ed, start: 'examples', via: null })
+    // The / menu hands its own insert in (the examples gallery places a ready-made widget with it).
+    expect(openWidgetBuilder).toHaveBeenLastCalledWith({ editor: ed, start: 'examples', via: null, snapshot: snapshotCommand })
     // /widgets: the examples gallery.
     const gallery = menuItems('widgets', ed)
     expect(gallery[0]).toMatchObject({ cmd: 'widgets' })
     await withInsertDoor('slash', () => gallery[0].command({ editor: ed, range: { from: 1, to: 9 } }))
     expect(openWidgetBuilder).toHaveBeenCalledTimes(2)
-    expect(openWidgetBuilder).toHaveBeenLastCalledWith({ editor: ed, start: 'examples', via: 'slash' })
+    expect(openWidgetBuilder).toHaveBeenLastCalledWith({ editor: ed, start: 'examples', via: 'slash', snapshot: snapshotCommand })
     // "Manage my tools" opens My tools on its Widgets tab.
     const tools = menuItems('tools', ed)
     expect(tools[0]).toMatchObject({ title: 'Manage my tools', cmd: 'tools' })

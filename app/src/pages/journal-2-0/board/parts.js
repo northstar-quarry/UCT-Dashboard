@@ -1,0 +1,51 @@
+// Board widgets that are a piece of the Journal itself (the trade log, the open book, the month)
+// instead of a number the engine works out. Each is the SAME component its own Journal page draws,
+// with the same data and the same actions, so nothing is computed twice. They keep their own
+// controls: the board's filter bar is for the engine's widgets (`ownRange` says so in the UI).
+// The components are bound in PartWidget.jsx; parts.test.js holds the two lists together.
+export const PARTS_GROUP = 'Journal'
+// A widget the member built themselves in the Notebook's widget builder ("Build your own"). The board stores
+// only which one (`opts.defId`) and its name; the engine runs the member's saved plan, their newest revision.
+export const SAVED_TYPE = 'saved'
+export const SAVED_GROUP = 'My widgets'
+export const SAVED = Object.freeze({ id: SAVED_TYPE, name: 'My widget', group: SAVED_GROUP, saved: true, w: 6, h: 6, minW: 3, minH: 3,
+  blurb: 'A widget you built yourself.' })
+export const BUILD_HREF = '/journal/notebook'
+export const PARTS = Object.freeze([
+  { id: 'trade-log', name: 'Trade log', group: PARTS_GROUP, part: 'trade-log', ownRange: true, w: 12, h: 12, minW: 6, minH: 6,
+    blurb: 'Every closed trade, sortable, with its setup, tags and review.' },
+  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, w: 12, h: 10, minW: 6, minH: 6,
+    blurb: 'Your open positions with live prices, stops, risk and the account.' },
+  { id: 'month-calendar', name: 'Calendar', group: PARTS_GROUP, part: 'month-calendar', ownRange: true, w: 12, h: 13, minW: 6, minH: 8,
+    blurb: 'The month day by day: results, trade counts and your notes.' },
+  { id: 'coach-strip', name: 'What stands out', group: PARTS_GROUP, part: 'coach-strip', ownRange: true, w: 12, h: 3, minW: 4, minH: 2,
+    blurb: 'Nudges, reviews waiting for you and anything your coach has flagged.' },
+  { id: 'week-strip', name: 'This week', group: PARTS_GROUP, part: 'week-strip', ownRange: true, w: 12, h: 4, minW: 6, minH: 3,
+    blurb: 'The week so far, day by day.' },
+  { id: 'goals', name: 'Goals', group: PARTS_GROUP, part: 'goals', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
+    blurb: 'Progress toward the goals set on this account.' },
+  { id: 'checklist-today', name: 'Today\'s checklist', group: PARTS_GROUP, part: 'checklist-today', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
+    blurb: 'Your routine for the day, ticked off as you go.' },
+  { id: 'my-rules', name: 'My rules', group: PARTS_GROUP, part: 'my-rules', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
+    blurb: 'The rules you trade by, in front of you.' },
+  { id: 'regime', name: 'Market regime', group: PARTS_GROUP, part: 'regime', ownRange: true, w: 6, h: 4, minW: 4, minH: 3,
+    blurb: 'What kind of market it is today.' },
+  { id: 'today-note', name: 'Today\'s note', group: PARTS_GROUP, part: 'today-note', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
+    blurb: 'Your note for the day: prep, mid-day and recap.' },
+  { id: 'notices', name: 'Notices', group: PARTS_GROUP, part: 'notices', ownRange: true, w: 6, h: 4, minW: 4, minH: 2,
+    blurb: 'Earnings and events on the names you hold or watch.' },
+  { id: 'my-metrics', name: 'My metrics', group: PARTS_GROUP, part: 'my-metrics', ownRange: true, w: 12, h: 10, minW: 6, minH: 5,
+    blurb: 'The cards and custom KPIs you set up on Insights, as you left them.' },
+  { id: 'week-review', name: 'Week in review', group: PARTS_GROUP, part: 'week-review', ownRange: true, w: 6, h: 10, minW: 4, minH: 4,
+    blurb: 'The latest weekly review Compass wrote: what worked, what did not, what to focus on.' },
+  { id: 'day-recap', name: 'Day recap', group: PARTS_GROUP, part: 'day-recap', ownRange: true, w: 6, h: 8, minW: 4, minH: 4,
+    blurb: 'The latest end-of-day recap Compass wrote.' },
+  { id: 'insights-page', name: 'Insights', group: PARTS_GROUP, part: 'insights-page', ownRange: true, w: 12, h: 14, minW: 6, minH: 6,
+    blurb: 'The whole Insights page: edge score, equity curve, playbook, exit quality, psychology, tax and track record.' },
+  { id: 'compass-page', name: 'Compass', group: PARTS_GROUP, part: 'compass-page', ownRange: true, w: 12, h: 14, minW: 6, minH: 6,
+    blurb: 'Your coach: chat, the overview, reviews and recaps with their history, and your trader profile.' },
+  { id: 'accounts-page', name: 'Accounts', group: PARTS_GROUP, part: 'accounts-page', ownRange: true, w: 12, h: 12, minW: 6, minH: 6,
+    blurb: 'Your accounts, the brokerage connection, goals and the account comparison.' },
+  { id: 'community-page', name: 'Community', group: PARTS_GROUP, part: 'community-page', ownRange: true, w: 12, h: 12, minW: 6, minH: 6,
+    blurb: 'Traders who share their record, and what they hold.' },
+].map(Object.freeze))

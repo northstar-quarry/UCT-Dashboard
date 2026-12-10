@@ -19,11 +19,12 @@
 // worker) is a dynamic import, started on the first ask. Until it has loaded, peek answers null and
 // read waits for it.
 
-import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState } from './switch'
-import { SERVED_TFS, PACK_TFS } from './tfs'
-import { composeServed, sessionBegunSince } from './resample'
+import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceStoreOffDs } from './switch'
+import { SERVED_TFS, PACK_TFS, wmNamedTf, isEthSlot } from './tfs'
+import { composeServed, deriveServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { serverNow } from '../../lib/serverClock'
 
 const _TFS = new Set(SERVED_TFS)
 const _PACK = new Set(PACK_TFS)
@@ -52,6 +53,23 @@ function _load() {
       .catch(_clientUnavailable)
   }
   return _clientP
+}
+
+/**
+ * ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FOR A CHART OF `tf` (the chart's own timeframe code), as one name of
+ * lib/switchSpeed SWITCH_DS: why this page's device store is off (switch.deviceStoreOffDs), 'no-worker' (the client chunk
+ * failed to load), 'unserved' (the device never serves this timeframe), 'starting' (the client not loaded yet), else the
+ * client's own facts (client.dsOf: no-opfs, no-quota, seeding, gap, ready). FIELD DATA ONLY: read by no decision, starts
+ * nothing, asks no worker in the call (hooks/useSymbolHandoff hands it to lib/switchSpeed, which reads it in a frame).
+ */
+export function deviceStoreDs(tf) {
+  const off = deviceStoreOffDs()
+  if (off) return off
+  if (_loadFailures > 0) return 'no-worker'
+  if (!_TFS.has(String(tf))) return 'unserved'
+  const c = _client
+  if (!c) return 'starting'
+  return typeof c.dsOf === 'function' ? c.dsOf(String(tf)) : 'unknown'
 }
 
 /** Columns → the cache's row shape. */
@@ -83,7 +101,7 @@ export function buildTimeMs(build) {
 // judged that bucket by the clock alone: read just after the bucket's end, before the frame of its last minute had
 // landed (~7-10 s), it was filed as a CLOSED bar one minute short, and the server's answer then changed the candle.
 // So the hit names the bar the marker describes, by its time (`formingT`), and persist hands it to the reducer.
-const _hit = (cols) => {
+const _hit = (cols, eth = false) => {
   const n = cols?.t?.length || 0
   if (!n) return null
   const through = Number.isFinite(cols.through) ? cols.through : null
@@ -99,26 +117,39 @@ const _hit = (cols) => {
     // `rthWholeFrom` (2026-12-07): the copy is every regular-session bar the server can serve of the symbol (engine.js
     // `rthWhole`), and this is its first bar's time: a regular-hours view paints it at once however short. null: not known.
     rthWholeFrom: cols.rthWhole === true ? cols.t[0] : null,
+    // `seriesFrom` (2026-12-09): the server's stated oldest row of the series (the pack trailer's `series_from`, the same
+    // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
+    // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
+    seriesFrom: Number.isSafeInteger(cols.seriesFrom) ? cols.seriesFrom : null,
+    // `historyRev` (2026-12-10): the server's history_rev a W / M copy's bars were proven at (resample.composeServed), or null:
+    // the bar store's entry then holds it, and an answer of another history replaces the copy (reducer histRose).
+    historyRev: Number.isSafeInteger(cols.historyRev) ? cols.historyRev : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
     // `of` (2026-12-06): the frozen columns this hit reads (the client's copies are frozen objects, kept while the copy is
     // the same): the IDENTITY of the copy, for a caller that remembers what a copy did (persist._deviceHit). Never read.
     of: cols,
+    // `eth` (2026-12-10): the rows of BOTH sessions, from an extended-hours pack (tfs.ETH_TFS; asked for by its slot)
+    ...(eth ? { eth: true } : {}),
     get rows() { return rows || (rows = columnsToRows(cols)) },
   }
 }
 
 /** A source over any client-shaped object ({peekBars, getBars}); `load` resolves it. `now`: W / M's clock (the period in
- *  progress, resample.periodKnown). */
-export function createDeviceSource({ load = _load, current = () => _client, now = () => Date.now(), tfs = _TFS, packTfs = _PACK } = {}) {
+ *  progress, resample.periodKnown, and whether a W / M row is still forming): the SERVER'S (lib/serverClock.serverNow). */
+export function createDeviceSource({ load = _load, current = () => _client, now = serverNow, tfs = _TFS, packTfs = _PACK, wholePacks = false } = {}) {
   // ⭐ ONE JOIN PER (PACK COPY, D COPY) AND MINUTE: the store peeks a held key on every warm and press. The client's
   // copies are frozen objects, so the pack copy itself is the key; the answer is kept while the D copy is the same
   // object and for the minute it was made in (the period rules move at most at a minute's edge).
   const joined = new WeakMap()      // W / M pack cols → { minute, d, cols }
-  /** Does this W / M pack copy need the D copy now (a session has begun since its as-of session)? */
-  const _needsDaily = (w) => typeof w?.asof === 'string' && sessionBegunSince(w.asof, now())
+  /** Does this W / M pack copy need the D copy now (an exceptions pack always; a whole one once a session has begun since its
+   *  as-of session)? */
+  const _needsDaily = (w) => w?.whole !== true || (typeof w?.asof === 'string' && sessionBegunSince(w.asof, now()))
   /** The W / M the page gets from the pack copy `w` and the D copy `d` (resample.composeServed), or null. */
+  // ⛔ (2026-12-10) ...never from a pack of WHOLE series (`wholePacks`, tests only): those were built from the worker's own W / M
+  // rows, which are not what members are served, and a device may still hold the last one (build 20261210T0144Z).
+  const _oldPack = (w) => w?.whole === true && !wholePacks
   const _join = (w, d, tf) => {
-    if (!w) return null
+    if (!w || _oldPack(w)) return null
     const at = now()
     const minute = Math.floor(at / 60_000)
     let hit = null
@@ -128,14 +159,34 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     try { joined.set(w, { minute, d, cols: out }) } catch { /* not cacheable */ }
     return out
   }
+  // ⭐ (2026-12-10) W / M FROM THE D COPY, for a ticker the build names (tfs.wmNamedTf, client.wmFromDaily): the server's own
+  // W / M there are its daily resampled, so the same resample of the same daily is its answer (resample.deriveServed: a
+  // whole D copy whose period in progress is known, anything else null). Kept per D copy and minute, as `_join`.
+  const derived = new WeakMap()     // D cols → { minute, W, M }
+  const _derive = (d, tf) => {
+    if (!d) return null
+    const at = now()
+    const minute = Math.floor(at / 60_000)
+    let hit = null
+    try { hit = derived.get(d) } catch { hit = null }
+    if (!hit || hit.minute !== minute) { hit = { minute }; try { derived.set(d, hit) } catch { /* not cacheable */ } }
+    if (!(tf in hit)) hit[tf] = deriveServed(d, tf, at).cols
+    return hit[tf]
+  }
+  const _named = (c, sym) => { try { return typeof c?.wmFromDaily === 'function' && c.wmFromDaily(sym) === true } catch { return false } }
   return {
     peek(sym, tf) {
       const T = String(tf)
-      if (!sym || !tfs.has(T)) return null
+      if (sym && wmNamedTf(T) && !tfs.has(T)) {
+        const c = current()
+        try { return _named(c, sym) ? _hit(_derive(c.peekBars(sym, 'D'), T)) : null } catch { return null }
+      }
+      const eth = isEthSlot(T)
+      if (!sym || !(eth || tfs.has(T))) return null
       const c = current()
       if (!c) { load(); return null }
       try {
-        if (!packTfs.has(T)) return _hit(c.peekBars(sym, T))
+        if (!packTfs.has(T)) return _hit(c.peekBars(sym, T), eth)
         const w = c.peekBars(sym, T)
         if (!w) return null
         return _hit(_join(w, _needsDaily(w) ? c.peekBars(sym, 'D') : null, T))
@@ -143,14 +194,21 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     },
     // `newerThan`: a copy no newer than this `through` is not the answer (client.getBars; review of #2558, P4-L2)
     read(sym, tf, { urgent = false, newerThan = null } = {}) {
-      if (!sym || !tfs.has(String(tf))) return Promise.resolve(null)
+      if (sym && wmNamedTf(String(tf)) && !tfs.has(String(tf))) {
+        const c = current()
+        if (!_named(c, sym)) return Promise.resolve(null)
+        const o = { ...(urgent === true ? { urgent: true } : {}), ...(Number.isFinite(newerThan) ? { newerThan } : {}) }
+        return Promise.resolve().then(() => c.getBars(sym, 'D', o)).then((d) => _hit(_derive(d, String(tf)))).catch(_readFailed)
+      }
+      const eth = isEthSlot(String(tf))
+      if (!sym || !(eth || tfs.has(String(tf)))) return Promise.resolve(null)
       const newer = Number.isFinite(newerThan)
       const opts = urgent === true ? (newer ? { urgent: true, newerThan } : { urgent: true }) : (newer ? { newerThan } : null)
       const T = String(tf)
       if (!packTfs.has(T)) {
         return Promise.resolve(current() || load())
           .then((c) => (c ? (opts ? c.getBars(sym, T, opts) : c.getBars(sym, T)) : null))
-          .then((cols) => _hit(cols), () => null)
+          .then((cols) => _hit(cols, eth), () => null)
       }
       // W / M: the pack copy (it does not move within a build: never asked `newerThan`), then the D copy only when a
       // session has begun since the pack's as-of session; `newerThan` is held against the JOIN's own `through`
@@ -194,15 +252,28 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const c = current()
       try { return c?.inFlight ? c.inFlight() : 0 } catch { return 0 }
     },
+    /** Diagnostics (2026-12-09): what the worker still owes the page and in which order (client.pendingOps), null before
+     *  the client loaded or from a client without the read. */
+    pendingOps(max) {
+      const c = current()
+      try { return typeof c?.pendingOps === 'function' ? c.pendingOps(max) : null } catch { return null }
+    },
     /** Diagnostics: which file the page's cached device copy of (sym, tf) came from (client.packOf): 'main' | 'ext' | null. */
     packOf(sym, tf) {
       const c = current()
       try { return c?.packOf ? c.packOf(sym, String(tf)) : null } catch { return null }
     },
+    /** Diagnostics: the leader's minute feed, timed (client.liveTiming), or null; never loads the store. */
+    liveTiming() {
+      const c = current()
+      // ⛔ (TERM-033) a failed ask answers `{error}`, never the `null` of "no feed yet": a reader takes only a `through`
+      const failed = (e) => ({ error: String(e?.message || e || 'error') })
+      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(failed) : Promise.resolve(null) } catch (e) { return Promise.resolve(failed(e)) }
+    },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */
     why(sym, tf) {
-      if (!tfs.has(String(tf))) return Promise.resolve('tf')
+      if (!tfs.has(String(tf)) && !isEthSlot(String(tf))) return Promise.resolve('tf')
       const T = String(tf)
       return Promise.resolve(current() || load())
         .then(async (c) => {
@@ -212,6 +283,7 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
           if (!packTfs.has(T) || w !== 'ok' && !String(w || '').startsWith('seed-only')) return w
           const p = await c.getBars(sym, T)
           if (!p) return w
+          if (_oldPack(p)) return 'wm-old-pack'
           return composeServed(p, _needsDaily(p) ? await c.getBars(sym, 'D') : null, T, now()).why
         })
         .then((w) => w ?? 'no-engine', () => 'error')
@@ -253,7 +325,7 @@ function _offCleanup({ offReason, afterPaint, idle, storage, now }) {
     keyStored = k === 'on' || k === 'off' || k === 'not-a-choice'
   } catch { return }
   if (!deviceFilesMayExist(keyStored)) return
-  if (rule === 'stale' && !deviceFilesStaleConfirmed((now || Date.now)())) return
+  if (rule === 'stale' && !deviceFilesStaleConfirmed((now || serverNow)())) return   // (the server's day: review of #4330)
   // (the defaults are taken only here, on the rare path: a page that never needs them never touches them)
   const paint = afterPaint || afterFirstChartPaint
   const whenFree = idle || whenIdle

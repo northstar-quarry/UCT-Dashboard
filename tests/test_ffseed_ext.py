@@ -53,6 +53,9 @@ def test_ext_universe_is_barspack_MINUS_the_device_packs(monkeypatch):
     monkeypatch.setenv("FFSEED_EXT", "1")
     import api.services.barspack as bp
     monkeypatch.setattr(bp, "_universe", lambda: ["AAA", "ccc", "BBB", "SMALL1", "SMALL2", ""])
+    # the LISTING's half alone: the store's half is tests/test_ffseed_stored_norows.py's. Unpinned, this read the shared
+    # test store, where another file's rows (test_bars_coverage.py's TCOVA) joined the answer.
+    monkeypatch.setattr(ffseed, "stored_symbols", lambda keys=None: [])
     assert ffseed.ext_universe(["AAA", "BBB"]) == ["CCC", "SMALL1", "SMALL2"]
     monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB"])
     assert ffseed.fill_universe() == ["AAA", "BBB", "CCC", "SMALL1", "SMALL2"]
@@ -123,6 +126,7 @@ def test_the_absent_list_is_scoped_to_the_builds_universe_ext_symbols_included(m
     monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_5", "20")
     monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_15", "40")
     monkeypatch.setattr(ffseed_intraday, "_stored_last_ts", lambda sym, tf: None)
+    monkeypatch.setattr(ffseed_intraday, "serve_reach_days", lambda tf: 1)   # a reach inside the windows above
     whole = ["2026-10-01", ASOF.isoformat()]
     names = ("AAA", "SMALL1", "SMALL2", "XGONE", "MGONE", "ELSEWHERE")
     ffseed_intraday.save_absent({tf: {s: whole for s in names} for tf in ("5", "15")})

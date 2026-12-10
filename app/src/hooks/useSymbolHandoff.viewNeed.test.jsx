@@ -10,13 +10,14 @@ import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: true }
+const st = { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: true, whole: true }
 let resolvePrepare = null
 const prepareMock = vi.fn(() => new Promise((r) => { resolvePrepare = r }))
 const heldRows = vi.fn((sym, tf, opts = {}) => (opts.answered && !st.answered ? 0 : st.rows))
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.displayable,
   lakePending: () => st.lake,
+  holdsWholeSeries: () => st.whole,   // (2026-12-09) the whole series held (prefetch.holdsWholeSeries)
   deepPending: () => st.deep,
   holdsBars: () => st.held,
   devicePaints: () => st.device,
@@ -39,7 +40,7 @@ import { noteMemberView } from '../components/chart/paintLog'
 
 beforeEach(() => {
   vi.useFakeTimers()
-  Object.assign(st, { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: true })
+  Object.assign(st, { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: true, whole: true })
   prepareMock.mockClear(); heldRows.mockClear(); resolvePrepare = null
 })
 afterEach(() => { vi.useRealTimers() })
@@ -117,9 +118,16 @@ describe('a first paint holds the rows the view will draw', () => {
     expect(flip('5').result.current).toBe('BBB')
   })
 
-  it('control: short with the lake settled but NO answer of this life yet still waits (more is coming)', async () => {
-    st.rows = 120; st.lake = false; st.answered = false
+  it('control: short with the lake settled but NOT proved the whole series still waits (more is coming)', async () => {
+    st.rows = 120; st.lake = false; st.answered = true; st.whole = false
     expect(flip('5').result.current).toBe('AAA')
+  })
+
+  // ⭐ (2026-12-09, review of #4378 item 1) the proof stands in for an answer of this life: a thin name proved whole on an
+  // earlier page (reducer `wholeFrom`, saved with the copy) paints at once after a reload, before any request
+  it('a thin name proved whole on an earlier page, NO answer of this life: paints at once', async () => {
+    st.rows = 120; st.lake = false; st.answered = false; st.whole = true
+    expect(flip('5').result.current).toBe('BBB')
   })
 
   it('the prepare reporting while still short does NOT commit (never a short page); the hang guard still ends the wait', async () => {

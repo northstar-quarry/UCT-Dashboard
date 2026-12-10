@@ -23,7 +23,7 @@
 .sub { margin: var(--space-xs) 0 0; }
 
 .h3 { margin: var(--space-lg) 0 var(--space-sm); font-size: var(--text-lg); }
-.h4 { margin: var(--space-md) 0 var(--space-xs); font-size: var(--text-sm); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--ls-label); }
+.h4 { margin: var(--space-md) 0 var(--space-xs); font-size: var(--text-sm); color: var(--text-dim);letter-spacing: var(--ls-label); }
 
 .sections, .queueTabs {
   display: flex;

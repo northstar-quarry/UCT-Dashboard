@@ -374,7 +374,48 @@ def _meta_rows(meta: Optional[dict], pos: dict, n: int) -> tuple:
     return vocab, out
 
 
-def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, chunk: Optional[int] = None) -> list:
+SCAN_THREADS = int(os.environ.get("BREADTH_CUSTOM_SCAN_THREADS", "8"))
+
+
+class ScanDays:
+    """(owner 2026-12-09: "the number of stocks each day that fill out that scan") a member's saved scan re-run on
+    each past session from the scanner's daily archive (`asof_scan.passing_on`): which stocks passed, per day. A
+    session the archive lacks, or one missing a column the scan reads, is None (that day has no value)."""
+
+    def __init__(self, scan: dict):
+        from api.services.screener import asof_archive
+        self.spec, self.statics = scan["spec"], scan.get("statics") or {}
+        self.avail = asof_archive.available_sessions()
+
+    def passing(self, days: list) -> list:
+        from concurrent.futures import ThreadPoolExecutor
+        from api.services.screener import asof_scan
+
+        def one(d):
+            try:
+                got = asof_scan.passing_on(self.spec, int(d.replace("-", "")), self.statics, self.avail)
+            except Exception as e:                 # noqa: BLE001 - one day without a value, never the column
+                print(f"[custom-backfill] scan on {d} failed: {type(e).__name__}: {e}", flush=True)
+                return None
+            return None if got is None else {norm(t) for t in got}
+        with _timed("scan"), ThreadPoolExecutor(max(1, SCAN_THREADS)) as ex:
+            return list(ex.map(one, days))
+
+    def mask(self, names: list, days: list) -> tuple:
+        """(stocks × days bool: passed that day, [day has a value])."""
+        sets = self.passing(days)
+        pos = {t: i for i, t in enumerate(names)}
+        m = np.zeros((len(names), len(days)), dtype=bool)
+        for j, got in enumerate(sets):
+            for t in got or ():
+                i = pos.get(t)
+                if i is not None:
+                    m[i, j] = True
+        return m, [g is not None for g in sets]
+
+
+def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, chunk: Optional[int] = None,
+                 scan: Optional["ScanDays"] = None) -> list:
     """`history`, read from the price cube (breadth_custom_cube): the same windows, membership, adjustment and
     formulas, without re-reading the day files. Newest window first, so a column's recent years arrive first."""
     u = rule.get("universe") or "uct"
@@ -388,11 +429,11 @@ def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, c
     out: list = []
     _timing().clear()
     for s, e in _windows(first, len(sessions), chunk):
-        b = _cube_block(rule, cube, s, e, meta)
+        b = _cube_block(rule, cube, s, e, meta, scan=scan)
         if b is None:
             continue
         with _timed("math"):
-            vals = bcd.values(rule, b["fr"], b["lv"], b["vocab"])
+            vals = bcd.values(rule, b["fr"], b["lv"], b["vocab"], tickers=b["names"])
         rows = [(d, val) for d, val, k in zip(b["target"], vals, b["known"]) if k and val is not None]
         out += rows
         if on_chunk:
@@ -435,7 +476,8 @@ def timing_line() -> str:
     return ", ".join(f"{k} {v:.1f}s" for k, v in sorted(t.items(), key=lambda kv: -kv[1]))
 
 
-def _cube_block(rule: dict, cube, s: int, e: int, meta: Optional[dict] = None) -> Optional[dict]:
+def _cube_block(rule: dict, cube, s: int, e: int, meta: Optional[dict] = None,
+                scan: Optional[ScanDays] = None) -> Optional[dict]:
     """Sessions [s, e) of the cube as the daily engine's block (with WARMUP sessions before it for the levels):
     {"target", "known", "names", "fr", "lv", "vocab"}, or None when the universe had no members then. Shared by the
     history and a day's stock list, so a list always matches its number."""
@@ -449,6 +491,10 @@ def _cube_block(rule: dict, cube, s: int, e: int, meta: Optional[dict] = None) -
         names, mask_t, known = cube.members(u, s, e, getattr(src, "_collector", None))
     if not names:
         return None
+    if scan is not None:                         # only the stocks that passed the member's scan that day
+        passed, has = scan.mask(names, target)
+        mask_t = np.asarray(mask_t, dtype=bool) & passed
+        known = [k and h for k, h in zip(known, has)]
     pos = {t: i for i, t in enumerate(names)}
     mask = np.zeros((len(names), len(days)), dtype=bool)
     mask[:, s - lo_i:] = mask_t
@@ -531,7 +577,7 @@ def history(rule: dict, src: Source, meta: Optional[dict] = None, on_chunk=None)
                     col[i] = codes_of[k][name]
             meta_rows[f"{k}_code"] = col
         fr, lv = bcd.block(o, h, lo, c, v, len(days) - len(target), {u: mask}, meta_rows)
-        vals = bcd.values(rule, fr, lv, vocab)
+        vals = bcd.values(rule, fr, lv, vocab, tickers=tickers)
         rows = [(d, val) for d, val in zip(target, vals) if mem_by_day.get(d) is not None and val is not None]
         out += rows
         if on_chunk:
@@ -618,6 +664,14 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
         key, rule = item["key"], item["rule"]
         _STATUS["current"] = key
         ok, why = bcd.history_support(rule)
+        scan = None
+        if ok and (rule.get("within") or {}).get("scan"):
+            try:
+                scan = ScanDays(item["scan"]) if item.get("scan") else None
+            except Exception as e:                 # noqa: BLE001 - no archive reachable: the column starts today
+                print(f"[custom-backfill] {key}: scan archive unavailable: {type(e).__name__}: {e}", flush=True)
+            if scan is None or cube is None:
+                ok, why = False, "That scan's past days could not be read, so this column starts today."
         if not ok or (rule.get("universe") or "uct") not in START:
             _call("/api/breadth-monitor/custom/internal/history",
                   {"key": key, "state": "today", "reason": why or "No point-in-time history for this universe yet, "
@@ -632,8 +686,8 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
                 n[0] += len(rows)
                 if rows:
                     _call("/api/breadth-monitor/custom/internal/history",
-                          {"key": key, "state": "running", "rows": [[d, float(v)] for d, v in rows]})
-            got = history_cube(rule, cube, meta, on_chunk=push) if cube is not None else history(
+                          {"key": key, "state": "running", "rows": [[d, _wire(v)] for d, v in rows]})
+            got = history_cube(rule, cube, meta, on_chunk=push, scan=scan) if cube is not None else history(
                 rule, src, meta, on_chunk=push)
             _call("/api/breadth-monitor/custom/internal/history",
                   {"key": key, "state": "done", "first": got[0][0] if got else None,
@@ -656,6 +710,11 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
                 pass
     _STATUS["current"] = None
     return finished
+
+
+def _wire(v):
+    """A value as posted: a number as a float, a name answer ("the top theme", owner 2026-12-09) as its text."""
+    return v if isinstance(v, str) else float(v)
 
 
 def loop() -> None:

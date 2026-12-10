@@ -53,7 +53,8 @@ import { savedVersionRows, restoreTurn } from '../authoring/restoreVersion'
 import { turnStepAction } from '../authoring/turnSteps'
 // ⭐⭐ H12 — branch and compare: the winner of a side-by-side comparison is kept through the same `settingTurn`.
 import { keepCheck, keptLine } from '../../proof/variants'
-import { fetchDefinitionHistory } from '../../../../hooks/useUserDefinitions'
+import { fetchDefinitionHistory, saveVersionLabel } from '../../../../hooks/useUserDefinitions'
+import { useReloadHold } from '../../../../lib/useReloadHold'
 
 /**
  * @param {object} p
@@ -67,7 +68,7 @@ import { fetchDefinitionHistory } from '../../../../hooks/useUserDefinitions'
  *   opened, untouched definition is clean.
  */
 export default function useIndicatorConversation({ sym = null, tf = null, converse = converseTurn, sessionKey = null, open = null,
-  readHistory = fetchDefinitionHistory, builtIns = null, chartOf = null } = {}) {
+  readHistory = fetchDefinitionHistory, writeVersionLabel = saveVersionLabel, builtIns = null, chartOf = null } = {}) {
   // ⭐ Restored once, at mount — the same key reopened is the same conversation.
   // ⭐ PHASE 4 — an EDIT's draft is restored only while it was opened from the
   // version that is STILL the stored one; a draft of an older version is stale
@@ -376,6 +377,19 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out
   }, [busy, saving, versionList, take])
 
+  /** ⭐ E4 — name one saved version (the member's own words, at most 60 characters; blank clears it). Nothing about the
+   *  draft changes; the list shows the name as the store cleaned it. */
+  const labelVersion = useCallback(async (version, label) => {
+    const id = stateRef.current.defId
+    if (!id || !Number.isInteger(version)) return { ok: false, error: 'There is no saved version to name.' }
+    const r = await writeVersionLabel(id, version, label)
+    if (r && r.ok && stateRef.current.defId === id) {
+      setVersionList((list) => (Array.isArray(list)
+        ? list.map((v) => (v && v.version === version ? { ...v, label: r.label } : v)) : list))
+    }
+    return r || { ok: false, error: 'The name could not be saved.' }
+  }, [writeVersionLabel])
+
   /** ⭐⭐ (2026-12-06, ruling (a)) "Go back to this" on a transcript card: a formula turn goes back to the step it left
    *  (`goBackTo`), a script turn is said again as the working script (`turnSteps.turnStepAction`). Stored nowhere. */
   const stepActionOf = useCallback((index) => turnStepAction(transcriptRef.current, index, stateRef.current), [])
@@ -444,6 +458,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   // ⭐ P3 UX — ✕ keeps the draft by design, and BATCH 1 keeps it across a reload of
   // this tab (sessionStorage). Closing the TAB still ends it, so ask first — for an
   // answer-only conversation too, which would otherwise vanish without a word.
+  // The quiet reload (lib/quietReload.js) waits as well.
+  useReloadHold(unsaved, 'an indicator conversation')
   useEffect(() => {
     if (!unsaved || typeof window === 'undefined') return undefined
     const warn = (e) => { e.preventDefault(); e.returnValue = '' }
@@ -457,7 +473,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),
-    allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
+    allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion, labelVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
     canSave: dirty && !busy && !saving && (!needsAck.length || acked),
     canSaveAsNew: editing && !!state.working && !busy && !saving && (!needsAck.length || acked),

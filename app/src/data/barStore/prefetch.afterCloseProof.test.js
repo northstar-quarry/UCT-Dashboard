@@ -105,14 +105,22 @@ describe('B9 follow-up: every out-of-session clock, and the copy marked short', 
     expect(w.pf.peekDisplayable('ILQ', '1')).toBe(false)
   })
 
-  it('the weekend (Saturday 11-28 10:00 ET): the Friday tail paints at once, no hold (nothing is expected on a closed day)', async () => {
+  // ⛔ (2026-12-08, the second review of #4348) "NOTHING IS EXPECTED ON A CLOSED DAY" PAINTED A SHORT COPY: with no session
+  // running the frontier is the LAST CLOSE (prefetch _bucketsBehind / _lastCloseUnix). The Friday tail stops at 12:56, three
+  // buckets short of the 13:00 close: with no proof it is behind (the switch asks); the server's proof through the close,
+  // in the switch's own answer, paints it at once.
+  it('the weekend (Saturday 11-28 10:00 ET): the Friday tail short of the close paints only on a proof through it', async () => {
     const w = await switched({ nowSec: et('2026-11-28', 10, 0), verifiedThrough: null, tailStatus: 'current' })
-    expect(w.pf.peekDisplayable('ILQ', '1')).toBe(true)
+    expect(w.pf.peekDisplayable('ILQ', '1')).toBe(false)
+    const p = await switched({ nowSec: et('2026-11-28', 10, 0), verifiedThrough: et('2026-11-27', 13, 0) })
+    expect(p.pf.peekDisplayable('ILQ', '1')).toBe(true)
   })
 
-  it('pre-market (Monday 11-30 07:00 ET, a regular-hours view): the Friday tail paints at once', async () => {
+  it('pre-market (Monday 11-30 07:00 ET, a regular-hours view): the same, the frontier is still the 13:00 close of Friday', async () => {
     const w = await switched({ nowSec: et('2026-11-30', 7, 0), verifiedThrough: null, tailStatus: 'current' })
-    expect(w.pf.peekDisplayable('ILQ', '1')).toBe(true)
+    expect(w.pf.peekDisplayable('ILQ', '1')).toBe(false)
+    const p = await switched({ nowSec: et('2026-11-30', 7, 0), verifiedThrough: et('2026-11-27', 13, 0) })
+    expect(p.pf.peekDisplayable('ILQ', '1')).toBe(true)
   })
 
   const EXT_DAYS = [{ iso: '2026-11-25', from: 240, last: 1197 }, { iso: '2026-11-27', from: 242, last: 16 * 60 + 56 }]

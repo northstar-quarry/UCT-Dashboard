@@ -15,6 +15,7 @@
 // renders exactly as it did before.
 import { usePanelLinkedSym, usePanelRun } from './terminalPanel'
 import { useWatchMark, watchMarkWords } from './watchMarks'
+import { primeSoloCharts } from '../chart/soloPrime'
 import { WatchMarkGlyph } from './WatchMark'
 import styles from './PanelSymbol.module.css'
 
@@ -32,6 +33,7 @@ export default function PanelSymbol({ sym, className = '', children = null }) {
   const classes = `${styles.link} ${current ? styles.current : ''} ${className}`
   return (
     <button type="button" className={words ? `${classes} ${styles.marked}` : classes} onClick={() => run(`$${name}`)}
+      onPointerEnter={() => primeSoloCharts(name)}
       aria-current={current ? 'true' : undefined}
       title={`Load ${name} into the linked panels${words ? `. ${words.title}.` : ''}`}
       aria-label={`Load ${name}${words ? `, ${words.short}` : ''}`} data-testid={`panel-symbol-${name}`}>

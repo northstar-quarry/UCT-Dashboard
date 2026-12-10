@@ -1,9 +1,10 @@
-// The replay step bar's arithmetic (owner 12-08): one candle on D / W / M, one trading day on intraday, read from the
+// The replay step bar's arithmetic (owner 12-08; intraday candles 12-09): one candle per step on every timeframe, read from the
 // LOADED bars only; a new window is asked for only past an intraday (or legacy `to=`) window's end.
 import { describe, it, expect } from 'vitest'
 import {
   replayStepTarget, replayStepMany, lastShownIndex, nextWeekday, nextPeriodStart, replayDateLabel, replayStepFrameOf,
   replayStepped, replayStartedAt, NO_REPLAY, replayKeyAllowed, replayIntervalMs, REPLAY_SPEEDS, barDay,
+  barKey, etKeyToUnix, replayBarFilter, replayPrefetchLoad,
 } from './replayStepper'
 
 // synthetic bars (dates only matter; no market values)
@@ -66,22 +67,58 @@ describe('W / M: one period, never a period cut part-way', () => {
   })
 })
 
-describe('intraday: one trading day', () => {
-  it('reads each bar\'s New York day', () => {
+describe('intraday: one candle (owner 12-09)', () => {
+  it('reads each bar\'s New York day and start', () => {
     expect(barDay(I[0])).toBe('2008-03-12')
     expect(barDay(D[0])).toBe('2008-03-10')
+    expect(barKey(I[0])).toBe('2008-03-12T09:30')
+    expect(barKey(D[0])).toBe('2008-03-10')
+    expect(etKeyToUnix('2008-03-12T09:30')).toBe(I[0].t)
+    expect(etKeyToUnix('2008-01-15T09:30')).toBe(Date.parse('2008-01-15T14:30:00Z') / 1000)   // EST
   })
-  it('back = the previous loaded day (no load); forward within the loaded window = the next loaded day', () => {
-    expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-14', load: '2008-03-14', dir: -1, today: TODAY })).toEqual({ view: '2008-03-13', load: null })
-    expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-12', load: '2008-03-14', dir: 1, today: TODAY })).toEqual({ view: '2008-03-13', load: null })
-    expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-12', load: '2008-03-14', dir: -1, today: TODAY })).toBeNull()
+  it('a day cutoff is that day\'s close; a timed cutoff keeps the candles starting at or before it', () => {
+    expect(lastShownIndex(I, '2008-03-13')).toBe(5)
+    expect(lastShownIndex(I, '2008-03-13T10:30')).toBe(4)
+    expect(lastShownIndex(I, '2008-03-13T10:59')).toBe(4)
+    expect(lastShownIndex(I, '2008-03-12T09:00')).toBe(-1)
   })
-  it('past the window\'s day: the next weekday, with a window ending there (the one fetch the step needs)', () => {
+  it('back = the candle before; forward = the next candle, the session after kept loaded', () => {
+    // the start: the day's close, the window already one session ahead (load 03-14)
+    expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-13', load: '2008-03-14', dir: -1, today: TODAY })).toEqual({ view: '2008-03-13T10:30', load: null })
+    // forward into the newest loaded session: names the next anchor with the step
+    expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-13', load: '2008-03-14', dir: 1, today: TODAY })).toEqual({ view: '2008-03-14T09:30', load: '2008-03-17' })
+    // within an older session: no load
+    expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-12T09:30', load: '2008-03-14', dir: 1, today: TODAY })).toEqual({ view: '2008-03-12T10:30', load: null })
+    expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-12T09:30', load: '2008-03-14', dir: -1, today: TODAY })).toBeNull()
+  })
+  it('past every loaded candle: the view stays and the next window is asked for; today is the end', () => {
     expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-14', load: '2008-03-14', dir: 1, today: TODAY }))
-      .toEqual({ view: '2008-03-17', load: '2008-03-17' })
+      .toEqual({ view: '2008-03-14', load: '2008-03-17' })
     expect(nextWeekday('2008-03-14')).toBe('2008-03-17')
-    // today is the end
     expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-14', load: '2008-03-14', dir: 1, today: '2008-03-14' })).toBeNull()
+  })
+  it('the prefetch: one session past the shown day, once it is not already held', () => {
+    expect(replayPrefetchLoad({ bars: I, cutoff: '2008-03-14', load: '2008-03-14', today: TODAY })).toBe('2008-03-17')
+    expect(replayPrefetchLoad({ bars: I, cutoff: '2008-03-13', load: '2008-03-14', today: TODAY })).toBeNull()
+    // the window ending at `load` has not landed (its bars end before it): no second ask ahead of the data …
+    expect(replayPrefetchLoad({ bars: I, cutoff: '2008-03-14T11:30', load: '2008-03-17', today: TODAY })).toBeNull()
+    // … but a step past every loaded candle asks (a market holiday's empty window is stepped past)
+    expect(replayStepTarget({ bars: I, intraday: true, cutoff: '2008-03-14T11:30', load: '2008-03-17', dir: 1, today: TODAY }))
+      .toEqual({ view: '2008-03-14T11:30', load: '2008-03-18' })
+    expect(replayPrefetchLoad({ bars: I, cutoff: '2008-03-14', load: '2008-03-14', today: '2008-03-14' })).toBeNull()
+  })
+  it('several intraday steps stop at the step that names a new window', () => {
+    expect(replayStepMany({ bars: I, intraday: true, cutoff: '2008-03-12T09:30', load: '2008-03-14', dir: 1, steps: 3, today: TODAY })).toBe('2008-03-13T09:30')
+    expect(replayStepMany({ bars: I, intraday: true, cutoff: '2008-03-13T11:30', load: '2008-03-14', dir: 1, steps: 5, today: TODAY })).toBe('2008-03-14T09:30')
+  })
+  it('linked D / W / M charts under a timed cutoff: the day candle only once that session closed', () => {
+    const shownD = replayBarFilter('2008-03-13T10:30', 'D')
+    expect(D.filter(shownD).map(b => b.t).at(-1)).toBe('2008-03-12')
+    expect(D.filter(replayBarFilter('2008-03-13T16:00', 'D')).map(b => b.t).at(-1)).toBe('2008-03-13')
+    expect(W.filter(replayBarFilter('2008-03-13T10:30', 'W')).map(b => b.t).at(-1)).toBe('2008-03-10')
+    // a D chart's own step from a timed cutoff: forward reveals that day, back the day before
+    expect(replayStepTarget({ bars: D, cutoff: '2008-03-13T10:30', dir: 1, today: TODAY }).view).toBe('2008-03-13')
+    expect(replayStepTarget({ bars: D, cutoff: '2008-03-13T10:30', dir: -1, today: TODAY }).view).toBe('2008-03-11')
   })
 })
 
@@ -119,6 +156,9 @@ describe('the workspace\'s replay', () => {
     expect(replayDateLabel('2008-03-14', 'D')).toBe('Mar 14, 2008')
     expect(replayDateLabel('2008-03-10', 'W')).toBe('Week of Mar 10, 2008')
     expect(replayDateLabel('2008-03-01', 'M')).toBe('Mar 2008')
+    expect(replayDateLabel('2008-03-14T10:35', '5')).toBe('Mar 14, 2008 · 10:35 AM')
+    expect(replayDateLabel('2008-03-14T15:55', '5')).toBe('Mar 14, 2008 · 3:55 PM')
+    expect(replayDateLabel('2008-03-14T12:00', '60')).toBe('Mar 14, 2008 · 12:00 PM')
     expect(replayDateLabel('2008-03-14', '5')).toBe('Mar 14, 2008')
     expect(REPLAY_SPEEDS).toEqual([1, 2, 5, 10])
     expect(REPLAY_SPEEDS.map(replayIntervalMs)).toEqual([1000, 500, 200, 100])

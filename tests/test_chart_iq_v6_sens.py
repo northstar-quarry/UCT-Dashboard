@@ -49,7 +49,7 @@ def _count(p, area, lv):
 # ------------------------------------------------------------------------------------------------------------ stamping
 
 def test_every_mark_has_a_sens_1_to_5_and_the_payload_validates(payloads):
-    assert compose.VERSION == "v6.13"
+    assert compose.VERSION == "v6.26"
     for p in payloads:
         assert K.validate(p) == [] and p["validated"] is True, K.validate(p)[:5]
         for a in C.AREAS:
@@ -130,7 +130,7 @@ def _m(area, mid, priority, **kw):
 def test_stamp_base_sens_ranks_by_priority_and_never_trims_the_default_level():
     ms = [_m("sr", i, 90 - 5 * i) for i in range(10)]
     compose.stamp_base_sens("sr", ms, 50.0)
-    assert [m["sens"] for m in ms] == [1, 1, 2, 2, 3, 3, 3, 3, 3, 3]       # sr ladder 2/4/6: the rest stay at 3
+    assert [m["sens"] for m in ms] == [1, 1, 2, 3, 3, 3, 3, 3, 3, 3]       # sr ladder 2/3/6 (r15 H13): the rest stay at 3
 
 
 def test_stamp_base_sens_puts_the_current_pattern_and_its_pivot_at_level_1():
@@ -157,26 +157,26 @@ def test_stamp_base_sens_gaps_keys_low_the_rest_at_4_and_5():
 
 
 def test_stamp_extra_sens_respects_the_ladder():
-    ex = [dict(_m("trend", i, 40 - i), sens=4) for i in range(6)] + [dict(_m("trend", "w%d" % i, 30), sens=5) for i in range(6)]
+    ex = [dict(_m("trend", i, 40 - i), sens=4) for i in range(6)] + [dict(_m("trend", "w%d" % i, 30), sens=5) for i in range(24)]
     kept = compose.stamp_extra_sens("trend", 2, ex)
     lv = [m["sens"] for m in kept]
     assert lv.count(4) == LADDER["trend"][3] - 2                            # level 4 shows 5 trend marks in all
-    assert 2 + len(kept) == LADDER["trend"][4]                               # level 5 shows 8
+    assert 2 + len(kept) == LADDER["trend"][4]                               # level 5 shows 20
     assert lv == sorted(lv)
     # a default level already at the level-4 count still gets one more at 4, then level 5 up to its count
     kept = compose.stamp_extra_sens("trend", 5, [dict(_m("trend", i, 40), sens=4) for i in range(6)])
-    assert [m["sens"] for m in kept] == [4, 5, 5]
+    assert [m["sens"] for m in kept] == [4] + [5] * min(5, LADDER["trend"][4] - 6)
 
 
 def test_level_caps_and_levels_of():
     b = C.BUDGET
     assert [compose.level_cap(b, "sr", lv) for lv in range(1, 6)] == [10, 10, 10, 10, 14]
-    assert compose.level_cap(b, "trend", 5) == 8 and compose.level_cap(b, "trend", 3) == 4
+    assert compose.level_cap(b, "trend", 5) == 20 and compose.level_cap(b, "trend", 3) == 4
     assert compose.level_cap(b, "sr", 3, phone=True) == 4 and compose.level_cap(b, "sr", 5, phone=True) == 8
     assert compose.global_cap_at(b, {"sr": 5, "trend": 3}) == b["desktop"]["global"] + 4
     assert compose.levels_of({"sr": True, "trend": False, "gap": 9, "cycle": 2}) == \
-        {"sr": 3, "trend": 0, "pattern": 0, "candle": 0, "cycle": 2, "gap": 5}
-    assert compose.levels_of(("sr",)) == {"sr": 3, "trend": 0, "pattern": 0, "candle": 0, "cycle": 0, "gap": 0}
+        {"sr": 3, "trend": 0, "pattern": 0, "candle": 0, "cycle": 2, "gap": 5, "ref": 0, "concepts": 0}
+    assert compose.levels_of(("sr",)) == {"sr": 3, "trend": 0, "pattern": 0, "candle": 0, "cycle": 0, "gap": 0, "ref": 0, "concepts": 0}
     assert compose.view_level("gap", 3, {"gap"}) == 5 and compose.view_level("gap", 3, {"gap", "sr"}) == 3
 
 

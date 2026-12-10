@@ -35,6 +35,7 @@ import copy
 import hashlib
 import json
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -83,8 +84,16 @@ _WAIT_S = DEADLINE_S + 1.0
 #: The SQLite progress handler fires every this many virtual-machine instructions.
 _PROGRESS_STEPS = 1000
 
-Lane = Literal["run", "drill", "preview", "example"]
-_LANES = ("run", "drill", "preview", "example")
+Lane = Literal["run", "drill", "preview", "example", "board"]
+_LANES = ("run", "drill", "preview", "example", "board")
+#: A journal board loads all of its widgets in ONE batch (`run_plans_batch(lane="board")`).
+#: At most this many cards a batch.
+BOARD_MAX_CARDS = 40
+S_TOO_MANY_BOARD_CARDS = "A board holds up to 40 widgets."
+#: One deadline over the whole batch: one scan per source, then every card cut from it.
+BOARD_DEADLINE_S = 4.0
+#: A board waits this long for a free slot before answering busy (a single run never waits).
+BOARD_WAIT_S = 2.0
 #: Lanes that hold one of the `PREVIEW_MAX` preview slots.
 _PREVIEW_LANES = frozenset({"preview", "example"})
 #: Ruling R-21: only the builder preview supersedes (one preview in flight per member). Examples are
@@ -1305,13 +1314,14 @@ def run_examples(user_id: str, ids: list[str], *, allowed: Callable[[dict], bool
 BATCH_CARD_CODE = "invalid"
 
 
-def _batch_cards(cards: Any) -> list[tuple[str, Any]]:
-    """`cards` as `[(key, plan)]`: at most `MAX_EXAMPLES` (a member sentence past that), each key a
+def _batch_cards(cards: Any, max_cards: int = MAX_EXAMPLES,
+                 too_many: str = S_TOO_MANY_EXAMPLES) -> list[tuple[str, Any]]:
+    """`cards` as `[(key, plan)]`: at most `max_cards` (a member sentence past that), each key a
     distinct non-empty string (a caller's bug, never a member's, so a ValueError)."""
     if not isinstance(cards, (list, tuple)):
         raise PlanError(wplan.S_UNREADABLE)
-    if len(cards) > MAX_EXAMPLES:
-        raise PlanError(S_TOO_MANY_EXAMPLES)
+    if len(cards) > max_cards:
+        raise PlanError(too_many)
     out: list[tuple[str, Any]] = []
     seen: set[str] = set()
     for c in cards:
@@ -1334,7 +1344,8 @@ def _scope(payload: dict, acc: str, name: Any) -> None:
 
 
 def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
-                    now: datetime | None = None, sample: bool | None = None) -> dict:
+                    now: datetime | None = None, sample: bool | None = None,
+                    lane: Lane = "example", extras: dict[str, dict] | None = None) -> dict:
     """Up to `MAX_EXAMPLES` plans for the session member, in ONE batch through the `example` lane:
     `{"cards": [{"key", "payload"} | {"key", "code", "message"}]}`, in the order given.
 
@@ -1357,18 +1368,40 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
     * `sample` is the caller's own `wants_sample` answer for this request, when it already read one (the preview
       decides its choices on it, so the batch must run on the SAME answer); None reads it here.
 
-    Raises `PlanError` (more than `MAX_EXAMPLES` cards), `EngineBusy` or `EngineTooLong`."""
+    `lane="board"` is a journal board loading its widgets: up to `BOARD_MAX_CARDS` cards, one
+    `BOARD_DEADLINE_S` deadline, a builder slot and one of the member's slots but no preview slot,
+    waited for up to `BOARD_WAIT_S` instead of refused at once. `extras` gives a card its viewer
+    settings and its definition echo, by key: `{"settings", "def_id", "def_rev", "latest_rev"}`.
+    The settings are `run_plan`'s (`clean_settings`: range, accountId, filter, scope), merged the
+    same way, so a card answers what its own run would.
+
+    Raises `PlanError` (too many cards), `EngineBusy` or `EngineTooLong`."""
     if not isinstance(user_id, str) or not user_id:
         raise ValueError("a run needs the session member's id")
     if sample is not None and not isinstance(sample, bool):
         raise ValueError("sample is the caller's wants_sample answer, a bool")
-    pairs = _batch_cards(cards)
+    if lane not in ("example", "board"):
+        raise ValueError(f"a batch runs in the example or board lane, not {lane!r}")
+    board = lane == "board"
+    extras = extras or {}
+    pairs = _batch_cards(cards, BOARD_MAX_CARDS if board else MAX_EXAMPLES,
+                         S_TOO_MANY_BOARD_CARDS if board else S_TOO_MANY_EXAMPLES)
     now = now or datetime.now(timezone.utc)
     failed: dict[str, dict] = {}
     bases: list[tuple[str, dict]] = []
+    viewers: dict[str, dict] = {}
     for key, raw in pairs:
         try:
-            bases.append((key, wplan.validate_plan(copy.deepcopy(raw), wsources.CATALOG)))
+            base = wplan.validate_plan(copy.deepcopy(raw), wsources.CATALOG)
+            viewer = tool_viewer(base, clean_settings((extras.get(key) or {}).get("settings")))
+            if not any(f.get("overridable") for f in base["filters"]):
+                viewer.pop("filter", None)
+            if "scope" in viewer:
+                viewer["scope"] = applied_scope(base, viewer)
+                if not viewer["scope"]:
+                    del viewer["scope"]
+            bases.append((key, base))
+            viewers[key] = viewer
         except PlanError as e:
             failed[key] = {"key": key, "code": BATCH_CARD_CODE, "message": e.sentence}
     order = [k for k, _ in pairs]
@@ -1384,20 +1417,38 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
             items: list[tuple[str, dict, str | None, list[str], bool]] = []
             for key, p in bases:
                 own = _never_sample(p)
-                requested = p["accounts"]["id"] if isinstance(p["accounts"], dict) else None
+                viewer = viewers[key]
+                requested = viewer["accountId"] if "accountId" in viewer else (
+                    p["accounts"]["id"] if isinstance(p["accounts"], dict) else None)
                 if sample and not own:
                     acc, notices = None, []               # the book's accounts are never the member's
                 else:
                     acc = wsources.owned_account_id(conn, user_id, requested)
                     notices = [S_ACCOUNT_GONE] if requested and not acc else []
-                merged = wplan.validate_plan(_merge(p, {}, acc), wsources.CATALOG)
+                try:
+                    merged = validate_merged(p, viewer, acc)
+                except PlanError as e:
+                    # One card's settings do not fit its plan (a comparison asked for all time):
+                    # that card says so, and the rest of the board still runs.
+                    failed[key] = {"key": key, "code": BATCH_CARD_CODE, "message": e.sentence}
+                    continue
                 items.append((key, merged, acc, notices, own))
             stamps = [None if sample and not own else data_stamp(conn, user_id, m["source"], m)
                       for _k, m, _a, _n, own in items]
             names = wsources._account_names(conn, user_id) if any(a for _k, _m, a, _n, _o in items) else {}
         today = sample_today() if sample else real_today
-        blob = json.dumps([user_id, "plans_batch",
-                           [[k, wplan.plan_hash(m), a, n, o] for k, m, a, n, o in items],
+        def _echo(k: str) -> dict:
+            echo = {s: v for s, v in viewers[k].items() if s != "accountId"}   # `_scope` sets it
+            return echo
+
+        def _meta(k: str) -> dict:
+            x = extras.get(k) or {}
+            return {"def_id": x.get("def_id"), "def_rev": x.get("def_rev"),
+                    "latest_rev": x.get("latest_rev")}
+
+        blob = json.dumps([user_id, "plans_batch", lane,
+                           [[k, wplan.plan_hash(m), a, n, o, _echo(k), _meta(k)]
+                            for k, m, a, n, o in items],
                            sample, stamps, today.isoformat(), real_today.isoformat(),
                            _book()["digest"] if sample else None] + _w10_key(w10, False),
                           sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
@@ -1414,8 +1465,8 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                     crng = _compare_range(m, rng, today)
                     if crng is not None:
                         per_cover[(m["source"], acc)].append(crng)
-                with admit(user_id, "example"):
-                    budget = Budget(DEADLINE_S)
+                with admit_waiting(user_id, lane, BOARD_WAIT_S if board else 0.0):
+                    budget = Budget(BOARD_DEADLINE_S if board else DEADLINE_S)
                     covers: dict[tuple[str, str | None], wsources.Scan] = {}
                     mine: dict[str, wsources.Scan] = {}
                     goals: dict[str, Any] = {}
@@ -1446,11 +1497,12 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                             if own:
                                 payload = _card(m, mine[k], real_today, now, sample=False,
                                                 notices=notices, check=budget.check, w10=w10,
-                                                goal=goals.get(k))
+                                                goal=goals.get(k), settings=_echo(k), **_meta(k))
                             else:
                                 payload = _card(m, covers[(m["source"], acc)], today, now,
                                                 sample=sample, notices=notices, check=budget.check,
-                                                w10=w10, goal=goals.get(k))
+                                                w10=w10, goal=goals.get(k), settings=_echo(k),
+                                                **_meta(k))
                             if acc:
                                 _scope(payload, acc, names.get(acc))
                             answers[k] = {"key": k, "payload": payload}
@@ -1465,3 +1517,26 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                 hit = _compute()
         ran = copy.deepcopy(hit["cards"])
     return {"cards": [ran[k] if k in ran else failed[k] for k in order]}
+
+
+@contextmanager
+def admit_waiting(user_id: str, lane: Lane, wait_s: float) -> Iterator[None]:
+    """`admit`, but a full gate is retried for up to `wait_s` seconds before `EngineBusy`. A board
+    is one request for many widgets, so a short queue beats refusing the whole board."""
+    end = _clock() + max(0.0, wait_s)
+    while True:
+        cm = admit(user_id, lane)
+        try:
+            cm.__enter__()
+            break
+        except EngineBusy:
+            if _clock() >= end:
+                raise
+            time.sleep(0.05)
+    try:
+        yield
+    except BaseException:
+        if not cm.__exit__(*sys.exc_info()):
+            raise
+    else:
+        cm.__exit__(None, None, None)

@@ -25,7 +25,7 @@ const SORT_OPTIONS = [
   { key: 'tradeCount', label: 'Most Active' },
   { key: 'winRate', label: 'Win Rate' },
   { key: 'avgR', label: 'Avg R' },
-  { key: 'profitFactor', label: 'Profit Factor' },
+  { key: 'profitFactor', label: 'Profit factor (%)' },
   { key: 'recent', label: 'Recent Activity' },
 ]
 

@@ -518,9 +518,9 @@ def desc_triangle():
 
 
 def inverse_hs():
-    """A decline from 100 into a left shoulder at 80, a rally to 90, the head at 72, a rally to 90.5, the right shoulder
-    pulling back to 81 and price turning up (84): the right shoulder still forming."""
-    return _bars(_long((100, 100), (100, 20), (80, 30), (90, 12), (72, 15), (90.5, 15), (81, 10), (84, 3)))
+    """A decline from 110 into a left shoulder at 80 (27%: r19 B4 asks 25%+ into it), a rally to 90, the head at 72, a
+    rally to 90.5, the right shoulder pulling back to 81 and price turning up (84): the right shoulder still forming."""
+    return _bars(_long((110, 100), (110, 20), (80, 30), (90, 12), (72, 15), (90.5, 15), (81, 10), (84, 3)))
 
 
 def flat_top():
@@ -614,7 +614,8 @@ def test_flat_top_retest_is_the_base_whatever_the_walk_called_inside_it():
     S, ctx, res = _run(flat_top())
     _valid(S, ctx, res)
     cur = _cur(res)
-    assert cur is not None and cur["label"].startswith("Flat base "), [m["label"] for m in res["marks"]]
+    # r15 H11: this retest is 20% deep, past the 15% a flat base allows: the same base, unnamed (Consolidation)
+    assert cur is not None and cur["label"].startswith("Consolidation "), [m["label"] for m in res["marks"]]
     k0 = S.idx()[cur["detail"]["start"]]
     assert abs(_pivot(res)["price"] - C.rp(S.h[k0])) < 0.02         # the line across the two tops is the pivot
     assert cur["detail"]["draw"] == "bracket"

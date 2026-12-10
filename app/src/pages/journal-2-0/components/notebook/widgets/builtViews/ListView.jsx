@@ -1,4 +1,4 @@
-import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE } from './builtModel'
+import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE, signedValue, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
@@ -11,15 +11,16 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 const BAR_W = 60
 const BAR_H = 8
 
-export default function ListView({ params, onDrill }) {
+export default function ListView({ params, onDrill, board = false, look = null }) {
   const p = params || {}
-  const model = tableModelOf(p)
+  const raw = tableModelOf(p)
+  const model = board ? boardModel(raw) : raw
   const measures = measuresOf(p)
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>
   const extent = Math.max(0, ...model.rows.map((r) => Math.abs(r.values[0]?.value ?? 0))) || 1
   return (
-    <ul className={styles.list} data-testid="built-list-view" aria-label={`${measures[0]?.label || 'Rows'}, each row`}
+    <ul className={styles.list} data-testid="built-list-view" data-dense={look?.dense === 'compact' ? '' : undefined} aria-label={`${measures[0]?.label || 'Rows'}, each row`}
       {...group.groupProps}>
       {model.rows.map((r, i) => {
         const what = r.label2 ? `${r.label} · ${r.label2}` : r.label
@@ -33,14 +34,16 @@ export default function ListView({ params, onDrill }) {
               {r.label2 && <span className={styles.listSub}>{r.label2}</span>}
               {r.flagged && <span className={styles.flagged}>Flagged</span>}
             </span>
-            <svg className={styles.listBar} viewBox={`0 0 ${BAR_W} ${BAR_H}`} width={BAR_W} height={BAR_H} aria-hidden="true">
-              {typeof v === 'number' && (
-                <rect x={0} y={0} height={BAR_H} width={Math.max(1, (Math.abs(v) / extent) * BAR_W)}
-                  className={v < 0 ? styles.barNeg : styles.barPos} />
-              )}
-            </svg>
+            {look?.bars !== false && (
+              <svg className={styles.listBar} viewBox={`0 0 ${BAR_W} ${BAR_H}`} width={BAR_W} height={BAR_H} aria-hidden="true">
+                {typeof v === 'number' && (
+                  <rect x={0} y={0} height={BAR_H} width={Math.max(1, (Math.abs(v) / extent) * BAR_W)}
+                    className={v < 0 ? styles.barNeg : styles.barPos} />
+                )}
+              </svg>
+            )}
             {r.values.map((c, k) => (
-              <span key={`v${k}`} className={`${styles.listValue} ${c.hidden ? styles.valueDimText : toneOf(c.value)}`}>
+              <span key={`v${k}`} className={`${styles.listValue} ${c.hidden || (board && typeof c.value !== 'number') ? styles.valueDimText : toneOf(board ? signedValue(c) : c.value)}`}>
                 {c.text}
                 {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
               </span>

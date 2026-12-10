@@ -309,12 +309,14 @@ export function consolidatedNotes(reply, notes, { gate = null } = {}) {
   })
 }
 
-/** "This does not: a; b; c." at the end of a stand-in answer -> {lead, doesNot: [a, b, c]}. */
+/** "Not included: a; b; c." (or the older "This does not: ...") at the end of an answer -> {lead, doesNot: [a, b, c]}.
+ * ⭐⭐ (2026-12-09, communication audit D5) shown under "Not included:", so an item never opens with "No" (a double
+ * negative: "Not included: No stop-loss price"). */
 export function splitDoesNot(text) {
   const t = plainText(text)
-  const m = t.match(/^(.*?)\s*This does not:?\s*(.+)$/i)
+  const m = t.match(/^(.*?)\s*(?:This does not|Not included):?\s*(.+)$/i)
   if (!m) return { lead: t, doesNot: [] }
-  const items = m[2].replace(/[.]\s*$/, '').split(/\s*;\s*/).map((x) => x.replace(/^no /i, 'No ').trim()).filter(Boolean)
+  const items = m[2].replace(/[.]\s*$/, '').split(/\s*;\s*/).map((x) => x.replace(/^(?:no|not|without)\s+(?:any\s+)?/i, '').trim()).filter(Boolean)
     .map((x) => x.charAt(0).toUpperCase() + x.slice(1))
   return { lead: m[1].trim(), doesNot: items }
 }

@@ -357,7 +357,7 @@ def day_facts(conn: sqlite3.Connection, user_id: str, days: Iterable[str], *,
     facts = {d: {"trades": [], "count": 0, "events": [], "book": []} for d in keep}
     for r in conn.execute(
             "SELECT t.id, t.symbol, t.entry_date, t.exit_date, t.entry_price, t.original_stop,"
-            " t.pnl_dollar, COALESCE(t.fees, 0) AS fees, t.account_id, t.source, t.external_id,"
+            " t.pnl_dollar, COALESCE(t.fees, 0) AS fees, t.result, t.account_id, t.source, t.external_id,"
             f" COALESCE(p.entry_estimated, 0) AS est, {_DAY_T} AS day"
             " FROM j2_trades t LEFT JOIN j2_positions p"
             " ON p.id = t.position_id AND p.user_id = t.user_id"
@@ -369,7 +369,8 @@ def day_facts(conn: sqlite3.Connection, user_id: str, days: Iterable[str], *,
         net = float(r["pnl_dollar"] or 0) - float(r["fees"] or 0)
         t = {"ref": trade_ref_for_row(r), "symbol": r["symbol"], "entry_date": r["entry_date"],
              "exit_date": r["exit_date"], "entry_price": r["entry_price"],
-             "stop": r["original_stop"], "net": net, "estimated": bool(r["est"])}
+             "stop": r["original_stop"], "net": net, "result": r["result"],
+             "estimated": bool(r["est"])}
         f["trades"].append(t)
         f["events"].append(t)
         f["count"] += 1
@@ -446,7 +447,7 @@ def _holds(rule: str, n: int | None, f: dict,
     if rule == "no_trade_after_loss":
         window = timedelta(minutes=int(n))
         for loss, _, lx in timed:
-            if lx is None or loss["net"] >= 0:
+            if lx is None or not revenge_detect.is_loss(loss["net"], loss.get("result")):
                 continue
             for other, oe, _ in timed:
                 if other is not loss and lx <= oe <= lx + window:
@@ -455,7 +456,7 @@ def _holds(rule: str, n: int | None, f: dict,
     if rule == "no_revenge":
         found = revenge_detect.detect(
             [{"tradeRef": ev["ref"], "symbol": ev["symbol"], "entry_date": ev["entry_date"],
-              "exit_date": ev["exit_date"], "pnlDollarNet": ev["net"]}
+              "exit_date": ev["exit_date"], "pnlDollarNet": ev["net"], "result": ev.get("result")}
              for ev, _, x in timed if x is not None],
             suppressed_pairs=suppressed_pairs)
         return not found["flags"]

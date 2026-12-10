@@ -17,7 +17,9 @@ import STYLE from './chartIqStyle.json'
 
 export { STYLE }
 
-/** The six switches, in the owner's words. All six on by default (owner 12/08: candles and cycle were off and read as missing). */
+/** The switches, in the owner's words. All on by default (owner 12/08: candles and cycle were off and read as missing).
+ * r19 B3 (v6.20): a seventh, the reference lines (anchored VWAP + weekly levels). A member's saved levels from before it
+ * (uct.chartIq.sens without a `ref` key) keep every saved level and get the new switch at the default (loadAreas). */
 export const AREAS = Object.freeze([
   { id: 'sr', label: 'Support & resistance', on: true },
   { id: 'trend', label: 'Trendlines & channels', on: true },
@@ -25,6 +27,9 @@ export const AREAS = Object.freeze([
   { id: 'candle', label: 'Candlesticks', on: true },
   { id: 'cycle', label: 'Cycle', on: true },
   { id: 'gap', label: 'Gaps', on: true },
+  { id: 'ref', label: 'AVWAP & weekly levels', on: true },
+  // r19 B7 (v6.22): the traders' named setups + IBD / Market School signals, each with its own on/off (layers.off)
+  { id: 'concepts', label: 'Setups & signals', on: true },
 ])
 const AREA_IDS = AREAS.map((a) => a.id)
 
@@ -33,12 +38,14 @@ export const CHART_IQ_TFS = Object.freeze(['D', 'W'])
 
 /** The payload carries its own budget (contract.py); this is only the fallback for a payload without one. */
 export const BUDGET = Object.freeze({
-  desktop: { sr: 4, trend: 2, pattern: 3, candle: 4, cycle: 6, gap: 3, global: 12 },
-  phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, global: 7 },
+  desktop: { sr: 4, trend: 2, pattern: 3, candle: 4, cycle: 6, gap: 3, ref: 3, concepts: 8, global: 12 },
+  phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, ref: 1, concepts: 2, global: 7 },
   // v6.13 (common.BUDGET["sens"]): how many marks an area shows at levels 1..5
   sens: {
-    sr: [2, 4, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
-    cycle: [2, 4, 6, 9, 14], gap: [1, 3, 3, 12, 50],
+    sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 20], pattern: [1, 2, 3, 4, 16], candle: [1, 3, 5, 8, 14],
+    cycle: [2, 4, 6, 9, 14], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
+    ref: [1, 2, 3, 4, 4],                                 // r19 B3: event AVWAP, anchored AVWAP, a weekly level, the other
+    concepts: [1, 3, 8, 20, 40],                          // r19 B7: the live concepts by 3, the window's history by 5
   },
 })
 
@@ -105,6 +112,10 @@ export const HORIZONTAL = Object.freeze(['level', 'band', 'pivot'])
 export const DEFAULT_VIEW_BARS = 126  // ~6 months shown at first; the whole loaded history stays pannable / zoomable
 export const VIEW_MAX_BARS = 200      // the frame widens to hold the current pattern, never past this
 export const VIEW_PAD_BARS = 8        // sessions shown before the current pattern's first bar
+export const SHORT_VIEW_BARS = 70     // compose.SHORT_VIEW_BARS (r13 fix 11): a current flag / wedge of at most
+export const SHORT_PATTERN_BARS = 20  // SHORT_PATTERN_BARS sessions is framed at about 60-80 sessions
+const SHORT_NAMES = ['Flag', 'PEG flag', 'High tight flag', 'Pennant', 'Falling wedge', 'Bull flag']
+export const BAND_FILL_ATR = 2.0      // r13 fix 11: at most ONE filled band within this x ATR of the close (the rest as lines)
 export const PROJ_MAX_BARS = 10       // a trend projection runs at most this far past the last bar (and stops at the pane;
                                       // v11: was 15, the judge's defect 2: projections flew off the chart)
 // C5 label priority: pattern name > setup/catalyst (PEG, ER Gapper, HVE) > gap > trend > cycle > candle
@@ -124,12 +135,33 @@ function validLevel(v) {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= SENS_LEVELS
 }
 
+/** r19 B7: the concept kinds a member switched off (layers.off, saved with the levels). */
+export function offKinds(areas) {
+  const v = areas && areas.off
+  return Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && k))].sort() : []
+}
+
+/** r19 B7: the concept kinds this chart has, plus any already off, as [{ kind, label, on }] (the panel's list). */
+export function conceptKinds(payload, areas) {
+  const off = new Set(offKinds(areas))
+  const seen = new Map()
+  const list = payload && payload.areas && Array.isArray(payload.areas.concepts) ? payload.areas.concepts : []
+  for (const m of list) {
+    const d = (m && m.detail) || {}
+    if (typeof d.kind === 'string' && !seen.has(d.kind)) seen.set(d.kind, d.kind_label || d.kind)
+  }
+  for (const k of off) if (!seen.has(k)) seen.set(k, k.replace(/_/g, ' '))
+  return [...seen].map(([kind, label]) => ({ kind, label, on: !off.has(kind) })).sort((a, b) => a.label.localeCompare(b.label))
+}
+
 export function loadAreas() {
   const out = defaultAreas()
   try {
     const raw = JSON.parse(window.localStorage.getItem(SENS_KEY) || 'null')
     if (raw && typeof raw === 'object') {
       for (const id of AREA_IDS) if (validLevel(raw[id])) out[id] = raw[id]
+      const off = offKinds(raw)
+      if (off.length) out.off = off
       return out
     }
   } catch { /* a bad value: try the old switches, else the defaults */ }
@@ -143,6 +175,8 @@ export function loadAreas() {
 export function saveAreas(areas) {
   try {
     const keep = Object.fromEntries(AREA_IDS.map((id) => [id, levelOf(areas, id)]))
+    const off = offKinds(areas)
+    if (off.length) keep.off = off
     window.localStorage.setItem(SENS_KEY, JSON.stringify(keep))
   } catch { /* storage unavailable: the level simply does not stick */ }
 }
@@ -160,7 +194,16 @@ export function defaultLayers() {
 export const VIEWS = Object.freeze(['full', 'focus'])
 export const VIEW_KEY = 'uct.chartIq.view'
 export const FOCUS_MAX = 4              // compose.FOCUS_MAX: items (the base + its pivot are one item)
-export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap'])   // no trendline, candle or cycle ink in Focus
+export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend', 'ref'])   // no candle or cycle ink in Focus
+export const FOCUS_REF_ATR = 1.0        // compose.FOCUS_REF_ATR (r19 B4): the one reference line nearest the close, within 1 ATR
+/** compose._ref_price: an AVWAP's value on the last session (detail.now), a weekly level's price. */
+export function refPrice(m) {
+  if (m && m.detail && m.detail.kind === 'avwap') return fx(m.detail.now)
+  return m ? fx(m.price) : null
+}
+export const FOCUS_TREND_MAX = 1        // compose.FOCUS_TREND_MAX (r13 fix 1): the top-priority trendline
+export const FOCUS_SUPPORT2_ATR = 1.5   // compose.FOCUS_SUPPORT2_ATR (r13 fix 2): a second support this far from every drawn
+export const FOCUS_SUPPORT2_DEPTH = 0.4 // horizontal, within this share of the close (compose.FOCUS_SUPPORT2_DEPTH)
 export const FOCUS_DUP_ATR = 0.5        // compose.FOCUS_DUP_ATR (= LEVEL_DUP_ATR)
 export const FOCUS_GAP_ATR = 2.0        // compose.FOCUS_GAP_ATR
 export const FOCUS_GAPS_MAX = 2         // compose.FOCUS_GAPS_MAX
@@ -194,6 +237,7 @@ const PT = STYLE.pattern
 const CM = STYLE.candle_mark
 const CY = STYLE.cycle
 const GP = STYLE.gap
+const RF = STYLE.ref
 
 /** The Deepvue state of a gap band (v7 VISUAL.md section 4): untagged gray, tagged green (up) / red (down) once a wick
  * touched it, today's gap dotted cyan (up) / purple (down). Read from the gap area's detail.state, else derived. */
@@ -220,9 +264,14 @@ export function displayLabel(m) {
   const lab = String((m && m.label) || '')
   if (lab === 'EP' || /episodic/i.test(lab)) {
     const ev = m.detail && (m.detail.tag_text || m.detail.kind)
-    return ['PEG', 'ER Gapper', 'HVE'].includes(ev) ? ev : (m.role === 'bear' ? 'Gap down' : 'Gap up')
+    return ['PEG', 'ER Gapper', 'ER gap down', 'HVE'].includes(ev) ? ev : (m.role === 'bear' ? 'Gap down' : 'Gap up')
   }
   return lab
+}
+
+/** r19 B2: a health mark (engine v6/health.py) rides in the cycle area but is not a cycle turn: detail.kind 'health'. */
+export function isHealth(m) {
+  return !!(m && m.area === 'cycle' && m.detail && m.detail.kind === 'health')
 }
 
 /** Colour, width, dash and opacity of one mark (C11, v7 VISUAL.md). The only place a mark's look is decided. */
@@ -266,10 +315,31 @@ export function styleOf(m) {
     return { color, width: 1, opacity: 1, dash: null, glyph: bear ? 'down' : 'up', size: CM.glyph_px,
       outline: now ? CM.pending_ring : null, outlineWidth: 1.2, hollow: now }
   }
+  if (a === 'concepts') {
+    // r19 B7: a named setup / signal, an amber (bull) or coral (bear) diamond at the bar
+    const CX = STYLE.concepts
+    const color = m.role === 'bear' ? CX.bear : m.role === 'neutral' ? CX.neutral : CX.bull
+    return { color, width: 1, opacity: 1, dash: null, glyph: 'diamond', size: CX.glyph_px }
+  }
+  if (a === 'cycle' && isHealth(m)) {
+    // r19 B2: a health mark (a dated holding fact: 50-day break, largest down day, ...) is its own glyph, a hollow
+    // diamond in the bear colour over the bar, so it never reads as a cycle turn
+    return { color: CY.bear, width: 1, opacity: 1, dash: null, glyph: 'diamond', hollow: true }
+  }
   if (a === 'cycle') {
     const color = m.role === 'bear' ? CY.bear : m.role === 'bull' ? CY.bull : (m.at === 'high' ? CY.bear : CY.neutral)
     return { color, width: 1, opacity: broken ? 0.55 : 1, dash: null, glyph: 'dot', r: CY.dot_r,
       hollow: broken || m.status === 'pending' }
+  }
+  if (a === 'ref') {
+    // r19 B3: an anchored VWAP is a pink (catalyst) or teal (high / low) curve, never an MA colour; a weekly level is the
+    // S/R colour of its side, long-dashed (a broken daily level is short-dashed and faint), and its tag says W
+    if (t === 'line') {
+      const ev = (m.detail && m.detail.slot) === 'event'
+      return { color: ev ? RF.avwap_event : RF.avwap_anchor, width: RF.avwap_w, opacity: RF.avwap_alpha, dash: null }
+    }
+    return { color: m.role === 'resistance' ? SR.resistance : SR.support, width: RF.weekly_w, opacity: RF.weekly_alpha,
+      dash: RF.weekly_dash, dot: 0 }
   }
   // gap: Deepvue Drendel gaps
   const g = GP[gapState(m)] || GP.untagged
@@ -304,8 +374,10 @@ function horizontalSpan(m) {
 
 /** The Focus view (compose.focus_marks; the two must agree): the current base + its pivot, the plan's trigger, its
  * structural stop level, the nearest R then the nearest S (one within FOCUS_DUP_ATR of a drawn horizontal is that
- * horizontal), at most FOCUS_MAX items, plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas switched off stay
- * off; trendlines, candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
+ * horizontal), at most FOCUS_MAX items; then (r13) the top-priority trendline and a second support (the base floor /
+ * breakout shelf: under the close, more than FOCUS_SUPPORT2_ATR from every drawn horizontal, within FOCUS_SUPPORT2_DEPTH of
+ * the close, a structural one first, else the nearest); plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas
+ * switched off stay off; candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
 export function focusMarks(payload, areas = defaultAreas()) {
   const A = (payload && payload.areas) || {}
   const bars = Array.isArray(payload && payload.bars) ? payload.bars : []
@@ -315,8 +387,9 @@ export function focusMarks(payload, areas = defaultAreas()) {
   const plan = (payload && payload.plan) || null
   const atr = (plan && fx(plan.atr) > 0 ? plan.atr : wilderAtr(bars)) || 1e-9
   // v6.13 (compose.default_areas): Focus reads the default level's marks; the gaps keep their own 2 ATR rule over all
+  // r15 H8: a level held over from yesterday (detail.held) is Full-view continuity, not a Focus pick (compose agrees)
   const list = (a) => (Array.isArray(A[a]) ? A[a] : []).filter((m) => m && typeof m === 'object' && m.id
-    && (a === 'gap' || sensOf(m) <= SENS_DEFAULT))
+    && (a === 'gap' || sensOf(m) <= SENS_DEFAULT) && !(a === 'sr' && m.detail && m.detail.held))
   const pool = new Map()
   for (const a of AREA_IDS) if (on.has(a)) for (const m of list(a)) pool.set(m.id, m)
   const items = [], used = new Set(), prices = []
@@ -354,6 +427,32 @@ export function focusMarks(payload, areas = defaultAreas()) {
     }
   }
   const marks = items.slice(0, FOCUS_MAX).flat()
+  if (on.has('trend') && FOCUS_TREND_MAX) {
+    const best = list('trend').reduce((a, b) => (a == null || (b.priority || 0) > (a.priority || 0) ? b : a), null)
+    if (best) marks.push(best)
+  }
+  if (on.has('sr')) {
+    const drawn = marks.filter((m) => HORIZONTAL.includes(m.type) && edgePrice(m) != null).map(edgePrice)
+    const have = new Set(marks.map((m) => m.id))
+    const cand = list('sr').filter((m) => m.role === 'support' && !have.has(m.id) && edgePrice(m) != null
+      && edgePrice(m) < close && (close - edgePrice(m)) / close <= FOCUS_SUPPORT2_DEPTH
+      && drawn.every((q) => Math.abs(edgePrice(m) - q) > FOCUS_SUPPORT2_ATR * atr))
+    const struct2 = cand.filter((m) => m.detail && m.detail.structural)
+    const pick = (struct2.length ? struct2 : cand).reduce((a, b) => (a == null || edgePrice(b) > edgePrice(a) ? b : a), null)
+    if (pick) marks.push(pick)
+  }
+  if (on.has('ref') && !marks.some((m) => m.area === 'ref')) {
+    // r19 B4 (compose.focus_marks): the AVWAP behind an "AVWAP reclaim" trigger is already the trigger item; else the one
+    // reference line nearest the close, within FOCUS_REF_ATR
+    let best = null, bd = Infinity
+    for (const m of list('ref')) {
+      const p = refPrice(m)
+      if (p == null) continue
+      const d = Math.abs(p - close)
+      if (d < bd) { best = m; bd = d }
+    }
+    if (best && bd <= FOCUS_REF_ATR * atr) marks.push(best)
+  }
   if (on.has('gap')) {
     const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
     const gaps = list('gap').filter((m) => !(m.detail && m.detail.sliver) && fx(m.lo) != null && fx(m.hi) != null && gd(m) <= FOCUS_GAP_ATR * atr)
@@ -444,7 +543,13 @@ export function globalCap(marks, cap, close) {
   return marks.filter((m) => !drop.has(m.id))
 }
 
+// r15 H7: `visible` a Set of ids, or a Map id -> sens; with a Map a mark yields only to a mark at its own or a lower
+// level, so raising a level never hides what a lower level shows (compose._yields agrees)
 function yieldsTo(m, visible) {
+  if (visible instanceof Map) {
+    const mine = sensOf(m)
+    return (m.yields_to || []).some((id) => id !== m.id && visible.has(id) && visible.get(id) <= mine)
+  }
   return (m.yields_to || []).some((id) => id !== m.id && visible.has(id))
 }
 
@@ -465,12 +570,14 @@ export function defaultViewBars(payload) {
   if (!n) return DEFAULT_VIEW_BARS
   const idx = new Map(bars.map((b, i) => [b.t, i]))
   let want = DEFAULT_VIEW_BARS
-  const pats = (payload.areas && Array.isArray(payload.areas.pattern)) ? payload.areas.pattern : []
-  for (const m of pats) {
-    const d = (m && m.detail) || {}
-    if (['box', 'bowl', 'w'].includes(m && m.type) && d.current !== false && idx.has(d.start)) {
-      want = Math.max(want, Math.min(VIEW_MAX_BARS, n - idx.get(d.start) + VIEW_PAD_BARS))
-    }
+  const all = (payload.areas && Array.isArray(payload.areas.pattern)) ? payload.areas.pattern : []
+  const pats = all.filter((m) => m && sensOf(m) <= SENS_DEFAULT && ['box', 'bowl', 'w'].includes(m.type)
+    && !(m.detail && m.detail.current === false) && idx.has(m.detail && m.detail.start))
+  for (const m of pats) want = Math.max(want, Math.min(VIEW_MAX_BARS, n - idx.get(m.detail.start) + VIEW_PAD_BARS))
+  if (pats.length === 1) {
+    const m = pats[0]
+    const named = SHORT_NAMES.includes(m.detail.name) || SHORT_NAMES.some((w) => String(m.label || '').startsWith(w))
+    if (named && n - idx.get(m.detail.start) <= SHORT_PATTERN_BARS) want = SHORT_VIEW_BARS
   }
   return Math.max(1, Math.min(n, want))
 }
@@ -501,21 +608,25 @@ export function selectMarks(payload, areas = defaultAreas(), { weekly = false, p
     // v6.13: a mark shows when its area's level reaches its `sens` (no `sens`: the default level)
     const at = viewLevel(area, lv, areas)
     let ms = every.filter((m) => sensOf(m) <= at)
+    if (area === 'concepts') {
+      const off = new Set(offKinds(areas))
+      if (off.size) ms = ms.filter((m) => !(m.detail && off.has(m.detail.kind)))
+    }
     if (weekly) ms = ms.filter((m) => HORIZONTAL.includes(m.type))
     if (log) ms = ms.filter((m) => m.area !== 'trend' && !(m.detail && m.detail.scale === 'linear'))
     if (area === 'gap' && !every.some((m) => 'sens' in m)) ms = gapViewMarks(ms, areas)   // an older payload: the C13 rule
     chosen.push(...capArea(area, ms, levelCap(full, area, lv, phone)))
   }
   // C3 first pass: a catalyst marker whose gap band is drawn is hidden whole, so it does not take a slot under the global cap
-  let ids = new Set(chosen.map((m) => m.id))
+  let ids = new Map(chosen.map((m) => [m.id, sensOf(m)]))
   const whole = chosen.filter((m) => isWhole(m) && yieldsTo(m, ids))
   chosen = chosen.filter((m) => !whole.includes(m))
   const cap = globalCapAt(full, areas, phone)
   chosen = globalCap(chosen, cap, lastClose(payload))
-  ids = new Set(chosen.map((m) => m.id))
+  ids = new Map(chosen.map((m) => [m.id, sensOf(m)]))
   // a winner the global cap dropped hands its hidden catalyst marker back (room permitting)
   for (const m of whole) {
-    if (!yieldsTo(m, ids) && chosen.length < cap) { chosen.push(m); ids.add(m.id) }
+    if (!yieldsTo(m, ids) && chosen.length < cap) { chosen.push(m); ids.set(m.id, sensOf(m)) }
   }
   const order = new Map(AREA_IDS.map((a, i) => [a, i]))
   chosen.sort((a, b) => order.get(a.area) - order.get(b.area))
@@ -557,11 +668,18 @@ export function planLabels(sel, barIndex, n, { phone = false } = {}) {
       rank = LABEL_RANK.gap; d = m.d0
       side = (det.tag_at || (m.role === 'resistance' ? 'low' : 'high')) === 'low' ? 'below' : 'above'
       p = side === 'above' ? m.hi : m.lo
+    } else if (m.area === 'ref' && m.type === 'line' && Array.isArray(m.pts) && m.pts.length >= 2) {
+      // r19 B3: the AVWAP's name a few sessions after its anchor (the anchor bar itself carries the catalyst's word)
+      const q = m.pts[Math.min(m.pts.length - 1, 5)]
+      rank = LABEL_RANK.trend; d = q.d; p = q.p; align = 'start'
+      side = m.role === 'resistance' ? 'above' : 'below'
     } else if (m.area === 'trend' && Array.isArray(m.pts) && m.pts.length) {
       rank = LABEL_RANK.trend; d = m.pts[0].d; p = m.pts[0].p; align = 'start'
       side = m.role === 'resistance' ? 'above' : 'below'
     } else if (m.area === 'cycle') {
       rank = LABEL_RANK.cycle; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
+    } else if (m.area === 'concepts') {
+      rank = LABEL_RANK.setup; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
     } else if (m.area === 'candle') {
       rank = LABEL_RANK.candle; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
     }
@@ -662,23 +780,31 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       } else {
         out.bands.push({ ...base, kind: 'zone', t0: clip(m.d0), halfBar: false, t1: m.d1 ? clip(m.d1) : null, lo, hi,
           price: nearPrice(m), fill: st.fill, fillColor: st.color, edgeWidth: st.edgeWidth, edgeOpacity: st.edgeOpacity,
-          dots: dots(det.tests, det.touch_prices, nearPrice(m)), dotR: st.dot, geomHidden: !!geomHidden })
+          dots: dots(det.tests, det.touch_prices, nearPrice(m)), dotR: st.dot, geomHidden: !!geomHidden, lastAgo: fx(det.last_ago) })
       }
     } else if (m.type === 'level') {
       if (fx(m.price) == null) continue
       out.lines.push({ ...base, kind: 'level', t0: clip(m.d0), price: m.price, t1: m.d1 ? clip(m.d1) : null,
-        dots: dots(det.tests, det.touch_prices, m.price), dotR: st.dot })
+        dots: dots(det.tests, det.touch_prices, m.price), dotR: st.dot, lastAgo: fx(det.last_ago) })
     } else if (m.type === 'pivot') {
       if (fx(m.price) == null) continue
       const bz = Array.isArray(det.buy_zone) && fx(det.buy_zone[1]) != null ? det.buy_zone[1] : m.price * (1 + PT.buy_zone_pct / 100)
       out.lines.push({ ...base, kind: 'pivot', t0: clip(det.pivot_d || m.d0), tBox: clip(m.d0), price: m.price, t1: m.d1 ? clip(m.d1) : null,
-        buyZone: m.role === 'bear' ? null : [m.price, bz], fill: st.fill, edgeOpacity: st.edgeOpacity })
+        buyZone: m.role === 'bear' ? null : [m.price, bz], fill: st.fill, edgeOpacity: st.edgeOpacity,
+        breakout: breakoutOf(det), pivotState: det.pivot_state && typeof det.pivot_state === 'object' ? det.pivot_state : null,
+        life: det.life && typeof det.life === 'object' && Array.isArray(det.life.path) ? det.life : null })
     } else if (m.type === 'line' && m.area === 'pattern') {
       // a past base (v9): its box, quieter (never the zigzag of its legs)
       const g = shapeGeometry(m, pts, clip)
       if (!g.paths.length && !g.arc) continue
       out.shapes.push({ ...base, kind: 'line', paths: g.paths, arc: g.arc, draw: g.draw, smooth: false, dots: false, past: true,
         shade: null })
+    } else if (m.type === 'line' && m.area === 'ref') {
+      // r19 B3: an anchored VWAP, one point a session from its anchor to the last bar; drawn as it is, never projected
+      const a = pts(m.pts)
+      if (a.length < 2) continue
+      out.lines.push({ ...base, kind: 'line', curve: true, pts: a, pts2: null, fill: 0, end: null, extend: false,
+        extendBars: 0, broken: false, touches: [] })
     } else if (m.type === 'line' || m.type === 'channel') {
       const a = pts(m.pts)
       if (a.length < 2) continue
@@ -703,14 +829,33 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       const t = clip(m.d0)
       if (t == null || !idx.has(m.d0)) continue               // a day marker off the loaded bars is not drawn
       out.markers.push({ ...base, kind: m.area, t, at: m.at === 'high' ? 'high' : 'low', glyph: st.glyph, size: st.size || 0,
-        r: st.r || 0, hollow: !!st.hollow, outline: st.outline || null, outlineWidth: st.outlineWidth || 0 })
+        r: st.r || 0, hollow: !!st.hollow, outline: st.outline || null, outlineWidth: st.outlineWidth || 0, breakout: breakoutOf(det) })
     }
     if (m.tag && (m.type === 'level' || m.type === 'band' || m.type === 'pivot')) {
       const p = nearPrice(m)
       if (p != null) {
-        out.tags.push({ id: m.id, price: p, text: phone ? px(p) : label, full: label, color: st.color, role: m.role, hover,
+        const text = `${label}${tagSuffix(m)}`
+        out.tags.push({ id: m.id, price: p, text: phone ? px(p) : text, full: text, color: st.color, role: m.role, hover,
           filled: m.type === 'pivot' })
       }
+    }
+  }
+  // r13 fix 11: at most ONE translucent band within BAND_FILL_ATR of the close (S/R zone, gap, the pivot's buy zone): the
+  // buy zone first, else the nearest band; the others keep their edges and lose their fill (drawn as lines)
+  const closeNow = lastClose(payload)
+  const atrNow = wilderAtr(Array.isArray(payload.bars) ? payload.bars : [])
+  if (closeNow != null && atrNow > 0) {
+    const gapTo = (lo, hi) => (lo <= closeNow && closeNow <= hi ? 0 : Math.min(Math.abs(closeNow - lo), Math.abs(closeNow - hi)))
+    const near = []
+    for (const b of out.bands) if (b.fill > 0 && !b.geomHidden && gapTo(b.lo, b.hi) <= BAND_FILL_ATR * atrNow) near.push({ o: b, d: gapTo(b.lo, b.hi), buy: false })
+    for (const l of out.lines) {
+      if (l.kind === 'pivot' && l.buyZone && l.fill > 0 && gapTo(l.buyZone[0], l.buyZone[1]) <= BAND_FILL_ATR * atrNow) {
+        near.push({ o: l, d: gapTo(l.buyZone[0], l.buyZone[1]), buy: true })
+      }
+    }
+    if (near.length > 1) {
+      near.sort((a, b) => (b.buy - a.buy) || (a.d - b.d))
+      for (const x of near.slice(1)) x.o.fill = 0
     }
   }
   out.labels = planLabels(sel, barIndex, barTimes.length, { phone })
@@ -721,7 +866,7 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
   // the cycle ribbon: each cycle mark colours the floor strip from its session to the next mark's (Cycle on, daily)
   const focus = viewOf(areas) === 'focus'
   if (areas && areas.cycle && !weekly && !focus) {
-    const cyc = sel.map((x) => x.m).filter((m) => m.area === 'cycle' && idx.has(m.d0) && m.status !== 'broken')
+    const cyc = sel.map((x) => x.m).filter((m) => m.area === 'cycle' && !isHealth(m) && idx.has(m.d0) && m.status !== 'broken')
       .sort((a, b) => String(a.d0).localeCompare(String(b.d0)))
     cyc.forEach((m, i) => {
       const t1 = i + 1 < cyc.length ? cyc[i + 1].d0 : last
@@ -743,6 +888,18 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
     }
   }
   return out
+}
+
+/** r19 B3: what an S/R tag adds after its price: POC / VP when a volume shelf sits at the level (detail.shelf), W when a
+ * weekly swing level joined it (detail.weekly). The ref area's own weekly levels already say W in their label. */
+export function tagSuffix(m) {
+  if (!m || m.area !== 'sr') return ''
+  const d = m.detail || {}
+  let s = ''
+  if (d.shelf === 'poc') s += ' · POC'
+  else if (d.shelf) s += ' · VP'
+  if (d.weekly && typeof d.weekly === 'object') s += ' · W'
+  return s
 }
 
 /** A pattern mark's drawing (v9, the judge's defect 3: traders draw a box or 2 lines, never zigzags):
@@ -797,6 +954,12 @@ export function levelsOnly(plan) {
   return plan
 }
 
+/** r19 B1: a mark's breakout-day facts (detail.breakout from v6/facts.py), only when its shape is the engine's. */
+export function breakoutOf(det) {
+  const b = det && det.breakout
+  return b && typeof b === 'object' && typeof b.d === 'string' && fx(b.close_pos) != null ? b : null
+}
+
 // ---- the now chip (roadmap item 13) --------------------------------------------------------------------------------
 
 const ORD = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`
@@ -822,8 +985,12 @@ export function nowChip(payload) {
     }
     if (fx(an.dryup) != null && an.dryup < 0.7) parts.push('volume drying up')
   }
-  const cyc = payload.cycle_now && payload.cycle_now.phase
+  // r13 fix 9: the cycle as a state ("Wedge pop 3/20 → EMA crossback, day 4"); the phase word for an older payload
+  const cyc = payload.cycle_now && (payload.cycle_now.state || payload.cycle_now.phase)
   if (cyc) parts.push(`Kell: ${cyc}`)
+  // r19 B1 item 11: Ants (12+ up closes of the last 15) is a now-chip word only, never ink
+  const ants = payload.facts && payload.facts.ants
+  if (ants && Number.isInteger(ants.up) && Number.isInteger(ants.of)) parts.push(`Ants: ${ants.up} of ${ants.of} days up`)
   const can = payload.candle_now && payload.candle_now.text
   if (can) {
     const head = String(can).split(/\.\s|:\s/)[0].replace(/\s+\d{1,2}\/\d{1,2}$/, '').replace(/\.$/, '').trim()
@@ -864,7 +1031,8 @@ export function positionPct(riskPct, stopPct, cap = POSITION_MAX) {
 
 const pct1 = (x) => `${(Math.round(Number(x) * 10) / 10).toFixed(1)}%`
 const atr1 = (x) => (fx(x) != null ? `${(Math.round(x * 10) / 10).toFixed(1)} ATR` : '')
-const SOURCE_WORDS = { pivot: 'pivot', 'day high': 'day high', setup: 'setup', 'trigger level': 'prior-day high', candle: 'candle' }
+const SOURCE_WORDS = { pivot: 'pivot', 'day high': 'day high', setup: 'setup', 'trigger level': 'prior-day high', candle: 'candle',
+  avwap: 'AVWAP reclaim' }
 
 /** The card's rows for one plan at one member risk %. Pure. { title, none, rows: [{ k, v, note, warn }], foot }.
  * "no trigger" when there is none: never an invented level. No odds, no win rates, no targets. */
@@ -888,10 +1056,15 @@ export function planRows(plan, riskPct = RISK_DEFAULT) {
     out.rows.push({ k: tight ? 'Size (tight)' : 'Size (structure)',
       v: `${pos.pct.toFixed(1)}% of the account`, note: `at ${clampRisk(riskPct)}% risk${pos.capped ? `, capped at ${POSITION_MAX}%` : ''}` })
   }
+  // r15 H4: a trigger whose nearest low is within noise of it and has no structural low under it: no stop, no size
+  if (plan.stop_note) out.rows.push({ k: 'Stop', v: '—', note: plan.stop_note, warn: 'no size without a valid stop' })
   if (plan.structure_note) out.rows.push({ k: 'Structure stop', v: '—', note: plan.structure_note })
   if (plan.room) {
+    // r15 H13: a room smaller than the risk is said, never left as a bare number
+    const short = plan.room.warn === true || (plan.room.vs_stop != null && plan.room.vs_stop < 1)
     out.rows.push({ k: 'Room', v: pct1(plan.room.pct),
-      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}` })
+      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}`,
+      warn: short ? (plan.room_note || 'the room is smaller than the risk') : null })
   } else if (plan.room_note) {
     out.rows.push({ k: 'Room', v: '—', note: plan.room_note })
   }

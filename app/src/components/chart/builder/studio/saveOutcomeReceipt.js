@@ -17,13 +17,18 @@
 //     step that failed.
 //
 // Pure. The toolbar shows it after the panel closes (`SaveReceipt.jsx`).
+// ⭐ (2026-12-09) it also carries what the saved definition can be asked next (`saveInsight.js`): its evidence and
+// its screener column.
+
+import { insightOf } from './saveInsight'
 
 const nameOf = (doc) => (doc && doc.meta && typeof doc.meta.name === 'string' && doc.meta.name.trim()) || 'Indicator'
 
 /**
  * @param {{storedDoc: object, created: boolean, outcomes: Array<{kind: string, ok: boolean, text: string}>}} p
  * @returns {{status: 'complete'|'partial', title: string, name: string, version: number|null,
- *            created: boolean, items: Array<{kind: string, ok: boolean, text: string}>}}
+ *            created: boolean, items: Array<{kind: string, ok: boolean, text: string}>,
+ *            insight?: {defId: string, defHash: string|null, column: string|null}}}
  */
 export function saveReceipt({ storedDoc, created, outcomes = [] }) {
   const name = nameOf(storedDoc)
@@ -40,5 +45,6 @@ export function saveReceipt({ storedDoc, created, outcomes = [] }) {
   const title = failed
     ? `Saved — ${failed === 1 ? 'one step' : `${failed} steps`} did not complete`
     : (created ? 'Indicator saved and added' : 'Changes saved')
-  return { status, title, name, version, created: !!created, items: [definition, ...steps] }
+  const insight = insightOf(storedDoc)
+  return { status, title, name, version, created: !!created, items: [definition, ...steps], ...(insight ? { insight } : {}) }
 }

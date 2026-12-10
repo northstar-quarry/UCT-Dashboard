@@ -27,7 +27,8 @@ const setNow = (iso, off = 4) => vi.setSystemTime(at(iso, off) * 1000)
 // The start of a regular session's final bucket at `tf` (16:00 minus one bar): what a COMPLETE tail
 // holds. 15:55 is complete for 5m, not for 1m (15:56-15:59 missing), which the session-completeness
 // rule (ramped 2026-11-17) rightly calls behind.
-const finalBucket = (tf) => { const m = 960 - Number(tf); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
+// (60m: the ONE 60-minute grid, barTime bucketStartUnix: the session's final bar is 15:30-16:00, never a clock-grid 15:00)
+const finalBucket = (tf) => { const m = Number(tf) === 60 ? 930 : 960 - Number(tf); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())

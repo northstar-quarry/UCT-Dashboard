@@ -191,24 +191,42 @@ export function isRthBar(unixSec) {
   return rth
 }
 
-/** The regular-session view of a bar series: every bar whose `t` is a regular-session unix second,
- *  plus any bar whose `t` is not a number (a D/W/M date string). The SAME array when every bar
+/** ⭐ (2026-12-09) ONE RULE FOR "DOES A REGULAR-HOURS VIEW DRAW THIS ROW": a row whose `t` is a regular-session unix
+ *  second, or one whose `t` is not a number (a D/W/M date string). keepRthBars (the chart's regular-hours view,
+ *  chartDerived.sessionBarsOf) keeps exactly these rows, and rthRowCount counts exactly these rows (the switch's and the
+ *  store's count of what the view draws: data/barStore/prefetch `_viewRows`, `viewDrawsNone`). */
+export function drawnInRth(b) {
+  return typeof b?.t !== 'number' || isRthBar(b.t)
+}
+
+/** The regular-session view of a bar series: every bar `drawnInRth` keeps. The SAME array when every bar
  *  qualifies, as an `rth` answer from the server does: an hourly flip then pays one pass over its
  *  45,000 bars and no copy of them. */
 export function keepRthBars(bars) {
   const n = bars.length
   let i = 0
   for (; i < n; i++) {
-    const t = bars[i].t
-    if (typeof t === 'number' && !isRthBar(t)) break
+    if (!drawnInRth(bars[i])) break
   }
   if (i === n) return bars
   const out = bars.slice(0, i)
   for (let j = i + 1; j < n; j++) {
     const b = bars[j]
-    if (typeof b.t !== 'number' || isRthBar(b.t)) out.push(b)
+    if (drawnInRth(b)) out.push(b)
   }
   return out
+}
+
+/** ⭐ (2026-12-09) HOW MANY ROWS A REGULAR-HOURS VIEW DRAWS of `bars` (and the `developing` row, when given), counted
+ *  from the newest back and no further than `upTo`: the rows keepRthBars keeps (drawnInRth). 0 means the view draws
+ *  NOTHING of what is held: a listing whose only trades so far are pre-market, or a copy whose rows are all outside the
+ *  regular session. The switch and the chart both decide on this one count (review of the 12-09 miss ledger: the
+ *  switch read a 0 as "a source that cannot count" and committed, the chart's view drew nothing, never painted). */
+export function rthRowCount(bars, developing = null, upTo = Infinity) {
+  let n = developing && drawnInRth(developing) ? 1 : 0
+  const rows = Array.isArray(bars) ? bars : []
+  for (let i = rows.length - 1; i >= 0 && n < upTo; i--) if (drawnInRth(rows[i])) n++
+  return n
 }
 
 /**

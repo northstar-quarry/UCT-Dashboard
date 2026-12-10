@@ -49,6 +49,24 @@ def entry_build_id(dist: str) -> str:
         return ""
 
 
+#: The build's own time, written by the frontend build itself (app/vite.config.js `uctBuiltAt`, the same string the
+#: bundle carries as `__UCT_BUILT_AT__`). An open page applies a different build by itself (app/src/lib/quietReload.js)
+#: only when this is LATER than its own: two processes on different builds can then never bounce a page between them.
+BUILT_AT_FILE = os.path.join(".vite", "uct-built-at.json")
+
+
+def built_at(dist: str) -> str:
+    """The build's ISO-8601 UTC time (`2026-12-09T22:04:05.123Z`), or "" when it cannot be read."""
+    try:
+        with open(os.path.join(dist, BUILT_AT_FILE), encoding="utf-8") as f:
+            v = json.load(f).get("built_at")
+        if isinstance(v, str) and len(v) >= 20 and v[4] == "-" and v[10] == "T" and v.endswith("Z"):
+            return v
+    except Exception:
+        pass
+    return ""
+
+
 def early_hint_link(dist: str) -> str:
     """The `Link` header for the app shell: entry script, its static imports, then its CSS.
 
@@ -73,8 +91,9 @@ def early_hint_link(dist: str) -> str:
 
 
 def build_info(dist: str, commit: str | None) -> dict:
-    """The body of `/build.json`: `{"build_id": ..., "commit": ...}`, both always strings."""
+    """The body of `/build.json`: `{"build_id": ..., "commit": ..., "built_at": ...}`, all always strings."""
     return {
         "build_id": entry_build_id(dist),
         "commit": commit if isinstance(commit, str) else "",
+        "built_at": built_at(dist),
     }

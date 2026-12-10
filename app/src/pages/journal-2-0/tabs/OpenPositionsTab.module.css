@@ -190,3 +190,22 @@
     min-height: var(--tap-min, 44px);
   }
 }
+
+/* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): no gold fills, the chosen
+   segment takes the Selected tone, the one primary action is a soft button. The page itself is unchanged. ── */
+:global([data-jboard-part]) .primaryBtn {
+  background: rgba(248, 247, 243, 0.08);
+  color: #f8f7f3;
+  box-shadow: none;
+}
+:global([data-jboard-part]) .primaryBtn:hover:not(:disabled) {
+  background: rgba(248, 247, 243, 0.13);
+}
+:global([data-jboard-part]) .viewBtnActive {
+  background: #2c2e33;
+  color: #f8f7f3;
+}
+:global([data-jboard-part]) .stat {
+  background: rgba(248, 247, 243, 0.035);
+  border-color: transparent;
+}

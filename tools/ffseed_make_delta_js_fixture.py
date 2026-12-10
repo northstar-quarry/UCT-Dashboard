@@ -135,11 +135,13 @@ def _intraday_thin_series():
     return {"THIN": (thin[:-78], thin), "FULL": (full[:-78][-300:], full[-300:])}
 
 
-def _case(tf, series, depth, comp, splits, whole=False, partial=(), rth_whole=()):
+def _case(tf, series, depth, comp, splits, whole=False, partial=(), rth_whole=(), series_from=()):
+    # `series_from` (2026-12-09): the named symbols' server-stated oldest row, here each one's first NEW row
+    sf = {s: int(series[s][1][0]["t"]) for s in series_from}
     pb = fmt.PackBuilder(tf, asof=BASE_ASOF, build=BASE_BUILD, depth=depth, comp=comp, whole=whole, partial=partial,
-                         rth_whole=rth_whole)
+                         rth_whole=rth_whole, series_from=sf)
     pn = fmt.PackBuilder(tf, asof=NEW_ASOF, build=NEW_BUILD, depth=depth, comp=comp, whole=whole, partial=partial,
-                         rth_whole=rth_whole)
+                         rth_whole=rth_whole, series_from=sf)
     for sym, (b, n) in sorted(series.items()):
         if b:
             pb.add_served(sym, b)
@@ -179,7 +181,7 @@ def fixture() -> dict:
     assert daily["ops"] == {"AAA": "merge", "BRK-B": "merge"}, daily["ops"]
     whole = _case("D", _daily_whole_series(), 60000, "gzip", [], whole=True, partial=["DEEP"])
     assert whole["ops"] == {"DEEP": "merge", "YNG": "merge"}, whole["ops"]
-    thin = _case("5", _intraday_thin_series(), 300, "gzip", [], rth_whole=["THIN"])
+    thin = _case("5", _intraday_thin_series(), 300, "gzip", [], rth_whole=["THIN"], series_from=["THIN"])
     assert thin["ops"] == {"FULL": "merge", "THIN": "merge"}, thin["ops"]
     return {"base_build": BASE_BUILD, "build": NEW_BUILD, "base_asof": BASE_ASOF, "asof": NEW_ASOF,
             "cases": {"5": five, "D": daily, "Dwhole": whole, "5rth": thin}}

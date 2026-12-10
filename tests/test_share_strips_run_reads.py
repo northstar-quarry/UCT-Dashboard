@@ -358,6 +358,8 @@ ROUTES = {
     ("GET", "/api/user-definitions/{def_id}/share"): "own",
     ("DELETE", "/api/user-definitions/{def_id}/share"): "own",
     ("GET", "/api/user-definitions/{def_id}/history"): "own",
+    # 2026-12-09 (E4, named versions): the CALLER's own version label; another member's id is a 404, nothing written
+    ("PUT", "/api/user-definitions/{def_id}/versions/{version}/label"): "own",
     ("POST", "/api/user-definitions/{def_id}/list"): "own",
     ("DELETE", "/api/user-definitions/{def_id}/list"): "own",
     ("GET", "/api/user-definitions/{def_id}/list"): "own",

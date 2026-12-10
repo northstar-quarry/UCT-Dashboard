@@ -65,6 +65,37 @@
   },
   "observed": [
     {
+      "guard": "api/services/split_auto.py::_alert::<computed>::<computed>",
+      "in_population": true,
+      "audit_rows": [],
+      "what_the_guard_decides": "Whether the split check (bars-api and worker, 2026-12-10) raises its one operator alert a night: a stored series still on a split's old scale, one found wrong after its first day, or an unreadable split list; only once the pass is done or in its last hour, and only for a name not already told that night. `critical` while it writes, `warning` (no page) in dry mode.",
+      "predicate": {
+        "file": "api/services/split_auto.py",
+        "scope": "_alert",
+        "pinned": "if not news or not (st[\"done\"] or hour in (23, 3)):",
+        "mutation": "if news or not (st[\"done\"] or hour in (23, 3)):"
+      },
+      "observed_by": [
+        "tests/test_split_auto.py::test_a_missed_split_repaired_late_raises_one_alert",
+        "tests/test_split_auto.py::test_a_split_it_cannot_apply_raises_one_alert_a_night",
+        "tests/test_split_auto.py::test_a_split_repaired_on_its_own_day_is_not_an_alert"
+      ],
+      "proof": {
+        "commit": "a626732698",
+        "quote": "the split check's alert condition inverted in _alert (8 red: raises_one_alert, raises_one_alert_a_night, is_not_an_alert and 5 more)"
+      },
+      "wire": {
+        "kind": "chain",
+        "hops": [
+          {
+            "file": "api/worker_main.py",
+            "call": "_split_auto.start"
+          }
+        ],
+        "note": "worker (and bars-api, the same start()): a background thread, off unless BARS_SPLIT_AUTO is set. No flag state is asserted here."
+      }
+    },
+    {
       "guard": "api/services/screener/asof_supervisor.py::_alert::<computed>::warning",
       "in_population": true,
       "audit_rows": [],

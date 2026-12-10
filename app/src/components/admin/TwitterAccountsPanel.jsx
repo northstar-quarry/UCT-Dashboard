@@ -43,7 +43,7 @@ function StatusPill({ status }) {
         color,
       }}
     >
-      {status || 'never'}
+      {status ? status.replace(/_/g, ' ') : 'never'}
     </span>
   )
 }
@@ -123,7 +123,7 @@ export default function TwitterAccountsPanel() {
 
   return (
     <div className={adminStyles.healthSection}>
-      <div className={adminStyles.sectionTitle}>Twitter Accounts</div>
+      <div className={adminStyles.sectionTitle}>Accounts we read on X</div>
 
       {!accounts ? (
         <div style={{ opacity: 0.6, fontSize: 13 }}>Loading…</div>
@@ -169,7 +169,7 @@ export default function TwitterAccountsPanel() {
                         fontWeight: a.is_official ? 700 : 400,
                       }}
                     >
-                      {a.is_official ? '★ official' : '☆ mark'}
+                      {a.is_official ? 'Official' : 'Mark official'}
                     </button>
                   </td>
                   <td style={{ padding: '6px 8px' }}>
@@ -183,7 +183,7 @@ export default function TwitterAccountsPanel() {
                         fontWeight: a.content_kind === 'news' ? 700 : 400,
                       }}
                     >
-                      {a.content_kind === 'news' ? 'news' : 'commentary'}
+                      {a.content_kind === 'news' ? 'News' : 'Commentary'}
                     </button>
                   </td>
                   <td style={{ padding: '6px 8px' }}>
@@ -199,15 +199,15 @@ export default function TwitterAccountsPanel() {
                       style={{ marginRight: 4, fontSize: 11 }}
                       title="Trigger an immediate poll"
                     >
-                      poll
+                      Poll now
                     </button>
                     <button
                       onClick={() => toggleEnabled(a.handle, !a.enabled)}
                       style={{ marginRight: 4, fontSize: 11 }}
                     >
-                      {a.enabled ? 'disable' : 'enable'}
+                      {a.enabled ? 'Pause' : 'Resume'}
                     </button>
-                    <button onClick={() => removeAccount(a.handle)} style={{ fontSize: 11 }}>
+                    <button onClick={() => removeAccount(a.handle)} style={{ fontSize: 11 }} aria-label={`Remove @${a.handle}`} title="Remove">
                       <UIcon name="x" size={11} />
                     </button>
                   </td>
@@ -221,14 +221,14 @@ export default function TwitterAccountsPanel() {
       <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
         <Input aria-label="Twitter handle"
           type="text"
-          placeholder="handle (no @)"
+          placeholder="Handle, without the @"
           value={newHandle}
           onChange={(e) => setNewHandle(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && addAccount()}
           style={{ flex: 1, padding: '4px 8px', fontSize: 13 }}
         />
         <button disabled={adding} onClick={addAccount}>
-          {adding ? '…' : '+ Add'}
+          {adding ? 'Adding\u2026' : 'Add account'}
         </button>
       </div>
       {error && <div style={{ color: '#f87171', fontSize: 12 }}>{error}</div>}

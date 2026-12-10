@@ -720,6 +720,10 @@ class ConverseIn(BaseModel):
     #: patched definition on the chart's bars like a new build. Untrusted and optional; `door_self_verify.working_of`
     #: keeps it only when it is a definition within ``WORKING_MAX_CHARS`` (else the edit is not checked), never a 422.
     working: Optional[Any] = None
+    #: ⭐⭐ (2026-12-10) -- the house gallery entry the library's "Open in Create Indicator" placed in the box (its id).
+    #: Untrusted and optional: `house_gallery_builds.answer` serves that entry's verified build only for an APPROVED
+    #: entry whose prompt is sent unedited on a fresh conversation, and only while it passes self-verify; else ignored.
+    gallery_id: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -773,6 +777,12 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     chart = {k: chart[k][:24] for k in ("sym", "tf") if isinstance(chart.get(k), str)}
     import time as _time
     _started = _time.monotonic()
+    # ⭐⭐ (2026-12-10) a house gallery entry opened from the library gets its KNOWN-GOOD build, not a fresh model sample
+    from api.services import house_gallery_builds
+    verified = house_gallery_builds.answer(body.gallery_id, body.message, view=body.view, script=body.script,
+                                           chart=chart, accepts=body.accepts, admin=(user.get("role") == "admin"))
+    if verified is not None:
+        return verified
     result = definition_conversation.converse(
         body.message, user_id=user["id"], view=body.view,
         authoring=body.authoring, snippets=body.snippets, chart=chart,
@@ -792,7 +802,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     indicator_demand.record_trouble_turn(user, body.message, result,
                                          latency_ms=int((_time.monotonic() - _started) * 1000),
                                          conversation_id=body.conversationId, browser_refusal=body.browser_refusal,
-                                         script_refusal=body.script_refusal,
+                                         script_refusal=body.script_refusal, chart=chart,
                                          # ⭐ LEARNING LOOP P2 -- a build right after a build: its closed DIFF, and the
                                          # member's preference once they repeat it (said on this reply)
                                          view=body.view, memory=indicator_memory.Memory(user["id"]))
@@ -858,8 +868,12 @@ def public_library(limit: int = 24, after: Optional[int] = None,
     a definition whose id is the literal string "library" — a 404 on a path that
     exists. The same trap the breadth live-drill route documents one directory
     over, and the reason `test_the_library_route_is_not_shadowed` exists.
+
+    ⭐ E5: the first page also carries `house`, UCT's starter gallery, ONLY the entries
+    the owner approved one by one (`house_gallery.approved_entries`).
     """
-    return svc.public_library(limit=limit, after=after)
+    from api.services import house_gallery
+    return house_gallery.with_house(svc.public_library(limit=limit, after=after), after)
 
 
 class _ColumnsBody(BaseModel):
@@ -1322,6 +1336,31 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
                 capability=isinstance(r, dict) and r.get("version") == latest)
                 for r in rows)]
     return {"def_id": def_id, "versions": _maybe_compact(rows, graph)}
+
+
+class _VersionLabelBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')   # a version label body carries nothing else
+    #: ``None`` or blank clears the name. The bound here is a transport cap only: the store cleans
+    #: the text and refuses a name over `svc.MAX_VERSION_LABEL_CHARS` with the member's sentence.
+    label: Optional[str] = Field(None, max_length=1000)
+
+
+@router.put("/{def_id}/versions/{version}/label")
+def label_definition_version(def_id: str, version: int, body: _VersionLabelBody,
+                             user: dict = Depends(require_paid)):
+    """⭐ E4 NAMED VERSIONS — the owner names one saved version ("before the volume filter").
+
+    Owner only, by construction: the store's write is keyed by the CALLER's id, so another
+    member's definition answers 404 exactly like one that does not exist. Appends no version and
+    changes nothing a chart, an alert or a share reads. `GET /{def_id}/history` serves it as
+    ``label``."""
+    try:
+        out = svc.set_version_label(user["id"], def_id, version, body.label)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if out is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return out
 
 
 #: share refusal → HTTP status. ⭐ A CLOSED MAP, so a reason this module does not

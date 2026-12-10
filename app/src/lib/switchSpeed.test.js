@@ -68,7 +68,7 @@ describe('the vocabulary', () => {
   })
 
   it('a pointer event that changed the symbol is a `click`: the name does not say "list", because it is not only lists', () => {
-    expect(SWITCH_TRIGGER).toEqual(['list-key', 'click', 'typed', 'other'])
+    expect(SWITCH_TRIGGER).toEqual(['list-key', 'click', 'typed', 'other', 'tf', 'range'])   // (tf, range appended 2026-12-09)
   })
 
   it('leaves {take, peek} where the beacon looks for it', () => {
@@ -247,10 +247,11 @@ describe('a switch that gives no sample is counted by why, and never in a bucket
         }
       }
     }
-    expect(n).toBe(72)
+    expect(n).toBe(SWITCH_TF.length * SWITCH_TRIGGER.length * SWITCH_ROUTE.length)
+    expect(n).toBeGreaterThan(MAX_SWITCH_CELLS)
     const got = takeSwitchCounts()
     expect(got.cells).toHaveLength(MAX_SWITCH_CELLS)
-    expect(got.counters[SWITCH_COUNTERS.indexOf('overflow')]).toBe(72 - MAX_SWITCH_CELLS)
+    expect(got.counters[SWITCH_COUNTERS.indexOf('overflow')]).toBe(n - MAX_SWITCH_CELLS)
     expect(new Set(got.cells.map((c) => c.slice(0, 5).join())).size).toBe(MAX_SWITCH_CELLS)
   })
 })

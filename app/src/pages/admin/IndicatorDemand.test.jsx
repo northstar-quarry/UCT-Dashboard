@@ -30,14 +30,17 @@ describe('IndicatorDemand admin page', () => {
     expect(second.dataset.status).toBe('not_replayable')
     expect(screen.getAllByTestId('demand-examples')[0].textContent).toBe('plot AAPL on this chart')
     expect(screen.getByText('rate:busy')).toBeTruthy()
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/indicator-demand/digest')
+    const digestCalls = () => fetchMock.mock.calls.map((c) => c[0]).filter((u) => u.includes('/digest'))
+    expect(digestCalls()).toEqual(['/api/admin/indicator-demand/digest'])
     fireEvent.click(screen.getByTestId('demand-live'))
-    await waitFor(() => expect(fetchMock.mock.calls.at(-1)[0]).toBe('/api/admin/indicator-demand/digest?live=1'))
+    await waitFor(() => expect(digestCalls().at(-1)).toBe('/api/admin/indicator-demand/digest?live=1'))
   })
 
   it('says so when the API refuses (a member is 403)', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 403 })))
     render(<IndicatorDemand />)
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/HTTP 403/))
+    // the digest and the learning set each say so
+    await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent).join(' ')).toMatch(/digest \(Error: HTTP 403/))
+    expect(screen.getAllByRole('alert').map((a) => a.textContent).join(' ')).toMatch(/learning set \(Error: HTTP 403/)
   })
 })

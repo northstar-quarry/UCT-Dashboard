@@ -72,7 +72,7 @@ export function houseDocument(def) {
 }
 import { withObjectTransparency } from './ast/objectProgram'
 import { MAIN_PRICE_SCALE_ID } from './placement'
-import { presentedPlot } from './presentation'
+import { presentedPlot, plotHiddenByMember } from './presentation'
 import { LINE_WIDTH_HARD_MAX } from './defSchema'
 import { inputsAsServed, hasServerGate } from './legacyInputs'
 import { isThemeColour, resolveThemeColour } from './objectTheme'
@@ -447,7 +447,11 @@ function precisionFor(plot) {
  */
 function priceFormatFor(plot) {
   const precision = precisionFor(plot)
-  return { type: 'price', precision, minMove: Number(`1e-${precision}`) }
+  // ⭐ visual step 12 — a member's per-output value format: LWC's own volume (K / M / B) and
+  // percent (`%`) formatters, at the same precision and step
+  const vf = plot && plot.valueFormat
+  const type = vf === 'volume' || vf === 'percent' ? vf : 'price'
+  return { type, precision, minMove: Number(`1e-${precision}`) }
 }
 
 /** The engine's own default line width. NOT LWC's (which is 3): every indicator
@@ -1292,6 +1296,8 @@ export function planBindings(instances, registry, prevBindings, opts) {
       // Read exactly as the guides are, one line above; a plot with no condition
       // is planned as it always was.
       if (!plotActiveFor(rawPlot, def, inst.inputs, declared)) continue
+      // ⭐ visual step 11 — an output the member switched off in the settings panel
+      if (plotHiddenByMember(inst, rawPlot)) continue
       // ⭐ INPUTS FIRST, THEN PRESENTATION. `resolvePlotForInstance` answers "what
       // did the member set for colour and width"; `presentedPlot` answers "what
       // SHAPE did they ask this output to be". The second reads the first's

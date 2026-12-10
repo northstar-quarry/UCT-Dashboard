@@ -269,7 +269,11 @@ def _default_price_fn():
                                          map_symbol=(kind == "stock"))
             series: dict[str, float] = {}
             for b in bars:
-                iso = date.fromtimestamp(b["t"] / 1000).isoformat()
+                # the session's date in UTC, never the machine's local date of the stamp
+                _sd = massive.agg_bar_session_date(b)
+                if _sd is None:
+                    continue
+                iso = _sd.isoformat()
                 series[iso] = b.get("c")
             cache[symbol] = series
         return cache[symbol].get(d)

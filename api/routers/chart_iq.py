@@ -49,7 +49,7 @@ _MEMBER_FIELDS = ("ticker", "asof", "requested", "window", "clean", "card", "the
 # tests/test_chart_iq_router.py holds this equal to the contract, so the two cannot drift.
 _V6_FIELDS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state", "cycle_now",
               "candle_now", "notes", "card", "budget", "series", "areas", "validated", "requested", "built_s", "notice",
-              "context", "plan")
+              "context", "plan", "facts")
 ENGINES = ("v6", "v5", "v4")
 DEFAULT_ENGINE = "v6"
 
@@ -224,7 +224,8 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
         from api.services.chart_iq import pack_v6
         hit = await run_in_threadpool(pack_v6.get, sym)
         if hit:
-            res = hit
+            # r19 B4: the market / group / leaders chips come from what THIS server holds, not the build PC
+            res = await run_in_threadpool(pipeline.v6_rehold, hit, sym, True)
             served = "pack"
             _CACHE.set(key, res, ttl=900)
     if res is None:

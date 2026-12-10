@@ -28,9 +28,11 @@ function conditionColumn(ast, bars, inputs) {
  * @param {object} props
  * @param {object|null} props.definition  the draft (`previewDefinition`): `compute.kind === 'ast'`
  * @param {object[]} props.bars           the chart's bars, oldest first
+ * @param {boolean} [props.defaultOpen]   open on mount (a host that already asked behind its own toggle: the dock)
+ * @param {boolean} [props.pickByDate]    offer "a bar by its date" without marking (the dock has no marks)
  */
-export default function WhyFiredPanel({ definition, bars, onMark = null, markOf = null }) {
-  const [open, setOpen] = useState(false)
+export default function WhyFiredPanel({ definition, bars, onMark = null, markOf = null, defaultOpen = false, pickByDate = false }) {
+  const [open, setOpen] = useState(!!defaultOpen)
   const [picked, setPicked] = useState(null)
   const [dateText, setDateText] = useState('')
   const [dateMiss, setDateMiss] = useState(false)
@@ -59,7 +61,7 @@ export default function WhyFiredPanel({ definition, bars, onMark = null, markOf 
   }
   const marked = picked !== null && typeof markOf === 'function' ? markOf(picked) : null
   return (
-    <details data-testid="why-fired" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details data-testid="why-fired" open={defaultOpen ? true : undefined} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Why did it fire here?</summary>
       {open && !col ? <p data-testid="why-fired-number">This formula is a number, not a yes/no, so it does not fire.</p> : null}
       {open && col ? (
@@ -77,7 +79,7 @@ export default function WhyFiredPanel({ definition, bars, onMark = null, markOf 
               </button>
             ) : null}
           </div>
-          {typeof onMark === 'function' ? (
+          {typeof onMark === 'function' || pickByDate ? (
             <div role="group" aria-label="Pick a bar by its date">
               <input type="text" value={dateText} placeholder="A bar by date, e.g. 2026-03-05" aria-label="Bar date"
                 data-testid="why-fired-date" onChange={(e) => { setDateText(e.target.value); setDateMiss(false) }}

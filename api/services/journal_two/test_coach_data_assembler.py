@@ -527,3 +527,120 @@ def test_read_trader_profile_uses_account_row_in_per_account_mode(db_conn):
     )
     db_conn.commit()
     assert cda._read_trader_profile(db_conn, "u_tp2", acc["id"]) == "Account-specific profile."
+
+
+# ── the one definition (journal_two.measures), 2026-12-09 ────────────────────────────────
+
+
+def test_the_coach_reads_net_results_and_the_one_profit_factor(db_conn):
+    from api.services.journal_two import coach_data_assembler as assembler
+    acc = _seed_account(db_conn)
+    for pnl, fees, result in [(300, 5, "Win"), (-100, 5, "Loss"), (-2, 1, "BE")]:
+        _insert_trade(db_conn, user_id="u_coach", account_id=acc["id"],
+                      exit_iso="2026-05-05T20:00:00+00:00", pnl_dollar=pnl, fees=fees, result=result)
+    data = assembler.assemble_week(
+        user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
+    agg = data["week"]["aggregates"]
+    assert agg["net_pnl_dollar"] == 187.0                       # 295 - 105 - 3
+    # 295 made by the win over 105 lost by the loss; the breakeven's 3 is on neither side
+    assert agg["profit_factor"] == pytest.approx(295 / 105)
+    assert sorted(t["pnl_dollar"] for t in data["week"]["trades"]) == [-105.0, -3.0, 295.0]
+    assert sorted(t["gross_pnl_dollar"] for t in data["week"]["trades"]) == [-100.0, -2.0, 300.0]
+
+
+def test_the_coach_profit_factor_is_the_cap_with_wins_and_no_losses(db_conn):
+    from api.services.journal_two import coach_data_assembler as assembler
+    assert assembler._aggregate_trades([
+        {"result": "Win", "pnl_dollar": 50.0, "r_multiple": None, "pnl_percent": None},
+        {"result": "BE", "pnl_dollar": -1.0, "r_multiple": None, "pnl_percent": None},
+    ])["profit_factor"] == 5.0
+    assert assembler._aggregate_trades([
+        {"result": "Win", "pnl_dollar": 9000.0, "r_multiple": None, "pnl_percent": None},
+        {"result": "Loss", "pnl_dollar": -1.0, "r_multiple": None, "pnl_percent": None},
+    ])["profit_factor"] == 5.0
+    assert assembler._aggregate_trades([
+        {"result": "BE", "pnl_dollar": 0.0, "r_multiple": None, "pnl_percent": None},
+    ])["profit_factor"] is None
+
+
+def _loss_limit(db_conn, acc):
+    from api.services.journal_two import accounts as accounts_service
+    accounts_service.upsert_account_settings("u_coach", acc["id"], {
+        "accountSize": 100_000, "defaultStop": {"mode": "custom"}, "positionClosing": "FIFO",
+        "breakevenRange": {"enabled": False, "unit": "$", "value": 0}, "setups": [],
+        "shareJournalData": False, "tradingMode": "both", "dailyLossLimitPct": 2,
+    }, conn=db_conn)
+
+
+def test_a_daily_loss_lockout_counts_fees(db_conn):
+    """Two losses of 990 are 1,980 gross, inside a 2,000 limit; with 15 of fees each they are
+    2,010, past it."""
+    from api.services.journal_two import coach_data_assembler as assembler
+    acc = _seed_account(db_conn)
+    _loss_limit(db_conn, acc)
+    for _ in range(2):
+        _insert_trade(db_conn, user_id="u_coach", account_id=acc["id"],
+                      exit_iso="2026-05-05T20:00:00+00:00", result="Loss", pnl_dollar=-990, fees=15)
+    data = assembler.assemble_week(
+        user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
+    assert data["week"]["discipline_events"]["daily_loss_lockouts"] == 1
+
+
+def test_a_daily_loss_lockout_is_counted_on_the_trading_day(db_conn):
+    """A loss closed at 8:30 pm New York time is the next date in UTC. Both losses are one
+    trading day: 2,200 lost, past the 2,000 limit."""
+    from api.services.journal_two import coach_data_assembler as assembler
+    acc = _seed_account(db_conn)
+    _loss_limit(db_conn, acc)
+    for exit_iso in ("2026-05-05T19:00:00+00:00", "2026-05-06T00:30:00+00:00"):
+        _insert_trade(db_conn, user_id="u_coach", account_id=acc["id"], exit_iso=exit_iso,
+                      result="Loss", pnl_dollar=-1100)
+    db_conn.execute("UPDATE j2_trades SET trading_day_et = '2026-05-05' WHERE user_id = 'u_coach'")
+    db_conn.commit()
+    data = assembler.assemble_week(
+        user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
+    assert data["week"]["discipline_events"]["daily_loss_lockouts"] == 1
+
+
+# ── one definition (2026-12-09): New York weeks, and the one R ────────────────
+
+def test_a_week_is_monday_to_friday_by_new_york_days(db_conn):
+    from api.services.journal_two import coach_data_assembler as assembler
+    acc = _seed_account(db_conn)
+    put = lambda sym, iso: _insert_trade(db_conn, user_id="u_coach", account_id=acc["id"], exit_iso=iso, symbol=sym)
+    put("FRI_LATE", "2026-05-09T00:30:00+00:00")     # Friday 8:30 PM New York: this week
+    put("SAT", "2026-05-09T05:00:00+00:00")          # Saturday 1 AM New York: not this week
+    put("SUN_EVE", "2026-05-04T01:00:00+00:00")      # Sunday 9 PM New York: not this week
+    put("MON", "2026-05-04T14:00:00+00:00")
+    put("PRIOR_FRI_LATE", "2026-05-02T00:30:00+00:00")   # the Friday before, 8:30 PM New York
+    data = assembler.assemble_week(user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
+    assert sorted(t["symbol"] for t in data["week"]["trades"]) == ["FRI_LATE", "MON"]
+    assert data["week"]["range"] == "2026-05-04 to 2026-05-08"
+    # last week's comparison is its own New York week: one trade there
+    start, end = assembler._et_bounds("2026-04-27", 5)
+    prior = assembler._trades_in_range(db_conn, "u_coach", acc["id"], start, end)
+    assert [t["symbol"] for t in prior] == ["PRIOR_FRI_LATE"]
+
+
+def test_the_bounds_stay_at_new_york_midnight_across_a_clock_change():
+    from api.services.journal_two import coach_data_assembler as assembler
+    start, end = assembler._et_bounds("2026-11-01", 2)     # clocks go back on Nov 1, 2026
+    assert start.isoformat() == "2026-11-01T04:00:00+00:00"
+    assert end.isoformat() == "2026-11-03T05:00:00+00:00"
+
+
+def test_a_trade_with_no_stop_r_reads_its_true_r_and_a_stop_r_always_wins(db_conn):
+    from api.services.journal_two import coach_data_assembler as assembler
+    acc = _seed_account(db_conn)
+    for sym, r in (("STOP", 2.0), ("NOSTOP", None), ("NEITHER", None)):
+        _insert_trade(db_conn, user_id="u_coach", account_id=acc["id"], exit_iso="2026-05-05T15:00:00+00:00",
+                      symbol=sym, r_multiple=r)
+    ids = {r["symbol"]: r["id"] for r in db_conn.execute("SELECT id, symbol FROM j2_trades")}
+    for sym, true_r in (("STOP", 9.0), ("NOSTOP", 1.0)):
+        db_conn.execute("INSERT INTO j2_trade_excursions (user_id, trade_ref, symbol, computed_at, true_r)"
+                        " VALUES (?,?,?,?,?)", ("u_coach", f"id:{ids[sym]}", sym, "2026-05-06T00:00:00Z", true_r))
+    db_conn.commit()
+    data = assembler.assemble_week(user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
+    got = {t["symbol"]: (t["r_multiple"], t["r_source"]) for t in data["week"]["trades"]}
+    assert got == {"STOP": (2.0, "stop"), "NOSTOP": (1.0, "true_r"), "NEITHER": (None, None)}
+    assert data["week"]["aggregates"]["avg_r"] == pytest.approx(1.5)

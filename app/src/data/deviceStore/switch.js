@@ -158,12 +158,49 @@ export function deviceStoreDefaultOffCause() {
   return _defaultSwitchOn() ? 'device' : 'rollout'
 }
 
+/** The default's own off cause (field data only): which part of `deviceStoreDefaultOn` said no. null when it says on.
+ *  ⛔ NOT A SECOND RULE: `deviceStoreDefaultOn` decides; this only names the part that failed, in that rule's order, with
+ *  the desktop query split into its three features (`A and B and C` matches exactly when each one matches).
+ *  `media-pointer` / `media-hover`: a touch-first input. `media-width`: a mouse and hover in a window under 1025 CSS px
+ *  (exactly the browsers a width-free default would add). `media`: every part matches but the whole did not. */
+function _defaultOffCause() {
+  if (!_defaultSwitchOn()) return 'rollout'
+  try {
+    const c = typeof navigator !== 'undefined' ? navigator.connection : null
+    if (c && (c.saveData === true || c.type === 'cellular' || METERED_EFFECTIVE.has(String(c.effectiveType || '')))) return 'metered'
+    const mm = typeof window !== 'undefined' ? window.matchMedia : null
+    if (typeof mm !== 'function') return 'no-media'
+    const q = (s) => mm.call(window, s).matches === true
+    if (!q('(pointer: fine)')) return 'media-pointer'
+    if (!q('(hover: hover)')) return 'media-hover'
+    if (!q(MQ.desktop)) return 'media-width'
+  } catch { /* unreadable: the generic name below */ }
+  return 'media'
+}
+let _offDsMemo
+/**
+ * ⭐ (2026-12-08) WHY THE STORE IS OFF, as the switch-speed report's `ds` names it (lib/switchSpeed SWITCH_DS), or null
+ * when it is on. FIELD DATA ONLY, read by no decision. Derived from `deviceStoreOffReason` (the one rule) and kept for the
+ * page load like the switch's own answer, so a switch costs one variable read.
+ */
+export function deviceStoreOffDs() {
+  if (_offDsMemo !== undefined) return _offDsMemo
+  const r = deviceStoreOffReason()
+  let out = null
+  if (r === 'device-purge' || r === 'chart-speed-kill' || r === 'device-kill') out = 'off:killed'
+  else if (r === 'member-off') out = 'off:stored-0'
+  else if (r === 'not-a-choice' || r === 'unreadable') out = 'off:stored-other'
+  else if (r === 'default-off') out = `off:${_defaultOffCause()}`
+  _offDsMemo = out
+  return out
+}
+
 /** Tests: forget this page load's answer (a new page load). */
-export function __resetDeviceStoreSwitchForTests() { _decided = null; _key = null }
+export function __resetDeviceStoreSwitchForTests() { _decided = null; _key = null; _offDsMemo = undefined }
 
 /** Tests: DEVICE_STORE_DEFAULT_ON for this page load (true / false; null: the constant), as the code-level rollback
  *  would set it. */
-export function __setDeviceStoreDefaultSwitchForTests(on) { _defaultSwitchForTests = on == null ? null : on === true; _decided = null }
+export function __setDeviceStoreDefaultSwitchForTests(on) { _defaultSwitchForTests = on == null ? null : on === true; _decided = null; _offDsMemo = undefined }
 
 /** Tests: the default this page load uses when no key is stored (true / false; null: computed). */
-export function __setDeviceStoreDefaultForTests(on) { _defaultForTests = on == null ? null : on === true; _decided = null }
+export function __setDeviceStoreDefaultForTests(on) { _defaultForTests = on == null ? null : on === true; _decided = null; _offDsMemo = undefined }

@@ -675,7 +675,7 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   per member, `WIDGET_RATE` at the top of `api/routers/notebook_widgets.py`, in-process only, so a
   second process doubles it; since Notebook widgets wave 10, dark, the dedicated ready-made widget
   route `api/routers/notebook_shelf_widgets.py` shares that same `notebook-widgets` scope at 60/minute,
-  keyed on the member, in-process only, so a second process doubles the shared budget), and since
+  keyed on the member, in-process only, so a second process doubles the shared budget; since the Journal workspace, 2026-12-08, dark, `journal-board` on `api/routers/notebook_widget_definitions.py` (`BOARD_RATE`, 40/minute, keyed on the member: `POST /api/j2/widget-definitions/board`, a whole board of widgets in one request), in-process only, so a second process doubles it, and a board waits up to `run.BOARD_WAIT_S` for one of the member's own engine slots instead of being refused, a wait that is per process too; and since the ask bar, 2026-12-09, `journal-ask-widget` on the same router (`ASK_RATE`, 10/minute, keyed on the member: `POST /api/j2/widget-definitions/ask`, one short model call that turns a question into a validated widget plan), in-process only, so a second process doubles it; its daily door `compass_daily_caps.ASK_WIDGET` (60/day) is durable in `daily_usage_counters`), and since
   Notebook widgets wave 9 (routines and trackers, dark) two more: `notebook-routine-writes`
   (120/minute) and `notebook-routine-reads` (60/minute), keyed on the member (`WRITE_RATE` /
   `READ_RATE` at the top of `api/routers/notebook_routines.py`, shared by the routine and tracker

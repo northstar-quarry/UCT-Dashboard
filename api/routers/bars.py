@@ -381,7 +381,12 @@ def warm_bars_endpoint(payload: dict = Body(...), user: dict = Depends(require_b
 _bars_proxy_client = None
 
 
-async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session=""):
+def _rth_rows_of(v) -> int:
+    """The `rth_rows` an ask carries (an int > 0), else 0 (absent, or the in-process Query() default object)."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
+async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session="", rth_rows=0):
     """Forward a /api/bars request to the dedicated bars-serving tier and return its
     response VERBATIM — body + status + the exact Cache-Control/Pragma/Server-Timing
     headers `serve_bars` sets — so the browser cannot tell proxy from local (the tier
@@ -400,6 +405,8 @@ async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session
     params = {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm}
     if session:
         params["session"] = session   # the tier must see the chart's session too
+    if _rth_rows_of(rth_rows):
+        params["rth_rows"] = rth_rows   # (2026-12-09) only when asked: an old ask's URL is unchanged
     r = await _bars_proxy_client.get(url, params=params, headers=bars_service_headers())
     # ⛔⛔ A TIER AUTH REFUSAL IS OURS, NEVER THE MEMBER’S. This caller already
     # decided the request is entitled; a 401/403 from the tier can only mean
@@ -630,17 +637,101 @@ def _is_pine_seed(ticker: str) -> bool:
         return False
 
 
+# ── ⭐⭐ THE SERVE FAMILIES OF /api/bars/{ticker} (2026-12-09, review of #4354) ─────────────────────────────────────────
+# ONE table of which source answers a name, in the route's own order, and the route DISPATCHES ON IT (`get_bars`,
+# `_local_serve` -> `_serve_bars_impl`). Every other reader asks `serve_family` instead of restating it: the device seed's
+# lists (`_intraday_branch`) and stream-ingest's no-trade watermark (`ingest_runtime._wm_vendor_carries`: a stamp only for
+# a name whose family is PROVIDER, the vendor's own path). A new family added here is refused by the watermark with no
+# other edit (tests/test_bars_serve_family.py moves the source to prove it).
+#   _FAMILIES_BEFORE_PAIR_ALIAS  get_bars' refusals by name, read before `_pair_alias` renames CRYPTO:BTCUSD
+#   _ROUTE_FAMILIES              the rest of get_bars' own branches, before the tier proxy
+#   _LOCAL_FAMILIES              `_serve_bars_impl`'s locally served families, then the routed cash indexes, then the
+#                                provider path's own non-vendor sources (bars_fetch: the yfinance-only indexes, the
+#                                yfinance overrides). Anything else: PROVIDER.
+PROVIDER = "provider"
+
+
+def _fam_unserved(t) -> bool:
+    return _unserved_read_refusal(t) is not None
+
+
+def _fam_member(t) -> bool:
+    from api.services import member_series as _member_series
+    return _member_series.is_member_ticker(t)
+
+
+def _fam_breadth_published(t) -> bool:
+    from api.services import breadth_published as _bpub
+    return _bpub.serves(t)
+
+
+def _fam_crypto_pair(t) -> bool:
+    from api import crypto_bars as _cb
+    return _cb.is_pair(t)
+
+
+def _fam_breadth(t) -> bool:
+    from api.services import breadth_symbols as _breadth_syms
+    return bool(_breadth_syms.is_breadth_symbol(t))
+
+
+def _fam_delisted(t) -> bool:
+    # (a dead record for a symbol that trades again is no record: bars_fetch.delisted_serve_record, the ONE rule)
+    return _bars_fetch.delisted_serve_record(t) is not None
+
+
+_FAMILIES_BEFORE_PAIR_ALIAS = [("econ", lambda t: is_econ_symbol(t)), ("unserved", _fam_unserved)]
+_ROUTE_FAMILIES = [
+    ("theme_index", lambda t: is_theme_index_symbol(t)),
+    ("fred", lambda t: is_fred_symbol(t)),
+    ("universe", lambda t: is_universe_symbol(t)),
+    ("screener", lambda t: is_screener_symbol(t)),
+    ("member", _fam_member),
+    ("breadth_published", _fam_breadth_published),   # the route serves it here only for a `pit=1` read
+    ("crypto", _fam_crypto_pair),                    # ...and here only for a caller the switch admits
+]
+_LOCAL_FAMILIES = [
+    ("breadth", _fam_breadth),
+    ("market_indicator", lambda t: _is_market_indicator(t)),
+    ("pine_seed", lambda t: _is_pine_seed(t)),
+    ("delisted", _fam_delisted),
+    ("index", lambda t: is_index(t)),
+    ("yf_only", lambda t: _bars_fetch._is_yf_only_symbol(str(t).upper())),
+    ("yf_override", lambda t: str(t).upper() in _bars_fetch._YF_TICKERS),
+]
+
+
+def _first_family(table, t):
+    for name, pred in table:
+        if pred(t):
+            return name
+    return None
+
+
+def serve_family(ticker: str, *, local: bool = True) -> tuple:
+    """`(family, served_as)`: which source `/api/bars/{ticker}` answers `ticker` from, and the name it serves it as
+    (after `index_alias` and `_pair_alias`). `local=False` stops after the route's own branches (`get_bars`, which
+    hands everything else to the tier or `serve_bars`): ("local", t). Else PROVIDER for the vendor's own path."""
+    t = index_alias(ticker)
+    fam = _first_family(_FAMILIES_BEFORE_PAIR_ALIAS, t)
+    if fam is not None:
+        return fam, t
+    t = _pair_alias(t)
+    fam = _first_family(_ROUTE_FAMILIES, t)
+    if fam is not None:
+        return fam, t
+    if not local:
+        return "local", t
+    return (_first_family(_LOCAL_FAMILIES, t) or PROVIDER), t
+
+
 def _local_serve(ticker: str):
     """`(is_breadth, is_market_indicator, is_pine_seed, delisted_record)`: which locally-served family
-    `_serve_bars_impl` answers `ticker` from, in its order (breadth, then market indicator, then Pine seed,
-    then a registered dead entity). ONE copy of that order: the serve branch reads it, and so does
-    `delisted_intraday_symbols` (what the device seed lists as delisted)."""
-    from api.services import breadth_symbols as _breadth_syms
-    b = _breadth_syms.is_breadth_symbol(ticker)
-    m = (not b) and _is_market_indicator(ticker)
-    s = (not b) and (not m) and _is_pine_seed(ticker)
-    # (a dead record for a symbol that trades again is no record: bars_fetch.delisted_serve_record, the ONE rule)
-    return b, m, s, (None if (b or m or s) else _bars_fetch.delisted_serve_record(ticker))
+    `_serve_bars_impl` answers `ticker` from, in its order: `_LOCAL_FAMILIES` (breadth, then market indicator, then
+    Pine seed, then a registered dead entity). The serve branch reads it, and so does `delisted_intraday_symbols`."""
+    fam = _first_family(_LOCAL_FAMILIES[:4], ticker)
+    return (fam == "breadth", fam == "market_indicator", fam == "pine_seed",
+            _bars_fetch.delisted_serve_record(ticker) if fam == "delisted" else None)
 
 
 def _intraday_branch(ticker: str):
@@ -652,23 +743,11 @@ def _intraday_branch(ticker: str):
     them. ONE copy of that order for the device seed's lists (`delisted_intraday_symbols`,
     `no_provider_data_intraday_symbols`). ⛔ Any doubt (a door that throws): None, nothing is listed."""
     try:
-        if index_alias(ticker) != ticker or _pair_alias(ticker) != ticker:
+        fam, t = serve_family(ticker)                 # the route's own table, never a copy of its order
+        if t != ticker:
             return None
-        if is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_theme_index_symbol(ticker):
-            return None
-        if _unserved_read_refusal(ticker) is not None or is_universe_symbol(ticker) or is_screener_symbol(ticker):
-            return None
-        from api import crypto_bars as _cb
-        from api.services import breadth_published as _bpub
-        from api.services import member_series as _member_series
-        if _member_series.is_member_ticker(ticker) or _cb.is_pair(ticker) or _bpub.serves(ticker):
-            return None
-        b, m, s, rec = _local_serve(ticker)
-        if b or m or s:
-            return None
-        if rec is not None:
-            return "delisted"
-        return None if is_index(ticker) else "provider"
+        # the provider path also answers the yfinance-only indexes and overrides (bars_fetch, inside `_get_bars_inner`)
+        return {"delisted": "delisted", PROVIDER: "provider", "yf_only": "provider", "yf_override": "provider"}.get(fam)
     except Exception:  # noqa: BLE001 - fail closed
         return None
 
@@ -688,6 +767,17 @@ def delisted_intraday_symbols(exclude=()) -> list:
     from api.services import delisted_registry as _dr
     ex = {str(s).strip().upper() for s in exclude if s}
     return [s for s in _dr.resolvable() if s not in ex and _answers_delisted_intraday(s)]
+
+
+def delisted_intraday_among(symbols) -> list:
+    """(2026-12-09) Of `symbols`, the ones every intraday ask of answers the delisted no-data (the same rule as
+    `delisted_intraday_symbols`: the registry resolves it AND `_answers_delisted_intraday`), sorted. The nightly seed
+    packs none of them at an intraday timeframe (ffseed.build): a device must never draw bars where the server answers
+    "delisted". Only the symbols the registry resolves are judged, so a universe of ~13k costs a set lookup each."""
+    from api.services import delisted_registry as _dr
+    dead = set(_dr.resolvable())
+    want = {str(s).strip().upper() for s in symbols if s} & dead
+    return sorted(s for s in want if _answers_delisted_intraday(s))
 
 
 #: (2026-12-08) The timeframes the device's no-data claim covers (ffseed.GATED_TFS), and every timeframe the store
@@ -1007,6 +1097,7 @@ async def get_bars(
     warm: int = Query(default=0, description="1 = best-effort background warm (skips the provider fetch when the pod is busy, so it can't starve a real chart request)"),
     session: str = Query(default="", description="Chart session: 'rth' | 'eth' (intraday only). eth on tf=60 serves TradingView's extended 60m grid (clock hours); tail_status is judged against this session. Absent = legacy behaviour."),
     pit: int = Query(default=0, description="1 = a UCT breadth series as UCT PUBLISHED it, each session's value from that session (a formula's read): never a reconstructed or rebuilt value"),
+    rth_rows: int = Query(default=0, ge=0, le=60000, description="A regular-hours intraday first read: the stored rows back to this many regular-session rows, when the store holds them (api/services/bars_rth_window.py); else `bars` as asked"),
     request: Request = None,
 ):
     """HTTP route → the dedicated bars-serving tier (Path B Phase 2) or the local
@@ -1023,22 +1114,22 @@ async def get_bars(
     tf = _ctf
     # ⭐⭐ (2026-12-02, owner ruling) a formula's VIX spot (`CBOE:VIX`, `^VIX`) is the VIX chart's own bars, resolved before
     # any producer is asked (the Market Indicators registry's CBOE:VIX stays dormant): `index_bars.index_alias`
-    ticker = index_alias(ticker)
-    if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
+    # ⭐⭐ (2026-12-09) THE FAMILY, from the ONE table (`serve_family`, `_ROUTE_FAMILIES`): `index_alias` first, the
+    # refusals by name, `_pair_alias` (CRYPTO:BTCUSD is the BTCUSD chart's own bars), then this route's own branches.
+    _fam, ticker = serve_family(ticker, local=False)
+    if _fam == "econ":                  # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
-    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) by name, before proxy or provider
-    if _unserved is not None:
-        return _unserved
-    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (get)
-    if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
+    if _fam == "unserved":              # (2026-12-01, lane D1) by name, before proxy or provider
+        return _unserved_read_refusal(ticker)
+    if _fam == "theme_index":           # ⛔ same place, same reason -- see is_theme_index_symbol
         return _theme_index_refusal(ticker, tf)
-    if is_fred_symbol(ticker):          # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
+    if _fam == "fred":                  # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
         _resp, _ms = await _bars_thread(False, _fred_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
-    if is_universe_symbol(ticker):      # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
+    if _fam == "universe":              # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
         _resp, _ms = await _bars_thread(False, _universe_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
-    if is_screener_symbol(ticker):      # ⭐ (2026-12-01, D3-A) a screener column on the chart's symbol, from the archive
+    if _fam == "screener":              # ⭐ (2026-12-01, D3-A) a screener column on the chart's symbol, from the archive
         _resp, _ms = await _bars_thread(False, _screener_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if not isinstance(session, str):    # called in-process: the Query() default object
@@ -1053,21 +1144,18 @@ async def get_bars(
     # ⭐ H1 (2026-11-29) -- a member's OWN data series (`MY:<NAME>`, `api/services/member_series.py`): served by
     # this pod for the member the gate resolved, never the tier (it has no member identity), never cached by a
     # browser or the edge. Another member's name answers the same empty series as a name nobody holds.
-    from api.services import member_series as _member_series
-    if _member_series.is_member_ticker(ticker):
+    if _fam == "member":
         _uid = _access.get("id") if isinstance(_access, dict) else None
         _resp, _ms = await _bars_thread(False, _member_series_response, _uid, ticker, tf, bars)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     # ⭐⭐ (2026-11-29, Unit 2 point in time) -- a FORMULA's read of one of UCT's 45 breadth / regime / sentiment series
     # (`secondaryBars.js` asks `pit=1`): the collector's own record, each session's value from that session, never the
     # chart's reconstructed or model-rebuilt history (`api/services/breadth_published.py`). Breadth is this pod's.
-    if isinstance(pit, int) and pit == 1:
-        from api.services import breadth_published as _bpub
-        if _bpub.serves(ticker):
-            _resp, _ms = await _bars_thread(False, _breadth_published_response, ticker, tf, bars)
-            return _stamp_bars_wait(_resp, _gate_ms + _ms)
+    if isinstance(pit, int) and pit == 1 and _fam == "breadth_published":
+        _resp, _ms = await _bars_thread(False, _breadth_published_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, _gate_ms + _ms)
     from api.routers import crypto as _crypto
-    if _crypto.serves(ticker, _access):
+    if _fam == "crypto" and _crypto.serves(ticker, _access):
         _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     origin = os.environ.get("BARS_ORIGIN_URL", "").rstrip("/")
@@ -1083,7 +1171,8 @@ async def get_bars(
         try:
             # `session` only when asked: an absent param keeps the legacy call/URL exactly.
             _extra = (session,) if session else ()
-            return await _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, *_extra)
+            return await _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, *_extra,
+                                             **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
         except Exception:
             # tier unreachable/slow/error → fall through to local serve (today's path), EXCEPT an intraday
             # read whose local tail is cold-stale: see `_tier_down_cold_tail`.
@@ -1097,7 +1186,8 @@ async def get_bars(
     # (2026-11-25) ...on this route's OWN limiter, a warm on the smaller warm share (see BARS_THREADS).
     _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
                                     *((session,) if session else ()),
-                                    **({"edge_fallback": True} if _edge_fallback else {}))
+                                    **({"edge_fallback": True} if _edge_fallback else {}),
+                                    **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
     return _stamp_bars_wait(_resp, _gate_ms + _ms)
 
 
@@ -1351,7 +1441,7 @@ def _since_key(since, tf: str):
 def _augment_with_contract(response, ticker: str, tf: str, session: str | None, *,
                            store_backed: bool, tail_status: bool, to: bool = False,
                            meta: dict | None = None, since_key: int | None = None,
-                           own_history_rev: bool = False):
+                           own_history_rev: bool = False, asked: int | None = None):
     """THE BAR CONTRACT (docs/architecture/bar-contract.md) onto EVERY 200 bars answer
     — every tf, every serve branch, full / `since=` / `to=` alike — in ONE parse that
     also carries `tail_status` where it always applied (`tail_status=True`: live equity
@@ -1361,7 +1451,9 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
 
     `own_history_rev`: the answer states its own `history_rev` (a cash index: the time its
     hole repair last changed held history, `index_bars.repair_rth_holes`) and the contract,
-    which reads only bars.db, has none for it: the answer's own value stands."""
+    which reads only bars.db, has none for it: the answer's own value stands.
+
+    `asked`: the `bars=` of a FULL (no `since=`, no `to=`) read, for `series_from` (_stamp_series_from)."""
     try:
         payload = _payload_of(response)
     except Exception:
@@ -1397,6 +1489,11 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
                 headers = _apply_tail_status(payload, ticker, tf, session) or {}
         except Exception:
             headers = {}
+    if tail_status and asked:
+        _stamp_series_from(payload, ticker, tf, session, asked)
+        if store_backed:
+            _stamp_held_from(payload, ticker, tf, session)
+        _stamp_history_from(payload, ticker, tf)
     payload.pop("tail_pending", None)      # the since path's marker is the router's to read, never a client's
     out = PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
     for h in ("retry-after", "x-bars-shed"):
@@ -1405,6 +1502,80 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
     for k, v in headers.items():
         out.headers[k] = v
     return out
+
+
+def _stamp_series_from(payload: dict, ticker: str, tf: str, session, asked: int) -> None:
+    """⭐ (2026-12-09, review of #4378) `series_from`: THE OLDEST ROW THE SERVER HOLDS OR WOULD FETCH FOR THIS SERIES, STATED
+    EXPLICITLY on a FULL intraday answer, so the client never infers the whole series from a row count. A count lies both
+    ways: an ETH 60m answer is read from a capped 15m slice (`_eth_src_count`, `_ETH_SRC_MAX`) and so is always short of
+    its ask, and the store serves the rows it holds, unflagged, while a deeper fetch is due (bars_fetch `is_partial`).
+    Stamped only where a full fetch at least this deep is recorded for the STORED series (bars_fetch `_history_complete`,
+    the cache gate's own marker; the persisted one trusts itself only while the store still starts at its first row): the
+    store's first row (bars_sqlite `get_first_ts`) is then every row an ask this deep can bring. The client holds the
+    whole series while its rows reach back to it (an answer cut by any cap starts later, so it proves nothing). Absent =
+    no claim, as before (backfilling, a delta, a replay window, a daily answer). Never raises."""
+    try:
+        rows = payload.get("bars")
+        if tf not in _INTRADAY_TFS or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        from api.services.bar_contract import source_series
+        src = source_series(tf, session)
+        src_ask = _eth_src_count(int(asked)) if src != tf else int(asked)
+        # ⛔ (2026-12-09, third review) ...AND ONLY WHILE THE STORE STILL STARTS AT THE FIRST ROW THAT FETCH RECORDED, whether
+        # the marker came from this process' memory or bars.db: an admin wipe clears the memory markers of its own process
+        # only, so another one's (up to 6 h) vouched for a store refilled shallow, and its new first row read as the whole
+        # series. Any mismatch, or nothing recorded: no stamp. (2026-12-09) The rule is bars_fetch.series_from, the ONE
+        # authority the device packs state it through too (ffseed.build_tf).
+        first = _bars_fetch.series_from(ticker, src, src_ask)
+        if first is not None:
+            payload["series_from"] = int(first)
+    except Exception:
+        return
+
+
+def _stamp_held_from(payload: dict, ticker: str, tf: str, session) -> None:
+    """⭐ (2026-12-10) `held_from`: THE FIRST ROW THE SERVER HOLDS of this intraday series, on every full answer. Not a claim of
+    the whole series (`series_from`, above: only after a recorded deep fetch, which a first page never runs): it says
+    the answer was not cut, so nothing older is held here. The client shows a thin name's short rows on it only when
+    the history lake, too, has answered that it holds nothing older (barStore network `nothingOlder`); it held the
+    previous ticker for 4 s instead. An answer cut by its row cap starts later than this and proves nothing.
+    One point read. Never raises."""
+    try:
+        rows = payload.get("bars")
+        if tf not in _INTRADAY_TFS or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        from api.services.bar_contract import source_series
+        from api.services import bars_sqlite as _bs
+        first = _bs.get_first_ts(str(ticker).upper(), source_series(tf, session))
+        if first is not None:
+            payload["held_from"] = int(first)
+    except Exception:
+        return
+
+
+def _stamp_history_from(payload: dict, ticker: str, tf: str) -> None:
+    """⭐ (2026-12-10) `history_from` ("YYYY-MM-DD"): THE D / W / M SERIES STARTS AT THIS ROW, AND NOTHING OLDER EXISTS. Stated on a
+    FULL D / W / M answer only where `/api/bars-history`'s own rule proves it (`_history_known_complete`: the deep graft landed,
+    the listing date, or a persisted proof); the sealed history then holds no older row either. A chart whose rows
+    already reach back to it need not wait for that history to say so: a weekly chart of a 2021 listing (TSPA: 288 rows,
+    every week it has traded) held the previous ticker up to 4 s for an edge MISS that added nothing. Absent = no claim, as
+    before. READ ONLY: no metadata warm (no vendor call), no backfill. Never raises. (Its own key, never `series_from`: an
+    intraday statement with another proof; `_stamp_series_from`.)"""
+    try:
+        rows = payload.get("bars")
+        if tf not in ("D", "W", "M") or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        tk = str(ticker).upper()
+        from api.services import bars_sanitize as _bsan
+        with _bsan.suppress_meta_warm():
+            if not _history_known_complete(tk, tf):
+                return
+        first = _bars_fetch._sqlite.get_first_ts(tk, tf)
+        s = "" if first is None else str(int(first))
+        if len(s) == 8:
+            payload["history_from"] = f"{s[:4]}-{s[4:6]}-{s[6:]}"
+    except Exception:
+        return
 
 
 def _augment_with_bar_close_state(response, tf: str):
@@ -1555,6 +1726,38 @@ def _eth_src_count(bars: int) -> int:
     return min(n, _ETH_SRC_MAX)
 
 
+#: How far back `_eth_src_rows` counts the stored 15m rows (one index range).
+_ETH_HELD_DAYS = 365
+
+
+def _eth_src_rows(ticker: str, bars: int, since: str = "", to: str = "") -> int:
+    """The 15m rows a FULL ETH 60m read of `bars` hours takes: `_eth_src_count`'s, or as many more of the rows those hours
+    need as the store plainly holds.
+    ⛔ (2026-12-10) THE FIRST PAINT'S CAP CUT EVERY FIRST ANSWER IN HALF: 1,199 rows of 15m are ~300 hours, and a chart asks
+    600 (coverRows.COVER_ROWS) before it draws. So no first answer of an extended 1h chart ever covered its view, and
+    every switch to a ticker not warmed whole waited for the lake's history, every linked chart with it. Read past the
+    cap ONLY from rows the store holds (then the read is never partial, so never the synchronous deep fetch the cap is
+    there for): two thirds of those of `_ETH_HELD_DAYS`, since rows outside the extended session (at most a third of a day)
+    are stored too and dropped on the read. Any doubt: the capped read, as before.
+    ⛔ (2026-12-10, the sweep of #4544: 350-410 hours to every ordinary name) NOT "ALL OF IT IN 120 DAYS OR NONE": a stock
+    prints 30-47 of the 64 quarters of a day, so its 120 days never held the rows of a full one, and it was cut as before."""
+    n = _eth_src_count(bars)
+    need = (max(1, int(bars)) + 2) * _ETH_SRC_PER_HOUR      # (the hours in part at both ends)
+    if since or to or n >= int(bars) * _ETH_SRC_PER_HOUR or int(bars) >= _bars_fetch._DEEP_REQUEST_THRESHOLD:
+        return n
+    try:
+        from api.services import bars_sqlite
+        t = str(ticker).upper()
+        newest = bars_sqlite.get_last_ts(t, "15")
+        if newest is not None:
+            # (counted no further than answers the question: half as many again as it needs)
+            held = bars_sqlite.count_from(t, "15", int(newest) - _ETH_HELD_DAYS * 86400, limit=need * 3 // 2) * 2 // 3
+            return max(n, min(need, held, _ETH_SRC_MAX))
+    except Exception:                      # noqa: BLE001
+        pass
+    return n
+
+
 def _carry_headers(new, old):
     if new is not old:
         for h in _ETH_HEADERS:
@@ -1660,7 +1863,7 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
             since15 = str(max(0, floor - 1))
         except (TypeError, ValueError):
             since15 = since
-    n15 = _eth_src_count(bars)
+    n15 = _eth_src_rows(ticker, bars, since, to)
     # The 15m answer is an input here, not an answer: it is left unrendered and its dict is
     # read directly (`_defer_render`); only the 60m answer built below is serialized.
     _render_state.defer = True
@@ -1730,12 +1933,17 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
 SLOW_BARS_LOG_MS = 500
 
 
-def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False):
+def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False, rth_rows=0):
     """`serve_bars` for an HTTP request behind the edge: runs it under ONE wait budget
     (bars_fetch._bounded_wait) so the sum of every request-path wait stays under the
     edge's 8 s abort. ⚠️ HTTP routes only — in-process callers (seasonality,
     cot_prewarm, data_exports, discord...) call `serve_bars` and keep each wait's own
     ceiling (review F3). Resolves `serve_bars` at call time, so a patched core is used."""
+    # ⭐ (2026-12-09) `rth_rows`: a regular-hours first paint asked in DRAWN rows, served from the rows the store holds,
+    # or exactly `bars` (api/services/bars_rth_window.py). Absent: nothing here runs, an old client's answer is unchanged.
+    if rth_rows:
+        from api.services.bars_rth_window import first_paint_bars
+        bars = first_paint_bars(ticker, _canonical_tf(tf) or tf, bars, rth_rows, since=since, to=to, session=session)
     _bars_fetch.start_request_budget(edge_fallback=edge_fallback)
     try:
         return (serve_bars(ticker, tf, bars, since, to, warm, session) if session
@@ -2034,7 +2242,8 @@ def _serve_bars_impl(
                     response, ticker, tf, session,
                     store_backed=_live_equity and get_serve_layer() != "yf-only",
                     tail_status=(_live_equity and not to), to=bool(to), meta=_meta_pre,
-                    since_key=_since_key(since, tf), own_history_rev=is_index(ticker)))
+                    since_key=_since_key(since, tf), own_history_rev=is_index(ticker),
+                    asked=(int(bars) if not since and not to else None)))
             except Exception:
                 pass
 

@@ -16,7 +16,10 @@ CLOSED = json.loads((ROOT / "app/src/components/chart/engine/ast/closedTable.jso
 RECIPES = json.loads((ROOT / "app/src/components/chart/supportLoop/assistantRecipes/index.json").read_text(encoding="utf-8"))
 REQUIRED = {"formula", "formula_why"}
 WANTED_IDS = {"divergence", "session_range", "anchored_vwap", "pivots_swings", "atr_bands_stops", "relative_strength",
-              "volume_profile_slice", "mtf_read", "state_machine", "last_n_events", "gap_detection", "cross_confirmed"}
+              "volume_profile_slice", "mtf_read", "state_machine", "last_n_events", "gap_detection", "cross_confirmed",
+              # (2026-12-09, plan D3) the cookbook grows: setups and studies members ask for by name
+              "trend_template", "rs_line_new_high", "contraction_pullbacks", "fair_value_gap", "market_state_ftd",
+              "forward_returns_table", "pocket_pivot", "opening_range"}
 
 
 def test_every_asked_for_block_is_in_the_cookbook_and_whole():
@@ -105,3 +108,29 @@ def test_every_lane_carries_the_blocks_in_the_request_never_the_cached_system_bl
     assert 'cookbook.facts(message, "pine")' in src
     src = (ROOT / "api/services/script_js_conversation.py").read_text(encoding="utf-8")
     assert 'cookbook.facts(message, "js")' in src
+
+
+# (2026-12-09, plan D3) each new block is reached by two ways traders say it, and NOT by a near miss that shares a word
+@pytest.mark.parametrize("want, asks, near_miss", [
+    ("trend_template", ["show the Minervini trend template", "how many trend template criteria pass"],
+     "save this as a template for my trend lines"),
+    ("rs_line_new_high", ["mark when the RS line makes a new high", "RS new high before price"],
+     "RS line vs SPY"),
+    ("contraction_pullbacks", ["highlight VCP setups", "count the contracting pullbacks and mark the pivot"],
+     "a pullback to the 21 ema"),
+    ("fair_value_gap", ["draw fair value gaps until filled", "mark every FVG"],
+     "mark every gap up"),
+    ("market_state_ftd", ["show the follow-through day and distribution days", "count distribution days on the Nasdaq"],
+     "accumulation distribution line"),
+    ("forward_returns_table", ["forward returns after my signal at 5 20 60 bars",
+                               "what is the hit rate and average return after the signal"],
+     "plot the 20 day return"),
+    ("pocket_pivot", ["mark pocket pivots", "pocket pivot volume signal"],
+     "label pivot highs"),
+    ("opening_range", ["opening range breakout on a 5 minute chart", "alert on a break of the opening range"],
+     "the 30 minute opening range"),
+])
+def test_a_new_block_is_named_by_how_traders_say_it_and_not_by_a_near_miss(want, asks, near_miss):
+    for ask in asks:
+        assert cookbook.blocks_for(ask)[0]["id"] == want, ask       # its own block FIRST (longest phrase)
+    assert want not in [b["id"] for b in cookbook.blocks_for(near_miss)], near_miss

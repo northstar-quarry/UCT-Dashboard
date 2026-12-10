@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
@@ -160,5 +160,31 @@ describe('DayDetailPage closed-trade click-through (Journal / Trade Lifecycle Co
     }
     renderAt('2026-06-02')
     expect(screen.getByText(/no trades on this day/i)).toBeInTheDocument()
+  })
+})
+
+describe('DayDetailPage back link', () => {
+  const day = {
+    metrics: { basis: 'closed', netPnlDollar: 0, pnlPercent: 0, rSum: 0, tradeCount: 0, winners: 0, losers: 0, winRate: 0 },
+    trades: [], strategies: { closed: [], expiring: [] }, notes: null, isLoading: false, error: null, refresh: () => {},
+  }
+  const at = (state) => render(
+    <MemoryRouter initialEntries={[{ pathname: '/journal-2-0/calendar/2026-06-02', state }]}>
+      <Routes><Route path="/journal-2-0/calendar/:date" element={<DayDetailPage />} /></Routes>
+    </MemoryRouter>,
+  )
+  it('goes back to the board the day was opened from', () => {
+    mockDayDetail = day
+    at({ from: '/journal/boards?b=risk' })
+    const link = screen.getByRole('link', { name: /Boards/ })
+    expect(link.getAttribute('href')).toBe('/journal/boards?b=risk')
+  })
+  it('goes back to the Calendar otherwise, and never follows a path outside the Journal boards', () => {
+    mockDayDetail = day
+    at({ from: 'https://elsewhere.example/journal/boards' })
+    expect(screen.getByRole('link', { name: /Calendar/ }).getAttribute('href')).toBe('/journal?j2tab=calendar')
+    cleanup()
+    at(undefined)
+    expect(screen.getByRole('link', { name: /Calendar/ }).getAttribute('href')).toBe('/journal?j2tab=calendar')
   })
 })

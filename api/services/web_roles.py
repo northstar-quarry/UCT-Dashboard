@@ -567,6 +567,36 @@ def mem_line(rss_mb, threads: int) -> str:
     return "%s role=%s pid=%d" % (base, _role, os.getpid())
 
 
+#: The cgroup v2 `memory.stat` fields the `[mem-cg]` line carries: process memory (anon), page cache (file, and the
+#: part of it not yet written back), tmpfs (shmem), socket buffers (sock) and kernel objects (slab).
+CGROUP_FIELDS = ("anon", "file", "file_dirty", "shmem", "sock", "slab")
+
+
+def cgroup_mem_line(root: str = "/sys/fs/cgroup") -> Optional[str]:
+    """The POD's memory as Railway's graph counts it, split by kind; one line, or None where there is no cgroup v2.
+
+    WHY (web-memory, 2026-12-08): the graph read 31.6 GB of 32 GB in the 12-08 session while the five `[mem]` lines
+    (leader, 3 followers, jobs) summed to a flat ~5.1 GB through the same hour. The graph is the cgroup's
+    `memory.current`, which counts the kernel's page cache of the volume's files as well as process memory, and the
+    `[mem]` lines (VmRSS per process) cannot say how much of the other ~26 GB is reclaimable cache (`file`: evicted
+    under pressure, never an OOM) and how much is not (`anon`, `shmem`, `sock`). This line says it, once a minute,
+    from the leader only (every process shares the one cgroup). Reads two small kernel files; opens no data file."""
+    try:
+        with open(os.path.join(root, "memory.current")) as f:
+            current = int(f.read().strip())
+        stat = {}
+        with open(os.path.join(root, "memory.stat")) as f:
+            for line in f:
+                key, _, value = line.partition(" ")
+                if key in CGROUP_FIELDS:
+                    stat[key] = int(value)
+    except (OSError, ValueError):
+        return None
+    parts = ["[mem-cg] current_mb=%d" % (current >> 20)]
+    parts += ["%s_mb=%d" % (k, stat[k] >> 20) for k in CGROUP_FIELDS if k in stat]
+    return " ".join(parts)
+
+
 def process_rss_mb():
     """VmRSS of this process in MB, or None (non-Linux)."""
     try:

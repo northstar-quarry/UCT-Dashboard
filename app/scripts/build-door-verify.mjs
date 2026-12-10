@@ -1,10 +1,13 @@
 // app/scripts/build-door-verify.mjs
 //
-// ⭐⭐ THE DOOR'S SELF-CHECK BUNDLE (2026-12-07): `src/components/chart/engine/doorVerify/doorVerifyProcess.js` into ONE
+// ⭐⭐ THE DOOR'S SELF-CHECK BUNDLE (2026-12-07): `src/components/chart/builder/doorVerify/doorVerifyProcess.js` into ONE
 // self-contained ES module, `dist-server/door-verify.mjs`, that the web pod runs under a bare `node` for a few hundred
 // milliseconds per build (`api/services/door_verify_engine.py`). It computes a formula patch or a Pine script on the
 // chart's own bars with the BROWSER'S OWN modules (the builder's `applyTurn`, the chart door `memberPaneDefinition`,
 // `computeHeadless`), so the check and the chart cannot disagree about what the build draws.
+// ⭐ (2026-12-09) The entry is the BUILDER's `doorVerify/doorVerifyProcess.js`: it answers as the engine's
+// `doorVerifyEntry.answer` does and adds a Pine script's drawings (`doorVerifyDrawings.js`). The engine's own
+// `engine/doorVerify/doorVerifyProcess.js` is no longer bundled.
 //
 // ⛔ PINNED TO THE SOURCE THE BROWSER SHIPS. Built in the SAME Docker stage, from the SAME tree, as the browser's
 // `vite build` (Dockerfile.web), and the manifest records the sha256 of EVERY source module it was built from
@@ -25,7 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { memberDoorWorkerPureTarget } from './memberDoorWorkerPure.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const ENTRY = resolve(APP_DIR, 'src', 'components', 'chart', 'engine', 'doorVerify', 'doorVerifyProcess.js')
+export const ENTRY = resolve(APP_DIR, 'src', 'components', 'chart', 'builder', 'doorVerify', 'doorVerifyProcess.js')
 export const DEFAULT_OUTFILE = resolve(APP_DIR, 'dist-server', 'door-verify.mjs')
 /** A VITE_* name that is never baked, whatever reads it. */
 export const SECRET_NAME = /TOKEN|KEY|SECRET|PASSWORD|DSN|CREDENTIAL/i
@@ -90,7 +93,7 @@ export async function buildDoorVerify({ outfile = DEFAULT_OUTFILE, env = process
   }
   const bytes = readFileSync(outfile)
   const manifest = {
-    entry: 'app/src/components/chart/engine/doorVerify/doorVerifyProcess.js',
+    entry: 'app/src/components/chart/builder/doorVerify/doorVerifyProcess.js',
     bytes: bytes.length, sha256: sha(bytes), modules: Object.keys(result.metafile.inputs).length,
     viteEnvNames: Object.keys(vite), inputs,
   }

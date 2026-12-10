@@ -21,7 +21,7 @@
 // grammar-version refusal. Nothing here is a second way in.
 
 import { useCallback, useContext, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import UIcon from '../../components/ui/UIcon'
 import TileCard from '../../components/TileCard'
@@ -34,6 +34,8 @@ import { sharedVerdict } from './sharedVerdict'
 import { loadLine } from './loadWords'
 import { AuthContext } from '../../context/AuthContext'
 import { TakedownControl } from '../../components/chart/IndicatorMembersTab'
+import { CHARTS_PATH, INDICATOR_DOORS, requestIndicatorDoor } from '../../components/indicatorKit/indicatorDoors'
+import { rememberGallerySeed } from '../../components/indicatorKit/gallerySeed'
 import styles from './FormulaLibrary.module.css'
 
 /** A repaint verdict → what it means to somebody deciding whether to install.
@@ -55,6 +57,12 @@ export default function FormulaLibrary() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [installed, setInstalled] = useState({})
+  // ⭐ E5 — UCT's starter gallery (only entries the owner approved, `api/services/house_gallery.py`)
+  const [house, setHouse] = useState([])
+  // token → the def id of the member's own installed copy, so "Open in Create Indicator"
+  // after an install opens THAT copy rather than installing a second one
+  const [copies, setCopies] = useState({})
+  const navigate = useNavigate()
   // ⭐ MODERATION: an admin sees UCT's takedown on each entry (the server refuses anyone else)
   const auth = useContext(AuthContext)
   const isAdmin = !!(auth && auth.user && auth.user.role === 'admin')
@@ -68,6 +76,7 @@ export default function FormulaLibrary() {
     // ⛔ APPEND ON A PAGE, REPLACE ON A FIRST LOAD. Replacing on a page would
     // silently drop everything the member has already scrolled past.
     setEntries((prev) => (after ? [...prev, ...r.entries] : r.entries))
+    if (!after) setHouse(Array.isArray(r.house) ? r.house : [])
     setNext(r.next)
   }, [])
 
@@ -76,7 +85,12 @@ export default function FormulaLibrary() {
   const install = useCallback(async (token) => {
     setInstalled((p) => ({ ...p, [token]: 'busy' }))
     const r = await installSharedDefinition(token)
-    if (r.ok) { setInstalled((p) => ({ ...p, [token]: 'done' })); return }
+    if (r.ok) {
+      setInstalled((p) => ({ ...p, [token]: 'done' }))
+      const defId = r.row && r.row.def_id
+      if (defId) setCopies((p) => ({ ...p, [token]: defId }))
+      return defId || null
+    }
     // ⛔ THE REFUSAL REASON, NOT A FLATTENED SENTENCE. `revoked`, `gone` and
     // `table-version` are different situations and only the last has an action —
     // `WHAT_TO_DO` is the shipped map the share page already reads, so the two
@@ -85,7 +99,27 @@ export default function FormulaLibrary() {
       ...p,
       [token]: { error: r.error, todo: WHAT_TO_DO[r.reason] || null },
     }))
+    return null
   }, [])
+
+  // ⭐ E5 — "Open in Create Indicator". The chart opens its OWN Create Indicator panel through
+  // the parked door the command palette already uses (`indicatorDoors.js`): a house entry puts
+  // its plain-English ask in the box (never sent: the member reads, edits, presses Send); a
+  // member entry is installed first (the shipped copy door) and the member's COPY opens, so
+  // what they remix is theirs and the author's never changes.
+  const openHouse = useCallback((entry) => {
+    requestIndicatorDoor(INDICATOR_DOORS.DESCRIBE, { seed: entry.prompt })
+    // ⭐⭐ (2026-12-10) sent unedited, the entry is answered with its verified build (`gallerySeed.js`)
+    rememberGallerySeed(entry.id, entry.prompt)
+    navigate(CHARTS_PATH)
+  }, [navigate])
+
+  const openMember = useCallback(async (token) => {
+    const defId = copies[token] || await install(token)
+    if (!defId) return
+    requestIndicatorDoor(INDICATOR_DOORS.DESCRIBE, { defId })
+    navigate(CHARTS_PATH)
+  }, [copies, install, navigate])
 
   return (
     <div className={styles.page} data-testid="formula-library">
@@ -96,6 +130,43 @@ export default function FormulaLibrary() {
         </p>
 
         {error ? <p className={styles.error} role="alert">{error}</p> : null}
+
+        {house.length > 0 ? (
+          <section className={styles.section} aria-labelledby="library-house-heading" data-testid="library-house">
+            <h2 id="library-house-heading" className={styles.heading}>Starter gallery from UCT</h2>
+            <p className={styles.lead}>
+              Ready-made ideas. Opening one puts its description in Create Indicator. Change the
+              {' '}words to make it your own, then press Send.
+            </p>
+            <ul className={styles.grid}>
+              {house.map((h) => (
+                <li key={h.id} className={styles.card} data-testid={`library-house-${h.id}`} data-house="true">
+                  <div className={styles.cardHead}>
+                    <span className={styles.name}>{h.title}</span>
+                  </div>
+                  {h.summary ? <p className={styles.desc}>{h.summary}</p> : null}
+                  <div className={styles.facts}>
+                    <span className={styles.fact}>UCT</span>
+                    {h.category ? <span className={styles.fact}>{h.category}</span> : null}
+                  </div>
+                  <div className={styles.actions}>
+                    <button
+                      type="button"
+                      className={styles.install}
+                      data-testid={`library-house-open-${h.id}`}
+                      aria-label={`Open ${h.title} in Create Indicator`}
+                      onClick={() => openHouse(h)}
+                    >
+                      <UIcon name="sparkle" size={13} />
+                      Open in Create Indicator
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <h2 className={styles.heading}>From members</h2>
+          </section>
+        ) : null}
 
         {!loading && !error && entries.length === 0 ? (
           <p className={styles.empty} data-testid="library-empty">
@@ -161,6 +232,16 @@ export default function FormulaLibrary() {
                   {/* ⭐ THE SAME TOKEN, THE SAME PAGE somebody sent a link to.
                       A second preview surface would be a second description of
                       one formula. */}
+                  <button
+                    type="button"
+                    className={styles.install}
+                    data-testid={`library-open-${e.token}`}
+                    aria-label={`Open ${e.name} in Create Indicator`}
+                    onClick={() => openMember(e.token)}
+                    disabled={state === 'busy'}
+                  >
+                    {copies[e.token] ? 'Open your copy in Create Indicator' : 'Open in Create Indicator'}
+                  </button>
                   <Link className={styles.preview} to={sharedFormulaPath(e.token)}>Preview</Link>
                 </div>
                 {state && state.error ? (

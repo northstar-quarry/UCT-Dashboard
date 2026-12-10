@@ -37,9 +37,9 @@ import FlaggedActions from './FlaggedActions'
 import SaveScanButton from './SaveScanButton'
 import SaveForkDialog from './SaveForkDialog'
 import PresetChips from './PresetChips'
-import IndicatorColumnsPicker, { readIndicatorColumns, writeIndicatorColumns } from './IndicatorColumnsPicker'
+import IndicatorColumnsPicker, { readIndicatorColumns, writeIndicatorColumns, MAX_INDICATOR_COLUMNS } from './IndicatorColumnsPicker'
 import useIndicatorColumns from '../../../hooks/useIndicatorColumns'
-import { toScanColumns } from '../../watchlist/indicatorColumns'
+import { toScanColumns, columnFromSearch, withIndicatorColumn, SCREENER_COLUMN_PARAM } from '../../watchlist/indicatorColumns'
 import useScreenerHubSection from '../../../hub/sections/screenerSection'
 import SaveToNotebookButton from '../../journal-2-0/components/SaveToNotebookButton'
 import { useMemberInterestSurface } from '../../../lib/memberInterest'
@@ -254,8 +254,24 @@ export default function ScannerShell({ embedded = false, toolbarLead = null }) {
 
   /* H15 — A SAVED INDICATOR AS A COLUMN. G11's cells for the loaded rows (the first `MAX_SYMBOLS` the server
    * computes per request), drawn after the server's columns; never part of the server query. */
-  const [indicatorKeys, setIndicatorKeysState] = useState(() => readIndicatorColumns())
+  // ⭐ (2026-12-09) a link may ask for one column (`?indicatorColumn=ind:…`, Create Indicator's save receipt): it is
+  // added to the kept columns once, and the word is taken out of the address so a reload does not add it again
+  const [indicatorKeys, setIndicatorKeysState] = useState(() => {
+    const kept = readIndicatorColumns()
+    const asked = embedded || typeof window === 'undefined' ? null : columnFromSearch(window.location.search)
+    return asked ? withIndicatorColumn(kept, asked, MAX_INDICATOR_COLUMNS) : kept
+  })
   const setIndicatorKeys = useCallback((keys) => { setIndicatorKeysState(keys); writeIndicatorColumns(keys) }, [])
+  useEffect(() => {
+    if (embedded || typeof window === 'undefined' || !columnFromSearch(window.location.search)) return
+    writeIndicatorColumns(indicatorKeys)
+    try {
+      const url = new URL(window.location.href)
+      url.searchParams.delete(SCREENER_COLUMN_PARAM)
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    } catch { /* an address that cannot be rewritten keeps the word: adding the column again changes nothing */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the opening the link made
+  }, [])
   const indicatorSyms = useMemo(
     () => (indicatorKeys.length ? displayRows.slice(0, INDICATOR_SYMBOL_CAP).map(r => r.ticker) : []),
     [indicatorKeys, displayRows])

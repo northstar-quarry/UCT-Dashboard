@@ -218,6 +218,12 @@ const BASELINE_OPAQUE = {
   // beside the desktop key. #1725 added the site without declaring it, which turned this rail red on
   // master; 1 -> 2 records that second constant, nothing else.
   'pages/screener/focus/board/useScanBoard.js': 2,
+  // The Journal workspace's boards (2026-12-08, dark behind journal_workspace_enabled), the scan
+  // board's shape above: one write for the desktop boards and one for the tablet's, through
+  // `BOARDS_PREF = 'journal_boards'` and `BOARDS_PREF_TABLET = 'journal_boards_tablet'`
+  // (pages/journal-2-0/board/boardModel.js), the constants the read and the tests import, so each key
+  // has ONE spelling. Not computed. The server validates their shape (journal_two/board_prefs.py).
+  'pages/journal-2-0/board/useJournalBoards.js': 2,
   // ⭐ DECLARED AFTER THE FACT (sweep, 2026-09-24). The screener redesign
   // (a7176a764, PR #157, 2026-09-20) added column presets written through the
   // exported constant `PRESETS_KEY = 'screener_column_presets'` — a NEW key, one

@@ -127,6 +127,42 @@ def _market_last_sealed(cli, tf: str) -> str:
 URL_REV = "4"
 
 
+#: (2026-12-09) The longest the sweep waits for a running seed build before it goes on anyway, and how often it looks.
+_SEED_WAIT_MAX = float(os.environ.get("HISTORY_PREWARM_SEED_WAIT_MAX_SECS", str(5 * 3600)))
+_SEED_WAIT_STEP = 30.0
+
+
+def _wait_for_seed_build(sleep=time.sleep, clock=time.monotonic, max_wait=None) -> float:
+    """While a nightly seed build runs in this process (api/services/ffseed.py `building`), wait (at most
+    `max_wait`, default `_SEED_WAIT_MAX`; the sweep passes what is left of ONE bound for the whole sweep): the
+    sweep and the build share the worker's Python, and the sweep's answers are the same serve formatter the build
+    reads with. Returns the seconds waited. Never raises."""
+    try:
+        from api.services import ffseed
+        busy = ffseed.building
+    except Exception:  # noqa: BLE001 - no seed module: nothing to wait for
+        return 0.0
+    limit = _SEED_WAIT_MAX if max_wait is None else max_wait
+    if limit <= 0:
+        return 0.0                                  # the sweep's bound is spent: it goes on (said once, when it ran out)
+    t0 = clock()
+    told = False
+    while True:
+        try:
+            if not busy():
+                break
+        except Exception:  # noqa: BLE001
+            break
+        if clock() - t0 >= limit:
+            _log.warning("[history_prewarm] the seed build still runs after %ss: sweeping anyway", round(limit))
+            break
+        if not told:
+            _log.info("[history_prewarm] a seed build is running: the sweep waits for it")
+            told = True
+        sleep(_SEED_WAIT_STEP)
+    return clock() - t0
+
+
 def prewarm_pass() -> dict:
     """One full sweep of the universe × D/W/M through Cloudflare. Returns counts."""
     syms = _universe()
@@ -135,6 +171,7 @@ def prewarm_pass() -> dict:
         _log.warning("[history_prewarm] empty universe — nothing to warm")
         return stats
     t0 = time.time()
+    seed_deadline = time.monotonic() + _SEED_WAIT_MAX       # one bound for the whole sweep, however many waits
     with _client() as cli:
         for tf in _TFS:
             d = _market_last_sealed(cli, tf)
@@ -142,6 +179,13 @@ def prewarm_pass() -> dict:
                 _log.warning("[history_prewarm] no sealed boundary for tf=%s — skipping", tf)
                 continue
             for sym in syms:
+                if _wait_for_seed_build(max_wait=max(0.0, seed_deadline - time.monotonic())) > 0:
+                    # (review of #4377) the build may have run past midnight ET: the boundary is read AGAIN after any
+                    # wait, so the sweep warms the URLs browsers ask for now, never the previous day's
+                    moved = _market_last_sealed(cli, tf)
+                    if moved and moved != d:
+                        _log.info("[history_prewarm] tf=%s: the boundary moved during the wait (%s -> %s)", tf, d, moved)
+                        d = moved
                 url = f"{_BASE}/api/bars-history/{sym}?tf={tf}&bars={_FULL[tf]}&d={d}&r={URL_REV}"
                 try:
                     r = cli.get(url, headers=_svc_headers())

@@ -88,6 +88,11 @@ MAX_BODY_DEPTH = 32
 RUN_RATE = "60/minute"
 SCOPE_RUN = "notebook-widgets"
 PREVIEW_RATE = "120/minute"
+#: A journal board loads all of its widgets in one request (`POST /board`): one hit per batch.
+BOARD_RATE = "40/minute"
+SCOPE_BOARD = "journal-board"
+#: A board's body names up to `run.BOARD_MAX_CARDS` widgets, some with a frozen plan.
+BOARD_MAX_BODY = 256 * 1024
 SCOPE_PREVIEW = "notebook-widget-preview"
 
 #: Ruling R-28: the spec 5.10 sentence, the one the client (lib/builtWidgets.js FAILURE_COPY.rate) shows too.
@@ -156,13 +161,17 @@ def _uid(user: dict) -> str:
     return str(user["id"])
 
 
+async def _json_object(read) -> dict:
+    """The one reader in this router (`widget_request_body`): the bytes `read` hands back, as a JSON object of
+    at most `MAX_BODY_DEPTH` levels of nesting (400 `invalid`, as is a body the parser recurses out on). `read`
+    is a capped read with its limit written out as a constant, so the body census can state every route's size."""
+    return await wbody.read_json_object(read, MAX_BODY_DEPTH, _err, bad_character=wdefs.S_BAD_CHARACTER)
+
+
 async def json_body(request: Request) -> dict:
     """The request body as a JSON object: at most `MAX_BODY` bytes, counted while it is read whatever the
-    Content-Length says (413 `invalid` over it), and at most `MAX_BODY_DEPTH` levels of nesting (400
-    `invalid`, as is a body the parser recurses out on). The one reader: `widget_request_body`."""
-    return await wbody.read_json_object(
-        lambda: body_cap.read_capped_body(request, MAX_BODY, S_BODY_TOO_LARGE), MAX_BODY_DEPTH, _err,
-        bad_character=wdefs.S_BAD_CHARACTER)
+    Content-Length says (413 `invalid` over it)."""
+    return await _json_object(lambda: body_cap.read_capped_body(request, MAX_BODY, S_BODY_TOO_LARGE))
 
 
 def _rate(limit: str, scope: str, user_id: str, code: str, sentence: str) -> None:
@@ -373,6 +382,127 @@ def run_examples(user: dict = Depends(require_paid), body: dict = Depends(json_b
     return _ok(_engine_errors(lambda: wrun.run_examples(uid, ids, allowed=allowed)))
 
 
+async def board_body(request: Request) -> dict:
+    """The request body as a JSON object: at most `BOARD_MAX_BODY` bytes (a board names many widgets), counted while it is read whatever the
+    Content-Length says (413 `invalid` over it), and at most `MAX_BODY_DEPTH` levels of nesting (400
+    `invalid`, as is a body the parser recurses out on). Read by `json_body`, this router's one reader."""
+    return await _json_object(lambda: body_cap.read_capped_body(request, BOARD_MAX_BODY, S_BODY_TOO_LARGE))
+
+
+@router.post("/board")
+def run_board(user: dict = Depends(require_paid), body: dict = Depends(board_body)) -> Any:
+    """Every widget on a journal board, in ONE run: `{"cards": [{"key", "defId"|"def", "defRev",
+    "settings"}]}` -> `{"cards": [{"key", "payload"} | {"key", "code", "message"}]}`, in order.
+
+    One scan per source covers the cards that read it (`run.run_plans_batch`, the `board` lane), so
+    a board of twenty widgets costs a handful of reads instead of twenty runs. A card that cannot
+    run (an unknown widget, a plan that does not validate, a dark wave) answers its own sentence;
+    the other cards still run. Each card takes `run`'s settings: range, accountId, filter, scope."""
+    uid = _uid(user)
+    _rate(BOARD_RATE, SCOPE_BOARD, uid, "rate", S_RATE)
+    raw = body.get("cards")
+    if not isinstance(raw, list):
+        raise _err(400, "invalid", wplan.S_UNREADABLE)
+    if len(raw) > wrun.BOARD_MAX_CARDS:
+        raise _err(400, "invalid", wrun.S_TOO_MANY_BOARD_CARDS)
+    order: list[str] = []
+    refused: dict[str, dict] = {}
+    cards: list[tuple[str, dict]] = []
+    extras: dict[str, dict] = {}
+    notes: dict[str, list[str]] = {}
+    for c in raw:
+        key = c.get("key") if isinstance(c, dict) else None
+        if not isinstance(key, str) or not key or len(key) > 80 or key in order:
+            raise _err(400, "invalid", wplan.S_UNREADABLE)
+        order.append(key)
+        try:
+            settings = _settings(c)
+            plan, def_id, def_rev, latest, notices = _resolve(uid, c)
+            _gate_tools(plan)
+            _gate_w10(plan)
+        except HTTPException as e:
+            detail = e.detail if isinstance(e.detail, dict) else {}
+            refused[key] = {"key": key, "code": detail.get("code") or "unavailable",
+                            "message": detail.get("message") or S_NO_WIDGET}
+            continue
+        cards.append((key, plan))
+        extras[key] = {"settings": settings, "def_id": def_id, "def_rev": def_rev,
+                       "latest_rev": latest}
+        # A board's own widget is sent as its plan: it is the definition, not a note's saved copy,
+        # so the frozen-copy sentence belongs only to a card that NAMED a widget it could not find.
+        notes[key] = notices if c.get("defId") else [n for n in notices if n != S_FROZEN]
+    ran = _engine_errors(lambda: wrun.run_plans_batch(uid, cards, lane="board", extras=extras)) \
+        if cards else {"cards": []}
+    by_key = {c["key"]: c for c in ran["cards"]}
+    for key, c in by_key.items():
+        if "payload" in c:
+            _with_notices(c["payload"], notes.get(key) or [])
+    return _ok({"cards": [by_key.get(k) or refused[k] for k in order]})
+
+
+#: Ask and pin. Short of the daily door (`compass_daily_caps.ASK_WIDGET`) this stops a burst.
+ASK_RATE = "10/minute"
+SCOPE_ASK = "journal-ask-widget"
+S_ASK_RATE = "That was a lot of questions at once. Wait a minute and ask again."
+S_ASK_NO_COMPASS = "Asking in your own words comes with Compass. Turn Compass on in Settings to use it."
+S_ASK_BUDGET = "Asking is paused for today. Every ready-made widget and the builder still work."
+
+#: The model client, made once per call; a test replaces this with a fake.
+ask_client_factory: Any = None
+
+
+def _ask_client() -> Any:
+    from api.services.journal_two.widget_engine import ask as wask
+    return ask_client_factory() if ask_client_factory else wask.AnthropicAskClient()
+
+
+@router.post("/ask")
+def ask_widget(user: dict = Depends(require_paid), body: dict = Depends(json_body)) -> Any:
+    """Ask and pin: `{"question", "settings"?}` -> `{"plan", "name", "payload"}`. The model is given
+    the question and the vocabulary only (never a row of the member's) and what it returns is a plan
+    the engine validates; the title, the sentence and every number in `payload` are the engine's.
+    For members with Compass on. A question that does not become a widget answers 422 `cannot` with
+    this route's own sentence."""
+    from api.services.journal_two import compass_cost_guard, compass_daily_caps, unified_coach
+    from api.services.journal_two.widget_engine import ask as wask
+
+    uid = _uid(user)
+    _rate(ASK_RATE, SCOPE_ASK, uid, "rate", S_ASK_RATE)
+    try:
+        question = wask.clean_question(body.get("question"))
+    except wask.AskRefused as e:
+        raise _err(400, "invalid", e.sentence)
+    if not unified_coach.get_or_create(None, uid).get("compassEnabled"):
+        raise _err(403, "compass_off", S_ASK_NO_COMPASS)
+    if compass_cost_guard.over_budget():
+        raise _err(429, "paused", S_ASK_BUDGET)
+    if not compass_daily_caps.take(compass_daily_caps.ASK_WIDGET, uid):
+        raise _err(429, "daily_cap", compass_daily_caps.ASK_WIDGET.sentence)
+    settings = _settings(body)
+
+    def validate(raw: dict) -> dict:
+        valid = wplan.validate_plan(json.loads(json.dumps(raw)), wsources.CATALOG)
+        try:
+            _gate_tools(valid)
+            _gate_w10(valid)
+        except HTTPException as e:                       # a dark wave: to the model, a refused plan
+            detail = e.detail if isinstance(e.detail, dict) else {}
+            raise wplan.PlanError(detail.get("message") or wplan.S_UNREADABLE)
+        return valid
+
+    try:
+        valid = wask.ask(question, _static_vocabulary(_tools_on(), _w10_on()), _ask_client(), validate,
+                         user_id=uid)
+    except wask.AskRefused as e:
+        raise _err(422, "cannot", e.sentence)
+
+    def _go() -> dict:
+        payload = wrun.run_plan(uid, valid, settings, lane="preview", sample=_wants_sample(uid))
+        return {"plan": valid, "name": wplan.default_name(valid, wsources.CATALOG), "payload": payload}
+
+    return _ok(_engine_errors(_go))
+
+
 @router.post("/drill")
 def drill_widget(user: dict = Depends(require_paid), body: dict = Depends(json_body)) -> Any:
     uid = _uid(user)
@@ -386,6 +516,9 @@ def drill_widget(user: dict = Depends(require_paid), body: dict = Depends(json_b
     snap_at = body.get("snapshotAt") if isinstance(body.get("snapshotAt"), str) else None
     out = _engine_errors(lambda: wdrill.drill(uid, plan, settings, body.get("cell"),
                                               snapshot_count=snap, snapshot_at=snap_at))
+    if body.get("live") is True:
+        # A journal board's widget: its plan IS the definition, so it is no note's saved copy.
+        notices = [n for n in notices if n != S_FROZEN or body.get("defId")]
     if notices:
         out["notice"] = " ".join(notices)
     return _ok(out)

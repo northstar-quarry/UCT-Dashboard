@@ -7,7 +7,7 @@
 
 import { useEffect } from 'react'
 import {
-  PENDING_TTL_MS, clearPendingIndicatorDoor, onIndicatorDoor, peekPendingIndicatorDoor,
+  PENDING_TTL_MS, clearPendingIndicatorDoor, onIndicatorDoor, peekPendingIndicatorRequest,
   pickChartApi, runIndicatorDoor,
 } from './indicatorDoors'
 
@@ -21,10 +21,10 @@ export default function useIndicatorDoors(chartApiByIdRef, activeChartRef) {
     const stop = () => { if (timer != null) { clearTimeout(timer); timer = null } }
     const attempt = () => {
       timer = null
-      const door = peekPendingIndicatorDoor()
-      if (!door) return
+      const req = peekPendingIndicatorRequest()
+      if (!req) return
       const api = pickChartApi(chartApiByIdRef?.current, activeChartRef?.current)
-      const answer = runIndicatorDoor(door, api)
+      const answer = runIndicatorDoor(req.door, api, req.open)
       if (answer === 'opened' || answer === 'refused') { clearPendingIndicatorDoor(); return }
       tries += 1
       if (tries >= maxTries) { clearPendingIndicatorDoor(); return }

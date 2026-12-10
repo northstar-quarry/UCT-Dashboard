@@ -5,11 +5,13 @@
 // docs/pine/PHASE3-RUNTIME-PLAN.md 3.5 / 3.6 item 3 / section 5 row A.
 //
 //   F1  Pine 6 re-reads a `for` loop's `to` bound before every pass; this lane
-//       reads it once. The two agree when no pass can move the bound, so that
-//       is served; a v6 body that CAN move it is refused by name (standing
-//       ruling 2: no capture pins the per-pass rule yet,
-//       docs/pine/capture-queue-2026-10-31-wsa-for-bound.md). Up to v5 the
-//       bound is read once, as here, and the same script is served.
+//       reads it once where no pass can move the bound. ⭐ CENSUS-RT-LOOP: a v6
+//       body that CAN move it is now served by re-reading the bound before each
+//       pass, per the Pine v6 User Manual (Loops: "dynamically evaluates the
+//       `to_num` value at the start of every iteration"; "the direction does not
+//       change across iterations"). Still refused: a loop with a `by` step (its
+//       re-reading is not stated), a bound over a possible `slice` view, a loop
+//       in a function body over a parameter. Up to v5 the bound is read once.
 //   F2  `runtime.error(…)` as a statement: lowered, silent where not reached,
 //       the run's own stop where reached.
 //   F3  refusal sentences no longer claim a capability is missing that exists.
@@ -54,12 +56,20 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(run(v5 + MOVING)).toEqual(Array(N).fill(4))
   })
 
-  it('⛔⛔ v6: the body writes the bound\'s name — refused by name, never 4 passes', () => {
-    const r = refusalOf(v6 + MOVING)
+  it('⭐⭐ v6: the body writes the bound\'s name — re-read each pass: 6 passes, never 4', () => {
+    // i=0 (to 3), i=1 sets n=5, then i=2..5 against the new bound: six passes
+    expect(run(v6 + MOVING)).toEqual(Array(N).fill(6))
+  })
+
+  it('⛔ v6: the same loop with a `by` step keeps the refusal (whether `by` is re-read is not stated)', () => {
+    const r = refusalOf(v6 + MOVING.replace('for i = 0 to n', 'for i = 0 to n by 1'))
     expect(r.guard).toBe('runtime:loop')
     expect(r.message).toMatch(/Pine 6 re-reads/)
-    expect(r.message).toMatch(/writes `n`/)
-    expect(r.line).toBe(5)
+  })
+
+  it('⭐ v6: the direction is the entry one — lowering the bound below the counter ends the loop', () => {
+    // i=0 (to 3): s=1, n:=-1 → the next test (i=1 <= -1) fails: one pass, never a count down
+    expect(run(`${v6}n = 3\ns = 0.0\nfor i = 0 to n\n    s += 1\n    n := -1\nplot(s)\n`)).toEqual(Array(N).fill(1))
   })
 
   it('⭐ v6: a bound no pass can move is served, and agrees with the read-once count', () => {
@@ -82,12 +92,12 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(run(src)).toEqual(Array(N).fill(3))
   })
 
-  it('⛔⛔ v6: `array.size(a)` bound with a body that pushes — refused by name', () => {
+  it('⭐⭐ v6: `array.size(a)` bound with a body that pushes — the walk grows with the array', () => {
+    // bar 0: [1] → pass 0 pushes (size 2), pass 1 pushes (size 3), pass 2 reads the third 1: s = 3.
+    // Later bars: the `var` array holds three 1s and nothing pushes: s = 3.
     const src = `${v6}var a = array.new_float(0)\nif bar_index == 0\n    array.push(a, 1)\n`
       + 's = 0.0\nfor i = 0 to array.size(a) - 1\n    s += array.get(a, i)\n    if array.size(a) < 3\n        a.push(1)\nplot(s)\n'
-    const r = refusalOf(src)
-    expect(r.guard).toBe('runtime:loop')
-    expect(r.message).toMatch(/changes an array \(`array\.push`\)/)
+    expect(run(src)).toEqual(Array(N).fill(3))
   })
 
   it('⭐ v6: a size-only bound with a body that SETS elements (the length never moves) — served', () => {
@@ -96,11 +106,10 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(run(src)).toEqual(Array(N).fill(12))
   })
 
-  it('⛔⛔ v6: an element bound (`array.get(a, 0)`) with a body that sets that element — refused', () => {
+  it('⭐⭐ v6: an element bound (`array.get(a, 0)`) with a body that sets that element — 6 passes', () => {
+    // pass 0 against 3 sets the bound to 5: passes 0..5
     const src = `${v6}a = array.from(3.0)\nfloat s = 0.0\nfor i = 0 to array.get(a, 0)\n    s += 1\n    array.set(a, 0, 5.0)\nplot(s)\n`
-    const r = refusalOf(src)
-    expect(r.guard).toBe('runtime:loop')
-    expect(r.message).toMatch(/changes an array \(`array\.set`\)/)
+    expect(run(src)).toEqual(Array(N).fill(6))
   })
 
   it('⛔ CONTROL — v5: a body that grows the array its bound reads walks the entry size once', () => {
@@ -129,20 +138,17 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(r.guard).toBe('runtime:loop')
   })
 
-  it('⛔⛔ v6: `b = a` makes two names ONE array — pushing through `b` moves `array.size(a)`: refused', () => {
+  it('⭐⭐ v6: `b = a` makes two names ONE array — pushing through `b` grows the walk over `a`', () => {
+    // [1, 2]: passes 0 and 1 push (size 4), passes 2 and 3 run against the grown bound: 4
     const src = `${v6}a = array.from(1.0, 2.0)\nb = a\nfloat s = 0.0\nfor i = 0 to array.size(a) - 1\n`
       + '    s += 1\n    if array.size(b) < 4\n        array.push(b, 9.0)\nplot(s)\n'
-    const r = refusalOf(src)
-    expect(r.guard).toBe('runtime:loop')
-    expect(r.message).toMatch(/changes an array/)
+    expect(run(src)).toEqual(Array(N).fill(4))
   })
 
-  it('⛔⛔ v6: two names unpacked from one tuple may hold ONE array — refused', () => {
+  it('⭐⭐ v6: two names unpacked from one tuple holding ONE array — the walk grows with it', () => {
     const src = `${v6}f() =>\n    x = array.from(1.0, 2.0)\n    [x, x]\n[a, b] = f()\ns = 0.0\n`
       + 'for i = 0 to array.size(a) - 1\n    s += 1\n    if array.size(b) < 4\n        array.push(b, 9.0)\nplot(s)\n'
-    const r = refusalOf(src)
-    expect(r.guard).toBe('runtime:loop')
-    expect(r.message).toMatch(/changes an array/)
+    expect(run(src)).toEqual(Array(N).fill(4))
   })
 
   it('⛔⛔ v6: an array reached through a function parameter is never told apart — refused', () => {
@@ -153,12 +159,10 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(r.message).toMatch(/Pine 6 re-reads/)
   })
 
-  it('⛔⛔ v6: a function called in the body that pushes to the bound\'s array — refused by name', () => {
+  it('⭐⭐ v6: a function called in the body that pushes to the bound\'s array — the walk grows', () => {
     const src = `${v6}grow(x) =>\n    array.push(x, 9.0)\n    0\na = array.from(1.0, 2.0)\nfloat s = 0.0\n`
       + 'for i = 0 to array.size(a) - 1\n    s += 1\n    if array.size(a) < 4\n        grow(a)\nplot(s)\n'
-    const r = refusalOf(src)
-    expect(r.guard).toBe('runtime:loop')
-    expect(r.message).toMatch(/calls a function/)
+    expect(run(src)).toEqual(Array(N).fill(4))
   })
 
   it('⭐ v6: a function called in the body that only computes — served (the dual-view shape)', () => {
@@ -167,11 +171,10 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(run(src)).toEqual(Array(N).fill(6))
   })
 
-  it('⛔⛔ v6: a field bound with a body that writes a field — refused by name', () => {
+  it('⭐⭐ v6: a field bound with a body that writes a field — re-read: 2 passes', () => {
+    // pass 0 (to 3) sets b.n = 1: passes 0 and 1. The `var` keeps 1 on later bars: 2 again.
     const src = `${v6}type Box\n    float n = 3\nvar b = Box.new()\ns = 0.0\nfor i = 0 to b.n\n    s += 1\n    b.n := 1\nplot(s)\n`
-    const r = refusalOf(src)
-    expect(r.guard).toBe('runtime:loop')
-    expect(r.message).toMatch(/writes a field/)
+    expect(run(src)).toEqual(Array(N).fill(2))
   })
 
   it('⛔ CONTROL — the same field loop in v5 is served (bound read once)', () => {

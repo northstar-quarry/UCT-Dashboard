@@ -15,9 +15,10 @@
 // EXACTLY: the exchange's (`syminfo.timezone`, which on this platform is
 // America/New_York, the zone every clock column already reads), the IANA name
 // "America/New_York" itself, and a FIXED UTC/GMT offset ("UTC", "GMT+0",
-// "UTC-5", "GMT+0530", "GMT+5:30"), which is arithmetic on the instant. Any
-// other IANA name is refused by the front end by name — answering a Tokyo
-// question with New York hours would be wrong by a fixed offset and look right.
+// "UTC-5", "GMT+0530", "GMT+5:30"), which is arithmetic on the instant; and
+// (census-fn2) any other IANA `Area/Location` name, read from the IANA database
+// the JS engine ships — never New York hours for a Tokyo question. A name the
+// database does not hold is refused by the front end by name.
 //
 // ⛔ NO CLOCK READ, NO MODULE STATE BEYOND A BOUNDED CACHE — the VM's purity
 // contract (`vm.js:19-22`). `Intl.DateTimeFormat` is a pure function of its input.
@@ -38,7 +39,7 @@ export function canonicalZone(text) {
   if (s === '' || s === 'America/New_York' || s === 'US/Eastern') return 'exchange'
   if (s === 'UTC' || s === 'GMT' || s === 'Etc/UTC' || s === 'Etc/GMT' || s === 'Z') return 'fixed:0'
   const m = /^(?:UTC|GMT)\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/.exec(s)
-  if (!m) return null
+  if (!m) return ianaFormatter(s) === null ? null : `iana:${s}`
   const h = Number(m[2])
   const mi = m[3] === undefined ? 0 : Number(m[3])
   if (h > 14 || mi > 59) return null
@@ -90,9 +91,57 @@ function shiftedParts(ms, offsetMin) {
     h: d.getUTCHours(), min: d.getUTCMinutes(), sec: d.getUTCSeconds() }
 }
 
+// ⭐ ENGINE NUMBER PENDING (census-fn2) — ANY OTHER IANA ZONE, READ FROM THE IANA DATABASE THE
+// JS ENGINE SHIPS (`Intl.DateTimeFormat`), the database TradingView's zones are named from
+// ("Europe/Sofia", "Asia/Tokyo"). Only an `Area/Location` name the database accepts; an
+// abbreviation ("EST", "CET") stays refused — it is not a zone name Pine documents.
+// Canonicalised as `iana:<name>`. New York keeps its own path (`'exchange'`) untouched.
+const IANA_NAME = /^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+$/
+const IANA_FMT = new Map()
+function ianaFormatter(name) {
+  if (typeof Intl === 'undefined' || !IANA_NAME.test(name)) return null
+  if (IANA_FMT.has(name)) return IANA_FMT.get(name)
+  let f = null
+  try {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: name, hourCycle: 'h23', year: 'numeric', month: 'numeric',
+      day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', weekday: 'short',
+    })
+  } catch { f = null }
+  if (IANA_FMT.size < 64) IANA_FMT.set(name, f)
+  return f
+}
+/** Wall-clock parts of an instant in an IANA zone, or null. Read at the exact second:
+ *  a zone's offset need not be whole hours (Asia/Kolkata), so no hour cache. */
+function ianaParts(ms, name) {
+  const f = ianaFormatter(name)
+  if (f === null || !Number.isFinite(ms)) return null
+  const at = Math.floor(ms / 1000) * 1000
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return null
+  const p = { y: 0, m: 0, d: 0, wd: 0, h: 0, min: 0, sec: 0 }
+  for (const part of f.formatToParts(d)) {
+    if (part.type === 'year') p.y = Number(part.value)
+    else if (part.type === 'month') p.m = Number(part.value)
+    else if (part.type === 'day') p.d = Number(part.value)
+    else if (part.type === 'weekday') p.wd = WEEKDAY[part.value] ?? 0
+    else if (part.type === 'hour') p.h = Number(part.value) % 24
+    else if (part.type === 'minute') p.min = Number(part.value)
+    else if (part.type === 'second') p.sec = Number(part.value)
+  }
+  return p
+}
+/** Minutes east of UTC an IANA zone keeps at an instant, or NaN. */
+function ianaOffsetMin(ms, name) {
+  const p = ianaParts(ms, name)
+  if (p === null) return NaN
+  return Math.round((wallAsUtc(p.y, p.m, p.d, p.h, p.min, p.sec) - Math.floor(ms / 1000) * 1000) / 60000)
+}
+
 const partsIn = (ms, zone) => {
   if (zone === 'exchange') return nyParts(ms)
   if (typeof zone === 'string' && zone.startsWith('fixed:')) return shiftedParts(ms, Number(zone.slice(6)))
+  if (typeof zone === 'string' && zone.startsWith('iana:')) return ianaParts(ms, zone.slice(5))
   return null
 }
 
@@ -114,6 +163,17 @@ export function timestampMs(zone, y, mo, d, h, mi, s) {
   const wall = wallAsUtc(Y, MO, D, H, MI, S)
   if (!Number.isFinite(wall)) return NaN
   if (typeof zone === 'string' && zone.startsWith('fixed:')) return wall - Number(zone.slice(6)) * 60000
+  if (typeof zone === 'string' && zone.startsWith('iana:')) {
+    // The same rules as New York's below, for any zone: the wall time read back by
+    // exactly one offset is that instant; by two (a fall-back hour), the EARLIER; by
+    // none (a spring-forward gap), the offset in force BEFORE the change.
+    const name = zone.slice(5)
+    const before = ianaOffsetMin(wall - 86400000, name)
+    const offs = [...new Set([before, ianaOffsetMin(wall, name), ianaOffsetMin(wall + 86400000, name)])]
+    if (!offs.every(Number.isFinite)) return NaN
+    const hits = offs.map((o) => wall - o * 60000).filter((c) => ianaOffsetMin(c, name) * 60000 === wall - c)
+    return hits.length ? Math.min(...hits) : wall - before * 60000
+  }
   if (zone !== 'exchange') return NaN
   // ⭐ New York is UTC-4 or UTC-5 at every instant this engine draws; exactly one
   // candidate reads the wall time back unless it is the fall-back hour (both do:

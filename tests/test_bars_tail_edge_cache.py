@@ -23,7 +23,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 TIER = ROOT / "api" / "bars_api_main.py"
 TAIL_JS = ROOT / "edge" / "bars-edge-router" / "tail.js"
 
-CHART_PARAMS = ["ticker", "tf", "bars", "since", "to", "warm", "session"]
+#: Re-judged 2026-12-09: `rth_rows` (api/services/bars_rth_window.py) is a chart parameter like `bars`: it names how many
+#: rows the answer holds (counted in regular-session rows), is no identity, and the edge keys its copy on it.
+CHART_PARAMS = ["ticker", "tf", "bars", "since", "to", "warm", "session", "rth_rows"]
 #: Re-judged 2026-11-29 (zero-network F, api/services/bars_tail_split.py): `after` and `split` only reshape the SAME
 #: computed answer (drop rows at or before `after`, add `complete_t`). They are URL parameters, not identity, and they
 #: never reach `serve_bars_http` (the answer is computed from CHART_PARAMS alone; rail below).

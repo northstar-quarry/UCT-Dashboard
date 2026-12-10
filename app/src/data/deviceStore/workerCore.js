@@ -9,11 +9,14 @@
 //   {id, op:'why', sym, tf}             → {id, ok, res: 'ok' | 'seed-only:<rule>' | <rule> | null}  diagnostics
 //                                         (engine.why: the rule behind what 'read' answers; null: no engine yet)
 //   {id, op:'info'}                     → {id, ok, res: {tfs: {...}} | null}
+//   {id, op:'ds'}                       → {id, ok, res: {supported, held, noRoom, gap} | {supported: false} | null}
 //   {id, op:'ingest', manifestUrl, recheck?, inView?} → {id, ok, res: {status}}   (the LEADER ingests, whichever tab asked)
 //                                         status: 'started' | 'running' (one ingest at a time) | 'fresh' (a RE-CHECK
 //                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5)
 //                                         inView: the timeframes of the page's charts on screen (the FIRST SEED,
 //                                         DOWNLOAD_JITTER_MS); an ask without it changes nothing of an ingest
+//   `skew` on any ask (2026-12-08): the page's server time minus its clock (lib/serverClock.serverSkewMs), when known;
+//                                         the leader keeps the newest and reads the server's time with it (`clock`)
 //   `urgent: true` on a read: the page's URGENT lane (the member's own ask, client.js TWO LANES); only such a read
 //                                         pauses a pack download (DOWNLOAD_QUIET_MS)
 //   `ext: false` on a read / readMany / why / ingest: this page's browser switched the EXT packs off (client.js
@@ -21,6 +24,16 @@
 //   {id, op:'live', visible}            → {id, ok, res: {status}}   TODAY's bars (liveFeed.js): the LEADER
 //                                         starts the minute-frame feed once (after the seed's ingest when
 //                                         one is running), and every call reports the app's visibility
+//                                         `atOpen: true` (client.js, at page open): a seed that serves starts the
+//                                         feed NOW (FEED_AT_OPEN below)
+//                                         `openedAt` / `sentAt` (wall ms): the page's navigation start and when it sent
+//                                         the ask (diagnostics only: liveTiming)
+//   {id, op:'liveTiming'}               → {id, ok, res: {through, day, gate, catchUps, urgentAtYield} | null}  diagnostics
+//                                         (2026-12-08): when the feed was asked and started, the consumer's timed
+//                                         catch-ups (lib/minuteFrames/consumer.js), the overlay's `through` now, and how
+//                                         many replay slices yielded with an urgent read in flight (FEED_AT_OPEN below)
+//   `urgent: true` on a read: the member's own ask (client.js TWO LANES); the feed's replay yields every slice (a new
+//                                         task) and never waits on such a read's I/O (FEED_AT_OPEN below)
 // Worker → page, unsolicited:
 //   {type:'status', role, supported, info}      this worker became the leader (and opened the files)
 //   {type:'event', event:{type:'gen', tf, build}} a new generation of `tf` was committed (any tab)
@@ -33,8 +46,10 @@ import { createDeviceEngine } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
-import { workerServesTf, PACK_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, tfOfSlot } from './tfs'
+import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
+import { OFFSET_MAX_MS } from '../../lib/serverClock'
+import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
 
 /**
  * ⭐ A LONG-LIVED PAGE RE-CHECKS THE SEED (review of #2537, M2). Each page asks for an ingest when it loads, and while
@@ -127,10 +142,31 @@ export function transferablesOf(res) {
  *  has been asked for FEED_QUIET_MS, at most FEED_QUIET_MAX_MS (the page-load start already waits for the page's own
  *  idle: client.js, the catch-up gate). Until it runs, a read is what it was before the seed landed. */
 export const FEED_QUIET_MS = 2500
+/** A tab whose pages have not posted a skew for this long no longer counts in the median (a closed tab). */
+export const SKEW_TAB_MAX_AGE_MS = 10 * 60_000
 export const FEED_QUIET_MAX_MS = 90_000
+/**
+ * ⭐ (2026-12-08) THE PAGE-OPEN FEED (client.js FEED_AT_OPEN_KEY). Measured on production in market hours (4 runs): the first
+ * list visits that missed 60 ms were device copies refused not-fresh, all in the first ~33 s after the page opened, while the
+ * same browser later painted 94 typed switches from the device. The feed's catch-up (mid-session: head.json, today.bin, the
+ * replay) began only after the first chart paint, an idle period, the ingest in flight and FEED_QUIET_MS of no chart read: a
+ * member who opens the page and starts clicking holds it off for as long as they click (up to FEED_QUIET_MAX_MS). So a page's
+ * ask made at OPEN (`atOpen`) starts the feed at once when the seed held already serves (engine.serves): the catch-up runs
+ * while the member's first charts paint, instead of after them.
+ * ⭐ THE MEMBER'S OWN READ STILL GOES FIRST, task by task: the replay gives the thread back every slice (consumer.js
+ * loadToday: a 0 ms timer, a new task), so a read whose message or pack-open answer is waiting runs within one slice.
+ * ⛔ (2026-12-09, the RTH A/B of #4313) THE REPLAY NEVER WAITS ON A READ THAT IS WAITING ON I/O. Its yield used to also
+ * hold off while any URGENT read was in flight, up to 250 ms per slice: a read in flight is almost always waiting on its
+ * timeframe's or ext pack's open (I/O, not this thread), so mid-session every member click held the today.bin replay (~1 s
+ * of work, ~125 slices of 8 ms) a quarter-second per slice, the overlay stayed behind the clock for seconds, and the
+ * device copies were refused (the mechanism read from the code for the A/B's B side: 28 `held:rest/missing` warm records
+ * against A's 2, warm 20/76 against 100/100; to be re-measured).
+ * `urgentAtYield` (diagnostics) counts the slices that yielded with an urgent read in flight.
+ * Unchanged: a first seed, a seed that does not serve, a hidden page and a re-sync wait as before (_startFeedWhenQuiet).
+ */
 
 export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, tabId, timeoutMs = 300, setTimer, clearTimer, liveOpts = {}, engineOpts = {},
-  now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, jitterMs = 0, random = Math.random,
+  now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, successorMs = SUCCESSOR_RECHECK_MS, jitterMs = 0, random = Math.random,
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
   quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -147,8 +183,66 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
+  let lastAsk = null         // (2026-12-09) the last page's ingest ask {manifestUrl, ext}: what a successor look re-asks
+  let ethOn = false          // a page asked for the extended-hours packs (extHours.js): today's extended bars are kept
+  let ethManifest = false    // ...and their manifest has been asked for since
+  let ethLoading = false     // ...and their packs are being taken in (the feed never waits for that: _live)
+  let ethNext = false        // ...or asked for while an ingest ran: theirs goes as soon as it ends
   let extOff = null          // why the last ingest asked for no ext pack: 'save-data' | 'page' (the page's switch) | null
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
+  /** (2026-12-08) The feed's gate, timed (diagnostics: liveTiming). Wall ms (`now`), so a page's navigation start compares.
+   *  openedAt: the page's navigation start; sentAt: the page sent its first 'live' ask; askedAt: the leader took it (after
+   *  its engine opened: serve awaits `ready`); askAtOpen: that ask was the page-open one; startedAt / startedBy: the feed's
+   *  start ('page-open': FEED_AT_OPEN | 'quiet': _startFeedWhenQuiet). */
+  const gate = { openedAt: null, sentAt: null, askedAt: null, askAtOpen: null, startedAt: null, startedBy: null }
+  let urgentBusy = 0         // URGENT reads in flight now (diagnostics only: never waited for, see the header)
+  let urgentAtYield = 0      // replay slices that yielded with one in flight (diagnostics)
+
+  /** The replay's yield (consumer.js `yieldTo`): a new task, nothing more (the header: never a wait on a read's I/O). */
+  async function _yieldBehindUrgent() {
+    if (urgentBusy > 0) urgentAtYield++
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  /** Start the feed (every start goes through here, so the gate's timing names what started it). */
+  function _feedStart(by) {
+    if (!feed || feed.running()) return
+    if (gate.startedAt == null) { gate.startedAt = now(); gate.startedBy = by }
+    feed.start()
+  }
+
+  let skew = 0               // the server's time minus this browser's clock: the median of the tabs' latest (ms)
+  const skews = new Map()    // tab -> { k, at }: each tab's latest skew and when it came (`now`)
+  let clockLast = -Infinity  // the newest time `clock` answered (never backwards once a skew is known)
+
+  /**
+   * ⭐ (2026-12-08) THE SERVER'S CLOCK, IN THE WORKER. A worker hears no answer's `Date` header of the page's, so its pages
+   * post what they learned (`skew`, lib/serverClock.serverSkewMs) with every ask, and the leader reads them. The
+   * minute feed asks for the minute the SERVER has published by it, and the engine's ET day (the split guard, the absent
+   * list) is the server's: on a member clock 48 s fast the feed asked every minute ~41 s before it ended and retried every
+   * 2 s until it existed; 48 s slow, it read each minute 48 s late, so the copy's `through` lagged the server's buckets
+   * (refused by the page's rule, which reads the server's clock). Until a page knows it: 0, the member's clock, as before.
+   * The local durations (the manifest re-check, the quiet page, the visibility window) keep `now` / `quietClock`.
+   * ⛔ (review of #4330) NEVER A FLIP BETWEEN TABS, NEVER BACKWARDS. Every tab of the browser reads the same wall clock, so
+   * their estimates differ only by their sampling noise (a Date header counts whole seconds): the skew is the MEDIAN of
+   * each tab's latest (a tab silent for SKEW_TAB_MAX_AGE_MS drops out), never the newest of any tab, and the clock never
+   * answers less than it did (as lib/serverClock.serverNow: before a skew is known it is the member's clock exactly, and
+   * is recorded, so the first skew cannot step it back either). A step back across midnight ET was a new day twice (the
+   * feed's day reset, its rollup cleared).
+   */
+  const clock = () => {
+    const t = now() + skew
+    if (t > clockLast) clockLast = t
+    return skews.size ? clockLast : t
+  }
+  function _noteSkew(k, tab) {
+    if (typeof k !== 'number' || !Number.isFinite(k) || Math.abs(k) > OFFSET_MAX_MS) return
+    const at = now()
+    skews.set(String(tab ?? ''), { k, at })
+    for (const [t, e] of skews) if (!(at - e.at <= SKEW_TAB_MAX_AGE_MS)) skews.delete(t)
+    const ks = [...skews.values()].map((e) => e.k).sort((a, b) => a - b)
+    const mid = ks.length >> 1
+    skew = ks.length % 2 ? ks[mid] : (ks[mid - 1] + ks[mid]) / 2
+  }
 
   /** Tell every page of the site that a minute file is in the browser's cache (lib/minuteFrames/applied.js): only for
    *  a frame the feed read as its own minute file, never for one replayed from today.bin. It changes nothing here: the
@@ -179,7 +273,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     const run = () => {
       if (!feed) return
       if (feed.running()) { if (quietResync) { quietResync = false; feed.resync('seed', { force: true }) } }
-      else if (_seedServes()) { quietResync = false; feed.start() }
+      else if (_seedServes()) { quietResync = false; _feedStart('quiet') }
     }
     if (quietStart || !feed) return
     const t0 = quietClock()
@@ -197,25 +291,68 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     try { overlay?.clear() } catch { /* cleared */ }
   }
 
+  /** (2026-12-09, successor.js) Is tonight's build due (the held main files are older than the session whose build may be
+   *  out by now)? Then the manifest is re-checked every `successorMs` instead of `recheckMinMs`. */
+  function _successorDue() {
+    try { return typeof engine?.heldAsof === 'function' && successorDue(engine.heldAsof(), clock()) } catch { return false }
+  }
+  const _recheckBound = () => (_successorDue() ? Math.min(successorMs, recheckMinMs) : recheckMinMs)
+
+  /** (2026-12-09) A visible page's report (its 60 s beat, or becoming visible): while the successor is due, the leader
+   *  looks for it (a re-check, so at most once per `successorMs`; one ingest at a time; never for a hidden page). */
+  function _lookForSuccessor() {
+    if (!lastAsk || ingesting || !_successorDue() || now() - lastManifestAt < _recheckBound()) return
+    _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext, lastAsk.eth).catch(() => {})
+  }
+
+  /** A page wants the extended-hours copies: the overlay keeps today's extended bars from now on, and a feed already
+   *  running replays the day so that it holds them from 04:00. */
+  function _noteEth(req) {
+    if (req?.eth !== true || ethOn) return
+    ethOn = true
+    if (!overlay) return
+    overlay.setEth(true)
+    if (feed?.running()) _startFeedWhenQuiet({ resync: true })
+  }
+
+  /** The extended-hours packs, after everything of the main manifest: their own manifest, beside it (`eth/latest.json`). A
+   *  server that publishes none answers 404: nothing. */
+  async function _ingestEth(manifestUrl) {
+    const url = new URL('eth/latest.json', manifestUrl).href
+    const r = await fetchFn(url, { credentials: 'same-origin', cache: 'no-cache' })
+    if (!r.ok) return []
+    const m = await r.json()
+    if (!engine || !m || m.v !== 1 || m.kind !== 'ffseed' || m.session !== 'eth' || !m.build || !m.tfs) return []
+    return engine.ingestEth(m, { base: url })
+  }
+
   /** The leader's live feed: created once, started only once a seed file is held, after any ingest in
    *  flight (so the overlay knows the seed's symbols); the app's visibility recorded on every ask. */
-  function _live(visible) {
+  function _live(visible, { atOpen = false, openedAt = null, sentAt = null } = {}) {
     if (!engine) return { status: 'unsupported' }
+    if (gate.askedAt == null) { gate.askedAt = now(); gate.askAtOpen = atOpen === true; gate.sentAt = Number.isFinite(sentAt) ? sentAt : null }
+    if (gate.openedAt == null && Number.isFinite(openedAt)) gate.openedAt = openedAt
     if (!feed) {
       const nameOf = (sym) => engine.seedName(sym)
-      overlay = createLiveOverlay({ nameOf })
+      overlay = createLiveOverlay({ nameOf, eth: ethOn })
       engine.attachLive(overlay)
-      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, ...liveOpts })
+      const consumerOpts = { yieldTo: _yieldBehindUrgent, ...(liveOpts.consumerOpts || {}) }
+      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
     _feedCheck()
+    // ⭐ FEED_AT_OPEN: the page's ask at open starts a feed whose seed serves now (a hidden page waits: its feed would not poll)
+    // (its consumer loads asynchronously: nothing below, which would queue a second, quiet start behind it)
+    if (atOpen === true && visible && !feed.running() && _seedServes()) { _feedStart('page-open'); return { status: 'starting' } }
     // (a seed that serves starts the feed at once while the ingest only waits out its jitter: a new build then
     // resyncs it, _kickIngest; otherwise after the ingest in flight, so the overlay knows the seed's symbols)
     if (!feed.running()) {
-      if (jittering && _seedServes()) _startFeedWhenQuiet()
+      if ((jittering || ethLoading) && _seedServes()) _startFeedWhenQuiet()
       else Promise.resolve(ingesting).then(() => { if (_seedServes()) _startFeedWhenQuiet() }).catch(() => {})
     }
-    return { status: feed.running() ? 'running' : (ingesting || _seedServes() ? 'starting' : _seedHeld() ? 'seed-refused' : 'no-seed') }
+    const out = { status: feed.running() ? 'running' : (ingesting || _seedServes() ? 'starting' : _seedHeld() ? 'seed-refused' : 'no-seed') }
+    if (visible) _lookForSuccessor()   // (after the answer: what the page is told is the state it asked about)
+    return out
   }
 
   /** ⭐ (2026-12-08) WHY IS A PACK NOT HERE: what is held (packs, bytes), the free-space verdict (engine.space: the PC's
@@ -228,18 +365,41 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return { ...engine.space(), extOff, missing }
   }
 
+  /** ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FACTS (client.dsOf): the main packs held, those not held for want of
+   *  room (the engine's own marker, `ingestBlocked`, or the last ingest's 'no-room'), and whether the minute feed has a
+   *  regular-session hole today (live.js `gapRth`: the overlay then serves no intraday copy). Small on purpose: the page
+   *  asks at most once a minute, and every byte of the answer is copied between threads. Field data only. */
+  function _dsFacts() {
+    const tfs = engine.info().tfs
+    const held = Object.keys(tfs)
+    const noRoom = []
+    for (const tf of FILE_TFS) {
+      if (tfs[tf]) continue
+      let blocked = false
+      try { blocked = !!engine.ingestBlocked(tf) } catch { blocked = false }
+      if (blocked || (lastIngest || []).some((r) => r && r.status === 'no-room' && r.ext !== true && String(r.tf) === tf)) noRoom.push(tf)
+    }
+    let gap = false
+    try { gap = overlay?.state?.().gapRth === true } catch { gap = false }
+    return { supported: true, held, noRoom, gap }
+  }
+
   function _withBuild(cols, tf) {
     if (!cols) return null
     cols.build = engine.buildOf(tf, cols.ext === true)
     return cols
   }
 
-  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true) {
+  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false) {
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? FIRST_SEED_TFS.filter((tf) => inView.includes(tf)) : []
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait)
+    if (ingesting && eth === true && !ethManifest) ethNext = true   // (never dropped until the next re-check, half an hour on)
     if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
-    if (recheck && now() - lastManifestAt < recheckMinMs) return { status: 'fresh' }
+    if (typeof manifestUrl === 'string' && manifestUrl) lastAsk = { manifestUrl, ext, eth }
+    // (the first ask for the extended-hours packs goes whenever the last manifest was read: it did not ask for them)
+    const firstEth = eth && !ethManifest
+    if (recheck && !firstEth && now() - lastManifestAt < _recheckBound()) return { status: 'fresh' }
     const blocked = engine.ingestBlocked()
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
@@ -248,6 +408,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     let saveData = false
     try { saveData = connection()?.saveData === true } catch { saveData = false }
     const useExt = ext !== false && !saveData
+    const useEth = eth === true && !saveData
+    if (useEth) ethManifest = true
     extOff = ext === false ? 'page' : saveData ? 'save-data' : null
     ingesting = (async () => {
       const r = await fetchFn(manifestUrl, { credentials: 'same-origin', cache: 'no-cache' })
@@ -307,6 +469,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (!engine) return [{ status: 'error', error: 'closed' }]
       const done = first.filter((r) => r.status === 'ingested')
       const rest = await engine.ingestAll(manifest, { base: manifestUrl, ext: useExt })
+      if (useEth) {
+        ethLoading = true
+        try { rest.push(...await _ingestEth(manifestUrl)) } catch { /* the next re-check asks again */ } finally { ethLoading = false }
+      }
       return [...done, ...rest.filter((r) => !done.some((d) => d.tf === r.tf && (d.ext === true) === (r.ext === true)))]
     })().catch((e) => [{ status: 'error', error: String(e?.message || e) }])
       .then((out) => {
@@ -318,12 +484,18 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         _feedCheck()
         return out
       })
-      .finally(() => { ingesting = null })
+      .finally(() => {
+        ingesting = null
+        if (!ethNext) return
+        ethNext = false
+        if (!ethManifest && lastAsk) _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext, true).catch(() => {})
+      })
     return { status: 'started' }
   }
 
   // The leader's handler: this worker's own page and every follower tab come through here.
   async function serve(req) {
+    _noteSkew(req?.skew, req?.skewTab)   // (every ask that knew the server's clock: this page's and every follower tab's)
     // ⛔ NEVER A TIMEFRAME THE DEVICE DOES NOT SERVE (review of #2549, P2-L2): W / M from the device's D window lack the
     // period in progress and the depth (tfs.SERVED_TFS). The page stopped asking, but this is the LEADER: any tab asks it,
     // a tab still on the previous client (the deploy overlap) included. Its reads answer null, its diagnostics 'tf'.
@@ -335,37 +507,61 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
       // (review of #4332) a background warm (a list's neighbours) never pauses a download: only the member's own read
       if (req.op === 'read' && req.urgent === true) lastUrgentAt = lastReadAt
-      await made
-      if (!engine) return null
-      try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
-      // ⛔ A W / M ANSWER IS ITS OWN PACK'S ROWS OR NOTHING (tfs.PACK_TFS): with no such file held the engine can still
-      // derive one from its D window, and that is never sent to a page (review of #2549, P2-L2).
-      const packOnly = PACK_TFS.includes(String(req.tf))
-      // ⭐ THE EXT PACK (tfs.EXT_TFS): only a symbol the main pack does not hold waits for the ext pack's open, so a main
-      // pack's read is answered exactly when it was before the ext pack existed
-      const ext = req.ext !== false
-      const syms = req.op === 'read' ? [req.sym] : (req.syms || [])
-      if (ext && EXT_TFS.includes(String(req.tf)) && syms.some((s) => !engine.inMain(s, req.tf))) {
-        try { await engine.openExt(req.tf) } catch { /* an unreadable ext pack serves nothing */ }
-        if (!engine) return null
-      }
-      const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
-      return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
+      if (req.urgent !== true) return _serveRead(req)
+      urgentBusy++                                        // (diagnostics: urgentAtYield)
+      try { return await _serveRead(req) } finally { urgentBusy-- }
     }
     await ready
+    // (`ds`: no engine after the open is a browser with no OPFS sync access, the leader's `supported: false`)
+    if (req?.op === 'ds') return engine ? _dsFacts() : { supported: false }
     if (!engine || !req) return null
     switch (req.op) {
       case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
       // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
-      case 'ingest': if (req.disk) engine.setDisk(req.disk); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false)
-      case 'live': return _live(req.visible)
+      case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true)
+      case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt })
+      case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
       // (2026-12-06) the symbols the build proved have no intraday bars, as the engine vouches for them now (absentAll)
       case 'absent': return engine.absentAll()
+      case 'wmNamed': return engine.wmNamed()
       case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf, { ext: req.ext !== false })
       default: return null
     }
+  }
+
+  /** Diagnostics (FEED_AT_OPEN): the gate's timing, the consumer's timed catch-ups and the overlay's `through` now. */
+  function _liveTiming() {
+    let st = null
+    try { st = overlay ? overlay.state() : null } catch { st = null }
+    const through = st && st.lastMinute != null ? (st.lastMinute + 1) * 60 : null
+    let consumer = null
+    try { consumer = feed?.status()?.consumer ?? null } catch { consumer = null }
+    return {
+      now: now(), through, day: st?.day ?? null, running: !!feed?.running(), gate: { ...gate },
+      catchUps: consumer?.catchUps ?? [], urgentAtYield,
+    }
+  }
+
+  /** One read / readMany, as the leader answers it (serve). */
+  async function _serveRead(req) {
+    await made
+    if (!engine) return null
+    try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
+    // ⛔ A W / M ANSWER IS ITS OWN PACK'S ROWS OR NOTHING (tfs.PACK_TFS): with no such file held the engine can still
+    // derive one from its D window, and that is never sent to a page (review of #2549, P2-L2).
+    const packOnly = PACK_TFS.includes(String(req.tf))
+    // ⭐ THE EXT PACK (tfs.EXT_TFS): only a symbol the main pack does not hold waits for the ext pack's open, so a main
+    // pack's read is answered exactly when it was before the ext pack existed
+    const ext = req.ext !== false
+    const syms = req.op === 'read' ? [req.sym] : (req.syms || [])
+    if (ext && EXT_TFS.includes(String(req.tf)) && syms.some((s) => !engine.inMain(s, req.tf))) {
+      try { await engine.openExt(req.tf) } catch { /* an unreadable ext pack serves nothing */ }
+      if (!engine) return null
+    }
+    const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
+    return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
   }
 
   const xt = createCrossTab({
@@ -375,7 +571,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         const io = await makeIO()
         if (!io) { post({ type: 'status', role: 'leader', supported: false }); return }
         engine = createDeviceEngine({
-          io, fetchFn,
+          io, fetchFn, now: clock,
           // a pack download pauses while a chart read was asked within downloadQuietMs (engine.js; 0: never)
           busy: downloadQuietMs > 0 ? () => quietClock() - lastUrgentAt < downloadQuietMs : null,
           ...engineOpts,
@@ -400,8 +596,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const { id, op } = msg || {}
       if (id == null) return
       try {
-        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}) })
+        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+            ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })

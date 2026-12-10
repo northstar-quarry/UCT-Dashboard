@@ -1,5 +1,13 @@
 # Capture queue — 2026-10-31 P3 WS-A, the Pine 6 `for` bound (Q-A1)
 
+> **2026-12-09 — PARTLY LIFTED (census-rt-for-retest, coordinator ruling: pin from the User Manual).** The v6 User Manual,
+> Loops page, states the rule: the header "dynamically evaluates the `to_num` value at the start of every iteration", and
+> "the direction does not change across iterations". A v6 loop with no `by` step whose body moves its bound is now served
+> by re-reading the bound before each test with the entry direction (`lowerIr.js` STMT.FOR `retest`). STILL REFUSED, still
+> this queue's: a `by` step (the manual does not say whether it is re-read), a bound over a possible `slice` view, a loop in
+> a function body, a bound that calls the script's own function (re-run each pass), and the object door. The probe here
+> still grades the served rule when the rig runs.
+
 Branch `feat/pine-p3-wsa`. One new probe, `tools/visual_conformance/probes/vw-v6-for-bound.pine`,
 for the parent session to run on the live TradingView rig with `tools/vendor_harness/tv_capture.js`
 (same procedure as `docs/pine/capture-queue-2026-09-28.md`).

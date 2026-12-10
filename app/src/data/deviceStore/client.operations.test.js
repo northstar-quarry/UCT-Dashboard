@@ -191,7 +191,8 @@ describe("Z-1 a member's Off reaching this page load", () => {
     h.env.key = 'off'
     h.idleNow()
     expect(ops(h.w, 'ingest')).toEqual([])
-    expect(ops(h.w, 'live')).toEqual([])
+    // (the at-open ask went at the start, while the store was on: client.js FEED_AT_OPEN; the worker it asked is stopped below)
+    expect(ops(h.w, 'live').filter((m) => m.atOpen !== true)).toEqual([])
     expect(h.w.terminate).toHaveBeenCalledTimes(1)
     expect(h.env.periods).toEqual([])
     expect(h.onStop).toHaveBeenCalledTimes(1)

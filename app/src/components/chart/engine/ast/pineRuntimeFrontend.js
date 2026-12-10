@@ -95,7 +95,7 @@ import { strategyTaintSinks, strategyDisarmOf, requestNewestReachOf } from './st
 import {
   RUNTIME_SOURCES as MEMBER_SOURCES, textInputKindOf, textInputIsMemberSet, isTimeInputCall,
   timeInputDefaultOf, isTimeValue, isSessionString, constantVarsOf, foldConstantVarsIntoInputs, textInputVarsOf,
-  isTimeframeText, movedTimeframeServed, movedTimeframeRefusal,
+  isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
 import { TEXT_FNS, producesText, compileTimeFormat } from '../runtime/text.js'
 import { canonicalZone, dateStringMs, INSTANT_FIELDS } from '../runtime/clockFns.js'
@@ -404,6 +404,9 @@ export const RUNTIME_REFUSALS = Object.freeze({
   'runtime:directive': 'a compiler directive',
   'runtime:unbound': 'a name nothing in this script binds',
   'runtime:statement': 'a statement shape this front end does not recognise',
+  // ⭐⭐ PICK ON THE CHART (2026-12-10) — not a wall: a `confirm = true` input the member has not
+  // picked yet. TradingView runs nothing until the pick (Q-D5); neither does this lane.
+  'runtime:awaiting-pick': 'waiting for the member to pick a value on the chart',
   'runtime:declaration': 'a script that is not an indicator',
   // ⛔⛔ SPLIT OUT OF `runtime:declaration` BECAUSE THAT SENTENCE WAS FALSE FOR IT.
   // Measured over the committed corpus: 54 scripts stop at `runtime:declaration`,
@@ -1204,19 +1207,14 @@ export function naSeededSelfDeclaration(value, name) {
  *  named on `coral-trend-indicator-lazybear`: a fixed-coefficient recurrence whose
  *  input is ANOTHER recurrence, `pine:state` on `i2`/`i4`/`i6`).
  *
- *  ⛔⛔ ONLY WHEN EVERY SELF READ IS THE ONE-ARGUMENT `nz(name[k])` (or, since ATR-POS,
- *  `nz(name[k], 0)` with a literal zero fill), `k` a whole
- *  literal >= 1. Its bar-0 value is 0 under EITHER v1/v2 seed rule (`nz(na)` and
- *  `nz(0)` are both 0), so no unstated rule reaches an output. ⛔ NOT
- *  `nz(name[k], fill)` for any other fill: that reads `fill` if the series starts at `na` and 0 if it
- *  starts at 0, the question row W34-I4-S1 leaves open, so it is not rewritten and
- *  keeps master's answer (the host `accum`, which withholds the seed's window, or
- *  its `pine:state` refusal by name when the update never forgets). A bare self read
- *  (`col[1] == 1`, `a*close + b*x[1]`) leaves bar 0 to a rule the reference does
- *  not state for v1/v2 (does `na` propagate, or does the series start at 0?), so
- *  it is NOT rewritten: it keeps the host lane's `pine:state` refusal by name, and
- *  the capture-queue row W34-I4-S1 asks TradingView (named on
- *  `thelark-lma-v2-laguerre`, `col`, line 43). Never a guessed seed.
+ *  ⛔⛔ ONLY WHEN EVERY SELF READ IS A HISTORY READ `name[k]`, `k` a whole literal >= 1.
+ *  ⚰️ Until census wave 1 (2026-12-10) only `nz(name[k])` and `nz(name[k], 0)` were
+ *  rewritten (bar 0 is 0 under either seed rule); a bare read (`col[1] == 1`,
+ *  `a*close + b*x[1]`) and any other fill waited on capture row W34-I4-S1 (does a
+ *  v1/v2 self-reference start at `na`, or at 0?), keeping the host lane's
+ *  `pine:state`. That capture is committed and answers `na`, propagated, on every
+ *  probe row (see `guardedSelfRef`), which is the pair's own seed: so every history
+ *  read is rewritten now, and bar 0 is the witnessed one, never a guessed seed.
  *  ⛔ Top-level, single-line definitions of a name nothing else declares or
  *  reassigns; v1 (no pragma) and v2 only (v3 removed self-reference). The C18
  *  object door never calls this (master's answer stands there). */
@@ -1231,22 +1229,31 @@ export function v2SelfReferenceStatements(stmts, version) {
     if (nameTok) declared.set(nameTok.value, (declared.get(nameTok.value) || 0) + 1)
   }
   const isIdent = (t, v) => !!t && t.kind === 'ident' && (v === undefined || t.value === v)
-  /** Every read of `name` in `rhs` is a guarded history read; at least one exists.
-   *  ⭐⭐ ATR-POS (2026-11-19) — `nz(name[k], 0)`, the fill a LITERAL zero, is guarded too: its bar-0 value is 0
-   *  whether the series starts at `na` (the fill, 0) or at 0 (0), exactly the one-argument form's argument. Any other
-   *  fill still is not (it reads the fill or 0 by the seed rule). */
+  /** Every read of `name` in `rhs` is a HISTORY read `name[k]`, `k` a whole literal >= 1; at least one exists.
+   *  ⭐⭐ CENSUS WAVE 1 (2026-12-10, `pine:state`) — BARE, `nz(name[k])` AND `nz(name[k], fill)` ALIKE. The seed rule
+   *  this waited for is WITNESSED: capture W34-I4-S1 (`vw-w34-i4-v2-selfref-seed-spy-1d-2026-11-16`, our own v2 probe,
+   *  8,508 AMEX:SPY 1D bars from the listing) reads a v2 self-reference as a series that starts at `na` on bar 0 and
+   *  propagates it: `a = a[1] + 1` is `na` on every bar, `b = close > open ? 1 : b[1]` is `na` until the first up bar,
+   *  `c = c[1] == 0 ? 5 : 7` is 7 on bar 0, `d = na(d[1]) ? 1 : 2` is 1 then 2, and `nz(g[1], close)` takes its fill
+   *  on bar 0. That is exactly the `x = na` + `x := …` pair below, so the rewrite no longer needs `nz` to hide bar 0
+   *  (rail `runtime/__tests__/censusW1V2SelfRef.test.js` grades every plot of that capture, every bar).
+   *  ⛔ Still NOT: a read at offset 0 or a non-literal offset (`x[0]`, `x[n]`), or the name read without `[]`
+   *  (`x + 1`, `f(x)`), a member access (`x.y`): each keeps master's answer. */
   const guardedSelfRef = (rhs, name) => {
     let reads = 0
     for (let i = 0; i < rhs.length; i += 1) {
       if (!isIdent(rhs[i], name)) continue
       if (isPunct(rhs[i - 1], '.') || isPunct(rhs[i + 1], '.')) continue
       const k = rhs[i + 2]
-      const zeroFill = isPunct(rhs[i + 4], ',') && rhs[i + 5] && rhs[i + 5].kind === 'number' && rhs[i + 5].value === 0
-        && isPunct(rhs[i + 6], ')')
-      const guarded = isPunct(rhs[i - 1], '(') && isIdent(rhs[i - 2], 'nz') && !isPunct(rhs[i - 3], '.')
-        && isPunct(rhs[i + 1], '[') && k && k.kind === 'number' && Number.isInteger(k.value) && k.value >= 1
-        && isPunct(rhs[i + 3], ']') && (isPunct(rhs[i + 4], ')') || zeroFill)
-      if (!guarded) return false
+      const history = isPunct(rhs[i + 1], '[') && k && k.kind === 'number' && Number.isInteger(k.value) && k.value >= 1
+        && isPunct(rhs[i + 3], ']')
+      if (!history) return false
+      // ⛔ An `na()` TEST of the self read (`x = na(x[1]) ? na : U`, `iff(na(x[1]), …)`) keeps master's answer:
+      // engine 48 refuses that spelling `pine:cycle` by one sentence in every door (`naSeededSelfDeclaration`),
+      // and re-deciding it on the S1 capture is its own change, not this rewrite's.
+      // (only the `na` arm: `y = na(y[1]) ? 7.0 : U`, a stated seed, is rewritten as before)
+      if (isPunct(rhs[i - 1], '(') && isIdent(rhs[i - 2], 'na') && !isPunct(rhs[i - 3], '.') && isPunct(rhs[i + 4], ')')
+        && (isPunct(rhs[i + 5], '?') || isPunct(rhs[i + 5], ',')) && isIdent(rhs[i + 6], 'na')) return false
       reads += 1
     }
     return reads > 0
@@ -2033,6 +2040,34 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (r.skip) throw new RuntimeRefusal('runtime:statement', '`' + name + '` is a time input, and ' + r.skip, at)
     return { type: 'number', value: r.ms, tok: call.tok }
   }
+  // ⭐⭐ PICK ON THE CHART (2026-12-10) — a `confirm = true` time or price input (`runtimeInputs.js::
+  // pickOf`). TradingView creates no study until the member picks (capture Q-D5), so a run with
+  // bars and no picked value REFUSES `runtime:awaiting-pick` with the sentence the chart shows,
+  // never runs on the author's default (⚰️ `input.price(…, confirm = true)` used to). A picked
+  // value is read where any member value is: `bindTimeInput` below, the resolver's `inputs`.
+  // ⭐ A COMPILE CHECK (no bars: the member door's probe) computes no value, so the author's
+  // default stands in there — a time default this lane cannot read exactly stands in as 0 —
+  // and the door can mint the document the member then picks for.
+  const awaitingPickRefusal = (call, name, at) => {
+    const named = (call.args || []).find((a) => a && a.name === 'title')
+    const positional = (call.args || []).filter((a) => a && !a.name)[1]
+    const t = named ? named.value : positional ? positional.value : null
+    const label = t && t.type === 'string' && t.value ? t.value : name
+    return new RuntimeRefusal('runtime:awaiting-pick', awaitingPickSentence(label), at)
+  }
+  const bindPickInput = (call, name, at) => {
+    const pick = pickOf(call)
+    if (!pick) return call
+    if (inputs && typeof inputs === 'object' && Object.prototype.hasOwnProperty.call(inputs, name)
+      && inputs[name] !== undefined) return call
+    // "are there bars at all" (the count's class `none`, `buildBarCountClass`): a run waits, a compile check does not
+    if (bars.length > 0) throw awaitingPickRefusal(call, name, at)
+    if (pick !== 'time' || atObjectDoor) return call
+    const args = (call.args || []).filter((a, i) => !(a && a.name === 'confirm')
+      && !(a && !a.name && (call.args || []).filter((x) => x && !x.name).indexOf(a) === 5))
+    const r = timeInputDefaultOf({ ...call, args }, () => null)
+    return { type: 'number', value: r.skip ? 0 : r.ms, tok: call.tok }
+  }
   const diagnostics = { statements: 0, columns: 0, slots: 0, families: {} }
 
   // ⭐⭐ THE OBJECT PASS OWNS THE DRAWING when the caller supplies its trees.
@@ -2082,6 +2117,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
 
   let lexed
   try { lexed = lexPine(source) } catch (e) { return fail(e, diagnostics) }
+  /** ⭐ CENSUS-RT-LOOP — does this lowered expression call one of the script's own functions? */
+  const irCallsUserFn = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 200) return false
+    if (node.kind === EXPR.CALL) return true
+    for (const v of Object.values(node)) {
+      if (Array.isArray(v)) { if (v.some((x) => irCallsUserFn(x, depth + 1))) return true } else if (v && typeof v === 'object' && irCallsUserFn(v, depth + 1)) return true
+    }
+    return false
+  }
+  /** ⭐ CENSUS-RT-LOOP — does the script make any array `slice` (a view sharing its source's storage)? */
+  const scriptSlices = (lexed.tokens || []).some((t) => t && t.kind === 'ident' && /(^|\.)slice$/.test(String(t.value)))
   // ⭐⭐ the version island: this lane judges these families of a v5 library per token (`versionAt`)
   lexed = linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES })
   holder.link = lexed.libraryLink || null
@@ -2496,6 +2542,32 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (heldArray(rc.name)) return admitArrayCall(rc.call, scope, asStatement)
     note('runtime:array')
     throw new RuntimeRefusal('runtime:array', familyDetail('runtime:array', rc.name), locate(rc.call.tok))
+  }
+  /** ⭐ (census statement wall) — the canonical name of a VOID collection call written as a method
+   *  (`a.push(x)` is `array.push`), when this statement is exactly that call; else null. Never throws:
+   *  a shape it cannot read is not one, and keeps the path it had. */
+  const voidReceiverCallOf = (toks, scope) => {
+    try {
+      const node = parseWholeExpression(toks)
+      let recv = null
+      let method = null
+      if (node && node.type === 'method') {
+        recv = node.recv
+        method = String(node.name || '')
+      } else if (node && node.type === 'call' && typeof node.name === 'string') {
+        const uf = splitMethodName(node.name)
+        if (!uf || isNamespaceRecv(uf.recv, scope)) return null
+        recv = { type: 'name', name: uf.recv, tok: node.tok }
+        method = uf.method
+      }
+      // (a script method of the same name over the same receiver type is refused before this, W6-U1)
+      if (!recv || !method) return null
+      const ns = methodNsOf(exprType(recv, scope))
+      const full = ns ? `${ns}.${method}` : null
+      return full && isVoid(full) ? full : null
+    } catch {
+      return null
+    }
   }
   /** A receiver call on a line of its own → the statement (its value dropped), or null.
    *  A user call is lowered as the effect statement a plain call is (`multi`: every value
@@ -6864,6 +6936,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     'color.new': Object.freeze(['color', 'transp']),
     'color.rgb': Object.freeze(['red', 'green', 'blue', 'transp']),
     'color.from_gradient': Object.freeze(['value', 'bottom_value', 'top_value', 'bottom_color', 'top_color']),
+    // ⭐ CENSUS-RT-ARRAYS — the reference's `array.push(id, value)`, `array.unshift(id, value)`,
+    // `array.set(id, index, value)`, `array.insert(id, index, value)`
+    'array.push': Object.freeze(['id', 'value']),
+    'array.unshift': Object.freeze(['id', 'value']),
+    'array.set': Object.freeze(['id', 'index', 'value']),
+    'array.insert': Object.freeze(['id', 'index', 'value']),
   })
   const ARRAY_NEW_PARAM_NAMES = Object.freeze(['size', 'initial_value'])
   const referenceParamNames = (name) => (
@@ -8127,6 +8205,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (hopeless) {
       note('pine:request')
       throw new PineRefusal('pine:request', hopeless.message, at)
+        .withCause('request:symbol-unservable', hopeless.code || null)
     }
 
     // ⭐⭐ C35 — A TIMEFRAME BELOW THE CHART'S OWN IS THE HOST'S QUESTION, ASKED
@@ -9603,7 +9682,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (z === null) {
       throw new RuntimeRefusal('runtime:clock-zone',
         `\`${what}\` reads the clock in \`${c.text}\`, a zone this engine does not answer for — it takes `
-        + 'the exchange\'s (`syminfo.timezone`, "America/New_York") or a fixed "UTC±H" / "GMT±H"', at)
+        + 'the exchange\'s (`syminfo.timezone`, "America/New_York"), a fixed "UTC±H" / "GMT±H", or an IANA '
+        + '"Area/Location" name ("Europe/London")', at)
     }
     return z
   }
@@ -9919,6 +9999,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const lowerExpr = (node, scope, opts) => {
     if (!node || typeof node !== 'object') {
       throw new RuntimeRefusal('runtime:statement', 'an expression this front end cannot read')
+    }
+    // ⭐⭐ (census wave 3, 2026-12-10) A SYMBOL'S TEXT IS A STRING CONSTANT IN THIS LANE TOO, read BEFORE the pure-subtree
+    // column shortcut (a bare `syminfo.ticker` is a pure subtree, and the columnar lane cannot carry text), exactly as
+    // `timeframe.period` is (the `name` case below): `table.cell(t, 0, 0, syminfo.ticker)`, `"[" + syminfo.ticker + "]"`. The
+    // value is the binding's own (`bindConsts`, `bind.js::symbolConstantsWith`: the ticker always, the rest only
+    // where their witness table holds the exchange), the one authority the plot and object lanes read; this
+    // lane carries strings, so the text is carried, not asked of the columnar resolver (which can only ASK about
+    // text, and refused a bare read as `interpret:bind-time-text` with the field settled). A field the binding
+    // did not settle is absent and falls through to that refusal, by name, unchanged. ⛔ TEXT FIELDS ONLY: the
+    // binding also holds the NUMBER fields as decimal text (`syminfo.mintick`, `pointvalue`, `mincontract`), and those
+    // must stay numbers (a strategy's broker reads them).
+    if (node.type === 'name' && SYMINFO_TEXT_FIELDS.has(node.name) && typeof bindConsts[node.name] === 'string') {
+      return str(bindConsts[node.name])
     }
     // ⭐⭐ W6-T10 — AN ENUM VALUE STANDS ONLY WHERE ITS PARENT ADMITTED IT (`enumOk`; see
     // the enum helpers above), and is refused by name anywhere else.
@@ -11414,6 +11507,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 && scope.lookup('format.mintick') === null && !env.has('format.mintick')) {
               const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
               return textCall('str.tostring/mintick', [lowerExpr(v0, scope), str(tick)])
+            }
+            // ⭐⭐ CENSUS-RT-TEXT — `format.volume`: the host lane's one volume formatter (`text.js`,
+            // `str.tostring/volume`), which prints only the renderings captures pin and stops the run by
+            // name elsewhere. ⛔ Only Pine's own `format.volume` (a script binding of the name keeps the refusal).
+            if (!atObjectDoor && f && f.type === 'name' && f.name === 'format.volume'
+                && scope.lookup('format.volume') === null && !env.has('format.volume')) {
+              return textCall('str.tostring/volume', [lowerExpr(v0, scope)])
             }
             // ⭐ TC — a LITERAL pattern with text around it or grouping commas (`"#.# △"`,
             // `"#,###.##"`) is read by the same one formatter (`formatNumber` →
@@ -12984,8 +13084,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    */
   const emitFill = (call, scope, out, at) => {
     const args = (call && call.args) || []
-    const positional = args.filter((x) => !x || !x.name)
     const named = new Map(args.filter((x) => x && x.name).map((x) => [x.name, x.value]))
+    // ⭐ (census statement wall, 2026-12-10) — THE TWO SIDES MAY BE NAMED: Pine's signature is
+    // `fill(plot1, plot2, color, …)` / `fill(hline1, hline2, color, …)`, and `fill(plot1 = p0, plot2 = p1, …)` is
+    // that call. A named side takes its place among the positionals; the rest keep their order.
+    const positional = (() => {
+      const pos = args.filter((x) => !x || !x.name)
+      if (atObjectDoor) return pos
+      const side = (a, b) => (named.has(a) ? named.get(a) : named.has(b) ? named.get(b) : undefined)
+      const s1 = side('plot1', 'hline1')
+      const s2 = side('plot2', 'hline2')
+      if (s1 === undefined && s2 === undefined) return pos
+      const rest = pos.slice()
+      const first = s1 !== undefined ? { name: null, value: s1 } : rest.shift()
+      const second = s2 !== undefined ? { name: null, value: s2 } : rest.shift()
+      return [first, second, ...rest].filter((x) => x !== undefined)
+    })()
     const argOf = (x) => (x && x.value !== undefined ? x.value : x)
     if (positional.length < 2) {
       throw new RuntimeRefusal('runtime:statement',
@@ -13429,7 +13543,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       try { for (const s of lowerStmts(lines.slice(h), scope)) body.push(s) } finally { pendingLoopSink = null }
       return body
     }
-    const end = h === lines.length - 1 ? valuelessEndOf(head) : null
+    // ⭐ (census statement wall) — and a void collection call written as a method (`a.push(x)`, or the last of
+    // `a.push(x), b.push(y)`: the arm's lines arrive comma-split), read with this arm's scope (the statements in front are lowered above)
+    const end = h === lines.length - 1
+      ? (valuelessEndOf(head) || (!atObjectDoor && !isBindingHeader(ht) ? voidReceiverCallOf(ht, scope) : null))
+      : null
     if (end) {
       if (sink.paint) sink.paint.other += 1
       noteValueless(vstate, end, label, at)
@@ -13624,6 +13742,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  `na` (Pine's rule). The first cut guessed bool from tokens and missed user
    *  functions, `timeframe.isdaily`, `array.get`, and a target declared `bool`. */
   const NON_BOOL_TYPES = new Set(['float', 'int', 'string', 'color'])
+  /** The `syminfo.*` fields whose value is TEXT in Pine (the binding's number fields, `mintick` / `pointvalue` /
+   *  `mincontract`, are decimal text there and stay numbers). */
+  const SYMINFO_TEXT_FIELDS = new Set(['syminfo.ticker', 'syminfo.tickerid', 'syminfo.prefix', 'syminfo.root',
+    'syminfo.currency', 'syminfo.basecurrency', 'syminfo.timezone', 'syminfo.session', 'syminfo.description',
+    'syminfo.type', 'syminfo.industry', 'syminfo.sector'])
   const TYPE_WORDS = new Set(['float', 'int', 'string', 'color', 'bool'])
   const NUMERIC_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4',
     'bar_index', 'time', 'time_close', 'last_bar_index', 'timenow',
@@ -15451,6 +15574,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       if (word === 'for') {
         const loopSink = takeLoopSink()
+        // ⭐ (census statement wall, 2026-12-10) — `for int i = 0 to n` declares the counter's type, which a
+        // counter always has (Pine: "the loop's counter ... is of type int" unless a bound is float); the
+        // type word names no value and is read past. Any other word there keeps the refusal below.
+        if (toks[1] && toks[1].kind === 'ident' && (toks[1].value === 'int' || toks[1].value === 'float')
+            && toks[2] && toks[2].kind === 'ident' && isPunct(toks[3], '=')) toks = [toks[0], ...toks.slice(2)]
         const nameTok = toks[1]
         if (!nameTok || nameTok.kind !== 'ident' || !isPunct(toks[2], '=')) {
           throw new RuntimeRefusal('runtime:statement',
@@ -15497,10 +15625,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // reads it once. Served where the two cannot differ (`forBoundMovedBy`).
         // ⭐⭐ the version island: a loop inside a v5 library reads its bound once, as this lane does
         const loopVersion = versionAt(first, pineVersion)
+        let retestTo = false
         if (loopVersion !== null && loopVersion >= 6) {
           // ⭐ (review H2a) the `by` step rides along: whether v6 re-reads it is
           // as uncaptured as the bound (Q-A1), so a body that moves it refuses too.
-          const moved = forBoundMovedBy([toIr, stepIr], body)
+          // ⭐⭐ CENSUS-RT-LOOP — the `to` bound IS re-read before every pass (User Manual v6, Loops), and the
+          // direction stays the one set at entry: such a loop is lowered with `retest`. ⛔ The `by` step's
+          // re-reading is not stated there, so a body that moves the STEP keeps the refusal below; so does
+          // the object door (its per-pass reader has no re-read bound).
+          // ⛔ and not where the bound's array may be a `slice` view (whether a push through a view moves its
+          // source is not stated), a function's parameter (`owner`), or a bound that calls the script's own
+          // function (re-reading it runs that call again each pass: its side effects and `var` state are not
+          // pinned per pass): those keep the refusal.
+          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)
+            && forBoundMovedBy([toIr], body)
+          if (toMoved) {
+            retestTo = true
+          }
+          const moved = retestTo ? null : forBoundMovedBy([toIr, stepIr], body)
           if (moved && atObjectDoor) {
             objectDoorRefuses(`Pine 6 re-reads a \`for\` loop's \`to\` bound before every pass, and ${moved} (Q-A1)`, locate(first))
           }
@@ -15545,7 +15687,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             body.push(emitIter(i, read(slot), lowerExpr(spec.node, inner)))
           }
         }
-        out.push(forStmt({ slot, toSlot, stepSlot, from: fromIr, to: toIr, step: stepIr, body }))
+        out.push(forStmt({ slot, toSlot, stepSlot, from: fromIr, to: toIr, step: stepIr, body, retest: retestTo }))
         continue
       }
       // ⭐⭐ C18 — `while cond`. The test is lowered in the body's ENCLOSING
@@ -16049,6 +16191,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             && (value.name === 'input' || value.name.startsWith('input.'))) {
           value.boundName = nameTok.value
           applyMemberDefault(value, nameTok.value, locate(first))
+          value = bindPickInput(value, nameTok.value, locate(first))
           value = bindTimeInput(value, nameTok.value, locate(first))
         }
         // ⭐ W6-T10 — an enum initialiser is admitted here (`admitEnumBinding`).
@@ -16264,6 +16407,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             && (value.name === 'input' || value.name.startsWith('input.'))) {
           value.boundName = nameTok.value
           applyMemberDefault(value, nameTok.value, locate(first))
+          value = bindPickInput(value, nameTok.value, locate(first))
           value = bindTimeInput(value, nameTok.value, locate(first))
         }
         // ⭐ W6-T10 — an enum initialiser is admitted here (`admitEnumBinding`).
@@ -17022,7 +17166,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 || (!atObjectDoor && !!bound && bound.kind === 'ident' && colourTypedNames.has(String(bound.value)))
             }
           } else {
-            try {
+            // ⭐ (census statement wall, 2026-12-10) — A BODY THAT ENDS IN A VOID COLLECTION CALL WRITTEN AS A
+            // METHOD (`chartLows.push(x)`, `self.set(i, v)`, `a.push(x), b.push(y)`) returns nothing in Pine,
+            // exactly as the name form `array.push(a, x)` does (R1, `lastWord` above): the method form is the
+            // same call (Pine's reference: "`array.push(id, value)` ... can be called as `id.push(value)`").
+            // It was lowered as the RESULT and refused "`array.push` returns nothing, so it cannot be used as a
+            // value". Compiled VALUELESS by the same rule: every statement lowered, the result `na`, and a call
+            // that READS the result refused by name at the call site. Asked AFTER the body before it is lowered,
+            // so a receiver declared in the body has its type (`receiverCallOf`, the one resolver).
+            const voidEnd = !atObjectDoor && walrus <= 0 && eq <= 0 ? voidReceiverCallOf(lt, fnScope) : null
+            if (voidEnd !== null) {
+              body = body.concat(lowerStmts([last], fnScope, false, true))
+              record.valueless = true
+              record.valuelessEnd = voidEnd
+              result = naValue()
+            } else try {
               const lastNode = parseWholeExpression(lt)
               result = lowerFrameResult(lastNode, fnScope, (h) => { body = body.concat(h) })
               resultColour = holdsColour(lastNode, fnScope)
@@ -18405,6 +18563,9 @@ function fail(e, diagnostics) {
       // cannot say WHERE is barely a refusal.
       ...position(e),
       ...(e.locationIsStatement ? { locationIsStatement: true } : {}),
+      // ⭐ CENSUS-CAUSE — the deciding site's cause code and subject, only when it set them.
+      ...(e && e.cause ? { cause: e.cause } : {}),
+      ...(e && e.subject ? { subject: e.subject } : {}),
     },
     diagnostics,
   }

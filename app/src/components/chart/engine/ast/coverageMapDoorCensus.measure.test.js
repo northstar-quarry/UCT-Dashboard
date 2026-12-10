@@ -46,9 +46,10 @@ import * as registry from '../nativeRegistry'
 import { assessObjectLoss } from './objectLoss'
 import { TABLE, parseFormula } from './parse'
 import { translatePine } from './pine'
+import { causeOf, dropCausesOf } from './censusCause'
 import { functionReachability } from './doorCoverage'
 import { probeRuntimeProgram, runtimeColumnsFor } from '../runtime/runtimeColumns'
-import { runHalfOf } from '../runtime/runtimeObjects'
+import { runHalfOf, RUNTIME_OBJECTS_KEY, drawsRuntimeObjects, drawsRunObjectsOn } from '../runtime/runtimeObjects'
 import { valueBuildDefersToDrawing } from '../../builder/memberPane/runtimeObjectsDoor'
 import { runtimePaneEnabled, __permitRuntimePaneForTests, __resetRuntimePanePermission } from '../runtimePaneGate'
 import { __allowEveryRuntimeScriptForTests, __resetRuntimeAllowList } from '../runtimeKill'
@@ -132,6 +133,7 @@ function runtimeProbeOf(source, declined) {
       line: Number.isInteger(r.line) ? r.line : null,
       token: r.token != null ? short(r.token, 80) : null,
       message: short(r.message, 240),
+      ...causeOf(r),
       agrees: !!declined && (r.guard || null) === declined.code,
     }
   } catch (err) {
@@ -172,7 +174,7 @@ export function dropHeads(diag) {
   return [...new Set(out)].slice(0, 60)
 }
 
-function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
+export function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
   let d
   try {
     d = memberPaneDefinition({ source, id: DEF_ID, name: 'coverage' })
@@ -186,15 +188,24 @@ function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
   }
   const runHalfBound = bound && d.ok && d.runHalf ? runHalfBoundOf(d) : null
   const t = d.translation || {}
+  // ⭐⭐ RUN-OWNED DRAWINGS (2026-12-10) — a runtime document whose drawings are made by its own run
+  // (`compute.objects`, `runtimeObjectsDoor.js`), told apart by the DOCUMENT, never by the note's name
+  // (a host loss note and a held-back note are named "Drawings" too)
+  const runOwnsDrawings = !!(d.ok && d.lane === 'runtime' && drawsRuntimeObjects(d.definition))
   const refusals = (t.refusals || []).map((r) => ({
     guard: r.guard || null,
     // the refusal VALUE shape (`pine.js::refusalValue`): flat line/token, no `at`
     line: Number.isInteger(r.line) ? r.line : ((r.at && Number.isInteger(r.at.line)) ? r.at.line : null),
     token: r.token != null ? short(r.token, 80) : (r.at && r.at.token != null ? short(r.at.token, 80) : null),
     message: short(r.message, 240),
+    ...causeOf(r),
   }))
   let loss = null
   try { loss = assessObjectLoss(t) } catch { loss = null }
+  const hostLossVerdict = loss ? loss.verdict : null
+  const hostProgramNotCarried = !!(d.ok && t.objects && (t.objects.ops || []).length && !(d.definition && d.definition.objects))
+  // step 0 only (`bound`): the run's drawings, bound on the reference bars as the binder binds them
+  const runObjects = bound && runOwnsDrawings ? runObjectsBoundOf(d, hostLossVerdict) : null
   const diag = t.objectDiagnostics || {}
   let installed = null
   let installError = null
@@ -218,18 +229,28 @@ function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
     reason: d.ok ? null : short(d.reason),
     plots: (d.rows || []).length,
     drawsObjects: !!(d.definition && d.definition.objects),
-    // an object program the translation built that the pane did NOT carry
-    withheldObjects: !!(d.ok && t.objects && (t.objects.ops || []).length && !(d.definition && d.definition.objects)),
+    // an object program the translation built that the pane did NOT carry. ⭐⭐ (2026-12-10) a RUN-OWNED document
+    // draws its run's drawings, not that program, so not carrying it withholds nothing (`runObjects` judges what the
+    // run draws); the host reading rides beside it, `withheldObjectsHost`.
+    withheldObjects: !runOwnsDrawings && hostProgramNotCarried,
+    withheldObjectsHost: hostProgramNotCarried,
     // INSTRUMENT (2026-11-16): a paint counts as withheld only when the DOCUMENT does not draw it
     // (`tools/pine_coverage/paint_predicate.mjs`); the translation's own count rides beside it.
     withheldPaints: paintsWithheldFromDocument(t, d.ok ? d.definition : null),
     withheldPaintsTranslated: paintsWithheldByTranslation(t),
     lane: d.lane || (d.ok ? 'host' : null),
-    lossVerdict: loss ? loss.verdict : null,
+    // ⭐⭐ RUN-OWNED DRAWINGS — the loss verdict of the drawings the member SEES: on a run-owned document bound at
+    // step 0, the RUN's (`runObjectsBoundOf`); otherwise the host translation's object program's, as before.
+    // The host translation's verdict always rides beside it (`hostLossVerdict`).
+    lossVerdict: runObjects ? runObjects.verdict : hostLossVerdict,
+    hostLossVerdict,
+    runOwnsDrawings,
+    ...(runObjects ? { runObjects } : {}),
     droppedOps: diag.droppedOps || 0,
     attemptedOps: diag.attemptedOps || 0,
     dropReasons: diag.dropReasons || {},
     dropHeads: dropHeads(diag),
+    dropCauses: dropCausesOf(diag),
     unsupported: diag.unsupported || [],
     outOfScope: diag.outOfScope || [],
     loopBlockedCalls: diag.loopBlockedCalls || [],
@@ -410,6 +431,49 @@ export function runHalfBoundOf(d, bars = referenceBars(), ctx = BOUND_CTX) {
     return half ? { state: half.state || null, code: half.code || null } : { state: null, code: null }
   } catch (err) {
     return { state: 'threw', code: short((err && err.message) || err, 80) }
+  } finally {
+    registry.registerRuntimeLane(null)
+  }
+}
+
+/** ⭐⭐ RUN-OWNED DRAWINGS (2026-12-10) — WHAT A RUN-OWNED RUNTIME DOCUMENT DRAWS, BOUND. The census used to judge
+ *  such a document's drawings by the HOST translation's object program (`assessObjectLoss`), which the document does
+ *  not draw. A 30-row sample of census 9 bound through the member path showed the run draws its drawings on 19 of 25
+ *  run-owned documents, holds back a kind on 1 and draws NOTHING on 5 (a stopped run): so "the run owns them" is never
+ *  enough, the run is BOUND on the reference bars, through `computeFor` with the runtime lane registered for this bind
+ *  only (as `runHalfBoundOf`), and its own record decides:
+ *    `drawn`         the run's store held nothing back: `clean`
+ *    `held`          it held back a kind (`held`, by name) the chart draws without: `partial`
+ *    `host-fallback` it held back a kind and the chart draws the clean host program instead
+ *                    (`drawsRunObjectsOn`): the host translation's verdict
+ *    `stopped`       no record, or the run withheld its drawings whole (a stop, a limit): `withheld`
+ *  `live` counts the run's objects live at the last bar, by family (a run whose drawing conditions never fire draws 0,
+ *  recorded so a reader can tell). */
+export function runObjectsBoundOf(d, hostVerdict, bars = referenceBars(), ctx = BOUND_CTX) {
+  registry.registerRuntimeLane(runtimeColumnsFor)
+  try {
+    const cols = registry.computeFor(d.definition, bars, undefined, ctx)
+    if (cols && typeof cols.then === 'function') return { state: 'stopped', guard: 'async', verdict: 'withheld' }
+    const p = cols && typeof cols === 'object' ? cols[RUNTIME_OBJECTS_KEY] : null
+    if (!p || typeof p !== 'object') {
+      // no record at all: the run stopped before it handed its drawings over. A document with no plot has no column to
+      // carry the stop (`runtimeColumnsOrReasons`), so the lane is asked again for it (its memo answers with the stop)
+      const errs = Object.values(registry.columnErrors(cols) || {})
+      let guard = errs.length ? ((errs[0] && (errs[0].guard || errs[0].status)) || 'error') : null
+      if (!guard) {
+        try { runtimeColumnsFor(d.definition, bars, undefined, ctx) } catch (err) { guard = (err && err.guard) || 'runtime' }
+      }
+      return { state: 'stopped', guard: guard || 'no-record', verdict: 'withheld' }
+    }
+    if (p.status !== 'ok') return { state: 'stopped', guard: p.guard || p.status || null, verdict: 'withheld' }
+    const held = Object.keys(p.withheld || {}).sort()
+    const live = {}
+    for (const o of p.live || []) live[o.family] = (live[o.family] || 0) + 1
+    if (!held.length) return { state: 'drawn', held, live, verdict: 'clean' }
+    if (!drawsRunObjectsOn(d.definition, cols)) return { state: 'host-fallback', held, live, verdict: hostVerdict }
+    return { state: 'held', held, live, verdict: 'partial' }
+  } catch (err) {
+    return { state: 'stopped', guard: `threw:${short((err && err.message) || err, 80)}`, verdict: 'withheld' }
   } finally {
     registry.registerRuntimeLane(null)
   }
@@ -723,7 +787,7 @@ describe('W4 T0: the census peel removes a LOGICAL statement, not one physical l
   // blanked that line only, and the continuation (`     close)`) was refused next as
   // `pine:statement` -- a wall the member never wrote.
   const MULTI_LINE_CALL = [...FIXTURE_HEAD,
-    'arr = array.new_float(0)',
+    'var arr = array.new_float(0)',   // ⭐ CENSUS-ARRAYS: `var` — a non-`var` array's top-level push is now read per bar
     'array.push(arr,',
     '     close)',
     'v = array.get(arr,',
@@ -764,7 +828,7 @@ describe('W4 T0: the census peel removes a LOGICAL statement, not one physical l
     // that statement is the runtime lane's wall; blanking it alone left `note(a) =>` with a
     // body of no statements, which the next door call refused as `runtime:function`
     const src = [...FIXTURE_HEAD,
-      'arr = array.new_float(0)',   // the host lane refuses a collection; the runtime lane takes it
+      'var arr = array.new_float(0)',   // (`var`: a non-`var` array's top-level push is read per bar since CENSUS-ARRAYS) the host lane refuses a collection; the runtime lane takes it
       'array.push(arr, close)',
       'note(a) =>',
       '    ticker.new("NASDAQ", "AAPL")',
@@ -782,7 +846,7 @@ describe('W4 T0: the census peel removes a LOGICAL statement, not one physical l
 
   it('an if whose branch is refused takes its else with it (no else without an if)', () => {
     const src = [...FIXTURE_HEAD,
-      'arr = array.new_float(0)',   // the host lane refuses a collection; the runtime lane takes it
+      'var arr = array.new_float(0)',   // (`var`: a non-`var` array's top-level push is read per bar since CENSUS-ARRAYS) the host lane refuses a collection; the runtime lane takes it
       'array.push(arr, close)',
       'if close > open',
       '    ticker.new("NASDAQ", "AAPL")',
@@ -967,5 +1031,98 @@ describe('⛔ census paint rule: withheld means the document does not draw it', 
       { kind: 'barcolor', line: 5, withheld: { code: 'paint:colour', reason: 'b' } },
     ] } }
     expect(paintsWithheldFromDocument(two, { paints: [{ kind: 'barcolor', line: 5 }] })).toBe(1)
+  })
+})
+
+// ─── ⭐⭐ RUN-OWNED DRAWINGS (2026-12-10): THE ROW JUDGES THE DRAWINGS THE MEMBER SEES ────────────
+// A runtime document whose run makes its drawings is judged by that run BOUND on the reference bars
+// (`runObjectsBoundOf`), never by the host translation's object program it does not draw. Controls: a run that
+// holds back a drawing kind, and a run that stops, stay NOT clean; a host document keeps the host's verdict.
+describe('⭐⭐ run-owned drawings: the loss verdict is the bound run\'s', () => {
+  const H = '//@version=6\nindicator("run-owned", overlay = true)\n'
+  // the plot is a running `var` total (the host lane refuses it), the label prints it (the host program loses it)
+  const DRAWS = `${H}var float acc = 0\nacc += close\nplot(acc)\nif bar_index % 50 == 0\n`
+    + '    label.new(bar_index, close, str.tostring(acc, "#"))\n'
+  // the same, with a box whose text size is a bare point size: the run's store holds the box family back by name
+  const HOLDS_BACK = `${DRAWS}if bar_index % 50 == 0\n    box.new(bar_index, high, bar_index + 1, low, text = str.tostring(acc, "#"), text_size = 7)\n`
+  // the same, stopped by the script itself on its last bar: the run draws nothing
+  const STOPS = `${DRAWS}if barstate.islast\n    runtime.error("stopped")\n`
+  // the run's store stops by name (`na()` of a deleted drawing, which no capture settles): it ends with no drawings
+  const STORE_STOPS = `${DRAWS}var line l = na\nif bar_index == 10\n    l := line.new(bar_index, close, bar_index + 1, close)\n`
+    + '    line.delete(l)\nif na(l)\n    label.new(bar_index, close, "n")\n'
+  // a label the host program DRAWS beside one it loses: the host program exists and the run-owned document does not carry it
+  const HOST_PROGRAM_BESIDE = `${DRAWS}if bar_index % 50 == 0\n    label.new(bar_index, low, "x")\n`
+  const on = () => {
+    vi.stubEnv(flagOf(GATE('src/components/chart/engine/objectsOnlyPaneGate.js')), '1')
+    vi.stubEnv(flagOf(GATE('src/components/chart/engine/runtimePaneGate.js')), '1')
+    __permitRuntimePaneForTests()
+    __allowEveryRuntimeScriptForTests()
+  }
+  const step0 = (source) => { on(); return oneDoor(source, { runtimeDetail: true, bound: true }) }
+
+  it('a run that draws its drawings: clean, though the host program loses them', () => {
+    const r = step0(DRAWS)
+    expect(r.lane).toBe('runtime')
+    expect(r.runOwnsDrawings).toBe(true)
+    expect(r.hostLossVerdict).not.toBe('clean')   // the host reading the census used to judge it by
+    expect(r.runObjects).toMatchObject({ state: 'drawn', held: [], verdict: 'clean' })
+    expect(r.runObjects.live.label).toBeGreaterThan(0)
+    expect(r.lossVerdict).toBe('clean')
+    expect(r.withheldObjects).toBe(false)
+  })
+
+  it('CONTROL: a run that holds back a drawing kind stays partial, the kind named', () => {
+    const r = step0(HOLDS_BACK)
+    expect(r.runOwnsDrawings).toBe(true)
+    expect(r.runObjects).toMatchObject({ state: 'held', held: ['box'], verdict: 'partial' })
+    expect(r.lossVerdict).toBe('partial')
+  })
+
+  it('CONTROL: a run that stops draws nothing and is withheld', () => {
+    const r = step0(STOPS)
+    expect(r.runOwnsDrawings).toBe(true)
+    expect(r.runObjects).toMatchObject({ state: 'stopped', verdict: 'withheld' })
+    expect(r.lossVerdict).toBe('withheld')
+  })
+
+  it('CONTROL: a run whose store stops ends with no drawings: withheld', () => {
+    const r = step0(STORE_STOPS)
+    expect(r.runOwnsDrawings).toBe(true)
+    expect(r.runObjects).toMatchObject({ state: 'stopped', verdict: 'withheld' })
+    expect(r.lossVerdict).toBe('withheld')
+  })
+
+  it('a host program the run-owned document does not carry withholds nothing; the host reading rides beside', () => {
+    const r = step0(HOST_PROGRAM_BESIDE)
+    expect(r.runOwnsDrawings).toBe(true)
+    expect(r.withheldObjectsHost).toBe(true)
+    expect(r.withheldObjects).toBe(false)
+    expect(r.runObjects).toMatchObject({ state: 'drawn', verdict: 'clean' })
+  })
+
+  it('CONTROL: a runtime document with no drawings is not run-owned and is not bound', () => {
+    const r = step0(`${H}var float acc = 0\nacc += close\nplot(acc)\n`)
+    expect(r.lane).toBe('runtime')
+    expect(r.runOwnsDrawings).toBe(false)
+    expect(r.runObjects).toBeUndefined()
+    expect(r.lossVerdict).toBe('clean')
+  })
+
+  it('CONTROL: not bound (a peel step), the host verdict stands', () => {
+    on()
+    const r = oneDoor(DRAWS, { runtimeDetail: true, bound: false })
+    expect(r.runOwnsDrawings).toBe(true)
+    expect(r.runObjects).toBeUndefined()
+    expect(r.lossVerdict).toBe(r.hostLossVerdict)
+  })
+
+  it('CONTROL: a host document is judged by its host program, as before', () => {
+    on()
+    const r = oneDoor(`${H}plot(close)\nif bar_index % 50 == 0\n    label.new(bar_index, close, "x")\n`,
+      { runtimeDetail: true, bound: true })
+    expect(r.lane).toBe('host')
+    expect(r.runOwnsDrawings).toBe(false)
+    expect(r.runObjects).toBeUndefined()
+    expect(r.lossVerdict).toBe(r.hostLossVerdict)
   })
 })

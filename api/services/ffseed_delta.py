@@ -191,6 +191,9 @@ def build_delta(base_bytes: bytes, new_bytes: bytes, *, splits_symbols: Iterable
     if ntr.get("rth_whole"):
         # the NEW build's `rth_whole` (ffseed_format PackBuilder), carried the same way and for the same reason
         dtr["rth_whole"] = list(ntr["rth_whole"])
+    if ntr.get("series_from"):
+        # the NEW build's `series_from` (ffseed_format PackBuilder), carried the same way and for the same reason
+        dtr["series_from"] = dict(ntr["series_from"])
     trailer = json.dumps(dtr, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     trailer = gzip.compress(trailer, 9, mtime=0)       # deterministic: same inputs, same bytes
     data = b"".join(blobs) + trailer + _TAIL.pack(len(trailer)) + MAGIC
@@ -241,6 +244,8 @@ def verify_delta(base_bytes: bytes, delta_bytes: bytes, new_bytes: bytes) -> Non
         raise DeltaError("the delta does not carry the new pack's whole/partial")
     if sorted(dtr.get("rth_whole") or []) != sorted(ntr.get("rth_whole") or []):
         raise DeltaError("the delta does not carry the new pack's rth_whole")
+    if (dtr.get("series_from") or {}) != (ntr.get("series_from") or {}):
+        raise DeltaError("the delta does not carry the new pack's series_from")
     seen = set()
     for sym, got in apply_delta_iter(base_bytes, delta_bytes):
         want = _decode(new_bytes, ntr, sym) if sym in ntr["symbols"] else None

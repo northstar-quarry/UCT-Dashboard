@@ -1,0 +1,41 @@
+/* Admin confirm dialog, UCT Signature: a graphite window, sentence case, soft buttons; red only on the destructive
+   button. Colours come from styles/signature.css (the dialog carries `uct-sig` itself, since it is portaled). */
+.scrim {
+  position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 20px;
+  background: rgba(0, 0, 0, .6);
+}
+.box {
+  width: min(440px, 100%); box-sizing: border-box; padding: 20px 22px 18px;
+  background: var(--set-panel); border: 1px solid var(--set-outline); border-radius: 14px;
+  box-shadow: var(--set-shadow-window); color: var(--set-text); font-family: var(--font-sans);
+}
+.title { margin: 0 0 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--set-bright); }
+.body { font-size: 13px; line-height: 1.6; color: var(--set-dim); }
+.body strong { color: var(--set-bright); font-weight: 600; }
+.typeRow { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; font-size: 12.5px; color: var(--set-dim); }
+.typeRow strong { color: var(--set-bright); font-weight: 600; }
+.input {
+  height: 38px; padding: 0 12px; box-sizing: border-box; outline: none;
+  background: var(--set-well); border: 1px solid var(--set-edge); border-radius: 9px;
+  font: 500 13.5px var(--font-mono); color: var(--set-bright);
+}
+.input:focus { border-color: var(--set-outline); box-shadow: 0 0 0 3px var(--set-soft); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.btn, .btnPrimary, .btnDanger {
+  height: 34px; padding: 0 14px; border: 0; border-radius: 8px; cursor: pointer;
+  font: 600 13px var(--font-sans); transition: background .14s, opacity .14s;
+}
+.btn { background: var(--set-soft); color: var(--set-text); }
+.btn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.btnPrimary { background: var(--set-soft-top); color: var(--set-bright); }
+.btnPrimary:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.btnDanger { background: var(--set-bad-soft-hi); color: var(--set-bad); }
+.btnDanger:hover:not(:disabled) { background: var(--set-bad); color: #fff; }
+.btnPrimary:disabled, .btnDanger:disabled { opacity: .45; cursor: default; }
+.btn:focus-visible, .btnPrimary:focus-visible, .btnDanger:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+@media (max-width: 1024px) {
+  .btn, .btnPrimary, .btnDanger, .input { min-height: var(--tap-min, 44px); }
+}
+@media (max-width: 640px) {
+  .actions { flex-direction: column-reverse; }
+}

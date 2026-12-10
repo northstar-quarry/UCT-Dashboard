@@ -31,6 +31,7 @@ What is pinned:
 """
 import json
 import logging
+import os
 import threading
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -1573,6 +1574,109 @@ def test_why_empty_names_the_clause_each_left_out_symbol_failed_and_decides_noth
     assert s2["empty_samples"]["5"]["daily-not-thin"] == many[:intraday.EMPTY_SAMPLES]
 
 
+def test_the_other_timeframes_clean_nothing_is_a_record_and_a_plain_empty_or_a_trade_elsewhere_is_not():
+    """(2026-12-09, `answered`) The provider's clean and complete "nothing" (`CleanEmpty`) at one timeframe says no bar
+    of it lies in the range asked, the as-of day included: a record. So the OTHER timeframe's answer, holding the stored
+    tail's day and no bar of the as-of day, proves its quiet (or thin) session, as it would beside an answer with rows.
+    A plain empty list (no statement) is still no record (review of #3950), the empty timeframe itself is never proven,
+    and every other record of the day still counts. Measured: the 2026-12-08 pass turned down 231 symbols' 5m and 70
+    symbols' 15m for this one clause (`other-timeframe-unanswered`).
+    (review of #4345) The clean nothing counts only when its range starts AFTER the other answer's last bar day (C15X:
+    the vendor's 5m holds Thursday, its 15m says nothing from Thursday on: it contradicts itself, no evidence) and only
+    with a stored daily (NODAILY)."""
+    fam = ("C15", "C15X", "NODAILY", "S15", "C15MIN1", "C15THIN", "C15BUSY")
+    names = fam + ("C5",)
+    st, calls = FakeStore(), []
+    for sym in fam:                                  # the vendor's 5m ends Wednesday; junk keeps the 15m tail Thursday
+        _held_through(st, sym, WED, tfs=("5",))
+        _held_through(st, sym, THU, tfs=("15", "30", "60"))
+    _held_through(st, "C5", WED, tfs=("15", "30", "60"))      # C5: the other way round
+    _held_through(st, "C5", THU, tfs=("5",))
+    st.put("C15MIN1", "1", day_bars(FRI, 1, first=11 * 60, last=11 * 60 + 3, v=50))   # stored minutes that traded
+    st.put("C15THIN", "1", day_bars(FRI, 1, first=11 * 60, last=11 * 60 + 3, v=0))    # minutes of under a share
+    fetch = provider(calls, quiet=set(names))
+    clean = {(s, "15") for s in fam if s != "S15"} | {("C5", "5")}
+    cut = {(s, "5") for s in fam if s != "C15X"} | {("C5", "15")}     # those answers end on Wednesday
+
+    def answer(sym, tf, frm, to):
+        rows = fetch(sym, tf, frm, to)
+        if (sym, tf) in clean:
+            return intraday.CleanEmpty()             # the provider's clean "I hold nothing" for that range
+        if (sym, tf) == ("S15", "15"):
+            return []                                # no rows, and no statement
+        return [b for b in rows if b["t"] < et(THU, 0, 0)] if (sym, tf) in cut else rows
+    daily = {"C15THIN": 20261120, "C15BUSY": 20261120, "NODAILY": None}   # Friday dailies: 40 / 5,000 shares
+    shares = {"C15THIN": 40.0, "C15BUSY": 5000.0}
+    kw = dict(daily_ymd=lambda sym: daily.get(sym, 20261118), day_shares=lambda sym, d: shares.get(sym))
+    stats = intraday.complete_session(FRI, list(names), **st.kw(answer, **kw))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    # C15 / C15THIN: the 5m answer holds Wednesday (the tail's day) and nothing later; the 15m's clean nothing from
+    # Thursday on is a record: 5m proven (quiet / thin); the 15m, with no rows of its own, is not, nor its 30m / 60m
+    for sym in ("C15", "C15THIN"):
+        assert proven(sym, "5") and not any(proven(sym, tf) for tf in ("15", "30", "60")), sym
+        assert st.last_ts(sym, "5") == et(WED, 19, 55)               # nothing later was invented
+    # C5: the other way round; the derived series follow their proven 15m
+    assert not proven("C5", "5") and all(proven("C5", tf) for tf in ("15", "30", "60"))
+    # C15X: a clean nothing over a day the other answer has bars on; NODAILY: no stored daily; S15: a plain empty list;
+    # C15MIN1: the stored minutes traded on Friday; C15BUSY: the daily shows a real Friday: nothing proven
+    assert not any(proven(s, tf) for s in ("C15X", "NODAILY", "S15", "C15MIN1", "C15BUSY") for tf in ffseed.GATED_TFS)
+    assert (stats["tfs"]["5"]["quiet"], stats["tfs"]["5"]["thin"], stats["tfs"]["15"]["quiet"]) == (2, 1, 1)
+    assert stats["tfs"]["30"]["quiet"] == 1 and stats["tfs"]["60"]["quiet"] == 1
+    assert stats["empty_why"]["5"] == {"other-timeframe-unanswered": 3, "daily-not-thin": 2, "no-rows": 1}
+    assert stats["empty_samples"]["5"]["other-timeframe-unanswered"] == ["C15X", "NODAILY", "S15"]
+    assert stats["empty_why"]["15"] == {"no-rows": 7}
+
+
+def test_empty_tails_name_the_stored_tail_the_answer_does_not_hold_and_decide_nothing(monkeypatch):
+    """(2026-12-09, EMPTY TAILS, diagnostics) For `no-rows` and `no-bar-of-the-stored-tails-day` the pass records, for a
+    few names, the stored tail bar the provider's answer does not hold (ET time, inside the extended session or not, the
+    source recorded for it) and the window asked, so the next nightly log says what wrote it. Nothing is decided."""
+    st, calls = FakeStore(), []
+    for sym in ("OFFSESS", "SEAM", "THIN"):
+        _held_through(st, sym, WED if sym == "SEAM" else THU)
+    for tf in ("5", "15"):                           # OFFSESS: an overnight print stored at 03:55 ET of the as-of day
+        st.put("OFFSESS", tf, [bar(et(FRI, 3, 55))])
+    fetch = provider(calls, quiet={"OFFSESS", "SEAM", "THIN"})
+
+    def answer(sym, tf, frm, to):
+        rows = fetch(sym, tf, frm, to)
+        return [b for b in rows if b["t"] >= et(THU, 0, 0)] if sym == "SEAM" else rows   # SEAM: not Wednesday
+    src = {"OFFSESS": "yfinance"}
+    kw = dict(daily_ymd=lambda sym: 20261119, tail_source=lambda s, tf, t: src.get(s))
+    stats = intraday.complete_session(FRI, ["OFFSESS", "SEAM", "THIN"], **st.kw(answer, **kw))
+    tails = stats["empty_tails"]
+    assert tails["5"]["no-rows"] == [{
+        "sym": "OFFSESS", "tail": "2026-11-20 03:55", "tail_in_session": False, "tail_source": "yfinance",
+        "asked": ["2026-11-20", "2026-11-20"], "deep": False, "rows": 0, "clean": False, "answer_last": None}]
+    assert tails["5"]["no-bar-of-the-stored-tails-day"] == [{
+        "sym": "SEAM", "tail": "2026-11-18 19:55", "tail_in_session": True, "tail_source": None,
+        "asked": ["2026-11-18", "2026-11-20"], "deep": False, "rows": 16 * 12, "clean": False,
+        "answer_last": "2026-11-19 19:55"}]
+    # OFFSESS's 15m was asked from Thursday (its stored 30m / 60m tails), so it has rows: another clause, no tail
+    assert sorted(tails["15"]) == ["no-bar-of-the-stored-tails-day"]
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert all(proven("THIN", tf) for tf in ffseed.GATED_TFS)          # THIN: quiet, proven, no tail recorded
+    assert not any(proven(s, tf) for s in ("OFFSESS", "SEAM") for tf in ffseed.GATED_TFS)
+    # decides nothing: a source read that throws leaves the proofs (and the counts) as they were; the names are capped
+    st2 = FakeStore()
+    for sym in ("OFFSESS", "SEAM", "THIN"):
+        _held_through(st2, sym, WED if sym == "SEAM" else THU)
+    for tf in ("5", "15"):
+        st2.put("OFFSESS", tf, [bar(et(FRI, 3, 55))])
+
+    def boom(s, tf, t):
+        raise RuntimeError("provenance store down")
+    monkeypatch.setattr(intraday, "EMPTY_TAILS", 1)
+    s2 = intraday.complete_session(FRI, ["OFFSESS", "SEAM", "THIN"],
+                                   **st2.kw(answer, daily_ymd=lambda sym: 20261119, tail_source=boom))
+    assert s2["empty_why"] == stats["empty_why"] and s2["tfs"] == stats["tfs"]
+    assert s2["empty_tails"]["5"]["no-rows"] == [{"sym": "OFFSESS", "error": "RuntimeError"}]
+    assert intraday.known_complete(FRI, rev=st2.rev)("THIN", "5")
+    # the real source read is read-only and answers None without a provenance store
+    monkeypatch.setattr("api.services.bar_provenance._DB_PATH", os.path.join(os.environ["DATA_DIR"], "none.db"))
+    assert intraday._tail_source("X", "5", 1) is None
+
+
 def test_the_builder_packs_a_proven_thin_day_symbol_that_stops_before_the_asof_session():
     step = 5
     table = {("FULL", "5"): day_bars(THU, step) + day_bars(FRI, step),
@@ -1617,6 +1721,14 @@ def test_an_answer_on_another_price_basis_is_never_joined_to_the_rows_stored_bef
     assert st.rows[("SPLIT", "5")] == before                          # nothing of the other basis was written
     assert stats["tfs"]["5"]["basis"] == 1 and stats["tfs"]["15"]["basis"] == 1
     assert all(proven(s, tf) for s in ("SAME", "ONEFIX") for tf in ffseed.GATED_TFS)   # one moved bucket is not a basis
+    # ...and the pass log names it with its ratio, the split factor, for the store's one basis authority (the heal)
+    for tf in ("5", "15"):
+        assert [(e["sym"], e["ratio"]) for e in stats["basis_samples"][tf]] == [("SPLIT", 10.0)], tf
+        assert stats["basis_samples"][tf][0]["tail"].startswith("2026-09-21")
+    assert intraday.basis_ratio([{"t": 10, "o": 4.0}, {"t": 20, "o": 5.0}], [{"t": 10, "o": 2.0}, {"t": 20, "o": 2.5}]) == 0.5
+    assert intraday.basis_ratio([{"t": 10, "o": 4.0}], [{"t": 30, "o": 2.0}]) is None
+    stored, answer = [{"t": 20, "o": 5.0}, {"t": 10, "o": 4.0}], [{"t": 10, "o": 2.0}, {"t": 20, "o": 50.0}]
+    assert intraday.basis_ratio(stored, answer) == 10.0             # the NEWEST bucket both hold
     # the rule itself
     tail = [{"t": 10, "o": 5.0}, {"t": 20, "o": 5.0}]
     assert intraday.same_basis(tail, [{"t": 20, "o": 5.02}]) is True
@@ -1650,6 +1762,9 @@ def test_a_daily_bar_of_the_asof_day_or_an_empty_answer_is_never_a_quiet_session
 # --------------------------------------------------------------------------------------------
 
 DEEP = {"5": 20, "15": 40}
+#: A serve reach inside the depth window (the tests' windows are days, the serve path's are a year and more), so an entry
+#: over DEEP proves its claim; `test_an_absent_proof_spans_what_the_chart_can_ask_for` holds the real reach.
+_IN_WINDOW = lambda tf: 1  # noqa: E731
 
 
 def test_a_series_short_of_a_packs_depth_is_asked_from_further_back_and_its_derived_series_rebuilt(monkeypatch):
@@ -1673,8 +1788,9 @@ def test_a_series_short_of_a_packs_depth_is_asked_from_further_back_and_its_deri
     assert first["30"] < lo15 + 5 * 86400 and first["60"] < lo15 + 5 * 86400
     assert st.count("THIN", "60") >= 50
     # what was asked is recorded, and a second pass asks nothing: the series is proven and deep
+    at15 = {"THIN": (FRI - timedelta(days=40)).isoformat()}
     assert intraday.load_depth() == {"5": {"THIN": (FRI - timedelta(days=20)).isoformat()},
-                                     "15": {"THIN": (FRI - timedelta(days=40)).isoformat()}}
+                                     "15": at15, "30": at15, "60": at15}      # (the derived series, re-derived over it)
     calls.clear()
     again = intraday.complete_session(FRI, ["THIN"], **st.kw(provider(calls), depth=DEEP))
     assert calls == [] and again["tfs"]["5"]["current"] == 1 and again["tfs"]["5"]["deepened"] == 0
@@ -1694,6 +1810,68 @@ def test_a_symbol_that_simply_trades_little_is_asked_that_far_back_only_once(mon
     calls.clear()
     intraday.complete_session(FRI, ["SLOW"], **st.kw(provider(calls), depth=DEEP))
     assert sorted(calls) == [("SLOW", "15", FRI, FRI), ("SLOW", "5", FRI, FRI)]
+
+
+def _deep_claim(sym):
+    """Does the depth record say this store was given the symbol's series from DEEP's start (what `whole_series` reads)?"""
+    led = intraday.load_depth()
+    return [tf for tf in ffseed.GATED_TFS if sym in led.get(tf, {})]
+
+
+@pytest.mark.parametrize("why", ["short", "no-proof", "basis", "unwritten"])
+def test_a_depth_answer_the_pass_throws_away_is_not_recorded_and_is_asked_again(monkeypatch, why):
+    """QSE, 2026-12-10: the depth answer was discarded, "asked" was recorded, and a store of one 15m bar was packed as the
+    symbol's whole series (2 bars drawn, then 18, then 38)."""
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "100000")
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("THRW", tf, rows)
+    before = {k: dict(v) for k, v in st.rows.items()}
+    more, fetch = {}, provider(calls)
+    if why == "short":                                          # both answers stop before the held 10:15
+        fetch = provider(calls, cut={("THRW", tf): 9 * 60 + 50 for tf in ("5", "15")})
+    elif why == "no-proof":                                     # no bar of Friday, and the store holds one
+        fetch = provider(calls, quiet={"THRW"})
+    elif why == "basis":                                        # every stored tail bucket opens elsewhere
+        for tf in ("5", "15"):
+            for b in st.rows[("THRW", tf)].values():
+                b["o"] = 5.0
+        before = {k: dict(v) for k, v in st.rows.items()}
+    kw = st.kw(fetch, depth=DEEP, **more)
+    if why == "unwritten":
+        kw["store"] = lambda *a: 0
+    stats = intraday.complete_session(FRI, ["THRW"], **kw)
+    assert stats["tfs"]["15"]["deepened"] == 1 and stats["tfs"]["15"]["done"] == 0
+    assert st.rows == before                                    # nothing reached the store...
+    assert _deep_claim("THRW") == []                            # ...so nothing is claimed
+    calls.clear()
+    intraday.complete_session(FRI, ["THRW"], **st.kw(fetch, depth=DEEP))
+    assert ("THRW", "15", FRI - timedelta(days=40), FRI) in calls, "the thrown-away answer was never asked for again"
+
+
+def test_a_derived_series_that_was_not_rebuilt_is_not_recorded_with_its_base(monkeypatch):
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "100000")
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("NO60", tf, rows)
+    kw = st.kw(provider(calls), depth=DEEP)
+    put = kw["store"]
+    kw["store"] = lambda sym, tf, rows, at=0.0: 0 if tf == "60" else put(sym, tf, rows, at)
+    intraday.complete_session(FRI, ["NO60"], **kw)
+    assert _deep_claim("NO60") == ["5", "15", "30"]
+    calls.clear()
+    intraday.complete_session(FRI, ["NO60"], **st.kw(provider(calls), depth=DEEP))
+    assert ("NO60", "15", FRI - timedelta(days=40), FRI) in calls
+    assert _deep_claim("NO60") == ["5", "15", "30", "60"]
+
+
+def test_the_record_written_at_the_ask_is_not_read():
+    import json
+    with open(intraday._depth_path(), "w", encoding="ascii") as f:
+        json.dump({"v": 1, "tfs": {"15": {"OLD": "2025-11-01"}}}, f)
+    assert intraday.load_depth() == {}
 
 
 def test_a_series_already_proven_for_the_session_and_still_short_is_asked_again_from_further_back(monkeypatch):
@@ -1785,7 +1963,7 @@ def test_an_empty_answer_over_a_full_depth_window_is_recorded_and_proves_the_sym
     assert intraday.load_absent() == {"5": {"NONE": [_span("5").isoformat(), FRI.isoformat()]},
                                       "15": {"NONE": [_span("15").isoformat(), FRI.isoformat()]}}
     assert stats["tfs"]["5"]["absent"] == 1 and stats["tfs"]["15"]["absent"] == 1 and stats["tfs"]["5"]["empty"] == 1
-    assert intraday.proved_absent(FRI, ["NONE", "OTHER"], last_ts=st.last_ts, days=DEEP) == ["NONE"]
+    assert intraday.proved_absent(FRI, ["NONE", "OTHER"], last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) == ["NONE"]
     assert not any(intraday.known_complete(FRI, rev=st.rev)("NONE", tf) for tf in ffseed.GATED_TFS)
 
 
@@ -1794,7 +1972,7 @@ def test_an_empty_answer_for_the_as_of_day_alone_records_nothing():
     _night(st, FRI, provider(calls, empty={"NONE"}))                     # the depth request off: one day asked
     assert sorted(calls) == [("NONE", "15", FRI, FRI), ("NONE", "5", FRI, FRI)]
     assert intraday.load_absent() is None
-    assert intraday.proved_absent(FRI, ["NONE"], last_ts=st.last_ts, days=DEEP) is None
+    assert intraday.proved_absent(FRI, ["NONE"], last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) is None
 
 
 class _Body:
@@ -1866,7 +2044,7 @@ def test_a_failed_read_records_nothing_and_leaves_an_entry_as_it_was():
     held = intraday.load_absent()
     _night(st, MON, provider([], fail={"NONE"}), depth=DEEP)             # the next night's read fails
     assert intraday.load_absent() == held
-    assert intraday.proved_absent(MON, ["NONE"], last_ts=st.last_ts, days=DEEP) == []    # Friday's entry stops short
+    assert intraday.proved_absent(MON, ["NONE"], last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) == []    # Friday's entry stops short
 
 
 def test_a_series_the_store_holds_is_never_recorded_absent_and_loses_its_entry():
@@ -1877,7 +2055,7 @@ def test_a_series_the_store_holds_is_never_recorded_absent_and_loses_its_entry()
     led = intraday.load_absent()
     assert "NONE" not in led["5"]
     assert led["15"] == {"NONE": [_span("15").isoformat(), FRI.isoformat()]}     # 15m: nothing stored, recorded
-    assert intraday.proved_absent(FRI, ["NONE"], last_ts=st.last_ts, days=DEEP) == []
+    assert intraday.proved_absent(FRI, ["NONE"], last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) == []
 
 
 def test_the_nightly_chain_extends_an_entry_without_a_gap_and_any_row_deletes_it():
@@ -1891,14 +2069,14 @@ def test_the_nightly_chain_extends_an_entry_without_a_gap_and_any_row_deletes_it
     assert intraday.load_absent() == {"5": {"NONE": [_span("5").isoformat(), TUE.isoformat()]},
                                       "15": {"NONE": [_span("15").isoformat(), TUE.isoformat()]}}
     assert stats["tfs"]["5"]["absent"] == 1 and stats["tfs"]["5"]["deepened"] == 0
-    assert intraday.proved_absent(TUE, ["NONE"], last_ts=st.last_ts, days=DEEP) == ["NONE"]
-    assert intraday.proved_absent(WED25, ["NONE"], last_ts=st.last_ts, days=DEEP) == []   # not yet asked for Wednesday
+    assert intraday.proved_absent(TUE, ["NONE"], last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) == ["NONE"]
+    assert intraday.proved_absent(WED25, ["NONE"], last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) == []   # not yet asked for Wednesday
     # the symbol starts trading: the answer has rows, and the entries go
     calls.clear()
     _night(st, WED25, provider(calls), depth=DEEP)
     assert sorted(calls) == [("NONE", "15", WED25, WED25), ("NONE", "5", WED25, WED25)]
     assert intraday.load_absent() == {"5": {}, "15": {}}
-    assert intraday.proved_absent(WED25, ["NONE"], last_ts=st.last_ts, days=DEEP) == []
+    assert intraday.proved_absent(WED25, ["NONE"], last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) == []
 
 
 def test_proved_absent_needs_both_timeframes_reaching_the_session_from_a_full_window_and_an_empty_store(monkeypatch):
@@ -1915,38 +2093,39 @@ def test_proved_absent_needs_both_timeframes_reaching_the_session_from_a_full_wi
     st = FakeStore()
     st.put("HELD", "60", day_bars(THU, 60))              # the store holds a series of it: never absent
     uni = ["BOTH", "ONLY5", "SHORT15", "LATE5", "HELD", "BAD", "both"]
-    assert intraday.proved_absent(FRI, uni, last_ts=st.last_ts, days=DEEP) == ["BOTH"]   # OUT: not in the universe
+    assert intraday.proved_absent(FRI, uni, last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) == ["BOTH"]   # OUT: not in the universe
 
     def down(sym, tf):
         raise RuntimeError("store down")
-    assert intraday.proved_absent(FRI, uni, last_ts=down, days=DEEP) == []
-    assert intraday.proved_absent(FRI, uni, last_ts=st.last_ts, days={}) == []           # no window: no claim
+    assert intraday.proved_absent(FRI, uni, last_ts=down, days=DEEP, reach=_IN_WINDOW) == []
+    assert intraday.proved_absent(FRI, uni, last_ts=st.last_ts, days={}, reach=_IN_WINDOW) == []           # no window: no claim
     # off, or a ledger that cannot be read: None (no list at all), never an empty list
     monkeypatch.setenv("FFSEED_ABSENT", "0")
-    assert intraday.proved_absent(FRI, uni, last_ts=st.last_ts, days=DEEP) is None
+    assert intraday.proved_absent(FRI, uni, last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) is None
     monkeypatch.delenv("FFSEED_ABSENT")
     with open(intraday._absent_path(), "w", encoding="ascii") as f:
         f.write("{not json")
     assert intraday.load_absent() is None
-    assert intraday.proved_absent(FRI, uni, last_ts=st.last_ts, days=DEEP) is None
+    assert intraday.proved_absent(FRI, uni, last_ts=st.last_ts, days=DEEP, reach=_IN_WINDOW) is None
 
 
 def test_the_absent_record_is_off_with_its_switch(monkeypatch):
     monkeypatch.setenv("FFSEED_ABSENT", "0")
     st, calls = FakeStore(), []
-    intraday.save_depth({tf: {"NONE": _span(tf, THU).isoformat()} for tf in DEEP})
+    intraday.save_depth({tf: {"NONE": _span("5" if tf == "5" else "15", THU).isoformat()} for tf in ffseed.GATED_TFS})
     _night(st, FRI, provider(calls, empty={"NONE"}), depth=DEEP)
     assert sorted(calls) == [("NONE", "15", FRI, FRI), ("NONE", "5", FRI, FRI)]     # the requests as they were
     assert intraday.load_absent() is None
 
 
-def test_a_same_session_rebuild_whose_absent_ledger_cannot_be_read_keeps_the_published_list(r2, monkeypatch):
+def test_a_same_session_rebuild_whose_absent_ledger_cannot_be_read_publishes_no_list(r2, monkeypatch):
+    # (2026-12-09) never the list the session published: it may rest on a withdrawn rule (the 400-day 15m proof)
     kw = dict(tfs=["D"], symbols=SYMS + ["GONE"], read=_read(_daily(MON, SYMS)), min_symbols=1)
     b1 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 1, 37), absent=lambda a, s: ["GONE"], **kw)
     want = {"asof": "2026-11-20", "tfs": ["5", "15", "30", "60"], "symbols": ["GONE"]}
     assert b1["absent"] == want
     b2 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 2, 7), **kw)            # no ledger to read
-    assert b2["absent"] == want and json.loads(r2.get("ffseed/latest.json"))["absent"] == want
+    assert "absent" not in b2 and "absent" not in json.loads(r2.get("ffseed/latest.json"))
     b3 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 2, 37), absent=lambda a, s: [], **kw)
     assert b3["absent"] == dict(want, symbols=[])                                 # an answer wins over the held list
     ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 2, 47), absent=lambda a, s: ["GONE"], **kw)
@@ -1957,3 +2136,27 @@ def test_a_same_session_rebuild_whose_absent_ledger_cannot_be_read_keeps_the_pub
     # another session's list is never carried over
     b6 = ffseed.build_and_publish(asof=MON, now=_utc(TUE, 1, 31), **kw)
     assert "absent" not in b6
+
+
+def test_an_absent_proof_spans_what_the_chart_can_ask_for():
+    # (2026-12-09) SJW: named absent on 2026-12-07 from a 15m entry over the 400-day depth window, while its 60m ask
+    # answered rows. The claim speaks for 5m / 15m / 30m / 60m, and the serve path reads 15m / 30m / 60m back 3,200
+    # days (`bars_fetch` max_lookback): a 15m entry over less than that proves nothing about the 60m chart.
+    reach = {t: intraday.serve_reach_days(t) for t in ("5", "15", "30", "60")}
+    assert reach == {"5": 365, "15": 3200, "30": 3200, "60": 3200}
+    days = {"5": 365, "15": 400}                                         # the depth windows the pass asked over
+    def e(back):
+        return [(FRI - timedelta(days=back)).isoformat(), FRI.isoformat()]
+    intraday.save_absent({"5": {"SJW": e(365), "OLD": e(365), "NEW": e(365)},
+                          "15": {"SJW": e(400), "OLD": e(3200), "NEW": e(3199)}})
+    st = FakeStore()
+    assert intraday.proved_absent(FRI, ["SJW", "OLD", "NEW"], last_ts=st.last_ts, days=days) == ["OLD"]
+    # the 5m entry is held to the 5m reach the same way
+    intraday.save_absent({"5": {"OLD": e(364)}, "15": {"OLD": e(3200)}})
+    assert intraday.proved_absent(FRI, ["OLD"], last_ts=st.last_ts, days=days) == []
+    # a reach that cannot be read: no claim
+    def boom(tf):
+        raise RuntimeError("no source")
+    intraday.save_absent({"5": {"OLD": e(365)}, "15": {"OLD": e(3200)}})
+    assert intraday.proved_absent(FRI, ["OLD"], last_ts=st.last_ts, days=days) == ["OLD"]
+    assert intraday.proved_absent(FRI, ["OLD"], last_ts=st.last_ts, days=days, reach=boom) == []

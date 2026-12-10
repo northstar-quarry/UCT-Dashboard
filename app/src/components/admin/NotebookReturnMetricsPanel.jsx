@@ -46,8 +46,7 @@ export default function NotebookReturnMetricsPanel() {
   return (
     <div className={styles.healthSection} data-admin-panel="notebook-return-metrics">
       <div className={styles.sectionTitle}>
-        <UIcon name="journal" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-        Notebook return metrics
+        Notebook: do members come back
       </div>
 
       <div className={styles.analyticsBarLabel} style={{ margin: '4px 0 8px', display: 'flex', alignItems: 'center', gap: 8 }}>

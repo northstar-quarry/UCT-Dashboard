@@ -37,7 +37,6 @@ import { converseTurn } from '../authoring/converseClient'
 import { isDefinitionOffered, subscribeServerDefinitions, serverDefinitionsVersion } from '../../engine/serverCompute'
 import { conversationEditability, CARRIED_NOTE } from '../authoring/memberWords'
 import { ackCheckboxText } from '../authoring/repaintWarning'
-import { restoreNote } from '../authoring/restoreVersion'
 import { emptyOnThisChart, emptyOnChartWords, watchEmptyOnChart } from '../authoring/emptyOnChart'
 import { settingsTurn, readingTurn } from '../authoring/authoringSession'
 import { useMarkCompute } from '../inspect/markCompute'
@@ -50,6 +49,10 @@ import { claimPreview, releasePreview, installPreview, removePreview } from './p
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
 import ReportIssueButton from './ReportIssueButton'
+import DockInsight from './DockInsight'
+import { insightLane } from './insightLane'
+import NotWhatIMeantButton from './NotWhatIMeantButton'
+import SavedVersionsList from './SavedVersionsList'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
@@ -534,6 +537,8 @@ export default function IndicatorStudio({
   const sigKeys = useMemo(() => signalKeys(state.working, rb.outputs), [state.working, rb])
   const fire = useMemo(() => (compute && state.working && bars && sigKeys.length
     ? countFires(compute, state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null), [compute, state.working, bars, sigKeys, tf, sym])
+  // ⭐ (2026-12-09) "Why did it fire?" (a formula) / "Inspect a bar" (a Pine script): the editor's readers, here (`DockInsight.jsx`)
+  const insight = insightLane({ working: state.working, workingScript: conv.workingScript })
   // counts of readings already seen on this chart, by their words (a flip's previous reading keeps its count)
   const knownCounts = useRef(new Map())
 
@@ -885,6 +890,17 @@ export default function IndicatorStudio({
     <button type="button" className={styles.gold} data-testid="create-indicator-save" disabled={!canPrimary} onClick={save}>{primaryLabel}</button>
   )
 
+  // ⭐ LEARNING LOOP P3 -- "Not what I meant" on a reply that built something: the member's ask, what was built (the
+  // reply's own first sentence), the lane and the chart; a follow-up when an earlier member turn came before the ask
+  const notMeant = (t, built, lane) => {
+    const words = memberWordsOf(t)
+    const before = transcript.slice(0, Math.max(0, transcript.indexOf(t))).filter((x) => x && x.role === 'member').length
+    return (
+      <NotWhatIMeantButton className={styles.sendLink} request={words} built={built} lane={lane} sym={sym} tf={tf}
+        followup={before > 1} />
+    )
+  }
+
   // ─── ONE REPLY ───
   const renderUct = (t) => {
     const words = memberWordsOf(t)
@@ -942,6 +958,7 @@ export default function IndicatorStudio({
           {t.script && typeof t.script.pine === 'string' && (
             <details className={styles.support} data-testid="create-indicator-script-text"><summary>View code</summary><pre className={styles.code}>{t.script.pine}</pre></details>
           )}
+          {t.script && t.script.runs && notMeant(t, lead, 'pine')}
         </div>
       )
     }
@@ -971,6 +988,7 @@ export default function IndicatorStudio({
           {typeof js.source === 'string' && (
             <details className={styles.support}><summary>View code</summary><pre className={styles.code}>{js.source}</pre></details>
           )}
+          {js.runs && notMeant(t, lead, 'js')}
         </div>
       )
     }
@@ -1011,6 +1029,7 @@ export default function IndicatorStudio({
             </p>
           )}
           {current && doesNot.length > 0 && <DoesNot items={doesNot} />}
+          {!t.bySetting && notMeant(t, lead || plainText((t.lines || [])[0] || ''), 'formula')}
         </div>
       )
     }
@@ -1066,6 +1085,10 @@ export default function IndicatorStudio({
         )}
         <ReportIssueButton className={styles.linkBtn} request={memberWordsOf(buildEntry) || lastMemberWords(transcript)} outcome="built" />
       </div>
+      {insight === 'formula' && (
+        <DockInsight lane="formula" definition={previewDefinition || state.working} bars={bars} tf={tf} sym={sym}
+          className={styles.insight} buttonClassName={styles.linkBtn} />
+      )}
       {codeOpen && (
         <div className={styles.codeBox} data-testid="create-indicator-code">
           <pre className={styles.code}>{code.join('\n') || 'No formula to show.'}</pre>
@@ -1256,6 +1279,10 @@ export default function IndicatorStudio({
           </ol>
         )}
         {state.working && !buildEntry && card}
+        {insight === 'pine' && (
+          <DockInsight lane="pine" source={conv.workingScript.source} bars={bars} tf={tf} sym={sym}
+            className={styles.insight} buttonClassName={styles.linkBtn} />
+        )}
 
         {hasChoices && (
           <div className={styles.choices} data-testid="create-indicator-choices">
@@ -1296,18 +1323,8 @@ export default function IndicatorStudio({
               {conv.savedVersionsError ? <p className={styles.replyNote} role="alert" data-testid="create-indicator-versions-error">{conv.savedVersionsError}</p>
                 : !conv.savedVersions ? <p className={styles.replyNote} data-testid="create-indicator-versions-loading">Reading the saved versions…</p>
                   : (
-                    <ul className={styles.historyList}>
-                      {conv.savedVersions.map((v, i) => (
-                        <li key={v.version} className={styles.historyRow} data-testid="create-indicator-version" data-version={v.version} data-usable={v.usable ? 'yes' : 'no'}>
-                          <span className={styles.historyWhat}>
-                            Version {v.version} of {conv.savedVersions.length}{i === 0 ? ' (current)' : ''}{Number.isFinite(v.at) && v.at > 0 ? `, ${new Date(v.at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
-                            {(v.usable ? restoreNote(v.lines) : v.text) ? <span className={styles.replyNote} data-testid="create-indicator-version-note"> {v.usable ? restoreNote(v.lines) : v.text}</span> : null}
-                          </span>
-                          {v.usable && <button type="button" className={styles.ghost} disabled={busy || saving} data-testid="create-indicator-version-use"
-                            onClick={() => { if (conv.restoreVersion(v.version).ok) setHistoryOpen(false) }}>Use this</button>}
-                        </li>
-                      ))}
-                    </ul>
+                    <SavedVersionsList rows={conv.savedVersions} busy={busy || saving} onLabel={conv.labelVersion}
+                      onUse={(version) => { if (conv.restoreVersion(version).ok) setHistoryOpen(false) }} />
                   )}
             </div>
           )}
@@ -1387,7 +1404,7 @@ function lastMemberWords(transcript) {
 function DoesNot({ items }) {
   return (
     <div className={styles.doesNot} data-testid="create-indicator-does-not">
-      <span className={styles.doesNotLabel}>This does not:</span>
+      <span className={styles.doesNotLabel}>Not included:</span>
       <ul>{items.map((x) => <li key={x}>{x}</li>)}</ul>
     </div>
   )

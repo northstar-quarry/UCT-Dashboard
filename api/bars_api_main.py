@@ -343,11 +343,35 @@ def _start_background_work() -> None:
     bars_cpu_pin.background_thread(_offgrid_sweep_after_install, "bars-api-offgrid-sweep-wait").start()
     _start_periodic_pull()
     try:
+        # The market's split list on this pod's disk, so a chart's first answer already knows its ticker's splits.
+        from api.services import split_known
+        split_known.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] the split list did not start (non-fatal): %s", e)
+    try:
         # The daily split repair's nightly sweep on THIS store (OFF unless BARS_SPLIT_REPAIR_NIGHTLY=1).
         from api.services import split_repair_sweep
         split_repair_sweep.start_nightly_loop()
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] split repair nightly did not start (non-fatal): %s", e)
+    try:
+        # Every split the vendor lists, applied to THIS store and alerted when it cannot be (OFF unless BARS_SPLIT_AUTO).
+        from api.services import split_auto
+        split_auto.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] the split check did not start (non-fatal): %s", e)
+    try:
+        # The W / M rows members are served, published nightly for the seed builder (wm_served; FFSEED_WM=0 = off).
+        from api.services import wm_served
+        wm_served.start_nightly_loop()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] W/M served rows did not start (non-fatal): %s", e)
+    try:
+        # W / M rebuilt from the store's own daily, nightly (DARK: not started unless BARS_WM_FROM_D=1).
+        from api.services import wm_from_daily
+        wm_from_daily.start_nightly_loop(serves=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] W/M from the daily did not start (non-fatal): %s", e)
     try:
         from api.services import bars_wal_checkpointer
         bars_wal_checkpointer.start_bars_wal_checkpointer()
@@ -887,6 +911,7 @@ def _build_app() -> FastAPI:
         to: str = "",
         warm: int = 0,
         session: str = "",
+        rth_rows: int = Query(default=0, ge=0, le=60000),
         after: str = "",
         split: int = 0,
     ):
@@ -902,10 +927,13 @@ def _build_app() -> FastAPI:
         tf = _ctf
         # ⛔ No `Request` parameter: this route takes no identity input (tests/test_bars_tail_edge_cache.py); a
         # hand-off rebuilds the query from the route's own parameters.
+        # (2026-12-09) `rth_rows` (api/services/bars_rth_window.py) rides the hand-off only when asked (an old ask's query is
+        # unchanged); 0 is no ask, and serve_bars_http then serves exactly as before
         resp = _served_here_or_by_leader(
             "/api/bars/%s" % _q(ticker),
-            {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm, "session": session},
-            lambda: serve_bars_http(ticker, tf, bars, since=since, to=to, warm=warm, session=session))
+            {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm, "session": session,
+             **({"rth_rows": rth_rows} if rth_rows else {})},
+            lambda: serve_bars_http(ticker, tf, bars, since=since, to=to, warm=warm, session=session, rth_rows=rth_rows))
         # ⭐ The edge's two halves (api/services/bars_tail_split.py, zero-network F): the SAME full answer, computed as
         # always, then `split=1` adds `complete_t` or `after=<t>` drops the rows at or before it. Neither param changes
         # how the answer is computed, and any doubt returns it unchanged.
@@ -1078,8 +1106,9 @@ def serve_for_follower(path_qs: str, spent_s: float = 0.0, accept_encoding: str 
                 # SINGLE-FLIGHT keyed like it (review F2: during a swap every follower history read lands here).
                 return _history_for_follower(ticker, tf, bars, q.get("v", ""), q.get("d", ""), accept_encoding)
             else:
+                _rr = int(q.get("rth_rows") or 0) if str(q.get("rth_rows") or "0").isdigit() else 0
                 out = serve_bars_http(ticker, tf, bars, since=q.get("since", ""), to=q.get("to", ""), warm=warm,
-                                      session=q.get("session", ""))
+                                      session=q.get("session", ""), **({"rth_rows": _rr} if _rr > 0 else {}))
         except HTTPException as e:
             return _json_answer(e.status_code, {"detail": e.detail}, tuple((e.headers or {}).items()))
         except Exception as e:  # noqa: BLE001 - what the public route would answer: a 500, never a hung hand-off

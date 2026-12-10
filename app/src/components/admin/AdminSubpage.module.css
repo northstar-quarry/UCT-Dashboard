@@ -1,0 +1,42 @@
+/* The admin sub-page frame: one column for every /admin/* page, a quiet breadcrumb above it, UCT Signature.
+   Each page used to set its own width, centring and padding (1100-1400 px, centred or not), so moving between them
+   jumped the content left and right and the breadcrumb sat on a different edge from the page. The column owns that
+   now; the page's own outer box is zeroed (the selector outranks a page's single .page / .wrap class). */
+.frame {
+  box-sizing: border-box; width: 100%; max-width: 1320px; margin: 0 auto; padding: 16px 36px 72px; min-width: 0;
+}
+.crumbs {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 14px;
+  font: 500 12.5px var(--font-sans); color: var(--set-faint);
+}
+.back {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px 0 4px; margin-left: -4px;
+  border-radius: 7px; text-decoration: none; font-weight: 600; color: var(--set-dim); transition: background .14s, color .14s;
+}
+.back:hover { background: var(--set-soft); color: var(--set-bright); }
+.back:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.sep { opacity: .5; }
+.here { color: var(--set-text); }
+.body { min-width: 0; }
+.frame > .body > * { max-width: none; margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; padding-top: 0; }
+
+@media (max-width: 1024px) {
+  .back { min-height: var(--tap-min, 44px); }
+}
+@media (max-width: 640px) {
+  .frame { padding: 10px 14px 96px; }
+}
+
+/* Unclassed controls inside an admin page (AI spend's budget mode, several older forms) were the browser's white
+   defaults. The same zero-specificity baseline the console uses: anything with its own class or inline style wins. */
+.body :where(select:not([class]), input:not([class]):not([type=checkbox]):not([type=radio]), textarea:not([class])) {
+  min-height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--set-line);
+  background: var(--set-well); color: var(--set-text); font: 500 12.5px var(--font-sans);
+}
+.body :where(textarea:not([class])) { padding: 8px 10px; }
+.body :where(select:not([class]), input:not([class]), textarea:not([class])):focus-visible { outline: none; border-color: var(--set-ring); }
+.body :where(button:not([class])) {
+  min-height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--set-line);
+  background: var(--set-soft); color: var(--set-text); font: 600 12px var(--font-sans); cursor: pointer;
+}
+.body :where(button:not([class]):hover:not(:disabled)) { background: var(--set-soft-hi); color: var(--set-bright); }

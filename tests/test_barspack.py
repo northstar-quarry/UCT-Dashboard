@@ -361,3 +361,119 @@ def test_universe_falls_back_to_floor_when_no_snapshot_and_feed_down(tmp_path, m
     monkeypatch.setattr(barspack, "_reference_universe_syms", lambda: set())
     uni = barspack._universe()
     assert len(uni) >= barspack.MIN_TICKERS       # cap∪themes floor still ships
+
+
+# ── (2026-12-09) the vendor's lowercase-marked tickers are no universe symbol ─────────────────────────────────────────
+# 19 typed tickers of the 2026-12-08 runs (WRBPF, CFGPH, OTAIR...) were named ABSENT by the device seed while the
+# serving pods answered 5m rows for them. Each is a preferred or a right the vendor writes `WRBpF` / `OTAIr`
+# (api/services/vendor_symbols.py): the reference read upper-cased it into the universe as `WRBPF`, the nightly pass
+# asked the vendor for `WRBPF` (nothing, cleanly), and the seed called it absent; the serving pods still hold the 5m
+# rows their minute stream wrote under that key up to 2026-11-17. A marked ticker never enters the universe now, so the
+# seed claims nothing about it under ANY spelling, and the chart asks the server, as for any symbol outside the build.
+import pytest as _pytest
+
+
+def _fake_reference(monkeypatch, stocks):
+    # the vendor's listing: ETFs are `type: ETF` under `stocks`; a market it does not list is refused (None)
+    from api.services import massive
+    monkeypatch.setattr(massive, "list_reference_tickers_complete",
+                        lambda market, active=True: [{"ticker": t} for t in stocks] if market == "stocks" else None)
+
+
+@_pytest.mark.parametrize("vendor, spellings", [
+    ("WRBpF", ("WRBPF", "WRB-PF", "WRB.PF", "WRBpF")),     # a preferred series
+    ("CFGpH", ("CFGPH", "CFG-PH", "CFG.PH", "CFGpH")),
+    ("OTAIr", ("OTAIR", "OTAI-R", "OTAI.R", "OTAIr")),     # a right
+    ("BCpC", ("BC-PC", "BC.PC", "BCpC")),                  # Brunswick pref C; Balchem's common BCPC stays (below)
+])
+def test_a_vendor_marked_ticker_is_in_the_universe_under_no_spelling(monkeypatch, vendor, spellings):
+    _fake_reference(monkeypatch, [vendor, "BCPC", "BRK.B", "SJW", "AAPL", "SPY"])
+    got = barspack._reference_universe_syms()
+    assert got == {"BCPC", "BRK.B", "SJW", "AAPL", "SPY"}         # the plain and class-share names exactly as before
+    for s in spellings:
+        assert s not in got
+
+
+def test_a_v1_snapshot_is_never_read_fresh_and_a_v2_one_is(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with open(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE_V1, "w") as f:      # fresh, but written before the rule
+        json.dump(_fake_syms(2000, "V1") + ["WRBPF"], f)
+    _fake_reference(monkeypatch, _fake_syms(2000, "LIVE") + ["WRBpF"])
+    uni = barspack._universe()
+    assert "LIVE0" in uni and "V10" not in uni and "WRBPF" not in uni
+    assert os.path.basename(barspack._universe_snapshot_path()) == ".barspack_universe.v2.json"
+    assert "WRBPF" not in json.load(open(barspack._universe_snapshot_path()))
+    # the next build reads the v2 snapshot (the feed is not asked)
+    monkeypatch.setattr(barspack, "_reference_universe_syms", lambda: (_ for _ in ()).throw(AssertionError("asked")))
+    assert "LIVE0" in barspack._universe()
+
+
+def test_the_v1_snapshot_is_still_the_feed_down_fallback(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with open(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE_V1, "w") as f:
+        json.dump(_fake_syms(2000, "V1"), f)
+    monkeypatch.setattr(barspack, "_reference_universe_syms", lambda: set())   # feed down, no v2 file yet
+    assert "V10" in barspack._universe()                                     # never the 13k -> 3.8k shrink
+
+
+def test_the_universe_reads_the_whole_listing_or_none(tmp_path, monkeypatch):
+    # (2026-12-09) the best-effort listing keeps a list CUT at a failed page (and caches it 24 h); the universe reads
+    # the whole listing (`list_reference_tickers_complete`) and a market that cannot be read whole is no listing at all
+    from api.services import massive
+    monkeypatch.setattr(massive, "list_reference_tickers",
+                        lambda **k: (_ for _ in ()).throw(AssertionError("the best-effort listing was read")))
+    monkeypatch.setattr(massive, "list_reference_tickers_complete",
+                        lambda market, active=True: None)                  # the listing cut at a failed page
+    assert barspack._reference_universe_syms() == set()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with open(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE_V1, "w") as f:
+        json.dump(_fake_syms(2000, "V1"), f)
+    assert "V10" in barspack._universe()                                     # the last snapshot, as when the feed is down
+    assert not os.path.exists(barspack._universe_snapshot_path())            # and nothing saved
+
+
+def test_a_market_the_vendor_does_not_list_never_blocks_the_refresh(tmp_path, monkeypatch):
+    # (2026-12-09) the reference endpoint lists stocks / crypto / fx / otc / indices, ETFs under `stocks`. The universe
+    # asked `market=etf` too, which the vendor does not list; IF the vendor refuses it (None), the whole-or-nothing read
+    # would never refresh the snapshot. A vendor that refuses every unlisted market must not block the refresh.
+    asked = []
+    from api.services import massive
+
+    def listing(market, active=True):
+        asked.append(market)
+        if market not in ("stocks", "crypto", "fx", "otc", "indices"):
+            return None                                                   # the vendor refuses a market it does not list
+        return [{"ticker": t} for t in _fake_syms(2000, "NEW") + ["SPY", "MTEKW", "CAQUU"]] if market == "stocks" else []
+    monkeypatch.setattr(massive, "list_reference_tickers_complete", listing)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with open(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE, "w") as f:      # last week's snapshot, past its TTL
+        json.dump(_fake_syms(2000, "OLD"), f)
+    old = _time.time() - (barspack._UNIVERSE_SNAPSHOT_TTL_DAYS + 1) * 86400
+    os.utime(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE, (old, old))
+    uni = barspack._universe()
+    assert {"NEW0", "SPY", "MTEKW", "CAQUU"} <= set(uni) and "OLD0" not in uni       # refreshed: the new listing
+    assert "NEW0" in json.load(open(barspack._universe_snapshot_path()))             # and saved as the snapshot
+    assert asked and set(asked) <= {"stocks", "crypto", "fx", "otc", "indices"}
+
+
+@_pytest.mark.parametrize("v2_first", [False, True])
+def test_a_reference_list_much_smaller_than_the_last_snapshot_is_refused(tmp_path, monkeypatch, v2_first):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    last = tmp_path / (barspack._UNIVERSE_SNAPSHOT_FILE if v2_first else barspack._UNIVERSE_SNAPSHOT_FILE_V1)
+    with open(last, "w") as f:
+        json.dump(_fake_syms(20000, "S"), f)
+    if v2_first:                                                             # a v2 snapshot past its TTL
+        old = _time.time() - (barspack._UNIVERSE_SNAPSHOT_TTL_DAYS + 1) * 86400
+        os.utime(last, (old, old))
+    before = os.path.getmtime(last)
+    _fake_reference(monkeypatch, _fake_syms(10000, "S"))                     # a listing that lost half its names
+    uni = barspack._universe()
+    assert "S19999" in uni and "S0" in uni                                   # the last snapshot, whole
+    assert os.path.getmtime(last) == before and len(json.load(open(last))) == 20000
+    if not v2_first:
+        assert not os.path.exists(barspack._universe_snapshot_path())        # no v2 file from a cut list
+    # a list at the floor's share or more is taken (the marked names the v2 rule drops are ~3%)
+    _fake_reference(monkeypatch, _fake_syms(19500, "S"))
+    uni = barspack._universe()
+    assert "S19499" in uni and "S19999" not in uni
+    assert len(json.load(open(barspack._universe_snapshot_path()))) >= 19500

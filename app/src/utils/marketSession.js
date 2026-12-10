@@ -10,7 +10,7 @@
 // session." Outside `hasCoverage`'s covered years this degrades EXACTLY to the
 // prior weekday-only/16:00 behavior — never a guess, never a throw.
 import { hasCoverage, holidayOn, earlyCloseOn } from '../lib/marketClock/nyseCalendar'
-import { bucketStartUnix as _sharedBucketStartUnix, isRthBar } from '../components/chart/barTime'
+import { bucketStartUnix as _sharedBucketStartUnix, isRthBar, etDateOf, etMinuteOfDay } from '../components/chart/barTime'
 import { etWallDate } from './etWall'
 
 const _pad = (n) => String(n).padStart(2, '0')
@@ -243,8 +243,8 @@ export function isDailyTodayCloseProvisionalForPaint(isoTail, savedAtMs = null, 
  * Returns 0 when the tail is at/after the frontier (nothing missing), and never
  * more than `cap`.
  */
-export function dailySessionsMissingForPaint(isoTail, cap = 8) {
-  return dailyMissingSessionsForPaint(isoTail, cap).length
+export function dailySessionsMissingForPaint(isoTail, cap, nowMs) {
+  return dailyMissingSessionsForPaint(isoTail, cap, nowMs).length
 }
 
 /**
@@ -260,9 +260,15 @@ export function dailySessionsMissingForPaint(isoTail, cap = 8) {
  * Bounded by `cap` for the same reason as the count: a years-old tail must cost a
  * bounded walk and must never be able to manufacture a large phantom right edge.
  */
-export function dailyMissingSessionsForPaint(isoTail, cap = 8) {
+// ⛔ (2026-12-08, review of #4330) THE CLOCK IS THE CALLER'S, NAMED: the server's (lib/serverClock.serverNow) on the bar
+// store and device paths. It read the member's clock here while the same verdict's age rules read the one passed in: a
+// PC 48 s slow at 09:30:20 ET was still before the open by this walk, so yesterday's tail was "nothing missing" and a
+// D copy ending yesterday painted as current. No default: a caller that forgets it throws (every caller is in a test).
+export function dailyMissingSessionsForPaint(isoTail, cap, nowMs) {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) throw new TypeError('dailyMissingSessionsForPaint: nowMs (the server time) is required')
+  if (!(cap >= 1)) throw new TypeError('dailyMissingSessionsForPaint: cap is required')
   if (typeof isoTail !== 'string' || isoTail.length < 10) return []
-  const frontier = expectedDailyTailForPaintET()
+  const frontier = expectedDailyTailForPaintET(nowMs)
   const tail = isoTail.slice(0, 10)
   if (tail >= frontier) return []
   const out = []
@@ -436,6 +442,47 @@ export function sessionCloseMinuteOfUnix(unixSec, { extended = false } = {}) {
   return _sessionCloseMinutesET(etWallDate(unixSec * 1000), extended ? 'extended' : 'rth')
 }
 
+// ── THE CLOSED SESSION'S EDGE (2026-11-28, moved here from barStore/prefetch 2026-12-08): the ONE reader of "which close is
+// the view's last" for the switch's proof roll (prefetch) and for the frontier every currentness rule here judges against
+// while no session runs (expectedLatestCompletedBar, intradayBarCurrentness, isCurrentEnoughForPaint). ──────────────
+/** The close (unix s) of the last trading session that ENDED before the session that holds `fromSec` (16:00, the half
+ *  day's 13:00, or the extended 20:00 / 17:00), or null when none is found within ten days. NYSE calendar (holidays). */
+export function prevSessionCloseUnix(fromSec, ext) {
+  for (let back = 1; back <= 10; back++) {
+    const probe = fromSec - back * 86400
+    const iso = etDateOf(probe)
+    const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
+    if (dow === 0 || dow === 6 || isHolidayISO(iso)) continue
+    const closeMin = sessionCloseMinuteOfUnix(probe, { extended: ext })   // (17:00 extended on a half day)
+    // ⛔ (2026-11-28) from the probe's MINUTE: a probe with seconds (the clock, not a session open) put them on the close
+    // (16:00:56), so a proof stamped at the close itself read short of it
+    let c = probe - (((probe % 60) + 60) % 60) - etMinuteOfDay(probe) * 60 + closeMin * 60
+    c += (closeMin - etMinuteOfDay(c)) * 60      // (a DST change in between)
+    return c
+  }
+  return null
+}
+/** Is the view's session (regular 09:30 to the close, extended 04:00 to the extended close; early closes, weekends and
+ *  NYSE holidays) running at `sec`? */
+export function sessionRunningAt(sec, ext) {
+  const iso = etDateOf(sec)
+  const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
+  const m = etMinuteOfDay(sec)
+  return !(dow === 0 || dow === 6 || isHolidayISO(iso)) && m >= (ext ? 240 : 570)
+    && m < sessionCloseMinuteOfUnix(sec, { extended: ext })
+}
+/** The close (unix s) of the view's last CLOSED session at `sec` while its session is not running: today's close once it
+ *  has passed, else the previous trading session's. null while the session runs (or no close is found). */
+export function closedSessionCloseUnix(sec, ext) {
+  if (sessionRunningAt(sec, ext)) return null
+  const iso = etDateOf(sec)
+  const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
+  const m = etMinuteOfDay(sec)
+  const closeMin = sessionCloseMinuteOfUnix(sec, { extended: ext })
+  if (!(dow === 0 || dow === 6 || isHolidayISO(iso)) && m >= closeMin) return sec - (sec % 60) - m * 60 + closeMin * 60
+  return prevSessionCloseUnix(sec, ext)
+}
+
 // ⛔ ONE TIMEZONE LOOKUP PER DAY, NOT PER BAR. A per-bar `toLocaleString` was the
 // single largest cost of rendering an intraday chart (2,852 bars: ~290 ms of main
 // thread, measured on production). The ET offset can only change inside a UTC day
@@ -581,9 +628,28 @@ export function expectedBarsBehind(lastTUnixSec, tf, nowMs = Date.now(), { sessi
   return CAP
 }
 
+/** ⭐ (2026-12-08, the second review of #4348) THE BUCKETS A COPY LACKS, WITH NO SESSION RUNNING COUNTED AT THE VIEW'S LAST
+ *  CLOSE. `expectedBarsBehind` answers null ("no expectation") on a weekend, a holiday and before the open, and every paint
+ *  rule read that as "nothing to be stale against": a thin name warmed on Friday at 14:00 (its tail `verified` then) read
+ *  current all weekend, and at 02:00 on any weekday, without 14:00-16:00. Here the frontier is then the bucket ending at the
+ *  view's last close (the regular 16:00 / the half day's 13:00, the extended 20:00 / 17:00: closedSessionCloseUnix, the one
+ *  calendar reader), counted as the clock counted it at that close. null only inside a RUNNING session's first bucket
+ *  (nothing of today has closed yet: each reader's own rule). Read by every currentness rule that decides a paint
+ *  (intradayBarCurrentness, isCurrentEnoughForPaint) and by the switch (barStore/prefetch `_bucketsBehind`). */
+export function barsBehindFrontier(lastTUnixSec, tf, nowMs = Date.now(), { session = 'rth' } = {}) {
+  const n = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session })
+  if (n != null) return n
+  const close = closedSessionCloseUnix(Math.floor(nowMs / 1000), session === 'extended')
+  return close == null ? null : expectedBarsBehind(lastTUnixSec, tf, close * 1000, { session })
+}
+
 /** May this cached tail be the FIRST VISIBLE FRAME for (tf)? */
 export function isCurrentEnoughForPaint(lastTUnixSec, tf, { nowMs = Date.now(), session = 'rth', toleranceBars = 1 } = {}) {
-  const behind = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session })
+  const behind = barsBehindFrontier(lastTUnixSec, tf, nowMs, { session })
+  // ⛔ (2026-12-08) NO SESSION RUNNING: the frontier is the view's last close (barsBehindFrontier), and a tail short
+  // of it never fills in by waiting, so the one-bucket tolerance (a name that may still print in the newest bucket) is 0:
+  // only a tail holding the last bucket before the close paints here (this rule has no server proof to read).
+  if (behind != null && !sessionRunningAt(Math.floor(nowMs / 1000), session === 'extended')) return behind === 0
   // No expectation (market shut, pre-open, unbucketable) → nothing to be stale
   // against, so the cache is as current as anything can be. Refusing here would
   // block every weekend and pre-market paint on a network round-trip that cannot
@@ -649,10 +715,10 @@ export function expectedFormingBar(tf, nowMs = Date.now(), { session = 'rth' } =
   return _bucketStartUnix(nowSec, tfMin)
 }
 
-export function classifyIntradayTail(lastTUnixSec, tf) {
+export function classifyIntradayTail(lastTUnixSec, tf, nowArg = undefined) {
   if (typeof lastTUnixSec !== 'number' || !Number.isFinite(lastTUnixSec)) return 'gapped'
   const tailDate = _etDateOfUnix(lastTUnixSec)
-  const expected = expectedLatestDailySessionET()   // last CLOSED trading session
+  const expected = expectedLatestDailySessionET(Number.isFinite(nowArg) ? nowArg : undefined)   // last CLOSED trading session
   if (tailDate < expected) return 'gapped'          // missing a whole closed session
   if (tailDate > expected) {                        // inside today's still-open session
     // ⛔⛔ BUCKETS, NOT WALL-CLOCK SECONDS (2026-11-10). The old `max(3*tf, 180s)` age
@@ -663,7 +729,8 @@ export function classifyIntradayTail(lastTUnixSec, tf) {
     // RTH frontier first; before the first RTH bucket closes (pre-market, or 09:30-09:35
     // on 5m) there is no RTH expectation, so the EXTENDED frontier judges a same-day
     // pre-market tail instead of waving it through.
-    const nowMs = Date.now()
+    // (the caller's clock when it names one: the bar store's paths name the server's, lib/serverClock; review of #4330)
+    const nowMs = Number.isFinite(nowArg) ? nowArg : Date.now()
     let behind = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session: 'rth' })
     if (behind == null) behind = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session: 'extended' })
     return (behind == null || behind <= 1) ? 'fresh' : 'behind'
@@ -729,9 +796,32 @@ function _reachesExtendedClose(tailT, tf) {
   return tailMin >= extClose - 2 * tfMin
 }
 
+/** ⛔ (2026-12-09) THE SERVER'S TAIL JUDGEMENTS (`tail_status`), as the server defines them (api/services/bars_fetch.py
+ *  TAIL_STATUSES_PROVEN / TAIL_STATUS_UNPROVEN; rail: marketSession.tailStatus.test.js). PROVEN = the tail is proved through
+ *  the newest closed bucket: `verified`, and `current` (at the frontier, or one bucket short WITH that proof: a thin name
+ *  that did not print its last bucket; the router downgrades an unproven `current` to `unverified`). */
+export const TAIL_STATUSES_PROVEN = Object.freeze(['current', 'verified'])
+export const TAIL_STATUS_UNPROVEN = 'unverified'
+/** Does the server's `tail_status` say its tail is proved (TAIL_STATUSES_PROVEN)? */
+export function tailStatusProven(status) { return TAIL_STATUSES_PROVEN.includes(status) }
+/** (review of fb6fed4328, MEDIUM-1) THE SERVER'S WRITE LAG: an answer built within this of a bucket's end may not hold that
+ *  bucket yet (prefetch's hold retries; the after-close proof guard, prefetch `_closeProofLanded`, and the one currentness
+ *  rule below: a proof through the close that LANDED within it of the close proves nothing). */
+export const TAIL_LAG_WINDOW_MS = 8000
+/** ⛔ (2026-12-09, second review of #4378) THE ONE AFTER-CLOSE LANDING RULE: does a proof through `closeMs` count? Only one
+ *  reaching that close (`verifiedThrough`, unix s) that LANDED at least TAIL_LAG_WINDOW_MS after it: `verifiedAt` (ms,
+ *  the store's stamp of the answer that set it), or, unknown (a restored copy), the proof's own time. Read by the store's
+ *  status (intradayBarCurrentness, below) and the switch (prefetch `_closeProofLanded`): two copies disagreed on an
+ *  unknown landing. */
+export function proofLandedAfterClose(verifiedThrough, verifiedAt, closeMs) {
+  if (typeof verifiedThrough !== 'number' || !Number.isFinite(verifiedThrough) || verifiedThrough * 1000 < closeMs) return false
+  const at = typeof verifiedAt === 'number' && Number.isFinite(verifiedAt) ? verifiedAt : verifiedThrough * 1000
+  return at - closeMs >= TAIL_LAG_WINDOW_MS
+}
+
 export function intradayBarCurrentness({
   tf, tailT, nowMs = Date.now(), session = 'rth',
-  verifiedThrough = null, serverStatus = null,
+  verifiedThrough = null, serverStatus = null, verifiedAt = null,
   pending = false, retriesExhausted = false, terminalNoData = false, historyStaging = false,
 } = {}) {
   if (terminalNoData) return CURRENTNESS.UNAVAILABLE
@@ -740,9 +830,9 @@ export function intradayBarCurrentness({
   if (historyStaging) return CURRENTNESS.UPDATING
   const notCurrent = () => ((pending || !retriesExhausted) ? CURRENTNESS.UPDATING : CURRENTNESS.DELAYED)
   if (typeof tailT !== 'number' || !Number.isFinite(tailT)) return notCurrent()
-  const behind = expectedBarsBehind(tailT, tf, nowMs, { session })
+  const behind = barsBehindFrontier(tailT, tf, nowMs, { session })
   if (behind == null) {
-    // No bucket of today is expected. The tail must still carry the last session to
+    // (only inside a running session's first bucket now: barsBehindFrontier) No bucket of today is expected. The tail must still carry the last session to
     // its close (the repair-base classifier owns that rule, weekend/holiday aware).
     if (serverStatus === 'verified') return CURRENTNESS.NO_EXPECTATION
     if (session === 'extended') {
@@ -758,6 +848,28 @@ export function intradayBarCurrentness({
       return notCurrent()
     }
     if (classifyIntradayTail(tailT, tf) === 'fresh') return CURRENTNESS.NO_EXPECTATION
+    return notCurrent()
+  }
+  // ⛔⛔ (2026-12-08, the second review of #4348) NO SESSION RUNNING: THE COPY IS JUDGED AGAINST THE VIEW'S LAST CLOSE. Its
+  // tail holds the last bucket before that close (no tolerance: a bucket missing after the close never fills in by
+  // waiting), or the server's proof reaches the close itself (never a tail it marked `unverified`). ⚰️ "No expectation"
+  // took any `verified` tail as settled: a Friday 14:00 copy (verified through 14:00) read current all weekend. The
+  // settled state is NO_EXPECTATION when that close is an earlier day's (a weekend, a holiday, before the open), CURRENT
+  // on its own evening.
+  const nowSec = Math.floor(nowMs / 1000)
+  const lastClose = closedSessionCloseUnix(nowSec, session === 'extended')
+  if (lastClose != null) {
+    if (session === 'extended' && serverStatus === 'unverified') return notCurrent()   // (the server judges the full series)
+    // On its own evening the proof is the session's, as it was (any answer not `unverified`); on a later day it is the
+    // server's PROVEN judgement (tailStatusProven: `verified`, or `current`, a thin name one bucket short proved through
+    // the close) AND its proof through that close (the judgement alone was the defect)
+    const evening = etDateOf(lastClose) === etDateOf(nowSec)
+    // ⛔ (2026-12-09) ...and only a proof that LANDED after the close's lag window (proofLandedAfterClose, the ONE rule the
+    // switch reads too): with `current` proven, a Friday answer built one second after the close read settled here while
+    // the switch held it
+    const proved = proofLandedAfterClose(verifiedThrough, verifiedAt, lastClose * 1000)
+      && serverStatus !== TAIL_STATUS_UNPROVEN && (evening || tailStatusProven(serverStatus))
+    if (behind === 0 || proved) return evening ? CURRENTNESS.CURRENT : CURRENTNESS.NO_EXPECTATION
     return notCurrent()
   }
   if (behind <= 1) return CURRENTNESS.CURRENT
@@ -799,14 +911,17 @@ export function isIntradayTailStale(lastTUnixSec, tf) {
 // A set missing ONE session can be final at first paint (that session is TODAY, which a
 // seed supplies); one missing two or more guarantees a right-edge insertion later.
 export const DAILY_PAINT_MAX_GAP = 1
-export function dailyCachePaintVerdict(tailISO, savedAtMs, { hasSeed = false, breadth = false } = {}, nowMs = Date.now()) {
+// ⛔ (review of #4330) `nowMs` is REQUIRED (the server's time): one clock for every rule of the verdict. None: 'no-clock'
+// (not 'ok': the server's answer is waited for).
+export function dailyCachePaintVerdict(tailISO, savedAtMs, { hasSeed = false, breadth = false } = {}, nowMs) {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return 'no-clock'
   if (typeof tailISO !== 'string' || tailISO.length < 10) return 'ok'
   if (breadth) {
-    const g = dailyMissingSessionsForPaint(tailISO, DAILY_PAINT_MAX_GAP + 1).length
+    const g = dailyMissingSessionsForPaint(tailISO, DAILY_PAINT_MAX_GAP + 1, nowMs).length
     return g > Math.max(1, DAILY_PAINT_MAX_GAP) ? 'too-far-behind' : 'ok'
   }
   if (isDailyTodayCloseProvisionalForPaint(tailISO, savedAtMs, nowMs)) return 'provisional-close'
-  const gap = dailyMissingSessionsForPaint(tailISO, DAILY_PAINT_MAX_GAP + 1).length
+  const gap = dailyMissingSessionsForPaint(tailISO, DAILY_PAINT_MAX_GAP + 1, nowMs).length
   if (gap > DAILY_PAINT_MAX_GAP) return 'too-far-behind'
   if (gap > 0) return hasSeed ? 'ok' : 'no-local-today'
   if (isDailyTodayBarStaleForPaint(tailISO, savedAtMs, nowMs)) return hasSeed ? 'ok' : 'today-stale'

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import AiSpend, { featureName, Budgets } from './AiSpend'
 
 const SUMMARY = {
@@ -68,6 +68,10 @@ describe('AiSpend', () => {
     expect(screen.getAllByText('Whole site')).toHaveLength(2) // the row and the add-form option
 
     fireEvent.change(screen.getByLabelText('mode for Whole site'), { target: { value: 'block' } })
+    // block stops every member AI feature once spent: it asks first, and nothing is sent until confirmed
+    const ask = await screen.findByRole('alertdialog', { name: 'Block Whole site past its budget?' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(within(ask).getByRole('button', { name: 'Turn on block' }))
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('/api/admin/llm-usage/budgets')

@@ -18,6 +18,9 @@
  * a whole pack in the data center's Cache API under /api/seed/__edge/ (a path only this Worker serves, so
  * the copy is reachable only through handleSeed, i.e. after the entitlement check, exactly as history.js
  * does for pieces). The manifest changes every build: `private, max-age=60`, never copied.
+ * (2026-12-09) It carries R2's ETag, and an `If-None-Match` that still names it is answered 304 with no body (R2's own
+ * conditional read, so not even the object is read): the leader re-checks it every few minutes while tonight's build
+ * is due (app/src/data/deviceStore/successor.js), and the browser revalidates with `cache: 'no-cache'`.
  *
  * RANGES. A single `Range: bytes=a-b` / `a-` / `-n` is answered 206 from R2 (resuming an interrupted
  * download); an unsatisfiable one 416. Ranged reads bypass the edge copy.
@@ -50,6 +53,7 @@ export const TEE_MAX_BYTES = 16 * 1024 * 1024;
 // (2026-12-02) W and M: the served weekly / monthly rows as their own packs (api/services/ffseed.py `WM_TFS`)
 const TFS = new Set(["1", "5", "15", "30", "60", "D", "W", "M"]);
 const EXT_TFS = new Set(["1", "5", "15", "30", "60", "D"]);
+const ETH_TFS = new Set(["1", "5", "15", "30", "60"]);
 
 /** What a seed path names, or null when it is not exactly one of the two forms. */
 export function parseSeedPath(pathname) {
@@ -72,6 +76,15 @@ export function parseSeedPath(pathname) {
     const tf = parts[3].slice(0, -4);
     if (!EXT_TFS.has(tf)) return null;
     return { kind: "pack", key: `${parts[1]}/ext/${tf}.ffs`, build: parts[1], tf, ext: true };
+  }
+  // (2026-12-10) THE EXTENDED-HOURS PACKS (api/services/ffseed_eth.py), their own manifest and builds:
+  // /api/seed/v1/eth/latest.json, /api/seed/v1/eth/<build>/<tf>.ffs and <tf>.delta.ffs. 1 / 5 / 15 / 30 / 60 only.
+  if (parts.length === 3 && parts[1] === "eth" && parts[2] === "latest.json") return { kind: "manifest", key: "eth/latest.json" };
+  if (parts.length === 4 && parts[1] === "eth" && BUILD_RE.test(parts[2]) && parts[3].endsWith(".ffs")) {
+    const delta = parts[3].endsWith(".delta.ffs");
+    const tf = parts[3].slice(0, delta ? -10 : -4);
+    if (!ETH_TFS.has(tf)) return null;
+    return { kind: "pack", key: `eth/${parts[2]}/${parts[3]}`, build: parts[2], tf, eth: true, ...(delta ? { delta: true } : {}) };
   }
   return null;
 }
@@ -136,10 +149,16 @@ export async function handleSeed(request, env, entitled, ctx, { cache = defaultC
 
   try {
     if (what.kind === "manifest") {
-      const obj = await bucket.get(key);
+      const inm = request.headers.get("if-none-match");
+      const obj = await bucket.get(key, inm ? { onlyIf: request.headers } : undefined);
       if (!obj) return plain(404, "no_seed_published", { "cache-control": SHORT });
+      const etag = typeof obj.httpEtag === "string" && obj.httpEtag ? { etag: obj.httpEtag } : {};
+      // R2 answers an object WITHOUT a body when the precondition failed: the client's copy is current
+      if (inm && !("body" in obj)) {
+        return new Response(null, { status: 304, headers: { "cache-control": SHORT, "x-bars-edge": "seed", ...etag } });
+      }
       return new Response(head ? null : obj.body, {
-        status: 200, headers: { "content-type": "application/json", "cache-control": SHORT, "x-bars-edge": "seed" },
+        status: 200, headers: { "content-type": "application/json", "cache-control": SHORT, "x-bars-edge": "seed", ...etag },
       });
     }
 

@@ -813,6 +813,11 @@ def build_levels(tickers: list[str], closes: np.ndarray, volumes: np.ndarray,
         e39 = v if e39 is None else _MCC_ALPHA_39 * v + (1 - _MCC_ALPHA_39) * e39
     lv["mcc_ema19"], lv["mcc_ema39"] = e19, e39
 
+    # (owner 2026-12-09) custom columns: more lookbacks, days up / down in a row, days since the 52-week closing high,
+    # the 50-day average volume — the same arithmetic as their history (breadth_custom_levels)
+    from api.services import breadth_custom_levels as bcl
+    lv.update(bcl.live_state(closes, volumes))
+
     return lv
 
 

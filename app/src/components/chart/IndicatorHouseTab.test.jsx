@@ -5,7 +5,7 @@
 // calculation (`tests/test_house_indicators_values.py`); and its words are a member's words.
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react'
 import HOUSE from './house/houseIndicators.json'
 import * as registry from './engine/nativeRegistry'
 import IndicatorHouseTab, { mintDefId, houseMatches, ownCopyId } from './IndicatorHouseTab'
@@ -97,9 +97,10 @@ describe('the tab', () => {
     await flush()
     const row = () => screen.getAllByTestId('house-entry')[0]
     await act(async () => { fireEvent.click(within(row()).getByTestId('house-install')) })
-    await act(async () => { await new Promise((r) => setTimeout(r, 140)) })
+    // the wait passes (60 ms) and the save settles: on a loaded runner a fixed 140 ms sleep was not enough for both
+    await waitFor(() => expect(within(row()).getByTestId('house-installed-note').textContent).toMatch(/Your indicators/),
+      { timeout: 3000 })
     expect(put).not.toHaveBeenCalled()
-    expect(within(row()).getByTestId('house-installed-note').textContent).toMatch(/Your indicators/)
     expect(within(row()).getByTestId('house-put-on-chart').disabled).toBe(true)
     await act(async () => { rerender(view(true)) })
     expect(put).not.toHaveBeenCalled()                                        // late is not automatic: the member presses

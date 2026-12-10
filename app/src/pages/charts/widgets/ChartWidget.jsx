@@ -44,10 +44,13 @@ const KEEP_INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import useSymbolHandoff from '../../../hooks/useSymbolHandoff'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { chartGroupKey } from '../../../hooks/handoffGroups'
-import { PaintMemberContext } from '../../../components/chart/paintLog'
+import { PaintMemberContext, rowsLeftOfDate } from '../../../components/chart/paintLog'
+import { windowReadRows } from '../../../data/barStore/coverRows'
 import { noteMemberDate } from '../../../components/chart/viewDate'
+import { registerViewDate, takeRestoredViewDate } from '../../../lib/restoredView'
 import { groupChartEntry, noteGroupChartWhileShown } from '../../../components/chart/groupViewDate'
 import { createDateBoxNav, anchorFromViewFor } from './dateBoxNav'
+import { afterPaint } from '../../../utils/afterPaint'
 import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
 import { createDateWarm } from '../../../components/chart/dateWarm'
 import { restWarm } from './dateRest'
@@ -300,9 +303,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // STORED view that sent every search back in time). A plain pan or zoom never SETS it (the back-in-time guard stands),
   // but WHILE it is set the member's own pan or zoom of the front chart MOVES it (`fromView`, below): the date and the
   // zoom both carry to the next symbol (the cold-ticker measurement, 2026-11-28: every arrow dropped the date and zoom).
-  const [viewDate, setViewDate] = useState(null)   // { date: 'YYYY-MM-DD', width: bars, fromView?: true } | null
+  // ...except across a QUIET reload (lib/quietReload.js): the page reloading itself puts the committed date back, once,
+  // from that reload's one-shot note (lib/restoredView.js); a member's own reload still starts at the present.
+  const [viewDate, setViewDate] = useState(() => takeRestoredViewDate(chartId))   // { date: 'YYYY-MM-DD', width: bars, fromView?: true } | null
   const viewDateRef = useRef(viewDate)
   viewDateRef.current = viewDate
+  useEffect(() => registerViewDate(chartId, () => viewDateRef.current), [chartId])
   const clearViewDate = useCallback(() => { setViewDate(null) }, [])
   useEffect(() => { if (replayLoad) setViewDate(null) }, [replayLoad])
   useEffect(() => {
@@ -319,7 +325,20 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     tf,
     presentRef,
   }), [tf])   // eslint-disable-line react-hooks/exhaustive-deps -- paneRef is a ref
+  const dateNavRef = useRef(dateNav)
+  dateNavRef.current = dateNav
   const anchorKey = viewDate && !replayLoad ? `${viewDate.date}|${viewDate.width}` : null
+  // ⚡ (2026-12-09, GO TO A DATE: 50-64 ms of script inside the date box's Enter) THE HIDDEN LAYER TAKES A NEW DATE AFTER THE
+  // PAINT (utils/afterPaint). Both layers were handed the date in the Enter's own commit, so the hidden one (the row ahead)
+  // rendered its chart at the date there too, before the front's chart at the date was painted: work for a layer nobody
+  // sees, and a whole draw when its row's window was held. It follows a frame later; until it does it reports at the old
+  // date, and the flip proof refuses a layer whose report names another date (useDoubleBuffer reportNamesRow), so a press
+  // in between switches the front as any unprepared press does. Never staged: the front draws the date whole, as before.
+  const [layerDate, setLayerDate] = useState(viewDate)
+  useEffect(() => {
+    if (layerDate === viewDate) return undefined
+    return afterPaint(() => setLayerDate(viewDate))
+  }, [viewDate])   // eslint-disable-line react-hooks/exhaustive-deps -- layerDate is read to skip a no-op only
   // ⭐ (review of #2947, H2) at a date on intraday the next rows' WINDOWS are warmed (the key each chart reads there)
   useDateWindowWarm({ sym, tf, day: anchorKey ? viewDate.date : null, showExtendedRef: paneExtRef })
   // ⭐ (PR 1.2) the date box's draft warms its date before Enter: this symbol and the list's next row each side, on every
@@ -337,7 +356,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const c = dateWarmCtx.current
     if (!c?.sym) return
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
-    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf })
+    // (`depth`: the rows the view Go gives draws, its width and the lookback: chart/dateWarm)
+    const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null
+    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf, depth: width > 0 ? windowReadRows(rowsLeftOfDate(width)) : 0 })
   }, [dateWarm])
   // ⭐ (PR 1.3) the lists on this colour warm their next rows on the window this chart reads at the date (groupViewDate)
   // (review of #3020) per timeframe: the key family THIS chart reads (its fetch tf; the date only when that read is a
@@ -1156,14 +1177,17 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // (review of #3722, F4) the date the member's own pan or zoom last set (dateBoxNav.anchorFromViewFor)
   const viewKeyRef = useRef(null)
   if (anchorKey && viewDate?.fromView) viewKeyRef.current = anchorKey
-  const layerAnchorProps = () => {
-    const a = anchorKey ? viewDate : null
+  // `hidden`: a double-buffer layer behind the front (its date follows the widget's after the paint, `layerDate` above)
+  const layerAnchorProps = (hidden = false) => {
+    const vd = hidden ? layerDate : viewDate
+    const key = vd && !replayLoad ? `${vd.date}|${vd.width}` : null
+    const a = key ? vd : null
     return {
       anchorDate: a ? a.date : null,
       anchorWidth: a ? a.width : null,
       hideAnchorMarker: a ? true : undefined,
       onAnchorRelease: a ? clearViewDate : undefined,
-      anchorFromView: anchorFromViewFor(null, anchorKey, viewDate, viewKeyRef.current),
+      anchorFromView: anchorFromViewFor(null, key, vd, viewKeyRef.current),
     }
   }
   // ⭐ (owner 12-08) the replay step bar's doors (StockChart renders the bar while replay is on, and the toolbar's Replay
@@ -1266,7 +1290,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             replayControls: layerIdx == null || layerIdx === db.front ? replayControls : null,
             onOpenReplay: openReplay || null,
             // (owner, 2026-11-27) the date the member went to (the date box): every symbol opens framed there
-            ...layerAnchorProps(),
+            ...layerAnchorProps(layerIdx != null && layerIdx !== db.front),
             // FULLY freeze live in replay: replay is static historical data, so kill the SSE
             // subscription + the per-tick live-price re-render (was left on, which churned the
             // chart every ~100ms — candles flickering off/on + a laggy crosshair). Same as Model

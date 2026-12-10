@@ -38,6 +38,9 @@
  *  here and what it cost to leave the tail out. */
 export const CREATE_MEMBERS = Object.freeze(new Set([
   'new', 'new_float', 'new_int', 'new_bool', 'from',
+  // ⭐ CENSUS-ARRAYS (2026-12-08) — a TEXT array: its slots are text trees, read by the object
+  // lane's text readers (a cell's / label's text); a numeric reader refuses them as before.
+  'new_string',
 ]))
 
 /** ⛔ A TYPED DRAWING ARRAY IS DRAWING, NOT DATA, and it refuses AT CREATION —
@@ -113,6 +116,19 @@ export const HANDLED = Object.freeze(new Set([
  */
 export const MAX_UNROLLED_NODES = 30000
 
+/** ⭐ CENSUS-ARRAYS (2026-12-08) — A NON-`var` ARRAY REBUILT EACH BAR BY TOP-LEVEL PUSHES holds at
+ *  most this many per-bar slots. Each slot is a per-bar tree, and a loop that reads the array by
+ *  its counter carries every slot into one object-program value (`{v:'wget'}` / a text pick), so
+ *  the cap is the object runtime's own window cap (`arrayWindows.js::MAX_WINDOW_CAP`, 64): the
+ *  census shape pushes 9. Past it the array is refused by name (`perBarCapMessage`). */
+export const MAX_PER_BAR_SLOTS = 64
+
+/** The sentence an array past `MAX_PER_BAR_SLOTS` per-bar pushes carries. */
+export function perBarCapMessage(name, n) {
+  return `\`${name}\` is made again on every bar and pushed to ${n} times on one bar; this engine reads`
+    + ` at most ${MAX_PER_BAR_SLOTS} per-bar slots of such an array`
+}
+
 /** A single vector may not itself exceed the ceiling. */
 export const MAX_VECTOR_SLOTS = MAX_UNROLLED_NODES
 
@@ -122,6 +138,7 @@ export function elementTypeOf(member, generic) {
   if (member === 'new_float') return 'float'
   if (member === 'new_int') return 'int'
   if (member === 'new_bool') return 'bool'
+  if (member === 'new_string') return 'string'
   if (member === 'from') return 'inferred'
   return 'unknown'
 }

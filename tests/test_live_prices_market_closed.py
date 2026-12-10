@@ -18,6 +18,15 @@ from api.services import provider_errors as _pe
 from api.services.massive import to_polygon_symbol
 
 
+@pytest.fixture(autouse=True)
+def _not_the_overnight_window(monkeypatch):
+    """These rows are a weekend, a holiday or an evening before the vendor's 21:00 day roll. The
+    builder reads the wall clock for the overnight window (20:00 to 04:00 ET), so it is pinned
+    shut here: without the pin these tests fail when run at night. The overnight rows have their
+    own tests (tests/test_overnight_vendor_day_roll.py)."""
+    monkeypatch.setattr(lp, "_in_overnight_window", lambda now=None: False)
+
+
 def _batch_quotes_from_get(client, tickers):
     """D1 note: `_fetch_snapshots` now calls `client.get_batch_quotes(tickers)`
     rather than building the URL itself and calling `client._get` — see

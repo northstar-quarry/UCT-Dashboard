@@ -292,7 +292,8 @@ def test_the_ROUND_CAP_ends_the_turn_after_N_calls(monkeypatch):
     c = scripted(resp(tool_use("chart", {})))                           # a model that never finishes
     out = run(c, waiter({"status": "done"}))
     assert len(c.calls) == v2.DEFAULT_ROUNDS == 6
-    assert out["envelope"]["reply"] == v2.ROUND_LIMIT and out["usage"]["stopped"] == "round_limit"
+    # ("chart" is no action in the default index layout: every round is a refused call, so the cap says so -- V2-FUNDAMENTALS S4)
+    assert out["envelope"]["reply"] == v2.ROUND_LIMIT_REFUSED and out["usage"]["stopped"] == "round_limit"
     monkeypatch.setenv(v2.ROUNDS_ENV, "2")
     c = scripted(resp(tool_use("chart", {})))
     run(c, waiter({"status": "done"}))

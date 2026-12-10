@@ -400,6 +400,30 @@
       ]
     },
     {
+      "key": "journal_boards",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "work",
+      "label": "Journal boards",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/board/useJournalBoards.js"
+      ]
+    },
+    {
+      "key": "journal_boards_tablet",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "work",
+      "label": "Journal boards (tablet)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/board/useJournalBoards.js"
+      ]
+    },
+    {
       "key": "journal_page_layout",
       "store": "server-preference",
       "scope": "cross-device",
@@ -1636,6 +1660,18 @@
       "label": "Read-aloud speed",
       "files": [
         "app/src/components/voice/AudioPlayerBar.jsx"
+      ]
+    },
+    {
+      "key": "uct.lastGood.v1:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Last loaded Today, Charts and Positioning data (instant tab open)",
+      "pattern": true,
+      "files": [
+        "app/src/lib/lastGood.js"
       ]
     },
     {

@@ -9,12 +9,13 @@ module fills that gap: one record per setup present in the (scoped) closed-equit
 trade set, adding profitFactor + expectancy + exitEfficiency, Scope-aware.
 
 Design choices (documented for review):
-  * profitFactor = Σ(pnl_dollar > 0) / |Σ(pnl_dollar < 0)| — the SAME
-    positive/negative-dollar split `analytics._edge_score` uses (copied into the
-    local `_profit_factor` helper; analytics.py is NOT modified). Capped at 5.0
-    for display parity with the Edge scorecard (plan B1). None when there is no
-    losing denominator (Σ losses == 0).
-  * expectancy = mean per-trade `pnl_dollar` over the setup's trades (dollars).
+  * ONE DEFINITION (2026-12-09): every amount here is NET (pnl_dollar - fees), a trade the
+    member left out of their statistics is left out of these, and a win or a loss is the
+    trade's STORED result. `journal_two.measures` is the authority; tests/
+    test_journal_one_definition.py asks both for the same book.
+  * profitFactor = what the winning trades made / what the losing trades lost, capped at 5.0;
+    5.0 when there are wins and no losses; None when there is nothing on either side.
+  * expectancy = mean per-trade net result over the setup's trades (dollars).
     expectancyR = avgR = mean `r_multiple` over the setup's trades with a
     non-null R (identical by construction; both surfaced so the FE can label the
     "expectancy in R" explicitly).
@@ -83,19 +84,22 @@ _PF_DISPLAY_CAP = 5.0
 _ADHERED_THRESHOLD = 0.8
 
 
-def _profit_factor(pnls: list[float]) -> float | None:
-    """Σ(winning $) / |Σ(losing $)|, capped at 5.0 for display parity.
+def _net(r: sqlite3.Row) -> float:
+    """What the trade made after its fees: the one result (journal_two.measures). A row read
+    without a fees column (none today) counts no fees instead of raising."""
+    fees = r["fees"] if "fees" in r.keys() else 0
+    return float(r["pnl_dollar"] or 0) - float(fees or 0)
 
-    Copies `analytics._edge_score`'s positive/negative-dollar split. Returns None
-    when there is no losing denominator (the honest "no PF yet" state) — the B1
-    contract's "None when no losses" (which deliberately departs from
-    `_edge_score`'s no-loss → 5.0 fallback, that only makes sense inside the
-    composite score).
-    """
-    sum_wins = sum(p for p in pnls if p > 0)
-    sum_losses = abs(sum(p for p in pnls if p < 0))
-    if sum_losses == 0:
-        return None
+
+def _profit_factor(rows: list[sqlite3.Row]) -> float | None:
+    """The one profit factor (journal_two.measures._profit_factor): what the winning trades made
+    over what the losing trades lost, net of fees, a trade being a win or a loss by its STORED
+    result (a breakeven is neither). Capped at 5.0; 5.0 when there are wins and no losses; None
+    when there is nothing on either side."""
+    sum_wins = sum(p for p in (_net(r) for r in rows if r["result"] == "Win") if p > 0)
+    sum_losses = abs(sum(p for p in (_net(r) for r in rows if r["result"] == "Loss") if p < 0))
+    if sum_losses <= 1e-9:
+        return _PF_DISPLAY_CAP if sum_wins > 0 else None
     return round(min(sum_wins / sum_losses, _PF_DISPLAY_CAP), 4)
 
 
@@ -106,7 +110,7 @@ def get_playbook_stats(
     spec: FilterSpec | None = None,
     conn: sqlite3.Connection | None = None,
     with_trades: bool = False,
-    analytics_included: bool = False,
+    analytics_included: bool = True,
 ) -> list[dict[str, Any]]:
     """All-setups Playbook aggregate, sorted by total P&L (desc).
 
@@ -115,15 +119,15 @@ def get_playbook_stats(
     FilterSpec WHERE fragment (date spine + symbol/sides/setups/tags via
     ``trades_where``) after it. Blank-setup trades are excluded at the SQL level.
 
-    `analytics_included=True` (ruling R-T3-T7-R3) also splices `ANALYTICS_INCLUDED_SQL`, so an
-    `analytics_excluded` trade counts nowhere. Opt-in: only Your trading year (`wrapped`) passes it;
-    every other reader keeps today's behaviour, byte for byte.
+    `ANALYTICS_INCLUDED_SQL` is ALWAYS spliced: an `analytics_excluded` trade counts nowhere (the
+    one definition, 2026-12-09; it was opt-in for Your trading year only before). The
+    `analytics_included` argument is kept for its callers and no longer changes anything.
     """
     owned = conn is None
     conn = conn or get_connection()
     try:
         sql = (
-            "SELECT setup, result, pnl_dollar, r_multiple, exit_date, "
+            "SELECT setup, result, pnl_dollar, fees, r_multiple, exit_date, "
             "       id, external_id, source, "  # for trade_ref → excursion join
             "       symbol, side, entry_date "  # the drill row (13B), read from the same rows
             "  FROM j2_trades "
@@ -134,8 +138,7 @@ def get_playbook_stats(
         if account_id:
             sql += " AND account_id = ?"
             params.append(account_id)
-        if analytics_included:
-            sql += " " + ANALYTICS_INCLUDED_SQL
+        sql += " " + ANALYTICS_INCLUDED_SQL
         if spec is not None:
             frag, filter_params = trades_where(spec)
             if frag:
@@ -205,7 +208,7 @@ def _setup_record(
     with_trades: bool = False,
 ) -> dict[str, Any]:
     """Compute one setup's aggregate from its (chronological) trade rows."""
-    pnls = [float(r["pnl_dollar"] or 0) for r in rows]
+    pnls = [_net(r) for r in rows]
     rs = [float(r["r_multiple"]) for r in rows if r["r_multiple"] is not None]
 
     wins = sum(1 for r in rows if r["result"] == "Win")
@@ -256,7 +259,7 @@ def _setup_record(
         pct = rec.get("adherencePct")
         pct = 0.0 if pct is None else float(pct)  # store guarantees non-null
         adh_pcts.append(pct)
-        pnl = float(r["pnl_dollar"] or 0)
+        pnl = _net(r)
         if pct >= _ADHERED_THRESHOLD:
             adhered_pnls.append(pnl)
         else:
@@ -280,7 +283,7 @@ def _setup_record(
         "lossCount": losses,
         "beCount": bes,
         "winRate": win_rate,
-        "profitFactor": _profit_factor(pnls),
+        "profitFactor": _profit_factor(rows),
         "expectancy": expectancy,       # dollars, mean per-trade pnl_dollar
         "expectancyR": avg_r,           # mean R (identical to avgR)
         "avgR": avg_r,
@@ -319,6 +322,6 @@ def _drill_row(r: sqlite3.Row) -> dict[str, Any]:
         "entryDate": r["entry_date"],
         "exitDate": r["exit_date"],
         "rMultiple": float(r["r_multiple"]) if r["r_multiple"] is not None else None,
-        "pnlDollar": round(float(r["pnl_dollar"] or 0), 2),
+        "pnlDollar": round(_net(r), 2),
         "source": r["source"],
     }
