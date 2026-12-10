@@ -675,6 +675,11 @@ export function createNetwork({
       // which stages the re-read again, until it covers or the rise ENDS
       _noteEnd(r.key, refused ? `refused:${refused}` : after?.needsFull ? `needs-full:${after.invalidatedFor ?? '-'}` : 'answered')
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
+      // ⭐ (2026-12-10) THE SERVER SAID WHERE THIS D/W/M SERIES STARTS (`history_from`, api/routers/bars `_stamp_history_from`: its
+      // own sealed-history rule proved nothing older exists) and the rows held reach back to it: the deep history has
+      // nothing to join, so it is settled here, exactly as its own "nothing older" answer settles it. The switch's hold ends
+      // on this answer (a young listing never covers a view, and waited for the history: 0.4-4 s on an edge MISS).
+      if (!delta && isDateTf(p.tf) && !refused && !riseHeld && _statedWhole(after, json)) _settleDeep(r.key)
       if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
       else if (staged && staged.failed) _deepenAfterStage(r, staged)
@@ -704,10 +709,11 @@ export function createNetwork({
       // nothing would bring. Where a view's cover was asked (`r.cover`: a shown, typed or linked key, never a warm, B1) and
       // the depth is still due after the answer, the history is asked; its join (or its "nothing older") settles it.
       // (A tail shorter than its ask is NOT proof the listing ended: the origin may hold less than the edge's history.)
-      const coverDue = r.cover > 0 && api.deepPending(r.key)
+      // ⛔ (2026-12-10) ...and where a DISPLAY is waiting on the join (`deepWanted`), whatever this record was told of the
+      // view: a record remade while the switch waits (the hidden layer that held the key left) knows no cover.
+      const coverDue = (r.cover > 0 || _wantedNow(r.key)) && api.deepPending(r.key)
       if (split && !r.histAsked && !joinedHere && !_whole(r.key) && ((wantNow > bars && wantNow > (after?.depth ?? 0)) || coverDue)) {
-        r.histAsked = true
-        r.queue.push({ run: () => _historyJob(r), resolve: () => {} })
+        _queueHistory(r)
       }
       // ⭐ (review of #2947, N1) a window's `filling` answer (bars_fetch `to-filling`: Retry-After 3 is a HEADER only, the
       // body has no retry_after) is asked again (`_armFillRetry`, in bounded rounds) until it is complete
@@ -1093,6 +1099,41 @@ export function createNetwork({
   /** Does the entry already hold its symbol's whole series (`wholeHistory`)? Never throws. */
   function _whole(key) {
     try { return wholeHistory?.(key) === true } catch { return false }
+  }
+
+  /** Do the held rows (`after`, the entry) reach back to the D/W/M series' first row as this full answer stated it
+   *  (`history_from`, "YYYY-MM-DD")? False for an answer that states nothing, or an unreadable date. */
+  function _statedWhole(after, json) {
+    const from = typeof json?.history_from === 'string' ? dateLabelToUnix(json.history_from) : NaN
+    return Number.isFinite(from) && !!after?.bars?.length && after.bars[0].t <= from
+  }
+  /** Queue the key's one history job. ⛔ (2026-12-10) A JOB THAT NEVER RAN, OR WAS ABORTED, ASKED NOTHING: `histAsked` is
+   *  given back, so the key's next tail answer (or a waiting display, `_joinWanted`) asks it again. It stayed true, and a
+   *  record that outlived the abort (a one-shot ask riding the key when its last subscriber left: `stop`) never asked the
+   *  history again while deepPending still read "due". */
+  function _queueHistory(r) {
+    r.histAsked = true
+    r.queue.push({ run: () => _historyJob(r), resolve: (res) => { if (res?.aborted) r.histAsked = false } })
+  }
+  /**
+   * ⛔⛔ (2026-12-10, the 250-switch sweep: TSPA W, NCI W, DNMXU W, UWMC M, BOUT M held 4.04 s, HANDOFF_HANG_MS, on rows the
+   * server had already answered) THE ANSWER A DISPLAY WAITS FOR IS JOINED BY SOMEBODY. The switch's deep prime only FETCHES the
+   * history; the key's history job JOINS it, and only a tail answer queued that job. A hidden layer that held the key (the
+   * double buffer's shadow) drew the row, the switch came, the layer was retargeted, and its `stop` took the job with it
+   * (aborted, or dropped with the record): the switch's own prime landed, nobody joined it, "nothing more is coming" was
+   * never said, and a young listing, which can never cover the view, sat out the hang guard. So when a wanted history
+   * lands and the key is still due, still wanted and idle, its job is queued here. A tail in flight (or anything queued)
+   * asks it by itself (`coverDue`, above); a key with no rows has nothing to join into.
+   */
+  function _joinWanted(key) {
+    if (!_wantedNow(key) || !api.deepPending(key) || !registry.peek(key)?.bars?.length) return
+    const r = _rec(key)
+    if (r.inflight || r.queue.length || r.splitOff) return
+    _queueHistory(r)
+    const job = r.queue[r.queue.length - 1]
+    const settle = job.resolve
+    job.resolve = (res) => { settle(res); Promise.resolve().then(() => _gc(r)) }   // (a record nothing holds goes, as fetchOnce's)
+    _drain(r)
   }
 
   /** History answers slower than EDGE_FALLBACK_MS (most likely an edge MISS), newest last: `{ key, ms }`. */
@@ -2555,7 +2596,8 @@ export function createNetwork({
       // an aborted signal when its yield ends), so a press joining it inside those 1.5 s was refused at once.
       if (held?.ac?.signal.aborted) { deepPrimes.delete(url); held = null }
       const have = held ? _primed(url) : null
-      if (have) { attach(held); _raisePrime(url, held, priority, want); return have.then(() => true, () => false) }
+      const arrived = () => { if (want) _joinWanted(key); return true }
+      if (have) { attach(held); _raisePrime(url, held, priority, want); return have.then(arrived, () => false) }
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
       // ⭐ (2026-12-01) a LIST's deep read waits while a shown chart's first answer is out (LIST_DEEP_YIELD_MAX_MS at most);
       // the shown chart's own (visible / urgent) and a display that waits on the join (`want`) never wait
@@ -2581,7 +2623,7 @@ export function createNetwork({
       deepPrimes.set(url, entry)
       p.then(() => { entry.done = true }, () => { if (deepPrimes.get(url)?.p === p) deepPrimes.delete(url) })
       _evictPrimes()
-      return p.then(() => true, () => false)
+      return p.then(arrived, () => false)
     },
     /** Resolves true when `key`'s history join settles (at once when it is not due), false after
      *  `ms`. Never rejects. */
