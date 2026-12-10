@@ -22,6 +22,8 @@
 //   F13 (2026-12-10) a typed ticker's linked chart: the pieces its view draws, primed and joined; the whole depth once that
 //      chart is shown and the member stays
 //   F14 ...and Enter during that load waits for nothing more
+//   F15 (2026-12-10) the typed chart's OWN key: the same (a regular-hours 5m answer is short of its view): one piece, the
+//      whole depth after the stay; a thin name's Enter waits for its two pieces, never for fifteen
 //   the store's bounded load (network.lakeSeed `bars`)
 //     B1 (red first) a bounded load leaves the depth DUE (lakePending), a whole load settles it
 //     B2 a caller that wants the whole depth while a bounded load is in flight gets the whole depth, after it
@@ -199,6 +201,40 @@ describe('the first frame reads only the lake pieces it draws', () => {
     expect(w.lake.periods('COLD').length, 'the shown chart never read the rest').toBe(5)
     expect(w.store.peek(w.k('COLD')).bars.length).toBe(want)
     off()
+  })
+
+  it('F15 the typed chart\'s own key: the pieces its view draws; the whole depth once it is shown and the member stays', async () => {
+    const want = await wholeRows()
+    const w = await boot(lake())
+    w.pf.warmTypedCandidates(['COLD'], '5')
+    w.pf.warmTypedSymbol('COLD', '5', { alsoTfs: [] })
+    await vi.advanceTimersByTimeAsync(100); await w.server.drain(); await vi.advanceTimersByTimeAsync(1500)
+    expect(w.store.peek(w.k('COLD')).restSeen, 'NON-VACUITY: it was answered').toBe(true)
+    expect(w.lake.periods('COLD'), 'a typed ticker read lake pieces its frame does not draw').toEqual([w.lake.newest])
+    const rows = w.store.peek(w.k('COLD')).bars.length
+    expect(rthRows(w, 'COLD')).toBeGreaterThanOrEqual(600)
+    click()
+    const state = await prepare(w, 'COLD')                    // Enter
+    expect(state()).toBe('current')
+    expect(w.store.peek(w.k('COLD')).bars.length - rows, 'Enter read more than its frame').toBeLessThanOrEqual(1)
+    const off = w.store.subscribe(w.k('COLD'), () => {})
+    await vi.advanceTimersByTimeAsync(w.net.SHOWN_DEPTH_QUIET_MS + 3500)
+    expect(w.lake.periods('COLD').length, 'the shown chart never read the rest').toBe(5)
+    expect(w.store.peek(w.k('COLD')).bars.length).toBe(want)
+    off()
+  })
+
+  it('F15 a thin name, Enter 155 ms after its last letter: two pieces, never fifteen', async () => {
+    const w = await boot(lake({ per: 7, ms: 80 }))
+    w.pf.warmTypedSymbol('COLD', '5', { alsoTfs: [] })
+    await vi.advanceTimersByTimeAsync(100); await w.server.drain(); await vi.advanceTimersByTimeAsync(55)
+    const t0 = Date.now()
+    let done = null
+    w.pf.prepareForDisplay('COLD', '5', { need: 600 }).then(() => { done = Date.now() - t0 })
+    for (let i = 0; i < 80 && done == null; i++) { await vi.advanceTimersByTimeAsync(10); await w.server.drain() }
+    expect(rthRows(w, 'COLD'), 'never short').toBeGreaterThanOrEqual(600)
+    expect(w.lake.periods('COLD').length).toBe(2)
+    expect(done, `reported ${done} ms after Enter`).toBeLessThanOrEqual(200)
   })
 
   it('F14 Enter while that load is in flight waits for nothing more', async () => {

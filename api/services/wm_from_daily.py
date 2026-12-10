@@ -191,9 +191,8 @@ def vendor_days(sym: str, frm: int, to: int) -> Optional[Dict[int, tuple]]:
     from api.services import bars_fetch as bf, reseal_backfill
     try:
         reseal_backfill._take()             # a vendor rate token
-        cli = bf._get_client()
-        data = cli._get(f"{bf._REST_BASE}/v2/aggs/ticker/{bf.to_polygon_symbol(sym)}/range/1/day/{_iso(frm)}/{_iso(to)}"
-                        f"?adjusted=true&sort=asc&limit=50000&apiKey={cli._api_key}")
+        data = bf._get_client().get_rest_json(f"/v2/aggs/ticker/{bf.to_polygon_symbol(sym)}/range/1/day/{_iso(frm)}/"
+                                              f"{_iso(to)}?adjusted=true&sort=asc&limit=50000", timeout=25.0)
         if data.get("next_url"):
             return None                     # more than one page: not whole
         return {int(datetime.fromtimestamp(int(b["t"]) / 1000 + 43200, _ET).strftime("%Y%m%d")):

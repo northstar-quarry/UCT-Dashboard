@@ -46,6 +46,7 @@ import PendingSwitchCue, { usePendingCue } from '../../../components/chart/Pendi
 import { chartGroupKey } from '../../../hooks/handoffGroups'
 import { PaintMemberContext } from '../../../components/chart/paintLog'
 import { noteMemberDate } from '../../../components/chart/viewDate'
+import { registerViewDate, takeRestoredViewDate } from '../../../lib/restoredView'
 import { groupChartEntry, noteGroupChartWhileShown } from '../../../components/chart/groupViewDate'
 import { createDateBoxNav, anchorFromViewFor } from './dateBoxNav'
 import { afterPaint } from '../../../utils/afterPaint'
@@ -301,9 +302,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // STORED view that sent every search back in time). A plain pan or zoom never SETS it (the back-in-time guard stands),
   // but WHILE it is set the member's own pan or zoom of the front chart MOVES it (`fromView`, below): the date and the
   // zoom both carry to the next symbol (the cold-ticker measurement, 2026-11-28: every arrow dropped the date and zoom).
-  const [viewDate, setViewDate] = useState(null)   // { date: 'YYYY-MM-DD', width: bars, fromView?: true } | null
+  // ...except across a QUIET reload (lib/quietReload.js): the page reloading itself puts the committed date back, once,
+  // from that reload's one-shot note (lib/restoredView.js); a member's own reload still starts at the present.
+  const [viewDate, setViewDate] = useState(() => takeRestoredViewDate(chartId))   // { date: 'YYYY-MM-DD', width: bars, fromView?: true } | null
   const viewDateRef = useRef(viewDate)
   viewDateRef.current = viewDate
+  useEffect(() => registerViewDate(chartId, () => viewDateRef.current), [chartId])
   const clearViewDate = useCallback(() => { setViewDate(null) }, [])
   useEffect(() => { if (replayLoad) setViewDate(null) }, [replayLoad])
   useEffect(() => {

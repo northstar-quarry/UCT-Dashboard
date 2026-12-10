@@ -527,7 +527,7 @@ function CotBody({ code, token }) {
   const picker = (
     <label className={`${styles.muted} ${styles.pick}`}>
       Market{' '}
-      <Select value={current ? current.code : ALL} onChange={(e) => pick(e.target.value)} className={styles.chip} data-testid="terminal-cot-market"
+      <Select value={current ? current.code : ALL} onChange={(e) => pick(e.target.value)} className={styles.chip} data-testid="terminal-cot-market" data-reload-safe=""
         options={[{ value: ALL, label: 'All markets (the board)' }, ...roster.markets.map((m) => ({ value: m.code, label: `${m.name} (${m.code})` }))]} />
     </label>
   )

@@ -403,7 +403,19 @@ export function createPersist({
   /** Is a device READ worth making for this entry? Nothing held, only a device copy (it moves its own copy
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
    *  claim, which a FRESH device copy may join (`_joinRefused` decides when the copy is in hand). */
-  const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s)))
+  const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s) || _savedWm(s)))
+  /**
+   * ⭐ (2026-12-10) A SAVED W / M COPY NEVER KEEPS THE DEVICE'S OUT. A weekly or monthly copy saved in this browser has no
+   * currentness rule of its own (the daily's is prefetch.dailyCopyRefused): it painted at once however old, and the server's
+   * answer then changed the candles (a sweep: weeks frozen as their first day). The device's W / M copy is the server's own
+   * rows, proven that night and carried through the last minutes (deviceStore/resample.composeServed). So it is read
+   * beside a saved copy NO CHART SHOWS, and joins or replaces it by the rules below. Reads of W / M off (tfs.js): the
+   * device is never asked, and nothing here changes.
+   */
+  const _savedWm = (s) => {
+    if (!s || !(s.tf === 'W' || s.tf === 'M') || s.restSeen || s.source === 'device' || _empty(s)) return false
+    try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
+  }
   /**
    * ⭐ (2026-12-09, the whole-feed ledger's biggest miss bucket, "local copy held", 29 records: `LATE MWG 60 idb ... 5
    * commit+92ms rest/ext:ok pre=held:idb gate=route:prepare`) A SAVED COPY THE SWITCH VOUCHES IS BEHIND. A stamped saved
@@ -465,7 +477,10 @@ export function createPersist({
       const dv = before.developing
       const closedLast = Number.isFinite(got.formingT) && normT(got.formingT, p.tf) === last
         ? (got.rows.length > 1 ? normT(got.rows[got.rows.length - 2].t, p.tf) : -Infinity) : last
-      const replaced = vouched === true && isIntradayTf(p.tf) && dv.src === 'local' && !dv.ticked && closedLast >= dv.t
+      const replaced = (vouched === true && isIntradayTf(p.tf) && dv.src === 'local' && !dv.ticked && closedLast >= dv.t)
+        // (2026-12-10) ...and a saved W / M copy's week or month in progress, as old as its save, by the FRESH device copy's own
+        // (`last`: built from today's minutes, the same bucket or a newer one)
+        || (_savedWm(before) && dv.src === 'local' && !dv.ticked && last >= dv.t)
       if (!replaced) return stamped ? 'stamped' : 'forming'
     }
     // ⭐ (2026-12-05) THE TAIL THE DEVICE COPY IS HELD TO IS THE HELD COPY'S NEWEST REGULAR-SESSION ROW. The device packs

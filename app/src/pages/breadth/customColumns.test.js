@@ -134,3 +134,14 @@ describe('breadth of groups', () => {
     expect(numberKind({ measure: 'pct' })).toBe('pct')
   })
 })
+
+describe('outside data in a formula (step 5)', () => {
+  it('reads a series by its key and never treats the ticker as a formula', async () => {
+    const { formulaValue, readsSeries } = await import('./customColumns')
+    const expr = { div: [{ series: 'XLK' }, { series: 'SPY' }] }
+    expect(formulaValue(expr, k => ({ 'series:XLK': 30, 'series:SPY': 60 })[k])).toBe(0.5)
+    expect(formulaValue({ series: 'XLK' }, () => null)).toBe(null)
+    expect(readsSeries(expr)).toBe(true)
+    expect(readsSeries({ sub: [{ col: 'vix' }, { num: 1 }] })).toBe(false)
+  })
+})

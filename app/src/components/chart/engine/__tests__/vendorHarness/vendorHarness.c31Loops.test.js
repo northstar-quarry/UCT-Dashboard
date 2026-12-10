@@ -274,10 +274,13 @@ describe('C31 — the step-over, in the object lane: what the loop writes refuse
   })
 })
 
-describe('C31 — poor-man\'s volume profile: its row texts stay withheld', () => {
-  it('⛔ no label is drawn: each text is built by a loop to a width a running total decides', () => {
+describe('C31 — poor-man\'s volume profile: its row texts', () => {
+  // ⭐⭐ OWNER RULING RE-PIN (2026-12-10): was "⛔ no label is drawn". The 40 row labels' last-bar loop took 227,730
+  // instructions against the old 200,000 per-bar budget; under the raised 25,000,000 they are drawn, and
+  // `vendorHarness.p2SetXloc` grades them against TradingView id for id (text, y, style).
+  it('all 40 row labels are drawn now that the per-bar budget was raised', () => {
     const { d, live } = run(cap(POOR))
-    expect(live.filter((o) => o.family === 'label')).toHaveLength(0)
+    expect(live.filter((o) => o.family === 'label')).toHaveLength(40)
     // the colours below each text loop are bound now (they were `pine:undefined`)
     expect(d.translation.objectDiagnostics.unboundLocalNames || []).toEqual([])
     // ⭐ C45 RE-PIN (was: "its two range lines are drawn, so the run is not

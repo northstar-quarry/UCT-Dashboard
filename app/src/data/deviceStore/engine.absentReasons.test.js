@@ -16,6 +16,9 @@ import { memoryIO } from './io'
 import { seedPackOf, synthBars } from './testing/fixtures'
 import { createDeviceClient } from './client'
 import { createDeviceSource } from './source'
+// W / M reads OFF at load, whatever the app's default (deviceStore/tfs reads the key once): this file states the off half too.
+vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
+vi.unstubAllGlobals()
 
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const ASOF = '2026-11-18'                                  // a Wednesday

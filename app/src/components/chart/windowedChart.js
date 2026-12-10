@@ -305,7 +305,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     // the live forming bar(s) after a re-set: what update() planted since the last setData (none right of the cut)
     for (const item of rec.tail.values()) {
       if (beyondCut(item.time)) continue
-      try { rec.upd(item) } catch { /* an older item */ }
+      try { rec.upd({ ...item }) } catch { /* an older item */ }
     }
   }
   /** Place ws / wsTime on the primary's full rows: a forced start (an extension), a new load's rows, or (the
@@ -659,11 +659,23 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
           case 'update': return (item, ...rest) => {
             // a bar right of the window's end (a live tick on a dated view) is kept for the app and the next re-cut,
             // never handed to a library that holds none of the bars before it
-            const r = item && beyondCut(item.time) ? undefined : rec.upd(item, ...rest)
-            if (item && item.time != null) {
+            // ⛔ (2026-12-10) THE TIME IS READ BEFORE THE LIBRARY HAS THE POINT: it replaces a date string on the very object it
+            // is handed with its own {year, month, day}. Read after, a daily / weekly / monthly point's time ordered against
+            // nothing, so every one was filed as NEWER than the newest row and `data()` listed those bars twice.
+            const time = item ? item.time : null
+            const r = item && beyondCut(time) ? undefined : rec.upd(item, ...rest)
+            if (time != null) {
               const full = rec.full
               const last = full && full.length ? full[full.length - 1].time : null
-              if (last == null || cmpTime(item.time, last) !== -1) rec.tail.set(JSON.stringify(item.time), item)
+              if (last == null || cmpTime(time, last) !== -1) rec.tail.set(JSON.stringify(time), { ...item, time })
+              else {
+                // a restated older bar: the app's rows hold it too, so `data()` and the next re-cut (a pan) keep it
+                const i = firstAtOrAfter(full, time)
+                if (i != null && i < full.length && cmpTime(full[i].time, time) === 0) {
+                  rec.full = full.slice()
+                  rec.full[i] = { ...item, time }
+                }
+              }
             }
             return r
           }

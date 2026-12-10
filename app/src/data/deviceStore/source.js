@@ -136,7 +136,7 @@ const _hit = (cols, eth = false) => {
 
 /** A source over any client-shaped object ({peekBars, getBars}); `load` resolves it. `now`: W / M's clock (the period in
  *  progress, resample.periodKnown, and whether a W / M row is still forming): the SERVER'S (lib/serverClock.serverNow). */
-export function createDeviceSource({ load = _load, current = () => _client, now = serverNow, tfs = _TFS, packTfs = _PACK } = {}) {
+export function createDeviceSource({ load = _load, current = () => _client, now = serverNow, tfs = _TFS, packTfs = _PACK, wholePacks = false } = {}) {
   // ⭐ ONE JOIN PER (PACK COPY, D COPY) AND MINUTE: the store peeks a held key on every warm and press. The client's
   // copies are frozen objects, so the pack copy itself is the key; the answer is kept while the D copy is the same
   // object and for the minute it was made in (the period rules move at most at a minute's edge).
@@ -145,8 +145,11 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
    *  as-of session)? */
   const _needsDaily = (w) => w?.whole !== true || (typeof w?.asof === 'string' && sessionBegunSince(w.asof, now()))
   /** The W / M the page gets from the pack copy `w` and the D copy `d` (resample.composeServed), or null. */
+  // ⛔ (2026-12-10) ...never from a pack of WHOLE series (`wholePacks`, tests only): those were built from the worker's own W / M
+  // rows, which are not what members are served, and a device may still hold the last one (build 20261210T0144Z).
+  const _oldPack = (w) => w?.whole === true && !wholePacks
   const _join = (w, d, tf) => {
-    if (!w) return null
+    if (!w || _oldPack(w)) return null
     const at = now()
     const minute = Math.floor(at / 60_000)
     let hit = null
@@ -280,6 +283,7 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
           if (!packTfs.has(T) || w !== 'ok' && !String(w || '').startsWith('seed-only')) return w
           const p = await c.getBars(sym, T)
           if (!p) return w
+          if (_oldPack(p)) return 'wm-old-pack'
           return composeServed(p, _needsDaily(p) ? await c.getBars(sym, 'D') : null, T, now()).why
         })
         .then((w) => w ?? 'no-engine', () => 'error')

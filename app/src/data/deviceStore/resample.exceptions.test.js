@@ -72,6 +72,14 @@ describe('W / M from the D copy and the exceptions', () => {
     }
     expect(composeServed(w, D, 'W', NOW).why, 'CONTROL').toBe('ok')
   })
+  it('X3 a pack of whole series, the kind before these, is never served (it held rows of the worker)', async () => {
+    const byTf = { W: pack(FIX.W, { whole: true, seriesFrom: undefined, asof: '2026-12-08' }), D }
+    const client = { peekBars: (s, tf) => byTf[tf], getBars: async (s, tf) => byTf[tf], why: async () => 'ok' }
+    const o = { load: async () => client, current: () => client, now: () => NOW, tfs: new Set(['W']) }
+    const src = createDeviceSource(o)
+    expect([src.peek('AAA', 'W'), await src.read('AAA', 'W', { urgent: true }), await src.why('AAA', 'W')]).toEqual([null, null, 'wm-old-pack'])
+    expect(createDeviceSource({ ...o, wholePacks: true }).peek('AAA', 'W').n, 'NON-VACUITY').toBe(FIX.W.length)
+  })
   it('X3 + X4 the page asks both copies; the hit is whole, forming, and carries the history', async () => {
     const byTf = { W: pack([FIX.W[3]]), M: pack([FIX.M[3]]), D }
     const client = { peekBars: vi.fn((s, tf) => byTf[tf]), getBars: vi.fn(async (s, tf) => byTf[tf]) }

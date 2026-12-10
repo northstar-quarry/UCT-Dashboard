@@ -96,6 +96,20 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
     setMountedIds(new Set(mountedRef.current))
   }, [])
 
+  /** ⭐ (2026-12-10) THE SAME ADMISSION, INSIDE THE PRESS. An id about to join `ids` (a ticker just picked for a chart on
+   *  screen) is mounted at once where the next reconcile would mount it anyway: a slot is free and nothing waits for it.
+   *  `free`: it holds no slot (admitFree). Answers whether it is mounted; false leaves it to the queue. Called in the
+   *  event that changes `ids`, so the chart shows it in that one render, not in a second one after it. */
+  const admitNow = useCallback((id, { free = false } = {}) => {
+    if (mountedRef.current.has(id)) return true
+    if (!free && (minAdmitIntervalMs > 0 || queueRef.current.length > 0 || pendingRef.current.size >= limit)) return false
+    queueRef.current = queueRef.current.filter((q) => q !== id)
+    mountedRef.current.add(id)
+    if (!free) { pendingRef.current.add(id); armTimer(id) }
+    setMountedIds(new Set(mountedRef.current))
+    return true
+  }, [limit, armTimer, minAdmitIntervalMs])
+
   // Safety timers for the initially seeded batch.
   useEffect(() => {
     for (const id of pendingRef.current) {
@@ -146,9 +160,10 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
       lastAdmitRef.current = Date.now()
     }
     admit()
-    setMountedIds(new Set(mountedRef.current))
+    // (the same ids are the same set: a ticker admitted in its press costs no second render here)
+    setMountedIds((prev) => (prev.size === mountedRef.current.size && [...prev].every((id) => mountedRef.current.has(id)) ? prev : new Set(mountedRef.current)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idsKey, admit])
 
-  return { mountedIds, release, admitFree }
+  return { mountedIds, release, admitFree, admitNow }
 }
