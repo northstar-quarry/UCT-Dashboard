@@ -936,7 +936,12 @@ const AWAITING_A_DECISION = {
   'app/src/components/chart/engine/doorVerify/doorVerifyEntry.js':
     'NOT dead: the engine half of the server-side door-verify bundle (scripts/build-door-verify.mjs), run by door_verify_engine.py.',
   'app/src/components/chart/engine/doorVerify/doorVerifyProcess.js':
-    'NOT dead: the bundle entry of scripts/build-door-verify.mjs (stdin request, stdout answer), imported by no screen on purpose.',
+    'Superseded 2026-12-09 as the bundle entry by builder/doorVerify/doorVerifyProcess.js; left in place because that change '
+    + 'did not touch engine/**. Delete with the next engine-side door-verify change.',
+  'app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js':
+    'NOT dead: the engine answer plus a Pine script\'s drawings, the logic of the door-verify bundle (scripts/build-door-verify.mjs).',
+  'app/src/components/chart/builder/doorVerify/doorVerifyProcess.js':
+    'NOT dead: the bundle entry of scripts/build-door-verify.mjs since 2026-12-09 (stdin request, stdout answer), imported by no screen on purpose.',
   // ── BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03) ──
   // 62d083b5f8 (Breadth: Today redesign) left these 7 modules with no route that reaches them. They belong to the
   // breadth session, so they are recorded here instead of deleted by a fix lane (master-red5, 2026-12-08). ⏳ The
