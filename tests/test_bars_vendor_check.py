@@ -24,6 +24,7 @@ def sq(env, monkeypatch):
     monkeypatch.setenv("BARS_NIGHT_FILL", "0")
     monkeypatch.setenv("BARS_VENDOR_CHECK", "1")
     monkeypatch.setenv("BARS_SPLIT_AUTO", "0")
+    monkeypatch.setitem(split_auto._status, "loop", False)
     monkeypatch.setattr(vc, "PAUSE_S", 0.0)
     monkeypatch.setattr(vc, "REST", 0.0)
     monkeypatch.setattr(vc, "RETRY_S", 0.0)
