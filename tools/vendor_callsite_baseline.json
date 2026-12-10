@@ -81,6 +81,7 @@
       "api/services/ticker_logos.py": 2,
       "api/services/trade_conditions.py": 2,
       "api/services/watchlist_prebuilt_refresh.py": 2,
+      "api/services/wm_from_daily.py": 2,
       "api/ticker_types.py": 2,
       "api/worker_main.py": 1
     },
@@ -128,6 +129,7 @@
     "massive:api/services/options_universe_log.py": "2026-09-30 (f974dd65e2), never written down: the forward options-universe log with its own paging, retries, time budget and injectable get; routing changes its budget and error model.",
     "massive:api/services/reseal_cleanup.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): 2026-11-29 (#3277/#3279, landed after the 2026-11-27 baseline write and never recorded): the one-off reseal cleanup's `_raw_range` (:71-80) re-reads 5m aggregates EXACTLY as the bad run asked, on massive._get_client()._get (bars_fetch now floors `from`, which would hide the artifact); leader-only, started by POST /internal/reseal-cleanup/start.",
     "massive:api/services/ticker_logos.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): b327058963 (2026-11-28, licensed sources pass 2, never recorded): `_massive_logo_bytes` fetches the ticker-details branding icon/logo (:425 host allow-list api.massive.com / api.polygon.io, :448 massive._get_client()._api_key added only for those hosts) through the module's own `_url_bytes` (requests, its timeout).",
+    "massive:api/services/wm_from_daily.py": "2026-12-10 registration (master red; the feature owners to review routing): #4520 (77b48151f9 / 04e7d22606, BARS_WM_FROM_D, W/M rows from the daily): `vendor_days`, the second read of a ticker's adjusted dailies, builds its own /v2/aggs URL from the bars_fetch client's private `_REST_BASE` and `_api_key` (:195-196) after taking a reseal_backfill rate token. Registered as the code has it; routing it through the adapter is a code change for the bars owner, not a census fix.",
     "polygon_direct:api/services/breadth_custom_backfill.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): bc7d18b1ff (2026-12-06): `top_up`'s splits read, api.polygon.io/v3/reference/splits (:295) via urllib (timeout 60 s) with MASSIVE_API_KEY, paginated by next_url.",
     "polygon_direct:api/services/marketcap/acquire.py": "2026-10-06 (fc2d8f8848, #280), never written down: same acquisition, api.polygon.io default base and the POLYGON_API_KEY fallback for the key.",
     "polygon_direct:api/services/ticker_logos.py": "2026-12-10 registration (owner item K; master red; the feature owners to review routing): b327058963 (2026-11-28): the same branding host allow-list (:425) names api.polygon.io, the host Massive's branding URLs may point at."
