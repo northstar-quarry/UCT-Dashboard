@@ -47,7 +47,7 @@ import {
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
-import { barsSessionQuery } from '../../components/chart/barTime'
+import { barsSessionQuery, keepRthBars } from '../../components/chart/barTime'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
@@ -56,6 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
+import { windowEndOf } from './historyFeed'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 /** (review of #2947, N1) A window answered `filling` is asked again after this many seconds (the server's Retry-After),
@@ -777,7 +778,7 @@ export function createNetwork({
   //     taken (the lake's adjustment is the present basis, the origin's).
   // `windowLakeOff`: a key whose lake read fell back asks the origin for the rest of its record's life (a later life asks
   // the lake again: the index is held, so a refusal costs nothing).
-  const windowSources = new Map()   // window key -> 'lake' | 'origin': where its last read was answered (bounded)
+  const windowSources = new Map()   // window key -> 'lake' | 'origin' | 'held': where its last read was answered (bounded)
   function _noteWindowSource(key, src) {
     windowSources.delete(key)
     windowSources.set(key, src)
@@ -786,8 +787,32 @@ export function createNetwork({
   function _windowFromLake(r, p) {
     return !!history?.windowBars && !!p?.window && isIntradayTf(p.tf) && !r.windowLakeOff
   }
+  /**
+   * ⚡ (2026-12-10, GO TO A DATE: 71-343 ms on the network) ROWS THE PAGE ALREADY HOLDS ARE NOT ASKED FOR. The present key's
+   * rows (the lake's depth joined under the server's answer) often reach far past the date: a 60m chart holds decades. Where
+   * they hold every row a window read of `bars` would answer, they ARE that answer, or null:
+   *   - the regular session's view only, and only the rows it draws (a shared key's newest rows hold extended hours too, its
+   *     deep ones none: historyFeed lakeSeriesOfKey);
+   *   - a server answer is held, no re-read of it is due, and no gap in it is known;
+   *   - the rows run on past the window's end (so its last day is whole), and `bars` of them are at or before it.
+   */
+  function _windowFromHeld(r, p, bars) {
+    const at = r.key.indexOf('@to=')
+    if (at <= 0 || _session(r) !== 'rth' || !(bars > 0)) return null
+    const s = registry.peek(r.key.slice(0, at))
+    if (!s?.restSeen || s.needsFull || s.pendingHistoryRev != null || s.error || s.localHoleFrom != null || s.liveGapFrom != null || s.bars.length <= bars) return null
+    const end = windowEndOf(p.window.to)
+    if (end == null || !(s.bars[s.bars.length - 1].t > end)) return null
+    let n = s.bars.length
+    while (n > 0 && s.bars[n - 1].t > end) n--
+    const drawn = n < bars ? [] : keepRthBars(s.bars.slice(0, n))
+    if (drawn.length < bars) return null
+    return { ticker: p.sym, tf: p.tf, bars: drawn.slice(-bars).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })), source: 'lake' }
+  }
   async function _windowRead(r, url, bars, priority, signal, { warm, front, rec = null }) {
     const p = parseKey(r.key)
+    const heldRows = _windowFromHeld(r, p, bars)
+    if (heldRows) { _noteWindowSource(r.key, 'held'); return heldRows }
     const abortErr = () => new DOMException('The load was aborted', 'AbortError')
     // (review of #2986, F3) the caller's abort settles every wait below at once: the lake's index read is shared and never
     // takes the signal, so waiting for it after an abort could outlast the abort by a cold index read

@@ -19,6 +19,7 @@ import { viewWindowOfDate } from '../../components/chart/viewWindow'
 import { etMidnightEpoch } from '../historyLake/adjust'
 import { rng } from './__fixtures__/seededSeries'
 import { inExtendedSession } from './extendedSession'
+import { keepRthBars } from '../../components/chart/barTime'
 
 // ── a synthetic market: bars, lake pieces, the origin's `to=` rule ─────────────────────────────────────────────────────
 const isoAdd = (iso, days) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10) }
@@ -217,6 +218,44 @@ describe('W2 — the origin answers what the lake cannot', () => {
     n2.network.start(K)
     await n2.run()
     expect(o2.urls).toEqual([])
+  })
+})
+
+// (2026-12-10, GO TO A DATE on a zoomed-out chart) the present key's own rows answer the window where they hold all of it
+describe('W6 — a window the page already holds asks nobody', () => {
+  const setup = (held, { through = LAKE_THROUGH } = {}) => {
+    const origin = originOf(M)
+    const source = fakeSource(M, { through })
+    const n = net({ request: origin.request, history: createHistoryFeed({ source }) })
+    const plain = keyOf({ sym: 'ABC', tf: '5' })
+    n.registry.dispatch(plain, { type: 'rest-full', key: plain, gen: n.registry.getSnapshot(plain).gen, payload: { ticker: 'ABC', tf: '5', bars: held } })
+    return { ...n, origin, source }
+  }
+  it('the same rows the origin would answer, from the present key: no /api/bars, no lake read', async () => {
+    const w = setup(M.ABC[5])
+    const K = winKey('ABC', '5', '2006-03-10')
+    const res = await w.network.fetchOnce(K, { priority: 'visible', depth: 2000 })
+    expect(res.ok).toBe(true)
+    expect(w.origin.urls).toEqual([])
+    expect(w.source.reads).toBe(0)
+    expect(w.network.windowSource(K)).toBe('held')
+    // (the regular-hours rows: what the chart draws of the origin's answer, and all the lake's window holds)
+    const got = ohlcv(w.registry.peek(K).bars)
+    expect(got.length).toBeGreaterThanOrEqual(2000)
+    expect(got).toEqual(originTo(keepRthBars(M.ABC[5]), '2006-03-10', got.length))
+  })
+  it('CONTROL the lake or the origin answers: too few held rows, the date past the held rows, or an extended view', async () => {
+    const cases = [
+      [M.ABC[5].slice(-6000), '2006-03-10', 'rth'],                                       // 6,000 rows, under 2,000 of them regular-hours before the date
+      [M.ABC[5].filter((b) => b.t <= etMidnightEpoch('2006-03-10') + 12 * 3600), '2006-03-10', 'rth'],   // its own last day, half held
+      [M.ABC[5], '2006-03-10', 'eth'],
+    ]
+    for (const [held, iso, session] of cases) {
+      const w = setup(held)
+      const K = winKey('ABC', '5', iso, session)
+      await w.network.fetchOnce(K, { priority: 'visible', depth: 2000, session })
+      expect(w.network.windowSource(K), `${held.length} ${iso} ${session}`).toMatch(/^(lake|origin)$/)
+    }
   })
 })
 
