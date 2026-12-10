@@ -137,7 +137,7 @@ describe('useDrillWorkspace — the live link between list and chart', () => {
 
   // (2026-12-10) the drill's chart took neither the press's device read nor its one-task decision, and no next row was drawn
   // ahead for it: its workspace had no symbol store, which is what all three are scoped to
-  it('a pick reads the chart's device copy and decides in the press, before the symbol is written; a repeat does neither', () => {
+  it('a pick reads the device copy and decides in the press, before the symbol is written; a repeat does neither', () => {
     const { result } = renderHook(() => useDrillWorkspace({ initialSym: 'AEHR' }))
     const ws = result.current
     const seen = []
