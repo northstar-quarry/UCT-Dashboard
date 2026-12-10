@@ -340,19 +340,22 @@ const _defaultIdle = (fn) => {
  * @param {(key:string)=>boolean} [o.onScreen]       a chart shows `key` (index.js: a subscriber's life cycle runs)
  * @param {(key:string)=>boolean} [o.answerPending]  a server request for `key` is on its way (network.inflight)
  * @param {() => number} [o.lastInput]  ms of the page's last press or text input (the quiet gate's clock; tests pass theirs)
+ * @param {() => number} [o.pressNow]   now, on `lastInput`'s clock: the PC's, as lib/pressClock's. ⛔ Never `now`, the server's
+ *                                      (lib/serverClock): on a PC 48 s fast every press lay 48 s ahead of it, and each
+ *                                      warm read and save was held the full bound
  * @param {number} [o.quietMs]  @param {number} [o.holdMaxMs]  the quiet gate's two bounds (inputQuiet.js)
  */
 export function createPersist({
   registry, io = null, debounceMs = PERSIST_DEBOUNCE_MS, idle = _defaultIdle, now = () => Date.now(), stamp = now,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), device = undefined,
   onDeviceKill = null, onScreen = null, answerPending = null,
-  lastInput = _lastPressOrInput, quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
+  lastInput = _lastPressOrInput, pressNow = () => Date.now(), quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
 } = {}) {
   // ⚡ (2026-12-02) THE INPUT-QUIET GATE (inputQuiet.js): a WARM hydrate's IndexedDB reads and every save's IndexedDB write
   // wait until the page has had no press or text input for `quietMs`, `holdMaxMs` at most. Nothing a display waits on is
   // ever held: see `hydrate` (which reads are warm, and every door that ends a held one) and `_put` (the save).
   try { ensurePressClock() } catch { /* no window: nothing presses */ }
-  const gate = createQuietGate({ lastInput, now, setTimer, clearTimer, hidden: _pageHidden, quietMs, holdMaxMs })
+  const gate = createQuietGate({ lastInput, now: pressNow, setTimer, clearTimer, hidden: _pageHidden, quietMs, holdMaxMs })
   /** key -> the hydrates of it in flight that something WAITS on (not warm): a warm read of the key woken meanwhile joins
    *  them instead of reading the same record a second time */
   const awaitedReads = new Map()
@@ -790,9 +793,14 @@ export function createPersist({
     if (savedAt.size > 1000) savedAt.delete(savedAt.keys().next().value)
   }
 
+  /** May this snapshot be saved as the server's: one it answered, holding rows, none of them kept above an answer that lacked
+   *  them (reducer `keptFrom`, 2026-12-10: P3-L1's reason, a copy's rows never come back as the server's). Saved once the
+   *  server has sent those bars, or proved there are none. */
+  const _saveable = (s) => !!s && s.restSeen && s.bars.length > 0 && s.keptFrom == null
+
   function _changed(key, s) {
     const w = watched.get(key)
-    if (!w || !s.restSeen || !s.bars.length || s.baseRev === w.written) return
+    if (!w || !_saveable(s) || s.baseRev === w.written) return
     w.changedAt = stamp()
     if (w.writing) { w.again = true; return }
     if (w.timer != null) clearTimer(w.timer)
@@ -844,7 +852,7 @@ export function createPersist({
   async function _write(key, wIn = null, sIn = null, putOpts = undefined) {
     const w = wIn || watched.get(key)
     const s = sIn || registry.peek(key)
-    if (!w || !s || !s.restSeen || !s.bars.length || s.baseRev === w.written) return
+    if (!w || !_saveable(s) || s.baseRev === w.written) return
     w.writing = true
     const rev = s.baseRev
     try {
@@ -1036,7 +1044,7 @@ export function createPersist({
     writeOnce(key, { startedAt = null } = {}) {
       const p = parseKey(key)
       const s = registry.peek(key)
-      if (!p || p.window || watched.has(key) || !s || !s.restSeen || !s.bars.length) return Promise.resolve(false)
+      if (!p || p.window || watched.has(key) || !_saveable(s)) return Promise.resolve(false)
       return _put(key, s, startedAt ?? stamp()).then(() => true, () => false)
     },
     /**
@@ -1054,7 +1062,7 @@ export function createPersist({
     writeSoon(key, { startedAt = null } = {}) {
       const p = parseKey(key)
       const s = registry.peek(key)
-      if (!p || p.window || watched.has(key) || !s || !s.restSeen || !s.bars.length) return false
+      if (!p || p.window || watched.has(key) || !_saveable(s)) return false
       const prev = soon.get(key)
       if (prev) { soon.delete(key); if (prev.timer != null) clearTimer(prev.timer) }
       const e = { s, startedAt: startedAt ?? stamp(), timer: null }

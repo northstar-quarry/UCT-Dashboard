@@ -704,6 +704,29 @@ def kept_text(kept: Optional[str]) -> str:
     return "\n\n" + _dconv.KEEP_REFUSED_RULE.replace("{rule}", dc.escape_json(kept.strip()))
 
 
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) A PICTURE TURN REACHES THE SCRIPT LANES. A screenshot of an indicator
+#: whose boxes, labels, segments or tables no formula draws was answered "unsupported" by the formula lane, and the
+#: script lanes, which draw them, were never tried: the picture was not theirs to see. Both lanes (Pine here,
+#: JavaScript) now read the picture in their first user turn, with this note after the request.
+SCRIPT_PICTURE_NOTE = (
+    "\n\nTHE MEMBER ATTACHED A PICTURE OF A CHART with this request (the image above). Build what the picture shows, its "
+    "look and its behaviour, as a script: every line, band, fill, histogram, marker, label, box, line between bars, "
+    "table and colour you can see, placed where the picture places it (on price or in a pane of its own). Every number "
+    "you take from the picture (a length, a level, a multiple) is a setting with that default; a number the picture "
+    "does not show clearly is the usual default. Say in `reply` which numbers were read from the picture and which were "
+    "assumed because the picture does not show them, and never say you read a number the picture does not show.")
+
+
+def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:
+    """A script lane's first user turn: the text as it is, or (a picture turn) the picture first, then the text with
+    `SCRIPT_PICTURE_NOTE` (`definition_conversation.picture_content`: the formula lane's own order). ``picture`` is one
+    `definition_conversation.picture_of` already accepted; it is sent, never stored or logged."""
+    if not picture:
+        return content
+    from api.services import definition_conversation as _dconv
+    return _dconv.picture_content(picture, content + SCRIPT_PICTURE_NOTE)
+
+
 def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any],
                      cap: Optional[int] = None, prior: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """⭐ AN EDIT THAT CHANGED NOTHING IS AN ANSWER, never a new script: the member reads the assistant's words (its
@@ -790,10 +813,11 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False,
-              core_only: bool = False) -> List[dict]:
+              core_only: bool = False, picture: Optional[Mapping[str, str]] = None) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine") + kept_text(kept))}]
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
+    out[0]["content"] = with_picture(out[0]["content"], picture)      # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused["errors"]))
         out += [
@@ -892,7 +916,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 refused: Optional[Mapping[str, Any]] = None, cancelled: Any = None,
                 strategy: bool = False, turns: Any = None,
                 prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-                built_in: Optional[str] = None) -> Dict[str, Any]:
+                built_in: Optional[str] = None, picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """One script turn. NEVER raises. Returns the door's result dict: on success
     ``{ok, disposition: "answer", turn: "script", reply, script: {name, pine, round}, envelope, ...}``;
     the envelope is an answer that changes nothing (the script is not a patch: the browser's engine
@@ -920,7 +944,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     market_date = dc._market_date()
     messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert,
                          handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
-                         core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")))
+                         core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")), picture=picture)
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
@@ -1094,7 +1118,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if dc.spend_for(user_id, market_date) >= cap_usd:
             return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
         attempts += 1
-        request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
+        from api.services import definition_conversation as _dcn
+        request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
         try:
             call_started = time.monotonic()
             try:

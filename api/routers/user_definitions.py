@@ -720,6 +720,10 @@ class ConverseIn(BaseModel):
     #: patched definition on the chart's bars like a new build. Untrusted and optional; `door_self_verify.working_of`
     #: keeps it only when it is a definition within ``WORKING_MAX_CHARS`` (else the edit is not checked), never a 422.
     working: Optional[Any] = None
+    #: ⭐⭐ (2026-12-10) -- the house gallery entry the library's "Open in Create Indicator" placed in the box (its id).
+    #: Untrusted and optional: `house_gallery_builds.answer` serves that entry's verified build only for an APPROVED
+    #: entry whose prompt is sent unedited on a fresh conversation, and only while it passes self-verify; else ignored.
+    gallery_id: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -773,6 +777,12 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     chart = {k: chart[k][:24] for k in ("sym", "tf") if isinstance(chart.get(k), str)}
     import time as _time
     _started = _time.monotonic()
+    # ⭐⭐ (2026-12-10) a house gallery entry opened from the library gets its KNOWN-GOOD build, not a fresh model sample
+    from api.services import house_gallery_builds
+    verified = house_gallery_builds.answer(body.gallery_id, body.message, view=body.view, script=body.script,
+                                           chart=chart, accepts=body.accepts, admin=(user.get("role") == "admin"))
+    if verified is not None:
+        return verified
     result = definition_conversation.converse(
         body.message, user_id=user["id"], view=body.view,
         authoring=body.authoring, snippets=body.snippets, chart=chart,

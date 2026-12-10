@@ -186,6 +186,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let lastAsk = null         // (2026-12-09) the last page's ingest ask {manifestUrl, ext}: what a successor look re-asks
   let ethOn = false          // a page asked for the extended-hours packs (extHours.js): today's extended bars are kept
   let ethManifest = false    // ...and their manifest has been asked for since
+  let ethLoading = false     // ...and their packs are being taken in (the feed never waits for that: _live)
+  let ethNext = false        // ...or asked for while an ingest ran: theirs goes as soon as it ends
   let extOff = null          // why the last ingest asked for no ext pack: 'save-data' | 'page' (the page's switch) | null
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
   /** (2026-12-08) The feed's gate, timed (diagnostics: liveTiming). Wall ms (`now`), so a page's navigation start compares.
@@ -345,7 +347,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // (a seed that serves starts the feed at once while the ingest only waits out its jitter: a new build then
     // resyncs it, _kickIngest; otherwise after the ingest in flight, so the overlay knows the seed's symbols)
     if (!feed.running()) {
-      if (jittering && _seedServes()) _startFeedWhenQuiet()
+      if ((jittering || ethLoading) && _seedServes()) _startFeedWhenQuiet()
       else Promise.resolve(ingesting).then(() => { if (_seedServes()) _startFeedWhenQuiet() }).catch(() => {})
     }
     const out = { status: feed.running() ? 'running' : (ingesting || _seedServes() ? 'starting' : _seedHeld() ? 'seed-refused' : 'no-seed') }
@@ -392,6 +394,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? FIRST_SEED_TFS.filter((tf) => inView.includes(tf)) : []
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait)
+    if (ingesting && eth === true && !ethManifest) ethNext = true   // (never dropped until the next re-check, half an hour on)
     if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
     if (typeof manifestUrl === 'string' && manifestUrl) lastAsk = { manifestUrl, ext, eth }
     // (the first ask for the extended-hours packs goes whenever the last manifest was read: it did not ask for them)
@@ -466,7 +469,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (!engine) return [{ status: 'error', error: 'closed' }]
       const done = first.filter((r) => r.status === 'ingested')
       const rest = await engine.ingestAll(manifest, { base: manifestUrl, ext: useExt })
-      if (useEth) { try { rest.push(...await _ingestEth(manifestUrl)) } catch { /* the next re-check asks again */ } }
+      if (useEth) {
+        ethLoading = true
+        try { rest.push(...await _ingestEth(manifestUrl)) } catch { /* the next re-check asks again */ } finally { ethLoading = false }
+      }
       return [...done, ...rest.filter((r) => !done.some((d) => d.tf === r.tf && (d.ext === true) === (r.ext === true)))]
     })().catch((e) => [{ status: 'error', error: String(e?.message || e) }])
       .then((out) => {
@@ -478,7 +484,12 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         _feedCheck()
         return out
       })
-      .finally(() => { ingesting = null })
+      .finally(() => {
+        ingesting = null
+        if (!ethNext) return
+        ethNext = false
+        if (!ethManifest && lastAsk) _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext, true).catch(() => {})
+      })
     return { status: 'started' }
   }
 
