@@ -25,10 +25,10 @@ import logging
 import os
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Callable, Dict, Optional, Tuple
 
-from api.services import ffseed
+from api.services import rth_calendar as cal          # (bars-api runs this too, and never loads the packs' builder)
 
 log = logging.getLogger(__name__)
 #: Wrong bars named in the log, over the whole pass.
@@ -41,6 +41,11 @@ def mode(env: str = "FFSEED_SECOND_LOOK") -> str:
     return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
 
 
+def _bounds(d: date) -> Tuple[int, int]:
+    """[start, end) of the ET calendar day `d`, unix seconds."""
+    return tuple(int(datetime(x.year, x.month, x.day, tzinfo=cal.ET).timestamp()) for x in (d, d + timedelta(days=1)))
+
+
 def _splits(first: date) -> Optional[set]:
     from api.services import bars_night_fill
     return bars_night_fill.split_names(first)
@@ -50,12 +55,14 @@ class SecondLook:
     """One pass's look at the session before `asof`."""
 
     def __init__(self, asof: date, *, splits: Callable[[date], Optional[set]] = None, settle: bool = False):
-        from api.services import ffseed_intraday as intraday, ffseed_onemin as onemin, session_calendar
+        from api.services import session_calendar
         self.mode = mode("BARS_SECOND_LOOK" if settle else "FFSEED_SECOND_LOOK")
         if settle and self.mode == "on":
             self.mode = "dry"
-        self.day = onemin.prev_session(asof)
-        self.lo, self.hi = intraday.day_bounds(self.day)
+        self.day = asof - timedelta(days=1)
+        while not cal.is_trading_day(self.day):
+            self.day -= timedelta(days=1)
+        self.lo, self.hi = _bounds(self.day)
         self.stats: Dict[str, object] = {"mode": self.mode, "day": self.day.isoformat(), "tickers": 0, "bars": 0,
                                          "lacks": 0, "derived": 0, "secs": 0.0, "skipped": {}}
         self._lock, self._logged = threading.Lock(), 0
@@ -94,10 +101,10 @@ class SecondLook:
 
     def part(self, sym: str, tf: str, rows: list, frm: date) -> list:
         """The rows the pass asked for (`frm` on), exactly as it would have had them; the session before is kept here."""
-        from api.services.ffseed_intraday import CleanEmpty, day_bounds
+        from api.services.ffseed_intraday import CleanEmpty
         if self.mode == "off" or not rows or frm <= self.day:
             return rows                          # (a request from that session or before: the pass rewrites it whole)
-        at = day_bounds(frm)[0]
+        at = _bounds(frm)[0]
         own = [b for b in rows if int(b["t"]) >= at]
         self._before[sym, tf] = [b for b in rows if self.lo <= int(b["t"]) < self.hi]
         return own or CleanEmpty()               # an answer with rows is whole: no bar of `frm` on is its own statement
@@ -158,7 +165,7 @@ class SecondLook:
             self._logged += len(named)
         for t in named:
             log.warning("[ffseed-second-look]%s %s %sm %s ET: %s -> %s", "" if self.mode == "on" else " (dry)", sym, tf,
-                        datetime.fromtimestamp(t, ffseed.ET).strftime("%Y-%m-%d %H:%M"),
+                        datetime.fromtimestamp(t, cal.ET).strftime("%Y-%m-%d %H:%M"),
                         tuple(bad[t][1:6]), tuple(got[t][k] for k in "ohlcv"))
 
     def derived(self, sym: str, tf: str, checked: float, store: Callable[[str, str, list, float], int]) -> None:

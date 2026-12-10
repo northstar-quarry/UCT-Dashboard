@@ -290,6 +290,13 @@ def test_a_session_already_proven_is_not_asked_again(real):
     assert calls == []
 
 
+def test_its_days_are_the_passs_own(real):
+    from api.services import ffseed_onemin as onemin
+    for d in (date(2026, 11, 20), date(2026, 11, 23), date(2026, 11, 30), date(2026, 11, 27), date(2026, 9, 8), date(2026, 11, 2)):
+        look_ = sl.SecondLook(d)
+        assert look_.day == onemin.prev_session(d) and (look_.lo, look_.hi) == intraday.day_bounds(look_.day)
+
+
 # ---- the pass is otherwise as it was ------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("value", ["dry", "1"])
