@@ -130,7 +130,7 @@ export default function AppThemePicker({ value, onChange }) {
                   <ThemeMock theme={theme} />
                   <span className={styles.themeMeta}>
                     <span className={styles.themeName}>{theme.name}</span>
-                    <span className={styles.themeTag}>{on ? '✓ Active' : theme.family}</span>
+                    <span className={styles.themeTag}>{on ? <><span className={styles.tagCheck} aria-hidden="true">✓</span>In use</> : theme.family}</span>
                   </span>
                 </button>
               )

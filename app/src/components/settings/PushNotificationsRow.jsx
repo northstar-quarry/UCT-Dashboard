@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import styles from '../../pages/Settings.module.css'
-import Switch from '../ui/Switch'
+import { CheckRow, Note } from '../../pages/settings/SettingsKit'
 import {
   fetchPushConfig, pushSupport, currentSubscription, enablePush, disablePush,
 } from '../../utils/webPush'
@@ -67,27 +66,20 @@ export default function PushNotificationsRow() {
   }
 
   return (
-    <div className={styles.prefRow} data-testid="push-notifications-row">
-      <div className={styles.prefLabelGroup}>
-        <span className={styles.prefLabel}>Push notifications to this device</span>
-        <span className={styles.prefDesc}>
-          Your alerts arrive as notifications on this device, even when UCT is closed.
-          {' '}iPhone and iPad: works only after you add UCT to your Home Screen
-          (Share, then Add to Home Screen) and open it from there, on iOS 16.4 or later.
-        </span>
-        {!support.ok && (
-          <span className={styles.prefDesc} data-testid="push-unsupported">{REASON_TEXT[support.reason]}</span>
-        )}
-        {msg && <span className={styles.prefDesc} role="status">{msg}</span>}
-      </div>
-      <Switch
+    <div data-testid="push-notifications-row">
+      <CheckRow
         checked={on}
-        aria-label="Push notifications to this device"
-        className={styles.btn}
-        disabled={busy || !support.ok}
-        onClick={onToggle}
+        onChange={onToggle}
+        busy={busy}
+        disabled={!support.ok}
+        label="Push notifications to this device"
+        hint={<>
+          Alerts arrive as notifications on this device, even when UCT is closed. On iPhone and iPad: add UCT to your
+          Home Screen (Share, then Add to Home Screen) and open it from there, on iOS 16.4 or later.
+          {!support.ok && <span data-testid="push-unsupported" style={{ display: 'block', marginTop: 4 }}>{REASON_TEXT[support.reason]}</span>}
+        </>}
       />
-      <span aria-hidden="true">{busy ? '…' : on ? 'On' : 'Off'}</span>
+      <Note tone="bad">{msg}</Note>
     </div>
   )
 }
