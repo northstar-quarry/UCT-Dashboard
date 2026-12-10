@@ -3962,10 +3962,24 @@ def latency_lines(results: list) -> list:
     return out
 
 
+#: EVAL9 S' parity (owner: A = production): production's explicit Agent env (owner's Railway read 12-10), in the SHARED
+#: base env of EVERY arm, so A and C differ ONLY by C's allowlisted server flags (pinned on the resolved dumps).
+#: STREAM=1: read only by /turn/stream; the bench panel's config stand-in serves stream:false, so v1 turns use
+#: POST /api/agent/turn as before (delivery only; planner v2 streams its step events either way) -- see the parity doc.
+#: ISOLATED=1 with ISOLATED_KINDS unset arms nothing (per kind, fail closed); STUDY=1 with STUDY_USERS unset admits no one;
+#: NL1=1 is served but the browser key stays unset (the overlay removes it); MEMBERS_ENABLED=0 = the default.
+#: BUDGET_USD=15 / DAILY_CAP=50: production's; neither can bind before the eval's own caps (parity doc).
+PRODUCTION_AGENT_ENV = {"UCT_AGENT_DATA": "1", "UCT_AGENT_SCAN": "1", "UCT_AGENT_NEWS": "1", "UCT_AGENT_STREAM": "1",
+                        "UCT_AGENT_ISOLATED": "1", "UCT_AGENT_STUDY": "1", "UCT_AGENT_NL1": "1",
+                        "UCT_AGENT_MEMBERS_ENABLED": "0", "UCT_AGENT_BUDGET_USD": "15", "UCT_AGENT_DAILY_CAP": "50"}
+#: production has these configured with values we do not know: never inherited from the shell (popped before arm_env);
+#: unset they are inert (see above); DATA_KINDS = the catalog's production_kinds (the repo's PROD_KINDS pin)
+PRODUCTION_UNKNOWN_POPPED = ("UCT_AGENT_ISOLATED_KINDS", "UCT_AGENT_STUDY_USERS", "UCT_AGENT_STUDY_DATASETS")
+
+
 def arm_env(a, catalog: dict) -> dict:
-    env = {"UCT_AGENT_MODEL": a.model, "UCT_AGENT_DATA": "1", "UCT_AGENT_SCAN": "1",
-           "UCT_AGENT_DATA_KINDS": ",".join(catalog["production_kinds"]), "UCT_AGENT_STREAM": "0",
-           "UCT_AGENT_NEWS": "1", "UCT_AGENT_DAILY_CAP": "100000"}
+    env = {**PRODUCTION_AGENT_ENV, "UCT_AGENT_MODEL": a.model,
+           "UCT_AGENT_DATA_KINDS": ",".join(catalog["production_kinds"])}
     # batch 8n: the planner selector (UCT_AGENT_PLANNER=v2 for --arm v2: turn_v2 with its own defaults, 6 rounds, the
     # "index" tool layout) and the routing selector (UCT_AGENT_ROUTING_V2) are ALLOWLISTED server flags now, set only by
     # apply_server_flags (arm_server_flags adds the planner from --arm); arm_env may never set them
@@ -3977,6 +3991,26 @@ def arm_env(a, catalog: dict) -> dict:
     if getattr(a, "product_turn_usd", None) is not None:
         env["UCT_AGENT_TURN_USD"] = f"{float(a.product_turn_usd):g}"
     return env
+
+
+def prepare_agent_env(environ, a, catalog: dict, given) -> dict:
+    """The run's Agent env, in `environ`: every allowlisted / pop-only flag popped then the given ones set
+    (apply_server_flags), the never-inherited names popped, then arm_env (production's shared base). Returns
+    server_flags_set. EVAL9 S': the RESOLVED dumps (resolved_agent_env) of A and C differ only by C's allowlisted keys."""
+    server_flags_set = apply_server_flags(environ, given)
+    for k in ("UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED",
+              "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_TURN_USD", "UCT_AGENT_V2_TOOLS") + PRODUCTION_UNKNOWN_POPPED:
+        environ.pop(k, None)
+    _arm = arm_env(a, catalog)
+    if set(_arm) & set(SERVER_FLAG_ALLOW + SERVER_FLAG_POP_ONLY):          # batch 8n: pop-only flags too
+        raise Refused("arm_env may not set an allowlisted server flag (only --server-flag does)")
+    environ.update(_arm)
+    return server_flags_set
+
+
+def resolved_agent_env(environ) -> dict:
+    """Every UCT_AGENT_* name and value the product will read (recorded in the manifest as agent_env)."""
+    return {k: environ[k] for k in sorted(environ) if k.startswith("UCT_AGENT_")}
 
 
 #: batch 8m (M4): the highest per-turn cap a bench arm may set (the product default is $0.25, budget.py)
@@ -4328,14 +4362,7 @@ def cmd_run(a) -> int:
     _inert = check_flag_readers(PRODUCT, list(_flag_pairs(_given)))
     if _inert:
         raise Refused("--server-flag with no reader at the product root (an inert flag is never set): " + "; ".join(_inert))
-    server_flags_set = apply_server_flags(os.environ, _given)
-    for k in ("UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED",
-              "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_TURN_USD", "UCT_AGENT_V2_TOOLS"):
-        os.environ.pop(k, None)
-    _arm = arm_env(a, catalog)
-    if set(_arm) & set(SERVER_FLAG_ALLOW + SERVER_FLAG_POP_ONLY):          # batch 8n: pop-only flags too
-        raise Refused("arm_env may not set an allowlisted server flag (only --server-flag does)")
-    os.environ.update(_arm)
+    server_flags_set = prepare_agent_env(os.environ, a, catalog, _given)
     # the bench's own tools (ledger, stub) come from THIS checkout, imported before the product root goes first on the path
     from tools import agent_eval_ledger as ledger
     from tools import agent_scan_eval  # noqa: F401
@@ -4372,6 +4399,7 @@ def cmd_run(a) -> int:
         check_store_date(data_store, getattr(a, "data_through", None))
         if data_store.get("through") and data_store["through"] < (_today() - _dt.timedelta(days=4)).isoformat() and not a.data_stale_ok:
             raise Refused(f"the data store ends {data_store['through']}: more than a weekend before today (rebuild with --data-through, or --data-stale-ok)")
+    agent_env = resolved_agent_env(os.environ)    # EVAL9 S': the resolved dump, before any api.* import
     from api.services.uct_agent import turn
     ledger.stub_research(turn)
     if a.mode != "live":
@@ -4575,11 +4603,12 @@ def cmd_run(a) -> int:
                 "runner_commit": git_head(), "runner_sha256": sha256_file(SELF), "test_sha256": sha256_file(test_file),
                 "arm": {"planner": a.arm, "model": a.model, "effort": a.effort, "mode": a.mode, "flags": arm_env(a, catalog),
                         "sampling_seen": sample or ["provider defaults (no sampling parameter sent)"], "k": a.k},
-                "notes": ["admin user; member gates not covered", "streaming off (same request, no early deltas); every non-metered model path refused (model_guard)", "server NL-1 off (owner 11-28)",
+                "notes": ["admin user; member gates not covered", "server env = production's explicit Agent env (agent_env; EVAL9 parity): UCT_AGENT_STREAM=1 is served, but the panel's config stand-in serves stream:false, so v1 turns are not streamed (same request, no early deltas; planner v2 streams its step events either way); every non-metered model path refused (model_guard)", "server NL-1 on as in production; the browser NL-1 key is unset (not opted in)",
                           ("data reads served by the fixture data store (invented, seeded): data items are scored" if data_store is not None else "data reads served by capreg stand-ins: data-reading items are INCONCLUSIVE_DATA_OFF"),
                           "single sample, no variance estimate" if a.k == 1 else f"k={a.k}"],
                 "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
                 "server_flags_set": server_flags_set,
+                "agent_env": agent_env,
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
                 "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "clock_frozen_at", "format", "build_network_attempts")}
                 | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store), "net_guard_control": data_store.get("net_guard_control")},

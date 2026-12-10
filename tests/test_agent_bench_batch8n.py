@@ -810,5 +810,51 @@ def test_cmd_run_refuses_an_inert_flag_before_any_environment_change(monkeypatch
     monkeypatch.setattr(ab, "apply_server_flags", lambda *a, **k: called.append(1) or {})
     import inspect
     src = inspect.getsource(ab.cmd_run)
-    assert src.index("check_flag_readers(PRODUCT") < src.index("apply_server_flags(os.environ")
+    assert src.index("check_flag_readers(PRODUCT") < src.index("prepare_agent_env(os.environ")
+    assert "apply_server_flags(environ, given)" in inspect.getsource(ab.prepare_agent_env)
 
+
+
+# ── EVAL9 S' parity (owner: A = production config): production's env is the SHARED base of both arms ──────────────
+PROD_ENV_12_10 = {"UCT_AGENT_DATA": "1", "UCT_AGENT_SCAN": "1", "UCT_AGENT_NEWS": "1", "UCT_AGENT_STREAM": "1",
+                  "UCT_AGENT_ISOLATED": "1", "UCT_AGENT_STUDY": "1", "UCT_AGENT_NL1": "1", "UCT_AGENT_MEMBERS_ENABLED": "0",
+                  "UCT_AGENT_BUDGET_USD": "15", "UCT_AGENT_DAILY_CAP": "50"}
+C_KEYS = {"UCT_AGENT_PLANNER", "UCT_AGENT_V2_ASK_ENABLED", "UCT_AGENT_V2_TARGET_CHECK_ENABLED", "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED"}
+_SHELL = {"UCT_AGENT_ISOLATED_KINDS": "x", "UCT_AGENT_STUDY_USERS": "1", "UCT_AGENT_STUDY_DATASETS": "d", "UCT_AGENT_NL1": "0",
+          "UCT_AGENT_STREAM": "0", "UCT_AGENT_DAILY_CAP": "100000", "UCT_AGENT_TARGET_ROLES_ENABLED": "1", "PATH": "p"}
+
+
+def _eval9_arm(arm):
+    flags = [] if arm == "A" else ["UCT_AGENT_V2_ASK_ENABLED=1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED=1",
+                                   "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1"]
+    a = argparse.Namespace(model="claude-haiku-4-5", arm="v1" if arm == "A" else "v2", effort=None, product_turn_usd=0.25,
+                           server_flag=flags)
+    environ = dict(_SHELL)
+    ab.prepare_agent_env(environ, a, {"production_kinds": ["k1", "k2"]}, ab.arm_server_flags(a))
+    return ab.resolved_agent_env(environ)
+
+
+def test_the_arm_env_carries_every_production_value():
+    assert ab.PRODUCTION_AGENT_ENV == PROD_ENV_12_10
+    env = ab.arm_env(argparse.Namespace(model="claude-haiku-4-5", effort=None, product_turn_usd=0.25), {"production_kinds": ["k1"]})
+    assert {k: env[k] for k in PROD_ENV_12_10} == PROD_ENV_12_10
+    assert env["UCT_AGENT_TURN_USD"] == "0.25" and env["UCT_AGENT_MODEL"] == "claude-haiku-4-5" and env["UCT_AGENT_DATA_KINDS"] == "k1"
+
+
+def test_the_resolved_dumps_of_a_and_c_differ_only_by_cs_allowlisted_keys():
+    A, C = _eval9_arm("A"), _eval9_arm("C")
+    assert {k for k in set(A) | set(C) if A.get(k) != C.get(k)} == C_KEYS
+    assert {k: C[k] for k in C_KEYS} == {"UCT_AGENT_PLANNER": "v2", "UCT_AGENT_V2_ASK_ENABLED": "1",
+                                         "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1", "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED": "1"}
+    shared = {k: v for k, v in A.items() if k not in C_KEYS}
+    assert shared == {**PROD_ENV_12_10, "UCT_AGENT_MODEL": "claude-haiku-4-5", "UCT_AGENT_DATA_KINDS": "k1,k2",
+                      "UCT_AGENT_TURN_USD": "0.25"}
+    # nothing inherited from the shell: prod's unknown-valued names unset (inert), routing selector unset in both
+    for k in ab.PRODUCTION_UNKNOWN_POPPED + ("UCT_AGENT_ROUTING_V2", "UCT_AGENT_TARGET_ROLES_ENABLED"):
+        assert k not in A and k not in C
+
+
+def test_run_records_the_resolved_agent_env_in_the_manifest():
+    src = open(ab.__file__, encoding="utf-8").read()
+    assert "server_flags_set = prepare_agent_env(os.environ, a, catalog, _given)" in src
+    assert "agent_env = resolved_agent_env(os.environ)" in src and '"agent_env": agent_env,' in src
