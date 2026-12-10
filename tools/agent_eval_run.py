@@ -220,17 +220,63 @@ def stopped_envelope(reply: str) -> dict:
     return {"disposition": "answer", "reply": reply, "question": None, "ops": [], "unsupported_category": None}
 
 
-def select(items: list[dict], mode: str, sets: str | None, keys: str | None) -> list[dict]:
+def read_item_ids(path: str) -> list[str]:
+    """`--items <file>`: one item id per line (`key` or `key@set`, the --keys forms); blank lines and `#` comments skipped,
+    a repeat kept once. An empty list is refused (it would silently run nothing)."""
+    ids: list[str] = []
+    for raw in open(path, encoding="utf-8").read().splitlines():
+        s = raw.split("#", 1)[0].strip()
+        if s and s not in ids:
+            ids.append(s)
+    if not ids:
+        raise SystemExit(f"refused: --items {path} lists no item id")
+    return ids
+
+
+def pick_items(out: list[dict], ids: list[str]) -> list[dict]:
+    """FAIL CLOSED: every id must name exactly the items it means in this run's selection (mode, --sets), or nothing runs —
+    an unknown id, or a bare key that is in more than one set, refuses the whole run. Order: the captured order."""
+    unknown, ambiguous, want = [], [], set()
+    for x in ids:
+        key, set_ = x.split("@", 1) if "@" in x else (x, None)
+        hits = [(i["key"], i["set"]) for i in out if i["key"] == key and (set_ is None or i["set"] == set_)]
+        if not hits:
+            unknown.append(x)
+        elif set_ is None and len({s for _, s in hits}) > 1:
+            ambiguous.append(x)
+        want.update(hits)
+    if unknown or ambiguous:
+        raise SystemExit("refused: --items " + "; ".join(
+            ([f"unknown in this selection: {', '.join(unknown)}"] if unknown else [])
+            + ([f"in more than one set (name it key@set): {', '.join(ambiguous)}"] if ambiguous else [])) + " — nothing was run")
+    return [i for i in out if (i["key"], i["set"]) in want]
+
+
+def select(items: list[dict], mode: str, sets: str | None, keys: str | None, ids: list[str] | None = None) -> list[dict]:
     out = [i for i in items if i.get("mode") == mode and not i.get("exact")]   # exact Undo/Cancel never reach the model
     if sets:
         keep = set(sets.split(","))
         out = [i for i in out if i.get("set") in keep]
+    if ids is not None:
+        if keys:
+            raise SystemExit("refused: --items and --keys both select items — use one")
+        out = pick_items(out, ids)
     if keys:
         want = trial_keys() if keys == "trial" else {tuple(k.split("@", 1)) if "@" in k else (k, None) for k in keys.split(",")}
         out = [i for i in out if (i["key"], i["set"]) in want or (i["key"], None) in want]
-    if any(i.get("split") == "sealed" for i in out) and keys:
+    if any(i.get("split") == "sealed" for i in out) and (keys or ids is not None):
         raise SystemExit("refused: a key selection may name DEV cases only — sealed sets run whole or not at all")
     return out
+
+
+def item_ids_of(items: list[dict]) -> list[str]:
+    return [f"{i['key']}@{i['set']}" for i in items]
+
+
+def items_line(items: list[dict]) -> str:
+    """The run's item selection as its ledger line prints it: the count and every id (key@set)."""
+    ids = item_ids_of(items)
+    return f"items {len(ids)}: {', '.join(ids)}"
 
 
 class Monitor:
@@ -271,20 +317,29 @@ def main(argv=None) -> int:
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--max-usd", type=float, default=None)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--items", default=None, help="a file of item ids (key or key@set, one per line): run only those; "
+                                                   "an unknown id refuses the whole run")
     a = ap.parse_args(argv)
+    if a.items and not a.out:
+        # (AUDIT 11-29) an --items run always leaves its ids in a file beside the run id: refused, nothing read or run
+        print("refused: --items needs --out (the selected ids are recorded there, beside the run id)")
+        return 2
     prices = load_prices()
     os.environ[turn.NL1_CATALOG_ENV] = a.catalog          # this process only (estimate and run use the same variant)
     if a.model not in prices["models"]:
         print(f"refused: no price for {a.model} in tools/agent_eval_prices.json")
         return 2
     captured = json.load(open(a.bodies, encoding="utf-8"))
-    items = select(captured, a.mode, a.sets, a.keys)
+    a.item_ids = read_item_ids(a.items) if a.items else None
+    items = select(captured, a.mode, a.sets, a.keys, a.item_ids)
     a.catalogs = catalogs_of(captured)
     est = estimate(items, prices, a.model)
     by_set: dict[str, int] = {}
     for i in items:
         by_set[i["set"]] = by_set.get(i["set"], 0) + 1
     print(f"model {a.model}  mode {a.mode}  catalog {a.catalog}  requests {est['requests']}  " + "  ".join(f"{k}:{v}" for k, v in sorted(by_set.items())))
+    if a.item_ids is not None:
+        print(items_line(items))
     print(f"input tokens ~{est['input_tokens_low']:,}-{est['input_tokens_high']:,}  (prompt ~{est['prompt_tokens_per_request_high']:,}/request, "
           f"system ~{est['system_tokens_per_request_high']:,}, {est['distinct_system_prompts']} distinct)")
     print(f"cost  cached ~${est['usd_cached']}   uncached ~${est['usd_uncached']}   worst per call ${est['usd_worst_per_call']}   "
@@ -313,7 +368,8 @@ def _run(a, items: list[dict], prices: dict) -> int:  # pragma: no cover - paid 
         print(f"refused: {e}")
         return 2
     run_id = f"eval_run-{int(time.time())}"
-    print(f"cumulative ledger: ${led.remaining():.4f} left of ${led.cap():.2f} (run {run_id})")
+    print(f"cumulative ledger: ${led.remaining():.4f} left of ${led.cap():.2f} (run {run_id})"
+          + (f"  {items_line(items)}" if a.item_ids is not None else ""))
     spent = {"usd": 0.0, "calls": 0}
     mon = Monitor(a.mode == "nl1")
     calls: list[dict] = []
@@ -409,6 +465,7 @@ def _run(a, items: list[dict], prices: dict) -> int:  # pragma: no cover - paid 
           f"   truncated {sum(1 for c in reads if c['stop'] == 'max_tokens')}" + (f"   ABORTED: {stopped}" if stopped else ""))
     if a.out:
         json.dump({"model": a.model, "mode": a.mode, "effort": a.effort, "spent_usd": spent["usd"], "aborted": stopped,
+                   **({"run_id": run_id, "items": item_ids_of(items)} if a.item_ids is not None else {}),
                    "calls": calls, "results": out}, open(a.out, "w", encoding="utf-8"), indent=1)
     return 1 if stopped else 0
 
