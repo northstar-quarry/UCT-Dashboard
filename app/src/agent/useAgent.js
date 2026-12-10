@@ -36,6 +36,8 @@ import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
+import { anchorRelSpans } from './spatialCheck'
+import { relationMatch, statedChartCount } from './deixis'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
@@ -100,6 +102,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
+import { serverV2LayoutRefs } from './agentClient'
 import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
@@ -2655,7 +2658,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // chart at all (no chart the change words name, no click, no subject), or a ticker the words name is on exactly ONE chart and
   // the step writes another — never run; TIER S: every other objection — the model may correct it, or insist once.
   const v2TargetCheckRef = useRef(null)
-  v2TargetCheckRef.current = async (ops, text, { declared = null } = {}) => {
+  v2TargetCheckRef.current = async (ops, text, { declared = null, anchors = [] } = {}) => {
     try {
       const live = host?.charts?.list?.() || []
       // (one chart: no deictic / unnamed / spatial objection can arise, but the TARGET TICKER can — "retune the AAPL chart" on a
@@ -2673,6 +2676,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       if (!written.size) return null
       const rails = targetRailsRef.current(text)
+      // ⭐ V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS, admin, DARK — with this check on): the model's ids VERIFIED (below), never
+      // re-read by word readers; a reader miss is never an objection. Off: everything below this line is master's.
+      if (serverV2LayoutRefs()) return layoutVerdictRef.current(ops, text, { written, rails, anchors })
       if (rails.onSubject(ops)) return null
       const sel = selectedChart(host)
       const named = chartsNamedBy(changeWordsOf(text), live, sel)
@@ -2718,6 +2724,95 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       return { tier: noReference || uniqueTicker ? 'H' : 'S', why: noReference ? 'no-reference' : uniqueTicker ? 'unique-ticker' : 'soft', rails: [...new Set(found)], wrote: [...written],
         candidates: uniqueTicker ? [uniqueTicker] : [...cands].filter(c => !written.has(c)) }
     } catch { return { tier: 'H', why: 'unread', rails: ['failed'], wrote: [], candidates: [] } }                              // ⛔ fail closed
+  }
+  // ⭐ V2 LAYOUT REFS — THE VERIFIER (C:/w/pl-notes/V2-CHART-REFS-1210.md ADDENDUM + both AUDITs' rulings, 12-10). The model
+  // resolved the chart from the layout it was shown (grid / neighbors / last_change_charts); this only checks its ids.
+  //   P = the charts the words POSITIVELY identify — exactly three readers: a board ticker shown on exactly ONE chart
+  //       (targetTickers), a chart's full label, a chart's own position word in its canonical order on a FULLY placed board.
+  //       A chart a step declared as its `anchor` leaves P only when the words carry a relation cue (existing readers:
+  //       relationMatch, the deictic rail, anchorRelSpans) — a fabricated anchor ("make QQQ weekly" → TSLA, anchor QQQ) stays.
+  //   HARD  no-reference: a board of 2+ and the words refer to no chart at all (master's cue logic); contradiction: P is
+  //         non-empty and the group writes NONE of its charts (a group that writes one of them and others: a card).
+  //   S     an anchor that is not a context ref; a stated count no single action's charts match; a deictic with no
+  //         referent (no click, no subject, no last_change_charts) — told to the MODEL, which re-aims or asks.
+  //   CARD  every write P does not confirm, and EVERY step that declares an anchor (A1: never run) — an approval card that names
+  //         each target by ticker and position ("TSLA, bottom-right, under QQQ"); never a refusal round for a reader miss.
+  //   otherwise (every written chart in P, no anchor): it runs.
+  const freshLastChangeCharts = (text) => {
+    try {
+      if (questionSetAsideRef.current) return null
+      if (targetRailsRef.current(text)?.sw0?.changed) return null
+      const t = memoryRef.current?.lastTurn?.(epochOf(host))
+      const w = t ? chartsWrittenOn(host, t.ops) : null
+      return w && w.size ? [...w] : null
+    } catch { return null }
+  }
+  const layoutVerdictRef = useRef(null)
+  layoutVerdictRef.current = async (ops, text, { written, rails, anchors = [] }) => {
+    const live = host?.charts?.list?.() || []
+    const sel = selectedChart(host)
+    const subj = chartSubjectOf(memoryRef.current, host)
+    const words = changeWordsOf(text)
+    const lower = String(words || '').toLowerCase()
+    const sym = (c) => String(c?.symbol || '').toUpperCase()
+    const wrote = [...written]
+    // ── P: the three admitted positive readers ──
+    const P = new Set()
+    const boardTickers = targetTickers(words, live, new Map(), lexiconFor(host).words).filter(t => live.some(c => sym(c) === t))
+    for (const t of boardTickers) { const on = live.filter(c => sym(c) === t); if (on.length === 1) P.add(String(on[0].ref)) }   // ticker-unique
+    for (const c of live) {                                                                                                         // label-exact
+      const l = String(c.label || '').toLowerCase()
+      if (l && lower.includes(l) && live.filter(o => String(o.label || '').toLowerCase() === l).length === 1) P.add(String(c.ref))
+    }
+    const placedBoard = live.length > 1 && live.every(c => c.position) && new Set(live.map(c => c.position)).size === live.length
+    if (placedBoard) {                                                                                                              // position-exact
+      for (const c of live) {
+        const pw = String(c.position).toLowerCase().split('-').map(w => w.replace(/[^a-z]/g, '')).filter(Boolean)
+        if (pw.length && new RegExp(`\\b${pw.join('[\\s-]+')}\\b`).test(lower)) P.add(String(c.ref))
+      }
+    }
+    // ── the declared anchors (real refs; `invalid`: not a context ref) ──
+    const anc = (anchors || []).filter(Boolean)
+    if (anc.some(a => a.invalid)) return { tier: 'S', why: 'anchor-unknown', rails: ['layout-anchor'], wrote, candidates: [] }
+    const d = rails.sw0.changed ? { ask: { choices: live.map(c => ({ ref: c.ref })) } } : rails.deictic(ops)
+    const relationCue = (() => {
+      try { if (relationMatch(text)) return true } catch { /* not read */ }
+      if (d?.ask || d?.refuse) return true
+      try { return anchorRelSpans(text, { clickToo: true }).length > 0 } catch { return false }
+    })()
+    if (relationCue) for (const a of anc) P.delete(String(a.ref))
+    // ── HARD: no reference at all (master's cue logic), then a contradiction ──
+    const named = chartsNamedBy(words, live, sel)
+    let placed = false
+    try { const k = spatialConstraints(text, live, sel, { subject: subj }); placed = !!(k.allowed?.size || k.excluded?.size || k.count != null) } catch { placed = true }
+    const groundsAny = live.some(c => wordsGroundWrites(text, live, sel, new Set([c.ref])))
+    const lcc = freshLastChangeCharts(text)
+    if (live.length > 1 && !named.size && !boardTickers.length && !placed && !groundsAny && !sel && !subj && !relationCue && !d?.ask && !d?.refuse) {
+      return { tier: 'H', why: 'no-reference', rails: ['layout-none'], wrote, candidates: [] }
+    }
+    // (narrow, AUDIT-2 Q3): the writes MISS every chart the words positively identify. A group that writes an identified chart AND
+    // others ("both top charts … and the bottom right one") is not contradicted: the others are unconfirmed (a card, below)
+    if (P.size && !wrote.some(c => P.has(c))) return { tier: 'H', why: 'contradiction', rails: ['layout-contra'], wrote, candidates: [...P].filter(c => !written.has(c)) }
+    // ── S: a stated count no single action matches; a deictic with no referent ──
+    const count = statedChartCount(text)
+    if (count && count >= 2) {
+      const by = new Map()
+      for (const o of ops) { const w = chartsWrittenOn(host, [o]); if (!w.size) continue; const s = by.get(o.action) || new Set(); for (const c of w) s.add(c); by.set(o.action, s) }
+      if (![...by.values()].some(s => s.size === count)) return { tier: 'S', why: 'count', rails: ['layout-count'], wrote, candidates: [], count }
+    }
+    if ((d?.ask || d?.refuse) && !relationCue && !sel && !subj && !lcc?.length) return { tier: 'S', why: 'deictic', rails: ['layout-deixis'], wrote, candidates: [] }
+    // ── CARD: anything P does not confirm, and every anchored step (never run) ──
+    if (anc.length || wrote.some(c => !P.has(c))) {
+      const pos = (r) => live.find(c => String(c.ref) === String(r)) || null
+      const SIDE = { below: 'under', above: 'above', left: 'left of', right: 'right of' }
+      const named1 = (r) => { const c = pos(r); return c ? [sym(c) || c.label, c.position].filter(Boolean).join(', ') : String(r) }
+      const parts = wrote.map(r => {
+        const a = anc.length === 1 ? anc[0] : null
+        return a ? `${named1(r)}, ${SIDE[a.side] || a.side} ${sym(pos(a.ref)) || named1(a.ref)}` : named1(r)
+      })
+      return { card: true, rails: [anc.length ? 'layout-anchor-card' : 'layout-unconfirmed'], wrote, note: `Check before it runs: ${parts.join('; ')}. Nothing has changed yet.` }
+    }
+    return null
   }
   // ⛔ G1/G2 (AUDIT 11-23): THE GATE IN FRONT OF EVERY NLM-1 INSTANT WRITE. NLM-1 reads a message the readers do not take as an
   // explicit form (a rewrite, steps, a follow-up over referents) and writes it instantly — it never ran the rails the model's plan
@@ -2987,7 +3082,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // V2 STRUCTURED ASK: a v2 `clarify` keeps the member's words with its question, as v1's model clarify does
     askedForRef, askedAtRef, carriedWordsRef,
     // V2 TARGET CHECK (dark): the mode (null = off) and the check itself (above)
-    targetCheckMode: v2TargetCheckMode, targetCheck: (ops, text, opts) => v2TargetCheckRef.current?.(ops, text, opts) })
+    targetCheckMode: v2TargetCheckMode, targetCheck: (ops, text, opts) => v2TargetCheckRef.current?.(ops, text, opts),
+    // V2 LAYOUT REFS (dark; steps.js reads it only while the flag is on): the charts the last applied turn wrote, FRESH only —
+    // none when this message set the model's question aside, or its words switch to another subject (asSubjectWords)
+    lastChangeCharts: (text) => freshLastChangeCharts(text) })
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)

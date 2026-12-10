@@ -1110,6 +1110,11 @@ export function saysOtherChart(text) {
   return /\bcharts?\b/i.test(rest)
 }
 const COUNT_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
+/** The chart count the words state ("both" = 2, "all three charts" = 3), read exactly as screenUnnamedTargets reads it; null when none. */
+export function statedChartCount(text) {
+  const many = MANY_COUNT.exec(String(text || ''))
+  return many ? (many[1] ? 2 : many[2] ? (COUNT_WORDS[many[2].toLowerCase()] || Number(many[2])) : null) : null
+}
 const ORDINAL = { first: 1, second: 2, third: 3, fourth: 4, '1st': 1, '2nd': 2, '3rd': 3, '4th': 4 }
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

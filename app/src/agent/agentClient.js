@@ -128,6 +128,7 @@ export function loadAgentConfig() {
       serverStream.planRepair = !!(c && c.plan_repair === true)  // PLAN REPAIR (UCT_AGENT_PLAN_REPAIR): absent = off
       // v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): "apply" | "card"; absent (or anything else) = off
       serverStream.v2TargetCheck = c && (c.v2_target_check === 'apply' || c.v2_target_check === 'card') ? c.v2_target_check : null
+      serverStream.v2LayoutRefs = !!(c && c.v2_layout_refs === true)  // V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS, admin, DARK): absent = off
       serverStream.targetRoles = !!(c && c.target_roles === true)  // target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
@@ -160,6 +161,9 @@ export const serverChooseLines = () => serverStream.chooseLines === true
 export const serverV2TargetCheck = () => serverStream.v2TargetCheck
 // target vs reference (config `target_roles`, default OFF): false until the config has answered true, and on any error
 export const serverTargetRoles = () => serverStream.targetRoles === true
+// V2 LAYOUT REFS (config `v2_layout_refs`, admin only, DARK): false until the config has answered exactly true, and on any error.
+// Off, the v2 context and step bodies are master's byte for byte (C:/w/pl-notes/V2-CHART-REFS-1210.md).
+export const serverV2LayoutRefs = () => serverStream.v2LayoutRefs === true
 // Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
 // answered true, and on any error.
 export const serverServesStudy = () => serverStream.study === true

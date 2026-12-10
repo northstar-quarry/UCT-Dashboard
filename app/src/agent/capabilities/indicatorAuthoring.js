@@ -427,7 +427,13 @@ export function screenModelOps(host, ops, text, capCtx = {}) {
   // failure. The plan's grid screen (multiChart.screenChartGrid) runs them on those charts once they exist.
   const made = new Set(out.filter(o => o?.action === 'widget.add' && o.args?.type === 'chart' && o.args?.as).map(o => String(o.args.as)))
   const onNewCharts = adds.length > 0 && adds.every(o => made.has(String(asChartRef(o.target))))
-  if (adds.length && many && !onNewCharts) {
+  // V2 LAYOUT REFS (dark; planner v2 with the target check on — steps.js passes capCtx.f5Verifier): the plural belongs to the plan's
+  // OTHER chart changes when they span two or more charts and no add lands on them; the adds are then the verifier's (a card when
+  // the words do not confirm them), never this question. Off (v1, and v2 without both flags): master's F5.
+  const onBoardV = new Set(boardCharts(host).map(c => String(c.ref)))
+  const othersV = capCtx.f5Verifier === true ? new Set(out.filter(o => o && o.action !== 'indicator.add').map(o => String(asChartRef(o.target))).filter(t => onBoardV.has(t))) : null
+  const pluralIsOthersV = !!othersV && othersV.size >= 2 && adds.every(o => !othersV.has(String(asChartRef(o.target))))
+  if (adds.length && many && !onNewCharts && !pluralIsOthersV) {
     const why = multiChartAmbiguity(host, adds, words)
     if (why) return { ops: [], notes, ask: { text: why, choices: [] } }
   }
