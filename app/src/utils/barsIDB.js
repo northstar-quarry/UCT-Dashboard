@@ -1146,9 +1146,29 @@ export function _keepLocalOverPack(cur, e, replaceIfNewer = false) {
   const packNewer = replaceIfNewer && String(bars[bars.length - 1]?.t || '') > String(cur?.lastT || '')
   const packDiffers = replaceIfNewer && !!e?.sha && cur?.sha !== e.sha
   if (packNewer || packDiffers) return false
+  if (!replaceIfNewer && typeof bars[0]?.t === 'string' && !_wholeThrough(cur, bars)) return false
   // `depth`: how many rows the entry holds, when `bars` is only its newest ones (a chunked entry, `_importBatch`)
   return (cur.depth ?? cur.bars?.length ?? 0) >= bars.length
     && !_closeMismatch(_findRecentBarByT(cur.bars, bars[bars.length - 1]?.t), bars[bars.length - 1])
+}
+
+// How many newest bars the pack's nightly delta carries (api/services/barspack.py _DELTA_TAIL).
+const PACK_DELTA_BARS = 7
+/**
+ * ⛔ (2026-12-10) Is the D / W / M copy `cur` one the pack's nightly delta can keep current, with none of the pack's bars
+ * missing? Not when it ENDS BEFORE the delta starts (a member away more than a week): no delta ever joins it again, and
+ * kept it would sit there unreadable while counting as present. Not when it holds FEWER bars than the pack over the
+ * pack's own dates: a gap (a delta once joined across missing days; a daily the server has since repaired). The bars
+ * after its own end are not missing, they are the delta's.
+ */
+function _wholeThrough(cur, bars) {
+  const end = String(cur.lastT)
+  if (end < bars[Math.max(0, bars.length - PACK_DELTA_BARS)].t) return false
+  const last = bars[bars.length - 1].t
+  let want = 0, have = 0
+  for (const b of bars) if (b.t <= end) want++
+  for (let i = cur.bars.length - 1; i >= 0 && cur.bars[i].t >= bars[0].t; i--) if (cur.bars[i].t <= last) have++
+  return have >= want
 }
 
 function _importBatch(db, batch, replaceIfNewer = false) {
@@ -1191,8 +1211,10 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           // last two can hold one row each. The rows used to be laid out in an array of `cur.n` slots, the search walked
           // past them into an empty one and threw inside this callback, which ABORTS THE IMPORT: the pack it was seeding
           // was dropped and fetched again on every page load.
+          // (a D / W / M copy: as many rows as the pack holds, `_wholeThrough`)
+          const rows = typeof bars[0].t === 'string' ? Math.max(RECENT_BARS, bars.length) : RECENT_BARS
           const tail = []
-          for (let k = cur.chunks.length - 1, held = 0; k >= 0 && held < RECENT_BARS; k--) { tail.unshift(cur.chunks[k]); held += cur.chunks[k].n }
+          for (let k = cur.chunks.length - 1, held = 0; k >= 0 && held < rows; k--) { tail.unshift(cur.chunks[k]); held += cur.chunks[k].n }
           const parts = []
           let left = tail.length
           const decide = () => {
