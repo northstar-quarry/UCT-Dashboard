@@ -192,6 +192,8 @@ _queued1: set[str] = set()
 _repairing1: set[str] = set()
 _retry1_after: dict[str, float] = {}
 _m1_write_lock = threading.Lock()
+#: A push's 5m rows and a re-heal's: one at a time, so a re-heal's judgement and its write have no push between them.
+_m5_write_lock = threading.Lock()
 _m1_wakeup = threading.Event()
 _eth_minute: dict[int, bool] = {}
 
@@ -467,6 +469,14 @@ def _covered_from_view(sym: str, tf: str) -> bool:
     return False
 
 
+def live_tfs(sym: str) -> tuple[bool, bool]:
+    """(1m, 5m): does the live feed keep them for `sym`? Asks for nothing (unlike `covered`)."""
+    if _view is not None:
+        v = _view.view()
+        return sym in v.get("covered1", ()), sym in v.get("covered5", ())
+    return sym in _covered1, sym in _covered5
+
+
 def want_from_follower(sym: str, tf: str) -> None:
     """A FOLLOWER's read found `sym` uncovered for `tf` (the leader's side of `_covered_from_view`). The
     follower already applied the interactive-read rule for 1m."""
@@ -713,7 +723,10 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
         rebuild = [s_ for s_ in moved_b0 if s_ in _covered5 and s_ in _b0_provider]
         m1_epoch = _state["epoch_ms"]
         m1_rows = _ingest_m1_locked(payload, parsed1) if enabled1() else None
-    n = _write_rows("5", clean) if clean else 0
+    n = 0
+    if clean:
+        with _m5_write_lock:
+            n = _write_rows("5", clean)
     if rebuild:
         n += _write_b0(rebuild, epoch)
     for sym_, ts_ in rewritten:
@@ -3351,6 +3364,8 @@ def _settle_loop() -> None:
 REHEAL_ENABLED = os.environ.get("BARS_LIVE_REHEAL_ENABLED", "1") == "1"
 #: (slot minute of the ET day, the last minute it may still START or RESUME): 04:30, 06:00, 09:00
 REHEAL_SLOTS = ((4 * 60 + 30, 5 * 60 + 55), (6 * 60, 8 * 60 + 55), (9 * 60, 9 * 60 + 15))
+#: `_reheal_one(newest=True)` (a read asked, `bars_live_fresh`) judges buckets that ended this long before its read began.
+NEWEST_SETTLED_S = 120
 REHEAL_LAG_S = int(os.environ.get("BARS_LIVE_REHEAL_LAG_S", "120"))
 REHEAL_RTH_MARGIN_S = int(os.environ.get("BARS_LIVE_REHEAL_RTH_MARGIN_S", "300"))
 REHEAL_WORKERS = max(1, int(os.environ.get("BARS_LIVE_REHEAL_WORKERS", "3")))
@@ -3434,7 +3449,8 @@ def _reheal_closed_by(hi: int, read_s: float) -> int:
     return min(int(hi), int(read_s) // 300 * 300 - max(REHEAL_LAG_S, RECENT1_S))
 
 
-def _reheal_diff(sym: str, tf: str, got: list, lo: int, closed_by: int, out: dict) -> tuple[dict, list]:
+def _reheal_diff(sym: str, tf: str, got: list, lo: int, closed_by: int, out: dict,
+                 newest: bool = False) -> tuple[dict, list]:
     """(stored, the bars of `got` to write): material only, never across a split's basis. `got` is closed buckets."""
     from api.services import reseal_backfill as rb
     stored = _stored_rows(sym, tf, lo, closed_by)
@@ -3442,7 +3458,9 @@ def _reheal_diff(sym: str, tf: str, got: list, lo: int, closed_by: int, out: dic
     for b in got:
         r = stored.get(int(b["t"]))
         if _material(b, r):
-            diff.append(b)
+            # a late report only adds: the newest bars are never made thinner (the night's settle has the last word)
+            if not (newest and r is not None and int(b.get("v") or 0) < int(r[5] or 0)):
+                diff.append(b)
         elif not _same_exact(b, r):
             out["immaterial"] += 1
     if diff and rb.split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None]):
@@ -3452,43 +3470,51 @@ def _reheal_diff(sym: str, tf: str, got: list, lo: int, closed_by: int, out: dic
     return stored, diff
 
 
-def _reheal_write(sym: str, tf: str, got: list, lo: int, closed_by: int, checked_at: float, out: dict) -> int:
+def _reheal_write(sym: str, tf: str, got: list, lo: int, closed_by: int, checked_at: float, out: dict,
+                  newest: bool = False) -> int:
     """Judge and write `got` for `sym`/`tf`, undo-logged first. 1m: the whole judgement under `_m1_write_lock`, so a
     stream or repair write of the same minute lands entirely before or after it. 5m: the judged rows re-read just
-    before the write; any that moved since are dropped (the newer writer stands)."""
+    before the write, under `_m5_write_lock`; any that moved since are dropped (the newer writer stands)."""
     from api.services import bars_sqlite
     from api.services import reseal_backfill as rb
     if tf == "1":
         with _m1_write_lock:
-            stored, diff = _reheal_diff(sym, tf, got, lo, closed_by, out)
+            stored, diff = _reheal_diff(sym, tf, got, lo, closed_by, out, newest)
             if not diff:
                 return 0
             out["logged"] += rb._log_changes(sym, tf, stored, [int(b["t"]) for b in diff], "pm-reheal")
             bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
+            with _lock:                                # ...and the ring's copy, which a later repair writes again
+                for b in diff:
+                    slot = _recent1.get(int(b["t"]))
+                    if slot and sym in slot:
+                        slot[sym] = (b["o"], b["h"], b["l"], b["c"], int(b.get("v") or 0))
     else:
-        stored, diff = _reheal_diff(sym, tf, got, lo, closed_by, out)
+        stored, diff = _reheal_diff(sym, tf, got, lo, closed_by, out, newest)
         if not diff:
             return 0
-        now_rows = _stored_rows(sym, tf, lo, closed_by)
-        keep = [b for b in diff if now_rows.get(int(b["t"])) == stored.get(int(b["t"]))]
-        out["moved"] += len(diff) - len(keep)
-        diff = keep
-        if not diff:
-            return 0
-        out["logged"] += rb._log_changes(sym, tf, stored, [int(b["t"]) for b in diff], "pm-reheal")
-        bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
+        with _m5_write_lock:
+            now_rows = _stored_rows(sym, tf, lo, closed_by)
+            keep = [b for b in diff if now_rows.get(int(b["t"])) == stored.get(int(b["t"]))]
+            out["moved"] += len(diff) - len(keep)
+            diff = keep
+            if not diff:
+                return 0
+            out["logged"] += rb._log_changes(sym, tf, stored, [int(b["t"]) for b in diff], "pm-reheal")
+            bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     out["replaced"] += len(diff)
     return len(diff)
 
 
-def _reheal_one(sym: str, tf: str, lo: int, hi: int, local5: bool = False) -> dict:
+def _reheal_one(sym: str, tf: str, lo: int, hi: int, local5: bool = False, newest: bool = False) -> dict:
     """Re-read `sym`'s `tf` from `lo` and write the material, closed differences. `local5` (a 1m unit whose ticker is
     also 5m-covered): its 5m is then built from the stored (re-healed) 1m, no vendor call. A replaced 5m re-derives
-    the day's stored 15m/30m/60m."""
+    the day's stored 15m/30m/60m. `newest` (`bars_live_fresh`): up to NEWEST_SETTLED_S before the read, never thinner."""
     from api.services import bars_fetch
     _settle_take()
     checked_at = _now_wall()
-    closed_by = _reheal_closed_by(hi, checked_at)
+    closed_by = (min(int(hi), int(checked_at - NEWEST_SETTLED_S) // 300 * 300) if newest
+                 else _reheal_closed_by(hi, checked_at))
     out = {"answered": False, "replaced": 0, "immaterial": 0, "forming": 0, "split": 0, "logged": 0, "moved": 0,
            "local5": 0, "derived": 0}
     if closed_by <= lo:
@@ -3502,9 +3528,9 @@ def _reheal_one(sym: str, tf: str, lo: int, hi: int, local5: bool = False) -> di
     out["answered"] = True
     n5 = 0
     if tf == "5":
-        n5 = _reheal_write(sym, "5", got, lo, closed_by, checked_at, out)
+        n5 = _reheal_write(sym, "5", got, lo, closed_by, checked_at, out, newest)
     else:
-        _reheal_write(sym, "1", got, lo, closed_by, checked_at, out)
+        _reheal_write(sym, "1", got, lo, closed_by, checked_at, out, newest)
         if local5:
             out["local5"] = 1
             end5 = closed_by // 300 * 300
@@ -3512,7 +3538,7 @@ def _reheal_one(sym: str, tf: str, lo: int, hi: int, local5: bool = False) -> di
                   for r in _stored_rows(sym, "1", lo, end5).values() if None not in r[1:5]]
             five = [b for b in bars_fetch._resample_derived("5", m1) if lo <= int(b["t"]) < end5]
             if five:
-                n5 = _reheal_write(sym, "5", five, lo, end5, checked_at, out)
+                n5 = _reheal_write(sym, "5", five, lo, end5, checked_at, out, newest)
     if n5:
         d, _held, _clean = _settle_rederive(sym, lo, closed_by // 300 * 300, checked_at, log_reason="pm-reheal",
                                             whole_only=True)
@@ -3699,6 +3725,11 @@ def status() -> dict:
             s["night_fill"] = _night.status()
             from api.services import bars_vendor_check as _vcheck
             s["vendor_check"] = _vcheck.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
+        try:
+            from api.services import bars_live_fresh
+            s["heal_on_read"] = bars_live_fresh.status()
         except Exception:  # noqa: BLE001 - a status read never fails
             pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))

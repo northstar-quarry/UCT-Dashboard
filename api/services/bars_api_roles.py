@@ -1157,8 +1157,13 @@ def _kick_deepfill(ticker, tf, bars):
     bars_fetch._maybe_kick_deepfill(str(ticker), str(tf), int(bars))
 
 
+def _kick_fresh(ticker):
+    from api.services import bars_live_fresh
+    bars_live_fresh.ask(str(ticker))
+
+
 #: The kicks a follower may ask the leader to run directly (`send_kick`). Allowlist: a name, never a callable.
-_KICKS = {"deepfill": _kick_deepfill}
+_KICKS = {"deepfill": _kick_deepfill, "fresh": _kick_fresh}
 
 
 def send_kick(kind: str, *args) -> None:

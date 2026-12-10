@@ -2077,6 +2077,8 @@ def _serve_bars_impl(
                 # Replay pre-cutoff window: bars ENDING AT `to`, served fast from SQLite.
                 response = _get_bars_to_response(ticker, tf, bars, to, warm=bool(warm))
             else:
+                from api.services import bars_live_fresh
+                bars_live_fresh.note_read(ticker, tf)
                 # Best-effort background warm (theme/watchlist prefetch, `warm=1`)
                 # de-prioritizes under load: when the warm-serve slots are full it SHEDS
                 # fast (a 503 the client re-tries), so it can never starve the chart the
