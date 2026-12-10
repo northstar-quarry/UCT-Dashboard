@@ -261,6 +261,15 @@ def _sync_refs(root: Path, state, holder: str, splits_fresh: bool, log) -> Optio
 
 def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, *, state, holder, runner,
           read_index, log, now, dry_run) -> int:
+    if state is not None:
+        # ⛔ THIS PC MUST HOLD THE WHOLE LAKE (publish.refuse_lost_history, which refuses again at the publish itself):
+        # said here, before a build changes this PC's packs.
+        here = {f"{p.parent.name}/{p.name}" for t in root.glob("packs-*") for p in (t / "packs").glob("*/*.pack")}
+        absent = sorted(set(state.pack_keys()) - here)
+        if absent:
+            return finish(EXIT_FAILED, step="whole-lake",
+                          reason=f"the bucket holds {len(absent)} packs no packs-* folder here holds ({absent[:3]}): a publish "
+                                 f"would drop that history from every chart. Nothing was built or published")
     status["step"] = "splits"
     splits_fresh = True
     if not dry_run and runner([sys.executable, str(root / "tools" / "fetch_splits.py")], log) != 0:

@@ -219,6 +219,12 @@ plot(s / 86400000.0)
       expect(r.message).toMatch(/RULING-0927 r[13]/)
     }
     const rt = runtimeWhy(src(args))
+    // ⭐ PICK ON THE CHART (2026-12-10, capture Q-D5): on the runtime lane a `confirm = true` input
+    // WAITS for the member's pick (`runtime:awaiting-pick`); the translator lanes keep the ruling's refusal
+    if (/confirm = true/.test(args)) {
+      expect(rt, `runtime served ${args}`).toMatch(/Waiting for you to set S on the chart\./)
+      return
+    }
     expect(rt, `runtime served ${args}`).toMatch(why)
     expect(rt).toMatch(/RULING-0927 r[13]/)
   })
@@ -272,7 +278,12 @@ describe('RULING-0927 r2 — confirm = true refuses in the keyword AND positiona
       expect(r && r.guard, label).toBe('pine:input-kind')
       expect(r.message).toMatch(/confirm = true[\s\S]*RULING-0927 r1/)
     }
-    expect(runtimeOf(text).err, `runtime served ${label}`).toMatch(/confirm = true[\s\S]*RULING-0927 r1/)
+    // ⭐ PICK ON THE CHART (2026-12-10, capture Q-D5): the runtime lane WAITS for the member's pick, and
+    // runs on the picked value, never on the author's default
+    expect(runtimeOf(text).err, `runtime served ${label}`).toMatch(/runtime:awaiting-pick|Waiting for you to set S on the chart\./)
+    const picked = Date.UTC(2024, 0, 2)
+    const ran = computeRuntimeColumns(runtimeDoc(text), ONE_BAR, { ...CLOSED, runtimeInputs: { s: picked } }).a[0]
+    expect(ran, label).toBe(picked / 86400000)
   })
   it.each(CASES)('%s: its confirm = false twin serves 19130 on pane and runtime', (label, head, _r, served) => {
     const text = head + body(served)

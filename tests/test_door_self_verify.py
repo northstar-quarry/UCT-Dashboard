@@ -308,3 +308,27 @@ def test_THE_TURN_mutant_the_turn_without_the_check_never_repairs(model, monkeyp
     model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
     r = _turn()
     assert len(model["messages"]) == 1 and "never fired" not in r["reply"]
+
+
+def test_the_engine_process_gets_the_windows_system_root(monkeypatch):
+    """(2026-12-10) node started with only PATH and NODE_ENV aborts on Windows (exit 134: no SYSTEMROOT), so the door's
+    self-verify never ran on a Windows rig and the rig measured a door production does not run. The child keeps the
+    environment it may have (PATH, NODE_ENV) plus the OS's own system root when there is one; nothing else."""
+    import subprocess as _sp
+    from api.services import door_verify_engine as dve
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw.get("env") or {})
+        return _sp.CompletedProcess(cmd, 0, stdout='{"ok": false}', stderr="")
+    monkeypatch.setattr(dve, "node", lambda: "node")
+    monkeypatch.setattr(dve.subprocess, "run", fake_run)
+    monkeypatch.setenv("SYSTEMROOT", r"C:\Windows")
+    monkeypatch.setenv("SOME_SECRET_TOKEN", "x")
+    dve.run({"lane": "pine"})
+    assert seen.get("SYSTEMROOT") == r"C:\Windows" and seen.get("NODE_ENV") == "production"
+    assert "SOME_SECRET_TOKEN" not in seen                                   # still nothing else from the parent
+    monkeypatch.delenv("SYSTEMROOT")
+    seen.clear()
+    dve.run({"lane": "pine"})
+    assert "SYSTEMROOT" not in seen                                           # CONTROL: none where there is none
