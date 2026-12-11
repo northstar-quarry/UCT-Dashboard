@@ -198,7 +198,8 @@ _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
 
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
-        reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
+        raw_drawings: bool = False) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
@@ -291,7 +292,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
-                         "note": DRAWINGS_NOTE if drawings else None}}
+                         "note": DRAWINGS_NOTE if drawings else None},
+            # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
+            **({"drawings_raw": drawings} if raw_drawings else {})}
 
 
 #: ⛔⛔ (2026-11-30) the bar store keys a DATE bar (D/W/M) by its ``YYYYMMDD`` integer (``bars_sqlite``) and an intraday

@@ -1049,6 +1049,11 @@ def _build(sym: str) -> dict:
             earnings_sec.repair(sym, ordered)
         except Exception as e:  # noqa: BLE001 -- a repair is an extra
             _log.debug("SEC repair failed for %s: %s", sym, e)
+    try:                          # a quarter tenfold off both neighbours is a unit slip (before growth)
+        from api.services import earnings_sec
+        earnings_sec.slips(sym, ordered, filed=not scale)
+    except Exception as e:  # noqa: BLE001 -- a repair is an extra
+        _log.debug("unit-slip check failed for %s: %s", sym, e)
     for q in quarters:
         q["label"] = fiscal_label(q.get("fiscal_year"), q.get("fiscal_quarter"))
 
@@ -1122,6 +1127,11 @@ def _build(sym: str) -> dict:
             earnings_sec.mark(sym, quarters)
         except Exception as e:  # noqa: BLE001 -- a check is an extra
             _log.debug("SEC check failed for %s: %s", sym, e)
+        try:                      # the company's own release, after the filed sales (which win)
+            from api.services import earnings_press
+            earnings_press.mark(sym, quarters)
+        except Exception as e:  # noqa: BLE001 -- a check is an extra
+            _log.debug("press release check failed for %s: %s", sym, e)
     annual = _annual(sym)
     for part in ("reported", "estimates"):
         if not annual[part] and held:
@@ -1213,6 +1223,7 @@ def _build(sym: str) -> dict:
                           else "GAAP diluted, as reported"),
             "retrieved_at": time.time(),
             "sales_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("sales_checked")),
+            "eps_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("eps_checked") or q.get("eps_gaap_checked")),
             "quarters_returned": len(quarters),
             "quarters_available": len(merged),
             "fiscal_calendar": cal_desc,

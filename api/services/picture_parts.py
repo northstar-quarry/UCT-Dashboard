@@ -188,6 +188,44 @@ def extra_findings(source: Any, words: Any, plan: Any) -> List[str]:
     return out
 
 
+#: ⭐⭐ (2026-12-10, picture round 5) BOTH SIDES OF A PAIR. Graded builds drew bearish divergences only, or one zone
+#: colour. A CHECK, not a rule (round 4 measured that rule text alone does not change builds): a build with a branch for
+#: one side of these pairs, or a picture whose parts name both sides, must have both sides' branches in its source
+_SIDES = ((r"\bbull", r"\bbear", "bullish", "bearish"), (r"\bdemand", r"\bsupply", "demand", "supply"),
+          (r"\bbuy", r"\bsell", "buy", "sell"))
+#: the member asked for one side only ("only the bullish ones", "just bearish divergences")
+_ONE_SIDE_ASKED = re.compile(r"\b(?:only|just)\s+(?:the\s+)?(?:bull|bear|buy|sell|demand|supply|long|short)", re.I)
+
+
+def symmetry_findings(source: Any, words: Any = "", plan: Any = None) -> List[str]:
+    """One side of a bull / bear (demand / supply, buy / sell) pair built without the other, when the build has one
+    side's branch or the picture's parts (`read_parts`) name both; never when the member asked for one side only."""
+    text = str(source or "")
+    if not text or _ONE_SIDE_ASKED.search(str(words or "")):
+        return []
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    shown = " ".join(str(p.get("part") or "") for p in parts or [] if isinstance(p, Mapping))
+    out = []
+    for a, b, an, bn in _SIDES:
+        has_a, has_b = bool(re.search(a, text, re.I)), bool(re.search(b, text, re.I))
+        both_shown = bool(re.search(a, shown, re.I)) and bool(re.search(b, shown, re.I))
+        if has_a == has_b and not (both_shown and not has_a):
+            continue
+        if has_a or has_b:
+            there, missing = (an, bn) if has_a else (bn, an)
+            out.append(f"it builds the {there} side but never the {missing} side: draw both, each in its own colour")
+        elif bool(_UP.search(text)) != bool(_DOWN.search(text)):
+            # the picture names both and the script names neither: its own up / down words must still come in pairs
+            out.append(f"the picture shows both {an} and {bn} sides and the script builds only one direction: draw "
+                       f"both, each in its own colour")
+    return out
+
+
+#: a script's own words for the two directions, read when it names neither side of a pair the picture shows
+_UP = re.compile(r"\b(?:up|long|pos)", re.I)
+_DOWN = re.compile(r"\b(?:down|dn|short|neg)", re.I)
+
+
 def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses."""
     bits = []
