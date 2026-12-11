@@ -124,7 +124,7 @@ def _batch(*marked_and_bars):
 def test_the_mark_travels_in_ext_never_in_the_bar():
     batch = _batch({**BAR, "rest_post_close": True}, {**BAR, "t": ms(15, 0)})
     assert all("rest_post_close" not in u.bar for u in batch.bars), "the bar's fields stay exactly as before"
-    assert batch.ext == {"rpc": [["META", "60e", ms(16, 0)]]}
+    assert batch.ext == {"rpc": {"META|60e": [ms(16, 0)]}}
     assert fp.rpc_marks(fp.decode(fp.encode(batch)).ext) == {("META", "60e", ms(16, 0))}
     assert _batch(dict(BAR)).ext is None, "no mark: no ext, exactly as before"
     # latest wins: an unmarked offer of the same bucket takes the mark away
@@ -144,8 +144,9 @@ def test_an_old_reader_decodes_a_marked_batch_without_error_and_relays_it_as_bef
     assert "rest_post_close" not in frame["bar"], "a reader that ignores ext relays the frame exactly as before"
     with pytest.raises(fp.ProtocolError):
         fp._bar({**BAR, "rest_post_close": True}, True)
-    assert fp.rpc_marks({"rpc": [["META", "60e", True], ["META", 1, 2], "x", ["META", "60e", ms(16, 0)]]}) ==         {("META", "60e", ms(16, 0))}
-    assert fp.rpc_marks(None) == frozenset() and fp.rpc_marks({"rpc": "x"}) == frozenset()
+    assert fp.rpc_marks({"rpc": {"META|60e": [True, "x", ms(16, 0)], "META|99": [1], "BRK.B|60e": [5], "nobar": [1],
+                                 "X|1": "x"}}) == {("META", "60e", ms(16, 0)), ("BRK.B", "60e", 5)}
+    assert fp.rpc_marks(None) == frozenset() and fp.rpc_marks({"rpc": [["META", "60e", 1]]}) == frozenset()
 
 
 def test_a_new_reader_attaches_the_mark_to_those_frames_only():
@@ -166,3 +167,35 @@ def test_a_new_reader_attaches_the_mark_to_those_frames_only():
     frames = {f["bar"]["t"]: f["bar"] for f in asyncio.run(go())}
     assert frames[ms(16, 0)].get("rest_post_close") is True
     assert "rest_post_close" not in frames[ms(15, 0)]
+
+
+def test_at_the_cap_with_a_watermark_every_reader_still_decodes_the_batch():
+    """(review of #4761) every reader checks `ext` as ONE opaque object of at most MAX_OPAQUE_NODES, shared with `ext.wm`;
+    a full buffer (65,536 pending bars) of marks must never make it too large: the marks are compact and capped per
+    batch, and the rest go unmarked (counted), never a refused batch."""
+    import dataclasses
+    from api.services import ingest_runtime
+    buf = fp.CoalescingBuffer(epoch=1, limits=ingest_runtime.BUFFER_LIMITS)     # ingest's own: 65,536 pending bars
+    n = buf.limits.max_pending_bars
+    assert n == 65536
+    keys = ("1", "5", "15", "30", "60", "60e")
+    offered = 0
+    i = 0
+    while offered < n:
+        sym = f"S{i // len(keys):05d}"
+        key = keys[i % len(keys)]
+        for j in range(4):
+            if offered >= n:
+                break
+            r = buf.offer_bar(sym, key, {**BAR, "t": ms(16, 0) + j * 300_000, "rest_post_close": True}, True)
+            assert r is fp.Offer.ACCEPTED, r
+            offered += 1
+        i += 1
+    batch = buf.drain()
+    marks = fp.rpc_marks(batch.ext)
+    assert len(marks) == fp.RPC_MAX_PER_BATCH
+    assert buf.counters["rpc_unmarked"] == n - fp.RPC_MAX_PER_BATCH
+    wm = {"e": 1, "m": ms(17, 0), "n": 3, "s": {f"S{k:05d}|{key}": ms(16, 0) for k in range(5000) for key in keys}}
+    batch = dataclasses.replace(batch, ext={**batch.ext, "wm": wm, "ts": ms(17, 0)})
+    msg = fp.decode(fp.encode(batch))                      # the decode every reader, old and new, runs
+    assert fp.rpc_marks(msg.ext) == marks and len(msg.bars) == n

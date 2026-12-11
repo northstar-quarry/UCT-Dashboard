@@ -106,6 +106,11 @@ MAX_OPAQUE_DEPTH = 6
 MAX_OPAQUE_NODES = 200_000
 
 _BAR_FIELDS = frozenset({"t", "o", "h", "l", "c", "v", "final", "trade_ts"})
+#: (2026-12-11) The most bars one batch marks `rest_post_close` (`ext.rpc`, see `rpc_marks`). Every reader checks `ext` as
+#: one opaque object of at most MAX_OPAQUE_NODES (shared with `ext.wm`); compact, a mark costs about one node, and this
+#: cap keeps the whole of `ext` far inside the bound whatever the buffer holds (65,536 pending bars). A bar past it goes
+#: unmarked: the old, harmless repaint. Counted (`rpc_unmarked`).
+RPC_MAX_PER_BATCH = 10_000
 _PRICE_FIELDS = frozenset({"price", "ts", "trade_ts", "volume"})
 
 
@@ -720,7 +725,7 @@ class CoalescingBuffer:
         self._tas_gap: dict[str, list] = {}   # sym -> [dropped, first_t, last_t]
         self._rpc: set = set()                # (sym, key, t) of pending bars marked rest_post_close (`rpc_marks`)
         self.counters = {"superseded": 0, "rejected": 0, "tas_dropped": 0,
-                         "guards_evicted": 0, "batches": 0, "stalls_total": 0}
+                         "guards_evicted": 0, "batches": 0, "stalls_total": 0, "rpc_unmarked": 0}
 
     # -- state --
 
@@ -870,7 +875,16 @@ class CoalescingBuffer:
                 or self._tas or self._status is not None) and not allow_empty:
             return None
         bars = tuple(self._bars[k] for k in sorted(self._bars))
-        rpc = [[s_, k_, t_] for (s_, k_, t_) in sorted(self._rpc) if (s_, k_, t_) in self._bars]
+        rpc: dict = {}
+        n_rpc = 0
+        for (s_, k_, t_) in sorted(self._rpc):
+            if (s_, k_, t_) not in self._bars:
+                continue
+            if n_rpc >= RPC_MAX_PER_BATCH:
+                self.counters["rpc_unmarked"] += 1
+                continue
+            rpc.setdefault(f"{s_}|{k_}", []).append(t_)
+            n_rpc += 1
         tas = {}
         for sym, d in self._tas.items():
             g = self._tas_gap.get(sym)
@@ -1308,19 +1322,25 @@ def frame_for(sym: str, key: str, bar: Mapping, final: bool, rev: int) -> dict:
 
 
 def rpc_marks(ext) -> frozenset:
-    """{(sym, key, t)} of a batch's `ext.rpc`: the bars ingest's broadcaster marked `rest_post_close` (an ENDED
+    """{(sym, key, t)} of a batch's `ext.rpc` = {"SYM|key": [t, ...]} (compact: about one node a mark, at most
+    RPC_MAX_PER_BATCH a batch): the bars ingest's broadcaster marked `rest_post_close` (an ENDED
     post-market bucket built from a seed's REST minute bars; bar_broadcaster `_rest_post_close_ended`). In `ext`, never
     in the bar, so a reader that does not know it passes it over (the opaque object) and relays exactly as before; a
     reader that does attaches `rest_post_close: true` to those frames' bars (remote_broadcaster.apply_batch). An entry of
     any other shape is ignored."""
     v = ext.get("rpc") if isinstance(ext, dict) else None
-    if not isinstance(v, list):
+    if not isinstance(v, dict):
         return frozenset()
     out = set()
-    for e in v:
-        if (isinstance(e, list) and len(e) == 3 and isinstance(e[0], str) and isinstance(e[1], str)
-                and isinstance(e[2], int) and not isinstance(e[2], bool)):
-            out.add((e[0], e[1], e[2]))
+    for sk, ts in v.items():
+        if not isinstance(sk, str) or "|" not in sk or not isinstance(ts, list):
+            continue
+        sym, key = sk.rsplit("|", 1)
+        if not sym or key not in BAR_KEYS:
+            continue
+        for t in ts:
+            if isinstance(t, int) and not isinstance(t, bool):
+                out.add((sym, key, t))
     return frozenset(out)
 
 
