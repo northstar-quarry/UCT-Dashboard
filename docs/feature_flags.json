@@ -748,11 +748,11 @@
       "note": "Report night (api/services/earnings_live.py): rebuilds a company's record when its result lands. On unless set to 0."
     },
     "EARNINGS_PACK_ENABLED": {
-      "status": "dark",
+      "status": "armed",
       "where": [
-        "worker"
+        "web"
       ],
-      "note": "The nightly earnings pack (api/services/earnings_pack.py). Off until its first night is watched."
+      "note": "The earnings pack (api/services/earnings_pack.py), built in web's jobs process. On unless set to 0."
     },
     "BARS_BYDATE_INDEX_BUILD_ENABLED": {
       "status": "dark",
