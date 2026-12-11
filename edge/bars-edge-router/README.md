@@ -129,6 +129,37 @@ the origin's own 402/401. **Undo:** `npx wrangler@4.166.0 rollback <previous ver
 without Vite-style extensionless resolution it skips and says so), `tests/test_edge_reference_reads.py`,
 `tests/test_chart_edge_token.py`.
 
+## Device-pack shards: `/api/barspack/*`, `/api/intradaypack/*`, `/api/earningspack/*` (packs.js, 2026-12-11)
+
+**Why.** Cloudflare, 24 h to 2026-12-11 18:20Z: the shards answer `immutable` for a year but were DYNAMIC (no Cache Rule,
+no route): 10.4 GB a day of barspack and 3.6 GB of intradaypack, 1.75-2.8 MB a shard at ~230-250 ms TTFB, every one read
+from R2 by web's leader. All three are PAID at the origin (`require_bars_access`; the intraday pack is MEMBER under the
+open-reads gate). ⛔⛔ NEVER a plain Cache Rule: that is the 2026-11-29 anonymous-HIT leak on `/api/bars-history`.
+
+**Now.** A shard path (`/api/barspack/<date>/<idx|delta|hot|spark>`, `/api/intradaypack/<date>/<idx|delta>`,
+`/api/earningspack/<version>/<idx>`, no query string) read by an ENTITLED request (valid member edge cookie or valid
+render/service header) is answered from THIS Worker's own copy (`X-Pack-Edge: hit`), kept in the Cache API under an
+internal host (`https://bars-pack.internal/<path>`): no client URL can name that key and no zone request can look it up, so
+removing the route leaves nothing reachable. On a miss the origin answers with the member's session and the copy is kept
+only when the origin marked the answer `immutable` with a positive max-age, 200, no Set-Cookie (`miss-stored`; `miss`
+otherwise), for at most a day (date-keyed packs) or 30 days (the content-keyed earnings pack). The body is kept decoded
+and served without Content-Encoding (Cloudflare compresses JSON for the browser); the browser gets the origin's own
+Cache-Control. Anything else (anonymous, lapsed or forged token, non-GET) goes to the origin uncached (`X-Pack-Edge:
+origin`): its own gate answers. Manifests, `changed` and the admin boards pass through untouched. The earnings pack is
+`private` at the origin and needs no change: the Worker, not the zone, keeps the copy, and its bytes take no member input
+(`tests/test_edge_pack_reads.py`). The edge cookie gains three paths (`api/chart_edge_token.py PACK_COOKIE_PATHS`).
+
+**Turn-on (owner), order-independent.** Either half alone changes nothing: without the route the new cookie paths are
+ignored by the origin; without the cookie a member's read is not entitled at the edge and the origin answers (as today).
+(1) Merge (web promotes on its own schedule: members hold the cookie within one `/api/auth/me` re-mint, 15 min).
+(2) `npx wrangler@4.166.0 deploy` from here, from master (adds the three routes). Verify: a signed-in member's second read
+of a barspack shard shows `X-Pack-Edge: hit`; an anonymous `curl` shows `X-Pack-Edge: origin` and the origin's 401; a
+manifest has no `X-Pack-Edge`. **Undo:** `npx wrangler@4.166.0 rollback <previous version id>` (the routes go with it; the
+copies sit on an internal key nothing else reads). The cookie paths may stay.
+
+**Rails:** `packs.test.mjs` (the routed-Worker case needs `--import ./test-support/extensionless.mjs`),
+`tests/test_edge_pack_reads.py`, `tests/test_chart_edge_token.py`.
+
 ## Deep intraday history: `/api/hist/*` (history.js, not live until its route and bucket exist)
 
 `history.js` answers two paths straight from the `HISTORY` R2 bucket (the history lake,
