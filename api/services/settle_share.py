@@ -349,7 +349,7 @@ def apply_day(obj: dict, *, write: bool) -> dict:
     a (ticker, timeframe) this store read again AFTER the settle's read (`last_read`) is left as it is (`newer_read`).
     {"rows", "unchanged", "skipped" (not held), "basis", "newer_read", "kept_hl", "changes": [{sym, tf, t, held, new,
     dv}]}."""
-    from api.services import bars_sqlite, spike_share
+    from api.services import bars_corrections, bars_sqlite, spike_share
     ymd = int(obj.get("ymd") or 0)
     st = {"ymd": ymd, "write": bool(write), "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "newer_read": 0,
           "kept_hl": 0, "changes": []}
@@ -364,7 +364,9 @@ def apply_day(obj: dict, *, write: bool) -> dict:
             if mine_read is not None and mine_read > at:
                 st["newer_read"] += len(rows)               # our own read of that session is the newer one
                 continue
-            held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
+            # (read-modify-write: on a spike-repaired bar our high / low are written back) the rows AS STORED
+            with bars_corrections.raw_reads():
+                held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
             mine = []
             for r in rows:
                 h0 = held.get(int(r[0]))
