@@ -81,6 +81,33 @@ def deadline_s() -> int:
     return ffseed._int_env("FFSEED_ETH_DEADLINE_S", 270)
 
 
+# ── LATE REPORTS (2026-12-11): the previous session is read ONCE more ───────────────────────────────────────────────────
+# The night's extended-hours check found 10 charts (MU, DT, ABBV, UAL, XLF, BAC, PSX, WELL, WHR; 12-04..12-09, regular
+# hours and the 09:00 hour) where the server's hour held MORE volume than the device pack's, in round steps (+100,000):
+# block trades reported late. The server's rows took a later vendor read; the worker reads a session once, in that
+# session's quiet gap, and never again, so its packs kept the early numbers for as long as they held that session.
+# So each extended-pack symbol's PREVIOUS session is read once more, a day later: the 5m / 15m inside the night's
+# intraday pass (`ffseed_intraday.complete_session`: its one request a symbol and timeframe starts a session earlier,
+# no extra call; 30m / 60m are re-derived over the same days, as always) and the 1m inside the post-close 1m pass
+# (`ffseed_onemin.backfill`: a symbol it reads anyway starts a session earlier; one it would skip, the prewarm keeping
+# it current, gets ONE paced read of the two sessions, after everything else, and never in the build's own pass, so the
+# 21:00 ET build bound (#4752) is not touched). Off: FFSEED_ETH_REREAD=0.
+
+def reread_enabled() -> bool:
+    return enabled() and os.environ.get("FFSEED_ETH_REREAD", "1").strip() != "0"
+
+
+def reread_symbols(asof: date) -> frozenset:
+    """The symbols whose session before `asof` is read again (`universe`, upper case); empty when off or unknown."""
+    if not reread_enabled():
+        return frozenset()
+    try:
+        return frozenset(str(s).upper() for s in universe(asof) if s)
+    except Exception:  # noqa: BLE001 - an unknown universe asks nothing again
+        log.exception("[ffseed-eth] the re-read universe could not be read")
+        return frozenset()
+
+
 def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str) -> List[dict]:
     """The newest `n` served rows up to the as-of session, both sessions. [] when they do not reach that session."""
     out = [b for b in served if not isinstance(b.get("t"), bool) and isinstance(b.get("t"), (int, float))
