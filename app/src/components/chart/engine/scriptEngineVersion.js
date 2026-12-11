@@ -445,6 +445,12 @@
  *  statement popped a value no one pushed ("the program left -1 value(s) on the stack", census, equal-highs-and-lows).
  *  A call that reads the result refuses by name; `l.copy()` keeps its value. Rail:
  *  runtime/__tests__/voidDrawingMethodEnd.test.js. */
+/** NUMBER PENDING = (fix/line-new-chart-point) `line.new(first_point, second_point, xloc, …)` OVER TWO `chart.point`s
+ *  DRAWS: the runtime lane lowers it to the coordinate overload over the points' `index` (`time` under `xloc.bar_time`)
+ *  and `price`, named or positional. The points reached `x1` as records and the run stopped on its last bar
+ *  ("`line.new`: `x1` takes a number"), nothing drawn (census, triangle-pattern-breakout). A point written as an
+ *  expression, a point paired with a number, and an `xloc` not spelled as a constant refuse by name at build.
+ *  Rail: runtime/__tests__/lineNewChartPoint.test.js. */
 /** NUMBER PENDING = (RULING-0927 r3; feat/ruling-0927-time-defaults) `input.time` DEFAULTS IN EVERY WITNESSED FORM SERVE:
  *  `"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"` (no zone = GMT+0, not the exchange's),
  *  `"D MMM YYYY hh:mm[:ss] +hhmm"` / `+hmm`, `"… GMT±h"` (natural sign), and a literal ms count (the 2026-12-10 captures,
