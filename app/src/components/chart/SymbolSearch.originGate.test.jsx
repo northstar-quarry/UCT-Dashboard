@@ -134,6 +134,8 @@ describe('the typed text\'s origin gate', () => {
 
   it("G8 choosing a completion row told under the text opens the text's gate: the warm running for it is not aborted", async () => {
     global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    // the holds long, so the gate is still pending when the row is clicked: only the click can settle it
+    localStorage.setItem('uct.typedOriginHold.measure', '9000,9000')
     const { input, onTypedIntent, onTypedCandidates, onSymbolChange } = await openSearch()
     fireEvent.change(input, { target: { value: 'crw' } })
     const row = await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
@@ -141,6 +143,8 @@ describe('the typed text\'s origin gate', () => {
     const told = [...onTypedIntent.mock.calls, ...onTypedCandidates.mock.calls.map((c) => [c[0] && c[0][0], c[1]])].filter((c) => c[0] === 'CRWD' && c[1] && c[1].originGate)
     expect(told.length, 'NON-VACUITY: CRWD was told under the text').toBeGreaterThan(0)
     const s1 = watch(told[0][1].originGate)
+    await wait(0)
+    expect(s1.v, 'NON-VACUITY: still pending before the click').toBe('pending')
     fireEvent.click(row)
     await wait(0)
     expect(onSymbolChange, 'NON-VACUITY: the row was chosen').toHaveBeenCalledWith('CRWD')
