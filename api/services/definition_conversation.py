@@ -597,6 +597,11 @@ GUARD_AUDIT: Mapping[str, str] = {
         "apply"),
     # ⭐⭐ (2026-12-04 verify, a sealed run) a reply that says something drawn was removed, over a patch that removes
     # nothing drawn (a WORDING gate: soft on the last attempt, the build ships and the reply is corrected)
+    # ⭐⭐ (2026-12-11, REPORT-1200 follow-up edits) a follow-up that only ADDS took away something drawn (`edit_preserve`;
+    # a WORDING gate: soft on the last attempt, the build ships with a line saying what was taken away)
+    "envelope:unasked-removal": (
+        "the assistant changed more than was asked (its edit also took away part of the indicator you did not ask "
+        "to remove), so nothing was offered to apply"),
     "envelope:removal-unmade": (
         "the assistant said it removed something from the chart that its change leaves drawn, so nothing was offered "
         "to apply"),
@@ -6252,6 +6257,21 @@ def removal_claims(envelope: Mapping[str, Any]) -> List[str]:
     return out
 
 
+def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+    """⭐⭐ (2026-12-11, REPORT-1200 "follow-up edit broke something") A follow-up whose words only ADD may not take away
+    anything the view draws (`edit_preserve.unasked_removals`): sent back for the one repair. A WORDING gate
+    (`SOFT_GATES`): on the last attempt the build ships and the door says what was taken away."""
+    from api.services import edit_preserve
+    lost = edit_preserve.unasked_removals(envelope, message, view)
+    if not lost:
+        return
+    refused = _Refused("envelope:unasked-removal", edit_preserve.repair_text(lost),
+                       soft={"cut": [], "note": edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
 def check_removal_claims(envelope: Mapping[str, Any], view: Any) -> None:
     """⭐⭐ (2026-12-04 verify) A change whose reply says it removed something, over a patch that removes or hides
     nothing the view draws (`removes_something_drawn`), is sent back with what is still drawn and how to remove it. A
@@ -6852,6 +6872,8 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "event-as-state",
                                                # (2026-12-04 verify) a removal the reply claims and the patch never made
                                                "removal-unmade",
+                                               # (2026-12-11) an add-only follow-up keeps what it did not name
+                                               "unasked-removal",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
                                                # (2026-12-10, capability registry) a false limit's sentence is cut
@@ -19354,6 +19376,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=soft_final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
+            kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
+            envelope = fail_soft(envelope, check_unasked_removals, message, view,
+                                 final=soft_final, softened=kept_softened)
+            if kept_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)
             envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
             envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing

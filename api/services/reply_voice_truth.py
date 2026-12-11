@@ -150,6 +150,11 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
         if shaped != said:
             notes["shaped"] = True
             said = shaped
+        # (gallery bo5) whole sentences only: an orphaned clause, left by a cut or written so, joins the one before it
+        whole = reply_voice_shape.whole_sentences(said)
+        if whole != said:
+            notes["orphans_joined"] = True
+            said = whole
         if said != reply:
             _said(out, said)
             if isinstance(trace, dict):
