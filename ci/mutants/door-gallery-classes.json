@@ -41,6 +41,22 @@
       "from": "RULES += (STAGE_COUNTER_RULE, ANCHOR_LATEST_RULE)",
       "to": "RULES += ()",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
+    },
+    {
+      "id": "GC-6",
+      "mutant": "a JavaScript latch set to 1 is not a latch",
+      "file": "api/services/door_lints.py",
+      "from": "\\s*=\\s*(?:true|1|!0)\\b\", re.S)",
+      "to": "\\s*=\\s*true\", re.S)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
+    },
+    {
+      "id": "GC-7",
+      "mutant": "a restart may reuse the old start condition",
+      "file": "api/services/door_build_rules.py",
+      "from": "The START stage's own condition must happen AGAIN after the failure",
+      "to": "The START stage's own condition may carry over",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
     }
   ]
 }
