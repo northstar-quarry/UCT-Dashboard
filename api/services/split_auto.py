@@ -10,15 +10,21 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
   * the vendor lists the split, and its own adjusted bars carry it (a listed split can still be called off);
   * each stored row before it is compared with the vendor's adjusted bar of the same key: stored / vendor is 1 (already
     right) or a listed factor (on the old scale). At least PROVEN_OF_HELD of the rows the vendor holds, and half of all
-    the rows, must be one or the other, in every stretch judged; otherwise nothing of that series is written;
+    the rows, must be one or the other, in every stretch judged, and so must half of the rows it would CHANGE; otherwise
+    the ticker is refused;
   * the few others (a thin after-hours print the vendor does not hold) take the one factor that continues the proven
-    rows beside them, and are counted as inferred. More than UNRESOLVED_SHARE left unplaced refuses the series.
+    rows beside them, and are counted as inferred. More than UNRESOLVED_SHARE left unplaced refuses the ticker.
   * THE PRICE RAN ON ACROSS IT (`never_made`): the vendor can list, and adjust for, a split that never happened (LAB's
     2-for-1 of 2026-12-07: 21.19 the day before, 20.34 that day). The vendor's own adjusted closes must not jump by
     anything like the split's factor; a jump part of the way, on a day of real news, is refused too, for a person to look
-    at. Before the first trade since the split there is no jump to judge: it is applied, and the evening judges it, and
-    takes it back.
-  * A ticker whose DAILY is refused has nothing else of it rescaled: its intraday would be left on another scale.
+    at. Before the first trade since the split there is no jump to judge: it is applied, and the evening judges it. What
+    was written by then is never taken back by itself (after a wild first day it may be right): the alert says so.
+  * ALL OF A TICKER OR NOTHING: one timeframe refused and nothing of it is written, or its chart would change scale from
+    one timeframe to the next.
+  * A DAILY OLDER THAN THE VENDOR'S (`older`): a company that changed its ticker, or a ticker that was another company's.
+    The proof is asked of the days the vendor holds. The days before them take, one by one and backwards, the factor that
+    continues the day after; where that breaks (a gap of more than GAP_DAYS, or ODD_RUN days in a row that fit none)
+    that day and all before it are left as stored.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
 W and M are judged by the repaired daily; what cannot be repaired is refused BY NAME, never skipped in silence.
 
@@ -64,6 +70,9 @@ PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
 UNRESOLVED_SHARE = 0.01
+#: the days older than the vendor's: where their chain back from its first day breaks, and how far a day may be from the
+#: day after it where no other factor comes within as much again (an 8-for-1 is never a day's move; a 2-for-1 can be)
+GAP_DAYS, ODD_RUN, WILD = 45, 5, 1.0
 INTRADAY = ("1", "5", "15", "30", "60")
 #: calendar days of one vendor read, about one 50k-row page
 _SPAN = {"1": 25, "5": 120, "15": 360}
@@ -240,7 +249,8 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
     old = [i for i in range(n) if cands[i] != [1.0]]
     if not old:
         return out, 0, 0
-    proven = sum(1 for i in old if out[i] is not None)
+    seen = {i for i in old if out[i] is not None}
+    proven = len(seen)
     if not proven or proven < PROVEN_OF_HELD * held or proven < PROVEN_OF_ALL * len(old):
         raise ValueError(f"{proven} of the {held} rows the vendor holds agree, of {len(old)} stored "
                          f"({rows[old[0]][0]}..{rows[old[-1]][0]})")
@@ -261,7 +271,38 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
         raise ValueError(f"{len(left)} of {len(old)} rows could not be placed ({rows[left[0]][0]}..{rows[left[-1]][0]})")
     for i in left:                                        # a stray few: the factor of the row before, else as stored
         out[i] = out[i - 1] if i and out[i - 1] in cands[i] else 1.0
+    changed = [i for i in old if out[i] != 1.0]
+    sure = sum(1 for i in changed if i in seen)
+    if sure < PROVEN_OF_ALL * len(changed):
+        raise ValueError(f"{sure} of the {len(changed)} rows it would change are proven "
+                         f"({rows[changed[0]][0]}..{rows[changed[-1]][0]})")
     return out, proven, len(old) - proven
+
+
+def older(rows: Sequence, after: tuple, events: Sequence) -> list:
+    """[the factor of each row] of the `rows` [(session iso, key, close)] (oldest first) older than the vendor's first, the
+    row `after` them being (session iso, close, factor): see "A DAILY OLDER THAN THE VENDOR'S". 1.0 = left as stored."""
+    from api.services import split_heal_rows as shr
+    out = [1.0] * len(rows)
+    day, ref, last = date.fromisoformat(after[0]), after[1] / after[2], after[2]
+    odd = 0
+    for i in range(len(rows) - 1, -1, -1):
+        s, _k, c = rows[i]
+        if (day - date.fromisoformat(s)).days > GAP_DAYS:
+            break
+        day = date.fromisoformat(s)
+        d = sorted((abs(math.log(c / f / ref)), f) for f in {float(f"{f:.10g}") for f in shr.candidates(s, events)})
+        apart = d[1][0] - d[0][0]                          # (always two: these days are before a split)
+        if d[0][0] <= NEAR and apart >= CLEAR or d[0][0] <= WILD <= apart:
+            out[i] = last = d[0][1]
+            ref, odd = c / last, 0
+            continue
+        odd += 1
+        if odd >= ODD_RUN:
+            out[i:i + odd] = [1.0] * odd                   # this one and the odd ones after it
+            break
+        out[i] = last                                      # a stray one: the day after's
+    return out
 
 
 def spans(rows: Sequence, factors: Sequence) -> list:
@@ -400,7 +441,13 @@ def _daily_plan(sym: str, events: Sequence) -> tuple:
     if len(old) < len(stored):
         facts.next = float(stored[len(old)]["c"])
     rows = [(_iso(b["t"]), int(b["t"]), float(b["c"])) for b in old]
-    f, proven, inferred = judge(rows, _daily(sym, rows[0][0], rows[-1][0]), events)
+    vendor = _daily(sym, rows[0][0], rows[-1][0])
+    n = next((i for i, r in enumerate(rows) if r[1] in vendor), 0)      # the vendor's first day of ours
+    f, proven, inferred = judge(rows[n:], vendor, events)
+    if n:
+        early = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events)
+        inferred += n
+        f = early + f
     facts.add(rows, f, proven, inferred)
     fixed = _scaled(old, f)
     by = {int(b["t"]): b for b in fixed}
@@ -410,9 +457,8 @@ def _daily_plan(sym: str, events: Sequence) -> tuple:
 def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
     """(the W or M rows to rewrite, the _Facts, what could not be repaired or None), judged against the repaired daily:
     a period that ended before the split by its own last daily close (one older than the daily by the periods beside it);
-    the one the split falls in, whose high and low can be on two scales, rebuilt from the daily once it has ended."""
+    the one the split falls in, whose high and low can be on two scales, rebuilt from the daily, ended or not."""
     from api.services import bars_fetch
-    from api.services import split_repair_sweep as srs
     ex = int(events[-1][0].replace("-", ""))
     stored = _rows_of(sym, tf)
     ended = {int(b["t"]): bars_fetch._wm_period_end_ymd(tf, int(b["t"])) for b in stored}
@@ -431,11 +477,9 @@ def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
     for b in stored:
         k = int(b["t"])
         start = bars_fetch._wm_period_start(tf, k)
-        if not start < ex <= ended[k] <= int(days[-1]["t"]):
+        if not start < ex <= ended[k]:
             continue
-        own = [x for x in days if int(x["t"]) >= start]
-        blank = {tf: [{**b, "o": -1.0}]}                        # (the rebuilt bar comes back whatever is stored)
-        new = next((x for x in srs._rebuild_wm(sym, tf, own, own, None, blank) if int(x["t"]) == k), None)
+        new = _period_bar(sym, tf, k, [x for x in days if start <= int(x["t"]) <= ended[k]], int(days[-1]["t"]))
         if new is None:
             short = f"{_iso(k)}, the period of the split: the daily does not hold all of it"
         elif any(abs(float(b[x]) / float(new[x]) - 1.0) > 0.1 for x in "ohlc"):
@@ -444,9 +488,21 @@ def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
     return out, facts, short
 
 
+def _period_bar(sym: str, tf: str, k: int, own: list, last: int) -> Optional[dict]:
+    """The W or M bar `k` its daily rows `own` make, or None: the daily (to `last`) lacks a session of it."""
+    from api.services import bars_fetch
+    if not own or not bars_fetch._wm_period_rows_complete(tf, k, [(int(b["t"]),) for b in own], last):
+        return None
+    iso = [{"t": _iso(b["t"]), **{x: b[x] for x in "ohlc"}, "v": b["v"] or 0} for b in own]
+    made = (bars_fetch._resample_weekly_iso if tf == "W" else bars_fetch._resample_monthly_iso)(iso, sym)
+    return next(({"t": k, **{x: float(p[x]) for x in "ohlc"}, "v": int(p["v"] or 0)} for p in made
+                 if int(p["t"].replace("-", "")) == k), None)
+
+
 def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None) -> dict:
     """One ticker: {"rows": {tf: rows on the old scale}, "refused": {tf: why}, "facts": {tf: in words}, "split": [[date,
-    ratio]]}. With `write` they are rescaled. `stop()` is asked before every batch; true raises OutOfTime."""
+    ratio]]}. With `write` they are rescaled, unless any timeframe is refused: all of a ticker or nothing. `stop()` is
+    asked before the first write; true raises OutOfTime (a ticker begun is finished)."""
     from api.services import bars_sqlite
     from api.services import intraday_split_heal as ish
     res: dict = {"rows": {}, "refused": {}, "facts": {}, "split": []}
@@ -458,95 +514,96 @@ def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None
     wrong = never_made(sym, events, today)
     if wrong:
         res["refused"]["split"] = wrong[1]
-        if write:                                          # what was written before its first trade
-            got = _put_back(_written(sym, wrong[0]))
-            if got["failed"]:
-                res["refused"]["undo"] = ", ".join(got["failed"])
+        stands = _written(sym, wrong[0])
+        if stands:
+            res["refused"]["split"] += f"; the {stands} rows already rescaled for it stand (undo {sym})"
         return res
     vendor = _Vendor(sym, events[-1][0])
-    written: set = set()
+    plans: dict = {}                                       # {tf: its D / W / M rows, or its intraday (rev, spans)}
     days: Optional[list] = None
-
-    def hold() -> None:
-        if stop is not None and stop():
-            raise OutOfTime(sym)
+    for tf in ("D", "W", "M"):
+        try:
+            if tf == "D":
+                rows, facts, days = _daily_plan(sym, events)
+            elif days:
+                rows, facts, short = _period_plan(sym, tf, events, days)
+                if short:
+                    res["refused"][tf] = short
+            elif _rows_of(sym, tf):
+                raise ValueError("there is no proven daily to judge it by")
+            else:
+                continue
+        except ValueError as e:
+            res["refused"][tf] = str(e)
+            continue
+        if rows:
+            plans[tf], res["rows"][tf], res["facts"][tf] = rows, len(rows), facts.text()
+    for tf in INTRADAY if not res["refused"] else ():      # (refused already: not worth the vendor's reads)
+        if bars_sqlite.get_first_ts(sym, tf) is None:
+            continue
+        try:
+            rev, runs, facts = _intraday_plan(sym, tf, events, vendor)
+        except ValueError as e:
+            res["refused"][tf] = str(e)
+            continue
+        if runs:
+            plans[tf], res["rows"][tf], res["facts"][tf] = (rev, runs), facts.rows, facts.text()
+    if sum(res["rows"].values()) > room:
+        res["refused"]["all"] = f"{sum(res['rows'].values())} rows is past tonight's cap"
+    if res["refused"]:
+        res["rows"] = {}
+        return res
+    if not write or not plans:
+        return res
+    if stop is not None and stop():
+        raise OutOfTime(sym)
+    mine: list = []                                        # [(at_ms, ticker, tf)] as written, newest last
     try:
-        for tf in ("D", "W", "M"):
-            short = None
-            try:
-                if tf == "D":
-                    rows, facts, days = _daily_plan(sym, events)
-                elif days:
-                    rows, facts, short = _period_plan(sym, tf, events, days)
-                elif _rows_of(sym, tf):
-                    raise ValueError("there is no proven daily to judge it by")
-                else:
-                    continue
-            except ValueError as e:
-                res["refused"][tf] = str(e)
-                continue
-            if short:
-                res["refused"][tf] = short
-            if rows:
-                res["rows"][tf], res["facts"][tf] = len(rows), facts.text()
-                if write:
-                    _write_dated(sym, tf, events, rows, hold, written, res)
-        for tf in INTRADAY:
-            if bars_sqlite.get_first_ts(sym, tf) is None:
-                continue
-            if "D" in res["refused"]:
-                res["refused"][tf] = "its daily was refused"
-                continue
-            try:
-                room -= _intraday(sym, tf, events, vendor, res, write, room, hold, written)
-            except ValueError as e:
-                res["refused"][tf] = str(e)
+        for tf, plan in plans.items():
+            if tf in INTRADAY:
+                _write_intraday(sym, tf, events, vendor, plan, mine)
+            else:
+                _write_dated(sym, tf, events, plan, mine)
+    except BaseException as e:
+        got = _put_back(mine[::-1])                        # all of a ticker or nothing
+        if not isinstance(e, ValueError):
+            raise
+        res["refused"]["write"] = f"{e}; {'put back' if not got['kept'] and not got['failed'] else f'LEFT MIXED: {got}'}"
+        res["rows"] = {}
     finally:
-        if written:
-            ish._invalidate_served_caches(sym, sorted(written))
+        if mine:
+            ish._invalidate_served_caches(sym, sorted({tf for _a, _s, tf in mine}))
     return res
 
 
-def _write_dated(sym, tf, events, rows, hold, written, res) -> None:
+def _write_dated(sym, tf, events, rows, mine) -> None:
     """The D, W or M rows, BATCH at a time, each batch's old rows logged first (`bars_split_repair.repair_ticker`)."""
     from api.services import bars_split_repair as bsr
     for i in range(0, len(rows), BATCH):
-        hold()
         some = rows[i:i + BATCH]
         s = bsr.repair_ticker(sym, tf, apply=True, plan={"boundaries": [events[-1]], "rows": some, "scanned": len(some)})
         if not s.get("written"):
-            res["refused"][tf] = f"not written: {s.get('skipped') or 'the store refused'}"
-            return
-        written.add(tf)
+            raise ValueError(f"{tf} not written: {s.get('skipped') or 'the store refused'}")
+        mine.append((s["undo_at_ms"], sym, tf))
         _logged(sym, tf, s["undo_at_ms"], len(some))
 
 
-def _intraday(sym, tf, events, vendor, res, write, room, hold, written) -> int:
-    """One intraday series judged and, with `write`, rescaled BATCH rows at a time; how many rows were."""
+def _write_intraday(sym, tf, events, vendor, plan, mine) -> None:
+    """One intraday series' spans rescaled, BATCH rows at a time; judged again where a bar landed meanwhile."""
     from api.services import bars_sqlite
-    done = 0
+    rev, runs = plan
     for _attempt in range(4):
-        rev, runs, facts = _intraday_plan(sym, tf, events, vendor)
-        if not runs:
-            return done
-        if tf not in res["rows"]:
-            res["rows"][tf], res["facts"][tf] = facts.rows, facts.text()
-        if not write:
-            return done
-        if done + facts.rows > room:
-            raise ValueError(f"{facts.rows} rows is past tonight's cap")
         for some in batches(runs):
-            hold()
             got = bars_sqlite.apply_split_basis(sym, {tf: {"rev": rev, "adj_events": None, "rescale": some}})["by_tf"][tf]
             if got["status"] != "applied":
                 break                                      # a bar landed meanwhile: judged again, what is done stays done
             rev = got["rev"]
-            done += got["rows"]
-            written.add(tf)
+            mine.append((got["at_ms"], sym, tf))
             _logged(sym, tf, got["at_ms"], got["rows"])
         else:
-            return done
-    raise ValueError("the series kept being written")
+            return
+        rev, runs, _facts = _intraday_plan(sym, tf, events, vendor)
+    raise ValueError(f"{tf} kept being written")
 
 
 # ---- what it wrote, taking it back, and leaving a ticker alone ----------------------------------------------------
@@ -596,11 +653,15 @@ def undo(syms: Sequence[str] = ()) -> dict:
     return _put_back(rows)
 
 
-def _written(sym: str, since: str) -> list:
-    """[(at_ms, ticker, tf)] of what the check wrote to `sym` from the day before `since` on and nobody undid, newest first."""
+def _written(sym: str, since: str) -> int:
+    """How many rows of `sym` the check wrote from the day before `since` on and nobody undid. Writes nothing."""
+    from api.services import bars_sqlite
     ms = int((datetime.fromisoformat(since).replace(tzinfo=_ET) - timedelta(days=1)).timestamp() * 1000)
-    return _db(lambda c: c.execute("SELECT at_ms, ticker, tf FROM split_auto_log WHERE undone IS NULL AND ticker=? AND "
-                                   "at_ms>=? ORDER BY at_ms DESC", (sym, ms)).fetchall())
+    try:
+        return int(bars_sqlite._conn().execute("SELECT COALESCE(SUM(rows), 0) FROM split_auto_log WHERE undone IS NULL AND "
+                                               "ticker=? AND at_ms>=?", (sym, ms)).fetchone()[0])
+    except Exception:  # noqa: BLE001 - no table yet: it never wrote
+        return 0
 
 
 def _put_back(rows: Sequence) -> dict:
