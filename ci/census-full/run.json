@@ -1,5 +1,5 @@
 {
- "label": "census10 2026-12-10: master + #4609 #4660 #4680 #4681 #4684 (time defaults r3, other-symbol state, chart.point line.new, array na size, void method tail), 8 shards, clear-counts artifact, no harness",
+ "label": "census10b 2026-12-11 (bcrypt serve fix): master + #4609 #4660 #4680 #4681 #4684 (time defaults r3, other-symbol state, chart.point line.new, array na size, void method tail), 8 shards, clear-counts artifact, no harness",
  "shards": 8,
  "harness": false,
  "libraries": [
