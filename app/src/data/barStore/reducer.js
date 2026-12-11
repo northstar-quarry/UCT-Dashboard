@@ -517,7 +517,14 @@ function ingestRows(raw, state, extra) {
     if (pre.sig === _ingestSig(state, extra)) { _ingestCount.aheadUsed += pre.rows.length; return pre.rows }
     _ingestCount.aheadMissed += 1
   }
-  if (extra?.src === 'local') _ingestCount.dispatchLocal += raw.length; else _ingestCount.dispatchOther += raw.length
+  if (extra?.src === 'local') {
+    _ingestCount.dispatchLocal += raw.length
+    // (2026-12-11) by source, with the biggest single build and the builds over one chunk: "no big copy in a press"
+    const src = _ingestSource || 'other'
+    _ingestCount[`local:${src}`] = (_ingestCount[`local:${src}`] || 0) + raw.length
+    if (raw.length > (_ingestCount[`localMax:${src}`] || 0)) _ingestCount[`localMax:${src}`] = raw.length
+    if (raw.length > PRE_INGEST_CHUNK) _ingestCount[`localBig:${src}`] = (_ingestCount[`localBig:${src}`] || 0) + 1
+  } else _ingestCount.dispatchOther += raw.length
   const rows = []
   _toBars(raw, 0, raw.length, state.tf, extra, rows)
   return _finishRows(rows, state)
@@ -590,13 +597,23 @@ export async function preIngestLocal(raw, state, yieldTask = null, payload = nul
 /** Forget rows built ahead for `raw` (a copy whose dispatch was refused before it ingested: nothing holds them then). */
 export function dropPreIngested(raw) { if (raw && typeof raw === 'object') _preIngested.delete(raw) }
 /**
+ * ...and BY SOURCE (2026-12-11): `local:<source>` the rows a local copy of that source built inside its dispatch
+ * (pack, idb, lake, device, mem), `localMax:<source>` the biggest single such build, `localBig:<source>` how many of them
+ * were more than one chunk (PRE_INGEST_CHUNK). `__uctIngest(true)` returns the counters and then zeroes the maxima: a
+ * harness asks it before a press and reads the maxima of that press after it.
+ *
  * Numbers only, for a measurement harness (`window.__uctIngest()`): raw rows built INSIDE a dispatch (`dispatchLocal`: a
  * local copy's, the number a press should keep at zero; `dispatchOther`: a server answer's), rows built AHEAD
  * (`ahead`) and used (`aheadUsed`), and built-ahead rows a dispatch could not use (`aheadMissed`: the entry changed series,
  * grid or stamp meanwhile). Cumulative for the page: a harness reads it before and after a press.
  */
+let _ingestSource = null
 const _ingestCount = { dispatchLocal: 0, dispatchOther: 0, ahead: 0, aheadUsed: 0, aheadMissed: 0 }
-export function ingestCounts() { return { ..._ingestCount } }
+export function ingestCounts(resetMax = false) {
+  const out = { ..._ingestCount }
+  if (resetMax === true) for (const k of Object.keys(_ingestCount)) if (k.startsWith('localMax:')) _ingestCount[k] = 0
+  return out
+}
 try { if (typeof window !== 'undefined') window.__uctIngest = ingestCounts } catch { /* locked-down host */ }
 /** Tests: whether a raw array has rows built and waiting. */
 export function __preIngestedFor(raw) { return _preIngested.has(raw) }
@@ -1541,7 +1558,9 @@ function _applyLocal(state, action, ctx, source) {
   // add deeper rows (never its seals, never its tail).
   const olderCopy = !state.restSeen && rev != null && state.seriesRev != null && rev < state.seriesRev
   const { working, extra } = _localIngest(state, p)
-  let rows = ingestRows(p.bars, working, extra)
+  _ingestSource = source   // (the counters' source: pack, idb, lake, device, mem)
+  let rows
+  try { rows = ingestRows(p.bars, working, extra) } finally { _ingestSource = null }
   if (!rows.length) return state
   // The basis of what is held, and whether this copy is PROVEN to be on it: by its stamp, or
   // (unstamped) by `basisVerdict` over the rows it shares with what is held.
