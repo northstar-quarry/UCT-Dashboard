@@ -118,9 +118,15 @@ describe('C29 — the member door plots the syminfo probe as TradingView did', (
   it('the probe as captured is refused by name on `syminfo.type`, and only on it', () => {
     const { c } = byPro.get('NASDAQ:AAPL')
     expect(c.source.text.split('\n').filter((l) => l.includes('syminfo.type')).length).toBe(3)
-    const ours = runOurSide(c)
-    expect(ours.ok).toBe(false)
-    expect(ours.refusal).toMatch(/syminfo\.type/)
+    // (the whole probe is past the pane's plot cap, which is why the served rows run in halves below; the type
+    // lines alone, with the ticker control, are asked here)
+    const typeOnly = { ...c, source: { ...c.source, text: c.source.text.split('\n')
+      .filter((l) => !/^plot\(/.test(l) || l.includes('syminfo.type') || l.includes('S19_len_ticker_CONTROL')).join('\n') } }
+    const ours = runOurSide(typeOnly)
+    // syminfo-type (ENGINE NUMBER PENDING): the capture's symbol carries no instrument class, so the fold leaves
+    // `syminfo.type` unsettled and the run refuses it by name (a class row settles it: symbolInstrumentType.test.js)
+    expect(ours.ok, JSON.stringify(ours.refusal)).toBe(false)
+    expect(String(ours.refusal)).toMatch(/syminfo\.type/)
   })
   for (const pro of ['AMEX:SPY', 'NASDAQ:AAPL', 'NYSE:BRK.B', 'NYSE:F']) {
     it(`${pro}: every served row equals the vendor on all 300 bars`, () => {
@@ -178,7 +184,7 @@ describe('C29 — the member door plots the syminfo probe as TradingView did', (
     }
   })
 
-  it('`type` is still refused BY NAME, with the measurement in its sentence', () => {
-    expect(BUILTIN_SYMBOL_UNSERVED['syminfo.type']).toMatch(/SPY answers a 4-character type/)
+  it('`type` left the unserved roster (syminfo-type): it settles by instrument class from witnessed rows', () => {
+    expect(BUILTIN_SYMBOL_UNSERVED).not.toHaveProperty('syminfo.type')
   })
 })
