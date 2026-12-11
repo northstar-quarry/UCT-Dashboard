@@ -522,6 +522,17 @@ describe('row expansion — a comparison, not a restatement', () => {
     expect(m.notes.join(' ')).toMatch(/negative in both/)
   })
 
+  it('says when a figure has been revised since it was first shown, and what it was', () => {
+    const m = expansionModel(quarter(2026, 3, { revised: { eps: 1.73, rev: 320937000, on: '2026-10-22' } }))
+    const n = m.notes.join(' ')
+    expect(n).toMatch(/Revised since it was first shown here on .*2026/)
+    expect(n).toContain('EPS $1.73')
+    expect(n).toContain('sales $320.94M')
+    expect(n).not.toContain('GAAP EPS')
+    expect(expansionModel(quarter(2026, 3, { revised: { on: '2026-10-22' } })).notes.join(' ')).not.toMatch(/Revised/)
+    expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/Revised/)
+  })
+
   it('says why a sales figure the feed got wrong by a unit is blank', () => {
     const m = expansionModel(quarter(2026, 3, { revenue_actual: null, revenue_note: 'feed_unit_slip' }))
     expect(m.notes.join(' ')).toMatch(/unit error/)
