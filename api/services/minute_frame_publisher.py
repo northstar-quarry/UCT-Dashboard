@@ -386,7 +386,14 @@ class Publisher:
             head = json.loads(self.get(head_key(day, self.prefix)) or b"null") or {}
         except (ValueError, TypeError, Exception):  # noqa: BLE001 - no head: today.bin is all there is
             head = {}
-        newest = head.get("seq") if isinstance(head, dict) and head.get("day") == day else None
+        if not (isinstance(head, dict) and head.get("day") == day):
+            head = {}
+        # A repair already in this today.bin stays declared across a restart: a device that kept frames from before it
+        # (app dayKeep.js) tells by this that they are not the day's any more, and one still holding the hole re-syncs.
+        rep = head.get("repaired_at_ms")
+        if isinstance(rep, (int, float)) and not isinstance(rep, bool):
+            prepared["repaired_at_ms"] = rep
+        newest = head.get("seq")
         if isinstance(newest, int) and newest > floor:
             for seq in range(floor + 1, min(newest, floor + 4 * self.roll_every) + 1):
                 try:
@@ -421,7 +428,7 @@ class Publisher:
         self.repairing = frozenset()
         self.repair_job = self.repair_result = None
         self.repair_attempts = 0
-        self.repaired_at_ms = None
+        self.repaired_at_ms = prepared.get("repaired_at_ms")
         self.force_roll = False
         self.published.clear()
         self.late.clear()
