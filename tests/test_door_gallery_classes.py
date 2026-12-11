@@ -43,6 +43,13 @@ def test_IT_FINDS_a_state_that_once_entered_almost_never_leaves():
     assert "RESTARTS WHEN THE STAGE IS ENTERED" in dsv.repair_note({}, found)
 
 
+def test_THE_RUN_reads_the_stuck_state_with_every_other_check():
+    """(mutant GC-1) the stuck state is a finding of the run itself (`run_checks`), not only of its own function"""
+    meta, cols = _bg([None] * 50 + [2.0] * 20 + [1.0] * 715)
+    bars = [{"t": 20200101 + i, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1.0} for i in range(785)]
+    assert "state-stuck" in [f.code for f in dsv.run_checks(meta, cols, bars, dsv.intent_of(FTD_WORDS))]
+
+
 def test_CONTROLS_a_balanced_state_a_one_colour_paint_and_an_ask_with_no_states():
     meta, cols = _bg([2.0] * 300 + [1.0] * 400)
     assert dsv.check_states(meta, cols, dsv.intent_of(FTD_WORDS)) == []
@@ -94,7 +101,8 @@ def test_THE_GALLERY_PROMPTS_say_what_they_mean():
 
 def test_THE_LINT_a_latch_set_to_1_is_a_latch_and_a_latest_only_read_is_not():
     """(gallery blind grade 3b30ab) the JavaScript `if (d !== null && !s.earn) { s.earn = 1 ... }` is the first-event
-    latch; on the latest-only read (EV-FRL-D0) its first known bar IS the latest report, the house anchor"""
+    latch (`js_set_once` reads it; `_JS_LATCH` reads `= true`); on the latest-only read (EV-FRL-D0) its first known bar
+    IS the latest report, the house anchor"""
     js = "compute(bar){ const s = bar.state; const d = bar.data('EV-FRD-D0'); if (d !== null && !s.earn) { s.earn = 1 } }"
     assert [x.code for x in door_lints.lints("js", js, AVWAP_WORDS)] == ["first-event-latch"]
     assert door_lints.lints("js", js.replace("EV-FRD-D0", "EV-FRL-D0"), AVWAP_WORDS) == []

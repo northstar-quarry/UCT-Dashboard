@@ -39,7 +39,7 @@ _LATEST = re.compile(r"\b(?:last|latest|most\s+recent|newest|current)\s+(?:\w+\s
                      r"split|announcement|filing|high|low)\b", re.I)
 #: JavaScript: an event latch, a state flag tested false in the event's condition and set true inside it
 _JS_LATCH = re.compile(r"if\s*\(([^)]*?)&&\s*!\s*(?:bar\.)?(?:state|s)\.(\w+)\s*\)\s*\{[^}]*?"
-                       r"(?:bar\.)?(?:state|s)\.\2\s*=\s*(?:true|1|!0)\b", re.S)   # (2026-12-11) `= 1` latches too
+                       r"(?:bar\.)?(?:state|s)\.\2\s*=\s*true", re.S)
 #: Pine: `var bool <flag> = false` ... `if <cond> and not <flag>` ... `<flag> := true`
 _PINE_VAR_FLAG = re.compile(r"(?m)^\s*var\s+bool\s+(\w+)\s*=\s*false\b")
 
