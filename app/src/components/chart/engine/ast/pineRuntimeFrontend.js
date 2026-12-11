@@ -1673,6 +1673,10 @@ function strategyOrdersSkipped(built) {
  *  a call's arguments is followed only to an event read): the grade diff's "before" and its mutant's control. */
 let _namedRequestFollowOff = false
 export function __namedRequestFollowOffForTests(off) { _namedRequestFollowOff = !!off }
+// ⛔ FTD (2026-12-11) — the `columnOf` decline of a subtree that reads another symbol, OFF for the CONTROLS that must
+// still reproduce the supply-less `na` it closes (`otherSymbolWindowedTa.test.js`, `requestNamedFollow.test.js`)
+let _otherSymbolColumnDeclineOff = false
+export function __otherSymbolColumnDeclineOffForTests(off) { _otherSymbolColumnDeclineOff = !!off }
 
 export function buildRuntimeIr(source, opts = {}) {
   const holder = { link: null }
@@ -4725,6 +4729,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** A PURE parse subtree → a column index. ⭐ The one place the columnar lane
    *  is invoked, and the one place `interpret` runs, so the hybrid seam is a
    *  single function rather than a habit. */
+  /** Does a resolved tree read another symbol's bars (a `sym` node, at any depth)? */
+  const readsOtherSymbol = (t, depth = 0) => {
+    if (!t || typeof t !== 'object' || depth > 200) return false
+    if (Array.isArray(t)) return t.some((x) => readsOtherSymbol(x, depth + 1))
+    if (t.type === 'sym') return true
+    for (const k of Object.keys(t)) {
+      const v = t[k]
+      if (v && typeof v === 'object' && readsOtherSymbol(v, depth + 1)) return true
+    }
+    return false
+  }
+  const OTHER_SYMBOL_COLUMN = 'runtime:other-symbol-column'
   const columnOf = (node, at) => {
     let canonical
     try {
@@ -4734,6 +4750,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // `pine:builtin` as a runtime gap would send an engineer to the wrong
       // subsystem and lose the real next dependency.
       throw e
+    }
+    // ⛔⛔ FTD (2026-12-11) — A SUBTREE THAT READS ANOTHER SYMBOL IS NOT A COLUMN HERE. The columnar `sym` read takes the
+    // other symbol's bars only from `opts.symbols` (`interpret.js` case 'sym': "THE INTERPRETER DOES NOT FETCH"), which
+    // this lane never hands it, so `ta.lowest(request.security("SPY", …, low), 20)` came back `na` on EVERY bar while
+    // the bare request (the run's own REQUEST op, over the run's own supply and alignment) was SPY's low: every state
+    // built on it never moved, silently (market-direction-ftd, rig 107952f61c39). Declined here, so the node is lowered
+    // per bar over the run's request values (`runtime/__tests__/otherSymbolWindowedTa.test.js`).
+    if (!_otherSymbolColumnDeclineOff && readsOtherSymbol(canonical)) {
+      throw new RuntimeRefusal(OTHER_SYMBOL_COLUMN, 'a subtree that reads another symbol is lowered per bar, '
+        + 'over the run\'s own request supply', at)
     }
     if (statefulTree(canonical)) {
       if (owner !== null) functions[owner].rt5History = true
@@ -6394,6 +6420,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return ty && ty.kind === 'enum' ? ty.name : null
       }
       const b = env.get(node.name)
+      if (b && b.kind === 'expr' && typeof b.enumTy === 'string') return b.enumTy
       return b && b.kind === 'expr' ? enumOf(b.node, scope, depth + 1) : null
     }
     if (node.type === 'call' && node.name === 'input.enum') {
@@ -6438,6 +6465,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const en = enumOf(value, scope)
     if (en === null && want === null) return
     const at = locate(value.tok || (toks && toks[0]))
+    // ⭐⭐ W6-E1: an enum slot may hold `na` (`E m = na`): `na(m)` is true, it equals no field, a `switch` on it takes
+    // its default arm (vw-w6-enum N01-N03, every bar)
+    if (want !== null && value.type === 'name' && value.name === 'na') { enumOk.add(value); return }
     if (want !== null && en !== want) {
       const isNa = value.type === 'name' && value.name === 'na'
       throw enumRefusal(isNa ? `\`${want}\` declared with \`na\` — ${ENUM_NA}`
@@ -6455,6 +6485,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const want = ty && ty.kind === 'enum' ? ty.name : null
     const en = enumOf(value, scope)
     if (en === null && want === null) return
+    if (want !== null && value.type === 'name' && value.name === 'na') { enumOk.add(value); return }
     if (en !== want) {
       const isNa = value.type === 'name' && value.name === 'na'
       throw enumRefusal(want === null
@@ -10062,10 +10093,33 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐⭐ W6-T10 — AN ENUM VALUE STANDS ONLY WHERE ITS PARENT ADMITTED IT (`enumOk`; see
     // the enum helpers above), and is refused by name anywhere else.
     if (enumDecls.size) {
+      // ⭐⭐ W6-E1 (vw-w6-enum N01, every bar): `na(m)` of an enum value is a served read (true for `E m = na`, false
+      // for a field), so its argument is admitted like an `==` operand
+      if (node.type === 'call' && node.name === 'na' && (node.args || []).length === 1
+          && enumOf(inputEnumDefault(node), scope) !== null) {
+        enumOk.add(inputEnumDefault(node))
+      }
+      // ⭐⭐ W6-E1 (vw-w6-enum-spy-1d-2026-11-16, every bar): `str.tostring` of an enum value is its field's TITLE,
+      // else its field NAME (T01 `b = "Bee"` -> length 3, T02 `a` -> length 1), and of an `na` enum value text of
+      // length 0 (N04). Lowered as the chain `x == E.f1 ? "title1" : x == E.f2 ? "title2" : ""` over the enum's
+      // own fields, so each comparison is the lane's served enum `==` (an `na` value equals no field: N02).
       if (node.type === 'call' && node.name === 'str.tostring'
           && enumOf(inputEnumDefault(node), scope) !== null) {
-        throw enumRefusal('`str.tostring` of an enum value (its title, or its field name?) is kept refused '
-          + 'until capture W6-E1', locate(node.tok))
+        const arg = inputEnumDefault(node)
+        const en = enumOf(arg, scope)
+        const decl = en === ENUM_UNKNOWN ? null : enumDecls.get(en)
+        if (!decl || decl.bad || (node.args || []).length !== 1) {
+          throw enumRefusal('`str.tostring` of an enum value with a format, or of an enum this script does not '
+            + 'declare whole', locate(node.tok))
+        }
+        const tok = node.tok
+        let chain = { type: 'string', value: '', tok }
+        for (const [field, title] of [...decl.members].reverse()) {
+          chain = { type: 'ternary', tok,
+            test: { type: 'binary', op: '==', tok, left: arg, right: { type: 'name', name: `${decl.name}.${field}`, tok } },
+            yes: { type: 'string', value: title, tok }, no: chain }
+        }
+        return lowerExpr(chain, scope, opts)
       }
       const en = enumOf(node, scope)
       if (en !== null) {
@@ -10282,7 +10336,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // (a packed integer) and compares it by name below (`case 'binary'`'s colour rule). Only
         // that refusal, and only where the subtree touches a colour (`touchesColour`).
         const colourHere = !atObjectDoor && e && e.guard === 'pine:colour-value' && touchesColour(node, scope)
-        if (!(laneHasNoText && touchesText(node, scope)) && !clockHere && !colourHere) throw e
+        // ⛔⛔ FTD — and a subtree reading another symbol (`columnOf` declines it: no `opts.symbols` on this lane)
+        const otherSymbolHere = e && e.guard === OTHER_SYMBOL_COLUMN
+        if (!(laneHasNoText && touchesText(node, scope)) && !clockHere && !colourHere && !otherSymbolHere) throw e
       }
     }
 
@@ -11890,11 +11946,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               // WS-C / R4: an every-bar column, so it is the call site's history.
               if (!objectsInRun && owner !== null) functions[owner].rt5Lex = true
               r4Guard(`\`${node.name}\``, at)
-              return column(columnOf({
-                ...node,
-                args: [{ name: null, value: given[0], tok: node.tok },
-                  { name: null, value: { type: 'number', value: len.value, tok: node.tok }, tok: node.tok }],
-              }, at))
+              // ⛔⛔ FTD — a source reading another symbol is declined by `columnOf` (no supply on this lane): it falls
+              // through to the per-bar window below, over the run's request values
+              try {
+                return column(columnOf({
+                  ...node,
+                  args: [{ name: null, value: given[0], tok: node.tok },
+                    { name: null, value: { type: 'number', value: len.value, tok: node.tok }, tok: node.tok }],
+                }, at))
+              } catch (e) {
+                if (!(e && e.guard === OTHER_SYMBOL_COLUMN)) throw e
+              }
             }
             // ⛔ and a length only known while the bar runs over that source says
             // so — never "a mutable GLOBAL" about a price series.
@@ -16560,7 +16622,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // block would expand (and so evaluate) only on the bars the block runs.
         if (!mutable && !isCollection && !readsSlot(value, scope) && !holdsRunObject(value)
           && !topLevelHistory(value)) {
-          env.set(nameTok.value, { kind: 'expr', node: value, env: new Map(env), at: locate(nameTok), depth: condDepth, owner, r4: r4Level(), region: r4Region })
+          // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`
+          // on `m` and `str.tostring(m)` read `m` as a value of `E` (vw-w6-enum N01-N04)
+          const dTy = enumDecls.size && Number.isInteger(eq) ? declaredTyAt(toks, eq) : null
+          env.set(nameTok.value, { kind: 'expr', node: value, env: new Map(env), at: locate(nameTok), depth: condDepth, owner, r4: r4Level(), region: r4Region,
+            ...(dTy && dTy.kind === 'enum' ? { enumTy: dTy.name } : {}) })
           continue
         }
         const slot = scope.declare(nameTok.value, newSlot(nameTok.value, declarationPersists(toks)))
