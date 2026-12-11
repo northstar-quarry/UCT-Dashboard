@@ -250,9 +250,12 @@ export function createLiveFeed({
     try { return !!stream.getStatus(p.sym, streamTf(p), streamSession(p, session))?.delivering } catch { return false }
   }
 
-  function _dispatchFrame(key, data) {
+  /** `since` (ms, this feed's clock: the server's): when this subscription of the key began. The reducer reads a final of a
+   *  bucket that ended well before it as a REPLAYED one (a connect-time snapshot or a post-seed re-offer, never the bucket's
+   *  own close): reducer applyPush `REPLAY_LAG_SEC`. */
+  function _dispatchFrame(key, data, since = null) {
     const final = data?.final === true || data?.bar?.final === true
-    registry.dispatch(key, { type: final ? ACTION.PUSH_FINAL : ACTION.PUSH_BAR, key, event: data })
+    registry.dispatch(key, { type: final ? ACTION.PUSH_FINAL : ACTION.PUSH_BAR, key, event: data, ...(final && Number.isFinite(since) ? { since } : {}) })
   }
 
   /** The live-price feed's cumulative day volume for `sym` (or null). */
@@ -298,7 +301,7 @@ export function createLiveFeed({
   function _attach(key, session) {
     const p = parseKey(key)
     const off = []
-    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null } }
+    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: now() }
     if (!p || p.window) return a   // a replay slice has no live edge
     const sTf = streamTf(p)
     const sSess = streamSession(p, session)
@@ -326,7 +329,7 @@ export function createLiveFeed({
       off.push(stream.subscribe(p.sym, sTf, {
         session: sSess,
         onBar: (data) => {
-          if (!isDateTf(p.tf)) { _dispatchFrame(key, data); return }
+          if (!isDateTf(p.tf)) { _dispatchFrame(key, data, a.since); return }
           const b = data?.bar
           if (!b) return
           const t = finite(data.t_s) ? data.t_s : Math.floor(tMs(b.t) / 1000)
@@ -378,11 +381,12 @@ export function createLiveFeed({
   function _attachPushOnly(key, session) {
     const p = parseKey(key)
     const off = []
+    const since = now()
     if (p && !p.window && isIntradayTf(p.tf) && pushEnabled()) {
       off.push(stream.subscribe(p.sym, streamTf(p), {
         session: streamSession(p, session),
         ahead: true,
-        onBar: (data) => { if (!attached.has(key)) _dispatchFrame(key, data) },
+        onBar: (data) => { if (!attached.has(key)) _dispatchFrame(key, data, since) },
       }))
     }
     return { refs: 0, off }

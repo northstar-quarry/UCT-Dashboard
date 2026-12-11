@@ -1798,6 +1798,23 @@ function normFrame(ev, state) {
   }
 }
 
+/** (applyPush) the seconds a final's bucket must have ended before its key's subscription began to be a replay */
+export const REPLAY_LAG_SEC = 45
+function _replayed(action, f, state) {
+  const since = action?.since
+  return Number.isFinite(since) && bucketEnd(f.t, state) <= Math.floor(since / 1000) - REPLAY_LAG_SEC
+}
+/** The held closed row at `t` is a server row (binary search over the ascending bars). */
+function _restRowAt(state, t) {
+  const b = state.bars
+  let lo = 0, hi = b.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (b[mid].t === t) return b[mid].src === 'rest'
+    if (b[mid].t < t) lo = mid + 1; else hi = mid - 1
+  }
+  return false
+}
 function applyPush(state, action, ctx, isFinal) {
   const ev = action.event ?? action.payload
   if (isForeign(state, ev)) return state
@@ -1836,6 +1853,13 @@ function applyPush(state, action, ctx, isFinal) {
   // inside the sealed region).
   if ((last && f.t <= last.t) || (dev && f.t < dev.t)) {
     if (_inSpans(state, f.t)) return closed ? finalize(state, closed, ctx) : state
+    // ⛔ (2026-12-11, the market-hours sweep: 45 switches saw a closed bucket of today change volume after the first paint,
+    // some DOWN, NDSN_5 1257 -> 1060 -> 1257 within one switch) A REPLAYED FINAL NEVER REPLACES A SERVER ROW. A final of a
+    // bucket that ended REPLAY_LAG_SEC or more before this key's subscription began (`action.since`, liveFeed) is not that
+    // bucket's close: it is the stream's connect-time snapshot or post-seed re-offer, built from the vendor's aggregate,
+    // while /api/bars carries the live AM sum the session shows consistently (late prints arrive with the nightly settle).
+    // It still fills a row nobody holds, or one only a local copy holds. A frame with no `since` behaves exactly as before.
+    if (_replayed(action, f, state) && _restRowAt(state, f.t)) return closed ? finalize(state, closed, ctx) : state
     const row = { t: f.t, o: f.o, h: f.h, l: f.l, c: f.c, v: f.v, rev: f.rev, fin: final, src: final ? 'final' : 'push' }
     return finalize(state, { bars: mergeRows(state, [row]), ...closed }, ctx)
   }
