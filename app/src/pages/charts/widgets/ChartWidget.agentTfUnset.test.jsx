@@ -1,5 +1,5 @@
-// T-001 — the REAL ChartWidget's Agent door reports the main tab's STORED timeframe (`tfStored`, null = unset) and an Undo's
-// `tfUnset` drops the key again, so an Agent Undo / take-back leaves the layout's opts exactly as the member left them.
+// T-001 — the REAL ChartWidget's Agent door reports which stored opts keys the chart lacks (`absent`) and an Undo's `unset`
+// drops them again, so an Agent Undo / take-back leaves the layout's opts exactly as the member left them.
 import { render, act } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -54,22 +54,30 @@ beforeEach(() => { optsLog = []; try { sessionStorage.clear() } catch { /* */ } 
 
 const commit = (patch) => act(() => { expect(adapter().commit(patch)).toBe(true) })
 
-test('an unset timeframe reads as unset, and an unsetting Undo drops the key again', () => {
-  render(<Wrap initialOpts={{ settings: {} }} />)
-  expect(adapter().read()).toMatchObject({ tf: 'D', tfStored: null })
-  commit({ tf: '60' })
-  expect(api.opts.tf).toBe('60')
-  expect(adapter().read()).toMatchObject({ tf: '60', tfStored: '60' })
-  commit({ tf: 'D', tfUnset: true })
-  expect('tf' in api.opts).toBe(false)
-  expect(api.opts).toEqual({ settings: {} })
-  expect(adapter().read()).toMatchObject({ tf: 'D', tfStored: null })
+test('absent keys read as absent, and an Undo\'s unset drops them again (tf / settings / watermarkPos)', () => {
+  render(<Wrap initialOpts={{}} />)
+  expect(adapter().read()).toMatchObject({ tf: 'D', stored: null, watermarkPos: null, absent: ['tf', 'settings', 'watermarkPos'] })
+  commit({ tf: '60', settings: { logScale: true }, watermarkPos: { x: 0.2, y: 0.3, anchor: null } })
+  expect(api.opts).toEqual({ tf: '60', settings: { logScale: true }, watermarkPos: { x: 0.2, y: 0.3, anchor: null } })
+  expect(adapter().read().absent).toEqual([])
+  commit({ tf: 'D', settings: null, watermarkPos: null, unset: ['tf', 'settings', 'watermarkPos'] })
+  expect(api.opts).toEqual({})
+  expect(adapter().read()).toMatchObject({ tf: 'D', stored: null, absent: ['tf', 'settings', 'watermarkPos'] })
 })
 
-test('a stored timeframe reads as stored, and a plain write keeps it explicit (the default included)', () => {
-  render(<Wrap initialOpts={{ tf: 'W', settings: {} }} />)
-  expect(adapter().read()).toMatchObject({ tf: 'W', tfStored: 'W' })
-  commit({ tf: 'D' })
-  expect(api.opts).toEqual({ tf: 'D', settings: {} })
-  expect(adapter().read()).toMatchObject({ tf: 'D', tfStored: 'D' })
+test('stored keys read as stored, and a write without unset keeps them explicit (the default and null included)', () => {
+  render(<Wrap initialOpts={{ tf: 'W', settings: null, watermarkPos: null }} />)
+  expect(adapter().read().absent).toEqual([])
+  commit({ tf: 'D', settings: null, watermarkPos: null })
+  expect(api.opts).toEqual({ tf: 'D', settings: null, watermarkPos: null })
+})
+
+test('an added chart tab reports only the widget\'s watermarkPos, and never drops the main tab\'s keys', () => {
+  render(<Wrap initialOpts={{ tf: 'W', settings: { logScale: true }, chartTabs: [{ id: 't1', name: null, tf: 'D', color: 'B', settings: {} }], activeChartTab: 1 }} />)
+  const r = adapter().read()
+  expect(r.tabId).toBe('t1')
+  expect(r.absent).toEqual(['watermarkPos'])
+  commit({ tf: '60', unset: ['tf', 'settings'] })
+  expect(api.opts.tf).toBe('W')
+  expect(api.opts.settings).toEqual({ logScale: true })
 })

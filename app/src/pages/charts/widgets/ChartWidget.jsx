@@ -723,9 +723,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           return {
             chartId: r.chartId, tabId: r.tabId, groupKey: r.activeColor,
             symbol: r.symbol, tf: r.tf, cs: r.cs, stored: r.stored ?? null,
-            // T-001: the main tab's STORED timeframe (null = unset: it shows the default), so an Agent Undo leaves it unset.
-            // An added chart tab always stores its own (addChartTab), so it reports none.
-            ...(r.isMainTab ? { tfStored: r.opts?.tf || null } : {}),
+            // T-001: the keys this chart's STORED opts do not have, so an Agent Undo puts them back absent (never as the value
+            // they show). The main tab's tf / settings live in the widget's opts; an added chart tab's live in its own tab
+            // entry (addChartTab always writes both), so it reports only the widget's watermarkPos.
+            absent: (r.isMainTab ? ['tf', 'settings', 'watermarkPos'] : ['watermarkPos']).filter(k => !(k in (r.opts || {}))),
             watermarkPos: r.opts?.watermarkPos ?? null, canvasTheme: r.chartsTheme ?? null,
             // chartFeatures.companyPanel / earningsStrip: the widget's RAW opts.dock (null = never written). The dock is per
             // WIDGET, shared by every chart tab, so `dockTabs` says how many tabs show it.
@@ -789,8 +790,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             else if (r.activeExtra) next = { ...patchChartTab(o, r.activeExtra.id, tabPatch), ...widgetPatch }
             else return false
             if (hasDock && patch.dock == null) delete next.dock
-            // T-001: an Undo of a timeframe that was never stored drops the key again (the main tab only reports `tfStored`)
-            if (patch.tfUnset && r.isMainTab) delete next.tf
+            // T-001: an Undo puts never-stored keys back absent (a tab's tf / settings only on the main tab: an added tab reports
+            // only watermarkPos absent, so it is never asked to drop them)
+            for (const k of patch.unset || []) if (k === 'watermarkPos' || r.isMainTab) delete next[k]
             r.onOptsChange?.(next)            // ONE write for everything asked of this widget
           }
           if (patch.symbol) r.setGroupSym?.(r.activeColor, patch.symbol)
