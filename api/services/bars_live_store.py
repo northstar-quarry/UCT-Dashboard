@@ -2762,6 +2762,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
             expired = _pending_expire(cut)            # (P1) forgotten, never deleted
     with _lock:
         work = [(s_, "5") for s_ in sorted(_covered5)] + [(s_, "1") for s_ in sorted(_covered1)]
+    names = sorted({s_ for s_, _tf in work})         # ...every one, for the day's repairs below: a resumed pass's too
     already = _progress_load(ymd)                    # series a pass for this day settled before a restart
     resumed = [w for w in work if w in already]
     if resumed:
@@ -2880,7 +2881,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
         try:
             from api.services import halfday_gap
             if halfday_gap.gap_window(d.date()) is not None and ymd not in halfday_gap.done_days():
-                counts["halfday"] = halfday_gap.run_day(d.date(), sorted({s_ for s_, _tf in work}), _settle_take,
+                counts["halfday"] = halfday_gap.run_day(d.date(), names, _settle_take,
                                                         rederive=_settle_rederive)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] half-day gap %s failed: %s", ymd, e)
@@ -2889,7 +2890,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
     if SPIKE_REPAIR_ENABLED:
         try:
             from api.services import spike_repair
-            counts["spike"] = spike_repair.run_day(d.date(), sorted({s_ for s_, _tf in work}), _settle_take,
+            counts["spike"] = spike_repair.run_day(d.date(), names, _settle_take,
                                                    rederive=_settle_rederive)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] spike repair %s failed: %s", ymd, e)
@@ -2932,21 +2933,21 @@ def halfday_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
     return counts
 
 
-def spike_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
+def spike_backfill_step(now: Optional[datetime] = None, clock=None) -> Optional[dict]:
     """Repair the newest pending day of the last spike_repair.HISTORY_DAYS trading days (one per call), for every
-    covered ticker; None when none is pending."""
+    covered ticker; None when none is pending. With `clock` it stops, the day still pending, where it may no longer run
+    (`_halfday_backfill_due`: 04:00 ET on a trading day, or a settle)."""
     if not SPIKE_REPAIR_ENABLED:
         return None
     from api.services import spike_repair
     d = (now or datetime.now(_ET)).astimezone(_ET)
-    days = spike_repair.pending_days(d.date())
-    if not days:
-        return None
     with _lock:
         tickers = sorted(_covered5 | _covered1)
-    if not tickers:
+    days = spike_repair.pending_days(d.date(), covered=len(tickers))
+    if not days or not tickers:
         return None
-    counts = spike_repair.run_day(days[0], tickers, _settle_take, rederive=_settle_rederive)   # marks the day done
+    counts = spike_repair.run_day(days[0], tickers, _settle_take, rederive=_settle_rederive,   # marks the day done
+                                  stop=None if clock is None else lambda: not _halfday_backfill_due(clock()))
     _settle["spike_backfill"] = dict(counts, day=days[0].isoformat(), at=time.time())
     return counts
 
@@ -3372,7 +3373,7 @@ def _settle_loop() -> None:
                 pass                                  # a cut past-day pass was (re)started, or is waiting its turn
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
-                    spike_backfill_step(now)
+                    spike_backfill_step(now, clock=lambda: datetime.now(_ET))
             # the settled night's fill of the bars every ticker lacks (off unless BARS_NIGHT_FILL is set)
             from api.services import bars_night_fill as _night
             _ymd_due = _night.due(datetime.now(_ET))
