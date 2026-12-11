@@ -44,6 +44,11 @@ def test_THE_LINT_an_anchor_set_only_while_unset_is_a_first_event_latch():
     assert [x.code for x in door_lints.lints("js", src, "anchor at the most recent earnings report")] == ["first-event-latch"]
     moves = src.replace(" && s.a === undefined", "")                                        # CONTROL: re-anchors
     assert not door_lints.js_set_once(moves)
+    first = ("compute(bar) { const s = bar.state; const days = bar.data('EV-FRL-D0')\n"
+             "  if (s.anchor == null && days !== null) { s.anchor = bar.index; s.pv = 0 } }")               # round 5
+    assert door_lints.js_set_once(first)
+    init = "compute(bar) { const s = bar.state\n  if (s.n == null) { s.n = 0 } }"                       # CONTROL: init
+    assert not door_lints.js_set_once(init)
 
 
 def test_THE_RULE_a_skipped_pine_run_still_says_what_the_chart_does_not_draw(monkeypatch):

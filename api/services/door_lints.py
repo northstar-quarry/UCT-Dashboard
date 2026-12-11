@@ -50,7 +50,8 @@ FROM_HIGH_REPAIR = (
 LATEST_EVENT_REPAIR = (
     "\"The last / most recent\" event is the NEWEST one: the anchor moves to each new event when it happens (set the "
     "anchor and restart the sums on EVERY bar the event fires), never a flag that takes the first event on the chart "
-    "and stops. When the symbol has no such event, draw nothing for it and say so.")
+    "and stops. A read that counts from the latest event (days since the report) marks a new event on the bar it "
+    "returns to 0 or drops. When the symbol has no such event, draw nothing for it and say so.")
 
 
 #: (slice relative_strength-007, lane_specific-007) A SETTING THE CODE NEVER READS: the reply said "SPY, changeable" over
@@ -113,10 +114,15 @@ def js_set_once(source: str) -> bool:
     (`if (ev !== null && s.a === undefined) { s.a = bar.index ... }`), through `bar.state` or any alias of it."""
     owners = ["bar.state", "state"] + re.findall(r"\b(\w+)\s*=\s*bar\s*\.\s*state\b", source)
     own = "|".join(re.escape(o) for o in owners)
-    unset = rf"(?:{own})\s*\.\s*(\w+)\s*(?:===?\s*(?:undefined|null)|==\s*null)"
-    for m in re.finditer(rf"if\s*\(([^)]*?)&&\s*{unset}\s*\)\s*\{{([^}}]*)", source):
-        if re.search(rf"(?:{own})\s*\.\s*{re.escape(m.group(2))}\s*=(?!=)", m.group(3)):
-            return True
+    unset = re.compile(rf"(?:{own})\s*\.\s*(\w+)\s*(?:===?\s*(?:undefined|null)|==\s*null)|!\s*(?:{own})\s*\.\s*(\w+)\b")
+    for m in re.finditer(r"if\s*\(([^(){}]*(?:\([^()]*\)[^(){}]*)*)\)\s*\{([^}]*)", source):
+        cond, block = m.group(1), m.group(2)
+        if "&&" not in cond:
+            continue                                   # a plain "first time" initialisation, not an event's anchor
+        for u in unset.finditer(cond):
+            name = u.group(1) or u.group(2)
+            if re.search(rf"(?:{own})\s*\.\s*{re.escape(name)}\s*=(?!=)", block):
+                return True
     return False
 
 
