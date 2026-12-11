@@ -9,6 +9,9 @@
 //   H2 a series shorter than the full window: null; a replaced row: null
 //   E1 the highest-volume bar: a tick that makes the newest the highest equals the full walk; an equal volume later loses
 //   E2 the previous winner was the newest row: null
+//   F1 (review of #4888, L1) rows that are not frozen (the legacy cache, the bar store off): never a tail, always the full
+//   W1 (review, gap 1) the 252-bar window and the tie: a high over a bar 253 back, none under one 252 back, none at an equal
+//   W2 (review, gap 2) a newest bar that was a high, lowered: no longer one
 //   D1 through useNeighborFrames: a tick's session rows, highs and extremes equal the full derivations, and the tail ran
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { tailStart, sessionTail, hvcTail, hveTail } from './tailDerive'
@@ -123,6 +126,44 @@ describe('hvcTail', () => {
     const L = daily()
     const b = L.slice(); b[300] = Object.freeze({ ...b[300], v: 9e9 })
     expect(hvcTail(L, computeHVC(L), b)).toBe(null)
+  })
+})
+
+describe('the window and the frozen rows', () => {
+  // 400 rows of volume 1000; the newest (index 399) is the bar decided; its window is rows 147-398
+  const flat = (marks = {}) => Array.from({ length: 400 }, (_, i) => Object.freeze({ t: `R${String(i).padStart(4, '0')}`, o: 1, h: 2, l: 0.5, c: 1.5, v: marks[i] ?? 1000 }))
+  const withNewest = (rows, v) => [...rows.slice(0, -1), Object.freeze({ ...rows[rows.length - 1], v })]
+  const decide = (marks, v) => {
+    const prev = flat(marks)
+    const next = withNewest(prev, v)
+    const r = hvcTail(prev, computeHVC(prev), next)
+    expect(r, 'NON-VACUITY: it answered').not.toBe(null)
+    expect(arr(r), 'the full walk').toEqual(arr(computeHVC(next)))
+    return r.has(next[399].t)
+  }
+  it('W1 a high over a bar 253 back (outside the window); none under a bar exactly 252 back; none at an equal volume', () => {
+    expect(decide({ 146: 5000 }, 3000), 'the 5000 is 253 back: outside the window').toBe(true)
+    expect(decide({ 147: 5000 }, 3000), 'the 5000 is 252 back: inside').toBe(false)
+    expect(decide({ 300: 3000 }, 3000), 'equal to the window max: not a high').toBe(false)
+  })
+  it('W2 a newest bar that was a high, lowered: no longer one', () => {
+    const prev = withNewest(flat(), 9000)
+    const s1 = computeHVC(prev)
+    expect(s1.has(prev[399].t), 'NON-VACUITY: it was a high').toBe(true)
+    const next = withNewest(prev, 900)
+    const r = hvcTail(prev, s1, next)
+    expect(r.has(next[399].t)).toBe(false)
+    expect(arr(r)).toEqual(arr(computeHVC(next)))
+  })
+  it('F1 rows that are not frozen (the legacy cache, the bar store off) never take a tail', () => {
+    const loose = daily().map((b) => ({ ...b }))           // the same values, not frozen
+    const b = [...loose.slice(0, -1), { ...loose[loose.length - 1], v: 1 }]
+    expect(tailStart(loose, b)).toBe(-1)
+    expect(hvcTail(loose, computeHVC(loose), b)).toBe(null)
+    expect(hveTail(loose, highestVolumeBar(loose), b)).toBe(null)
+    const a = fiveMin().map((x) => ({ ...x })); const p = P()
+    const { full, note } = noteOf(a, p)
+    expect(sessionTail(a, full, note, [...a.slice(0, -1), { ...a[a.length - 1], c: 1 }], p)).toBe(null)
   })
 })
 

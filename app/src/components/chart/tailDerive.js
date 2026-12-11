@@ -22,6 +22,10 @@ export function tailStart(prev, rows) {
   if (!Array.isArray(prev) || !Array.isArray(rows) || !prev.length) return -1
   const s = prev.length - 1
   if (rows.length < prev.length || rows.length - prev.length > TAIL_MAX_NEW) return -1
+  // ⛔ (review of #4888, L1) ONLY ROWS PROVABLY FROZEN: the bar store's rows are (reducer freezeBar), the legacy cache's (the
+  // bar store off, uct.barStore) are not, and an unfrozen row edited in place would make a reused prefix stale. The oldest
+  // row and the newest reused one are checked (rows of one source are frozen alike)
+  if (!Object.isFrozen(rows[0]) || (s > 0 && !Object.isFrozen(rows[s - 1]))) return -1
   for (let i = 0; i < s; i++) if (rows[i] !== prev[i]) return -1
   return s
 }
