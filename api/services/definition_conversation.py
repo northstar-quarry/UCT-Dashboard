@@ -16624,7 +16624,10 @@ _CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|
 #: ("the original settings", "my old inputs"), singular or plural
 _EDIT_REF = re.compile(
     r"\b(?:it|its|it's|itself|this|that|these|those|them|"
-    r"(?:the|my|your|its|their|our|these|those|this|that|all(?:\s+(?:the|my|your))?)\s+(?:[a-z][a-z-]*\s+){0,2}?"
+    # ⭐ (2026-12-11, 1,200-idea eval class #15: "extend each box to session close" was asked "change or new?") "each",
+    # "every" and "both" point at the script's own parts too
+    r"(?:the|my|your|its|their|our|these|those|this|that|each|every|both|all(?:\s+(?:the|my|your))?)\s+"
+    r"(?:[a-z][a-z-]*\s+){0,2}?"
     r"(?:script|indicator|study|code|lines?|plots?|labels?|colou?rs?|lengths?|periods?|lookbacks?|settings?|inputs?|"
     r"thresholds?|deviations?|percent(?:age)?s?|bands?|markers?|arrows?|shapes?|fills?|backgrounds?|panes?|levels?|"
     r"signals?|titles?|names?|widths?|styles?|texts?|tables?|box(?:es)?|alerts?|logic|rules?|calculations?|"
