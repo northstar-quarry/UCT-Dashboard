@@ -90,6 +90,9 @@ const ARMED_COMMITTED = Object.freeze([
   'scalping-strategy-with-williams-r-macd-and-sma-1-minute-only__e247952471',
   'stop-loss-and-take-profit-in-example__YlblCbts4x',
   'supertrend-strategy__rcRbtoBiKG',
+  // ⭐ D12c (engine 105, 2026-12-11): a v4 `strategy()` stating neither margin runs at margin 0 (16 of 16 shapes read
+  // back 0 / 0); its declaration (title, overlay, pyramiding, commission value) was no witnessed shape before
+  'vwap-fibo-dev-extensions-strategy__mR2vfyGjUv',
 ])
 
 /** ⭐⭐ (2026-11-18, `strategy-decl` admitted) THE COMMITTED STRATEGIES THE SERVER ADMITS BY CAPABILITY: every capability
