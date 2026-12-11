@@ -250,6 +250,7 @@ class IngestRuntime:
         self._sym_routes: dict = {}              # sym -> [client]
         self._client_view: dict = {}             # client_id -> (keys, syms) already snapshotted
         self._added_ref: dict = {}               # (client_id, sym, key) -> the symbol's trade-time mark when it was added
+        self._resuming: set = set()              # client_ids whose connection has not applied its first `desired` yet
         self._price_dirty: set = set()
         self._price_sent: dict = {}              # (client_id, sym) -> last price dict offered
         self._pool: Optional[ThreadPoolExecutor] = None
@@ -391,6 +392,19 @@ class IngestRuntime:
             self._wm_last.pop(cid, None)
             for k in [k for k in self._price_sent if k[0] == cid]:
                 del self._price_sent[k]
+            for k in [k for k in self._added_ref if k[0] == cid]:
+                del self._added_ref[k]
+            self._resuming.add(cid)
+        # ⛔ (2026-12-11 review) RESUMED KEYS ARE NEVER SKIPPED. A key this connection holds from its hello (the leased set
+        # of a reconnect to this process) or from its FIRST `desired` (feed_client sends the pod's whole set right after
+        # hello: a reconnect, to this process or to a NEW one after a deploy, crash or failover) is a key the pod already
+        # desired before. Its mirror was reset with the new epoch, and a new process's minute map is all seeded, so the
+        # skip would drop every bucket that closed while ingest was away. Only a key a LATER `desired` / patch adds is a
+        # browser's new subscription: that one skips the old seeded-only finals (`_added_ref`). When unsure, not skipped:
+        # this needs nothing from feed_client, so any mix of versions is safe.
+        resumed = cid in self._resuming
+        if not fresh:
+            self._resuming.discard(cid)   # the first call after hello is the connection's first `desired`
         old_keys, old_syms = self._client_view[cid]
         self._client_view[cid] = (keys, syms)
         gone_keys = old_keys - keys
@@ -410,7 +424,10 @@ class IngestRuntime:
         for sym, key in added:
             tf, sess = fp.KEY_SPEC[key]
             held = sym in self._seed_hold and self._holding(sym)
-            self._added_ref[(cid, sym, key)] = self.bc.hwm_ms(sym)
+            if resumed:
+                self._added_ref.pop((cid, sym, key), None)
+            else:
+                self._added_ref[(cid, sym, key)] = self.bc.hwm_ms(sym)
             for bar in self._snapshot_for(cid, sym, key, tf, sess):
                 if held and not bar.get("final"):
                     continue                  # partial: the seed's _reoffer sends it
@@ -438,6 +455,7 @@ class IngestRuntime:
         if self._routes.get(cid) is client:
             del self._routes[cid]
             self._client_view.pop(cid, None)
+            self._resuming.discard(cid)
             for k in [k for k in self._added_ref if k[0] == cid]:
                 del self._added_ref[k]
             self._wm_forget(lambda c, s, k: c == cid)

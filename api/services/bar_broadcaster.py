@@ -927,10 +927,12 @@ class BarBroadcaster:
             st = _Minute()
             mins[m] = st
         self._bump_hwm(sym, t)
+        # the live feed saw this minute: a seeded minute (auth) is no longer seeded-only either, so its bucket is sent as
+        # before (snapshot_bars `skip_seeded_before_ms`: clearing it can only send more, never hide a bucket)
+        st.seed_only = False
         if st.auth:
             st.last_ts = t if st.last_ts is None else max(st.last_ts, t)
             return None   # the AM / completed REST bar for this minute already includes it
-        st.seed_only = False   # the live feed saw this minute
         self._fold_trade(st, t, p, s, hl_ok, last_ok, vol_ok)
         return m
 
