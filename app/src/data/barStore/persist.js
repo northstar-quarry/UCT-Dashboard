@@ -1049,8 +1049,8 @@ export function createPersist({
     const p = parseKey(key)
     if (!p || p.window) return _hydrateMem(key)
     const cur = registry.peek(key)
-    let m = null
-    try { m = IO.memPeekEntry(p.sym, p.cacheTf) } catch { m = null }
+    // (a record that cannot be read throws, as `_hydrateMem`'s own read did: the hydrate fails, persist.warmQuiet R9)
+    const m = IO.memPeekEntry(p.sym, p.cacheTf)
     const payload = m?.bars?.length && !localCopyAddsNothing(cur, m.bars) ? decodeEntry(key, m) : null
     let dev = null
     if (_devKey(p) && _deviceMay(cur)) {
