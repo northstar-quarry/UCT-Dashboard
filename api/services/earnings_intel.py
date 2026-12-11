@@ -95,7 +95,7 @@ _log = logging.getLogger(__name__)
 # period (they landed one quarter early: MMC, BK, SNDK, COST printed one quarter twice);
 # a feed that reports in another currency than its estimates (TSM: USD history, TWD
 # consensus) is scaled; growth never crosses EPS bases; four forward quarters.
-_KIND = "earnings_intel_v13"
+_KIND = "earnings_intel_v14"
 _STALE_MAX = 45 * 86400
 # A build that came back without its quarterly series is held only this
 # long, and never written to disk, so a transient provider failure costs
@@ -348,6 +348,10 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
             fy, fq = placed.get("fiscal_year"), placed.get("fiscal_quarter")
             if not fy or not fq:
                 continue
+            # A quarter that has not ended has no result (CorVel: a December quarter "reported" by
+            # Finnhub on the 10th, an older one under the wrong date).
+            if str(placed.get("period_end") or "") >= date.today().isoformat():
+                continue
             row = {
                 "fiscal_year": fy, "fiscal_quarter": fq,
                 "period_end": placed.get("period_end"),
@@ -414,13 +418,6 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
     if collisions:
         _log.info("earnings_intel %s: %d report(s) collided onto an occupied fiscal quarter",
                   sym, collisions)
-    # Finnhub can list a company's last result again under the quarter it has not reported yet
-    # (AVGO: Q3's $3.91 as "Q4", hours before Q4 came out).
-    if rows:
-        last = max(rows)
-        before = rows.get(_prev_fiscal(*last))
-        if rows[last]["_rank"] == 1 and before and before.get("eps_actual") == rows[last]["eps_actual"]:
-            del rows[last]
     return rows
 
 
@@ -597,6 +594,33 @@ def _history_scale(tier1: dict, tier2: dict) -> dict | None:
     if 0.5 <= rev <= 2.0 and not (steady and abs(rev - 1) > 0.03):
         return None
     return {"rev": rev, "eps": _median(ratios("eps_actual"))}
+
+
+def _other_sales(row: dict, filed: dict | None) -> bool:
+    a, b = row.get("revenue_actual"), (filed or {}).get("revenue_actual")
+    return bool(a and b and abs(a / b - 1) > 0.02)
+
+
+def _correct_sales(tier1: dict, tier2: dict) -> None:
+    """Put right a lone wrong figure in the feed, in place.
+
+    The feed's sales and the filed ones differ for good reasons at some companies (an insurer's
+    investment gains, Deere's finance arm), and there they differ every quarter. Where they agree
+    in every other quarter, the one that does not is an error (Ford: 48.3 billion against 43.3
+    filed), and the filing is right. So is a forecast repeated from the quarter beside it wrong."""
+    gap = {}
+    for k in set(tier1) & set(tier2):
+        a, b = tier1[k].get("revenue_actual"), tier2[k].get("revenue_actual")
+        if a and b and b > 0:
+            gap[k] = abs(a / b - 1)
+    wrong = [k for k, g in gap.items() if g > 0.05]
+    if len(wrong) == 1 and len(gap) >= 5 and sum(g <= 0.01 for g in gap.values()) >= 0.75 * (len(gap) - 1):
+        tier1[wrong[0]]["revenue_actual"] = tier2[wrong[0]]["revenue_actual"]
+    for k in tier1:
+        nxt = tier1.get((k[0], k[1] + 1) if k[1] < 4 else (k[0] + 1, 1)) or {}
+        est = tier1[k].get("revenue_estimate")
+        if est and est >= 1e6 and est == nxt.get("revenue_estimate"):
+            tier1[k]["revenue_estimate"] = None
 
 
 def _rescale_estimates(estimates: list, scale: dict | None, full: dict) -> bool:
@@ -812,6 +836,13 @@ def _build(sym: str) -> dict:
     # the diluted figure).
     tier1 = {k: r for k, r in tier1.items()
              if not (r.get("eps_basis") == "gaap" and k in tier2)}
+    # A row nobody forecast, in a quarter whose filed sales are another figure, is another quarter's
+    # (SNDK before it was spun off: "reports" dated on the quarters' own last days).
+    if len(tier1) > 1 and not _history_scale(tier1, tier2):
+        tier1 = {k: r for k, r in tier1.items() if r.get("eps_estimate") is not None
+                 or r.get("revenue_estimate") is not None or r.get("eps_basis") == "gaap"
+                 or not _other_sales(r, tier2.get(k))}
+    _correct_sales(tier1, tier2)
     scale = _history_scale(tier1, tier2)
     if scale:
         try:
@@ -854,13 +885,18 @@ def _build(sym: str) -> dict:
     ordered = sorted(merged.values(),
                      key=lambda q: (q["fiscal_year"], q["fiscal_quarter"]), reverse=True)
     used = ("fmp/finnhub" if tier1 else _statement_source(statements) if tier2 else None)
+    # A symbol used again: the company before it ends at a gap of a year or more (SUNC: 2018, then 2025).
+    for n, (a, b) in enumerate(zip(ordered, ordered[1:])):
+        if (a["fiscal_year"] - b["fiscal_year"]) * 4 + a["fiscal_quarter"] - b["fiscal_quarter"] > 4:
+            ordered = ordered[:n + 1]
+            break
     quarters = ordered[:_QUARTERS_BACK]
     for q in quarters:
         q["label"] = fiscal_label(q.get("fiscal_year"), q.get("fiscal_quarter"))
 
     # ── year-over-year against the SAME fiscal quarter ──────────────────────
     # The YoY partner may sit outside the 12 we return, so index the full merge.
-    full = {(q["fiscal_year"], q["fiscal_quarter"]): q for q in merged.values()}
+    full = {(q["fiscal_year"], q["fiscal_quarter"]): q for q in ordered}
     for q in quarters:
         prior = full.get(_year_ago_fiscal(q["fiscal_year"], q["fiscal_quarter"]))
         eps_yoy, eps_note = _yoy(q.get("eps_actual"), prior.get("eps_actual") if prior else None)
