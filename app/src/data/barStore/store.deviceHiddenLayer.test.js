@@ -5,7 +5,13 @@
 //   H2 a shown chart's does not (the saved copy it shows is never replaced under the member), nor does a press's read
 //   H3 a key BOTH a shown chart and a hidden layer hold is seen: no read; the shown chart gone, the hidden layer's key reads
 //   H4 a layer that is hidden (setHidden) is counted out, one that is shown again counted in
+//   H5 the hidden layer's reader (useBarSnapshot on a current layer) draws the joined copy at the next quiet moment, though
+//      it drew a change just before (its re-renders are rate limited: forwardWhileCurrent's gap), so a press finds it current
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { createElement } from 'react'
+import { renderHook, act } from '@testing-library/react'
+import { useBarSnapshot } from './useBarSnapshot'
+import { BoardVisibilityContext, createBoardVisibility, HIDDEN_QUIET_MS, HIDDEN_FEED_MIN_GAP_MS, __resetHiddenFeedForTests } from '../../components/chart/boardVisibility'
 import { createBarStore } from './index'
 import { keyOf, ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -36,8 +42,8 @@ afterEach(() => { vi.useRealTimers(); setDeviceWmNamed(false) })
 function boot() {
   const got = rows(GOOD)
   const hit = { n: 30, rows: got, through: THROUGH, savedAt: THROUGH * 1000, formingT: got[29].t, lastT: got[29].t, wholeFrom: got[0].t, historyRev: 6 }
-  const dev = { copy: hit }
-  const device = { peek: vi.fn(() => null), read: vi.fn(async () => dev.copy) }
+  const dev = { copy: hit, wait: null }
+  const device = { peek: vi.fn(() => null), read: vi.fn(async () => { if (dev.wait) await dev.wait; return dev.copy }) }
   const store = createBarStore({
     request: vi.fn(() => new Promise(() => {})), device, history: null,      // the server never answers: only the device moves it
     io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
@@ -102,5 +108,31 @@ describe('a key only a hidden layer holds: the device read goes', () => {
     expect(w.store.peek(K).source).toBe('device')
     expect(w.closes()).toEqual(good)
     off(); w.store.dispose()
+  })
+  it("H5 the hidden layer's reader draws the joined copy at the next quiet moment, inside its gap", async () => {
+    __resetHiddenFeedForTests()
+    const w = boot()
+    let land
+    w.dev.wait = new Promise((r) => { land = r })                      // the device's read is out
+    const vis = createBoardVisibility({ layer: true, current: true })
+    vis.set('hidden')
+    const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: vis }, children)
+    const view = renderHook(() => useBarSnapshot(K, { store: w.store, wake: 'base' }), { wrapper })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10) })
+    expect(w.device.read, "NON-VACUITY: the hidden layer's subscribe asked the device").toHaveBeenCalledTimes(1)
+    expect(view.result.current?.source).toBe('idb')
+    // a change it draws (a later save of the same copy): that rate-limited re-render starts the gap
+    act(() => { w.store.registry.dispatch(K, { type: ACTION.IDB_HIT, key: K, gen: w.store.registry.getSnapshot(K).gen, payload: { sym: 'AAA', bars: rows((i) => (i === 29 ? 44 : OLD(i))), saved_at: NOW - 3600e3, history_rev: 5, cache_key: 'k2' } }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(HIDDEN_QUIET_MS + 20) })
+    const drawn = view.result.current
+    expect(drawn, 'NON-VACUITY: the change was drawn').toBe(w.store.getBaseSnapshot(K))
+    expect(drawn.source).toBe('idb')
+    // the device's copy lands and joins, well inside the gap
+    await act(async () => { land(); await vi.advanceTimersByTimeAsync(5) })
+    expect(w.store.peek(K).source, 'NON-VACUITY: it joined').toBe('device')
+    await act(async () => { await vi.advanceTimersByTimeAsync(HIDDEN_QUIET_MS + 20) })
+    expect(view.result.current?.source, `drawn at the next quiet moment, not after the gap (${HIDDEN_FEED_MIN_GAP_MS} ms)`).toBe('device')
+    expect(view.result.current).toBe(w.store.getBaseSnapshot(K))
+    view.unmount(); w.store.dispose()
   })
 })
