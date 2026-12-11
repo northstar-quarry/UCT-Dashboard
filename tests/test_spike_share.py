@@ -230,7 +230,7 @@ def test_each_published_day_is_applied_once_and_a_missing_one_is_asked_again(sto
     assert applied == [YMD] and len(asked) == spike_share.DAYS_BACK
     asked.clear()
     spike_share.run_due(now, get=get)
-    assert applied == [YMD] and YMD not in asked and len(asked) == spike_share.DAYS_BACK - 1
+    assert applied == [YMD] and len(asked) == spike_share.DAYS_BACK, "read again (a changed digest re-applies), not applied"
 
 
 # ── the extended-hours packs ──────────────────────────────────────────────────────────────────────────────────────────
