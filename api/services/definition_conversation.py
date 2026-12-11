@@ -15904,6 +15904,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    house=door_spec.house_calls(spec_handle))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
+    # ⭐⭐ (2026-12-11, picture round 6) what the picture review did, in counts and scores only (never a picture, never
+    # a word of the comparer's): beside the turn's usage, so a run's latency can be read by its cause
+    picture_said = {k: trace[k] for k in PICTURE_TRACE_KEYS if k in trace}
+    if picture_said and isinstance(result.get("usage"), dict):
+        result["usage"]["picture"] = picture_said
     logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
                           latency_ms=latency_ms, learned=trace)
     data_gap_filed(result, logged)                                     # ⭐⭐ H3: the data request is that row
@@ -16686,6 +16691,18 @@ _BARE_SETTING = re.compile(r"^\W*(?:to\s+|at\s+|use\s+)?-?\d+(?:\.\d+)?\s*(?:%|p
                            r"candles?|x|times|atr|sd|std)?\W*$", re.I)
 _NAME_STOP = frozenset({"the", "and", "with", "for", "from", "over", "under", "line", "lines", "indicator", "script",
                         "study", "pasted", "your", "my", "new", "show", "plot", "chart", "price", "pane", "on", "of"})
+#: ⭐⭐ (2026-12-11) a follow-up that opens with a verb that changes a RULE of what is on screen
+_EDIT_OPEN = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+|just\s+)*(?:allow|stop|merge|flag|cap|"
+    r"limit|keep|ignore|require|exclude|skip|wait|start|end|count|filter|combine|split|cut|clip|trim|treat|let|"
+    r"tighten|loosen|relax|lag|lead|delay|anchor|reanchor|re-anchor|recalculate|recount|sort|group|dedupe|"
+    r"deduplicate)\b", re.I)
+#: ... or answers the door's own question ("ok then just make your best guess", "your call", "go ahead")
+_ANSWER_CUE = re.compile(r"\b(?:best\s+guess|your\s+call|go\s+ahead|you\s+(?:choose|decide|pick)|whatever\s+you\s+"
+                         r"think|sounds\s+good|do\s+that|do\s+it)\b", re.I)
+_HAS_NUMBER = re.compile(r"\d")
+#: a follow-up this short that carries a number ("flag above 2", "8-25%") is a setting of the script on screen
+SHORT_EDIT_WORDS = 8
 CARRIED_ASK_REPLY = ("Is this a change to “{name}”, or a new indicator? Nothing changed yet. Say “change it to …” to "
                      "change this script, or “a new indicator: …” to start a new one.")
 PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet, so nothing changed. Describe the "
@@ -16850,6 +16867,13 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_EDIT
         if _names_another_indicator(words, chart, can_add):
             return CARRIED_NEW
+        if _EDIT_OPEN.match(words) or _ANSWER_CUE.search(words) or (_HAS_NUMBER.search(words)
+                                                                   and len(words.split()) <= SHORT_EDIT_WORDS):
+            # ⭐⭐ (2026-12-11, 1,200-idea eval "follow-up not applied": drawing_set-026 "allow 8-25%", -028 "stop at
+            # 50%", -030 "merge adjacent boxes", session_seasonal-024 "flag above 2", wild-001 "ok then just make your
+            # best guess") a short follow-up that names nothing else and opens with a rule verb, carries a number, or
+            # answers the door's own question is about the script on screen: never the change-or-new question
+            return CARRIED_EDIT
         return CARRIED_ASK
     except Exception:                              # noqa: BLE001 -- the edit, as before
         logger.exception("[converse] the carried-intent read failed")
@@ -17185,6 +17209,36 @@ def _picture_compare(picture: Any, built: Any, chart: Any, **kw: Any) -> Any:
     return picture_compare.compare(picture, built, chart, **kw)
 
 
+#: ⭐⭐ (round 6) the picture review's trace entries carried into the turn's usage (counts, scores, reasons only)
+PICTURE_TRACE_KEYS = ("picture_repair", "picture_compare", "picture_compare_skipped", "picture_formula_to_js",
+                      "picture_left", "picture_unread")
+
+
+def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str, Any],
+                          cancelled: Optional[threading.Event] = None) -> Any:
+    """⭐⭐ (2026-12-11, picture round 6) A formula build of a picture compared with the picture (`compare`); a low score
+    (`picture_compare.low`) with room for a call builds it again in the JavaScript lane (``js()``), whose build replaces
+    the formula's only when it built a script. Anything else is returned as it is. Never raises."""
+    from api.services import picture_compare as pc
+    try:
+        if (not isinstance(result, Mapping) or not result.get("ok") or result.get("disposition") not in (None, "change")
+                or not callable(compare) or not another_call_fits()
+                or (cancelled is not None and cancelled.is_set())):
+            return result
+        diff = compare(result)
+        if not pc.low(diff) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):
+            return result
+        trace["picture_formula_to_js"] = {"score": diff.get("score")}
+        written = js()
+        if isinstance(written, Mapping) and written.get("ok") and isinstance(written.get("script"), Mapping):
+            trace["picture_formula_to_js"]["kept"] = True
+            return written
+        return result
+    except Exception:                              # noqa: BLE001 -- the formula build stands
+        logger.exception("[converse] the formula picture check failed")
+        return result
+
+
 def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
                    cancelled: Optional[threading.Event] = None, plan: Any = None, compare: Any = None) -> Any:
     """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
@@ -17205,16 +17259,26 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         missing = pp.missing_parts(parts, source)
         # ⭐⭐ (2026-12-10, picture round 5) BOTH SIDES OF A PAIR, a check sent with the missing parts to the one repair
         sides = pp.symmetry_findings(source, words, plan)
-        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
+        # ⭐⭐ (2026-12-11, picture round 6) the PICTURE's parts (read before the build) whose kind the source never draws
+        unshown = pp.plan_missing_findings(source, plan, words)
+        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
+                    + unshown)
         # ⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: the build drawn next to the member's picture, made only
-        # while the repair it feeds still fits the turn
+        # while the repair it feeds still fits the turn. ⭐⭐ (round 6, the turn's time) not made when every part the
+        # picture shows is settled by its presence and the checks above agree; a compare ALONE sends the build to the
+        # repair only when it scores under `picture_compare.REPAIR_BELOW`
         from api.services import picture_compare as pc
         stopped = cancelled is not None and cancelled.is_set()
-        diff = compare(result) if callable(compare) and not stopped and another_call_fits() else None
-        findings += pc.findings(diff)
+        agreed = not missing and not findings and pp.plan_settled_by_presence(plan)
+        if agreed and callable(compare):
+            trace["picture_compare_skipped"] = "agreed"
+        diff = (compare(result) if callable(compare) and not agreed and not stopped and another_call_fits()
+                else None)
+        compared = pc.findings(diff) if (missing or findings or pc.low(diff)) else []
+        findings += compared
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
             trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
-                                       "compared": bool(pc.findings(diff))}
+                                       "unshown": len(unshown), "compared": bool(compared)}
             again = redo(pp.repair_note(missing, findings),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
@@ -17223,7 +17287,8 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
                 repaired = {**again, "parts": again.get("parts") or parts}
                 # the better of the two by the comparer's score, when there is room to compare the repair too
                 first_score = diff.get("score") if isinstance(diff, Mapping) else None
-                second = compare(repaired) if callable(compare) and first_score is not None else None
+                second = (compare(repaired) if callable(compare) and first_score is not None and pc.recheck_enabled()
+                          else None)
                 second_score = second.get("score") if isinstance(second, Mapping) else None
                 if second_score is not None and second_score < first_score:
                     trace["picture_repair"]["kept"] = False
@@ -17666,6 +17731,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      bench_empty=True, picture=picture)
+    if picture and js_open and _view_is_empty(view):
+        # ⭐⭐ (2026-12-11, picture round 6) A FORMULA BUILD OF A PICTURE IS LOOKED AT TOO: rendered beside the picture,
+        # and one scoring under `picture_compare.REPAIR_BELOW` is built again in the JavaScript lane (with its own
+        # picture review); the formula build stands when that does not build
+        result = formula_picture_check(result, compare, js, trace=trace, cancelled=cancelled)
     if own:
         # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
         # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in

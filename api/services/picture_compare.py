@@ -12,9 +12,15 @@ compared too and the better of the two (by the comparer's score) is kept.
 * BOUNDED: skipped when fewer than `MIN_LEFT_S` seconds remain in the turn; its own timeout is capped to the time left.
 * The picture is the member's (already through `picture_content`'s gates); the render lives in memory for this call
   and is never stored or logged. Charged in the turn's ledger like every call.
-* What the self-check engines run here alone: a JavaScript build without other-symbol / timeframe / data reads, a Pine
-  build the chart door computes on its host lane and that draws no objects (that engine answers neither colours nor
-  where a box, line, label or table is: the comparer is told to leave colours out, and a drawing script is not compared).
+* What the self-check engines run here: a JavaScript build, its declared other-symbol / timeframe / data reads supplied
+  from the store as its self-check supplies them (round 6); a Pine build the chart door computes on its host lane, its
+  boxes, lines, labels and tables PLACED by the bundle (round 6, `doorVerifyDrawings.placedOf`). That engine answers no
+  plot colours, so the comparer is told to leave colours out.
+* ROUND 6, THE TURN'S TIME: a picture whose parts are all settled by presence and all drawn is not compared
+  (`picture_parts.plan_settled_by_presence`); a compare alone sends a build to the repair only when its score is under
+  `REPAIR_BELOW`; the repaired build is not compared again unless `RECHECK_FLAG` is "1". Cheaper comparers were
+  measured (round 6, 18 pictures): Sonnet 5 saved about 1 s a call and agreed with Opus at r = 0.66; Haiku 4.5 was
+  slower here and agreed at r = 0.45. The door's own model stays.
 Never raises: None when it cannot compare."""
 from __future__ import annotations
 
@@ -35,6 +41,30 @@ COMPARE_EFFORT = "low"
 TOOL_NAME = "list_visual_differences"
 DIFFS_MAX = 6
 DIFF_CHARS = 160
+
+
+#: ⭐⭐ (round 6) a compare with no other finding sends the build to the repair only under this score (env override)
+REPAIR_BELOW_ENV = "PICTURE_COMPARE_REPAIR_BELOW"
+REPAIR_BELOW_DEFAULT = 40
+#: ⭐⭐ (round 6) the repaired build compared again (the better kept): off unless "1" (it cost a call on every repair)
+RECHECK_FLAG = "PICTURE_COMPARE_RECHECK"
+
+
+def repair_below() -> int:
+    try:
+        return int(os.environ.get(REPAIR_BELOW_ENV, REPAIR_BELOW_DEFAULT))
+    except ValueError:
+        return REPAIR_BELOW_DEFAULT
+
+
+def recheck_enabled() -> bool:
+    return os.environ.get(RECHECK_FLAG, "0").strip() == "1"
+
+
+def low(diff: Optional[Mapping[str, Any]]) -> bool:
+    """A compare whose score is under `repair_below` (a compare with no score is never low)."""
+    score = diff.get("score") if isinstance(diff, Mapping) else None
+    return isinstance(score, int) and score < repair_below()
 
 
 def enabled() -> bool:
@@ -66,11 +96,6 @@ SYSTEM = ("You compare two pictures of a trading indicator: FIRST the member's p
 NO_COLOURS = " The render's colours are placeholders: list no colour difference."
 
 
-#: a Pine script that draws objects: the door-verify bundle answers how many, never where, so its render would show
-#: none of them and the comparer would call every one missing. Not compared.
-_PINE_DRAWS = re.compile(r"\b(?:box|line|label|table|polyline|linefill)\.new\s*\(")
-
-
 def _bars(chart: Any) -> tuple:
     """``(bars, (sym, tf) or None)``: the chart's own bars, or the sandbox's probe bars when there is no chart."""
     from api.services import door_self_verify as dsv
@@ -80,41 +105,85 @@ def _bars(chart: Any) -> tuple:
     return (bars, where) if len(bars) >= 30 else (sjs._probe_bars(260), None)
 
 
+def _js_supply(source: str, where: Optional[tuple]) -> Optional[Any]:
+    """⭐⭐ (2026-12-11, picture round 6) THE READS A JAVASCRIPT BUILD DECLARES (other symbols, other timeframes, UCT data),
+    supplied from the server's store as its self-check supplies them (`door_self_verify.js_supply`, the alert lane's own
+    value functions): ``rows -> ssl.run keyword arguments``, ``{}`` for a build that declares none, None when a read
+    cannot be supplied here (or there is no chart to read them for). Never raises."""
+    from api.services import door_self_verify as dsv
+    from api.services import script_js_conversation as sjs
+    try:
+        if not (sjs.declared_data(source) or sjs.declared_symbols(source) or sjs.declared_timeframes(source)):
+            return lambda rows: {}
+        return dsv.js_supply(source, where[0], where[1]) if where is not None else None
+    except Exception:                                  # noqa: BLE001 -- a read not supplied: not compared
+        return None
+
+
+#: ⭐⭐ (round 6) the most placed drawings a Pine render asks the bundle for (`doorVerifyDrawings.placedOf`)
+PINE_PLACED_MAX = 300
+
+
+def _run_formula(result: Any, chart: Any) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (round 6) a FORMULA build (its patch, `envelope`) run as its self-check runs it: the builder's own `applyTurn`
+    and `computeHeadless` in the door-verify bundle, on the chart's bars. That engine answers no colours. Or None."""
+    from api.services import door_verify_engine as dve
+    env = result.get("envelope") if isinstance(result, Mapping) else None
+    if not isinstance(env, Mapping) or not env.get("ops") or not dve.available():
+        return None
+    bars, where = _bars(chart)
+    if where is None:
+        return None
+    answer = dve.run({"lane": "formula", "envelope": dict(env), "bars": dve.chart_bars(bars), "sym": where[0],
+                      "tf": where[1], "cut": 0})
+    if not answer or not answer.get("ok"):
+        return None
+    meta = dict(answer.get("meta") or {})
+    if meta.get("pane") == "pane":
+        meta["pane"] = "own"
+    return {"bars": bars, "meta": meta, "columns": answer.get("columns") or {}, "drawings": None, "colours": False}
+
+
 def _run(result: Mapping[str, Any], chart: Any) -> Optional[Dict[str, Any]]:
     """The build run as its self-check runs it: ``{bars, meta, columns, drawings, colours}``, or None."""
-    from api.services import script_js_conversation as sjs
     from api.services import script_server_lane as ssl
     script = result.get("script") if isinstance(result, Mapping) else None
     if not isinstance(script, Mapping):
-        return None
+        return _run_formula(result, chart)
     if result.get("turn") == "js":
         source = script.get("source")
         if not isinstance(source, str) or not ssl.available():
             return None
-        if sjs.declared_data(source) or sjs.declared_symbols(source) or sjs.declared_timeframes(source):
+        bars, where = _bars(chart)
+        supply = _js_supply(source, where)
+        if supply is None:
             return None
-        bars, _ = _bars(chart)
         try:
-            run = ssl.run(source, bars, raw_drawings=True)
+            run = ssl.run(source, bars, raw_drawings=True, **supply(bars))
         except ssl.ScriptRefused:
             return None
         return {"bars": bars, "meta": run.get("meta") or {}, "columns": run.get("columns") or {},
                 "drawings": run.get("drawings_raw"), "colours": True}
     source = script.get("pine")
     from api.services import door_verify_engine as dve
-    if not isinstance(source, str) or not source.strip() or _PINE_DRAWS.search(source) or not dve.available():
-        return None                                    # (the bundle answers a drawing's count, never where it is)
+    if not isinstance(source, str) or not source.strip() or not dve.available():
+        return None
     bars, where = _bars(chart)
     if where is None:
         return None                                    # the chart door computes on a chart's own bars only
     answer = dve.run({"lane": "pine", "source": source, "bars": dve.chart_bars(bars), "sym": where[0],
-                      "tf": where[1], "cut": 0})
+                      "tf": where[1], "cut": 0, "placed": PINE_PLACED_MAX})
     if not answer or not answer.get("ok"):
         return None
+    drawings = answer.get("drawings") if isinstance(answer.get("drawings"), Mapping) else {}
+    placed = drawings.get("placed")
+    if (drawings.get("ops") or 0) > 0 and not isinstance(placed, list):
+        return None                                    # a drawing script whose drawings the bundle did not place
     meta = dict(answer.get("meta") or {})
     if meta.get("pane") == "pane":
         meta["pane"] = "own"                           # the bundle's word for a pane of its own
-    return {"bars": bars, "meta": meta, "columns": answer.get("columns") or {}, "drawings": None, "colours": False}
+    return {"bars": bars, "meta": meta, "columns": answer.get("columns") or {}, "drawings": placed or None,
+            "colours": False}
 
 
 def _render(result: Mapping[str, Any], chart: Any) -> Optional[tuple]:
