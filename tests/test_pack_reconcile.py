@@ -87,17 +87,20 @@ def _row(sq, sym, tf, t):
 #: The worker's copy (the packs) and bars-api's: DIA lacks a 4,500 block at 12-07 09:30 and a 1,760,001 one at 12-04
 #: 10:30; ORCL lacks 450,000 at 12-08 08:00 (pre-market); BAS is on another basis (+1%: never flagged); EQ agrees.
 DIA_T, DIA_T2, ORCL_T = _ts(MON, 9, 30), _ts(FRI, 10, 30), _ts(TUE, 8, 0)
+#: ONE differs by a single share at 12-07 10:00
+ONE_T = _ts(MON, 10, 0)
 #: bars-api's publish: Saturday 10:00 ET
 PUBLISH = _ts((2026, 12, 12), 10, 0)
 
 
 def _worlds():
     old = {"DIA": {d: _fives(d) for d in (FRI, MON)}, "ORCL": {TUE: _fives(TUE, 3)}, "BAS": {MON: _fives(MON, 5)},
-           "EQ": {MON: _fives(MON, 7)}}
+           "EQ": {MON: _fives(MON, 7)}, "ONE": {MON: _fives(MON, 9)}}
     new = {s: {d: list(r) for d, r in days.items()} for s, days in old.items()}
     new["DIA"][MON] = _bump(new["DIA"][MON], DIA_T, 4_500)
     new["DIA"][FRI] = _bump(new["DIA"][FRI], DIA_T2, 1_760_001)
     new["ORCL"][TUE] = _bump(new["ORCL"][TUE], ORCL_T, 450_000)
+    new["ONE"][MON] = _bump(new["ONE"][MON], ONE_T, 1)
     new["BAS"][MON] = [dict(b, o=round(b["o"] * 1.01, 4), h=round(b["h"] * 1.01, 4), l=round(b["l"] * 1.01, 4),
                             c=round(b["c"] * 1.01, 4), v=b["v"] + 9) for b in new["BAS"][MON]]
     return old, new
@@ -169,7 +172,10 @@ def test_a_one_share_difference_is_flagged_another_basis_never(sq, r2, monkeypat
     """DIA's +4,500 is 1.97% of its bar: under the settle's 2% `_material`. Any share counts here."""
     st, obj, _old, new = _published(sq, r2, monkeypatch)
     flags = json.loads((sq_path(monkeypatch) / pr._PUBLISH_FILE).read_text())["flags"]
-    got = {(f["sym"], f["pack"], f["tf"], f["t"], f["dv"]) for f in flags}
+    got = {(f["sym"], f["pack"], f["tf"], f["t"], f["dv"]) for f in flags if f["sym"] != "ONE"}
+    one = {(f["pack"], f["tf"], f["t"], f["dv"]) for f in flags if f["sym"] == "ONE"}
+    assert one == {("main", tf, bars_fetch._derived_bucket_start(tf, ONE_T) if tf != "5" else ONE_T, 1)
+                   for tf in ("5", "15", "30", "60")} | {("eth", "60", ONE_T, 1)}, "ONE share is a difference"
     eth_dia, eth_orcl = (bars_fetch.bucket_60_et_unix_seconds(t, grid="eth") for t in (DIA_T, ORCL_T))
     assert got == {("DIA", "main", tf, bars_fetch._derived_bucket_start(tf, DIA_T) if tf != "5" else DIA_T, 4_500)
                    for tf in ("5", "15", "30", "60")} | {
@@ -178,9 +184,9 @@ def test_a_one_share_difference_is_flagged_another_basis_never(sq, r2, monkeypat
                   ("DIA", "eth", "60", eth_dia, 4_500),
                   ("DIA", "eth", "60", bars_fetch.bucket_60_et_unix_seconds(DIA_T2, grid="eth"), 1_760_001),
                   ("ORCL", "eth", "60", eth_orcl, 450_000)}
-    assert set(obj["tickers"]) == {"DIA", "ORCL"}, "BAS (another basis) and EQ (equal) travel nowhere"
+    assert set(obj["tickers"]) == {"DIA", "ORCL", "ONE"}, "BAS (another basis) and EQ (equal) travel nowhere"
     basis = {p["tf"]: p["basis"] for p in st["packs"] if p["pack"] == "main"}
-    assert all(n > 0 for n in basis.values()) and st["flagged"] == len(flags) == 11
+    assert all(n > 0 for n in basis.values()) and st["flagged"] == len(flags) == 16
     assert st["uploaded"] and st["bytes_gz"] < st["bytes_raw"] and st["capped"] == 0
 
 
@@ -210,7 +216,7 @@ def test_the_cap_keeps_the_largest_changes_first(sq, r2, monkeypatch):
     DIA 12-07 09:30 (4 at least) no longer fit under 30."""
     monkeypatch.setenv("PACK_RECONCILE_MAX_ROWS", "30")
     st, obj, _old, _new = _published(sq, r2, monkeypatch)
-    assert st["keys"] == 29 and st["capped"] == 6
+    assert st["keys"] == 29 and st["capped"] == 11
     dia = obj["tickers"]["DIA"]["rows"]["5"]
     assert any(r[0] == DIA_T2 for r in dia), "1,760,001 is in"
     assert not any(r[0] == DIA_T for r in dia) and "ORCL" not in obj["tickers"], "the smaller changes left out"
@@ -228,6 +234,7 @@ def test_the_one_minute_pack_is_counted_never_published(sq, r2, monkeypatch):
     st = pr.run(get=get, put=put)
     obj = json.loads(gzip.decompress(r2[json.loads(r2[pr.INDEX_KEY])["key"]]))
     assert st["counted"] == {"main:1": 1} and "1" not in obj["tickers"]["DIA"]["rows"]
+    assert st["flagged"] == 16, "the 1m flag is counted, never one of the published flags"
 
 
 def test_every_probe_is_logged_flagged_equal_or_in_no_pack(sq, r2, monkeypatch, caplog):
