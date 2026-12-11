@@ -105,7 +105,7 @@ INT64_MAX = 2 ** 63 - 1
 MAX_OPAQUE_DEPTH = 6
 MAX_OPAQUE_NODES = 200_000
 
-_BAR_FIELDS = frozenset({"t", "o", "h", "l", "c", "v", "final", "trade_ts", "rest_post_close"})
+_BAR_FIELDS = frozenset({"t", "o", "h", "l", "c", "v", "final", "trade_ts"})
 _PRICE_FIELDS = frozenset({"price", "ts", "trade_ts", "volume"})
 
 
@@ -388,7 +388,7 @@ def _opaque_obj(x, what: str) -> dict:
 
 def _bar(x, final: bool, what: str = "bar") -> dict:
     b = _dict(x, what)
-    _exact_fields(b, ("t", "o", "h", "l", "c", "v"), ("final", "trade_ts", "rest_post_close"), what)
+    _exact_fields(b, ("t", "o", "h", "l", "c", "v"), ("final", "trade_ts"), what)
     _int(b["t"], f"{what}.t")
     for f in ("o", "h", "l", "c"):
         _num(b[f], f"{what}.{f}")
@@ -400,12 +400,6 @@ def _bar(x, final: bool, what: str = "bar") -> dict:
     out = {k: b[k] for k in ("t", "o", "h", "l", "c", "v")}
     if b.get("trade_ts") is not None:
         out["trade_ts"] = b["trade_ts"]
-    # (2026-12-11, additive) an ENDED post-market bucket the broadcaster built from a seed's REST minutes
-    # (bar_broadcaster `_rest_post_close_ended`): only ever `true`, absent otherwise
-    if "rest_post_close" in b:
-        if b["rest_post_close"] is not True:
-            _bad(f"{what}.rest_post_close must be true when present")
-        out["rest_post_close"] = True
     return out
 
 
@@ -724,6 +718,7 @@ class CoalescingBuffer:
         self._status: Optional[dict] = None
         self._tas: dict[str, deque] = {}
         self._tas_gap: dict[str, list] = {}   # sym -> [dropped, first_t, last_t]
+        self._rpc: set = set()                # (sym, key, t) of pending bars marked rest_post_close (`rpc_marks`)
         self.counters = {"superseded": 0, "rejected": 0, "tas_dropped": 0,
                          "guards_evicted": 0, "batches": 0, "stalls_total": 0}
 
@@ -734,6 +729,7 @@ class CoalescingBuffer:
         self.stalled = True
         self.stall_reason = reason
         self._bars.clear()
+        self._rpc.clear()
         self._prices.clear()
         self._agg.clear()
         self._nhnl.clear()
@@ -761,7 +757,11 @@ class CoalescingBuffer:
     def offer_bar(self, sym: str, key: str, bar: Mapping, final: bool) -> Offer:
         if self.stalled:
             return Offer.STALLED
-        b = _bar(dict(bar), bool(final))   # strict: never buffer what cannot be sent
+        bar = dict(bar)
+        # (2026-12-11) the broadcaster's `rest_post_close` never rides in the bar (whose fields are strict on every
+        # reader): it travels in the batch's opaque `ext.rpc`, which a reader without it passes over (`rpc_marks`)
+        rpc = bar.pop("rest_post_close", None) is True
+        b = _bar(bar, bool(final))   # strict: never buffer what cannot be sent
         final = bool(final)
         t = b["t"]
         gk = (sym, key)
@@ -773,6 +773,10 @@ class CoalescingBuffer:
         if ident not in self._bars and len(self._bars) >= self.limits.max_pending_bars:
             return self._stall("pending bars over limit")
         self._bars[ident] = BarUpdate(sym, key, b, final)
+        if rpc:
+            self._rpc.add(ident)
+        else:
+            self._rpc.discard(ident)       # latest wins, as for the bar itself
         if final:
             if hi is None or t > hi:
                 self._final_hi[gk] = t
@@ -866,6 +870,7 @@ class CoalescingBuffer:
                 or self._tas or self._status is not None) and not allow_empty:
             return None
         bars = tuple(self._bars[k] for k in sorted(self._bars))
+        rpc = [[s_, k_, t_] for (s_, k_, t_) in sorted(self._rpc) if (s_, k_, t_) in self._bars]
         tas = {}
         for sym, d in self._tas.items():
             g = self._tas_gap.get(sym)
@@ -875,8 +880,9 @@ class CoalescingBuffer:
         self.seq += 1
         batch = Batch(epoch=self.epoch, seq=self.seq, bars=bars, prices=self._prices,
                       agg=self._agg, nhnl=self._nhnl, nhnl_rt=self._nhnl_rt, tas=tas,
-                      status=self._status)
+                      status=self._status, ext={"rpc": rpc} if rpc else None)
         self._bars = {}
+        self._rpc = set()
         self._prices = {}
         self._agg = {}
         self._nhnl = {}
@@ -1299,6 +1305,23 @@ def frame_for(sym: str, key: str, bar: Mapping, final: bool, rev: int) -> dict:
         msg["session"] = sess
     msg["rev"] = rev
     return msg
+
+
+def rpc_marks(ext) -> frozenset:
+    """{(sym, key, t)} of a batch's `ext.rpc`: the bars ingest's broadcaster marked `rest_post_close` (an ENDED
+    post-market bucket built from a seed's REST minute bars; bar_broadcaster `_rest_post_close_ended`). In `ext`, never
+    in the bar, so a reader that does not know it passes it over (the opaque object) and relays exactly as before; a
+    reader that does attaches `rest_post_close: true` to those frames' bars (remote_broadcaster.apply_batch). An entry of
+    any other shape is ignored."""
+    v = ext.get("rpc") if isinstance(ext, dict) else None
+    if not isinstance(v, list):
+        return frozenset()
+    out = set()
+    for e in v:
+        if (isinstance(e, list) and len(e) == 3 and isinstance(e[0], str) and isinstance(e[1], str)
+                and isinstance(e[2], int) and not isinstance(e[2], bool)):
+            out.add((e[0], e[1], e[2]))
+    return frozenset(out)
 
 
 def relay_bars(bars: Iterable[BarUpdate], legacy: LegacyFilter, revs: RevClock,

@@ -5,7 +5,8 @@ The vendor's minute bars carry, for a while after the close, late prints at the 
 (META 60m 16:00: 286,780 on the seed's read, 119,202 in the store and in the vendor's own bars by 22:15 ET). The server
 cannot tell the chart that painted that bucket from the store (repaint) from the chart that missed it (a reconnect's gap
 fill), so it marks the frame and the client decides (app/src/data/barStore/reducer.js `_wins`). Off unless armed
-(BARS_REST_POST_CLOSE_MARK_ENABLED): an older feed reader refuses an unknown field."""
+(BARS_REST_POST_CLOSE_MARK_ENABLED). Over the ingest feed the mark rides in the batch's opaque `ext.rpc`, never in the
+strict bar, so a reader without it relays exactly as before (no deploy order)."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -110,19 +111,58 @@ def test_the_seeds_own_flush_sends_the_bucket_marked():
 
 # ---- the ingest feed carries it -----------------------------------------------------------------------------------
 
-def _drained(bar):
+BAR = {"t": ms(16, 0), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 5, "final": True}
+
+
+def _batch(*marked_and_bars):
     buf = fp.CoalescingBuffer(epoch=1)
-    assert buf.offer_bar("META", "60e", bar, True) is fp.Offer.ACCEPTED
-    return fp.decode(fp.encode(buf.drain()))
+    for b in marked_and_bars:
+        assert buf.offer_bar("META", "60e", b, True) is fp.Offer.ACCEPTED
+    return buf.drain()
 
 
-def test_the_feed_protocol_carries_the_mark_and_only_as_true():
-    bar = {"t": ms(16, 0), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 5, "final": True, "rest_post_close": True}
-    msg = _drained(bar)
-    assert msg.bars[0].bar["rest_post_close"] is True
-    assert fp.frame_for("META", "60e", msg.bars[0].bar, True, 1)["bar"]["rest_post_close"] is True
-    plain = _drained({k: v for k, v in bar.items() if k != "rest_post_close"})
-    assert "rest_post_close" not in plain.bars[0].bar
-    for bad in (False, 1, "true"):
-        with pytest.raises(fp.ProtocolError):
-            fp.CoalescingBuffer(epoch=1).offer_bar("META", "60e", {**bar, "rest_post_close": bad}, True)
+def test_the_mark_travels_in_ext_never_in_the_bar():
+    batch = _batch({**BAR, "rest_post_close": True}, {**BAR, "t": ms(15, 0)})
+    assert all("rest_post_close" not in u.bar for u in batch.bars), "the bar's fields stay exactly as before"
+    assert batch.ext == {"rpc": [["META", "60e", ms(16, 0)]]}
+    assert fp.rpc_marks(fp.decode(fp.encode(batch)).ext) == {("META", "60e", ms(16, 0))}
+    assert _batch(dict(BAR)).ext is None, "no mark: no ext, exactly as before"
+    # latest wins: an unmarked offer of the same bucket takes the mark away
+    buf = fp.CoalescingBuffer(epoch=1)
+    buf.offer_bar("META", "60e", {**BAR, "rest_post_close": True}, True)
+    buf.offer_bar("META", "60e", dict(BAR), True)
+    assert buf.drain().ext is None
+
+
+def test_an_old_reader_decodes_a_marked_batch_without_error_and_relays_it_as_before():
+    """The decode of a batch is the one every reader runs: `ext` is opaque to it, and the bar is strict as ever (a bar
+    carrying the field itself would be refused, which is why the mark is never put there)."""
+    raw = fp.encode(_batch({**BAR, "rest_post_close": True}))
+    msg = fp.decode(raw)
+    assert msg.bars[0].bar == {k: BAR[k] for k in ("t", "o", "h", "l", "c", "v")}
+    frame = fp.frame_for("META", "60e", msg.bars[0].bar, True, 1)
+    assert "rest_post_close" not in frame["bar"], "a reader that ignores ext relays the frame exactly as before"
+    with pytest.raises(fp.ProtocolError):
+        fp._bar({**BAR, "rest_post_close": True}, True)
+    assert fp.rpc_marks({"rpc": [["META", "60e", True], ["META", 1, 2], "x", ["META", "60e", ms(16, 0)]]}) ==         {("META", "60e", ms(16, 0))}
+    assert fp.rpc_marks(None) == frozenset() and fp.rpc_marks({"rpc": "x"}) == frozenset()
+
+
+def test_a_new_reader_attaches_the_mark_to_those_frames_only():
+    import asyncio
+    from api.services.remote_broadcaster import RemoteBroadcaster
+
+    async def go():
+        rb = RemoteBroadcaster(on_first_subscribe=lambda s: None, on_last_unsubscribe=lambda s: None,
+                               clock_ms=lambda: ms(17, 10), monotonic=lambda: 100.0)
+        q = rb.subscribe("META", "60", v2=True, session="eth")
+        while not q.empty():
+            q.get_nowait()
+        rb.apply_batch(fp.decode(fp.encode(_batch({**BAR, "rest_post_close": True}, {**BAR, "t": ms(15, 0)}))))
+        out = []
+        while not q.empty():
+            out.append(q.get_nowait())
+        return out
+    frames = {f["bar"]["t"]: f["bar"] for f in asyncio.run(go())}
+    assert frames[ms(16, 0)].get("rest_post_close") is True
+    assert "rest_post_close" not in frames[ms(15, 0)]
