@@ -1241,3 +1241,80 @@ def formula_corrected(reply: Any, envelope: Any, view: Any = None) -> Any:
         return corrected(reply, code, drawn, script=False)
     except Exception:                                   # noqa: BLE001
         return reply
+
+
+# ── ⭐⭐ (2026-12-11, gallery market-direction-ftd, from the door agent) THE TIMEFRAME A READ IS SAID TO HAVE IS ITS OWN ──
+# "reads SPY's own daily bars" over `request.security("SPY", timeframe.period, close)`: the chart's timeframe, which is
+# daily only on a daily chart. A Pine script's other-symbol read says its timeframe in its second argument.
+
+_TF_WORDS = {"D": "daily", "1D": "daily", "W": "weekly", "1W": "weekly", "M": "monthly", "1M": "monthly"}
+_PINE_READ = re.compile(r"\brequest\.security\s*\(\s*[\"']?(?:[A-Z]+:)?([A-Z][A-Z0-9.]{0,9})[\"']?\s*,\s*"
+                        r"(timeframe\.period|[\"'][^\"']*[\"'])")
+_TF_SAID = re.compile(r"\b([A-Z][A-Z0-9.]{0,9})'s\s+(own\s+)?(daily|weekly|monthly)\s+(bars?|closes?|candles?|data|prices?)\b")
+
+
+_JS_READ = re.compile(r"\bbar\.symbol\(\s*['\"`]([A-Z][A-Z0-9.]{0,9})['\"`]\s*(?:,\s*['\"`]\w+['\"`]\s*)?"
+                      r"(?:,\s*['\"`](\w+)['\"`]\s*)?\)")
+
+
+def _formula_reads(node: Any, tf: Optional[str], out: List[Tuple[str, str]]) -> None:
+    """Each ``(symbol, timeframe code or "")`` a formula tree reads: a ``sym`` node, under the ``tf`` node around it."""
+    if isinstance(node, list):
+        for n in node:
+            _formula_reads(n, tf, out)
+        return
+    if not isinstance(node, dict):
+        return
+    if node.get("type") in ("tf", "tf_live", "tf_merge") and isinstance(node.get("value"), str):
+        tf = node["value"]
+    if node.get("type") == "sym" and isinstance(node.get("value"), str) and re.fullmatch(r"[A-Z][A-Z0-9.]{0,9}",
+                                                                                         node["value"]):
+        out.append((node["value"], tf or ""))
+    for v in node.values():
+        if isinstance(v, (dict, list)):
+            _formula_reads(v, tf, out)
+
+
+def read_timeframes(source: Any, lane: str = "pine") -> Dict[str, str]:
+    """``{symbol: timeframe word}`` for each other-symbol read a build makes: "daily"/"weekly"/"monthly", or "chart" for
+    the chart's own timeframe. Pine: `request.security`'s second argument (`timeframe.period` or "" is the chart's);
+    JavaScript: `bar.symbol(ticker, src, tf)` (no tf is the chart's); a formula: the `tf` node around a `sym` read (none
+    is the chart's). A symbol read at two timeframes is left out (which one a sentence means cannot be told)."""
+    seen: Dict[str, set] = {}
+    found: List[Tuple[str, str]] = []
+    if lane == "pine" and isinstance(source, str):
+        found = [(m.group(1), m.group(2).strip("\"'")) for m in _PINE_READ.finditer(re.sub(r"//[^\n]*", "", source))]
+        found = [(sym, "" if tf == "timeframe.period" else tf) for sym, tf in found]
+    elif lane == "js" and isinstance(source, str):
+        found = [(m.group(1), m.group(2) or "") for m in _JS_READ.finditer(re.sub(r"//[^\n]*", "", source))]
+    elif lane == "formula" and isinstance(source, Mapping):
+        _formula_reads(source.get("ops"), None, found)
+    for sym, tf in found:
+        word = "chart" if tf == "" else _TF_WORDS.get(tf.upper())
+        if word:
+            seen.setdefault(sym, set()).add(word)
+    return {s: next(iter(w)) for s, w in seen.items() if len(w) == 1}
+
+
+def timeframe_corrected(reply: Any, source: Any, lane: str = "pine") -> Any:
+    """``reply`` with each "<SYM>'s daily bars" said of a read the script makes at another timeframe put right: the
+    timeframe the read has, or "bars on the chart's timeframe" for a read of the chart's own. Never raises."""
+    if not isinstance(reply, str) or not reply:
+        return reply
+    try:
+        reads = read_timeframes(source, lane)
+        if not reads:
+            return reply
+
+        def fix(m: "re.Match[str]") -> str:
+            built = reads.get(m.group(1))
+            if built is None:                             # a timeframe said as built rewrites to itself
+                return m.group(0)
+            own = m.group(2) or ""
+            if built == "chart":
+                return f"{m.group(1)}'s {own}{m.group(4)} on the chart's timeframe"
+            return f"{m.group(1)}'s {own}{built} {m.group(4)}"
+
+        return _TF_SAID.sub(fix, reply)
+    except Exception:                                   # noqa: BLE001
+        return reply

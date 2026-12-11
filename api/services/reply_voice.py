@@ -46,6 +46,9 @@ EDIT_SHORT_RULE = (
     "(then the one offer); it does not restate the parts that stayed the same.")
 #: the reply rules of both script lanes and the reply-only call, in one string
 SCRIPT_REPLY_RULES = " ".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE))
+#: ⭐⭐ (2026-12-11, REPORT-1200 communication) and the SHAPE every lane's reply takes (`reply_voice_shape`)
+from api.services.reply_voice_shape import REPLY_SHAPE_RULE  # noqa: E402 -- a pure constant, no import cycle
+SCRIPT_REPLY_RULES = SCRIPT_REPLY_RULES + " " + REPLY_SHAPE_RULE
 #: what a script lane's `not_built` list may hold
 NOT_BUILT_RULE = (
     "ONLY parts the member's OWN words asked for that this build leaves out (a message it cannot send, data it cannot "
