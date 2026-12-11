@@ -1,0 +1,15 @@
+//@version=4
+strategy(title="UCTPROBE_S1B_V4_MARGIN_G7", overlay=false, precision=2, max_bars_back=500, close_entries_rule="ANY")
+
+// Q-S1b general rule (2026-12-10): a //@version=4 strategy() with NO margin_long / margin_short and this argument
+// set; the capture's Properties read-back (provenance.strategySettings) answers its Margin Long / Margin Short.
+// Ours, hand-written. Capture with tools/vendor_harness/tv_capture.js (gradeMethod none). Never the CSV.
+
+fast = sma(close, 5)
+slow = sma(close, 20)
+if crossover(fast, slow)
+    strategy.entry("L", strategy.long)
+if crossunder(fast, slow)
+    strategy.close("L")
+plot(strategy.position_size, "S03_position_size")
+plot(strategy.equity, "S08_equity")
