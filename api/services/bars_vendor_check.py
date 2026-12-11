@@ -364,7 +364,11 @@ def _order(st: dict, night: int, since: int) -> list:
     from api.services import bars_live_store as bls, bars_night_fill as fill
     last, charted = st["checked"][mode()], set(bls._universe())
     ahead = {s.upper().replace(".", "-") for s in os.environ.get("BARS_VENDOR_CHECK_FIRST", "").replace(",", " ").split()}
-    todo = [s for s in fill.tickers(since) if last.get(s, 0) < night]
+    ours = fill.tickers(since)
+    none = sorted(ahead - {s.upper() for s in ours})
+    if none:
+        _log.warning("[vendor-check] BARS_VENDOR_CHECK_FIRST: no such ticker with bars here: %s", ", ".join(none))
+    todo = [s for s in ours if last.get(s, 0) < night]
     return sorted(todo, key=lambda s: (s not in ahead, s not in charted, last.get(s, 0), s))
 
 
