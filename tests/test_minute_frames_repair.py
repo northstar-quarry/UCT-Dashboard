@@ -210,6 +210,30 @@ def test_r1_a_restart_hole_is_repaired_into_today_with_the_vendor_rows_and_decla
     assert all(p.endswith(f"/{lo}/{hi}") for p in asked)
 
 
+def test_r1b_a_repair_stays_declared_across_a_restart_and_never_into_the_next_day():
+    """(2026-12-10) A restart resumes a today.bin that holds the repair, and its head said it was never repaired: a device
+    that kept its frames from before the repair (dayKeep.js) took them for the day's again."""
+    r2, clock, b, vendor = _restart_day()
+    for k in (10, 11, 12):
+        b.on_am("AAPL", _am(M0 + k - 1, 30.0 + k))
+        _run_to(b, clock, (M0 + k) * 60 + 5)
+    at = b.repaired_at_ms
+    assert at and _head(r2)["repaired_at_ms"] == at
+    clock["ms"] = (M0 + 14) * 60000 + 1000
+    c = _pub(r2, clock, 44, repair=_sync_repair(vendor))
+    c.on_am("AAPL", _am(M0 + 13, 40.0))
+    _run_to(c, clock, (M0 + 14) * 60 + 5)
+    head = _head(r2)
+    assert head["epoch"] == 44 and head["unproven"] == [[S0 + 12, S0 + 13]]      # its own hole is not the repaired one
+    assert head["repaired_at_ms"] == at
+    # another day's head, or one that cannot be read, declares nothing of this one; nor does a new day keep it
+    for other in (json.dumps({**head, "day": DAYI + 1}).encode(), b"{", json.dumps({**head, "repaired_at_ms": True}).encode()):
+        r2.objects[f"live1m/{DAY}/head.json"] = other
+        assert "repaired_at_ms" not in c.load_day(DAYI)
+    c.start_day({"day": DAYI + 1, "today": mf.TodayWriter(day=DAYI + 1, epoch=44), "floor": -1, "resumed": 0})
+    assert c.repaired_at_ms is None
+
+
 @pytest.mark.parametrize("bad", ["delayed", "empty-without-count", "keeps-failing", "pages-not-ok"])
 def test_r2_one_unproven_symbol_publishes_nothing_and_the_hole_stays_declared(bad):
     calls = []
