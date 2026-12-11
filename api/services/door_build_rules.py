@@ -454,6 +454,37 @@ ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGU
 OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_RULE),
           "js": (ANCHORED_SUM_RULE, PLACEMENT_RULE, SCALE_PANE_RULE)}
 
+#: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #7 "state machines, counters and events", 21 FAIL items) four rules,
+#: each a class the graders named: a state or level that never leaves (alerts-019 Stage 3 never back to Stage 2,
+#: state_machine-004 Extended forever, event_memory-004 a breakout level locked for years, state_machine-007 Neutral
+#: unreachable, state_machine-016 the bull side only); a count capped by its window (state_machine-012 at 60,
+#: state_machine-021 at 500, event_memory-011 the 4th test never reached) or counting bars for events (stats_table-002);
+#: a mark on every bar of a run (alerts-021, alerts-026, multi_part-021); named states shown only as a colour
+#: (state_machine-026, -028, -029).
+STATE_EXIT_RULE = (
+    "EVERY STATE HAS A WAY OUT. Each state or held level a build keeps (a stage, a regime, Extended, Topping, an "
+    "active breakout level, a pivot) leaves by the exit the member named or, when none was named, the one a trader "
+    "assumes (a newer breakout or pivot of the same kind replaces the held one; a later stage can fall back to the one "
+    "before it; an extended state ends when price returns to its average): no state or level stays frozen for years. "
+    "A regime with N named states can reach all N (a three-state hysteresis keeps Neutral between its two bands, never "
+    "a two-state toggle), and a bull/bear machine is built for BOTH sides unless the member names one.")
+COUNT_RULE = (
+    "A COUNT IS A RUNNING COUNTER, NEVER A WINDOWED SUM. Consecutive days, touches, tests, bars since: add one on the "
+    "event and reset on the reset event (Pine: var int n; JavaScript: bar.state; a formula: cum(event) for a count "
+    "that never resets, else an accum whose warm-up is the longest the chart allows, said in the reply), never "
+    "sum(cond, N) or a short warm-up, which top out at N. A count of EVENTS (breakouts, gaps, touches, signals) "
+    "counts each event's first bar, not every bar it holds; a median or average of the last N events is taken over "
+    "those N events, never over the last N bars.")
+ONSET_RULE = (
+    "A MARK, LABEL OR ALERT FOR A CONDITION FIRES ON THE FIRST BAR IT BECOMES TRUE (cond and not cond[1] on the chart's "
+    "own bars) and once per occurrence: a run of qualifying bars is ONE event. Mark every bar only when the member "
+    "asks for it (\"while\", \"every bar\", \"each bar\", a shading or colour for the span).")
+STATE_NAME_RULE = (
+    "NAMED STATES ARE SHOWN BY NAME. A build with named states draws a label (or a text marker) naming the new state "
+    "on the bar it changes, besides any colour for the state's span, and the legend or reply says which colour is which "
+    "state. A colour, a line level or a number code (1, 2, 3) alone never names a state.")
+RULES += (STATE_EXIT_RULE, COUNT_RULE, ONSET_RULE, STATE_NAME_RULE)   # (2026-12-11) 1,200 set A class #7
+
 
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
