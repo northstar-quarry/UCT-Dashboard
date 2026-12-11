@@ -61,6 +61,14 @@ describe('which chart is light is the chart\'s own background', () => {
     expect(chartIsLight({ options: () => { throw new Error('gone') } })).toBe(false)
     expect(paneColor(chartWith({ background: { color: '#fafafa' } }))).toBe('#fafafa')
   })
+  it('StockChart\'s canvas sample wins: a transparent chart over a light theme, Sunrise or a gradient still reads light', () => {
+    const transparent = chartWith({ background: { type: 'solid', color: 'transparent' } })
+    expect(chartIsLight(transparent)).toBe(false)                                         // the library alone cannot tell
+    expect(chartIsLight(transparent, { top: '#ffffff', low: '#ffffff' })).toBe(true)      // the chart's light theme
+    expect(chartIsLight(transparent, { top: '#eaf1fa', low: '#eaf1fa' })).toBe(true)      // Sunrise
+    expect(chartIsLight(chartWith({ background: { color: '#ffffff' } }), { top: '#0f1217', low: '#131722' })).toBe(false)
+    expect(chartIsLight(transparent, { top: '#0b1530', low: '#f4f4f4' })).toBe(false)     // navy to white: mostly dark
+  })
 })
 
 describe('relightPlan', () => {
@@ -83,7 +91,7 @@ describe('relightPlan', () => {
 const TIMES = FIX.bars.map((b) => b.t)
 const CANDLES = FIX.bars.map((b) => ({ time: b.t, high: b.h, low: b.l }))
 const X = (t) => { const k = TIMES.indexOf(t); return k < 0 ? null : 10 + k * 8 }
-function mount(bg) {
+function mount(bg, canvas = null) {
   const chart = {
     options: () => ({ layout: { background: { type: 'solid', color: bg } } }),
     timeScale: () => ({ timeToCoordinate: X, options: () => ({ barSpacing: 8 }), subscribeVisibleTimeRangeChange: vi.fn(),
@@ -99,7 +107,7 @@ function mount(bg) {
   Object.defineProperty(el, 'clientWidth', { value: 800 })
   Object.defineProperty(el, 'clientHeight', { value: 400 })
   return render(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }}
-    plan={buildPlan(FIX, TIMES, defaultAreas())} candles={CANDLES} />)
+    plan={buildPlan(FIX, TIMES, defaultAreas())} candles={CANDLES} canvas={canvas} />)
 }
 const colours = (container) => new Set([...container.querySelectorAll('[stroke], [fill]')]
   .flatMap((n) => [n.getAttribute('stroke'), n.getAttribute('fill')]).filter((c) => c && HEX.test(c)).map((c) => c.toLowerCase()))
@@ -113,6 +121,10 @@ describe('the overlay on a light chart', () => {
     // white is also the light pane itself (tag fill, halo, the text on a filled tag), so it is not a leftover dark ink
     const darkOnly = [...used].filter((c) => c !== '#ffffff' && c in LIGHT_INK && LIGHT_INK[c] !== c)
     expect(darkOnly).toEqual([])
+  })
+  it('follows the canvas sample StockChart passes (the chart itself transparent over a light theme)', () => {
+    const { container } = mount('transparent', { top: '#ffffff', low: '#ffffff' })
+    expect(container.querySelector('[data-testid="chart-iq-zones"]').getAttribute('data-blend')).toBe('multiply')
   })
   it('on a dark chart it is unchanged: screened zones, the dark palette', () => {
     const { container } = mount('#0f1217')

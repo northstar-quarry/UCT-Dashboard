@@ -4,6 +4,7 @@
                                           until the worker has published one). Short cache.
   GET /api/earningspack/changed           companies whose numbers moved since the pack was built.
   GET /api/earningspack/coverage          ADMIN: tonight's coverage report and its history.
+  GET /api/earningspack/tonight           ADMIN: the report-night board (newswire, vendor, table, late).
   GET /api/earningspack/{version}/{idx}   one gzipped shard. IMMUTABLE: the version is a hash of
                                           what is in it, so a browser never asks twice.
 
@@ -58,6 +59,17 @@ def manifest(_access: dict = Depends(require_bars_access)):
 def coverage(_admin: dict = Depends(require_admin)):
     """Every company complete, noted or missing with its reason; the totals day by day."""
     return Response(json.dumps(earnings_coverage.current()), media_type="application/json", headers=_NO_CACHE)
+
+
+@router.get("/tonight")
+def tonight(day: str | None = None, _admin: dict = Depends(require_admin)):
+    """Every company that reported on `day` (ET, default today): when each source had it, and the late."""
+    from datetime import date, datetime
+    try:
+        day = date.fromisoformat(day).isoformat() if day else datetime.now(earnings_live._ET).date().isoformat()
+    except ValueError:
+        return Response(json.dumps({"error": "day is YYYY-MM-DD"}), status_code=400, media_type="application/json")
+    return Response(json.dumps(earnings_live.board(day)), media_type="application/json", headers=_NO_CACHE)
 
 
 @router.get("/changed")

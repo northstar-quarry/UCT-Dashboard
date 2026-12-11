@@ -72,6 +72,7 @@ from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rule
 from api.services import presentation_schema
 from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
+from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read against the final build, every lane
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -15795,6 +15796,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
 
             # ⭐⭐ (2026-12-10) the picture is refused by the reader's own gates before ANY lane is tried (said, no call)
             picture, carried_picture = picture_of(image)
+            # ⭐⭐ (2026-12-11) A PICTURE THE DOOR CANNOT READ NEVER REFUSES THE TURN: the reader off, or the picture failing
+            # its gates, and the turn is built from the words alone and says so (`picture_parts.with_picture_unread`)
+            unread = carried_picture.get("gate") if isinstance(carried_picture, Mapping) else None
+            if unread is not None:
+                trace["picture_unread"] = unread
+                image, carried_picture = None, None
             if carried_picture is None and image is not None and _view_is_empty(view):
                 # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
                 # it in silence; said, with no call, unless the words ask for a new indicator
@@ -15819,6 +15826,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
+            if unread is not None:
+                from api.services import picture_parts as _pp_unread
+                result = _pp_unread.with_picture_unread(result)
             # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
             # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
             plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
@@ -15852,6 +15862,10 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
+        # ⭐⭐ (2026-12-11, REPORT-1200 reply truth) the reply describes the FINAL build as drawn: no hidden repair, no
+        # undrawn thing, no setting the build lacks, on every lane (`reply_voice_truth`)
+        result = reply_voice_truth.truthful(result, message, view=view, working=working, script=script, trace=trace,
+                                            picture=image is not None)
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
                                    working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
@@ -17713,7 +17727,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 again = js(keep=keep)
                 if again.get("ok"):
                     return again
-            return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
+            # (diag class D) a BUILT formula answer stands, its false sentence dropped; one that built nothing does not
+            # hide the timeout (2026-12-11: since #4528 the registry names more lane limits, e.g. "a streak of labels")
+            return result if lane_limit and result.get("disposition") == "change" else written
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
         return written if js_said_why(written) and not lane_limit else no_room_for_script(result)
@@ -18844,9 +18860,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     except _Refused as refused:
         return {"ok": False, "gate": refused.gate, "reason": refused.reason}
     revision = view["revision"]
-    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: refused by the picture reader's own gates
+    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: the picture reader's own gates
     if picture_refused is not None:
-        return picture_refused
+        # ⭐⭐ (2026-12-11) never a refusal: the words alone are built (`converse` says the picture was not read)
+        trace["picture_unread"] = picture_refused.get("gate")
+        picture = None
     if picture:
         trace["picture"] = True
 
@@ -19511,8 +19529,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                     envelope = {**envelope, "reply": reply}
             unbacked = reply_claims.formula_claims(reply, envelope, view)
             if unbacked:
+                # ⭐⭐ (2026-12-11, REPORT-1200 cluster 20) corrected IN PLACE, never a "correction" sentence after it
                 trace["reply_claims"] = unbacked
-                reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
+                reply = reply_claims.formula_corrected(reply, envelope, view)
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]

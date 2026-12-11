@@ -28,3 +28,10 @@ def test_THE_RULE_reaches_every_lane(name, phrases):
     r = getattr(rules, name)
     assert all(p in r for p in phrases), [p for p in phrases if p not in r]
     assert all(r in rules.text(lane) for lane in LANES)
+
+
+def test_THE_RULE_exits_and_failures_are_tested_before_resets():
+    """(2026-12-11, gallery market-direction-ftd graded 42: a new low reset the rally low before the failure test)"""
+    r = rules.STAGE_ORDER_RULE
+    assert "TESTS EXITS AND FAILURES FIRST" in r and "the bar before" in r and "only THEN updates anchors" in r
+    assert all(r in rules.text(lane) for lane in LANES)

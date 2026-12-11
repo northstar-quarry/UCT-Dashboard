@@ -60,6 +60,9 @@ export const quartersCurrency = intel => intel?.quarters_currency ?? intel?.curr
 // symbol on EPS: EPS sources do not all state a currency, so a "$" would be a guess.
 export const epsIn = (v, ccy) => isForeignCurrency(ccy) ? fmtEps(v).replace('$', '') : fmtEps(v)
 export const salesIn = (v, ccy) => relabelDollarText(fmtSales(v), ccy)
+/** Sales to the hundredth of a million, where a rounded figure would hide the difference (a revision). */
+export const exactSalesIn = (v, ccy) => relabelDollarText(
+  `${v < 0 ? '−' : ''}$${(Math.abs(v) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`, ccy)
 
 /** A growth percentage. Four figures and up compress to "+1.4K%" so the column
  *  never has to widen for a hypergrowth quarter. */
@@ -596,6 +599,19 @@ export function expansionModel(q, ccy = null) {
   else if (q.eps_gaap_checked === 'press_release') facts.push({ k: 'GAAP EPS', v: "Matches the company's press release" })
 
   const notes = []
+  const rv = q.revised
+  if (rv && typeof rv === 'object') {
+    const on = fmtDateLong(rv.on)
+    const was = [
+      rv.eps != null && `EPS ${epsIn(rv.eps, ccy)}`,
+      rv.eps_gaap != null && `GAAP EPS ${epsIn(rv.eps_gaap, ccy)}`,
+      rv.rev != null && `sales ${exactSalesIn(rv.rev, ccy)}`,
+    ].filter(Boolean)
+    if (was.length) {
+      notes.push(`Revised since it was first shown here${on ? ` on ${on}` : ''}: it was ${was.join(', ')}. `
+        + 'A company restating, the data feed correcting itself, or a check against the filing can each do this.')
+    }
+  }
   if (q.preliminary) {
     notes.push('Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
   }
@@ -618,4 +634,14 @@ export function expansionModel(q, ccy = null) {
     notes.push('EPS was negative in both this quarter and the year-ago quarter, so the change compares the size of the losses.')
   }
   return { groups, facts, notes }
+}
+
+// ── the chart ───────────────────────────────────────────────────────────────
+const REACTION_DAYS = 30           // the view's right edge after a report: the lead-up and the move after it
+
+/** Where "Show on chart" puts the view's right edge for a report on `day`: a month on, or today. */
+export function reportViewEnd(day, now = Date.now()) {
+  const t = Date.parse(`${String(day || '').slice(0, 10)}T12:00:00Z`)
+  if (!Number.isFinite(t)) return null
+  return Math.min(t + REACTION_DAYS * 86400000, now)
 }

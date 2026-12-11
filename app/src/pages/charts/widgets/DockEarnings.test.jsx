@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, within, waitFor, fireEvent } from '@testing-library/react'
 import DockEarnings from './DockEarnings'
+import { reportViewEnd } from './earningsRows'
 
 // ── payload builders ────────────────────────────────────────────────────────
 const quarter = (fy, fq, over = {}) => ({
@@ -461,5 +462,33 @@ describe("this quarter's own press release", () => {
     await open()
     await screen.findByRole('link', { name: /Open earnings report/ })
     expect(screen.queryByRole('link', { name: /this quarter.s press release/ })).toBeNull()
+  })
+})
+
+
+describe('show a report on the chart', () => {
+  it('moves the chart so the report and the month after it are in view', async () => {
+    mockApi()
+    const go = vi.fn()
+    render(<DockEarnings sym="MU" onGoToDate={go} />)
+    fireEvent.click(await screen.findByText('FY2026 Q3'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show this report on the chart' }))
+    expect(go).toHaveBeenCalledWith(reportViewEnd('2026-06-25'))
+  })
+
+  it('a month after the report, or today when that is sooner', () => {
+    const day = Date.parse('2026-06-25T12:00:00Z')
+    expect(reportViewEnd('2026-06-25', day + 365 * 86400000)).toBe(day + 30 * 86400000)
+    expect(reportViewEnd('2026-06-25', day + 86400000)).toBe(day + 86400000)
+    expect(reportViewEnd(null)).toBeNull()
+    expect(reportViewEnd('soon')).toBeNull()
+  })
+
+  it('is offered only where there is a chart and a reported quarter', async () => {
+    mockApi()
+    render(<DockEarnings sym="MU" />)
+    fireEvent.click(await screen.findByText('FY2026 Q3'))
+    await screen.findAllByText(/Beat|In line|Missed/)
+    expect(screen.queryByRole('button', { name: 'Show this report on the chart' })).toBeNull()
   })
 })

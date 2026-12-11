@@ -80,8 +80,16 @@ export function paneColor(chart) {
   } catch { return null }
 }
 
-/** True when the chart pane is light (relative luminance over one half). Unknown -> false: the dark look is the default. */
-export function chartIsLight(chart) {
+/** True when the chart pane is light (relative luminance over one half). Unknown -> false: the dark look is the default.
+ *  `canvas` is StockChart's own sample ({ top, low }, chart/canvasSample.js) and wins when given: the chart's light theme
+ *  (Shift+T), Sunrise and a gradient background all paint a TRANSPARENT chart over CSS, so the library's background is not
+ *  the colour on screen. A gradient is judged on the mean of its top and its low sample (where the marks sit). */
+export function chartIsLight(chart, canvas = null) {
+  const top = parseColor(canvas && canvas.top), low = parseColor(canvas && canvas.low)
+  if (top || low) {
+    const ls = [top, low].filter(Boolean).map(luminance)
+    return ls.reduce((a, b) => a + b, 0) / ls.length > 0.5
+  }
   const rgb = parseColor(paneColor(chart))
   return !!rgb && luminance(rgb) > 0.5
 }

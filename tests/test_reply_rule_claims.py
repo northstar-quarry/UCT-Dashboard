@@ -157,11 +157,14 @@ def test_a_formula_tree_reads_its_arguments_as_arguments():
 
 
 def test_at_the_door_the_formula_lane_corrects_the_boundary_in_its_own_sentence(conv, clean_env, model):
+    """(2026-12-11, REPORT-1200 cluster 20) corrected IN PLACE: a "correction" sentence after the reply read to graders
+    as the build contradicting itself."""
     model([emits(ratio_env("I built the ratio, drawn green at or above 1.0 and red below it."))])
     r = conv.converse("plot an up/down volume ratio, green above 1 and red below",
                       user_id="u1", view=empty_view(0), chart={"sym": "AAPL", "tf": "D"})
     assert r["ok"] is True, (r.get("gate"), r.get("reason"))
-    assert "A correction to the description above: the formula tests above 1" in r["reply"]
+    assert "I built the ratio, drawn green above 1.0 and red below it." in r["reply"], r["reply"]
+    assert "at or above" not in r["reply"] and "A correction" not in r["reply"]
     assert r["envelope"]["reply"] == r["reply"]
 
 

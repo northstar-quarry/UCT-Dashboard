@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Reply truth B (2026-12-11, REPORT-1200 set A clusters 6 and 11): one 'Not included / approximated:' line for a pasted script opened unchanged while a change was asked and for numbers read from a picture; readable names (a data read by its catalogue words with the ticker wording still recognised, a kept name following the one number an edit moved). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RD-1",
+      "mutant": "the door's last step never adds the disclosure line",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "            said = reply_voice_disclose.with_disclosures(said, items)",
+      "to": "            said = said",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_a_picture_turn\"",
+      "expectRed": "test_at_the_door_s_last_step_a_picture_turn"
+    },
+    {
+      "id": "RD-2",
+      "mutant": "a paste whose words only import or load it is read as a change asked",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "        if not head.strip() or _JUST_IMPORT.match(head) or not _CHANGE_ASKED.search(head):",
+      "to": "        if not head.strip() or not _CHANGE_ASKED.search(head):",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_bare_paste_or_an_import\"",
+      "expectRed": "test_CONTROL_a_bare_paste_or_an_import"
+    },
+    {
+      "id": "RD-3",
+      "mutant": "a reply that already says its numbers came from the picture gets the line again",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "        if _PICTURE_SAID.search(own):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reading_already_said\"",
+      "expectRed": "test_CONTROL_a_reading_already_said"
+    },
+    {
+      "id": "RD-4",
+      "mutant": "the member's own number is said to be read from the picture",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "if n in used and n not in asked and n not in _TRIVIAL]",
+      "to": "if n in used and n not in _TRIVIAL]",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reading_already_said\"",
+      "expectRed": "test_CONTROL_a_reading_already_said"
+    },
+    {
+      "id": "RD-5",
+      "mutant": "a drawing cap is said to be read from the picture",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "                       and not _CAP_SENTENCE.search(s))",
+      "to": "                       )",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reading_already_said\"",
+      "expectRed": "test_CONTROL_a_reading_already_said"
+    },
+    {
+      "id": "RD-6",
+      "mutant": "a turn with no picture is told its numbers came from one",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "    if picture:",
+      "to": "    if True:",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_a_picture_turn\"",
+      "expectRed": "test_at_the_door_s_last_step_a_picture_turn"
+    },
+    {
+      "id": "RN-1",
+      "mutant": "a data read is named by its ticker again",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "      const words = mode === 'plain' ? dataReadWords(String(node.value || '')) : null",
+      "to": "      const words = null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/derivedName.readableNames.test.js -t \"UCTA50 reads as the catalogue name\"",
+      "expectRed": "UCTA50 reads as the catalogue name"
+    },
+    {
+      "id": "RN-2",
+      "mutant": "a name saved in the tickers wording is frozen as custom",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "const OLDER_WORDINGS = Object.freeze(['plain', 'formula', 'legacy', 'tickers'])",
+      "to": "const OLDER_WORDINGS = Object.freeze(['plain', 'formula', 'legacy'])",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/derivedName.readableNames.test.js -t \"is automatic and moves to the words\"",
+      "expectRed": "is automatic and moves to the words"
+    },
+    {
+      "id": "RN-4",
+      "mutant": "a kept name never follows the number the edit moved",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "    const moved = withNumberMoved(model.name, one)",
+      "to": "    const moved = model.name",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/derivedName.readableNames.test.js -t \"becomes\"",
+      "expectRed": "becomes"
+    },
+    {
+      "id": "RN-5",
+      "mutant": "a kept label never follows its row's moved number",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "      if (moved !== row.label) row.label = moved",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/derivedName.readableNames.test.js -t \"kept label follows\"",
+      "expectRed": "kept label follows"
+    }
+  ]
+}

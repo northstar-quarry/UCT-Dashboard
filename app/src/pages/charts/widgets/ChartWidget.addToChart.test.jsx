@@ -14,8 +14,9 @@ vi.mock('../../../utils/prefetchBars', () => ({
 }))
 vi.mock('../../../components/StockChart', () => ({ default: () => <span data-testid="chart" /> }))
 const dockSeen = []
+const goSeen = []
 vi.mock('./ChartDetailDock', () => ({
-  default: ({ dock, children }) => { dockSeen.push(dock); return <>{children}</> },
+  default: ({ dock, children, onGoToDate }) => { dockSeen.push(dock); goSeen.push(onGoToDate); return <>{children}</> },
 }))
 const modalSeen = []
 vi.mock('../../../components/chart/ChartSettingsModal', () => ({
@@ -41,7 +42,7 @@ vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false
 
 import ChartWidget from './ChartWidget'
 
-afterEach(() => { dockSeen.length = 0; modalSeen.length = 0 })
+afterEach(() => { dockSeen.length = 0; goSeen.length = 0; modalSeen.length = 0 })
 
 function Wrap({ initialOpts = { tf: 'D' }, optsLog }) {
   const [opts, setOpts] = useState(initialOpts)
@@ -123,4 +124,14 @@ test('the old permanent feature buttons are gone from the header', () => {
   render(<Wrap />)
   expect(screen.queryByRole('button', { name: 'Earnings strip' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Company info panel' })).toBeNull()
+})
+
+
+test("the earnings panel gets this chart's date jump: one function, the same on every render", () => {
+  const { rerender } = render(<Wrap />)
+  rerender(<Wrap />)
+  expect(goSeen.length).toBeGreaterThan(1)
+  expect(typeof goSeen[0]).toBe('function')
+  expect(new Set(goSeen).size).toBe(1)
+  expect(() => goSeen[0](Date.parse('2026-06-25'))).not.toThrow()   // no pane yet: nothing to move, no error
 })

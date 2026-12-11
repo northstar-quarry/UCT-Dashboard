@@ -412,3 +412,23 @@ def with_not_held(result: Any, plan: Any) -> Any:
         return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
     except Exception:                              # noqa: BLE001
         return result
+
+
+#: ⭐⭐ (2026-12-11) GRACEFUL DEGRADATION: a picture the door cannot read (the vision reader is off, or the picture fails
+#: the reader's own gates) never refuses the turn. The turn is built from the member's words, and the reply says so.
+PICTURE_UNREAD_LINE = "UCT could not read the picture, so this is built from your words alone."
+
+
+def with_picture_unread(result: Any) -> Any:
+    """The turn's answer with `PICTURE_UNREAD_LINE` added to its reply (and its envelope's), once. Never raises."""
+    try:
+        if not isinstance(result, Mapping):
+            return result
+        said = str(result.get("reply") or "")
+        if PICTURE_UNREAD_LINE in said:
+            return result
+        said = f"{said} {PICTURE_UNREAD_LINE}".strip()
+        env = result.get("envelope")
+        return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001
+        return result

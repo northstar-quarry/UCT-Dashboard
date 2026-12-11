@@ -17,7 +17,8 @@
   "fills": true,
   "slots": 9,
   "values": 36,
-  "texts": 21
+  "texts": 21,
+  "markers": 42
  },
  "referenceTrades": 21,
  "rulesExercised": [
@@ -36,7 +37,8 @@
   "B-QTY",
   "B-SIG",
   "B-TXT-NO-COMMENT",
-  "B-VAL"
+  "B-VAL",
+  "MK-LOOK"
  ],
  "ungradedSlots": [
   {

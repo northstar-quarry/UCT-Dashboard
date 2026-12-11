@@ -72,6 +72,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
+import { paintTradeMarkers } from './tradeMarkerPaint.js'
 import { parseHex, contrastRatio } from './oklab.js'
 
 /** ⭐⭐ visual step 12 — AUTO-CONTRAST LABEL TEXT. A label that names no text colour is written in white
@@ -690,6 +691,23 @@ export function paintObjects(ctx, state, m) {
     seen(bx, by); seen(bx + w, by + h)
     if (text) overflowsAt(p.x, bx + w)
     drawn.label += 1
+  }
+
+  // ⭐⭐ MK-LOOK — a strategy's trade markers (`runtime/tradeMarkers.js::joinMarkersToState`), drawn by the pinned
+  // look (`tradeMarkerPaint.js`): the tip 11 px off its bar's high / low, stacked, the text hidden when crowded.
+  // ⛔ Their counters appear only when the state holds a marker (the painter's report is pinned by golden).
+  if (Array.isArray(state.tradeMarkers) && state.tradeMarkers.length) {
+    const sp = fr ? spacing(fr.prev, fr.last) : null
+    const tm = paintTradeMarkers(ctx, state.tradeMarkers, {
+      place: (it) => { const at = xy(it.x, null, it.bx); return at ? at.x : null },
+      priceToY: (v) => { const y = priceToY(v); return finite(y) ? y : null },
+      barSpacing: sp ? sp.dx : null,
+      paneWidth: plotRight,
+      background: state.tradeMarkerBackground || null,
+    })
+    drawn.tradeMarker = tm.drawn
+    skipped.tradeMarker = tm.skipped
+    for (const b of tm.boxes) { seen(b.x0, b.y0); seen(b.x1, b.y1) }
   }
 
   // ⚰⚰ THE TABLE USED TO BE PAINTED HERE, AND IS NOT ANY MORE. R2 step 6
