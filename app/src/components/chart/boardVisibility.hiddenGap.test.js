@@ -14,6 +14,8 @@
 //   G8 (review of #3744, F1 + F2) a HOT layer (`vis.hot`: the double buffer's first targets) keeps the short gap
 //      (HIDDEN_FEED_HOT_GAP_MS), and a layer that turns hot while it waits out the long gap takes the short one
 //   G9 (F3) a prompt run and a press's flush do not start a gap: the next update runs at once
+//   G10 (2026-12-11) `promptChange` (useBarSnapshot: a saved copy turned the device's) runs a change inside the gap at the next
+//       quiet moment, and replaces a rate-limited re-render already waiting; without it the same change waits out the gap
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createBoardVisibility, forwardWhileCurrent, flushCurrentNow, hasPendingCurrent, hiddenFeedStats, noteBoardInput, HIDDEN_FEED_MIN_GAP_MS, HIDDEN_FEED_HOT_GAP_MS, HIDDEN_QUIET_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests } from './boardVisibility'
 
@@ -182,6 +184,29 @@ describe('forwardWhileCurrent: a hidden layer is rate limited, never idle-driven
     await vi.advanceTimersByTimeAsync(0)
     expect(notify, 'after a flush').toHaveBeenCalledTimes(4)
     f.stop()
+  })
+
+  it('G10 a change `promptChange` names runs at the next quiet moment inside the gap; without it, after the gap', async () => {
+    for (const named of [true, false]) {
+      const v = hiddenCurrent()
+      const notify = vi.fn()
+      let joined = false
+      const f = forwardWhileCurrent(v, notify, undefined, { promptChange: () => joined })
+      f.cb()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(notify, 'NON-VACUITY: a rate-limited run started the gap').toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(50)
+      f.cb()                                         // a change inside the gap: waits for its end
+      await vi.advanceTimersByTimeAsync(HIDDEN_QUIET_MS + 10)
+      expect(notify, 'NON-VACUITY: waiting out the gap').toHaveBeenCalledTimes(1)
+      joined = named                                 // the device's copy joins
+      f.cb()
+      await vi.advanceTimersByTimeAsync(HIDDEN_QUIET_MS + 10)
+      expect(notify, named ? 'the join is drawn at the next quiet moment' : 'CONTROL: the gap').toHaveBeenCalledTimes(named ? 2 : 1)
+      await vi.advanceTimersByTimeAsync(HIDDEN_FEED_MIN_GAP_MS)
+      expect(notify, 'drawn once, never twice').toHaveBeenCalledTimes(2)
+      f.stop()
+    }
   })
 
   it('G6 CONTROL: the visible layer is forwarded in the feed\'s own call, every time', () => {

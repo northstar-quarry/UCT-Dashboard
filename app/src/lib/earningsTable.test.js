@@ -28,7 +28,8 @@ describe('earningsTable', () => {
       quarters: [q(2027, 3, { eps_actual: -0.5, eps_estimate: -0.7, eps_surprise_pct: 28.571, revenue_actual: 5, revenue_estimate: null, rev_surprise_pct: null })],
       estimates: [q(2027, 4, { report_date: '2027-02-24', eps_estimate: 2, revenue_estimate: 9, eps_yoy_pct: 76.603, rev_yoy_pct: 0 })],
     }, NOW)
-    expect(t.currency).toBe('TWD')
+    expect([t.currency, t.quarters_currency]).toEqual(['TWD', 'TWD'])
+    expect(earningsTable({ currency: 'TWD', quarters_currency: 'USD', quarters: [] }).quarters_currency).toBe('USD')
     expect(t.quarterly).toEqual([
       { label: '2027 Q3', reported: true, eps_actual: -0.5, eps_estimate: -0.7, eps_surprise_pct: 28.6, rev_actual: 5, rev_estimate: null, rev_surprise_pct: null },
       { label: '2027 Q4', reported: false, report_date: '2027-02-24', period_end: '2026-10-31', eps_estimate: 2, rev_estimate: 9, eps_est_chg_pct: 76.6, rev_est_chg_pct: 0 },

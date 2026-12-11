@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from api.services import earnings_table, financial_statements
+from api.services import earnings_record_table, financial_statements
 from api.services.news import store as news_store
 from api.services.uct_agent.marketdata import earnings as ern
 from api.services.uct_agent.marketdata import envelope as env
@@ -137,7 +137,7 @@ def _table(behind=0, forward_date="2026-11-20", reported=True):
 
 
 def test_earnings_is_periodic_with_null_as_of_and_a_note(monkeypatch):
-    monkeypatch.setattr(earnings_table, "get_earnings_table", lambda s: _table())
+    monkeypatch.setattr(earnings_record_table, "get_table", lambda s: _table())
     out = _read("earnings", {"symbol": "AAPL"})
     assert env.validate_envelope(out) == []
     assert out["status"] == "ok" and out["freshness"] == "periodic" and out["stale"] is False
@@ -148,7 +148,7 @@ def test_earnings_is_periodic_with_null_as_of_and_a_note(monkeypatch):
 
 
 def test_next_report_is_a_scheduled_event_never_as_of(monkeypatch):
-    monkeypatch.setattr(earnings_table, "get_earnings_table", lambda s: _table())
+    monkeypatch.setattr(earnings_record_table, "get_table", lambda s: _table())
     out = _read("earnings", {"symbol": "AAPL"})
     nr = out["data"]["next_report"]
     assert nr["report_date"] == "2026-11-20" and nr["kind"] == "scheduled" and set(nr) == set(ern.NEXT_REPORT_FIELDS)
@@ -156,14 +156,14 @@ def test_next_report_is_a_scheduled_event_never_as_of(monkeypatch):
 
 
 def test_no_next_report_is_noted(monkeypatch):
-    monkeypatch.setattr(earnings_table, "get_earnings_table", lambda s: _table(forward_date=None))
+    monkeypatch.setattr(earnings_record_table, "get_table", lambda s: _table(forward_date=None))
     out = _read("earnings", {"symbol": "AAPL"})
     assert out["data"]["next_report"] is None and ern.NOTE_NO_NEXT in out["notes"]
 
 
 @pytest.mark.parametrize("behind,stale", [(0, False), (1, False), (2, True), (3, True)])
 def test_earnings_staleness_reuses_stale_quarters(monkeypatch, behind, stale):
-    monkeypatch.setattr(earnings_table, "get_earnings_table", lambda s: _table(behind=behind))
+    monkeypatch.setattr(earnings_record_table, "get_table", lambda s: _table(behind=behind))
     out = _read("earnings", {"symbol": "AAPL"})
     assert out["stale"] is stale and out["data"]["quarters_behind"] == behind
     assert (ern.NOTE_BEHIND.format(n=behind) in out["notes"]) is stale
@@ -171,7 +171,7 @@ def test_earnings_staleness_reuses_stale_quarters(monkeypatch, behind, stale):
 
 @pytest.mark.parametrize("payload", [_table(reported=False), {"ticker": "X"}, None])
 def test_earnings_without_reported_quarters_is_unavailable(monkeypatch, payload):
-    monkeypatch.setattr(earnings_table, "get_earnings_table", lambda s: payload)
+    monkeypatch.setattr(earnings_record_table, "get_table", lambda s: payload)
     out = _read("earnings", {"symbol": "XYZ"})
     assert env.validate_envelope(out) == [] and out["status"] == "unavailable"
 
@@ -278,7 +278,7 @@ def test_all_three_register_as_periodic_never_live():
 def test_bad_params_are_refused_before_admission(monkeypatch, kind, params):
     called = []
     monkeypatch.setattr(financial_statements, "get_statements", lambda s: called.append(s))
-    monkeypatch.setattr(earnings_table, "get_earnings_table", lambda s: called.append(s))
+    monkeypatch.setattr(earnings_record_table, "get_table", lambda s: called.append(s))
     monkeypatch.setattr(news_store, "feed", lambda *a, **k: called.append(a))
     out = _read(kind, params)
     assert out["status"] == "refused" and called == []

@@ -96,6 +96,23 @@ export const TAIL_ENDS_MAX = 300
  *  none, so a cold key (no lake, no device copy) stayed on its skeleton while a slow pod held it. A 503 is the loop's
  *  backoff, as before. An answered key's polls are not hedged (its rows are on screen). */
 export const SHOWN_HEDGE_MS = 3000
+/**
+ * ⛔ (2026-12-10) A CHART'S REQUEST THAT NEVER ANSWERS IS ASKED AGAIN, BESIDE IT. On a line that drops without saying so (a
+ * phone between towers, a laptop that slept) a request can stay out until the browser gives it up: minutes. Everything
+ * joined it meanwhile: the next poll, the stream's reconnect, the member's Retry. Now, for a chart on screen:
+ *   the stream reconnected, or the member pressed Retry (`kick`, `again`), and its request has been out STALE_ASK_MS;
+ *   or its request has been out HUNG_ASK_MS, whatever else happened:
+ * a second one goes out beside it. The first to answer wins and the other is dropped.
+ * ⛔ NOTHING IS DROPPED BEFORE ONE OF THEM ANSWERS: a stream that drops every 10 s must never cost a 12 s answer. At most three are out
+ * (the request, its own hedge above, and this), and this one is replaced only once it is HUNG_ASK_MS old.
+ * A reconnect asks up to RECONNECT_SPREAD_MS late, at random: a region that comes back does not ask in one moment.
+ * ⛔ OFF unless this browser's localStorage['uct.lineGuard'] is '1' (read once, when the store is made).
+ */
+export const LINE_GUARD_KEY = 'uct.lineGuard'
+export const STALE_ASK_MS = 8000
+export const HUNG_ASK_MS = 60_000
+export const RECONNECT_SPREAD_MS = 2000
+const lineGuardOn = () => { try { return localStorage.getItem(LINE_GUARD_KEY) === '1' } catch { return false } }
 /** Error backoff: first retry, cap. */
 export const ERROR_RETRY_MS = 1500
 export const ERROR_RETRY_MAX_MS = 30_000
@@ -589,6 +606,7 @@ export function createNetwork({
     }
     return r
   }
+  const lineGuard = lineGuardOn()   // (STALE_ASK_MS, above)
   const _session = (r) => ([...r.sessions.keys()].includes('eth') ? 'eth' : 'rth')
   // ⭐ (review of #2935, E1) an entry the registry drops takes its request in flight with it (aborted: its answer is
   // that life's). Its queued jobs stay: one that runs later reads the key's NEW life (no `since=` on an empty entry).
@@ -1827,12 +1845,14 @@ export function createNetwork({
       // (2026-11-30) a tail sent while no chart subscribes the key is a PREFETCH: a chart joining it gets a deadline
       // (`_pressJoin`), and it is aborted as timed out past PREFETCH_TIMEOUT_MS
       // (a window's read, `fetchFn`: the lake / origin race keeps its own head start and ceilings)
-      prefetch: kind === 'tail' && !fetchFn && !(r.refs > 0), own: null, timedOut: false }
+      prefetch: kind === 'tail' && !fetchFn && !(r.refs > 0), own: null, timedOut: false, fullRead }
     rec.sentAt = steady()
     // ⛔ A SHED WARM IS NOT THE CHART'S ERROR. A best-effort `&warm=1` that failed while a chart
     // subscribes to the key says nothing about the chart's data: no REST_ERROR (the chart's own
     // non-warm request, queued behind it, owns the answer).
     const quiet = () => rec.warm && r.refs > 0
+    // (STALE_ASK_MS) a full read's failure is its key's only once the other one asked beside it has not brought it either
+    const fullFailed = () => { if (fullRead && !(side ? r.inflight : r.side)?.fullRead) _fullReadFailed(r) }
     const promise = (async () => {
       let json
       try {
@@ -1843,7 +1863,7 @@ export function createNetwork({
         if (_isAbort(e) || ac?.signal.aborted) return rec.timedOut ? { aborted: true, timedOut: true } : { aborted: true }
         if (!registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: never an error entry for a dropped key)
         notePressure(e?.status)   // (board pre-mount) a 429 tells speculative work to back off (serverPressure.js)
-        if (quiet()) { if (fullRead) _fullReadFailed(r); return { error: true, warmShed: true, retryAfterMs: e?.retryAfterMs ?? null } }
+        if (quiet()) { fullFailed(); return { error: true, warmShed: true, retryAfterMs: e?.retryAfterMs ?? null } }
         // ⛔⛔ (2026-11-28, the cloud sweep: COV-def-m1-typed LNG, /api/bars/LNG?tf=15 answered 429 three times, and the chart
         // showed the lake copy WITHOUT its tail, a 2-day-stale newest bar, then the fresh tail 100 ms later) A RATE-LIMITED
         // TAIL IS NOT AN ANSWER. A 429 / 503 is asked again after its Retry-After (the loop's backoff for a chart, one timer
@@ -1862,7 +1882,7 @@ export function createNetwork({
           // (review of #3012, LOW) a rate-limited FULL read is still to come: `fullDue` stays until its repeat settles
           return { error: true, limited: true, retryAfterMs: e?.retryAfterMs ?? null }
         }
-        if (fullRead) _fullReadFailed(r)   // (F1) the full read settled (failed): nothing more is coming from it
+        fullFailed()   // (F1) the full read settled (failed): nothing more is coming from it
         // (review of #3012, LOW) the rounds end with the error: the key's next ask starts a fresh count
         limitRounds.delete(r.key)
         const gen = registry.getSnapshot(r.key).gen
@@ -1884,7 +1904,7 @@ export function createNetwork({
       // ⛔ ONLY that read (review of #2989): the edge fallback's side cover, or any other tail, settling while it is still
       // queued is a shallow answer, and clearing on it read the depth done before the full depth landed
       if (fullRead) { r.fullDue = false; r.fullFailed = false }
-      if (json?.error && !json.no_data && quiet()) { if (fullRead) _fullReadFailed(r); return { error: true, warmShed: true, retryAfterSec: json.retry_after ?? null } }
+      if (json?.error && !json.no_data && quiet()) { fullFailed(); return { error: true, warmShed: true, retryAfterSec: json.retry_after ?? null } }
       const out = await onJson(json)
       // ⭐ (review of #2947, M1) a WINDOW the server is still fetching answers with the rows it holds, `filling: true` and
       // Retry-After 3 (bars_fetch `to-filling`): this life is answered, but its rows are not the window yet (`filling`)
@@ -1926,7 +1946,13 @@ export function createNetwork({
         _tailJob(r, priority, { warm: false, side: true })
       }, SHOWN_HEDGE_MS)
     }
+    // (STALE_ASK_MS, above) a chart's request still out HUNG_ASK_MS later, and again as long as it stays out
+    if (lineGuard && kind === 'tail' && !fetchFn && !side && r.refs > 0) {
+      const look = () => { rec.hungT = setTimer(() => { if (r.inflight === rec) { _askBeside(r); look() } }, HUNG_ASK_MS) }
+      look()
+    }
     promise.finally(() => {
+      if (rec.hungT != null) clearTimer(rec.hungT)
       if (rec.hedgeT != null) { clearTimer(rec.hedgeT); rec.hedgeT = null }
       if (r.inflight?.promise === promise) r.inflight = null
       if (r.side?.promise === promise) r.side = null
@@ -1949,6 +1975,31 @@ export function createNetwork({
     tailEnds.delete(key)
     tailEnds.set(key, why)
     if (tailEnds.size > TAIL_ENDS_MAX) tailEnds.delete(tailEnds.keys().next().value)
+  }
+
+  /** (STALE_ASK_MS, above) A chart's request is out and old: ask again beside it. Did it? */
+  function _askBeside(r) {
+    const old = r.inflight
+    if (old?.kind !== 'tail' || old.viaLake || !(r.refs > 0) || isHidden() || steady() - old.sentAt < STALE_ASK_MS) return false
+    const prev = r.side
+    if (prev) {
+      if (steady() - prev.sentAt < (prev.again ? HUNG_ASK_MS : STALE_ASK_MS)) return false
+      r.side = null                                    // the hedge goes on, and its answer lands if it comes
+      if (prev.again) prev.ac?.abort()
+    }
+    const asked = _tailJob(r, _rankNow(r), { side: true, fullRead: old.fullRead })   // (a full read stays one: `fullDue`)
+    const rec = r.side
+    rec.again = true
+    asked.then((res) => {
+      if (!res || res.aborted || res.error || r.inflight !== old || keys.get(r.key) !== r) return
+      r.inflight = null
+      old.ac?.abort()                                  // (its loop ends with it: this answer's goes on)
+      const ms = _nextDelay(r, res)
+      if (r.refs > 0 && Number.isFinite(ms)) _schedule(r, ms)
+      _drain(r)
+    })
+    old.promise.then((res) => { if (res && !res.aborted && !res.error && r.side === rec) rec.ac?.abort() })
+    return true
   }
 
   /** Run the next queued job once the slot is free. */
@@ -2900,10 +2951,18 @@ export function createNetwork({
     lakeCarriesWindow(key) { return lakeCarriesWindow(key) },
     /** Where window `key`'s last read was answered on this page: 'lake' | 'origin' | null (diagnostics, the rig). */
     windowSource(key) { return windowSources.get(key) ?? null },
-    /** Poll `key` now. `abort`: drop the request in flight first (invalidate). */
-    kick(key, { abort = false } = {}) {
+    /** Poll `key` now. `abort`: drop the request in flight first (invalidate). `again`: a request that has been out too
+     *  long is not trusted (STALE_ASK_MS: the stream reconnected, or the member's Retry); `spread`: at a random moment. */
+    kick(key, { abort = false, again = false, spread = false } = {}) {
       const r = keys.get(key)
       if (!r || r.refs <= 0) return
+      if (again && lineGuard) {
+        if (spread) {
+          r.spreadT ??= setTimer(() => { r.spreadT = null; if (keys.get(key) === r) api.kick(key, { again }) }, Math.random() * RECONNECT_SPREAD_MS)
+          return
+        }
+        if (_askBeside(r)) return
+      }
       if (abort && r.inflight) { r.inflight.ac?.abort(); r.inflight = null }   // its answer is dropped
       if (abort && r.back) { r.back.ac?.abort(); r.back = null }
       // (#3034 a1) a retry of a cut short needs no mark of its own: the tail it asks is deeper than EDGE_TAIL_BARS, and
