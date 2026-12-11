@@ -199,6 +199,60 @@
       "to": "        found = []",
       "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_every_lane_says\"",
       "expectRed": "test_THE_FINDING_every_lane_says"
+    },
+    {
+      "id": "RX-1",
+      "mutant": "a rename the patch never made stands",
+      "file": "api/services/reply_claims.py",
+      "from": "            if m and ops is not None and not renamed and _claim_said(s, m.start()):",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_rename\"",
+      "expectRed": "test_THE_FINDING_a_rename"
+    },
+    {
+      "id": "RX-2",
+      "mutant": "a live update said over session data stands",
+      "file": "api/services/reply_claims.py",
+      "from": "            if m and data_read and _claim_said(s, m.start()):",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_live_update\"",
+      "expectRed": "test_THE_FINDING_a_live_update"
+    },
+    {
+      "id": "RX-3",
+      "mutant": "a TradingView match with no reference stands",
+      "file": "api/services/reply_claims.py",
+      "from": "            if m and lane in (\"pine\", \"js\") and not backed and _claim_said(s, m.start()):",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_tradingview_match\"",
+      "expectRed": "test_THE_FINDING_a_tradingview_match"
+    },
+    {
+      "id": "RX-4",
+      "mutant": "a checked reference is ignored",
+      "file": "api/services/reply_claims.py",
+      "from": "        backed = isinstance(script, Mapping) and bool(script.get(\"reference\"))",
+      "to": "        backed = False",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_tradingview_match\"",
+      "expectRed": "test_THE_FINDING_a_tradingview_match"
+    },
+    {
+      "id": "RX-5",
+      "mutant": "the engine's note that it drew none is never read",
+      "file": "api/services/reply_claims.py",
+      "from": "        if whole and whole.group(1) == whole.group(2):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_the_engine_s_own_note\"",
+      "expectRed": "test_THE_FINDING_the_engine_s_own_note"
+    },
+    {
+      "id": "RX-7",
+      "mutant": "the door's last step never reads build-fact claims",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "            claims += reply_claims.build_fact_claims(said, lane, built, out.get(\"script\"))",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_the_rename\"",
+      "expectRed": "test_at_the_door_s_last_step_the_rename"
     }
   ]
 }
