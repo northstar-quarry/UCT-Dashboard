@@ -745,7 +745,9 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
             if only_reread:
                 rpace.take()
             checked = time.time()
-            rows = fetch(sym, frm, asof)
+            # a read for the late reports alone ends at that session: `asof` is held whole already (its rows would be
+            # ~1,000 a symbol rewritten unchanged)
+            rows = fetch(sym, frm, prev if only_reread else asof)
             n = store(sym, rows, checked) if rows else 0
             with lock:
                 stats["fetched"] += 1

@@ -90,7 +90,7 @@ def deadline_s() -> int:
 # intraday pass (`ffseed_intraday.complete_session`: its one request a symbol and timeframe starts a session earlier,
 # no extra call; 30m / 60m are re-derived over the same days, as always) and the 1m inside the post-close 1m pass
 # (`ffseed_onemin.backfill`: a symbol it reads anyway starts a session earlier; one it would skip, the prewarm keeping
-# it current, gets ONE paced read of the two sessions, after everything else, and never in the build's own pass, so the
+# it current, gets ONE paced read of that session alone, after everything else, and never in the build's own pass, so the
 # 21:00 ET build bound (#4752) is not touched). Off: FFSEED_ETH_REREAD=0.
 
 def reread_enabled() -> bool:

@@ -107,7 +107,7 @@ def test_the_1m_pass_reads_it_once_paced_never_fills_the_long_tail_ledger_and_a_
     kw = dict(fetch=fetch, store=lambda s, rows, c: len(rows), last_ts=stored.get, n_workers=1, rev=lambda s: 1,
               rth_tail=lambda s: et(FRI, 15, 59), proven=lambda s: False)
     st = onemin.backfill(FRI, ["CUR"], reread={"CUR"}, **kw)
-    assert calls == [("CUR", THU, FRI)] and st["reread"] == 1 and st["reread_forced"] == 1
+    assert calls == [("CUR", THU, THU)] and st["reread"] == 1 and st["reread_forced"] == 1, "that session alone"
     assert 60.0 / 6000 in paced, "paced at the post-market rate"
     assert "CUR" not in onemin.load_ledger()["symbols"], "its 1m is the prewarm's: never trimmed as the pass's"
     onemin.backfill(FRI, ["CUR"], reread={"CUR"}, **kw)
