@@ -277,7 +277,9 @@ def test_with_the_javascript_lane_closed_the_script_part_goes_to_the_pine_lane(c
     from tests.test_script_conversation import writes
     client = model([writes()], plan=ZONES)
     r = ask(conv, image=PICTURE, accepts=["note.by", "offer", "script"])
-    assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    names = [c["tools"][0]["name"] for c in client.calls]
+    # (round 6) the Pine build draws no zone the picture shows: its one repair is a Pine call too
+    assert set(names) == {sc.TOOL_NAME} and len(names) <= 2, (names, r.get("gate"), r.get("reason"))
 
 
 def test_no_plan_no_change_and_a_turn_without_a_picture_makes_no_parts_call(conv, clean_env, model, vision_on, lane):
@@ -491,6 +493,8 @@ def _review(monkeypatch, scores):
 
 
 def test_the_differences_go_to_the_one_repair_and_the_better_build_is_kept(monkeypatch):
+    monkeypatch.setenv(pc.RECHECK_FLAG, "1")                    # (round 6) the recheck is off unless asked for
+    monkeypatch.setenv(pc.REPAIR_BELOW_ENV, "100")              # (round 6) and a compare alone repairs a low score
     out, notes, trace = _review(monkeypatch, [{"differences": ["labels sit at the first bar"], "score": 40},
                                               {"differences": [], "score": 70}])
     assert "labels sit at the first bar" in notes[0] and out["reply"].startswith("Gaps v2")
@@ -546,8 +550,14 @@ def test_a_pine_build_is_rendered_through_the_door_verify_engine(monkeypatch):
     png, colours = pc._render(built, CHART)
     assert png[:4] == b"\x89PNG" and colours is False
     assert pc._run(built, None) is None                                         # no chart: the chart door has no bars
-    boxes = {"turn": "script", "script": {"pine": built["script"]["pine"] + "\nbox.new(bar_index, high, bar_index, low)"}}
-    assert pc._run(boxes, CHART) is None and len(asked) == 2                    # drawings it cannot place: not drawn
+    assert asked[0]["placed"] == pc.PINE_PLACED_MAX                             # (round 6) the bundle places drawings
+    box = {"kind": "box", "props": {"left": 100, "right": 110, "top": 1.2, "bottom": 1.0, "bgcolor": "#00ff0033"}}
+    monkeypatch.setattr(dve, "run", lambda req: {"ok": True, "meta": {"pane": "price", "outputs": {}}, "columns": {},
+                                                 "drawings": {"ops": 1, "placed": [box]}})
+    assert pc._run(built, CHART)["drawings"] == [box]
+    monkeypatch.setattr(dve, "run", lambda req: {"ok": True, "meta": {"pane": "price", "outputs": {}}, "columns": {},
+                                                 "drawings": {"ops": 1, "placed": None}})
+    assert pc._run(built, CHART) is None                                        # drawings it could not place: not drawn
     monkeypatch.setattr(dve, "run", lambda req: {"ok": False, "skip": "runtime-lane"})
     assert pc._render(built, CHART) is None
 
@@ -567,6 +577,83 @@ def test_a_javascript_build_is_run_in_the_sandbox_with_its_drawings():
     assert run["colours"] is True and run["drawings"] and run["drawings"][0]["kind"] == "box"
     assert len(run["columns"]["a"]) == len(run["bars"])
     assert pc._run({"turn": "js", "script": {"source": src.replace("symbols: []", "symbols: ['SPY']")}}, None) is None
+
+
+def test_a_javascript_builds_declared_reads_are_supplied_from_the_store(monkeypatch):
+    from api.services import door_self_verify as dsv
+    from api.services import script_server_lane as ssl
+    bars = sjs._probe_bars(120)
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: bars)
+    asked, ran = [], []
+    monkeypatch.setattr(dsv, "js_supply", lambda source, sym, tf: (asked.append((sym, tf)),
+                                                                   lambda rows: {"reads": {"n": len(rows)}})[1],
+                        raising=False)
+    monkeypatch.setattr(ssl, "run", lambda source, rows, **kw: (ran.append(kw), {"meta": {}, "columns": {}})[1])
+    src = "indicator({ symbols: ['QQQ'], timeframes: [] })"
+    run = pc._run({"turn": "js", "script": {"source": src}}, CHART)
+    assert run is not None and asked == [(CHART["sym"].upper(), CHART.get("tf") or "D")]
+    assert ran[0]["reads"] == {"n": len(bars)} and ran[0]["raw_drawings"] is True
+    monkeypatch.setattr(dsv, "js_supply", lambda source, sym, tf: None)
+    assert pc._run({"turn": "js", "script": {"source": src}}, CHART) is None   # a read not supplied: not compared
+
+
+# ── round 6: the picture's own parts checked against the source; the compare made and acted on only where it pays ──
+
+TWO_LINES_FILL = {"parts": [{"part": "RSI line", "kind": "line"}, {"part": "signal line", "kind": "line"},
+                            {"part": "shading between RSI and signal", "kind": "fill"}]}
+LINES_ONLY = {"parts": [{"part": "fast average", "kind": "line"}, {"part": "slow average", "kind": "line"}]}
+_TWO = ("indicator({ name: 'R', outputs: { a: { type: 'line' }, b: { type: 'line' } }, compute(bar) {"
+        " return { a: bar.close, b: bar.open } } })")
+
+
+def test_a_part_the_picture_shows_that_the_source_never_draws_is_a_finding():
+    found = pp.plan_missing_findings(_TWO, TWO_LINES_FILL)
+    assert len(found) == 1 and "shading between RSI and signal" in found[0] and "(a fill)" in found[0]
+    assert pp.plan_missing_findings(_TWO.replace("b: { type: 'line' }", "b: { type: 'line' }, f: { type: 'fill' }"),
+                                    TWO_LINES_FILL) == []
+    assert pp.plan_missing_findings(_TWO, TWO_LINES_FILL, "recreate it without the fill") == []
+    assert pp.plan_missing_findings(_TWO, None) == []
+
+
+def test_only_a_picture_of_presence_settled_parts_can_skip_the_compare():
+    assert pp.plan_settled_by_presence(LINES_ONLY) is True
+    assert pp.plan_settled_by_presence(TWO_LINES_FILL) is False and pp.plan_settled_by_presence(None) is False
+
+
+def _review6(monkeypatch, plan, source, diff):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    first = {"ok": True, "turn": "js", "script": {"source": source, "name": "R"}, "parts": [], "reply": "R."}
+    second = {**first, "script": {"source": source + " // v2", "name": "R"}, "reply": "R v2."}
+    notes, made, trace = [], [], {}
+    out = dc.picture_review(first, "recreate this", lambda note, prior: (notes.append(note), second)[1], trace=trace,
+                            plan=plan, compare=lambda built: (made.append(built), diff)[1])
+    return out, notes, made, trace
+
+
+def test_a_picture_the_checks_already_agree_with_is_not_compared(monkeypatch):
+    out, notes, made, trace = _review6(monkeypatch, LINES_ONLY, _TWO, {"differences": ["x"], "score": 10})
+    assert made == [] and notes == [] and trace["picture_compare_skipped"] == "agreed"
+
+
+def test_a_compare_alone_repairs_only_a_low_score_and_never_compares_the_repair(monkeypatch):
+    with_fill = _TWO.replace("b: { type: 'line' }", "b: { type: 'line' }, f: { type: 'fill' }")
+    hi = {"differences": ["the fill is a shade lighter"], "score": pc.REPAIR_BELOW_DEFAULT}
+    out, notes, made, trace = _review6(monkeypatch, TWO_LINES_FILL, with_fill, hi)
+    assert len(made) == 1 and notes == [] and out["reply"] == "R."
+    lo = {"differences": ["the fill never turns red"], "score": pc.REPAIR_BELOW_DEFAULT - 1}
+    out, notes, made, trace = _review6(monkeypatch, TWO_LINES_FILL, with_fill, lo)
+    assert len(made) == 1 and "never turns red" in notes[0] and out["reply"] == "R v2."
+    assert trace["picture_repair"]["compared"] is True
+    monkeypatch.setenv(pc.REPAIR_BELOW_ENV, "20")
+    out, notes, made, trace = _review6(monkeypatch, TWO_LINES_FILL, with_fill, lo)
+    assert notes == []
+
+
+def test_a_missing_picture_part_repairs_and_carries_the_compare_with_it(monkeypatch):
+    hi = {"differences": ["no shading between the lines"], "score": 90}
+    out, notes, made, trace = _review6(monkeypatch, TWO_LINES_FILL, _TWO, hi)
+    assert "shading between RSI and signal" in notes[0] and "no shading between the lines" in notes[0]
+    assert trace["picture_repair"]["unshown"] == 1
 
 
 # ── round 5: a program that runs but draws nothing, or whose output the browser refuses, is repaired first ──
@@ -605,3 +692,61 @@ def test_an_object_output_is_repaired_before_it_ships(conv, clean_env, model, la
     r = ask(conv, "draw the close as a line in javascript")
     assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
     assert "returned an object" in str(client.calls[1]["messages"])
+
+
+def test_a_low_scoring_formula_build_of_a_picture_is_built_again_as_javascript(monkeypatch):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    built = {"ok": True, "disposition": "change", "envelope": {"ops": [{"op": "x"}]}, "reply": "A line."}
+    js_out = {"ok": True, "turn": "js", "script": {"source": "indicator({})"}, "reply": "JS."}
+    lo = {"differences": ["no zones"], "score": pc.REPAIR_BELOW_DEFAULT - 1}
+    hi = {"differences": [], "score": pc.REPAIR_BELOW_DEFAULT}
+    trace = {}
+    assert dc.formula_picture_check(built, lambda r: lo, lambda: js_out, trace=trace) is js_out
+    assert trace["picture_formula_to_js"] == {"score": lo["score"], "kept": True}
+    assert dc.formula_picture_check(built, lambda r: hi, lambda: js_out, trace={}) is built
+    assert dc.formula_picture_check(built, lambda r: lo, lambda: {"ok": False}, trace={}) is built
+    assert dc.formula_picture_check(built, lambda r: None, lambda: js_out, trace={}) is built
+    asked = {**built, "disposition": "clarify"}
+    assert dc.formula_picture_check(asked, lambda r: lo, lambda: js_out, trace={}) is asked
+
+
+def test_a_formula_build_is_rendered_through_the_door_verify_engine(monkeypatch):
+    from api.services import door_self_verify as dsv
+    from api.services import door_verify_engine as dve
+    bars = sjs._probe_bars(120)
+    asked = []
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: bars)
+    monkeypatch.setattr(dve, "available", lambda: True)
+    monkeypatch.setattr(dve, "run", lambda req: (asked.append(req), {
+        "ok": True, "meta": {"pane": "price", "outputs": {"ema": {"type": "line"}}},
+        "columns": {"ema": [b["c"] for b in bars]}})[1])
+    run = pc._run({"ok": True, "envelope": {"ops": [{"op": "addPlot"}]}}, CHART)
+    assert asked[0]["lane"] == "formula" and asked[0]["envelope"] == {"ops": [{"op": "addPlot"}]}
+    assert run["colours"] is False and run["meta"]["pane"] == "price"
+    assert pc._run({"ok": True, "envelope": {"ops": []}}, CHART) is None and len(asked) == 1
+
+
+def test_a_pictures_formula_build_that_scores_low_is_rebuilt_in_javascript_end_to_end(conv, clean_env, model,
+                                                                                    vision_on, lane, monkeypatch):
+    from tests.test_g1_picture_turn import SAID, ema_change
+    monkeypatch.setattr(pc, "_render", lambda result, chart: (b"\x89PNG fake", False))
+    client = model([emits(ema_change(SAID)), js_writes(ENDED, [GAP])], plan=LINE_ONLY)
+    client.compares = [{"differences": ["the picture shows a band, the render one line"], "score": 5}]
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"),)
+    assert r["ok"] is True and r["turn"] == "js"
+    client = model([emits(ema_change(SAID))], plan=LINE_ONLY)
+    client.compares = [{"differences": [], "score": 95}]
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME] and r.get("turn") != "js"
+
+
+def test_what_the_picture_review_did_is_in_the_turns_usage_as_counts_and_scores(conv, clean_env, model, vision_on,
+                                                                                 lane, monkeypatch):
+    monkeypatch.setattr(pc, "_render", lambda result, chart: (b"\x89PNG fake", True))
+    client = model([js_writes(ENDED, [GAP])], plan=ZONES)          # zones: not settled by presence, so compared
+    client.compares = [{"differences": ["the secret words of the comparer"], "score": 77}]
+    r = ask(conv, image=PICTURE)
+    said = r["usage"]["picture"]
+    assert said["picture_compare"][0]["score"] == 77 and "secret" not in str(said)
+    assert set(said) <= set(dc.PICTURE_TRACE_KEYS)
