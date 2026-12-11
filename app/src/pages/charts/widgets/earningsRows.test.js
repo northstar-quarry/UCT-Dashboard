@@ -603,6 +603,21 @@ describe('the facts beside a number', () => {
     expect(facts.find(f => f.k.includes('90 days')).v).toContain('unchanged')
     expect(expansionModel(estimate(2027, 1)).facts.some(f => f.k.includes('ago'))).toBe(false)
   })
+  it('sales that match the SEC filing say so, and EBITDA and net income estimates are listed', () => {
+    const v = (q, k) => expansionModel(q).facts.find(f => f.k === k)?.v
+    expect(v(quarter(2026, 3, { sales_checked: 'sec' }), 'Sales')).toBe('Match the SEC filing')
+    expect(v(quarter(2026, 3), 'Sales')).toBeUndefined()
+    const e = estimate(2027, 1, { ebitda_estimate: 2.5e9, net_income_estimate: 1.2e9 })
+    expect([v(e, 'EBITDA estimate'), v(e, 'Net income estimate')]).toEqual(['$2.50B', '$1.20B'])
+    expect(v(estimate(2027, 1), 'EBITDA estimate')).toBeUndefined()
+  })
+  it('what the company guided sits beside the consensus, with the range it replaced', () => {
+    const v = (q, k) => expansionModel(q).facts.find(f => f.k === k)?.v
+    const e = estimate(2026, 4, { guide_eps: [4.4, 4.5], guide_revenue: [10e9, 10e9], guide_eps_was: [4.2, 4.3] })
+    expect(v(e, 'Company guides EPS')).toBe('$4.40 to $4.50 (raised from $4.20 to $4.30)')
+    expect(v(e, 'Company guides revenue')).toBe('$10.00B')
+    expect(v(estimate(2026, 4), 'Company guides EPS')).toBeUndefined()
+  })
   it('the filed EPS is named only where it differs from the one shown', () => {
     const gaap = q => expansionModel(q).facts.find(f => f.k === 'GAAP EPS')?.v
     expect(gaap(quarter(2026, 3, { eps_gaap: 1.9 }))).toBe('$1.90')
@@ -615,5 +630,20 @@ describe('the facts beside a number', () => {
       .toEqual(expect.arrayContaining(['Return on equity 31.3% up', 'EPS up 25% or more 4 straight up']))
     expect(f({ roe_pct: -3, eps_25_quarters: 1 }).map(x => x.tone)).toContain('down')
     expect(f({ eps_25_quarters: 1 }).some(x => x.label.includes('25%'))).toBe(false)
+  })
+})
+
+describe('a result only the newswire has', () => {
+  const flash = quarter(2027, 1, { preliminary: true, eps_actual: 3.3 })
+  const intel = { quarters: [quarter(2026, 4)], estimates: [estimate(2027, 1), estimate(2027, 2)], flash }
+  it('is the first row, and its estimate is no longer expected', () => {
+    const rows = buildRows(intel).filter(r => r.kind === 'row')
+    expect(rows.map(r => [r.label, r.estimate, r.preliminary])).toEqual([
+      ['FY2027 Q1', false, true], ['FY2026 Q4', false, false], ['FY2027 Q2', true, false]])
+    expect(rows[0].eps).toBe('$3.30')
+  })
+  it('says it is preliminary when opened', () => {
+    expect(expansionModel(flash).notes[0]).toMatch(/^Preliminary/)
+    expect(expansionModel(quarter(2026, 4)).notes.join()).not.toMatch(/Preliminary/)
   })
 })

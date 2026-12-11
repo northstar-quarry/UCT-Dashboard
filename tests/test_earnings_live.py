@@ -224,7 +224,7 @@ def test_a_lost_feed_changes_nothing_in_the_record_itself(monkeypatch):
     monkeypatch.setattr(ei, "_quarters_from_estimates", lambda s, c: {})
     monkeypatch.setattr(ei, "_forward_quarters", lambda *a: [])
     monkeypatch.setattr(ei, "_reporting_currency", lambda s: "USD")
-    monkeypatch.setattr(annual_financials, "get_annual_financials", lambda s: [])
+    monkeypatch.setattr(annual_financials, "get_annual_financials", lambda s, **kw: [])
     monkeypatch.setattr(earnings_reaction, "reaction_for", lambda *a: None)
     monkeypatch.setattr(earnings_table, "_next_report_date", lambda s: None)
     good = {**COST, "fiscal_quarter": 3, "report_date": "2026-10-24", "period_end": "2026-09-30"}
@@ -309,5 +309,5 @@ def test_the_route_answers_only_what_is_newer():
     at = time.time()
     el._mark("AAA", at)
     c = TestClient(app)
-    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}}
-    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}}
+    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}, "flash": {}}
+    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}, "flash": {}}
