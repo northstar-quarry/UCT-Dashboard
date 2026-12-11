@@ -87,6 +87,8 @@ describe('fmtMove', () => {
 
   it('does not sign a flat move', () => {
     expect(fmtMove(0)).toBe('0.0%')
+    expect(fmtMove(-0.03)).toBe('0.0%')      // rounds to nothing: no minus in front of it
+    expect(fmtMove(0.04)).toBe('0.0%')
   })
 
   it('is short enough for a ~48px slot', () => {

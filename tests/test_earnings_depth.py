@@ -109,7 +109,7 @@ def test_yearly_estimates_carry_their_range(monkeypatch):
         {"date": "2027-12-31", "epsAvg": 2.0, "revenueAvg": 9.0, "epsLow": 1.0, "epsHigh": 3.0, "numAnalystsEps": 4}])
     got = af._forward_estimates_fmp("AAA", 1.79e9, 2026)
     assert got == [{"fiscal_year": 2027, "eps": 2.0, "sales": 9.0, "eps_low": 1.0, "eps_high": 3.0, "eps_analysts": 4}]
-    monkeypatch.setattr(af, "get_annual_financials", lambda s: [{"year": 2027, "estimate": True, "eps": 2.0, "sales": 9.0, "eps_low": 1.0}])
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: [{"year": 2027, "estimate": True, "eps": 2.0, "sales": 9.0, "eps_low": 1.0}])
     assert ei._annual("AAA")["estimates"][0]["eps_low"] == 1.0
 
 
@@ -154,7 +154,7 @@ def test_the_record_carries_all_of_it(monkeypatch):
     monkeypatch.setattr(fmp_client, "body_or_none", lambda *a, **k: [{"date": f"{y}-03-31", "epsLow": 2.5, "numAnalystsEps": 8, "ebitdaAvg": 44.0}])
     monkeypatch.setattr(ei, "_reporting_currency", lambda s: "USD")
     monkeypatch.setattr(annual_financials, "get_annual_financials",
-                        lambda s: [{"year": yr, "eps": 1.0 + yr - y, "sales": 400.0} for yr in range(y - 5, y)])
+                        lambda s, **kw: [{"year": yr, "eps": 1.0 + yr - y, "sales": 400.0} for yr in range(y - 5, y)])
     seen = []
     monkeypatch.setattr(earnings_reaction, "reaction_for", lambda s, qs: seen.append(len(qs)))
     monkeypatch.setattr(earnings_table, "_next_report_date", lambda s: None)

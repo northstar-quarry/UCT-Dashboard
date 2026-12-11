@@ -113,6 +113,57 @@ def test_return_on_equity_is_on_the_years_average():
     assert "roe_pct" not in r[0]
 
 
+def test_no_figure_from_yahoo_reaches_the_record(monkeypatch):
+    """Register T-73: Yahoo's data carries no licence, so it is never a fallback in the earnings record."""
+    from api.services import annual_financials as af
+    from api.services import earnings_estimates as ee
+    from api.services import earnings_table as et
+    from api.services import financial_statements as fs
+    asked = {}
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: asked.update(annual=kw) or [])
+    ei._annual("AAA")
+    monkeypatch.setattr(et, "_forward_quarters", lambda s, n, *a, **kw: asked.update(forward=kw) or [])
+    ei._forward_quarters("AAA", None, {})
+    assert asked == {"annual": {"yahoo": False}, "forward": {"yahoo": False}}
+    leg = {"date": "2026-11-05", "date_kind": "report", "quarter": 3, "year": 2026, "eps_actual": 1.0,
+           "revenue_actual": 9e8, "eps_estimate": None, "revenue_estimate": None}
+    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **kw: [{**leg, "leg": "yfinance"}] if y == 2026 else [])
+    from api.services.fiscal_calendar import FiscalCalendar
+    assert ei._quarters_from_estimates("AAA", FiscalCalendar(["2024-12-31", "2025-12-31"])) == {}
+    monkeypatch.setattr(fs, "get_statements", lambda s: {"income": {"quarterly": [{"period": "2026-09-30",
+                        "values": {"revenue": 9e8, "eps_diluted": 1.0}}], "annual": []}, "meta": {"source": "Yahoo Finance"}})
+    monkeypatch.setattr(ei, "_held", lambda s: None)
+    monkeypatch.setattr(ei, "_reporting_currency", lambda s: None)
+    out = ei._build("AAA")
+    assert out["quarters"] == [] and out["meta"]["actuals_source"] is None
+
+
+def test_annual_figures_ask_yahoo_only_when_allowed(monkeypatch):
+    from api.services import annual_financials as af
+    monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
+    monkeypatch.setattr(af, "_annual_actuals_from_edgar", lambda t: {})
+    monkeypatch.setattr(af, "_forward_estimates_fmp", lambda *a: [])
+    yahoo = []
+    monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: yahoo.append("actuals") or {})
+    monkeypatch.setattr(af, "_forward_estimates_yf", lambda *a: yahoo.append("estimates") or [])
+    monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, ys: {})
+    af.get_annual_financials("AAA", yahoo=False)
+    assert yahoo == []
+    af.get_annual_financials("AAA")
+    assert yahoo == ["actuals", "estimates"]
+
+
+def test_the_forward_quarters_leave_yahoo_out_when_asked(monkeypatch):
+    from api.services import earnings_table as et
+    monkeypatch.setattr(et, "_fmp_forward_quarters", lambda *a, **kw: [])
+    monkeypatch.setattr(et, "_next_earnings", lambda t: None)
+    asked = []
+    monkeypatch.setattr(et, "_yf_forward_quarters", lambda t, n: asked.append(t) or [{"eps_estimate": 1.0}])
+    monkeypatch.setattr(et, "_stamp_next_report_date", lambda t, rows, now=None: rows)
+    assert et._forward_quarters("AAA", 4, yahoo=False) == [] and asked == []
+    assert et._forward_quarters("AAA", 4) and asked == ["AAA"]
+
+
 def test_a_half_year_cut_in_two_is_not_two_quarters():
     """ABLV, 2026-12-10: the statements feed gave Q3 and Q4 the same EPS and sales, the half year halved."""
     row = lambda fq, eps, rev, basis="gaap_diluted": {"fiscal_year": 2025, "fiscal_quarter": fq, "eps_actual": eps,  # noqa: E731

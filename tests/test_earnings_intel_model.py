@@ -504,7 +504,7 @@ class TestDegradation:
         out = ei._build("MU")
         assert out["meta"]["actuals_source"] == "fmp-statement"
         stub.statements["meta"]["source"] = "Yahoo Finance"
-        assert ei._build("MU")["meta"]["actuals_source"] == "yfinance-statement"
+        assert ei._build("MU")["meta"]["actuals_source"] is None      # Yahoo is never used (register T-73)
 
     def test_provider_failure_does_not_break_the_payload(self, stub, monkeypatch):
         import api.services.earnings_estimates as ee
