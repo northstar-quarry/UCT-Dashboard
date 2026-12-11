@@ -1,0 +1,440 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+...........................FF.................FFF....................... [  1%]
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+...............................................................F........ [ 10%]
+........................................................................ [ 11%]
+.........................................[dormant] self-heal rebuilt active set (0 active)
+............................... [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+...........s............................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+.............s.......................................................... [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+.........................................s.............................. [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+............................................................s........... [ 78%]
+.................................s...................................... [ 80%]
+...........................................F...........F........FF...x.. [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+..........                                                               [100%]
+=================================== FAILURES ===================================
+___________________ test_ranks_by_change_and_keeps_top_5pct ____________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x77cd0bfd2960>
+
+    def test_ranks_by_change_and_keeps_top_5pct(monkeypatch):
+        # 40-name liquid universe → top 5% = 2. The verified reference is set directly.
+        _reset()
+        ref = {f"S{i:02d}": 100.0 for i in range(40)}
+        with sg._ref_lock:
+            sg._state("30d").update(date=sg._session_date(), map=ref, building=False, universe=40)
+        snap = {sym: _row(100.0 * (1 + (i + 1) / 100.0), 100.0) for i, sym in enumerate(ref)}
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(sg.massive, "_get_client", lambda: _Client())
+    
+        out = sg.get_top_gainers_30d()
+>       assert out["status"] == "ok"
+E       AssertionError: assert 'computing' == 'ok'
+E         
+E         - ok
+E         + computing
+
+tests/test_scan_gainers.py:86: AssertionError
+_______________________ test_maps_class_share_symbology ________________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x77cd0bfd0740>
+
+    def test_maps_class_share_symbology(monkeypatch):
+        """Reference is app-form (BRK-B); the snapshot is provider-form (BRK.B)."""
+        _reset()
+        with sg._ref_lock:
+            sg._state("60d").update(date=sg._session_date(), map={"BRK-B": 100.0},
+                                    building=False, universe=1)
+        snap = {"BRK.B": _row(150.0, 148.0)}
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(sg.massive, "_get_client", lambda: _Client())
+        monkeypatch.setattr(sg.massive, "to_polygon_symbol", lambda s: s.replace("-", "."))
+    
+        out = sg.get_top_gainers_60d()
+>       assert [r["sym"] for r in out["results"]] == ["BRK-B"]
+E       AssertionError: assert [] == ['BRK-B']
+E         
+E         Right contains one more item: 'BRK-B'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'BRK-B',
+E         - ]
+
+tests/test_scan_gainers.py:110: AssertionError
+__________________ test_ipo_scan_skips_names_not_in_snapshot ___________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x77cd0b1d36b0>
+
+    def test_ipo_scan_skips_names_not_in_snapshot(monkeypatch):
+        # The market snapshot is the currently-trading filter: a set member absent from
+        # it (delisted / not a real equity) is dropped; recent IPOs present in it stay.
+        _reset()
+        with si._LOCK:
+            si._state.update(date=si._session_date(),
+                             map={"CBRS": 20260528, "GONE": 20260201}, building=False)
+        snap = {"CBRS": {"last_price": 226.0, "prev_close": 211.0}}  # GONE absent → skipped
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(si.massive, "_get_client", lambda: _Client())
+        monkeypatch.setattr(si, "_tradable", lambda *a, **k: True)  # filter tested separately
+        out = si.get_ipo_last_1y()
+>       assert [r["sym"] for r in out["results"]] == ["CBRS"]
+E       AssertionError: assert [] == ['CBRS']
+E         
+E         Right contains one more item: 'CBRS'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'CBRS',
+E         - ]
+
+tests/test_scan_ipo.py:114: AssertionError
+_________________________ test_ipo_scan_excludes_etfs __________________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x77cd0b1d0200>
+
+    def test_ipo_scan_excludes_etfs(monkeypatch):
+        # ETFs/ETNs/leveraged funds (e.g. SNXX) that first traded in the window must be
+        # dropped — the scan is IPO'd STOCKS only.
+        _reset()
+        with si._LOCK:
+            si._state.update(date=si._session_date(),
+                             map={"CBRS": 20260528, "SNXX": 20260401}, building=False)
+        snap = {
+            "CBRS": {"last_price": 226.0, "prev_close": 211.0},
+            "SNXX": {"last_price": 30.0, "prev_close": 29.0},
+        }
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(si.massive, "_get_client", lambda: _Client())
+        monkeypatch.setattr(si, "_tradable", lambda *a, **k: True)  # filter tested separately
+        monkeypatch.setattr(si, "_etf_symbols", lambda: {"SNXX"})
+    
+        out = si.get_ipo_last_1y()
+>       assert [r["sym"] for r in out["results"]] == ["CBRS"]  # SNXX excluded as an ETF
+E       AssertionError: assert [] == ['CBRS']
+E         
+E         Right contains one more item: 'CBRS'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'CBRS',
+E         - ]
+
+tests/test_scan_ipo.py:139: AssertionError
+________________ test_ipo_scan_returns_recent_ipos_newest_first ________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x77cd0b1d1010>
+
+    def test_ipo_scan_returns_recent_ipos_newest_first(monkeypatch):
+        _reset()
+        with si._LOCK:
+            si._state.update(date=si._session_date(),
+                             map={"AAA": 20251001, "BBB": 20260301}, building=False)
+        snap = {
+            "AAA": {"last_price": 11.0, "prev_close": 10.0},
+            "BBB": {"last_price": 20.0, "prev_close": 25.0},
+        }
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(si.massive, "_get_client", lambda: _Client())
+        monkeypatch.setattr(si, "_tradable", lambda *a, **k: True)  # filter tested separately
+    
+        out = si.get_ipo_last_1y()
+>       assert out["status"] == "ok"
+E       AssertionError: assert 'computing' == 'ok'
+E         
+E         - ok
+E         + computing
+
+tests/test_scan_ipo.py:161: AssertionError
+_________________ test_the_door_refuses_by_gate[doc1-cadence] __________________
+
+doc = {'compute': {'data': ['BREADTH:NH'], 'fn': 'script:u_jsscan00001', 'kind': 'script', 'rev': 2, ...}, 'id': 'u_jsscan00001', 'inputs': [], 'meta': {'name': 'js scan'}, ...}
+gate = 'cadence'
+
+    @pytest.mark.parametrize("doc, gate", [
+        (_doc(plots=[{"key": "a", "style": "line"}, {"key": "b", "style": "line"}]), "tree"),
+        (_doc(data=["BREADTH:NH"]), "cadence"),
+        (_doc(symbols=["SPY"]), "symbol"),
+        (_doc(timeframes=["Q"]), "symbol"),
+    ])
+    def test_the_door_refuses_by_gate(doc, gate):
+>       with pytest.raises(scan_definition.ScanRefused) as exc:
+E       Failed: DID NOT RAISE <class 'api.services.scan_definition.ScanRefused'>
+
+tests/test_scan_script_lane.py:101: Failed
+___________________ test_the_pinned_digest_is_the_serve_code ___________________
+
+    def test_the_pinned_digest_is_the_serve_code():
+        got = se.source_digest()
+>       assert got == se.SOURCE_SHA, (
+            "the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call "
+            "and the module-level names they read, extended_session, session_calendar, market_calendar.json): served "
+            f"intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = "
+            f"{se.EPOCH + se.STEP} and SOURCE_SHA = '{got}'.")
+E       AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 1000000 and SOURCE_SHA = '586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8'.
+E       assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+E         
+E         - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+E         + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+
+tests/test_serve_epoch.py:21: AssertionError
+________________ test_repair_and_counter_code_does_not_move_it _________________
+
+    def test_repair_and_counter_code_does_not_move_it():
+        patch = _sub("intraday_grid.py", rb"def request_repair\(", b"def request_repair( ")
+>       assert se.source_digest(_reader(patch)) == se.SOURCE_SHA
+E       AssertionError: assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+E         
+E         - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+E         + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+
+tests/test_serve_epoch.py:124: AssertionError
+______________________ test_every_serve_label_is_declared ______________________
+
+    def test_every_serve_label_is_declared():
+        bad = [f"{f}:{ln} {lab!r} ({kind})" for f, ln, lab, kind in CENSUS
+               if lab is None or lab not in SERVE_LABELS]
+>       assert bad == [], ("undeclared / unresolvable _mark_serve label(s) — declare them in "
+                           "api/services/serve_labels.py with a class, or reuse an existing label:\n"
+                           + "\n".join(bad))
+E       AssertionError: undeclared / unresolvable _mark_serve label(s) — declare them in api/services/serve_labels.py with a class, or reuse an existing label:
+E         api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)
+E       assert ["api/service...y' (literal)"] == []
+E         
+E         Left contains one more item: "api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)"
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     "api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)",
+E         + ]
+
+tests/test_serve_label_budget.py:134: AssertionError
+___________________ test_server_timing_literals_are_declared ___________________
+
+    def test_server_timing_literals_are_declared():
+        """Router responses that stamp Server-Timing directly (not via _mark_serve)."""
+        src = open(os.path.join(API, "routers", "bars.py"), encoding="utf-8").read()
+        lits = set(re.findall(r'bars;desc="([a-z][a-z0-9-]*)"', src))
+        assert lits, "expected at least one literal Server-Timing desc in routers/bars.py"
+>       assert sorted(lits - set(SERVE_LABELS)) == []
+E       AssertionError: assert ['history-unvouched'] == []
+E         
+E         Left contains one more item: 'history-unvouched'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'history-unvouched',
+E         + ]
+
+tests/test_serve_label_budget.py:144: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_scan_run.py:1347
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_scan_run.py:1347: SyntaxWarning: invalid escape sequence '\d'
+    which leaves the carriage return inside the match, so a trailing ``(\d+)$``
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_scan_evaluator_off_request_path.py::test_no_route_handler_can_reach_the_evaluator__DERIVED_FROM_router_routes
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_scan_period.py::test_ranks_common_stock_by_period_change
+tests/test_scan_period.py::test_ranks_common_stock_by_period_change
+tests/test_scan_period_presets.py::test_a_restored_copy_never_replaces_an_answer_already_held
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4911: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_scan_period.py::test_ranks_common_stock_by_period_change
+tests/test_scan_period.py::test_ranks_common_stock_by_period_change
+tests/test_scan_period_presets.py::test_a_restored_copy_never_replaces_an_answer_already_held
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4914: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_schwab_partner_fixes.py::test_snapshot_now_is_admin_only_not_merely_logged_in
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_screener_backtest_auth.py::test_a_PAID_member_still_gets_200_on_EVERY_route
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_script_format_is_a_literal.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_script_format_is_a_literal.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_screener_auth_surface.py:71: SCREEN_BACKTEST_ENABLED is off — the router is not mounted, so there is no served route to check (this is the flag working, not a gap)
+SKIPPED [1] tests/test_screener_integration.py:15: local bars reader unavailable: no such table: ohlcv
+SKIPPED [1] tests/test_script_definitions.py:81: the minimal formula fixture is not storable here
+SKIPPED [1] tests/test_secret_scrub.py:86: HEAD has no commits beyond origin/master: there is no branch history to scan
+SKIPPED [1] tests/test_seed_large_notebook_guard.py:72: mklink /J unavailable/failed on this host ([Errno 2] No such file or directory: 'cmd') -- this guard's resistance to an NTFS-junction bypass into the shared production root is UNVERIFIED on this host.
+XFAIL tests/test_serve_label_budget.py::test_warmth_audit_tool_classifies_only_declared_labels_and_all_of_them - KNOWN ROT (P0 rails 2026-11-11): tools/bars_warmth_audit.py classifies by its own hand-copied sets; they name 'disk' (never emitted) and omit most deadline/delta labels. TODO(P1 monitor): import api.services.serve_labels.SERVE_LABELS there and delete the copies — then drop this xfail.
+FAILED tests/test_scan_gainers.py::test_ranks_by_change_and_keeps_top_5pct - AssertionError: assert 'computing' == 'ok'
+  
+  - ok
+  + computing
+FAILED tests/test_scan_gainers.py::test_maps_class_share_symbology - AssertionError: assert [] == ['BRK-B']
+  
+  Right contains one more item: 'BRK-B'
+  
+  Full diff:
+  + []
+  - [
+  -     'BRK-B',
+  - ]
+FAILED tests/test_scan_ipo.py::test_ipo_scan_skips_names_not_in_snapshot - AssertionError: assert [] == ['CBRS']
+  
+  Right contains one more item: 'CBRS'
+  
+  Full diff:
+  + []
+  - [
+  -     'CBRS',
+  - ]
+FAILED tests/test_scan_ipo.py::test_ipo_scan_excludes_etfs - AssertionError: assert [] == ['CBRS']
+  
+  Right contains one more item: 'CBRS'
+  
+  Full diff:
+  + []
+  - [
+  -     'CBRS',
+  - ]
+FAILED tests/test_scan_ipo.py::test_ipo_scan_returns_recent_ipos_newest_first - AssertionError: assert 'computing' == 'ok'
+  
+  - ok
+  + computing
+FAILED tests/test_scan_script_lane.py::test_the_door_refuses_by_gate[doc1-cadence] - Failed: DID NOT RAISE <class 'api.services.scan_definition.ScanRefused'>
+FAILED tests/test_serve_epoch.py::test_the_pinned_digest_is_the_serve_code - AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 1000000 and SOURCE_SHA = '586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8'.
+assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+  
+  - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+  + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+FAILED tests/test_serve_epoch.py::test_repair_and_counter_code_does_not_move_it - AssertionError: assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+  
+  - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+  + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+FAILED tests/test_serve_label_budget.py::test_every_serve_label_is_declared - AssertionError: undeclared / unresolvable _mark_serve label(s) — declare them in api/services/serve_labels.py with a class, or reuse an existing label:
+  api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)
+assert ["api/service...y' (literal)"] == []
+  
+  Left contains one more item: "api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)"
+  
+  Full diff:
+  - []
+  + [
+  +     "api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)",
+  + ]
+FAILED tests/test_serve_label_budget.py::test_server_timing_literals_are_declared - AssertionError: assert ['history-unvouched'] == []
+  
+  Left contains one more item: 'history-unvouched'
+  
+  Full diff:
+  - []
+  + [
+  +     'history-unvouched',
+  + ]
+10 failed, 4818 passed, 5 skipped, 1 xfailed, 7292 warnings in 898.72s (0:14:58)

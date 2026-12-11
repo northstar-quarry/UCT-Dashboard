@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2891,
+  "passed": 2886,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 510.87,
+  "failed_files": [
+    "api/services/journal_two/test_public_profile.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2886 passed, 4 skipped, 7 warnings in 510.87s (0:08:30)",
+  "ok": true
+}

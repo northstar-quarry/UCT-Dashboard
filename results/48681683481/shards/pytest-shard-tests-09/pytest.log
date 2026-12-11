@@ -1,0 +1,248 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+........................F............................................... [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+.....................................F.................................. [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+...................
+[evst] heavy study: 6662 sessions, 6661 episodes, 4 windows: 0.20s wall, 0.20s CPU (this process)
+..................................................... [ 97%]
+........................................................................ [ 98%]
+...............................................................          [100%]
+=================================== FAILURES ===================================
+_____ test_build_environment_produces_a_usable_env_for_a_real_sandbox_root _____
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_build_environment_produce0')
+
+    def test_build_environment_produces_a_usable_env_for_a_real_sandbox_root(tmp_path):
+>       env = launcher.build_environment(tmp_path / "sandbox", "e2e@local.test")
+
+tests/test_e2e_sandbox_guard.py:186: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/e2e_sandbox_launcher.py:76: in build_environment
+    env = sandbox_env_tool.sandbox_env(resolved)  # raises SystemExit on any gap
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-runner/pytest-0/test_build_environment_produce0/sandbox')
+
+    def sandbox_env(root: pathlib.Path) -> dict[str, str]:
+        """Every shared-root pin redirected under ``root``, plus the quiet flags.
+    
+        Raises if the census reports a literal it cannot redirect — an audit that
+        starts with an unpinnable path is exactly the thing this file prevents.
+        """
+        import conftest  # noqa: E402  (repo root is on sys.path above)
+    
+        literals, pins, unpinnable = conftest.shared_data_root_census()
+        if unpinnable:
+>           raise SystemExit(
+                "REFUSING to build a sandbox environment: the census reports "
+                f"{len(unpinnable)} shared literal(s) with no env override, so a local "
+                "backend would still reach the live data root.\n  "
+                + "\n  ".join(sorted(unpinnable))
+                + "\n\nGive each an override whose default is the literal already there "
+                  "(that is how the other pins work), then re-run."
+            )
+E           SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+E             /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+E             /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+E           
+E           Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+
+tools/audit_sandbox_env.py:73: SystemExit
+_________________ test_both_consumers_agree_across_the_window __________________
+
+fake_calendar = {'calls': ['2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-10', '2026-12-11', ...], 'day': <function ...A', 'CCC'}, True), '2026-12-13': ({'DDD'}, True), '2026-12-14': ({'EEE'}, True)}, 'today': datetime.date(2026, 12, 11)}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x767b69dc3410>
+
+    def test_both_consumers_agree_across_the_window(fake_calendar, monkeypatch):
+        """THE OWNER'S CONDITION. Same inputs, same symbol -> date mapping, from
+        both call paths. The watchlist side wraps the walk in a symbol filter and
+        fact-building; the awareness side wraps it in memoization. Neither wrapper
+        may change WHICH symbol maps to WHICH date."""
+        from api.services.awareness import engine as aw
+        from api.services import watchlist_intelligence as wi
+    
+        # awareness: clear its memo so this is a real walk, not a cached answer
+        aw._EARNINGS_MEMO.clear()
+        aw_out = aw._collect_earnings_window(fake_calendar["today"], 3)
+    
+        symbols = sorted({s for syms, _ in fake_calendar["table"].values() for s in syms})
+        wi_facts, _ = wi._earnings_facts(symbols)
+    
+        wi_dates = {sym: fact["as_of"] for sym, fact in wi_facts.items()}
+        aw_dates = {sym: d for sym, d in aw_out.items() if sym in set(symbols)}
+    
+>       assert wi_dates == aw_dates, (
+            "the two consumers disagree about when a symbol reports -- the "
+            "unification changed behaviour and must revert to scope-only"
+        )
+E       AssertionError: the two consumers disagree about when a symbol reports -- the unification changed behaviour and must revert to scope-only
+E       assert {'AAA': '2026... '2026-12-13'} == {'AAA': '2026...6-12-13', ...}
+E         
+E         Omitting 4 identical items, use -vv to show
+E         Right contains 1 more item:
+E         {'EEE': '2026-12-14'}
+E         
+E         Full diff:
+E           {
+E               'AAA': '2026-12-11',
+E               'BBB': '2026-12-11',
+E               'CCC': '2026-12-12',
+E               'DDD': '2026-12-13',
+E         -     'EEE': '2026-12-14',
+E           }
+
+tests/test_earnings_window_single_walk.py:76: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_door_verify_bundle.py::test_THE_BUDGET_p95_of_a_whole_check_is_within_1_5_s
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_door_verify_bundle.py:228: UserWarning: door-verify p95 seconds: {'pine': 0.4965492329999961, 'formula': 0.44444412799998645}
+    warnings.warn(f"door-verify p95 seconds: {p95}")                         # in the run's summary, pass or fail
+
+tests/test_early_hints.py::test_the_page_hints_its_entry_vendors_and_css_with_crossorigin
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_earnings_warm_row_adapter.py::test_run_submits_stale_names_and_reports_what_topn_dropped
+tests/test_earnings_warm_row_adapter.py::test_companions_are_submitted_for_a_name_the_preview_filter_drops
+tests/test_earnings_warm_row_adapter.py::test_companions_off_leaves_the_brief_budget_exactly_as_it_was
+tests/test_earnings_warm_row_adapter.py::test_a_brief_still_rides_its_own_row_not_a_board_row
+tests/test_earnings_warm_row_adapter.py::test_companions_look_further_ahead_than_the_briefs
+tests/test_earnings_warm_row_adapter.py::test_the_census_counts_coverage_from_artifacts_not_from_its_own_queue
+tests/test_earnings_warm_row_adapter.py::test_a_broken_warm_says_so_at_warning
+tests/test_earnings_warm_row_adapter.py::test_a_fully_covered_board_stays_silent
+tests/test_earnings_warm_row_adapter.py::test_coverage_does_not_demand_a_brief_the_pass_never_promised
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread earn-warm-batch-preview
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/earnings_preview_warm.py", line 540, in _close_after
+      wait(futures, timeout=6 * 3600)
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/_base.py", line 289, in wait
+      with _AcquireFutures(fs):
+           ^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/_base.py", line 149, in __enter__
+      future._condition.acquire()
+      ^^^^^^^^^^^^^^^^^
+  AttributeError: 'NoneType' object has no attribute '_condition'
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_econ_search.py: 91 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_entitlements.py::test_NOTHING_under_api_SLICES_A_SERIES_BY_A_TOOLKIT_NUMBER__BY_AST
+tests/test_entitlements.py::test_the_NUMBERS_live_in_exactly_ONE_place
+tests/test_entitlements_manifest.py::test_no_python_product_path_reads_the_manifest
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_e2e_sandbox_guard.py::test_build_environment_produces_a_usable_env_for_a_real_sandbox_root - SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+  /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+  /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+
+Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+FAILED tests/test_earnings_window_single_walk.py::test_both_consumers_agree_across_the_window - AssertionError: the two consumers disagree about when a symbol reports -- the unification changed behaviour and must revert to scope-only
+assert {'AAA': '2026... '2026-12-13'} == {'AAA': '2026...6-12-13', ...}
+  
+  Omitting 4 identical items, use -vv to show
+  Right contains 1 more item:
+  {'EEE': '2026-12-14'}
+  
+  Full diff:
+    {
+        'AAA': '2026-12-11',
+        'BBB': '2026-12-11',
+        'CCC': '2026-12-12',
+        'DDD': '2026-12-13',
+  -     'EEE': '2026-12-14',
+    }
+2 failed, 5965 passed, 106 warnings in 635.28s (0:10:35)

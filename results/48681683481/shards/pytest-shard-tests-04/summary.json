@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 4788,
+  "passed": 4742,
+  "failed": 10,
+  "errored": 0,
+  "skipped": 36,
+  "wall_s": 1044.96,
+  "failed_files": [
+    "tests/test_boot_pace.py",
+    "tests/test_boot_probe.py",
+    "tests/test_breadth_path_live.py",
+    "tests/test_breadth_preserialised.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "10 failed, 4742 passed, 36 skipped, 7717 warnings in 1044.96s (0:17:24)",
+  "ok": true
+}

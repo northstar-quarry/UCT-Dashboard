@@ -1,0 +1,74 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 15%]
+........................................................................ [ 20%]
+........................................................................ [ 26%]
+........................................................................ [ 31%]
+........................................................................ [ 36%]
+........................................................................ [ 41%]
+........................................................................ [ 47%]
+........................................................................ [ 52%]
+........................................................................ [ 57%]
+........................................................................ [ 62%]
+........................................................................ [ 67%]
+........................................................................ [ 73%]
+........................................................................ [ 78%]
+........................................................................ [ 83%]
+........................................................................ [ 88%]
+...................F.................................................... [ 94%]
+........................................................................ [ 99%]
+..........                                                               [100%]
+=================================== FAILURES ===================================
+_____ test_GEN_every_commit_and_rollback_of_the_store_names_its_connection _____
+
+    def test_GEN_every_commit_and_rollback_of_the_store_names_its_connection():
+        """Every module under api/services: in a store writer each COMMIT is followed by `_committed(<that connection>)`
+        and each ROLLBACK by `_rolled_back(<that connection>)`; anywhere else a function that commits must not touch
+        series_meta / store_meta (or it becomes a store writer and is held to the first rule)."""
+        import pathlib
+        root = pathlib.Path(bs.__file__).parent
+        unpaired, touching, seen = [], [], set()
+        for f in sorted(root.glob("*.py")):
+            src = f.read_text(encoding="utf-8")
+            u, t = _commit_census(src, f.stem)
+            unpaired += u
+            touching += t
+            if f.stem not in {m for m, _ in META_FREE}:
+                continue
+            for node in ast.walk(ast.parse(src)):
+                if isinstance(node, ast.FunctionDef) and (f.stem, node.name) in META_FREE:
+                    seg = "\n".join(src.split("\n")[node.lineno - 1:node.end_lineno])
+                    assert any(COMMIT_LINE.match(l) for l in seg.split("\n")), f"{f.stem}.{node.name} no longer commits"
+                    assert not META_TOUCH.search(seg), f"{f.stem}.{node.name} now touches the contract: pair it"
+                    seen.add((f.stem, node.name))
+        assert seen == META_FREE, f"named meta-free committers not found: {META_FREE - seen}"
+        assert not unpaired, f"commits / rollbacks without their contract-stamp call: {unpaired}"
+>       assert not touching, f"commits that touch series_meta/store_meta outside a store writer: {touching}"
+E       AssertionError: commits that touch series_meta/store_meta outside a store writer: ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'bars_vendor_check._swap', 'junction_repair.apply_series', 'junction_repair.undo']
+E       assert not ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'bars_vendor_check._swap', 'junction_repair.apply_series', 'junction_repair.undo']
+
+tests/test_contract_stamp.py:595: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_comparison_ai_adapter.py::TestRoute::test_route_shape_when_authenticated
+tests/test_comparison_ai_adapter.py::TestRoute::test_route_degrades_safely_on_an_exception
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_contract_stamp.py::test_GEN_every_commit_and_rollback_of_the_store_names_its_connection - AssertionError: commits that touch series_meta/store_meta outside a store writer: ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'bars_vendor_check._swap', 'junction_repair.apply_series', 'junction_repair.undo']
+assert not ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'bars_vendor_check._swap', 'junction_repair.apply_series', 'junction_repair.undo']
+1 failed, 1377 passed, 4 warnings in 434.05s (0:07:14)

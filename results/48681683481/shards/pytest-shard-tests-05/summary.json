@@ -1,0 +1,23 @@
+{
+  "suite": "pytest",
+  "collected": 6840,
+  "passed": 6787,
+  "failed": 20,
+  "errored": 0,
+  "skipped": 33,
+  "wall_s": 703.55,
+  "failed_files": [
+    "tests/test_budget_isolation.py",
+    "tests/test_cadence_heartbeat.py",
+    "tests/test_calendar_week_contract.py",
+    "tests/test_calendar_week_signature.py",
+    "tests/test_catalogue_response_cache.py",
+    "tests/test_chart_edge_worker_interop.py",
+    "tests/test_chart_health_severity_vocabulary.py",
+    "tests/test_chart_iq_router.py",
+    "tests/test_ci_agent_docs_paths.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "20 failed, 6787 passed, 33 skipped, 1 xfailed, 251 warnings in 703.55s (0:11:43)",
+  "ok": true
+}

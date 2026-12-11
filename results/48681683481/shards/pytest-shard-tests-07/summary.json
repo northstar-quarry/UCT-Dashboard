@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1214,
+  "passed": 1200,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 13,
+  "wall_s": 672.58,
+  "failed_files": [
+    "tests/test_customised_built_in_is_built.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1200 passed, 13 skipped, 156 warnings in 672.58s (0:11:12)",
+  "ok": true
+}

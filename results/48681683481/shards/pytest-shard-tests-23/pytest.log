@@ -1,0 +1,146 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 13%]
+........................................................................ [ 27%]
+........................................................................ [ 40%]
+........................................................................ [ 54%]
+.................................F.............................s.......s [ 68%]
+......s................................................................. [ 81%]
+........................................................................ [ 95%]
+........................                                                 [100%]
+=================================== FAILURES ===================================
+________ test_the_literals_no_env_var_can_move_are_named_not_forgotten _________
+
+    def test_the_literals_no_env_var_can_move_are_named_not_forgotten():
+        """⭐ THERE ARE NONE LEFT, AND ZERO IS NOW THE FLOOR.
+    
+        A pin needs an env var and some literals had none; the tripwire was their
+        only cover, and a tripwire fires on a DAEMON THREAD as an invisible raise
+        while the spawning test passes green. So the set was printed by name and
+        ratcheted: 8, then 7 when `SSETF_DB_PATH` was declared in
+        `EXPLICIT_ENV_PINS` (X18), and 0 after W9j.1 gave the last eight paths an
+        env override whose DEFAULT is the literal that was already there.
+    
+        ⛔ THE RATCHET IS FINISHED, SO THIS IS NO LONGER A CEILING. A number with
+        slack under it has stopped measuring: `<= 7` sitting over a real 0 would
+        have let seven regressions in silently. Any literal that reappears here is
+        a regression, and this fails BY NAME.
+    
+        ⚠️ The literal totals that used to be written into this docstring are gone
+        on purpose: the invariant is `unpinnable == literals - pinned`, asserted
+        below, and it does not drift. A count beside it is one more number to go
+        stale every time a path is added.
+        """
+        literals = set(rootconf.SHARED_DATA_LITERALS)
+        unpinnable = set(rootconf.UNPINNABLE_SHARED_LITERALS)
+        pinned = set(rootconf.SHARED_DATA_ENV_PINS.values())
+        assert unpinnable == literals - pinned
+    
+        # ⭐ THE CONTROL COMES FIRST. "Zero unpinnable" is also exactly what a
+        # census that had gone blind would report, so prove the subtraction can
+        # still expose something: drop one real pin and the literal it covered has
+        # to come back by name, on its own.
+        victim = "SCREENER_DB_PATH"
+        covered = rootconf.SHARED_DATA_ENV_PINS[victim]
+        assert covered in literals, f"{victim} pins {covered}, which no file names"
+>       assert literals - (pinned - {covered}) == {covered}, (
+            "the unpinnable derivation stopped discriminating — dropping "
+            f"{victim} did not leave {covered} exposed on its own")
+E       AssertionError: the unpinnable derivation stopped discriminating — dropping SCREENER_DB_PATH did not leave /data/screener.db exposed on its own
+E       assert {'/data/_audi.../screener.db'} == {'/data/screener.db'}
+E         
+E         Extra items in the left set:
+E         '/data/_audit/exch_v1/venue_ledger_72eef1c2.json'
+E         '/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json'
+E         
+E         Full diff:
+E           {
+E         +     '/data/_audit/exch_v1/venue_ledger_72eef1c2.json',
+E         +     '/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json',
+E               '/data/screener.db',
+E           }
+
+tests/test_shared_data_root_guard.py:186: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_shared_data_root_guard.py::test_the_census_names_every_shared_root_literal_the_product_contains
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_wisdom_bans.py:627: SyntaxWarning: invalid escape sequence '\w'
+    `\w*journal`) would silently exempt every real reference that shares a line with a
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_alert_taxonomy_price_level_projection.py:968: SyntaxWarning: invalid escape sequence '\d'
+    incident reached `C:\data\auth.db` while reporting a clean start. A tool
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_record.py:262: SyntaxWarning: invalid escape sequence '\d'
+    the one thing in the run that touched it. On a box where `C:\data` exists
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_scan_run.py:1347: SyntaxWarning: invalid escape sequence '\d'
+    which leaves the carriage return inside the match, so a trailing ``(\d+)$``
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_repo_hygiene.py:150: SyntaxWarning: invalid escape sequence '\.'
+    ("a.mjs", b"const RE = /\x08[a-z]+\.outcome\x08/g\n"),
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_notebook_widgets_service.py:3: SyntaxWarning: invalid escape sequence '\d'
+    Every consumed function is monkeypatched: no network, no live data, no C:\data.
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_sharing.py:55: SyntaxWarning: invalid escape sequence '\d'
+    passed only because the shared `C:\data\auth.db` happened to hold a real
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/api/test_ltr_call_request.py:186: SyntaxWarning: invalid escape sequence '\['
+    assert "\[click\](http://x.test) \*\*big\*\* @everyone" in content
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_shared_root_guard.py:81: junctions are a Windows reparse point
+SKIPPED [1] tests/test_shared_root_guard.py:157: device paths are a Windows spelling
+SKIPPED [1] tests/test_shared_root_guard.py:194: the NT prefix is a Windows spelling
+FAILED tests/test_shared_data_root_guard.py::test_the_literals_no_env_var_can_move_are_named_not_forgotten - AssertionError: the unpinnable derivation stopped discriminating — dropping SCREENER_DB_PATH did not leave /data/screener.db exposed on its own
+assert {'/data/_audi.../screener.db'} == {'/data/screener.db'}
+  
+  Extra items in the left set:
+  '/data/_audit/exch_v1/venue_ledger_72eef1c2.json'
+  '/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json'
+  
+  Full diff:
+    {
+  +     '/data/_audit/exch_v1/venue_ledger_72eef1c2.json',
+  +     '/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json',
+        '/data/screener.db',
+    }
+1 failed, 524 passed, 3 skipped, 27 warnings in 486.84s (0:08:06)

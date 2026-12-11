@@ -1,0 +1,21 @@
+{
+  "suite": "pytest",
+  "collected": 4012,
+  "passed": 3988,
+  "failed": 9,
+  "errored": 0,
+  "skipped": 15,
+  "wall_s": 430.88,
+  "failed_files": [
+    "tests/test_exam_classes_dec6.py",
+    "tests/test_feature_status.py",
+    "tests/test_ffseed_parallel.py",
+    "tests/test_fixture_bar_rows_guard.py",
+    "tests/test_flat_top_golden.py",
+    "tests/test_flow_alert_receipt.py",
+    "tests/test_flow_read_gate_manifest.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "9 failed, 3988 passed, 15 skipped, 14638 warnings in 430.88s (0:07:10)",
+  "ok": true
+}

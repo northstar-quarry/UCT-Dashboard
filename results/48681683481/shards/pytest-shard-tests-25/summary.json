@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 2352,
+  "passed": 2345,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 663.06,
+  "failed_files": [
+    "tests/test_stream_edge_watch_paths.py",
+    "tests/test_stream_event_ids.py",
+    "tests/test_synthetic_session_signout.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 2345 passed, 4 skipped, 5 warnings in 663.06s (0:11:03)",
+  "ok": true
+}

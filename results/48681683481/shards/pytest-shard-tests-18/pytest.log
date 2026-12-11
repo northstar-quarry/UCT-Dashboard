@@ -1,0 +1,419 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+..........................s............................................. [ 13%]
+....F................................................................... [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+..............F......................................................... [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+.....................................................................F.. [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+............................................F.F......................... [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+.......
+  -- A2.5: one definition, four surfaces --------------------
+  builder / store : sha256:223ac9251e92dbf30fc96da80b13d40de61bd18e5f4169ecc5335af390e07718~s2
+  screener        : sha256:223ac9251e92dbf30fc96da80b13d40de61bd18e5f4169ecc5335af390e07718~s2
+  chart           : sha256:223ac9251e92dbf30fc96da80b13d40de61bd18e5f4169ecc5335af390e07718~s2
+  alert           : sha256:223ac9251e92dbf30fc96da80b13d40de61bd18e5f4169ecc5335af390e07718~s2
+  store rows @ tree: 1   (indicator's own hash: 1)
+  hits            : ['NVDA', 'AMD'] of ['NVDA', 'AMD', 'INTC']
+....
+  -- A2.5 + W4a: one definition, five surfaces ----------------
+  store           : sha256:223ac9251e92dbf30fc96da80b13d40de61bd18e5f4169ecc5335af390e07718~s2
+  nightly sweep   : sha256:223ac9251e92dbf30fc96da80b13d40de61bd18e5f4169ecc5335af390e07718~s2
+  run-now         : sha256:223ac9251e92dbf30fc96da80b13d40de61bd18e5f4169ecc5335af390e07718~s2   hits=['AMD', 'NVDA']
+  receipt moved?  : False
+............................................................. [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+.............................................................s.......... [ 96%]
+........................................................................ [ 98%]
+.........F...................................................            [100%]
+=================================== FAILURES ===================================
+_ TestStartupSemanticsAreNotForked.test_the_image_runs_the_shared_web_start_command _
+
+self = <tests.test_ocr_build_isolation.TestStartupSemanticsAreNotForked object at 0x7b993f789580>
+shared_railway = {'$schema': 'https://railway.app/railway.schema.json', 'build': {'buildCommand': "pip install -r requirements.txt && c...drainingSeconds': 30, 'healthcheckPath': '/api/health', 'healthcheckTimeout': 600, 'restartPolicyType': 'ALWAYS', ...}}
+dockerfile = '# ⛔⛔ THE WEB SERVICE\'S IMAGE — and the ONLY image in this repo that carries OCR.\n#\n# WHY THIS FILE EXISTS. Four se...--host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips=\'*\' --timeout-graceful-shutdown 15; fi"]\n'
+
+    def test_the_image_runs_the_shared_web_start_command(
+            self, shared_railway, dockerfile):
+        expected = _web_branch(shared_railway["deploy"]["startCommand"])
+        # The image's DEFAULT branch. Since 2026-11-13 the CMD carries one opt-in branch in
+        # front of it (`WEB_PRIVATE_LISTEN_ENABLED=1` -> `api/serve_dual.py`). What web runs
+        # with that switch unset must still be the shared command, character for character.
+        # `_web_branch` returns a command with no `else` unchanged, so this holds for both shapes.
+        actual = _normalise_port(_web_branch(_image_cmd(dockerfile)))
+>       assert actual == expected, (
+            "the image's CMD is not the web branch of the shared start "
+            "command:\n  image:  %s\n  shared: %s" % (actual, expected))
+E       AssertionError: the image's CMD is not the web branch of the shared start command:
+E           image:  exec uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15
+E           shared: exec uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5
+E       assert 'exec uvicorn...l-shutdown 15' == 'exec uvicorn...ul-shutdown 5'
+E         
+E         Skipping 114 identical leading characters in diff, use -v to show
+E         - -shutdown 5
+E         + -shutdown 15
+E         ?           +
+
+tests/test_ocr_build_isolation.py:266: AssertionError
+____ test_AT_THE_DOOR_the_finding_is_sent_back_and_an_honest_decline_lands _____
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+clean_env = None, model = <function model.<locals>.arm at 0x7b993b6f1620>
+
+    def test_AT_THE_DOOR_the_finding_is_sent_back_and_an_honest_decline_lands(conv, clean_env, model):
+        client = model([emits(THE_BAD_BUILD), emits(env(0, [], disposition="unsupported", reply=DECLINE_REPLY))])
+        r = conv.converse(WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+        assert len(client.calls) == 2 and r.get("disposition") == "unsupported", r
+>       assert "broker" in json.dumps(r) and GATE in json.dumps(r.get("refused_attempts"))
+E       assert ('broker' in '{"ok": true, "disposition": "unsupported", "reply": "Type your average cost into a setting instead and I can draw it....rsation": null}, "allowance_left": 1.0, "refused_attempts": [{"attempt": 1, "gate": "envelope:own-data-not-a-price"}]}')
+E        +  where '{"ok": true, "disposition": "unsupported", "reply": "Type your average cost into a setting instead and I can draw it....rsation": null}, "allowance_left": 1.0, "refused_attempts": [{"attempt": 1, "gate": "envelope:own-data-not-a-price"}]}' = <function dumps at 0x7b996ce73b00>({'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.009, 'disposition': 'unsupported', ...})
+E        +    where <function dumps at 0x7b996ce73b00> = json.dumps
+
+tests/test_own_data_units.py:563: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-11 01:23:15,847 INFO api.services.definition_conversation: [converse] repair after attempt=1 gate=envelope:own-data-not-a-price
+2026-12-11 01:23:15,859 INFO api.services.definition_conversation: [converse] softened envelope:false-limit on attempt=2
+2026-12-11 01:23:15,860 INFO api.services.definition_conversation: [converse] usage {"admin": false, "browser_codes": null, "calls": 2, "cap_usd": 0.75, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 600, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "noop", "output_tokens": 240, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:own-data-not-a-price", "usd": 0.009, "user": "u1"}
+2026-12-11 01:23:15,862 ERROR api.services.indicator_telemetry: [indicator-telemetry] write failed for u1/converse_turn
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/indicator_telemetry.py", line 582, in log_event
+    conn.execute(
+sqlite3.OperationalError: no such table: landing_events
+------------------------------ Captured log call -------------------------------
+INFO     api.services.definition_conversation:definition_conversation.py:19381 [converse] repair after attempt=1 gate=envelope:own-data-not-a-price
+INFO     api.services.definition_conversation:definition_conversation.py:19229 [converse] softened envelope:false-limit on attempt=2
+INFO     api.services.definition_conversation:definition_conversation.py:15616 [converse] usage {"admin": false, "browser_codes": null, "calls": 2, "cap_usd": 0.75, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 600, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "noop", "output_tokens": 240, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:own-data-not-a-price", "usd": 0.009, "user": "u1"}
+ERROR    api.services.indicator_telemetry:indicator_telemetry.py:589 [indicator-telemetry] write failed for u1/converse_turn
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/indicator_telemetry.py", line 582, in log_event
+    conn.execute(
+sqlite3.OperationalError: no such table: landing_events
+_ test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates[unsupported-payload2] _
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+model = <function model.<locals>.arm at 0x7b993967cea0>
+disposition = 'unsupported', payload = {'reply': 'Tables are not drawable yet.'}
+
+    @pytest.mark.parametrize("disposition,payload", [
+        ("answer", {"reply": "It reads the 14-bar RSI."}),
+        ("clarify", {"questions": [{"id": "q1", "text": "Which length?"}]}),
+        ("unsupported", {"reply": "Tables are not drawable yet."}),
+    ])
+    def test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates(conv, model, disposition, payload):
+        inner = {"contract": "uct.authoring.patch/1", "baseRevision": 2, "ops": [],
+                 "disposition": disposition, **payload}
+        client = model([emits({"args": inner})])
+        r = conv.converse("what is this?", user_id="u1", view=view(2, [out("value", RSI_GT_70)]))
+>       assert r["ok"] is True and r["disposition"] == disposition
+E       assert (False is True)
+
+tests/test_p3s_truth_repair.py:64: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-11 01:23:45,712 INFO api.services.definition_conversation: [converse] unwrapped 'args' on attempt=1
+2026-12-11 01:23:45,715 INFO api.services.definition_conversation: [converse] repair after attempt=1 gate=envelope:false-limit
+2026-12-11 01:23:45,721 WARNING api.services.definition_conversation: [converse] model call failed: model called 2 times; armed fewer
+2026-12-11 01:23:45,730 INFO api.services.definition_conversation: [converse] usage {"admin": false, "browser_codes": null, "calls": 1, "cap_usd": 0.75, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 300, "input_wrapper": "args", "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "model:transport", "output_tokens": 120, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:false-limit", "usd": 0.0045, "user": "u1"}
+2026-12-11 01:23:45,732 ERROR api.services.indicator_telemetry: [indicator-telemetry] write failed for u1/converse_turn
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/indicator_telemetry.py", line 582, in log_event
+    conn.execute(
+sqlite3.OperationalError: no such table: landing_events
+------------------------------ Captured log call -------------------------------
+INFO     api.services.definition_conversation:definition_conversation.py:19115 [converse] unwrapped 'args' on attempt=1
+INFO     api.services.definition_conversation:definition_conversation.py:19381 [converse] repair after attempt=1 gate=envelope:false-limit
+WARNING  api.services.definition_conversation:definition_conversation.py:19071 [converse] model call failed: model called 2 times; armed fewer
+INFO     api.services.definition_conversation:definition_conversation.py:15616 [converse] usage {"admin": false, "browser_codes": null, "calls": 1, "cap_usd": 0.75, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 300, "input_wrapper": "args", "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "model:transport", "output_tokens": 120, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:false-limit", "usd": 0.0045, "user": "u1"}
+ERROR    api.services.indicator_telemetry:indicator_telemetry.py:589 [indicator-telemetry] write failed for u1/converse_turn
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/indicator_telemetry.py", line 582, in log_event
+    conn.execute(
+sqlite3.OperationalError: no such table: landing_events
+____ test_the_pullback_detector_declares_its_history_and_nothing_else_does _____
+
+    def test_the_pullback_detector_declares_its_history_and_nothing_else_does():
+        assert registry.min_bars_for(_ID) == PB.MIN_BARS == 222
+        declared = {pid for pid in registry.list_pattern_ids() if registry.min_bars_for(pid)}
+        # uct_flat_top_breakout declares 202 (its rule needs the 200 SMA on the
+        # marked session, plus the two prior trigger sessions). uct_flag_htf
+        # declares 222 (its guard reads the 200 SMA 20 sessions back) and
+        # uct_ma_reclaim 225 (its 200 SMA branch reads it 23 sessions back), so the
+        # deepest declaration, and the scan's fetch, is now 225. uct_launch_pad_v4
+        # declares 222 (its falling-200 gate reads the 200 SMA 20 sessions back),
+        # which leaves the deepest at 225.
+        # uct_flat_top_breakout_ftb4 declares 222 (its new branch reads the 200 SMA
+        # 20 sessions back on the marked session and the two prior trigger sessions).
+>       assert declared == {_ID, _FT_ID, _FL_ID, _MR_ID, _LP4_ID, _FT4_ID, _ID4_ID}, declared
+E       AssertionError: {'death_cross', 'golden_cross', 'pullback_to_200sma', 'pullback_to_50sma', 'uct_flag_htf', 'uct_flat_top_breakout', ...}
+E       assert {'death_cross...reakout', ...} == {'uct_flag_ht...reclaim', ...}
+E         
+E         Extra items in the left set:
+E         'death_cross'
+E         'pullback_to_50sma'
+E         'golden_cross'
+E         'pullback_to_200sma'
+E         
+E         Full diff:
+E           {
+E         +     'death_cross',
+E         +     'golden_cross',
+E         +     'pullback_to_200sma',
+E         +     'pullback_to_50sma',
+E               'uct_flag_htf',
+E               'uct_flat_top_breakout',
+E               'uct_flat_top_breakout_ftb4',
+E               'uct_inside_day_id4',
+E               'uct_launch_pad_v4',
+E               'uct_ma_reclaim',
+E               'uct_pullback_ma_v5',
+E           }
+
+tests/test_pattern_scan_depth_and_sym.py:113: AssertionError
+______ test_undeclared_detectors_receive_byte_identical_bars_and_context _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b993c1432f0>
+store = None
+
+    def test_undeclared_detectors_receive_byte_identical_bars_and_context(monkeypatch, store):
+        """Record exactly what each registered detector is handed by the scan, and
+        compare with what the pre-change scan handed it: the trailing 200 bars of a
+        200-bar fetch, and the context built on those 200 bars."""
+        import api.routers.patterns  # noqa: F401  (registers every detector)
+        full = _recent(SY.random_walk(n=320, seed=3))
+        rows = _tuples(full)
+        # non-vacuity: on this series the context depends on the window, so a scan
+        # that built it on the deeper fetch would be caught below
+        assert build_context(full[-222:], sym="DEPTHX") != build_context(full[-200:], sym="DEPTHX")
+        calls = []
+        _stub_bars(monkeypatch, {"DEPTHX": rows}, calls)
+        seen = {}
+        for pid in registry.list_pattern_ids():
+            real = registry._REGISTRY[pid]
+    
+            def rec(bars, ctx, _pid=pid, _real=real):
+                seen[_pid] = (tuple(tuple(sorted(b.items())) for b in bars), dict(ctx))
+                return _real(bars, ctx)
+            monkeypatch.setitem(registry._REGISTRY, pid, rec)
+        _scan_patterns_daily(["DEPTHX"], set(), _Log())
+    
+>       assert calls == [("DEPTHX", "D", MR.MIN_BARS)], calls
+E       AssertionError: [('DEPTHX', 'D', 270)]
+E       assert [('DEPTHX', 'D', 270)] == [('DEPTHX', 'D', 225)]
+E         
+E         At index 0 diff: ('DEPTHX', 'D', 270) != ('DEPTHX', 'D', 225)
+E         
+E         Full diff:
+E           [
+E               (
+E                   'DEPTHX',
+E                   'D',
+E         -         225,
+E         ?          ^^
+E         +         270,
+E         ?          ^^
+E               ),
+E           ]
+
+tests/test_pattern_scan_depth_and_sym.py:158: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[patterns] Pattern DB ready at /tmp/pytest-of-runner/pytest-0/test_undeclared_detectors_rece0/patterns.db
+__ test_GATE_8_concurrent_cold_lists_through_the_worker_each_under_1s_one_run __
+
+worker = <api.services.pine_capability_worker._Worker object at 0x7b993c195f10>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b99309122a0>
+
+    def test_GATE_8_concurrent_cold_lists_through_the_worker_each_under_1s_one_run(worker, monkeypatch):
+        members = [f"u-wgate-{i}" for i in range(8)]
+        for i, m in enumerate(members):
+            _seed_member_rows(monkeypatch, m, [adversarial(f"m{i} r{k}") for k in range(12)])
+        monkeypatch.setattr(svc, "server_lanes_stamp", lambda row: {})
+        rt._reset_capability_cache(persisted=True)
+        _no_inline(monkeypatch)
+        ok0 = worker.stats["ok"]
+        walls, errors = {}, []
+        start = threading.Barrier(len(members))
+    
+        def one(m):
+            try:
+                start.wait()
+                t0 = time.perf_counter()
+                body = router_mod.list_definitions(user={"id": m, "role": "admin", "plan": "premium"},
+                                                   graph=False, engine=None)
+                walls[m] = time.perf_counter() - t0
+                assert len(body["definitions"]) == 12
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+        threads = [threading.Thread(target=one, args=(m,)) for m in members]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == []
+>       assert max(walls.values()) < 1.0, walls
+E       AssertionError: {'u-wgate-0': 1.2198880299999928, 'u-wgate-1': 1.2202817939999022, 'u-wgate-2': 1.2120735700000296, 'u-wgate-3': 1.2189166089999617, ...}
+E       assert 1.2202817939999022 < 1.0
+E        +  where 1.2202817939999022 = max(dict_values([1.2033627719999913, 1.208494705000021, 1.2120735700000296, 1.2141250600000149, 1.2189166089999617, 1.2198880299999928, 1.2202817939999022, 1.2202313239999967]))
+E        +    where dict_values([1.2033627719999913, 1.208494705000021, 1.2120735700000296, 1.2141250600000149, 1.2189166089999617, 1.2198880299999928, 1.2202817939999022, 1.2202313239999967]) = <built-in method values of dict object at 0x7b9931482c00>()
+E        +      where <built-in method values of dict object at 0x7b9931482c00> = {'u-wgate-0': 1.2198880299999928, 'u-wgate-1': 1.2202817939999022, 'u-wgate-2': 1.2120735700000296, 'u-wgate-3': 1.2189166089999617, ...}.values
+
+tests/test_pine_capability_detector_worker.py:562: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-11 01:30:18,717 INFO api.services.pine_capability_worker: [capability-worker] detector process ready (pid=8786)
+------------------------------ Captured log setup ------------------------------
+INFO     api.services.pine_capability_worker:pine_capability_worker.py:263 [capability-worker] detector process ready (pid=8786)
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+tests/test_perf_beacon.py::test_the_real_lifespan_leaves_no_perf_beacon_thread_and_touches_no_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_notes_answer_is_the_committed_row.py::test_no_note_writer_under_api_re_reads_after_its_commit
+tests/test_oi44_loop_blockers_gate.py::test_no_loop_blocking_route_handler_beyond_the_named_partner_owned_exception
+tests/test_oi44_loop_blockers_gate.py::test_the_allowlist_itself_still_names_a_real_route_and_is_not_stale
+tests/test_oi44_loop_blockers_gate.py::test_oi_confirmation_map_specifically_no_longer_blocks_the_loop
+tests/test_open_reads_gate.py::test_the_flag_is_declared_as_a_MODE_with_OFF_as_its_default
+tests/test_ops_second_transport.py::test_the_recipients_variable_NAME_comes_from_the_RESOLVER_not_a_literal
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_oi_morning.py::test_render_returns_png
+tests/test_oi_morning.py::test_render_returns_png
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/oi_morning.py:442: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in lg.getdata()])
+
+tests/test_open_reads_gate.py::test_i_ENFORCE_admits_an_ADMIN_session[/openapi.json]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID chart_markers_route_api_chart_markers__ticker__get for function chart_markers_route at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/earnings.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_open_reads_gate.py::test_i_ENFORCE_admits_an_ADMIN_session[/openapi.json]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID test_discord_post_api_live_test_discord_post_get for function test_discord_post at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/liveflow_router.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_open_reads_gate.py::test_i_ENFORCE_admits_an_ADMIN_session[/openapi.json]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID admin_clear_before_date_api_live_admin_clear_before_date_get for function admin_clear_before_date at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/liveflow_router.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_perf_batch_a.py::test_insider_feed_parallel_aggregates
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:181: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+
+tests/test_perf_beacon_ew.py: 11 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_phase_e_acceptance.py::test_the_RUN_NOW_leg_holds_the_SAME_hash_and_leaves_the_store_UNTOUCHED
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_scan_run.py:1347: SyntaxWarning: invalid escape sequence '\d'
+    which leaves the carriage return inside the match, so a trailing ``(\d+)$``
+
+tests/test_pine_census_full.py::test_the_envelope_needs_the_private_key
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tools/pine_coverage/census_full.py:613: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tf.extractall(a.out)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_nyse_calendar_vendor_evidence.py:141: the 60m capture is kept outside git: C:/Users/Patrick/AppData/Local/uct-vendor-batch/runs/probes2-2026-09-28/captures/vw-clock-close-tfchange-spy-60-2026-09-28.json
+SKIPPED [1] tests/test_pine_capability_admission.py:2068: the other 835 admitted captures were verified equal; SKIPPED, NOT VERIFIED: 1 licence-held fixture(s) absent on this machine: supertrend-kivancozbilgic-rddt-1d-2026-10-02.json [licence NONE-IN-SOURCE; evidence ledger: supertrend-kivancozbilgic-rddt-1d-2026-10-02 production INCONCLUSIVE / runtime-on INCONCLUSIVE (engine 55, 2026-11-15)]. Not committed (docs/pine/LICENSING.md section 1, 2c; docs/pine/vendor-harness/licence-held.json). Put the file in the capture store ($UCT_VENDOR_CAPTURE_STORE) at its recorded hash to run it.
+FAILED tests/test_ocr_build_isolation.py::TestStartupSemanticsAreNotForked::test_the_image_runs_the_shared_web_start_command - AssertionError: the image's CMD is not the web branch of the shared start command:
+    image:  exec uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15
+    shared: exec uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5
+assert 'exec uvicorn...l-shutdown 15' == 'exec uvicorn...ul-shutdown 5'
+  
+  Skipping 114 identical leading characters in diff, use -v to show
+  - -shutdown 5
+  + -shutdown 15
+  ?           +
+FAILED tests/test_own_data_units.py::test_AT_THE_DOOR_the_finding_is_sent_back_and_an_honest_decline_lands - assert ('broker' in '{"ok": true, "disposition": "unsupported", "reply": "Type your average cost into a setting instead and I can draw it....rsation": null}, "allowance_left": 1.0, "refused_attempts": [{"attempt": 1, "gate": "envelope:own-data-not-a-price"}]}')
+ +  where '{"ok": true, "disposition": "unsupported", "reply": "Type your average cost into a setting instead and I can draw it....rsation": null}, "allowance_left": 1.0, "refused_attempts": [{"attempt": 1, "gate": "envelope:own-data-not-a-price"}]}' = <function dumps at 0x7b996ce73b00>({'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.009, 'disposition': 'unsupported', ...})
+ +    where <function dumps at 0x7b996ce73b00> = json.dumps
+FAILED tests/test_p3s_truth_repair.py::test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates[unsupported-payload2] - assert (False is True)
+FAILED tests/test_pattern_scan_depth_and_sym.py::test_the_pullback_detector_declares_its_history_and_nothing_else_does - AssertionError: {'death_cross', 'golden_cross', 'pullback_to_200sma', 'pullback_to_50sma', 'uct_flag_htf', 'uct_flat_top_breakout', ...}
+assert {'death_cross...reakout', ...} == {'uct_flag_ht...reclaim', ...}
+  
+  Extra items in the left set:
+  'death_cross'
+  'pullback_to_50sma'
+  'golden_cross'
+  'pullback_to_200sma'
+  
+  Full diff:
+    {
+  +     'death_cross',
+  +     'golden_cross',
+  +     'pullback_to_200sma',
+  +     'pullback_to_50sma',
+        'uct_flag_htf',
+        'uct_flat_top_breakout',
+        'uct_flat_top_breakout_ftb4',
+        'uct_inside_day_id4',
+        'uct_launch_pad_v4',
+        'uct_ma_reclaim',
+        'uct_pullback_ma_v5',
+    }
+FAILED tests/test_pattern_scan_depth_and_sym.py::test_undeclared_detectors_receive_byte_identical_bars_and_context - AssertionError: [('DEPTHX', 'D', 270)]
+assert [('DEPTHX', 'D', 270)] == [('DEPTHX', 'D', 225)]
+  
+  At index 0 diff: ('DEPTHX', 'D', 270) != ('DEPTHX', 'D', 225)
+  
+  Full diff:
+    [
+        (
+            'DEPTHX',
+            'D',
+  -         225,
+  ?          ^^
+  +         270,
+  ?          ^^
+        ),
+    ]
+FAILED tests/test_pine_capability_detector_worker.py::test_GATE_8_concurrent_cold_lists_through_the_worker_each_under_1s_one_run - AssertionError: {'u-wgate-0': 1.2198880299999928, 'u-wgate-1': 1.2202817939999022, 'u-wgate-2': 1.2120735700000296, 'u-wgate-3': 1.2189166089999617, ...}
+assert 1.2202817939999022 < 1.0
+ +  where 1.2202817939999022 = max(dict_values([1.2033627719999913, 1.208494705000021, 1.2120735700000296, 1.2141250600000149, 1.2189166089999617, 1.2198880299999928, 1.2202817939999022, 1.2202313239999967]))
+ +    where dict_values([1.2033627719999913, 1.208494705000021, 1.2120735700000296, 1.2141250600000149, 1.2189166089999617, 1.2198880299999928, 1.2202817939999022, 1.2202313239999967]) = <built-in method values of dict object at 0x7b9931482c00>()
+ +      where <built-in method values of dict object at 0x7b9931482c00> = {'u-wgate-0': 1.2198880299999928, 'u-wgate-1': 1.2202817939999022, 'u-wgate-2': 1.2120735700000296, 'u-wgate-3': 1.2189166089999617, ...}.values
+6 failed, 3797 passed, 2 skipped, 28 warnings in 836.18s (0:13:56)

@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1378,
+  "passed": 1377,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 434.05,
+  "failed_files": [
+    "tests/test_contract_stamp.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1377 passed, 4 warnings in 434.05s (0:07:14)",
+  "ok": true
+}

@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2113,
+  "passed": 2107,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 417.11,
+  "failed_files": [
+    "tests/test_alert_taxonomy_price_level_projection.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2107 passed, 5 skipped, 16 warnings in 417.11s (0:06:57)",
+  "ok": true
+}
