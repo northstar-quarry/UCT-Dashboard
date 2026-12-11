@@ -1,11 +1,19 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import useSWR from 'swr'
 import { sectionFetcher } from '../components/research/sections/sectionFetch'
-import { earningsChangedAt, newerEarnings, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
+import { earningsChangedAt, earningsFlash, newerEarnings, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
 
 export const earningsIntelKey = (sym) => sym ? `/api/earnings-intel/${encodeURIComponent(sym)}` : null
 
 const OPTIONS = { revalidateOnFocus: false, dedupingInterval: 300000 }
+
+/** `intel` carrying the newswire's quarter as `flash`, unless it already has that quarter. */
+export function withFlash(intel, flash) {
+  if (!intel || !flash) return intel
+  const there = (intel.quarters || []).some(q => q.fiscal_year === flash.fiscal_year
+    && q.fiscal_quarter === flash.fiscal_quarter)
+  return there ? intel : { ...intel, flash }
+}
 
 /**
  * A company's earnings record: what this device holds, on the first render, then the server's
@@ -28,5 +36,10 @@ export default function useEarningsIntel(sym, { fetcher = sectionFetcher } = {})
   useEffect(() => {
     if (heldAt && changedAt > heldAt) mutate()
   }, [sym, changedAt, heldAt, mutate])
-  return { data: intel, error, isLoading: isLoading && !intel, mutate }
+
+  // Seconds after a report only the newswire has it. It stands beside the record, never in it,
+  // and gives way the moment the record carries that quarter itself.
+  const flash = useSyncExternalStore(onEarningsChanged, () => earningsFlash(sym))
+  const shown = useMemo(() => withFlash(intel, flash), [intel, flash])
+  return { data: shown, error, isLoading: isLoading && !intel, mutate }
 }

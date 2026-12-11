@@ -3,12 +3,13 @@
 //   S1 (red first) ready at once, its panes' columns not in: held from the press until it is shown, then let go
 //   S2 (red first) left for another ticker first: let go then, and the next one held
 //   S3 unmounted while it waits: let go
+//   S5 (red first) held while the hidden layer finishes drawing it
 //   S4 a source without the pin: the switch is as before
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = vi.hoisted(() => ({ pins: [], live: new Set(), columns: null, pinning: true }))
+const st = vi.hoisted(() => ({ pins: [], live: new Set(), columns: null, pinning: true, soon: false, report: null }))
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => true, lakePending: () => false, deepPending: () => false, holdsBars: () => true, holdsWholeSeries: () => true,
   viewDrawsNone: () => false, nothingOlder: () => true, devicePaints: () => false, deviceVerdict: () => ({ paints: false, reason: 'held:rest', held: 'rest' }),
@@ -19,12 +20,13 @@ vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareFo
 vi.mock('../components/chart/engine/serverCompute', () => ({
   columnsReadyFor: () => !st.columns, whenColumnsReady: () => st.columns.p, warmColumnsFor: () => {},
 }))
+vi.mock('../components/chart/flipReady', async (orig) => ({ ...(await orig()), flipReadyFor: () => false, flipSoonFor: () => st.soon, whenFlipReport: (_m, cb) => { st.report = cb; return () => {} } }))
 import useSymbolHandoff, { __resetGroupRoundsForTests } from './useSymbolHandoff'
 
 beforeEach(() => {
   vi.useFakeTimers(); __resetGroupRoundsForTests?.()
   let land; const p = new Promise((r) => { land = r })
-  Object.assign(st, { pins: [], live: new Set(), columns: { p, land }, pinning: true })
+  Object.assign(st, { pins: [], live: new Set(), columns: { p, land }, pinning: true, soon: false, report: null })
 })
 afterEach(() => { vi.useRealTimers() })
 const start = () => {
@@ -52,6 +54,17 @@ describe('the copy a switch is about to show', () => {
     const h = start()
     h.unmount()
     expect(st.pins).toEqual(['NVDA_60'])
+    expect([...st.live]).toEqual([])
+  })
+  it('S5 held while the hidden layer finishes drawing it', () => {
+    st.columns = null; st.soon = true
+    const member = {}
+    const h = renderHook(({ s }) => useSymbolHandoff(s, '60', { member }), { initialProps: { s: 'A' } })
+    act(() => { h.rerender({ s: 'NVDA' }) })
+    expect([h.result.current, typeof st.report], 'NON-VACUITY: it waits for the layer').toEqual(['A', 'function'])
+    expect([...st.live]).toEqual(['NVDA_60'])
+    act(() => { st.report() })
+    expect(h.result.current).toBe('NVDA')
     expect([...st.live]).toEqual([])
   })
   it('S4 without the pin, as before', async () => {

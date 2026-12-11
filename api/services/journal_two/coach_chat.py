@@ -302,16 +302,26 @@ def forget_message(
             _conn.close()
 
 
-def get_rate_limit_info(*, user_id: str, account_id: str, conn=None) -> dict:
+def _et_day_start_utc(now: datetime | None = None) -> str:
+    """The start of the member's trading day (midnight New York) as a UTC timestamp SQLite's datetime() reads."""
+    from zoneinfo import ZoneInfo
+    et = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    start = et.replace(hour=0, minute=0, second=0, microsecond=0)
+    return start.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def get_rate_limit_info(*, user_id: str, account_id: str, conn=None, now: datetime | None = None) -> dict:
+    # The day is the New York day, like every other AI allowance in Settings (they all reset at midnight ET). It was
+    # the UTC date, so this one allowance alone reset at 7 or 8 pm Eastern, in the middle of a member's evening review.
+    # datetime() on both sides: stored stamps are ISO with an offset, and a bare string compare would misorder them.
     _conn, _close = _get_conn(conn)
     try:
-        today_iso = datetime.now(timezone.utc).date().isoformat()
         cur = _conn.execute(
             """SELECT COUNT(*) AS n FROM j2_chat_messages
                WHERE user_id = ? AND account_id = ?
                AND role = 'user'
-               AND substr(created_at, 1, 10) = ?""",
-            (user_id, account_id, today_iso),
+               AND datetime(created_at) >= datetime(?)""",
+            (user_id, account_id, _et_day_start_utc(now)),
         ).fetchone()
         used = cur["n"]
         return {"limit": RATE_LIMIT_PER_DAY, "used": used,
@@ -331,7 +341,7 @@ def _admission_error(*, user_id: str, account_id: str, conn) -> dict | None:
     rl = get_rate_limit_info(user_id=user_id, account_id=account_id, conn=conn)
     if rl["remaining"] <= 0:
         return {"type": "error", "code": "rate_limited",
-                "message": "Daily chat limit reached.", "reset_at_utc": "midnight UTC"}
+                "message": "Daily chat limit reached. It resets at midnight Eastern.", "reset_at_utc": "midnight ET"}
     # Global daily cost circuit-breaker (O(1) in-memory — NOT a per-request DB
     # read). Disabled unless COMPASS_COST_CAP_DAILY is set to a positive USD cap.
     if compass_cost_guard.over_budget():

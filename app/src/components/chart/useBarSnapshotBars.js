@@ -381,7 +381,9 @@ export function useBarSnapshotBars({
   // ── what the snapshot holds, legacy shape (sealed + developing; adapter.legacyBars) ──
   const all = snap ? legacyBars(snap) : null
   const _localOnly = !!snap && !snap.restSeen
-  const status = snap?.status ?? STATUS.EMPTY
+  // (bars missing before or after the regular session, under the live candle, in a view that draws them: reducer `extGapFrom`)
+  const _extGap = showExtended && _localOnly && snap.extGapFrom != null && snap.deviceRows !== true && PAINTS.has(snap.status)
+  const status = _extGap ? STATUS.PROVISIONAL : snap?.status ?? STATUS.EMPTY
   const savedAt = key ? (store.persist?.savedAtOf?.(key) ?? null) : null
   const tailT = all?.length ? all[all.length - 1].t : null
 
@@ -420,7 +422,9 @@ export function useBarSnapshotBars({
     [_isCustomTf, all, status, _customSpec],
   )
   // ── W/M while its own key is empty: the same-frame resample of the held DAILY snapshot ──
-  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && !all?.length)
+  // (or holds the live feed's forming candle alone: no bar, no answer)
+  const _loneCandle = !!all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true
+  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle))
     ? store.peek(keyOf({ sym, tf: 'D' })) : null
   const _aggBars = useMemo(() => {
     const d = _dSnap ? legacyBars(_dSnap) : null
@@ -467,9 +471,10 @@ export function useBarSnapshotBars({
   if (_overrideArr) chosen = barsOverride
   else if (barsOverridePending || _econId) chosen = null
   else if (_deviceRefused) chosen = null
+  // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart: W / M keep the held
+  // daily's weeks and months (below), anything else shows nothing
+  else if (_loneCandle) chosen = _aggBars?.length ? _aggBars : null
   else if (_isCustomTf) chosen = _customBars
-  // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart
-  else if (snap && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true) chosen = null
   else if (all?.length) {
     if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
     // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,

@@ -93,6 +93,7 @@ def test_a_good_record_has_no_defects():
     (dict(quarters=[q(2026, 2, 1, 5e9), q(2026, 3, 1, 6e9)]), "out of order"),
     (dict(quarters=[q(2026, 3, None, None)]), "no figures"),
     (dict(quarters=[q(2026, 3, 1.9, 6863e6), q(2026, 2, 2.63, 6863e6)]), "repeats"),     # MMC
+    (dict(quarters=[q(2026, 3, -0.03, 29e6), q(2026, 2, -0.03, 29e6)]), "repeats"),      # a quarter copied
     (dict(estimates=[{"fiscal_year": 2027, "fiscal_quarter": 1}] * 2), "estimate twice"),  # MU
     (dict(estimates=[{"fiscal_year": 2026, "fiscal_quarter": 3}]), "already reported"),
 ])
@@ -173,12 +174,72 @@ def test_what_is_due_and_in_what_order(disk, monkeypatch):
     assert built == ["NEW", "REPORTED", "REPORTS", "OLDER", "OLD"] and r["due"] == 5
 
 
-def test_a_night_stops_at_its_limit(disk, monkeypatch):
-    monkeypatch.setattr(ep, "NIGHT_MAX", 3)
+def test_the_companies_people_look_at_come_first(disk, monkeypatch):
+    monkeypatch.setattr(ep, "_first", lambda: {"ZED"})
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    ep.refresh_records(["AAA", "ZED"], today=TODAY, sleep=lambda s: None)
+    assert built == ["ZED", "AAA"]
+
+
+def test_a_company_whose_vendor_call_was_refused_is_built_again(disk, monkeypatch):
+    from api.services import finnhub_client as fh
+    built, denied, slept = [], [0], []
+
+    def build(s):
+        built.append(s)
+        denied[0] += len(built) == 1                          # the first build is refused a call
+        return {"ok": len(built)}
+    monkeypatch.setattr(fh, "fh_budget_denied_total", lambda: denied[0])
+    monkeypatch.setattr(ei, "refresh_earnings", build)
+    ep.refresh_records(["AAA", "BBB"], today=TODAY, sleep=slept.append)
+    assert built == ["AAA", "AAA", "BBB"] and ep.SHED_WAIT_S in slept
+
+
+def test_the_leaders_lists_are_read():
+    assert {"NVDA", "AAPL"} <= ep._first() and len(ep._first()) > 450
+
+
+def test_an_unfinished_night_goes_straight_on_and_a_finished_one_is_marked(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    # Already done today, of the old kind of record: not finished.
+    (tmp_path / ".earnings_pack_day").write_text(f"{ep.datetime.now(ep._ET).date().isoformat()} old")
+    left, waits = [1, 1, 0], []
+    monkeypatch.setattr(ep, "_check_sources", lambda: None)
+
+    def night():
+        ep._status["left"] = left.pop(0)
+        if len(left) == 1:
+            raise ep.EarningsPackError("too small")       # refused part-way through a rebuild: goes on
+        return {}
+    monkeypatch.setattr(ep, "run_night", night)
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 5:
+            raise SystemExit
+    monkeypatch.setattr(ep.time, "sleep", sleep)
+    with pytest.raises(SystemExit):
+        ep._loop()                                        # the fifth: marked, so not run again
+    assert waits[1:] == [5, 5, ep._POLL_S, ep._POLL_S]
+    assert (tmp_path / ".earnings_pack_day").read_text().endswith(ei._KIND)
+
+
+def test_a_pass_stops_when_its_time_is_up(disk, monkeypatch):
+    clock = iter(range(0, 9000, 200))
+    monkeypatch.setattr(ep.time, "monotonic", lambda: next(clock))
     built = []
     monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
     r = ep.refresh_records([f"N{i}" for i in range(9)], today=TODAY, sleep=lambda s: None)
-    assert len(built) == 3 and r["due"] == 9
+    assert len(built) == ep.PASS_S // 200 and r["left"] == 9 - len(built)
+
+
+def test_a_pass_stops_at_its_limit(disk, monkeypatch):
+    monkeypatch.setattr(ep, "PASS_MAX", 3)
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    r = ep.refresh_records([f"N{i}" for i in range(9)], today=TODAY, sleep=lambda s: None)
+    assert len(built) == 3 and r["due"] == 9 and r["left"] == 6
 
 
 def test_a_company_with_nothing_is_asked_again_tomorrow_then_less_often(disk, monkeypatch):
@@ -264,3 +325,8 @@ def test_the_browsers_fixture_is_what_this_code_packs():
     gz = built["shards"][f"earningspack/{built['manifest']['version']}/{ep.shard_of('AAA'):03d}.json.gz"]
     assert fx["shard"] == json.loads(gzip.decompress(gz))
     assert fx["decoded"] == _read(built, "AAA")
+
+
+def test_two_real_quarters_can_round_to_the_same_million():
+    """AGO, 2026-12-10: $199M in two quarters with different EPS held the whole company out of the pack."""
+    assert ep.defects(rec(quarters=[q(2025, 3, 2.42, 199e6), q(2025, 2, 1.01, 199e6)])) == []

@@ -215,7 +215,21 @@ describe('history-lake source', () => {
     const ac = new AbortController()
     await createHistorySource({ fetch: e.fetch }).loadBars(SYM, '5', { signal: ac.signal })
     expect(e.calls.length).toBe(4)
-    expect(e.calls.every((c) => c.init.signal === ac.signal)).toBe(true)
+    // (each request has a signal of its own, 2026-12-10: utils/stalledFetch) the caller's cancels every one that is out
+    for (const held of ['index', 'pieces']) {
+      const out = [], c = new AbortController()
+      const fetch = (url, init) => {
+        const piece = url.includes('.ubh')
+        if (piece !== (held === 'pieces')) return e.fetch(url, init)
+        out.push(init.signal)
+        return new Promise(() => {})
+      }
+      createHistorySource({ fetch }).loadBars(SYM, '5', { signal: c.signal }).catch(() => {})
+      await new Promise((r) => setTimeout(r, 50))
+      expect([held, out.length, out.some((s) => s.aborted)]).toEqual([held, held === 'index' ? 1 : 3, false])
+      c.abort()
+      expect([held, out.every((s) => s.aborted)]).toEqual([held, true])
+    }
   })
 
   it('periodsFor reads only well-formed entries', () => {

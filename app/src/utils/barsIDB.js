@@ -1154,6 +1154,9 @@ export function _keepLocalOverPack(cur, e, replaceIfNewer = false) {
 
 // How many newest bars the pack's nightly delta carries (api/services/barspack.py _DELTA_TAIL).
 const PACK_DELTA_BARS = 7
+// How many rows newer than the pack's last one a stored copy may hold before the rows read of it fall short of the pack's
+// first (`_importBatch`): the pack is built nightly, so a day or two, more over a build that failed.
+const PACK_NEWER_ROWS = 10
 /**
  * ⛔ (2026-12-10) Is the D / W / M copy `cur` one the pack's nightly delta can keep current, with none of the pack's bars
  * missing? Not when it ENDS BEFORE the delta starts (a member away more than a week): no delta ever joins it again, and
@@ -1167,7 +1170,8 @@ function _wholeThrough(cur, bars) {
   const last = bars[bars.length - 1].t
   let want = 0, have = 0
   for (const b of bars) if (b.t <= end) want++
-  for (let i = cur.bars.length - 1; i >= 0 && cur.bars[i].t >= bars[0].t; i--) if (cur.bars[i].t <= last) have++
+  // (`cur.bars?.length`: this runs inside an IndexedDB callback, where a throw drops the whole import)
+  for (let i = (cur.bars?.length ?? 0) - 1; i >= 0 && cur.bars[i].t >= bars[0].t; i--) if (cur.bars[i].t <= last) have++
   return have >= want
 }
 
@@ -1211,8 +1215,8 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           // last two can hold one row each. The rows used to be laid out in an array of `cur.n` slots, the search walked
           // past them into an empty one and threw inside this callback, which ABORTS THE IMPORT: the pack it was seeding
           // was dropped and fetched again on every page load.
-          // (a D / W / M copy: as many rows as the pack holds, `_wholeThrough`)
-          const rows = typeof bars[0].t === 'string' ? Math.max(RECENT_BARS, bars.length) : RECENT_BARS
+          // (a D / W / M copy: as many rows as the pack holds, `_wholeThrough`, and a few more for days newer than the pack's)
+          const rows = typeof bars[0].t === 'string' ? bars.length + PACK_NEWER_ROWS : RECENT_BARS
           const tail = []
           for (let k = cur.chunks.length - 1, held = 0; k >= 0 && held < rows; k--) { tail.unshift(cur.chunks[k]); held += cur.chunks[k].n }
           const parts = []
