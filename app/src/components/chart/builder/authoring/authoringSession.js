@@ -40,7 +40,7 @@ import { settingPatch, settingRefusal } from './derivedSettings'
 import { renamePatch, withMemberName } from './memberNamePatch'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
-import { scriptOfDefinition, isUndoAsk, scriptUndoEntry } from './workingScript'
+import { scriptOfDefinition, isUndoAsk, undoStepsOf, scriptUndoEntry } from './workingScript'
 import { presetAskOf } from './stylePresets'
 
 /** The member-facing type word for an output, keyed by the P1 type authority's own values. */
@@ -252,7 +252,24 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
   // ⭐⭐ (2026-12-02) "undo" ABOUT THE WORKING SCRIPT goes back to the version before it, here, with no call (a writer
   // asked to undo would rewrite from memory); with no earlier version, that is said and nothing changes
   if (!before.working && transcript && isUndoAsk(words)) {
-    const back = scriptUndoEntry(transcript)
+    // ⭐ (2026-12-11) a counted undo walks the same stack that many times: each went-back entry stands for its version
+    const steps = undoStepsOf(words)
+    let back = null
+    let went = 0
+    let list = transcript
+    for (let k = 0; k < steps; k += 1) {
+      const e = scriptUndoEntry(list)
+      if (!e) break
+      if (!e.wentBack) { if (!back) back = e; break }
+      back = e
+      went += 1
+      list = [...list, e]
+    }
+    if (back && back.wentBack && steps > 1) {
+      const line = went < steps ? `Went back ${went} change${went === 1 ? '' : 's'}; there is no earlier version of this script.`
+        : `Went back ${went} changes.`
+      back = back.lines ? { ...back, lines: [line] } : { ...back, said: line }
+    }
     if (back) return { ok: !!back.wentBack, state: null, changed: false, entries: [back], script: true }
   }
   const typedUndo = typedUndoTurn(before, words, gateCtx)
@@ -308,14 +325,25 @@ export const NO_EARLIER_BUILD = 'There is no earlier version of this indicator t
  * @returns null when the words are no undo or nothing is on the bench, else a `localTurn` result.
  */
 export function typedUndoTurn(before, words, gateCtx = {}) {
-  if (!before || !before.working || !isUndoAsk(words)) return null
+  const steps = before && before.working ? undoStepsOf(words) : 0
+  if (!steps) return null
   const prev = before.history.length ? before.history[before.history.length - 1] : null
   if (!prev || !prev.working) {
     return { ok: false, state: null, changed: false,
       entries: [{ role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] }] }
   }
-  const back = undoTurn(before, gateCtx)
-  return { ok: true, state: back.state, changed: true, entries: [back.entry] }
+  if (steps === 1) {
+    const back = undoTurn(before, gateCtx)
+    return { ok: true, state: back.state, changed: true, entries: [back.entry] }
+  }
+  // ⭐⭐ (2026-12-11, edit_followup-007) "undo the last two changes": back that many versions in ONE step, never to an
+  // empty bench (the earliest version with a build is as far as it goes, and that is said)
+  let index = Math.max(0, before.history.length - steps)
+  while (index < before.history.length && !before.history[index].working) index += 1
+  const out = goBackToTurn(before, index, gateCtx)
+  if (!out) return null
+  const short = out.steps < steps ? [`There ${out.steps === 1 ? 'was' : 'were'} only ${out.steps} earlier version${out.steps === 1 ? '' : 's'} with a build to go back to.`] : []
+  return { ok: true, state: out.state, changed: true, entries: [{ ...out.entry, lines: [...out.entry.lines, ...short] }] }
 }
 
 /**

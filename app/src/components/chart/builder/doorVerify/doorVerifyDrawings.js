@@ -132,6 +132,22 @@ export function runtimeAnswer(req) {
   }
 }
 
+// ⭐⭐ (2026-12-11, slice 9e23a7 volume-012) WHY THE CHART REFUSES A PINE SCRIPT, in the chart door's own words: the
+// engine entry says only `pine-refused`, so a script the member's chart draws NOTHING of (`budget:lookback`: "its plot
+// `HVE` needs 5000 bars of history behind every bar") went out as if it worked. The door's own refusal (`guard`,
+// `reason`) rides on the skip; the server decides which a rewrite can fix (`door_self_verify.REPAIRABLE_REFUSALS`).
+function refusalOf(req, out) {
+  try {
+    const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
+    if (!pane || pane.ok === true) return out
+    const guard = typeof pane.guard === 'string' ? pane.guard : (typeof pane.code === 'string' ? pane.code : '')
+    const why = typeof pane.reason === 'string' ? pane.reason : (typeof pane.why === 'string' ? pane.why : '')
+    return { ...out, guard, why: why.slice(0, 300) }
+  } catch {
+    return out
+  }
+}
+
 /** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`. Never throws. */
 export function answer(req) {
   if (req && req.lane === 'pine' && req.runtimePermitted === true) {
@@ -145,6 +161,7 @@ export function answer(req) {
   if (out && out.ok === false && out.skip === 'runtime-lane' && req && req.runtimePermitted === true) {
     return runtimeAnswer(req)
   }
+  if (out && out.ok === false && out.skip === 'pine-refused' && req && req.lane === 'pine') return refusalOf(req, out)
   try {
     if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
     const bars = Array.isArray(req.bars) ? req.bars : []

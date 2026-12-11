@@ -16568,9 +16568,19 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
     return out, None
 
 
+#: ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) a COUNTED undo ("undo the last two changes", "go back 3 steps"): the
+#: browser goes back that many versions with no call (`workingScript.undoStepsOf`, the same words); here it is the same
+#: no-call answer, never the writer's "there's no undo step here"
+_UNDO_COUNTED = re.compile(
+    r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back)(?:\s+(?:the\s+)?(?:last|previous))?\s+"
+    r"(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:changes?|edits?|steps?|versions?)(?:\s+back)?"
+    r"\s*(?:please)?\s*[.!]?\s*$", re.I)
+
+
 def undo_ask(message: Any) -> bool:
-    """Does this follow-up only ask to go back a change?"""
-    return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
+    """Does this follow-up only ask to go back a change (or a counted number of them)?"""
+    return (isinstance(message, str) and len(message) <= 80
+            and bool(_UNDO_ASK.match(message) or _UNDO_COUNTED.match(message)))
 
 
 def undo_answer(revision: int, reply: str = UNDO_REPLY) -> Dict[str, Any]:

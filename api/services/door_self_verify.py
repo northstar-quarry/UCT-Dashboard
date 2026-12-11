@@ -61,6 +61,11 @@ LEVEL_SLACK = 0.5
 SPARSE_SHARE = 0.05
 SPARSE_MIN_BARS = 40
 SPARSE_MIN_VALUES = 5
+#: ⭐⭐ (2026-12-11, house gallery high-52w-proximity) A RANGE OR A COUNT NEEDS ENOUGH BARS TO SPEAK: a 252-bar lookback on
+#: the check's 260 daily bars left 8 values, whose narrow range (-3.9 to -0.6) "found" the member's -15% level off-range;
+#: the repair then took the shaded band away. A level is judged against a pane series, and an event's silence counted,
+#: only with at least this many defined values; fewer is the warm-up's tail, and nothing is said.
+MIN_RANGE_VALUES = 60
 
 LINE_TYPES = ("line", "histogram", "value", "area")
 EVENT_TYPES = ("marker", "background")
@@ -134,6 +139,29 @@ def skips() -> Dict[str, int]:
 #: `doorVerifyEntry.columnsOf`; runtime lane: `doorVerifyDrawings.runtimeAnswer`). Every lane says it as ONE finding,
 #: `runtime-error`, which the lane's existing one repair then carries back to its model: never a silent skip.
 COMPUTE_THREW = ("compute-threw", "runtime:compute-threw")
+
+
+#: ⭐⭐ (2026-12-11, slice 9e23a7 volume-012) THE CHART'S OWN REFUSAL OF A PINE SCRIPT, by its guard, that a rewrite can
+#: fix: a budget (a lookback past what one plot may reach back, `budget:lookback`) or a Pine form the chart does not
+#: translate (`pine:*`). The member's chart draws NOTHING of such a script, so it is one finding (`chart-refuses`, the
+#: engine's own sentence) and the lane's one repair. Gates about WHO may draw it (the runtime lists, admission) are
+#: not a rewrite's to fix and stay a skip.
+REPAIRABLE_REFUSALS = ("budget:", "pine:")
+#: what a budget repair is told (`ALL_HISTORY_RULE`, the lanes' build rule, in the repair's words)
+BUDGET_REPAIR_HINT = (
+    "A value over all history (\"ever\", \"all-time\", \"since listing\") is a running value kept from the first bar "
+    "(`var float m = na` then `m := na(m) ? x : math.max(m, x)`), never a fixed lookback; any other lookback is clamped "
+    "to the longest the chart allows, kept as a setting, and the reply says so.")
+
+
+def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
+    """``v`` as RUN with the one finding `chart-refuses` (the chart door's own refusal, ``guard`` / ``why``)."""
+    why = str(why or "").strip().rstrip(".")[:240]
+    v.findings = [Finding("chart-refuses", guard, "the chart refuses to draw it"
+                          + (f": {why}" if why else f" ({guard})"))]
+    v.ran = True
+    v.seconds = round(time.monotonic() - started, 4)
+    return v
 
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
@@ -237,15 +265,17 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         return []
     out: List[Finding] = []
     total = 0
+    most = 0
     for key, spec in events.items():
         col = columns.get(key) or []
         fired = _fired(col)
         total += len(fired)
         defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
+        most = max(most, defined)
         if defined >= EVERY_BAR_MIN and len(fired) >= EVERY_BAR_SHARE * defined:
             out.append(Finding("fires-every-bar", key,
                                f"`{_label(key, spec)}` fires on {len(fired)} of {defined} bars, nearly every bar"))
-    if total == 0:
+    if total == 0 and most >= MIN_RANGE_VALUES:
         names = ", ".join(f"`{_label(k, s)}`" for k, s in events.items())
         out.append(Finding("never-fires", next(iter(events)), f"{names} never fired"))
     return out
@@ -260,8 +290,11 @@ def check_levels(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequ
         lo = min((b["l"] for b in bars), default=None)
         hi = max((b["h"] for b in bars), default=None)
     else:
-        vals = [v for k, s in outs.items() if s.get("type", "line") in LINE_TYPES and not s.get("hidden")
-                for v in _finite(columns.get(k))]
+        cols = [_finite(columns.get(k)) for k, s in outs.items()
+                if s.get("type", "line") in LINE_TYPES and not s.get("hidden")]
+        if not cols or max(len(c) for c in cols) < MIN_RANGE_VALUES:
+            return []                              # the warm-up's tail is not the series' range
+        vals = [v for c in cols for v in c]
         lo, hi = (min(vals), max(vals)) if vals else (None, None)
     if lo is None or hi is None:
         return []
@@ -457,6 +490,8 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
+    if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
+        hint += f" {BUDGET_REPAIR_HINT}"
     lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
             else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
     return (f"[{lane}:verify] {lead} does not do what was asked: {said}. Fix exactly "
@@ -595,6 +630,9 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         if answer and (answer.get("runtimeError") or answer.get("skip") in COMPUTE_THREW):
             # ⭐⭐ (2026-12-10) the chart's own run of this build STOPS on these bars, on either lane: a finding
             return _threw(v, answer.get("why"), started)
+        guard = str((answer or {}).get("guard") or "")
+        if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
+            return _refused(v, guard, answer.get("why"), started)
         if not answer or not answer.get("ok"):
             # skipped by the engine: nothing checked, nothing said to the member (the reason is counted and traced)
             return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")
