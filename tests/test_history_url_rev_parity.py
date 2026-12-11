@@ -27,6 +27,7 @@ def test_both_builders_append_it_the_same_way():
 _ENCODE_URI_COMPONENT = {
     "AAPL": "AAPL", "BRK.B": "BRK.B", "BF-B": "BF-B", "^VIX": "%5EVIX", "CRYPTO:BTCUSD": "CRYPTO%3ABTCUSD",
     "ES=F": "ES%3DF", "A/B": "A%2FB", "X&Y": "X%26Y", "A B": "A%20B", "T_1": "T_1",
+    "A!*'()~B": "A!*'()~B",          # the marks encodeURIComponent leaves: httpx must not escape them either (L5)
 }
 
 

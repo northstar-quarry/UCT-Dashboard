@@ -250,9 +250,10 @@ def prewarm_pass() -> dict:
                     else:
                         unstocked_run += 1
                         if unstocked_run >= _ABORT_AFTER_UNSTOCKED:
-                            _log.error("[history_prewarm] %s answers in a row did not meet the edge cache (X-Bars-Edge "
-                                       "%r): the Worker does not accept the sweep's token. Pass ABORTED: %s",
-                                       unstocked_run, r.headers.get(_EDGE_HEADER), stats)
+                            _log.error("[history_prewarm] %s answers in a row did not meet the edge cache (last: HTTP %s, "
+                                       "X-Bars-Edge %r, cf-ray %s): the Worker does not accept the sweep's token. Pass "
+                                       "ABORTED: %s", unstocked_run, r.status_code, r.headers.get(_EDGE_HEADER),
+                                       r.headers.get("cf-ray"), stats)
                             stats["aborted"] = "edge_not_caching"
                             break
                 except Exception:
@@ -260,18 +261,24 @@ def prewarm_pass() -> dict:
                 time.sleep(_PACE)
             _log.info("[history_prewarm] tf=%s done (d=%s): %s", tf, d, stats)
     stats["secs"] = round(time.time() - t0)
-    if syms and not stats["ok"]:
+    if stats.get("aborted"):
+        pass                                        # said ONCE, as an ERROR, where it stopped (review of #4847, L3)
+    elif syms and not stats["ok"]:
         # A pass that warmed nothing is a failure, never a quiet "complete" (it read as one for weeks).
         _log.error("[history_prewarm] sweep warmed NOTHING (no boundary, or every answer refused): %s", stats)
     elif not stats["stocked"]:
         # Answered, but the edge sent every read to the origin uncached: the token did not verify there (a
         # CHART_EDGE_SECRET that differs from the Worker's), so the sweep stocked nothing either.
         _log.error("[history_prewarm] sweep stocked NOTHING: the edge did not accept the sweep's token: %s", stats)
-    elif stats.get("aborted"):
-        pass                                        # said once, as an ERROR, where it stopped
     else:
         _log.info("[history_prewarm] sweep complete in %ss: %s", stats["secs"], stats)
     return stats
+
+
+def pass_warmed(stats: dict) -> bool:
+    """Did this pass warm the boundary it read? Only a pass that answered AND ran to its end: an ABORTED pass (the edge
+    stopped taking the token, maybe for a moment) is run again at the next check (review of #4847, L1)."""
+    return bool(stats.get("ok")) and not stats.get("aborted")
 
 
 def pass_due(boundary_now: str, warmed: str, last_pass: float, now: float, interval: float = None) -> bool:
@@ -312,7 +319,7 @@ def start_history_prewarm() -> None:
                 try:
                     stats = prewarm_pass()
                     last_pass = time.time()
-                    if stats.get("ok"):
+                    if pass_warmed(stats):
                         warmed = boundary or warmed
                 except Exception:
                     _log.exception("[history_prewarm] sweep error")

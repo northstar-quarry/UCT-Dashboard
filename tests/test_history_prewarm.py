@@ -191,12 +191,27 @@ def test_the_boundary_is_read_once_per_timeframe_when_no_build_runs(edge, monkey
 
 # ── (2026-12-11) a token the Worker rejects stops the pass, not 11k reads later ──────────────────────────────────────
 
-def _edge_answers(monkeypatch, edges):
-    """Every read answered 200 with the next `X-Bars-Edge` from `edges` (cycled)."""
+_RAISE = object()
+
+
+def _edge_answers(monkeypatch, edges, then=None):
+    """Every SWEEP read (`&d=`) answered 200 with the next `X-Bars-Edge` from `edges` (cycled, or `then` forever once
+    they are used up when given); `_RAISE` makes that read raise. Boundary reads take nothing from the sequence
+    (review of #4847, L4)."""
     import itertools
-    seq = itertools.cycle(edges)
-    monkeypatch.setattr(_Client, "get", lambda self, url, headers=None: (
-        self.calls.append((url, dict(headers or {}))) or _Resp(200, {"last_sealed": "2026-11-17"}, edge=next(seq))))
+    seq = itertools.chain(edges, itertools.repeat(then)) if then else itertools.cycle(edges)
+
+    def get(self, url, headers=None):
+        self.calls.append((url, dict(headers or {})))
+        if "&d=" not in url:
+            return _Resp(200, {"last_sealed": "2026-11-17"})
+        e = next(seq)
+        if e is _RAISE:
+            raise OSError("connection reset")
+        r = _Resp(200, {"last_sealed": "2026-11-17"}, edge=e)
+        r.headers["cf-ray"] = "8f00test-ORD"
+        return r
+    monkeypatch.setattr(_Client, "get", get)
 
 
 def test_a_pass_stops_after_twenty_answers_in_a_row_the_edge_did_not_cache(edge, monkeypatch, caplog):
@@ -207,7 +222,9 @@ def test_a_pass_stops_after_twenty_answers_in_a_row_the_edge_did_not_cache(edge,
     assert HP._ABORT_AFTER_UNSTOCKED == 20
     assert stats["requests"] == 20 and stats["aborted"] == "edge_not_caching"
     assert len([u for u, _h in edge.calls if "&d=" in u]) == 20              # not one read after the stop, any tf
-    assert any(r.levelno == logging.ERROR and "ABORTED" in r.getMessage() for r in caplog.records)
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1 and "ABORTED" in errors[0], errors                 # ONE error line (L3)
+    assert "HTTP 200" in errors[0] and "8f00test-ORD" in errors[0]              # what it saw, and where (L2)
     assert not any("sweep complete" in r.getMessage() for r in caplog.records)
 
 
@@ -216,3 +233,18 @@ def test_a_stocked_answer_resets_the_count(edge, monkeypatch):
     monkeypatch.setattr(HP, "_universe", lambda: [f"S{i}" for i in range(50)])
     stats = HP.prewarm_pass()
     assert "aborted" not in stats and stats["requests"] == 150
+
+
+def test_a_failed_read_is_neutral_it_neither_counts_nor_resets(edge, monkeypatch):
+    """A network failure says nothing about the token: 10 unstocked, a failure, 10 unstocked is 20 in a row."""
+    _edge_answers(monkeypatch, ["history-origin"] * 10 + [_RAISE] + ["history-origin"] * 10, then="history-cache")
+    monkeypatch.setattr(HP, "_universe", lambda: [f"S{i}" for i in range(100)])
+    stats = HP.prewarm_pass()
+    assert stats["aborted"] == "edge_not_caching" and stats["requests"] == 20 and stats["err"] == 1
+
+
+def test_an_aborted_pass_never_marks_the_boundary_warmed():
+    """(L1) An abort after stocking some is likely transient: the next check runs the pass again."""
+    assert HP.pass_warmed({"ok": 6, "stocked": 6})
+    assert not HP.pass_warmed({"ok": 40, "stocked": 15, "aborted": "edge_not_caching"})
+    assert not HP.pass_warmed({"ok": 0})
