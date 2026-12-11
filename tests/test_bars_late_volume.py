@@ -115,7 +115,8 @@ def test_on_settles_the_flagged_session_again_5m_1m_and_its_derived_bars(store, 
     out = lv.tick(NOW, read=read)
     lo, hi = _ts(4, 0), _ts(20, 0)
     assert calls == [("KO", "5", lo, hi), ("KO", "1", lo, hi), ("KO", "rederive", 99.0)]
-    assert out["resettled"] == {"asked": 1, "rows": 6, "failed": 0, "nothing_written": 0, "days": [DAY]}
+    assert out["resettled"] == {"asked": 1, "rows": 6, "failed": 0, "nothing_written": 0, "unanswered": 0,
+                                "days": [DAY]}
 
 
 def test_a_re_settle_that_writes_nothing_is_remembered_and_not_asked_again(store, monkeypatch):
