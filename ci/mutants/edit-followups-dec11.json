@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "An edit patches what is there (2026-12-11, REPORT-1200 follow-up edits after #4886): undo words with a determiner are an undo in the door and the browser alike; a script edit that replaces the build or shows a hidden helper goes back once and is said when it persists; a formula change a companion beside it does not follow is said. Every rule, broken once, must turn its rail red. And a first build's repair round is no edit: the script lanes tell the writer no draft was seen, and a first reply told as a change is described from the build.",
+  "mutants": [
+    {
+      "id": "EF-1",
+      "mutant": "the door reads 'undo that last change' as an edit",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"(?:\\s+(?:it|(?:that|this|my|the)(?:\\s+(?:last|previous|latest|most\\s+recent))?(?:\\s+(?:change|edit|one|step))?|\"",
+      "to": "    r\"(?:\\s+(?:it|that|this|the\\s+(?:last|previous)\\s+(?:change|edit|one)|\"",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_undo_words\"",
+      "expectRed": "test_THE_FINDING_undo_words"
+    },
+    {
+      "id": "EF-2",
+      "mutant": "the browser reads other undo words than the door",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "(?:\\s+(?:it|(?:that|this|my|the)(?:\\s+(?:last|previous|latest|most\\s+recent))?(?:\\s+(?:change|edit|one|step))?|to\\s+",
+      "to": "(?:\\s+(?:it|that|this|the\\s+(?:last|previous)\\s+(?:change|edit|one)|to\\s+",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_the_browser_reads_the_same_undo_words\"",
+      "expectRed": "test_the_browser_reads_the_same_undo_words"
+    },
+    {
+      "id": "EF-3",
+      "mutant": "a replaced build is read as an edit",
+      "file": "api/services/edit_preserve.py",
+      "from": "            if not kept_any and total and kept < total * REPLACED_KEPT_SHARE:",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_program_that_keeps_none\"",
+      "expectRed": "test_THE_FINDING_a_program_that_keeps_none"
+    },
+    {
+      "id": "EF-4",
+      "mutant": "words that start again are not the member's",
+      "file": "api/services/edit_preserve.py",
+      "from": "        if len(visible) >= 2 and not REMOVES.search(words):",
+      "to": "        if len(visible) >= 2:",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_words_that_start_again\"",
+      "expectRed": "test_CONTROL_words_that_start_again"
+    },
+    {
+      "id": "EF-5",
+      "mutant": "a hidden helper made visible is not read",
+      "file": "api/services/edit_preserve.py",
+      "from": "            shown = [k for k, hidden in before[\"outputs\"].items() if hidden and after[\"outputs\"].get(k) is False]",
+      "to": "            shown = []",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_hidden_helper\"",
+      "expectRed": "test_THE_FINDING_a_hidden_helper"
+    },
+    {
+      "id": "EF-6",
+      "mutant": "words that ask to show a helper are not the member's",
+      "file": "api/services/edit_preserve.py",
+      "from": "        if not SHOWS.search(words):",
+      "to": "        if True:",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_words_that_ask_to_show\"",
+      "expectRed": "test_CONTROL_words_that_ask_to_show"
+    },
+    {
+      "id": "EF-7",
+      "mutant": "the script lanes' repair ignores parts lost or shown",
+      "file": "api/services/script_conversation.py",
+      "from": "        return edit_preserve.script_repair_text(losses, label)",
+      "to": "        pass",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_a_replaced_program\"",
+      "expectRed": "test_at_the_door_a_replaced_program"
+    },
+    {
+      "id": "EF-8",
+      "mutant": "a second answer that still replaces the build ships silent",
+      "file": "api/services/script_conversation.py",
+      "from": "        said = said_with_line(said, edit_preserve.SCRIPT_SHIPPED_LINE.format(what=\"; \".join(losses)), cap)",
+      "to": "        pass",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_a_second_answer_that_still_replaces\"",
+      "expectRed": "test_a_second_answer_that_still_replaces"
+    },
+    {
+      "id": "EF-9",
+      "mutant": "the door never says a companion left behind",
+      "file": "api/services/definition_conversation.py",
+      "from": "        result = edit_preserve.with_companion_said(result, view, script)",
+      "to": "        pass",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_a_formula_change_beside\"",
+      "expectRed": "test_at_the_door_a_formula_change_beside"
+    },
+    {
+      "id": "EF-10",
+      "mutant": "a companion of another study is read as following the bench",
+      "file": "api/services/edit_preserve.py",
+      "from": "        if not families or not any(re.search(r\"\\b(?:ta\\s*\\.\\s*)\" + re.escape(f) + r\"\\w*\\s*\\(\", source, re.I)",
+      "to": "        if not families or not any(True or re.search(r\"\\b(?:ta\\s*\\.\\s*)\" + re.escape(f) + r\"\\w*\\s*\\(\", source, re.I)",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_companion_of_another_study\"",
+      "expectRed": "test_CONTROL_a_companion_of_another_study"
+    },
+    {
+      "id": "EF-11",
+      "mutant": "a companion already on the new number is said to be behind",
+      "file": "api/services/edit_preserve.py",
+      "from": "            if any(d == float(new) for _, d in settings):",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_companion_of_another_study\"",
+      "expectRed": "test_CONTROL_a_companion_of_another_study"
+    },
+    {
+      "id": "EF-12",
+      "mutant": "the Pine lane's repair call goes without the first-draft note",
+      "file": "api/services/script_conversation.py",
+      "from": "    messages = first_draft_noted(messages)",
+      "to": "    pass",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"each_script_lane\"",
+      "expectRed": "each_script_lane"
+    },
+    {
+      "id": "EF-13",
+      "mutant": "the JavaScript lane's repair call goes without the first-draft note",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    messages = first_draft_noted(messages)          # (2026-12-11, pairI) a first build's repair round is no edit",
+      "to": "    pass",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"each_script_lane\"",
+      "expectRed": "each_script_lane"
+    },
+    {
+      "id": "EF-14",
+      "mutant": "an edit's repair note is told no draft was seen",
+      "file": "api/services/script_conversation.py",
+      "from": "        if \"<current_script>\" in text:",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"CONTROL_an_edit_s_repair_note\"",
+      "expectRed": "CONTROL_an_edit_s_repair_note"
+    },
+    {
+      "id": "EF-15",
+      "mutant": "a first build whose opening was a change keeps it as its only description",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "                or _opening(reply) not in said)",
+      "to": "                or False)",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"opening_is_a_change\"",
+      "expectRed": "opening_is_a_change"
+    },
+    {
+      "id": "EF-16",
+      "mutant": "a script's labels are never part of the description read off the build",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "    out = [f'\"{t}\" labels' for t in texts[:3]]",
+      "to": "    out = []",
+      "rail": "python -m pytest tests/test_edit_followups_dec11.py -q -p no:cacheprovider -k \"told_as_a_change_of_a_draft\"",
+      "expectRed": "told_as_a_change_of_a_draft"
+    }
+  ]
+}

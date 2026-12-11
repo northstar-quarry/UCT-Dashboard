@@ -72,9 +72,9 @@ def described_build(lane: str, built: Any, working: Any = None) -> str:
     from api.services import reply_voice
     try:
         if lane == "pine":
-            items = reply_voice.legend_items(built)
+            items = reply_voice.legend_items(built) + _drawn_extras(built, "pine")
         elif lane == "js":
-            items = reply_voice.legend_items_js(built)
+            items = reply_voice.legend_items_js(built) + _drawn_extras(built, "js")
         else:
             from api.services import door_check
             art = door_check.artifact_of("formula", built, working)
@@ -89,6 +89,35 @@ def described_build(lane: str, built: Any, working: Any = None) -> str:
         return "On the chart: " + "; ".join(items) + "."
     except Exception:                                  # noqa: BLE001
         return ""
+
+
+def _opening(text: str) -> str:
+    """The reply's first sentence of its own words ('' when none)."""
+    from api.services import reply_claims, reply_voice
+    for s in reply_voice.sentences(text):
+        if s.strip() and not reply_claims.DOOR_LINE.search(s.strip()):
+            return s.strip()
+    return ""
+
+
+def _drawn_extras(source: Any, lane: str) -> List[str]:
+    """(2026-12-11, pairI state_machine-009) what a script draws that its legend never lists: its labels by their
+    literal text, and a background shade."""
+    import re
+    if not isinstance(source, str):
+        return []
+    rx = (r"\blabel\.new\s*\([^)\n]*?[\"']([^\"'\n]{1,30})[\"']" if lane == "pine"
+          else r"\bbar\s*\.\s*label\s*\([^)\n]*?,\s*[\"'`]([^\"'`\n]{1,30})[\"'`]")
+    texts: List[str] = []
+    for m in re.finditer(rx, source):
+        t = m.group(1).strip()
+        if t and not t.startswith(("#", "label.", "size.", "color.")) and t not in texts:
+            texts.append(t)
+    out = [f'"{t}" labels' for t in texts[:3]]
+    if (lane == "pine" and re.search(r"(?m)^[ \t]*bgcolor\s*\(", source)) or (
+            lane == "js" and re.search(r"type\s*:\s*['\"]background['\"]", source)):
+        out.append("a background shade")
+    return out
 
 
 def _said(out: Dict[str, Any], reply: str) -> None:
@@ -139,7 +168,13 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             if fixed:
                 notes["settings_claims"] = len(fixed)
                 said = reply_claims.settings_fixed(said, fixed)
-            if notes and len(_own_words(reply)) >= DESCRIBES_NOTHING and len(_own_words(said)) < DESCRIBES_NOTHING:
+            # (2026-12-11, pairI) ...and a FIRST build whose reply was mostly a change of a draft the member never saw
+            # (or whose OPENING sentence was one: "Each cross now also prints...")
+            mostly_cut = first and notes.get("repair_talk") and (
+                len(_own_words(said)) < len(_own_words(reply)) / 2
+                or _opening(reply) not in said)
+            if (notes and len(_own_words(reply)) >= DESCRIBES_NOTHING
+                    and (len(_own_words(said)) < DESCRIBES_NOTHING or mostly_cut)):
                 line = described_build(lane, built, base)
                 if line and line not in said:
                     said = (line + " " + said).strip()

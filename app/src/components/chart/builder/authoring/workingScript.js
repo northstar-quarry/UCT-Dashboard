@@ -106,7 +106,7 @@ export function scriptCarrierBlock(script) {
 }
 
 /** A message that only asks to go back a change (`definition_conversation._UNDO_ASK`, the same words). */
-const UNDO_ASK = /^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$/i
+const UNDO_ASK = /^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)(?:\s+(?:it|(?:that|this|my|the)(?:\s+(?:last|previous|latest|most\s+recent))?(?:\s+(?:change|edit|one|step))?|to\s+(?:the\s+)?(?:previous|last|earlier|old|original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$/i
 // ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) "UNDO THE LAST TWO CHANGES" IS AN UNDO OF TWO: the count went to the
 // writer, which said "there's no undo step here" and changed nothing. A counted undo goes back that many versions here,
 // with no call (`definition_conversation._UNDO_COUNTED`, the same words).

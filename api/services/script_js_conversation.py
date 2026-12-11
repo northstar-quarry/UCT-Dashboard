@@ -1374,6 +1374,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
     from api.services.definition_conversation import door_create
+    from api.services.script_conversation import first_draft_noted
+    messages = first_draft_noted(messages)          # (2026-12-11, pairI) a first build's repair round is no edit
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
     msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
                       tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
@@ -1590,7 +1592,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
             said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
-            said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS)
+            said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS, message=message, lane="js")
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
@@ -1781,7 +1783,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
-                note = _edit.rewrite_note(prior.get("source"), source, "js")
+                note = _edit.rewrite_note(prior.get("source"), source, "js", message)
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)

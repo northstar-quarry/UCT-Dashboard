@@ -680,8 +680,13 @@ def unchanged(prior: Any, new: Any) -> bool:
     return script_lines(prior) == script_lines(new)
 
 
-def rewrite_note(prior: Any, new: Any, label: str) -> Optional[str]:
-    """The repair note for an edit that rewrote most of the member's script, or None."""
+def rewrite_note(prior: Any, new: Any, label: str, message: Any = None) -> Optional[str]:
+    """The repair note for an edit that rewrote most of the member's script, or that lost or showed parts of it the
+    member's words never named (`edit_preserve.script_losses`, 2026-12-11), or None."""
+    from api.services import edit_preserve
+    losses = edit_preserve.script_losses(prior, new, "js" if label == "js" else "pine", message)
+    if losses:
+        return edit_preserve.script_repair_text(losses, label)
     kept, total = kept_lines(prior, new)
     if total < REWRITE_MIN_LINES or kept >= total * REWRITE_KEPT_SHARE:
         return None
@@ -775,12 +780,20 @@ def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping
 
 
 def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trace: Optional[Dict[str, Any]] = None,
-                   cap: Optional[int] = None) -> str:
+                   cap: Optional[int] = None, message: Any = None, lane: str = "pine") -> str:
     """The reply of a changed script (unchanged for a new indicator). ⭐⭐ (2026-12-09, communication audit D4) UCT's
     count of what was kept goes to the TRACE (``trace["kept"]``, `KEPT_LINE`); the member reads `REWROTE_LINE` only
     when the edit kept less than half of the working lines."""
     if not prior:
         return str(said or "")
+    # ⭐⭐ (2026-12-11, REPORT-1200 follow-up edits) parts lost or shown that the words never named, after the one
+    # repair: said, never silent (`edit_preserve.SCRIPT_SHIPPED_LINE`)
+    from api.services import edit_preserve
+    losses = edit_preserve.script_losses(prior.get("source"), new, lane, message) if message is not None else []
+    if losses:
+        if isinstance(trace, dict):
+            trace["unasked_parts"] = losses
+        said = said_with_line(said, edit_preserve.SCRIPT_SHIPPED_LINE.format(what="; ".join(losses)), cap)
     kept, total = kept_lines(prior.get("source"), new)
     if not total:
         return str(said or "")
@@ -863,9 +876,47 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
     return out
 
 
+#: ⭐⭐ (2026-12-11, flip-id grade pairI: picture-013, state_machine-009) A FIRST BUILD'S REPAIR ROUND IS NO EDIT. The
+#: member never saw the draft a repair note answers, yet the repaired reply was written as a change of it ("Each cross
+#: now also prints...", "Changed only the hidden value...") and, once the carry-over words were cut, described nothing.
+#: Every repair round of a first build (no `<current_script>` in the request) carries this after its note.
+FIRST_DRAFT_NOTE = (" The member has not seen any earlier draft of this script: write `reply` as a description of the "
+                    "whole indicator as it now stands (what it draws, where, and its settings), never as a change "
+                    "from a draft (no \"now\", \"also\", \"instead\", \"changed\", \"fixed\").")
+
+
+def first_draft_noted(messages: Any) -> Any:
+    """``messages`` with `FIRST_DRAFT_NOTE` after the newest repair note when the request is a FIRST build (its first
+    user turn carries no `<current_script>`). The list is copied, never changed in place; anything else is returned as
+    it came."""
+    try:
+        if not isinstance(messages, list) or len(messages) < 2:
+            return messages
+        head = messages[0].get("content") if isinstance(messages[0], Mapping) else None
+        text = head if isinstance(head, str) else " ".join(
+            str(b.get("text") or "") for b in (head or []) if isinstance(b, Mapping))
+        if "<current_script>" in text:
+            return messages
+        last = messages[-1]
+        blocks = last.get("content") if isinstance(last, Mapping) and last.get("role") == "user" else None
+        if not isinstance(blocks, list):
+            return messages
+        out_blocks, changed = [], False
+        for b in blocks:
+            if (isinstance(b, Mapping) and b.get("type") == "tool_result" and b.get("is_error")
+                    and isinstance(b.get("content"), str) and FIRST_DRAFT_NOTE not in b["content"]):
+                b = {**b, "content": b["content"] + FIRST_DRAFT_NOTE}
+                changed = True
+            out_blocks.append(b)
+        return messages[:-1] + [{**last, "content": out_blocks}] if changed else messages
+    except Exception:                                  # noqa: BLE001
+        return messages
+
+
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
     from api.services.definition_conversation import door_create
+    messages = first_draft_noted(messages)
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
     msg = door_create(
         _get_anthropic_client(),
@@ -1126,7 +1177,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         bench = dconv.chart_is_benchmark_line(pine_authoring.relative_symbols(pine), chart)
         if bench and bench not in said:
             said = f"{said} {bench}".strip()
-        said = with_kept_line(said, prior, pine, trace["script"])
+        said = with_kept_line(said, prior, pine, trace["script"], message=message)
         # (F025) a namespaced call the built-in list does not hold is said, never refused
         unconfirmed = pine_authoring.unconfirmed_calls(pine)
         if unconfirmed:
@@ -1315,7 +1366,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
-            note = rewrite_note(prior.get("source"), pine, "script")
+            note = rewrite_note(prior.get("source"), pine, "script", message)
             if note:
                 rewrite_repaired = True
                 fallback = (answer, reply, pine)
