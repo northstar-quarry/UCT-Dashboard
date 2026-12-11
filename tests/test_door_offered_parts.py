@@ -25,6 +25,8 @@ def test_IT_FINDS_an_asked_part_offered_as_a_next_step(words, reply):
 
 @pytest.mark.parametrize("words,reply", [
     (VS, "Plotted both lines and their ratio. Want an alert when the ratio crosses above 1?"),            # an alert
+    # (mutant OP-3) an alert offer naming an asked part that the reply never said it built: still not a missing part
+    ("Plot the XLY/XLP ratio", "Drew it on its own pane. Want an alert when the ratio crosses 1?"),
     (VS, "Plotted both lines and their ratio. Want it to use the prior session's VIX close instead?"),    # a variation
     ("Plot the 50 day moving average", "Drew the 50-day average. Want the 200-day average too?"),          # not asked
     ("Mark breakouts above the 20-day high", "Marked each breakout. Want a table of the hit rate?"),       # not asked
