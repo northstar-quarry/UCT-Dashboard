@@ -15,6 +15,7 @@ import ChartIqFactsRow, { factItems } from './ChartIqFactsRow'
 import ChartIqTonight from './ChartIqTonight'
 import ChoiceMenu from '../ChoiceMenu'
 import css from './ChartIqSwitches.module.css'
+import Switch from '../../ui/Switch'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
 import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
 import { modalLayerOpen } from '../../../lib/topLayer'
@@ -302,13 +303,13 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
         {AREAS.map((a) => {
           const on = levelOf(layers, a.id) > 0
           return (
-            <button key={a.id} type="button" role="switch" aria-checked={on} data-testid="chart-iq-area-switch" data-area={a.id}
+            <Switch key={a.id} knob={false} checked={on} aria-label={a.label} data-testid="chart-iq-area-switch" data-area={a.id}
               className={`${css.row} ${css.toggleRow}${on ? '' : ' ' + css.rowOff}${sheet ? ' ' + css.tall : ''}`}
               onClick={() => pick(a.id, on ? 0 : (cur || SENS_DEFAULT))}>
               <SoftSquare on={on} />
               <span className={css.rowName}>{a.label}</span>
               <AreaGlyph id={a.id} />
-            </button>
+            </Switch>
           )
         })}
       </div>
