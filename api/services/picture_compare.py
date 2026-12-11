@@ -144,11 +144,44 @@ def _run_formula(result: Any, chart: Any) -> Optional[Dict[str, Any]]:
     return {"bars": bars, "meta": meta, "columns": answer.get("columns") or {}, "drawings": None, "colours": False}
 
 
+def _merged(parts: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (round 7) several runs on the same bars drawn as one picture: each output and drawing keeps the pane of the
+    part that drew it (`_pane`), the picture has a pane of its own when any part does. None when no part ran."""
+    parts = [p for p in parts if p]
+    if not parts:
+        return None
+    own = any((p["meta"] or {}).get("pane") == "own" for p in parts)
+    outputs: Dict[str, Any] = {}
+    columns: Dict[str, Any] = {}
+    drawings: List[Any] = []
+    for n, p in enumerate(parts):
+        pane = "own" if (p["meta"] or {}).get("pane") == "own" else "price"
+        for k, spec in ((p["meta"] or {}).get("outputs") or {}).items():
+            if isinstance(spec, Mapping):
+                outputs[f"p{n}_{k}"] = {**spec, "_pane": pane}
+        for k, col in (p["columns"] or {}).items():
+            columns[f"p{n}_{k}"] = col
+        drawings += [{**d, "_pane": pane} for d in p["drawings"] or [] if isinstance(d, Mapping)]
+    return {"bars": parts[0]["bars"], "meta": {"pane": "own" if own else "price", "outputs": outputs},
+            "columns": columns, "drawings": drawings or None, "colours": all(p["colours"] for p in parts)}
+
+
+def _run_pair(result: Mapping[str, Any], companion: Mapping[str, Any], chart: Any) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (round 7) a formula build with a script built beside it (`second_indicator`): both run on the chart's bars and
+    drawn as ONE picture (R6b: every Pine build of a picture was such a companion, and none was compared). Or None."""
+    first = _run_formula(result, chart)
+    second = _run(companion, chart)
+    return _merged([first, second]) if first and second else None
+
+
 def _run(result: Mapping[str, Any], chart: Any) -> Optional[Dict[str, Any]]:
     """The build run as its self-check runs it: ``{bars, meta, columns, drawings, colours}``, or None."""
     from api.services import script_server_lane as ssl
     script = result.get("script") if isinstance(result, Mapping) else None
     if not isinstance(script, Mapping):
+        companion = result.get("second_indicator") if isinstance(result, Mapping) else None
+        if isinstance(companion, Mapping) and isinstance(companion.get("script"), Mapping):
+            return _run_pair(result, companion, chart)
         return _run_formula(result, chart)
     if result.get("turn") == "js":
         source = script.get("source")
@@ -259,6 +292,49 @@ def compare(picture: Mapping[str, str], result: Any, chart: Any, *, user_id: Any
         logger.warning("[converse:picture] compare failed: %s", type(exc).__name__)
         trace["picture_compare_skipped"] = "failed"
         return None
+
+
+#: ⭐⭐ (round 7) a held level: at least this share of a line's neighbouring defined values equal, and this many changes
+HELD_SHARE = 0.6
+HELD_JUMPS_MIN = 3
+
+
+def joined_levels(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[str]:
+    """The line / step outputs drawn as a held level whose changes are JOINED (both bars around a change hold a value,
+    so the chart draws a vertical line there): their names."""
+    out = []
+    for key, spec in ((meta or {}).get("outputs") or {}).items():
+        if not isinstance(spec, Mapping) or spec.get("type", "line") not in ("line", "step") or spec.get("hidden"):
+            continue
+        col = [v if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v in columns.get(key) or []]
+        pairs = [(a, b) for a, b in zip(col, col[1:]) if a is not None and b is not None]
+        if len(pairs) < 20:
+            continue
+        same = sum(1 for a, b in pairs if abs(a - b) <= 1e-9 * max(1.0, abs(a)))
+        jumps = len(pairs) - same
+        if same >= HELD_SHARE * len(pairs) and jumps >= HELD_JUMPS_MIN:
+            out.append(str(key))
+    return out
+
+
+def break_findings(result: Any, chart: Any, plan: Any) -> List[str]:
+    """⭐⭐ (round 7) a part the picture shows as separate flat segments (`breaks`) built as one held line joined by
+    vertical lines where it changes: in plain words for the one repair. Runs the build only when the picture shows
+    such a part. Never raises."""
+    try:
+        parts = plan.get("parts") if isinstance(plan, Mapping) else None
+        if not any(isinstance(p, Mapping) and p.get("breaks") for p in parts or []):
+            return []
+        run = _run(result, chart)
+        joined = joined_levels(run["meta"], run["columns"]) if run else []
+        if not joined:
+            return []
+        return [f"`{joined[0]}` joins its levels with vertical lines where the level changes; the picture breaks it "
+                f"into separate flat segments: leave the bar where the level changes empty (null / na) so each level "
+                f"stands alone"]
+    except Exception:                                  # noqa: BLE001 -- nothing said
+        logger.warning("[converse:picture] the break check failed")
+        return []
 
 
 def findings(diff: Optional[Mapping[str, Any]]) -> List[str]:

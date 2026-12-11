@@ -17240,7 +17240,8 @@ def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str
 
 
 def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
-                   cancelled: Optional[threading.Event] = None, plan: Any = None, compare: Any = None) -> Any:
+                   cancelled: Optional[threading.Event] = None, plan: Any = None, compare: Any = None,
+                   look: Any = None) -> Any:
     """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
 
     The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
@@ -17261,8 +17262,11 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         sides = pp.symmetry_findings(source, words, plan)
         # ⭐⭐ (2026-12-11, picture round 6) the PICTURE's parts (read before the build) whose kind the source never draws
         unshown = pp.plan_missing_findings(source, plan, words)
+        # ⭐⭐ (2026-12-11, picture round 7) the picture's LOOKS: a colour that switches drawn in one colour, and levels
+        # the picture breaks into segments drawn joined (`look`: the build run on the chart's bars)
+        looks = pp.switch_findings(source, plan) + (list(look(result) or []) if callable(look) else [])
         findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
-                    + unshown)
+                    + unshown + looks)
         # ⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: the build drawn next to the member's picture, made only
         # while the repair it feeds still fits the turn. ⭐⭐ (round 6, the turn's time) not made when every part the
         # picture shows is settled by its presence and the checks above agree; a compare ALONE sends the build to the
@@ -17278,7 +17282,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         findings += compared
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
             trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
-                                       "unshown": len(unshown), "compared": bool(compared)}
+                                       "unshown": len(unshown), "looks": len(looks), "compared": bool(compared)}
             again = redo(pp.repair_note(missing, findings),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
@@ -17430,6 +17434,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             """⭐⭐ (round 5) this build rendered on the chart's bars beside the member's picture (`picture_compare`)"""
             return _picture_compare(picture, built, chart, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace)
 
+        def look(built: Any) -> Any:
+            """⭐⭐ (round 7) the build run on the chart's bars, read against the picture's looks (no model call)"""
+            from api.services import picture_compare as _pc
+            return _pc.break_findings(built, chart, picture.get("plan"))
+
         def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
             token = _PICTURE_FORMULA.set(True)
             try:
@@ -17444,14 +17453,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return picture_review(out, words, lambda note, prior: sc.script_turn(
                 note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                 contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
-                trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare)
+                trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
+                look=look)
 
         def js(refused_js=None, keep=None, words=words, prior=js_prior):
             out = plain_js(refused_js, keep, words, prior)
             if refused_js is not None or prior is not None:
                 return out
             return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
-                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare)
+                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
+                                  look=look)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -17728,9 +17739,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if second_indicator_ask(result) is not None:
         # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
         # is built as the SMA (the change) with the RSI written beside it, never dropped
-        return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
-                                     calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     bench_empty=True, picture=picture)
+        paired = with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                       calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
+                                       bench_empty=True, picture=picture)
+        if picture and js_open and _view_is_empty(view):
+            # ⭐⭐ (2026-12-11, picture round 7) the formula build AND the script beside it, drawn as one picture and
+            # checked like any formula build of a picture (round 6 never looked at this pair: R6b's 5 Pine builds)
+            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)
+        return paired
     if picture and js_open and _view_is_empty(view):
         # ⭐⭐ (2026-12-11, picture round 6) A FORMULA BUILD OF A PICTURE IS LOOKED AT TOO: rendered beside the picture,
         # and one scoring under `picture_compare.REPAIR_BELOW` is built again in the JavaScript lane (with its own

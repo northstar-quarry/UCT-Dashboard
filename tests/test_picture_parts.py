@@ -750,3 +750,110 @@ def test_what_the_picture_review_did_is_in_the_turns_usage_as_counts_and_scores(
     said = r["usage"]["picture"]
     assert said["picture_compare"][0]["score"] == 77 and "secret" not in str(said)
     assert set(said) <= set(dc.PICTURE_TRACE_KEYS)
+
+
+# ── round 7: the picture's looks (a colour that switches, levels broken into segments); a formula build's companion ──
+
+SWITCHING = {"parts": [{"part": "trend band fill", "kind": "fill", "switches": True}]}
+
+
+@pytest.mark.parametrize("source,found", [
+    ("outputs: { f: { type: 'fill', color: '#00ff0033' } }", True),
+    ("return { f: { color: up ? '#00ff0033' : '#ff000033' } }", False),
+    ("fill(p1, p2, color = trend > 0 ? color.green : color.red)", False),
+    ("col = up ? #00ff00 : #ff0000", False),
+    ("fill(p1, p2, color.from_gradient(x, 0, 1, color.red, color.green))", False),
+    ("x = a ? 1 : 2\nfill(p1, p2, color.green)", True),
+])
+def test_a_switching_colour_drawn_in_one_colour_is_a_finding(source, found):
+    assert bool(pp.switch_findings(source, SWITCHING)) is found
+    assert pp.switch_findings(source, {"parts": [{"part": "band fill", "kind": "fill"}]}) == []
+
+
+def test_candles_coloured_in_the_picture_and_never_coloured_by_the_script_are_a_missing_part():
+    plan = {"parts": [{"part": "candles coloured by trend", "kind": "colour"}]}
+    assert "candles coloured by trend" in pp.plan_missing_findings("plot(close)", plan)[0]
+    for source in ("barcolor(up ? color.green : color.red)", "bgcolor(c)", "x: { type: 'line', barColor: true }",
+                   "c: { type: 'candles' }", "b: { type: 'background' }"):
+        assert pp.plan_missing_findings(source, plan) == [], source
+
+
+def test_the_parts_read_keeps_each_parts_looks_and_the_build_is_told_them(conv, clean_env, model, vision_on):
+    plan = {"parts": [{"part": "trend fill", "kind": "fill", "switches": True},
+                      {"part": "stepped stop", "kind": "line", "breaks": True},
+                      {"part": "signal line", "kind": "line"}], "not_held": []}
+    model([], plan=plan)
+    got = pp.read_parts(PICTURE, user_id="u1", cap_usd=5.0, calls=[], trace={})
+    assert got["parts"][0]["switches"] is True and got["parts"][1]["breaks"] is True
+    assert "switches" not in got["parts"][2] and "breaks" not in got["parts"][2]
+    said = pp.plan_text(got)
+    assert "trend fill (fill, its colour switches per bar)" in said and "gaps where it changes" in said
+    tool = pp.plan_tool()["input_schema"]["properties"]["parts"]["items"]["properties"]
+    assert set(pp.PLAN_FLAGS) <= set(tool)
+
+
+def test_a_held_level_joined_where_it_changes_is_found_and_a_broken_one_is_not():
+    held = [100.0] * 10 + [105.0] * 10 + [103.0] * 10 + [108.0] * 10
+    broken = [None if i in (10, 20, 30) else v for i, v in enumerate(held)]
+    smooth = [100.0 + i * 0.5 for i in range(40)]
+    meta = {"outputs": {"h": {"type": "line"}, "b": {"type": "step"}, "s": {"type": "line"},
+                        "m": {"type": "marker"}}}
+    cols = {"h": held, "b": broken, "s": smooth, "m": held}
+    assert pc.joined_levels(meta, cols) == ["h"]
+
+
+def test_the_break_check_runs_only_for_a_picture_that_breaks_its_levels(monkeypatch):
+    ran = []
+    held = [100.0] * 10 + [105.0] * 10 + [103.0] * 10 + [108.0] * 10
+    monkeypatch.setattr(pc, "_run", lambda result, chart: (ran.append(1), {
+        "meta": {"outputs": {"stop": {"type": "line"}}}, "columns": {"stop": held}})[1])
+    assert pc.break_findings({}, CHART, {"parts": [{"part": "stop", "kind": "line"}]}) == [] and ran == []
+    got = pc.break_findings({}, CHART, {"parts": [{"part": "stop", "kind": "line", "breaks": True}]})
+    assert "`stop` joins its levels" in got[0] and ran == [1]
+
+
+def test_the_looks_go_to_the_one_repair(monkeypatch):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    first = {"ok": True, "turn": "js", "script": {"source": _TWO, "name": "R"}, "parts": [], "reply": "R."}
+    notes, trace = [], {}
+    plan = {"parts": [{"part": "RSI line", "kind": "line", "switches": True}]}
+    dc.picture_review(first, "recreate this", lambda note, prior: (notes.append(note), first)[1], trace=trace,
+                      plan=plan, look=lambda built: ["`a` joins its levels with vertical lines"])
+    assert "joins its levels" in notes[0] and "changes colour with the trend" in notes[0]
+    assert trace["picture_repair"]["looks"] == 2
+
+
+def test_a_formula_build_and_its_companion_script_are_drawn_as_one_picture(monkeypatch):
+    bars = sjs._probe_bars(60)
+    f_run = {"bars": bars, "meta": {"pane": "own", "outputs": {"osc": {"type": "line"}}},
+             "columns": {"osc": [1.0] * 60}, "drawings": None, "colours": False}
+    p_run = {"bars": bars, "meta": {"pane": "price", "outputs": {"ma": {"type": "line"}}},
+             "columns": {"ma": [b["c"] for b in bars]}, "drawings": [{"kind": "label", "props": {"x": 5, "y": 1}}],
+             "colours": False}
+    monkeypatch.setattr(pc, "_run_formula", lambda result, chart: f_run)
+    seen = []
+    real_run = pc._run
+    monkeypatch.setattr(pc, "_run", lambda result, chart: (seen.append(result), p_run)[1]
+                        if result.get("turn") == "script" else real_run(result, chart))
+    pair = {"ok": True, "envelope": {"ops": [1]},
+            "second_indicator": {"ok": True, "turn": "script", "script": {"pine": "//@version=5"}}}
+    run = real_run(pair, CHART)
+    assert seen and run["meta"]["pane"] == "own"
+    assert run["meta"]["outputs"]["p0_osc"]["_pane"] == "own" and run["meta"]["outputs"]["p1_ma"]["_pane"] == "price"
+    assert run["columns"]["p1_ma"] == p_run["columns"]["ma"] and run["drawings"][0]["_pane"] == "price"
+    png = prender.render_png(run["bars"], run["meta"], run["columns"], run["drawings"])
+    assert png[:4] == b"\x89PNG"
+    monkeypatch.setattr(pc, "_run_formula", lambda result, chart: None)
+    assert real_run(pair, CHART) is None
+
+
+def test_a_pictures_formula_build_with_a_companion_script_is_checked_too(conv, clean_env, model, vision_on, lane,
+                                                                         monkeypatch):
+    from tests.test_g1_picture_turn import SAID, ema_change
+    monkeypatch.setattr(pc, "_render", lambda result, chart: (b"\x89PNG fake", False))
+    monkeypatch.setattr(dc, "second_indicator_ask", lambda result: "an RSI below")
+    monkeypatch.setattr(dc, "with_second_indicator", lambda result, **kw: {**result, "second_indicator": {"ok": True}})
+    client = model([emits(ema_change(SAID)), js_writes(ENDED, [GAP])], plan=LINE_ONLY)
+    client.compares = [{"differences": ["the RSI pane is missing"], "score": 5}]
+    r = ask(conv, image=PICTURE)
+    assert r["ok"] is True and r["turn"] == "js", (r.get("gate"), r.get("turn"))
