@@ -132,6 +132,8 @@ def test_the_record_carries_all_of_it(monkeypatch):
     y = date.today().year
     ends = [f"{yr}-{md}" for yr in range(y - 1, y - 6, -1) for md in ("12-31", "09-30", "06-30", "03-31")]
     monkeypatch.setattr(ei, "_held", lambda s: None)
+    split = []
+    monkeypatch.setattr(ei, "_split_basis", lambda qs: split.append(len(qs)))
     from api.services import earnings_sec
     monkeypatch.setattr(earnings_sec, "mark", lambda s, qs: qs[0].update(sales_checked="sec"))
     monkeypatch.setattr(financial_statements, "get_statements", lambda s: {
@@ -167,3 +169,4 @@ def test_the_record_carries_all_of_it(monkeypatch):
     assert out["summary"]["sales_cagr_3y_pct"] == 0.0
     assert out["quarters"][0]["sales_checked"] == "sec" and out["meta"]["sales_checked"] == 1
     assert out["estimates"][0]["ebitda_estimate"] == 44.0
+    assert split == [20]

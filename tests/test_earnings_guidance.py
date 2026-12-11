@@ -94,6 +94,30 @@ def test_a_pass_reads_new_headlines_patches_the_record_and_marks_it(monkeypatch)
     asked = []
     monkeypatch.setattr(eg, "_headlines", lambda after, now: asked.append(after) or [x for x in lines if x["seq"] > (after or 0)])
     assert eg.tick() == 1 and eg.tick() == 0 and asked == [0, 2]
+    assert not eg._behind["now"]
     r = store.get(ei._KIND, "ACME")[0]
     assert r["estimates"][0]["guide_eps"] == [4.4, 4.5] and r["meta"]["retrieved_at"] > 5
     assert earnings_live.changed_at("ACME") == r["meta"]["retrieved_at"]
+
+
+def test_a_full_batch_means_more_are_waiting_and_the_next_comes_at_once(monkeypatch):
+    lines = [{"seq": i, "source": "TX-News1", "at_ms": 1793224800000, "content": "nothing here"} for i in range(1, 6)]
+    monkeypatch.setattr(eg, "_BATCH", 3)
+    monkeypatch.setattr(eg, "_headlines", lambda after, now: [x for x in lines if x["seq"] > after][:3])
+    eg.tick()
+    assert eg._behind["now"]
+    eg.tick()
+    assert not eg._behind["now"] and store.get(eg._CURSOR, "*")[0] == {"seq": 5}
+    waits = []
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 3:
+            raise SystemExit
+    eg._behind["now"] = True
+    monkeypatch.setattr(eg, "tick", lambda: eg._behind.update(now=len(waits) < 2) or 0)
+    monkeypatch.setattr(eg.time, "sleep", sleep)
+    monkeypatch.setattr(eg, "datetime", type("D", (), {"now": staticmethod(lambda tz: __import__("datetime").datetime(2026, 12, 12, 23, 0))}))
+    with pytest.raises(SystemExit):
+        eg.loop()                                   # a Saturday night: only the catch-up runs
+    assert waits == [150, 3, 60]

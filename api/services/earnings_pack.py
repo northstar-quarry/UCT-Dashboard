@@ -120,8 +120,11 @@ def defects(payload: dict) -> list[str]:
         if q.get("eps_actual") is None and q.get("revenue_actual") is None:
             out.append(f"{q.get('label')}: reported with no figures")
     for a, b in zip(qs, qs[1:]):
+        # Sales rounded to millions can repeat (AGO: $199M twice, two real quarters). Not in the billions (MMC's
+        # $6,863M twice was one quarter placed twice), nor with the EPS repeated too.
         rev = a.get("revenue_actual")
-        if rev and abs(rev) >= 1e6 and rev == b.get("revenue_actual"):
+        if rev and abs(rev) >= 1e6 and rev == b.get("revenue_actual") and (
+                abs(rev) >= 1e9 or (a.get("eps_actual") is not None and a.get("eps_actual") == b.get("eps_actual"))):
             out.append(f"{a.get('label')} repeats {b.get('label')}'s revenue")
     ekeys = [(e.get("fiscal_year"), e.get("fiscal_quarter")) for e in ests]
     if len(set(ekeys)) != len(ekeys):

@@ -3074,7 +3074,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              routing: dict | None = None, conversation_title: str | None = None,
              on_event: Callable[[dict], None] | None = None, stream_caller: Callable[..., Any] | None = None,
              meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
-             repair_admin: bool = False,
+             repair_admin: bool = False, layout_admin: bool = False,
              reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
              v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None) -> dict:
     """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
@@ -3121,7 +3121,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         from api.services.uct_agent import turn_v2
         return turn_v2.run_turn_v2(message=message, context=context, history=history, capabilities=capabilities,
                                    pending=pending, caller=caller, meter=meter, on_event=on_event, reference=reference,
-                                   repair=repair, **v2)
+                                   repair=repair, layout_admin=layout_admin is True, **v2)
     t_build = time.perf_counter()
     context, pending, reference, repair, history, _ = strip_isolated_request(context, pending, reference, repair, history)
     context = context or {}
