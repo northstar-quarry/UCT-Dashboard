@@ -133,3 +133,23 @@ def test_THE_FINDING_every_lane_says_a_read_at_the_timeframe_it_reads(lane, buil
     said = "It divides SPY's daily closes by QQQ's daily closes."
     assert rc.timeframe_corrected(said, built, lane) == ("It divides SPY's closes on the chart's timeframe by QQQ's "
                                                          "weekly closes.")
+
+
+def test_CONTROL_a_formula_read_with_its_timeframe_inside_is_said_as_built():
+    """(blind check, multi_timeframe-012) `sym('SPY', tf(close, 'W'))` IS a weekly read: never rewritten."""
+    built = {"ops": [{"op": "create", "outputs": [{"key": "r", "tree": {"type": "op", "name": "/", "args": [
+        {"type": "tf", "value": "W", "args": [{"type": "series", "name": "close"}]},
+        {"type": "sym", "value": "SPY", "args": [{"type": "tf", "value": "W", "args": [{"type": "series", "name": "close"}]}]},
+    ]}}]}]}
+    said = "The stock's weekly close divided by SPY's weekly close."
+    assert rc.timeframe_corrected(said, built, "formula") == said
+
+
+def test_THE_FINDING_a_repair_lead_s_tail_keeps_what_it_says_of_the_build():
+    """(blind check, drawing_set-017) the description after "Fixed ...:" survives; only its defect clause goes."""
+    from api.services import reply_voice as rv
+    said = ("Fixed the scale problem: the flag is no longer plotted, so nothing squashes the price axis, and the result "
+            "now rides on a marker above the bar with its own percent text. Want more?")
+    out = rv.cut_repair_talk(said, "use 20 days", first=False)
+    assert "squashes" not in out and "Fixed" not in out
+    assert "the result now rides on a marker above the bar with its own percent text" in out

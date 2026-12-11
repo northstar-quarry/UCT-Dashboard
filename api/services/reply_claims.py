@@ -1269,10 +1269,22 @@ def _formula_reads(node: Any, tf: Optional[str], out: List[Tuple[str, str]]) -> 
         tf = node["value"]
     if node.get("type") == "sym" and isinstance(node.get("value"), str) and re.fullmatch(r"[A-Z][A-Z0-9.]{0,9}",
                                                                                          node["value"]):
-        out.append((node["value"], tf or ""))
+        inside = _inner_tf(node.get("args"))           # `sym('SPY', tf(close, 'W'))`: a tf INSIDE the read is its own
+        out.append((node["value"], inside or tf or ""))
     for v in node.values():
         if isinstance(v, (dict, list)):
             _formula_reads(v, tf, out)
+
+
+def _inner_tf(node: Any) -> Optional[str]:
+    """The timeframe code of the first `tf` node inside ``node``, or None."""
+    if isinstance(node, list):
+        return next((t for t in (_inner_tf(n) for n in node) if t), None)
+    if not isinstance(node, dict):
+        return None
+    if node.get("type") in ("tf", "tf_live", "tf_merge") and isinstance(node.get("value"), str):
+        return node["value"]
+    return next((t for t in (_inner_tf(v) for v in node.values() if isinstance(v, (dict, list))) if t), None)
 
 
 def read_timeframes(source: Any, lane: str = "pine") -> Dict[str, str]:
