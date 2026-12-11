@@ -126,6 +126,18 @@ def js_set_once(source: str) -> bool:
     return False
 
 
+def reads_latest_only(source: str) -> bool:
+    """(2026-12-11) Does the program read a series UCT serves for the LATEST event only (`data_catalogue.
+    LATEST_REPORT_READ`, EV-FRL-D0, `UCT_LATEST_EARNINGS_DAYS_SINCE`: blank before the latest report)? Its first known bar
+    IS the latest event, and anchoring there is the house rule (`LATEST_REPORT_RULE`), never a first-event latch."""
+    try:
+        from api.services import data_catalogue
+        ids = {data_catalogue.LATEST_REPORT_READ, "UCT_LATEST_EARNINGS_DAYS_SINCE"}
+    except Exception:                                  # noqa: BLE001
+        ids = {"EV-FRL-D0", "UCT_LATEST_EARNINGS_DAYS_SINCE"}
+    return any(i in source for i in ids)
+
+
 @dataclass
 class Lint:
     code: str
@@ -169,7 +181,7 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
             if lagged:
                 out.append(Lint("from-high-lagged", "it reads the window high one bar back ([1]), so a bar at the high "
                                                     "does not read 0 as asked", FROM_HIGH_REPAIR))
-        if _LATEST.search(said) and isinstance(built, str):
+        if _LATEST.search(said) and isinstance(built, str) and not reads_latest_only(built):
             latched = False
             if lane == "js":
                 latched = bool(_JS_LATCH.search(built)) or js_set_once(built)

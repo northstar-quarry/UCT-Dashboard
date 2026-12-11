@@ -38,15 +38,17 @@ def test_THE_RULE_a_background_regime_is_not_a_signal_on_every_bar():
 def test_THE_LINT_an_anchor_set_only_while_unset_is_a_first_event_latch():
     """(gallery anchored-vwap-earnings, round 4) `if (frl !== null && s.a === undefined) { s.a = bar.index ... }`"""
     from api.services import door_lints
-    src = ("compute(bar) { const s = bar.state; const frl = bar.data('EV-FRL-D0')\n"
+    src = ("compute(bar) { const s = bar.state; const frl = bar.data('EV-FRD-D0')\n"
            "  if (frl !== null && s.a === undefined) { s.a = bar.index; s.pv = 0 } }")
     assert door_lints.js_set_once(src)
     assert [x.code for x in door_lints.lints("js", src, "anchor at the most recent earnings report")] == ["first-event-latch"]
     moves = src.replace(" && s.a === undefined", "")                                        # CONTROL: re-anchors
     assert not door_lints.js_set_once(moves)
-    first = ("compute(bar) { const s = bar.state; const days = bar.data('EV-FRL-D0')\n"
+    first = ("compute(bar) { const s = bar.state; const days = bar.data('EV-FRD-D0')\n"
              "  if (s.anchor == null && days !== null) { s.anchor = bar.index; s.pv = 0 } }")               # round 5
     assert door_lints.js_set_once(first)
+    latest = first.replace("EV-FRD-D0", "EV-FRL-D0")       # CONTROL: the LATEST-report read is blank before it
+    assert door_lints.lints("js", latest, "anchor at the most recent earnings report") == []
     init = "compute(bar) { const s = bar.state\n  if (s.n == null) { s.n = 0 } }"                       # CONTROL: init
     assert not door_lints.js_set_once(init)
 
@@ -63,3 +65,16 @@ def test_THE_RULE_a_skipped_pine_run_still_says_what_the_chart_does_not_draw(mon
     monkeypatch.setattr(dve, "run", lambda req, **k: {"ok": False, "skip": "other-symbol:bare"})     # CONTROL
     w = dsv.verify_pine("//@version=5\nindicator('y')\nplot(open)\n", "plot", {"sym": "AAPL", "tf": "D"})
     assert not w.ran
+
+
+def test_THE_FINDING_a_rolling_window_of_numbers_is_not_a_drawing_cap():
+    """(gallery market-direction-ftd, graded 60) `if (s.dist.length > bar.input.distWin) s.dist.shift()` keeps 25
+    distribution flags, no drawing; the reply was told "it keeps only the newest 25 drawings (setting: distWin)"."""
+    from api.services import script_js_conversation as sjs
+    rolling = ("indicator({ name: 'D', inputs: { distWin: { type: 'int', default: 25 } }, compute(bar) { const s = bar.state;"
+               " s.dist ??= []; s.dist.push(bar.close < bar.open); if (s.dist.length > bar.input.distWin) s.dist.shift();"
+               " return {} } })")
+    assert sjs.drawing_cap_setting(rolling) is None and sjs.with_drawing_cap_note("Built.", rolling) == "Built."
+    capped = rolling.replace("s.dist.push(bar.close < bar.open)", "s.dist.push(bar.label({ text: 'x' }))").replace(
+        "s.dist.shift()", "bar.remove(s.dist.shift())")                                     # CONTROL: drawings removed
+    assert sjs.drawing_cap_setting(capped) == (25, "drawings", "distWin")

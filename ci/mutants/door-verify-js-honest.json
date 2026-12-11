@@ -49,6 +49,14 @@
       "from": "      if (t && t.type === OUTPUT_TYPES.CONDITION && isConstantNumber(outputTreeOf(def, k))) continue\n",
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/fillBetweenLevels.test.js"
+    },
+    {
+      "id": "JH-7",
+      "mutant": "a rolling window of numbers is a drawing cap",
+      "file": "api/services/script_js_conversation.py",
+      "from": "_REMOVAL = re.compile(r\"\\bbar\\s*\\.\\s*remove\\s*\\(\")",
+      "to": "_REMOVAL = re.compile(r\"\\bbar\\s*\\.\\s*remove\\s*\\(|\\.\\s*shift\\s*\\(\\s*\\)\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
     }
   ]
 }
