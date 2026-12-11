@@ -352,11 +352,13 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // (2026-12-11) THE RESULT ROWS' LOGOS ONCE THE TEXT HAS HELD: LOGO_HOLD_MS after the text (or its result list) last changed,
   // the rows on screen are released (`logoAt`); a text typed through asks for none. The empty search's popular list is
   // released the same way once the search has been open that long.
+  // (the list's tickers, not its array: a re-list of the same rows is no new list)
+  const logoListSig = Array.isArray(results) ? results.map((r) => r && r.ticker).join(',') : ''
   useEffect(() => {
     if (!open) return undefined
     const t = setTimeout(() => { setLogoAt({ q: query, rows: logoRowsOnScreen(listRef.current) }) }, LOGO_HOLD_MS)
     return () => clearTimeout(t)
-  }, [open, query, results])
+  }, [open, query, logoListSig])
   // ⭐ TYPE-TO-SEARCH WARM (2026-11-11): tell the host what is being typed, so the chart can
   // start fetching that symbol BEFORE Enter (see `warmTypedSymbol`), once the text has held
   // still for TYPED_INTENT_SETTLE_MS (prefixes typed through are not reported). Plain-ticker text only.
@@ -649,7 +651,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
               ))}
             </div>
 
-            <div ref={listRef} className={styles.resultList}
+            <div ref={listRef} className={styles.resultList} data-logo-rows={logoAt.q === query ? logoAt.rows : -1}
               onScroll={() => { if (logoAt.q === query) { const n = logoRowsOnScreen(listRef.current); if (n > logoAt.rows) setLogoAt({ q: query, rows: n }) } }}>
               {resultKeys(results).map(([r, k], i) => (
                 <button
