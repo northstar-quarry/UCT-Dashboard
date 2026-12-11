@@ -356,7 +356,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const logoListSig = Array.isArray(results) ? results.map((r) => r && r.ticker).join(',') : ''
   useEffect(() => {
     if (!open) return undefined
-    const t = setTimeout(() => { setLogoAt({ q: query, rows: logoRowsOnScreen(listRef.current) }) }, LOGO_HOLD_MS)
+    const t = setTimeout(() => { setLogoAt({ q: query, rows: logoRowsOnScreen(listRef.current), sig: logoListSig, kids: listRef.current?.children?.length ?? -1 }) }, LOGO_HOLD_MS)
     return () => clearTimeout(t)
   }, [open, query, logoListSig])
   // ⭐ TYPE-TO-SEARCH WARM (2026-11-11): tell the host what is being typed, so the chart can
@@ -651,7 +651,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
               ))}
             </div>
 
-            <div ref={listRef} className={styles.resultList} data-logo-rows={logoAt.q === query ? logoAt.rows : -1}
+            <div ref={listRef} className={styles.resultList} data-logo-rows={logoAt.q === query ? logoAt.rows : -1} data-logo-dbg={JSON.stringify({ sig: String(logoAt.sig || '').slice(0, 30), kids: logoAt.kids, now: logoListSig.slice(0, 30) })}
               onScroll={() => { if (logoAt.q === query) { const n = logoRowsOnScreen(listRef.current); if (n > logoAt.rows) setLogoAt({ q: query, rows: n }) } }}>
               {resultKeys(results).map(([r, k], i) => (
                 <button
