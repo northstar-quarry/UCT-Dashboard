@@ -30,8 +30,16 @@
       "id": "NC-4",
       "mutant": "a dropped volume average is not found",
       "file": "api/services/door_self_verify.py",
-      "from": "        if _VOLUME_AVG_ASK.search(words) and not _VOLUME_AVG_BUILT.search(text):",
+      "from": "        if _VOLUME_AVG_ASK.search(words) and not (_VOLUME_AVG_BUILT.search(text) or _volume_alias_averaged(text)):",
       "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_conditions.py"
+    },
+    {
+      "id": "NC-5",
+      "mutant": "a volume series stored with bar.set is not followed",
+      "file": "api/services/door_self_verify.py",
+      "from": "            names.add(key)\n",
+      "to": "            pass\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_conditions.py"
     }
   ]
