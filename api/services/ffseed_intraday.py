@@ -1423,25 +1423,80 @@ def eth_catchup_due(now: Optional[datetime] = None, *, published: Callable[[], O
     return date.fromisoformat(st["asof"]) if st.get("asof") else asof
 
 
-def _basis_differs(sym: str, tf: str, rows: list) -> bool:
-    """The answer opens the stored tail's buckets elsewhere: another price basis (`same_basis` is False)."""
-    if not rows:
-        return False
+# ⛔ THE PRICE BASIS, SESSION BY SESSION (review of #4765). A ticker that split inside the window holds its older sessions
+# on the OLD basis until the split repair rescales them (split_auto is dry: ~100 such tickers today), while the vendor
+# answers every session split-adjusted. Post-market rows of such a session written on the NEW basis beside its old-basis
+# regular rows would jump at every close and back at every open, in the store and every pack, and nothing re-reads them.
+# Checked against the newest stored rows only, the answer agrees (they are post-split) and passes. So:
+#   * a symbol whose LISTED split (`split_known.splits`, the vendor's and FMP's) falls inside the window is skipped;
+#   * and each session's post-market is written only when the answer and the store agree on that session's newest
+#     regular-session bucket both hold (by its OPEN, which a bucket caught while forming shares with the finished one,
+#     within SEAM_OPEN_TOL). A session the store holds no regular bucket of is not written.
+#: newest regular-session buckets of a session the check walks back through to find one the store holds
+AGREE_LOOKBACK = 12
+
+
+def _stored_open(sym: str, tf: str, ts: int) -> Optional[float]:
+    """The stored open of (sym, tf) at exactly `ts`, or None."""
     try:
         from api.services import bars_sqlite
-        newest = max(int(b["t"]) for b in rows)
-        tail = bars_sqlite.get_bars_before(sym, tf, SEAM_BARS, newest)
-    except Exception:  # noqa: BLE001 - an unreadable tail proves no other basis (the nightly pass's own rule)
+        rows = bars_sqlite.get_bars_before(sym, tf, 1, int(ts))
+    except Exception:  # noqa: BLE001
+        return None
+    return float(rows[-1][1]) if rows and int(rows[-1][0]) == int(ts) else None
+
+
+def agreeing_post_market(sym: str, tf: str, answer: list,
+                         stored_open: Callable[[str, str, int], Optional[float]] = None) -> Tuple[list, int]:
+    """(the post-market rows of `answer` of every session whose newest regular bucket held on both sides opens at the
+    stored open, the number of sessions refused). See THE PRICE BASIS, SESSION BY SESSION."""
+    stored_open = stored_open or _stored_open
+    days: Dict[date, list] = {}
+    for b in answer or ():
+        days.setdefault(_et_day(int(b["t"])), []).append(b)
+    out, refused = [], 0
+    for d in sorted(days):
+        rows = days[d]
+        pm = onemin.post_market_rows(rows)
+        if not pm:
+            continue
+        close = onemin.rth_close_ts(d)
+        open_ts = int(datetime(d.year, d.month, d.day, 9, 30, tzinfo=ffseed.ET).timestamp())
+        regular = sorted((b for b in rows if open_ts <= int(b["t"]) < close), key=lambda b: -int(b["t"]))
+        agree = False
+        for b in regular[:AGREE_LOOKBACK]:
+            s_ = stored_open(sym, tf, int(b["t"]))
+            if s_ is None:
+                continue
+            a_ = float(b["o"])
+            agree = s_ > 0 and a_ > 0 and abs(a_ - s_) <= SEAM_OPEN_TOL * max(a_, s_)
+            break
+        if agree:
+            out.extend(pm)
+        else:
+            refused += 1
+    return out, refused
+
+
+def split_in_window(sym: str, frm: date, asof: date) -> bool:
+    """A split of `sym` listed (`split_known.splits`) effective after `frm` and on or before `asof`: sessions of the
+    window lie on both sides of it. Unknown (no list, an error): False, and the session check still stands."""
+    try:
+        from api.services import split_known
+        for d, _r in split_known.splits(sym):
+            if frm < date.fromisoformat(str(d)[:10]) <= asof:
+                return True
+    except Exception:  # noqa: BLE001
         return False
-    stored = [{"t": int(r[0]), "o": float(r[1])} for r in tail] if tail else None
-    return same_basis(stored, rows) is False
+    return False
 
 
 def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 fetch: Callable[[str, str, date, date], list] = None,
                 store: Callable[[str, str, list, float], int] = None,
                 derive: Callable[[str, str, int], list] = None,
-                basis_differs: Callable[[str, str, list], bool] = None,
+                stored_open: Callable[[str, str, int], Optional[float]] = None,
+                split_listed: Callable[[str, date, date], bool] = None,
                 n_workers: Optional[int] = None, deadline: Optional[float] = None,
                 clock: Callable[[], float] = time.monotonic, per_min: Optional[float] = None) -> dict:
     """See THE EXTENDED PACKS' POST-MARKET CATCH-UP above. Never raises for a symbol."""
@@ -1449,7 +1504,7 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
     fetch = fetch or _fetch
     store = store or _store
     derive = derive or _derive
-    basis_differs = basis_differs or _basis_differs
+    split_listed = split_listed or split_in_window
     st = load_eth_catchup()
     if st.get("asof") != asof.isoformat():
         st = {"v": 1, "asof": asof.isoformat(), "done": [], "complete": False}
@@ -1460,8 +1515,8 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
     t0 = clock()
     stop_at = t0 + (deadline if deadline is not None else deadline_s())
     stats = {"asof": asof.isoformat(), "from": {k: v.isoformat() for k, v in frm.items()}, "symbols": len(syms),
-             "todo": len(todo), "fetched": 0, "rows": {"5": 0, "15": 0, "30": 0, "60": 0}, "basis": 0, "failed": 0,
-             "not_reached": 0, "secs": 0.0}
+             "todo": len(todo), "fetched": 0, "rows": {"5": 0, "15": 0, "30": 0, "60": 0}, "basis": 0,
+             "sessions_refused": 0, "failed": 0, "not_reached": 0, "secs": 0.0}
     lock = threading.Lock()
     pace = onemin.Pacer(onemin.eth_per_min() if per_min is None else per_min)
 
@@ -1471,17 +1526,19 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 stats["not_reached"] += 1
             return
         try:
+            if split_listed(sym, min(frm.values()), asof):
+                with lock:
+                    stats["basis"] += 1
+                    done.add(str(sym).upper())             # left as stored, counted: never two bases in a series
+                return
             wrote: Dict[str, int] = {}
+            refused = 0
             for tf in ("15", "5"):
                 pace.take()
                 checked = time.time()
                 answer = fetch(sym, tf, frm[tf], asof)
-                if basis_differs(sym, tf, answer):
-                    with lock:
-                        stats["basis"] += 1
-                        done.add(str(sym).upper())         # left as stored, counted: never two bases in a series
-                    return
-                rows = onemin.post_market_rows(answer)
+                rows, r_ = agreeing_post_market(sym, tf, answer, stored_open)
+                refused += r_
                 wrote[tf] = store(sym, tf, rows, checked) if rows else 0
                 if tf == "15" and rows:
                     first = min(int(b["t"]) for b in rows)
@@ -1490,6 +1547,7 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
                         wrote[d_tf] = store(sym, d_tf, drows, checked) if drows else 0
             with lock:
                 stats["fetched"] += 1
+                stats["sessions_refused"] += refused
                 for k, v in wrote.items():
                     stats["rows"][k] += int(v or 0)
                 done.add(str(sym).upper())

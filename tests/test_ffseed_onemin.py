@@ -626,18 +626,20 @@ def test_the_catch_up_reads_each_symbol_once_writes_only_its_post_market_and_res
             now["t"] = 100.0                              # the deadline passes during A
         if sym == "BAD":
             raise RuntimeError("provider")
-        return _rows([et(MON, 15, 0), et(MON, 17, 0), et(FRI, 16, 30), et(FRI, 20, 30)])
+        return _rows([et(MON, 15, 0), et(MON, 17, 0), et(FRI, 15, 0), et(FRI, 16, 30), et(FRI, 20, 30)])
 
     def store(sym, rows, checked):
         written.setdefault(sym, []).extend(b["t"] for b in rows)
         return len(rows)
 
     syms = ["A", "B", "BAD", "C"]
-    st = onemin.eth_catchup(FRI, syms, fetch=fetch, store=store, n_workers=1, deadline=50, clock=lambda: now["t"], per_min=0)
+    st = onemin.eth_catchup(FRI, syms, fetch=fetch, store=store, n_workers=1, deadline=50, clock=lambda: now["t"], per_min=0,
+                            stored_open=lambda s, tf, t: 1.0, split_listed=lambda *a: False)
     assert calls == [("A", MON, FRI)] and written == {"A": [et(MON, 17, 0), et(FRI, 16, 30)]}
     assert (st["fetched"], st["not_reached"], st["complete"]) == (1, 3, False)
     assert onemin.load_catchup()["done"] == ["A"]
-    st = onemin.eth_catchup(FRI, syms, fetch=fetch, store=store, n_workers=1, deadline=50, clock=lambda: now["t"], per_min=0)
+    st = onemin.eth_catchup(FRI, syms, fetch=fetch, store=store, n_workers=1, deadline=50, clock=lambda: now["t"], per_min=0,
+                            stored_open=lambda s, tf, t: 1.0, split_listed=lambda *a: False)
     assert [c[0] for c in calls] == ["A", "B", "BAD", "C"]                    # A is not asked again
     assert (st["fetched"], st["failed"], st["complete"]) == (2, 1, True)
     assert onemin.load_catchup()["done"] == ["A", "B", "C"] and set(written) == {"A", "B", "C"}
@@ -748,9 +750,9 @@ def test_the_catch_up_moves_first_back_only_for_symbols_the_ledger_holds():
     """(review of #4752, 4) the retention skips for good a symbol holding 1m older than its `first` (`older_rows`)."""
     onemin.save_ledger({"v": 1, "symbols": {"A": {"first": "2026-11-19", "active": None},
                                             "B": {"first": "2026-11-16", "active": None}}})
-    rows = _rows([et(date(2026, 11, 17), 17, 0), et(FRI, 16, 30)])
+    rows = _rows([et(date(2026, 11, 17), 15, 0), et(date(2026, 11, 17), 17, 0), et(FRI, 15, 0), et(FRI, 16, 30)])
     st = onemin.eth_catchup(FRI, ["A", "B", "C"], fetch=lambda s, f, t: rows, store=lambda s, r, c: len(r),
-                            n_workers=1, per_min=0)
+                            n_workers=1, per_min=0, stored_open=lambda s, tf, t: 1.0, split_listed=lambda *a: False)
     led = onemin.load_ledger()["symbols"]
     assert led == {"A": {"first": "2026-11-17", "active": None}, "B": {"first": "2026-11-16", "active": None}}
     assert st["ledger_moved"] == 1

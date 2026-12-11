@@ -966,7 +966,8 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 store: Callable[[str, list, float], int] = None,
                 n_workers: Optional[int] = None, deadline: Optional[float] = None,
                 clock: Callable[[], float] = time.monotonic, per_min: Optional[float] = None,
-                basis_differs: Callable[[str, str, list], bool] = None) -> dict:
+                stored_open: Callable[[str, str, int], Optional[float]] = None,
+                split_listed: Callable[[str, date, date], bool] = None) -> dict:
     """ONE read per universe symbol of the REACH_SESSIONS sessions ending at `asof`; only its post-market rows are
     written (`post_market_rows`). Symbols done are kept across runs (a run past its deadline leaves the rest for the
     next one, a failed symbol is asked again by it); `complete` once a run asked every symbol left. Never raises for a
@@ -987,13 +988,12 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
     t0 = clock()
     stop_at = t0 + (deadline if deadline is not None else deadline_s())
     stats = {"asof": asof.isoformat(), "from": frm.isoformat(), "symbols": len(syms), "todo": len(todo),
-             "fetched": 0, "rows": 0, "failed": 0, "basis": 0, "not_reached": 0, "secs": 0.0}
+             "fetched": 0, "rows": 0, "failed": 0, "basis": 0, "sessions_refused": 0, "not_reached": 0, "secs": 0.0}
     lock = threading.Lock()
     pace = Pacer(eth_per_min() if per_min is None else per_min)
     oldest: dict = {}
-    if basis_differs is None:
-        from api.services import ffseed_intraday
-        basis_differs = ffseed_intraday._basis_differs
+    from api.services import ffseed_intraday     # (the one price-basis rule: ffseed_intraday THE PRICE BASIS)
+    split_listed = split_listed or ffseed_intraday.split_in_window
 
     def one(sym):
         if clock() > stop_at:
@@ -1001,19 +1001,20 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 stats["not_reached"] += 1
             return
         try:
-            pace.take()
-            checked = time.time()
-            answer = fetch(sym, frm, asof)
-            if basis_differs(sym, "1", answer):
-                # (2026-12-11) another price basis than the stored tail (a split the store has not applied yet): five
-                # sessions of post-market on the vendor's scale beside the store's would put a cliff in the series
+            # (2026-12-11) a listed split inside the window, or a session whose regular rows the store holds on another
+            # price basis: never post-market rows on the vendor's basis beside them (ffseed_intraday THE PRICE BASIS)
+            if split_listed(sym, frm, asof):
                 with lock:
                     stats["basis"] += 1
                     done.add(str(sym).upper())
                 return
-            rows = post_market_rows(answer)
+            pace.take()
+            checked = time.time()
+            answer = fetch(sym, frm, asof)
+            rows, refused = ffseed_intraday.agreeing_post_market(sym, "1", answer, stored_open)
             n = store(sym, rows, checked) if rows else 0
             with lock:
+                stats["sessions_refused"] += refused
                 stats["fetched"] += 1
                 stats["rows"] += int(n or 0)
                 done.add(str(sym).upper())
