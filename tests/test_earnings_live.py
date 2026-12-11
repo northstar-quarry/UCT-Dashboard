@@ -311,3 +311,53 @@ def test_the_route_answers_only_what_is_newer():
     c = TestClient(app)
     assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}, "flash": {}}
     assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}, "flash": {}}
+
+
+# ── how fresh ───────────────────────────────────────────────────────────────
+def _fresh_day():
+    return el._days(AT)[0].isoformat()
+
+
+def test_the_time_from_the_vendor_to_the_record_is_kept(night, monkeypatch):
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(el.time, "time", lambda: clock["t"])
+    night["next"] = None                                    # the first rebuild does not catch it
+    snap.put(ei._KIND, "AAA", record(q(2026, 2, "2026-01-01", 1.0)), 900)
+    el.tick(AT)
+    f = el.freshness(_fresh_day())
+    assert (f["reports"], f["not_caught"], f["over_5m"]) == (1, 1, 0) and "median_s" not in f
+    clock["t"] = 1420.0                                     # seven minutes on, the vendor's feed lands
+    night["next"] = record(q(2026, 3, TODAY, 1.5, revenue_actual=200.0), at=1420.0)
+    el._tries["AAA"]["next"] = 0
+    el.tick(AT)
+    f = el.freshness(_fresh_day())
+    assert (f["reports"], f["not_caught"], f["over_5m"], f["median_s"], f["max_s"]) == (1, 0, 1, 420, 420)
+    clock["t"] = 9999.0                                     # a later tick moves neither time
+    el.tick(AT)
+    assert el.freshness(_fresh_day())["max_s"] == 420
+
+
+def test_a_report_the_record_already_shows_counts_as_caught_at_once(night):
+    snap.put(ei._KIND, "AAA", record(q(2026, 3, TODAY, 1.5, revenue_actual=200.0)), 900)
+    el.tick(AT)
+    f = el.freshness(_fresh_day())
+    assert (f["reports"], f["not_caught"], f["median_s"]) == (1, 0, 0) and not night["built"]
+
+
+def test_a_company_we_do_not_cover_is_not_counted(night):
+    night["rows"] = [{**ROW, "symbol": "7203.T"}]
+    el.tick(AT)
+    assert el.freshness(_fresh_day())["reports"] == 0
+
+
+def test_past_the_tick_bound_the_rest_are_still_counted(night, monkeypatch):
+    from api.services import earnings_pack
+    syms = [f"S{i}" for i in range(30)]
+    monkeypatch.setattr(earnings_pack, "universe", lambda: syms)
+    night["rows"] = [{**ROW, "symbol": s} for s in syms]
+    night["next"] = None                                    # the rebuilt stay behind
+    for s in syms[25:]:                                     # the last five already show the report
+        snap.put(ei._KIND, s, record(q(2026, 3, TODAY, 1.5, revenue_actual=200.0)), 900)
+    el.tick(AT)
+    f = el.freshness(_fresh_day())
+    assert (f["reports"], f["not_caught"]) == (30, 25)

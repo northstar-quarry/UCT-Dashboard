@@ -24,6 +24,8 @@ _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 
 _KIND, _KEY = "earnings_changed", "*"
+_FRESH = "earnings_fresh"             # ET day -> {sym: [vendor first had figures, record caught up]}
+FRESH_KEEP_DAYS = 60
 _KEEP_S = 48 * 3600
 _READ_S = 10                          # how long a process answers from its own copy of the list
 MAX_PER_TICK = 20
@@ -69,6 +71,37 @@ def _mark(sym: str, at: float) -> None:
     snap_store.put(_KIND, _KEY, m, _KEEP_S)
     with _lock:
         _list.update(at=time.monotonic(), map=m)
+
+
+# ── how fresh: from the vendor having a report to the record showing it ─────
+def _note_fresh(day: str, seen: dict, caught: set, now: float) -> None:
+    """For each report the vendor showed this tick, when it first did; for each the record shows,
+    when it first did. The first time stands: a later tick never moves either."""
+    if not seen:
+        return
+    got = snap_store.get(_FRESH, day)
+    m = {k: list(v) for k, v in ((got[0] if got and isinstance(got[0], dict) else None) or {}).items()}
+    before = {k: tuple(v) for k, v in m.items()}
+    for sym in seen:
+        v = m.setdefault(sym, [now, None])
+        if sym in caught and v[1] is None:
+            v[1] = now
+    if {k: tuple(v) for k, v in m.items()} != before:
+        snap_store.put(_FRESH, day, m, FRESH_KEEP_DAYS * 86400)
+
+
+def freshness(day: str) -> dict:
+    """One ET day's reports: how many, how long the record took after the vendor (seconds), how
+    many took over five minutes, and how many the record has still not caught."""
+    got = snap_store.get(_FRESH, day)
+    m = (got[0] if got and isinstance(got[0], dict) else None) or {}
+    lags = sorted(max(0.0, v[1] - v[0]) for v in m.values() if v[1] is not None)
+    out = {"day": day, "reports": len(m), "not_caught": sum(1 for v in m.values() if v[1] is None),
+           "over_5m": sum(1 for x in lags if x > 300)}
+    if lags:
+        out.update(median_s=round(lags[len(lags) // 2]), p95_s=round(lags[min(len(lags) - 1, int(len(lags) * 0.95))]),
+                   max_s=round(lags[-1]))
+    return out
 
 
 # ── who has reported ────────────────────────────────────────────────────────
@@ -148,23 +181,26 @@ def tick(now: datetime | None = None) -> dict:
         from api.services import earnings_intel as ei
         from api.services import earnings_pack
         now = now or datetime.now(_ET)
-        rows = {}
+        rows, day_of = {}, {}
         for day in _days(now):
             for r in _calendar(day):
                 sym = str(r.get("symbol") or "").upper()
                 if sym and (r.get("epsActual") is not None or r.get("revenueActual") is not None):
                     rows.setdefault(sym, r)
+                    day_of.setdefault(sym, day.isoformat())
         known = set(earnings_pack.universe()) if rows else set()
+        caught = set()
         for sym, row in rows.items():
             if sym not in known:
                 continue
             out["reported"] += 1
             held = snap_store.get(ei._KIND, sym)
             old = held[0] if held else None
-            if not behind(row, old) or not _ready(sym, row, time.time()):
+            if not behind(row, old):
+                caught.add(sym)
                 continue
-            if out["rebuilt"] >= MAX_PER_TICK:
-                break
+            if not _ready(sym, row, time.time()) or out["rebuilt"] >= MAX_PER_TICK:
+                continue
             out["rebuilt"] += 1
             t = _tries[sym]
             t["next"] = time.time() + RETRY_S[min(t["n"], len(RETRY_S) - 1)]
@@ -174,6 +210,11 @@ def tick(now: datetime | None = None) -> dict:
             if fresh and fresh.get("quarters") != (old or {}).get("quarters"):
                 _mark(sym, (fresh.get("meta") or {}).get("retrieved_at") or time.time())
                 out["changed"].append(sym)
+            if fresh and not behind(row, fresh):
+                caught.add(sym)
+        at = time.time()
+        for d in set(day_of.values()):
+            _note_fresh(d, {s for s in rows if s in known and day_of[s] == d}, caught, at)
         if out["rebuilt"]:
             print(f"[earnings_live] {out}", flush=True)   # the jobs process has no INFO log
     except Exception as e:  # noqa: BLE001

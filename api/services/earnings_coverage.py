@@ -200,6 +200,7 @@ def report(syms, shown: dict, bad: dict, today: date | None = None, lookup=None,
               "complete": states["complete"], "noted": states["noted"], "missing": states["missing"],
               "shown_pct": round(100 * (total - states["missing"]) / total, 2) if total else 0.0,
               "latest_checked": checked,
+              "fresh": _fresh(today),
               "reasons": dict(reasons.most_common(12))}
     snap_store.put(_KIND, _KEY, {**totals, "companies_listed": listed}, KEEP_S)
     held = snap_store.get(_HISTORY, _KEY)
@@ -207,6 +208,19 @@ def report(syms, shown: dict, bad: dict, today: date | None = None, lookup=None,
     days = (days + [{k: v for k, v in totals.items() if k != "reasons"}])[-HISTORY_DAYS:]
     snap_store.put(_HISTORY, _KEY, days, HISTORY_DAYS * 86400)
     return totals
+
+
+def _fresh(today: date) -> dict | None:
+    """How fresh the last whole report day was (earnings_live): the day before tonight's."""
+    d = today - timedelta(days=1)
+    while d.weekday() > 4:
+        d -= timedelta(days=1)
+    try:
+        from api.services import earnings_live
+        return earnings_live.freshness(d.isoformat())
+    except Exception as e:  # noqa: BLE001 -- the report stands without it
+        _log.debug("coverage freshness: %s", e)
+        return None
 
 
 def current() -> dict:

@@ -172,3 +172,14 @@ def test_without_the_sec_the_reasons_stay_as_judged():
         raise OSError("down")
     t = ec.report(["LATE"], {"LATE": _late()}, {}, TODAY, lookup=down, tickers={"LATE": 1})
     assert t["missing"] == 1 and ec.current()["report"]["companies_listed"]["LATE"]["why"][0].startswith("no report since ")
+
+
+def test_the_report_carries_the_last_whole_days_freshness(monkeypatch):
+    from api.services import earnings_live
+    asked = []
+    monkeypatch.setattr(earnings_live, "freshness", lambda d: asked.append(d) or {"day": d, "reports": 3})
+    t = ec.report([], {}, {}, date(2026, 12, 14), tickers={})          # a Monday: Friday's reports
+    assert asked == ["2026-12-11"] and t["fresh"] == {"day": "2026-12-11", "reports": 3}
+    assert ec.current()["history"][-1]["fresh"]["reports"] == 3
+    monkeypatch.setattr(earnings_live, "freshness", lambda d: 1 / 0)
+    assert ec.report([], {}, {}, date(2026, 12, 15), tickers={})["fresh"] is None
