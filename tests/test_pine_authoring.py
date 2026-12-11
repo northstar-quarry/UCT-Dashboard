@@ -79,7 +79,7 @@ def test_the_document_is_built_and_is_the_same_every_time():
     # 2026-12-05: 40k -> 42k for three worked examples (simulated backtest, volume profile, zones until filled)
     # 2026-12-10: 42k -> 42.5k for rule 16's empty-array loop sentence (the document was within 40 characters of 42k)
     # 2026-12-10: 42.5k -> 44.5k for the house gallery's six readings (rules 3, 4 and 9) and rule 16's array reads
-    # 2026-12-10: 44.5k -> 45k for the plot-title sentence (rule 4; weekly-ma-on-daily's legend read "script")
+    # 2026-12-10: 44.5k -> 45k (rule 5's var-seed sentence; rule 4's plot-title sentence, #4620)
     assert 8_000 < len(doc) < 45_000
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
@@ -961,6 +961,42 @@ def test_a_read_in_a_plot_is_guarded_in_place_never_put_under_an_if():
     assert "plot((array.size(a) > 0 ? array.get(a, 0) : na), \"First\")\n" in out
     assert "plot(n > 0 ? array.last(a) : na, \"Last\")\n" in out          # the held size already guards it
     assert pa.compile_problem(out) is None
+
+
+# ── (2026-12-10, house gallery atr-trailing-stop, graded 15) A `var` SEEDED FROM A WARM-UP SERIES ─────────────────────
+ATR_STOP = ('//@version=5\nindicator("ATR trailing stop", overlay=true)\nlen = input.int(14, "ATR length", minval=1)\n'
+            'm = input.float(3.0, "ATR multiple", minval=0.1, step=0.1)\na = ta.atr(len)\nvar bool lng = true\n'
+            'var float ext = close\nvar float stp = close - m * a\nif lng\n    if close < stp\n        lng := false\n'
+            '        stp := close + m * a\n    else\n        stp := math.max(stp, close - m * a)\n'
+            'plot(stp, "ATR trailing stop")\n')
+
+
+def test_a_var_seeded_from_a_warm_up_series_is_seeded_once_it_has_a_value():
+    """`var float stp = close - m * a` runs on bar 0, where the ATR is na: stp is na, `math.max(na, x)` keeps it na
+    forever, and the stop never drew (0 of 1,499 bars). The seed is repeated until it has a value."""
+    out = pa.seed_var_after_warmup(ATR_STOP)
+    assert "var float stp = close - m * a\nif na(stp)\n    stp := close - m * a\n" in out
+    assert "var float ext = close\nvar float stp" in out and "var bool lng = true\n" in out    # no warm-up: as written
+    assert pa.seed_var_after_warmup(out) == out
+    assert pa.compile_problem(out) is None
+
+
+def test_CONTROL_var_seeding_left_alone_when_it_cannot_be_na_or_is_reset_to_na_on_purpose():
+    plain = '//@version=5\nindicator("x")\nvar float hi = high\nhi := math.max(hi, high)\nplot(hi, "High")\n'
+    assert pa.seed_var_after_warmup(plain) == plain
+    reset = ATR_STOP.replace('plot(stp', 'if close > 1e9\n    stp := na\nplot(stp')
+    assert pa.seed_var_after_warmup(reset) == reset                         # the script clears it itself
+    direct = ATR_STOP.replace("var float stp = close - m * a", "var float stp = close - m * ta.atr(14)")
+    assert "if na(stp)" not in pa.seed_var_after_warmup(direct)              # a ta.* call inside an `if`: left alone
+    assert pa.seed_var_after_warmup(None) is None
+
+
+def test_every_lane_says_a_warm_up_seed_waits_for_its_input():
+    from api.services import door_build_rules as rules, script_js_conversation as sjs
+    from api.services import definition_conversation as dc
+    assert pa.VAR_SEED_RULE in pa.contract() and "if na(" in pa.VAR_SEED_RULE
+    assert rules.FORMULA_SEED_RULE in dc.system_prompt() and "nz(self" in rules.FORMULA_SEED_RULE
+    assert "bar.state" in sjs.contract() and "warm-up" in sjs.contract()
 
 
 def test_rule_4_says_a_plot_title_is_a_plain_string():
