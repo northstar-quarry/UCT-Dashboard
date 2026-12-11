@@ -450,6 +450,22 @@ SHAPE_RULE = (
     "from its pivot until the bar price closes through it, then stops (or is removed); only unbroken ones reach the "
     "last bar.")
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (SHAPE_RULE,) for k in ("script", "js")})
+def _js_max_drawings() -> int:
+    """The JavaScript sandbox's drawing cap, read from its one file (`drawingBounds.json`), never restated."""
+    from api.services import script_server_lane
+    return script_server_lane.drawing_caps()["maxDrawings"]
+
+
+#: ⭐⭐ (2026-12-11, class-slice grade event_memory-012) a gap line per gap, filled ones never freed: refused on the
+#: member's chart past 500 drawings (`script:object-cap`), though it passed a 260-bar check
+DRAWING_LIFECYCLE_RULE = (
+    "A DRAWING MADE PER EVENT IS FREED WHEN ITS EVENT RESOLVES: a filled gap's, broken level's or expired zone's line, "
+    "box or label is removed (JavaScript bar.remove(id); Pine line.delete / box.delete / label.delete) or reused under "
+    "the same id, and the drawings still alive are capped to the newest N, a setting the reply names. A JavaScript "
+    f"chart holds at most {_js_max_drawings()} drawings at once and refuses a script that keeps more; a Pine script "
+    "keeps only the newest max_lines_count / max_boxes_count / max_labels_count (set it to what the build needs, at "
+    "most 500).")
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (DRAWING_LIFECYCLE_RULE,) for k in ("script", "js")})
 #: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
