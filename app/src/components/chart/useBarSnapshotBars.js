@@ -469,7 +469,8 @@ export function useBarSnapshotBars({
   else if (_deviceRefused) chosen = null
   else if (_isCustomTf) chosen = _customBars
   // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart
-  else if (snap && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true) chosen = null
+  // (`all?.length`: that candle IS held. A key holding nothing at all is W / M's own case below, the held daily's weeks)
+  else if (all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true) chosen = null
   else if (all?.length) {
     if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
     // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
