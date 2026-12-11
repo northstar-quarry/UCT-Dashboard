@@ -179,7 +179,7 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "approved": false
+      "approved": true
     },
     {
       "id": "macd-histogram-regime",
