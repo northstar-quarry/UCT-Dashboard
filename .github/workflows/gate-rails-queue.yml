@@ -102,9 +102,59 @@ jobs:
 
 
   # One named verdict. Runs even when a job above failed or was cancelled, and passes ONLY if both succeeded.
+  door:
+    name: door rails (merge queue)
+    runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Did this commit change a door path? (tools/door_gate_rails.py)
+        id: door
+        run: |
+          set -euo pipefail
+          # HEAD^1 is the commit this one lands on: master's previous head on a push, the queue's base on a merge
+          # group. A range that cannot be read fails the job (never a silent "nothing changed").
+          git diff --name-only HEAD^1 HEAD > door-changed.txt
+          files="$(python3 tools/door_gate_rails.py --changed door-changed.txt)"
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          if [ -z "$files" ]; then echo "no door path changed: the door rails are not needed for this commit"; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.door.outputs.files != ''
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        if: steps.door.outputs.files != ''
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install the door rails' dependencies
+        if: steps.door.outputs.files != ''
+        run: |
+          sudo mkdir -p /data && sudo chown "$(id -u):$(id -g)" /data
+          python -m pip install --quiet -r requirements.txt
+          (cd app && npm ci --no-audit --no-fund)
+
+      - name: Door rails (tools/door_gate_rails.py)
+        if: steps.door.outputs.files != ''
+        env:
+          FILES: ${{ steps.door.outputs.files }}
+        run: |
+          set -euo pipefail
+          echo "door rails: $(echo "$FILES" | wc -w) files"
+          python -m pytest $FILES -q -p no:cacheprovider
+
   verdict:
     name: merge queue gate rails
-    needs: [engine, bars]
+    needs: [engine, bars, door]
     if: always()
     runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -113,8 +163,11 @@ jobs:
         env:
           ENGINE: ${{ needs.engine.result }}
           BARS: ${{ needs.bars.result }}
+          DOOR: ${{ needs.door.result }}
         run: |
           echo "engine rails: $ENGINE"
           echo "bars rails: $BARS"
+          echo "door rails: $DOOR"
           test "$ENGINE" = "success"
           test "$BARS" = "success"
+          test "$DOOR" = "success"

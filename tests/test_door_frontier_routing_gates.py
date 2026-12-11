@@ -415,7 +415,12 @@ def _whole_turn(conv, model, monkeypatch):
     """The length of the turn carrying the WHOLE big view, measured on a warm door (the second of two identical turns:
     a first turn may carry notes a later one does not), with nothing compacted."""
     _no_examples(monkeypatch)
-    warm = model([emits(env(1, [])), emits(env(1, []))])
+    # (2026-12-10) "make the line gold" is a build ask (`build_ask`: a build verb and an indicator object), so since
+    # d7df78986f an answer in words is sent back once to be built (`envelope:build-answered-in-words`) and the second
+    # attempt ships: each warm turn is TWO calls. Armed for one, the second turn found no answer, was charged as an
+    # unreported call at the output limit and spent the member's cap, so the measured turn was refused `cost:user`.
+    # The repair call carries the same first message, so the last call still measures the whole turn.
+    warm = model([emits(env(1, [])) for _ in range(4)])
     for _ in range(2):
         conv.converse("make the line gold", user_id="u1", view=_big_view(BULK), chart=CHART)
     return len(warm.calls[-1]["messages"][0]["content"])

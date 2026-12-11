@@ -18,7 +18,7 @@
 //      nothing while both charts share the anchor (the anchor frames the switch before any lock)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
-  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
+  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, boardShadowCap, BOARD_SHADOWS_MAX, BOARD_SHADOWS_MIN_DEVICE_GB, MAX_SHADOWS_MEASURE_KEY, __resetShadowCapForTests, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
   TOUCH_TIER_QUERY, nextShadowSym,
 } from './doubleBuffer'
 import * as nf from './neighborFrames'
@@ -210,6 +210,29 @@ describe("F2 the board\'s shadow budget", () => {
     ra()
     expect(typeof acquireShadow(board, c)).toBe('function')
     expect(shadowsHeld(board)).toBe(2)
+  })
+})
+
+describe('F2b (2026-12-11) a board of up to four charts gives each its own', () => {
+  afterEach(() => { localStorage.removeItem(MAX_SHADOWS_MEASURE_KEY); __resetShadowCapForTests() })
+  it('the cap by the charts on the board and the memory of the device', () => {
+    const big = { deviceMemory: 8 }, none = {}, small = { deviceMemory: BOARD_SHADOWS_MIN_DEVICE_GB }
+    expect([null, 1, 2, 3, 4, 5, 8].map((n) => boardShadowCap(n, big))).toEqual([2, 2, 2, 3, 4, 2, 2])
+    expect([3, 4].map((n) => boardShadowCap(n, none)), 'no memory reported: not limited by it').toEqual([3, 4])
+    expect([3, 4].map((n) => boardShadowCap(n, small))).toEqual([2, 2])
+    expect(BOARD_SHADOWS_MAX).toBe(4)
+    localStorage.setItem(MAX_SHADOWS_MEASURE_KEY, '8'); __resetShadowCapForTests()
+    expect(boardShadowCap(4, small), 'the measurement key wins').toBe(8)
+  })
+  it('four owners on a board of four; a fifth refused; a board of eight keeps two', () => {
+    const board = {}, owners = [{}, {}, {}, {}, {}]
+    const got = owners.map((o) => acquireShadow(board, o, { charts: 4 }))
+    expect(got.map((r) => typeof r)).toEqual(['function', 'function', 'function', 'function', 'object'])
+    expect(shadowsHeld(board)).toBe(4)
+    const eight = {}
+    expect([{}, {}, {}].map((o) => typeof acquireShadow(eight, o, { charts: 8 }))).toEqual(['function', 'function', 'object'])
+    const unknown = {}
+    expect([{}, {}, {}].map((o) => typeof acquireShadow(unknown, o)), 'CONTROL no count: two').toEqual(['function', 'function', 'object'])
   })
 })
 

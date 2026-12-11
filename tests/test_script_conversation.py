@@ -39,7 +39,7 @@ GOOD = "//@version=5\nindicator(\"ATR table\", overlay=true)\nplot(ta.atr(14), \
 WRONG_VERSION = GOOD.replace("version=5", "version=6")
 
 
-def writes(pine=GOOD, *, name="ATR table", reply="A table of the ATR.", disposition="script", tokens=(900, 400)):
+def writes(pine=GOOD, *, name="ATR table", reply="The ATR, plotted as a line.", disposition="script", tokens=(900, 400)):
     answer = {"disposition": disposition, "reply": reply}
     if disposition == "script":
         answer.update(name=name, pine=pine)
@@ -137,7 +137,7 @@ def test_a_request_only_a_script_can_hold_is_written_as_a_script_with_no_formula
     assert r["ok"] is True and r["turn"] == "script" and r["disposition"] == "answer"
     # (no recipe is behind a table of the ATR: `reference` is None and the answer says so, section 6)
     assert r["script"] == {"name": "ATR table", "pine": GOOD, "round": 0, "reference": None, "waits_for_the_bar": False}
-    assert r["reply"] == "A table of the ATR. " + pine_authoring.UNCHECKED_LINE
+    assert r["reply"] == "The ATR, plotted as a line. " + pine_authoring.UNCHECKED_LINE
     # the answer itself changes nothing: the script is not a patch, and the door does not say it runs
     assert r["envelope"]["ops"] == [] and r["envelope"]["disposition"] == "answer"
     assert conv.check_envelope(r["envelope"], 0, empty_view(0))

@@ -57,10 +57,12 @@ describe('C45 · 1 — a variable named `color` is a variable', () => {
     // `color c = …` binds `c`; `color color = …` is not witnessed and binds nothing
     expect(boundName([id('color'), id('c'), eq], 2).value).toBe('c')
     expect(boundName([id('color'), id('color'), eq], 2)).toBeNull()
-    // the other type words stay refused: no capture runs one as a variable
+    // ⭐ C45b RE-PIN (2026-12-10): the eight are witnessed now (`vw-type-word-names-spy-1d-2026-10-02`,
+    // `vendorHarness.c45TypeWordNames`) and bind as names; a word no capture shows stays refused
     for (const w of ['line', 'label', 'box', 'table', 'float', 'int', 'bool', 'string']) {
-      expect(boundName([id(w), eq], 1), w).toBeNull()
+      expect(boundName([id(w), eq], 1).value, w).toBe(w)
     }
+    for (const w of ['array', 'matrix', 'map']) expect(boundName([id(w), eq], 1), w).toBeNull()
   })
 
   it('a plot coloured by it builds the document the same script builds with any other name', () => {

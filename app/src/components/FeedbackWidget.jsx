@@ -34,7 +34,21 @@ export const HELP_MENU_ITEMS = Object.freeze([
   { key: 'shortcuts', label: 'Keyboard shortcuts', icon: 'sliders' },
   { key: 'tours', label: 'Tours', icon: 'compass', href: HELP_WALKTHROUGHS_HREF },
   { key: 'feedback', label: 'Send feedback', icon: 'chat' },
+  { key: 'contact', label: 'Contact support', icon: 'user', href: NEW_TICKET_HREF },
 ])
+
+const FEEDBACK_KINDS = [
+  { value: 'idea', label: 'Idea' },
+  { value: 'bug', label: 'Something broken' },
+  { value: 'praise', label: 'Praise' },
+  { value: 'other', label: 'Other' },
+]
+const KIND_PROMPT = {
+  idea: 'What would make this better for you?',
+  bug: 'What happened, and what did you expect?',
+  praise: 'What is working well for you?',
+  other: 'What’s on your mind?',
+}
 
 const S = {
   btn: {
@@ -70,7 +84,7 @@ const S = {
     width: '100%', textAlign: 'left', borderTop: 'none', borderLeft: 'none', borderRight: 'none', borderRadius: 0,
     borderBottom: '1px solid rgba(255,255,255,0.06)',
   },
-  title: { fontSize: 12, color: '#c9a84c', fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase' },
+  title: { fontSize: 13, color: '#f8f7f3', fontWeight: 600 },
   textarea: {
     background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
     color: '#e8e3d6', padding: '8px 10px', borderRadius: 6,
@@ -109,6 +123,7 @@ export default function FeedbackWidget() {
   if (menuPath !== location.pathname) { setMenuPath(location.pathname); if (mode === 'menu') setMode(null) }
   const [message, setMessage] = useState('')
   const [rating, setRating] = useState(0)
+  const [kind, setKind] = useState(null)   // idea | bug | praise | other: what the team sorts the inbox by
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
   const [hovered, setHovered] = useState(null)
@@ -189,7 +204,7 @@ export default function FeedbackWidget() {
   // Tuck away while scrolling, but stay put while a menu/popup is open.
   const tucked = hiddenOnScroll && !mode
 
-  function close() { setMode(null); setSent(false); setMessage(''); setRating(0) }
+  function close() { setMode(null); setSent(false); setMessage(''); setRating(0); setKind(null) }
   // Fix round 2 (N2): opened through the feedback door, focus goes back to the control that opened it (the phone
   // Notebook's "+"); otherwise to the "?" as before.
   function closeAndReturn() {
@@ -233,11 +248,11 @@ export default function FeedbackWidget() {
       const res = await fetch('/api/auth/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: message.trim(), page: location.pathname, rating: rating || null }),
+        body: JSON.stringify({ message: message.trim(), page: location.pathname, rating: rating || null, kind }),
       })
       if (res.ok) {
         setSent(true)
-        setTimeout(close, 2000)
+        setTimeout(close, 3500)
       }
     } catch { /* ignore */ }
     finally { setSending(false) }
@@ -273,13 +288,20 @@ export default function FeedbackWidget() {
       {mode === 'feedback' && (
         <div style={anchor ? { ...S.popup, ...anchor } : S.popup} className={fb.panel} ref={panelRef}>
           {sent ? (
-            <div style={S.success}>Thanks! We read every message.</div>
+            <div style={S.success} role="status">Thanks. We read every message, and if we reply it shows in Support.</div>
           ) : (
             <>
-              <div style={S.title}>Send Feedback</div>
+              <div style={S.title}>Send feedback</div>
+              <div className={fb.kinds} role="group" aria-label="What kind of feedback">
+                {FEEDBACK_KINDS.map(k => (
+                  <button key={k.value} type="button" aria-pressed={kind === k.value}
+                    className={`${fb.kind} ${kind === k.value ? fb.kindOn : ''}`}
+                    onClick={() => setKind(kind === k.value ? null : k.value)}>{k.label}</button>
+                ))}
+              </div>
               <Textarea aria-label="Feedback message"
                 style={S.textarea}
-                placeholder="What's on your mind?"
+                placeholder={KIND_PROMPT[kind] || "What's on your mind?"}
                 value={message}
                 onChange={e => setMessage(e.target.value)}
                 ref={messageRef}

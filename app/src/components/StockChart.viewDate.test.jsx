@@ -184,6 +184,27 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     expect(note.textContent).toMatch(/1\/4\/2010/)
     view.unmount()
   })
+  it('V3c (2026-12-10) a symbol that did not trade at the date (delisted, listed again): its last bars before it, and the chart says so', async () => {
+    const GAP = [...dailyOf('2005-01-03', '2005-06-30'), ...dailyOf('2006-11-01', '2007-12-31')]
+    const note = () => document.querySelector('[data-view-date-note]')
+    const view = render(<Chart sym="GAP" bars={GAP} />)
+    await framedAt(GAP, '2005-06-30', 120)
+    expect(note()?.textContent).toBe('No 1D bars at 1/3/2006: showing the last before it, 6/30/2005')
+    view.rerender(<Chart sym="GAP" bars={GAP} date="2007-01-07" />)          // a Sunday: no note
+    await framedAt(GAP, '2007-01-05', 120)
+    expect(note()).toBe(null)
+    view.rerender(<Chart sym="GAP" bars={GAP} date="2006-01-03" />)
+    await waitFor(() => expect(note()).toBeTruthy())
+    view.rerender(<Chart sym="GAP" bars={GAP} date={null} />)
+    await waitFor(() => expect(note(), 'the present').toBe(null))
+    view.unmount()
+  })
+  it('V3d CONTROL rows that end before the date while more are on their way: nothing is said yet', async () => {
+    const view = render(<Chart sym="AAA" bars={dailyOf('2005-01-03', '2005-06-30')} pending />)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(document.querySelector('[data-view-date-note]')).toBe(null)
+    view.unmount()
+  })
   // ⛔⛔ (2026-11-28, cloud A/B 46156650194 B runs 7-8: VISIBLE_CHANGE on 12 dated typed switches, a -3,208-bar time shift
   // 96 ms after shown) FROM A CLAMPED FRAME TO A SERIES THAT HOLDS THE DATE: the previous symbol had no bar at the date (its
   // earliest bars framed), the next one has rows there. Its FIRST frame is the date's frame on the NEW series, never the

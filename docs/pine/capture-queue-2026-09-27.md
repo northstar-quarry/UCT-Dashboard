@@ -135,6 +135,7 @@ masked by a library import, so it unblocks nothing today.
 | Q-D2 (queued 10-31) | `"… GMT+10"`, `"… +530"`, tz argument `"UTC+5:30"` | `vw-input-time-zones.pine` | the SIGN of `GMT±N` (`Etc/GMT+10` is UTC−10) and the short offset |
 | Q-D4 (new) | ISO date-time, seconds with `+0000`, `+0530`, `GMT-5`, tz argument `"UTC"`, a literal ms count | `vw-input-time-forms.pine` (F00 is the T16 form, must read 19130) | each row's value against our reader |
 | Q-D5 (new) | `confirm = true` | `vw-input-time-confirm.pine` | the default, the picked time, or no run until picked |
+| Q-D5b (new 12-10) | `confirm = true`, AFTER the pick (Q-D5 answered: no study until the member picks) | `vw-input-time-confirm.pine` (PICK a bar, record its date; C02 is that bar's own time) | what the pick hands the script: the clicked bar's open time in ms (what `StockChart.jsx` `pinePick` writes, `chart/pinePick.js::pickTimeMsOf`), or another instant; and for `input.price(…, confirm = true)` the price under the click, rounded or not |
 | Q-D3 (queued 10-31) | a member's value set in the dialog | `vw-input-time-member.pine` | the zone the dialog takes a time in |
 
 ## CAPTURED — 2026-09-27, the parent session (rig layout 01f1AcIj)

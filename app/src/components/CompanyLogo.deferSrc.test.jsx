@@ -42,3 +42,26 @@ describe('CompanyLogo deferSrc', () => {
     expect(imgOf(container).getAttribute('src'), 'the src was taken back from an image already asked for').toBe(src)
   })
 })
+
+// (2026-12-11, typed-switch requests: ~71 logo requests per typed ticker from the search dropdown) `holdSrc`: NO image
+// while held, whatever deferSrc says; released, it asks as before; once asked, held again keeps the image
+describe('CompanyLogo holdSrc', () => {
+  it('H1 held: no src, not even a frame later (deferSrc or not); released: the logo URL', () => {
+    for (const deferSrc of [false, true]) {
+      const { container, rerender, unmount } = render(<CompanyLogo sym="amd" deferSrc={deferSrc} holdSrc />)
+      act(() => { vi.advanceTimersByTime(200) })
+      expect(imgOf(container).getAttribute('src'), `held, deferSrc ${deferSrc}`).toBeNull()
+      rerender(<CompanyLogo sym="amd" deferSrc={deferSrc} holdSrc={false} />)
+      act(() => { vi.advanceTimersByTime(40) })
+      expect(imgOf(container).getAttribute('src'), `released, deferSrc ${deferSrc}`).toMatch(/^\/api\/ticker-logo\/AMD\?v=/)
+      unmount()
+    }
+  })
+  it('H2 once asked, held again keeps its image', () => {
+    const { container, rerender } = render(<CompanyLogo sym="amd" holdSrc={false} />)
+    const src = imgOf(container).getAttribute('src')
+    expect(src, 'NON-VACUITY').toMatch(/^\/api\/ticker-logo\/AMD/)
+    rerender(<CompanyLogo sym="amd" holdSrc />)
+    expect(imgOf(container).getAttribute('src')).toBe(src)
+  })
+})

@@ -295,7 +295,8 @@ function _absentOf(m) {
 
 /** `codeId`: the client code running this engine (deviceStore.worker.js passes its own chunk's path; '' unknown). */
 export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEvent = null, flushEvery = 8 << 20, now = () => Date.now(), deltaSliceMs = DELTA_SLICE_MS,
-  estimate = _estimate, headroomBytes = HEADROOM_MARGIN_BYTES, codeId = '',
+  // `spare`: async () => bytes: gives up what the store keeps beside its packs (today's frames: workerCore), the first to go
+  estimate = _estimate, headroomBytes = HEADROOM_MARGIN_BYTES, codeId = '', spare = null,
   busy = null, pauseMaxMs = DOWNLOAD_PAUSE_MAX_MS, pauseStepMs = DOWNLOAD_PAUSE_STEP_MS, pauseWait = (ms) => _sleep(ms) } = {}) {
   if (!io) throw new Error('device engine: no io')
   /** M5 / M7 records (INGEST_STATE_FILE), read at open(). */
@@ -876,6 +877,14 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Attach (or detach, null) today's overlay (live.js), read by every read() after this. */
     attachLive(o) { overlay = o || null },
     /** The name a held file uses for `sym` ('BRK-B' or 'BRK.B' spelling), or null when none holds it. */
+    /** Is an extended-hours pack held (tfs.ETH_TFS)? */
+    ethHeld() { return ETH_TFS.some((tf) => live.has(ethSlot(tf))) },
+    /** The tickers the held ones hold, NOW: a list of its own (live.js keeps it for the day). */
+    ethNames() {
+      const out = new Set()
+      for (const tf of ETH_TFS) for (const k of live.get(ethSlot(tf))?.index.row.keys() || []) out.add(k)
+      return out
+    },
     seedName(sym) {
       if (!names) { names = new Set(); for (const L of live.values()) for (const k of L.index.row.keys()) names.add(k) }
       if (typeof sym !== 'string') return null
@@ -945,7 +954,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       // M5b: the PC's free disk is already under the main floor: the ext packs go first, main stays
       const d = _diskNow()
       if (d && d.free < diskFloorOf(d.total)) {
-        await _evictSide('disk', isEthSlot)
+        await _evictSide('disk', SPARE)
+        if (_diskNow().free < diskFloorOf(d.total)) await _evictSide('disk', isEthSlot)
         if (_diskNow().free < diskFloorOf(d.total)) await _evictSide('disk', isExtSlot)
       }
       await api.setSplits(manifest)
@@ -1031,8 +1041,16 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *  full set comes back once there is room (never a one-way downgrade). */
   // ⛔ (2026-12-10) THE EXTENDED-HOURS PACKS GO FIRST, and on their own: they are an addition (the server answers those charts
   // without them), the ext packs are every ticker outside the main universe. `which`: the slots to give up.
-  const _givesUpFor = (tf) => (isEthSlot(tf) ? [] : isExtSlot(tf) ? [isEthSlot] : [isEthSlot, isExtSlot])
+  // ⛔ ...and before any pack, for any pack: today's frames (`SPARE`), which only save a load a download
+  const SPARE = 'spare'
+  const _givesUpFor = (tf) => [SPARE, ...(isEthSlot(tf) ? [] : isExtSlot(tf) ? [isEthSlot] : [isEthSlot, isExtSlot])]
   async function _evictSide(forTf, which) {
+    if (which === SPARE) {
+      let freed = 0
+      try { freed = spare ? Number(await spare()) || 0 : 0 } catch { freed = 0 }
+      spent -= freed
+      return freed > 0
+    }
     let all
     try { all = _scan(await io.list()) } catch { return false }
     let any = false
