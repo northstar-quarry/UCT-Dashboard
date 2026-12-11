@@ -43,11 +43,19 @@ class PlanningClient(FakeClient):
     def __init__(self, answers, plan=LINE_ONLY):
         super().__init__(answers)
         self.plan, self.plan_calls = plan, []
+        self.compares, self.compare_calls = [], []
 
     def create(self, **kwargs):
         if any(t.get("name") == pp.PLAN_TOOL_NAME for t in kwargs.get("tools") or []):
             self.plan_calls.append(kwargs)
             return plan_answer(self.plan)
+        from api.services import picture_compare
+        if any(t.get("name") == picture_compare.TOOL_NAME for t in kwargs.get("tools") or []):
+            # (round 5) the render-and-compare call: answered from `compares` (no differences by default)
+            self.compare_calls.append(kwargs)
+            got = self.compares.pop(0) if self.compares else {"differences": [], "score": 50}
+            return _B(content=[_B(type="tool_use", id="tu_cmp", name=picture_compare.TOOL_NAME, input=got)],
+                      stop_reason="tool_use", usage=_B(input_tokens=900, output_tokens=60))
         return super().create(**kwargs)
 
 

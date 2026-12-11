@@ -1,0 +1,30 @@
+"""(2026-12-11) Named states are stages (state_machine-028) and six classes from slice 9e23a7, each a rule in the block
+every lane reads (`door_build_rules.RULES`): build the default then offer the other choice (relative_strength-007,
+alerts-014), build every named part (relative_strength-009, lane_specific-016), each event in back-to-back periods
+(multi_timeframe-022), "ever" as a running value and a clamped lookback (volume-012), a time window as a setting
+(session_seasonal-003), and a value read at an earlier event (breadth-013)."""
+import pytest
+
+from api.services import door_build_rules as rules
+
+LANES = ("formula", "js", "script")
+
+
+@pytest.mark.parametrize("name,phrases", [
+    ("NAMED_STATES_RULE", ("ITS STAGES, IN THE ORDER NAMED", "even without", "ONE value that holds the current stage",
+                           "only from the one named before it", "Never test each named state on its own")),
+    ("DEFAULT_FIRST_RULE", ("never a question", "the index is SPY", "Make the default a setting",
+                            "offer the other choice in one sentence")),
+    ("EVERY_PART_RULE", ("BUILT IN THIS TURN", "never build one part and offer another")),
+    ("EACH_EVENT_RULE", ("EVERY OCCURRENCE", "back-to-back periods", "the higher timeframe's bar changed",
+                         "`cond and not cond[1]`")),
+    ("ALL_HISTORY_RULE", ("RUNNING VALUE", "never a fixed lookback", "clamped to the longest it allows",
+                          "never built so that it refuses")),
+    ("SESSION_SETTING_RULE", ("SETTING", "input.session", "never minutes or a session written into the code")),
+    ("VALUE_AT_EVENT_RULE", ("EVERY series it reads has values", "occurrence k needs k+1",
+                             "from when the signal can fire")),
+])
+def test_THE_RULE_reaches_every_lane(name, phrases):
+    r = getattr(rules, name)
+    assert all(p in r for p in phrases), [p for p in phrases if p not in r]
+    assert all(r in rules.text(lane) for lane in LANES)
