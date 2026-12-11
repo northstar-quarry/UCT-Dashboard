@@ -46,15 +46,16 @@ describe('SymbolSearch result logos wait for the text to hold', () => {
     await wait(10)                                       // the universe is held
     seen.length = 0
     for (const q of ['N', 'NV', 'NVB']) { fireEvent.change(input, { target: { value: q } }); await wait(LOGO_HOLD_MS / 3) }
+    const midRows = document.querySelector('[class*=resultList]')?.children.length
     fireEvent.change(input, { target: { value: 'NV' } })
     await wait(5)
-    expect(seen.length, 'NON-VACUITY: every key listed rows with logos').toBeGreaterThan(10)
+    expect(seen.length, `NON-VACUITY: every key listed rows with logos (rows mid-typing ${midRows})`).toBeGreaterThan(10)
     expect(released(), 'L1: a text typed through released logos').toEqual([])
     await wait(LOGO_HOLD_MS + 650)                      // (the search's own answer, ~150 ms on, re-lists the rows: held again)
     const list = document.querySelector('[class*=resultList]')
     expect(logoRowsOnScreen(list), 'NON-VACUITY: the stubbed layout puts 7 rows on screen').toBe(7)
     const first = released()
-    expect(list.getAttribute('data-logo-rows'), `the release (${list.children.length} rows)`).toBe('7')
+    expect(list.getAttribute('data-logo-rows'), `the release (${list.children.length} rows; logo props seen ${seen.length}; first rows ${[...list.children].slice(0, 3).map((c) => c.textContent.slice(0, 12)).join('|')})`).toBe('7')
     expect(first.length, 'L2: the rows on screen are released (tops 0-240 under 200 + 60)').toBe(7)
     expect(list.children.length, 'NON-VACUITY: more rows are listed').toBeGreaterThan(first.length)
     list.scrollTop = 200
