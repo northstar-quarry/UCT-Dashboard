@@ -889,7 +889,7 @@ THE RULES
 1. Write Pine v5: the first line is `//@version=5`, then `indicator("<name>", overlay=<true|false>)`. Never `strategy(...)`, never `library(...)`, never `import`.
 2. Use ONLY the functions, constants, outputs and language features listed in this document. This engine is not TradingView: a built-in that is not listed here is refused, and a script that uses one does not run. If the request cannot be met with what is listed, say so (disposition `unsupported`) and name the closest thing that can be built. Never substitute a different indicator under the same name.
 3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say what it draws (each colour and meaning), the numbers you chose, and ONE closing offer. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute. {every_condition}
-4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {guide_line} {flat_colour}
+4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {plot_title} {guide_line} {flat_colour}
 5. A drawing that shows only the newest state (a summary table, a set of levels, a range box) is made ONCE, kept in a `var` handle, and UPDATED ON EVERY BAR with its setters (`table.cell`, `label.set_xy`, `label.set_text`, `line.set_xy1`, `line.set_xy2`, `box.set_lefttop`, `box.set_rightbottom`). Do not delete and remake it on every bar.{last_bar}
 6. Stay inside the limits listed below. A script is at most a few hundred lines.
 7. If you are sent an engine refusal for a script you wrote, fix exactly what it names and return the whole corrected script. Do not change what the member asked for to make the refusal go away; if the engine cannot do it, say so.
@@ -985,6 +985,11 @@ LATEST_EVENT_RULE = (
 FROM_HIGH_RULE = (
     "Distance from the N-bar high (or low) INCLUDES the current bar unless the member says \"before today\" or "
     "\"prior\": `ta.highest(high, 252)`, never `ta.highest(high, 252)[1]`, so a bar that makes the high reads 0.")
+#: ⭐⭐ (2026-12-10, house gallery round 2, weekly-ma-on-daily) A TITLE BUILT FROM A SETTING IS NOT READ: `plot(ma1,
+#: str.tostring(l1) + "W SMA")` came out in the legend as "script" and "out2", not "10W SMA" and "40W SMA".
+PLOT_TITLE_RULE = (
+    "A plot's title is a plain string in quotes (`plot(ma1, \"10W SMA\")`): a title built from a setting "
+    "(`str.tostring(len) + \"W\"`) is not read here, and the legend shows a generic name instead.")
 GUIDE_LINE_RULE = (
     "A fixed guide line (zero, 70 and 30, a threshold setting) is `hline(level, \"Title\")`. Never `plot(0 * close)` or "
     "`plot(close - close + level)`: that is a plotted series with a value in the legend on every bar.")
@@ -1260,7 +1265,7 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
             .replace("{strict_pivot}", STRICT_PIVOT_RULE).replace("{prior_period}", PRIOR_PERIOD_RULE)
             .replace("{financial_period}", FINANCIAL_PERIOD_RULE).replace("{empty_array_loop}", EMPTY_ARRAY_LOOP_RULE)
             .replace("{latest_event}", LATEST_EVENT_RULE).replace("{from_high}", FROM_HIGH_RULE)
-            .replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
+            .replace("{plot_title}", PLOT_TITLE_RULE).replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
             .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE))
 
 
@@ -1381,6 +1386,34 @@ def _pine_calls(code: str) -> List[str]:
     return [re.sub(r"\s+", "", m.group(1)) for m in _PINE_CALL.finditer(code)]
 
 
+_FUNCTION_HEAD = re.compile(r"^(?:method\s+)?([A-Za-z_]\w*)\s*\([^)]*\)\s*=>\s*$")
+_DECLARED = re.compile(r"^(?:var\s+|varip\s+)?(?:[A-Za-z_][\w.]*(?:\[\])?(?:<[^>]*>)?\s+)?([A-Za-z_]\w*)\s*=(?!=)")
+_REASSIGN = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*:=")
+
+
+def _function_global_assignments(code: str) -> Optional[Tuple[str, List[str]]]:
+    """``(function, [names])`` for the first top-level function whose body reassigns (`:=`) a variable declared at the
+    top level and not in the body itself; None when none does. (2026-12-10, slice drawing_set-002.)"""
+    lines = code.split("\n")
+    top = {m.group(1) for ln in lines if ln and not ln[0].isspace() for m in [_DECLARED.match(ln)] if m}
+    i = 0
+    while i < len(lines):
+        head = _FUNCTION_HEAD.match(lines[i]) if lines[i] and not lines[i][0].isspace() else None
+        i += 1
+        if not head:
+            continue
+        body = []
+        while i < len(lines) and (not lines[i].strip() or lines[i][0].isspace()):
+            body.append(lines[i])
+            i += 1
+        own = {m.group(1) for ln in body for m in [_DECLARED.match(ln.strip())] if m}
+        params = set(re.findall(r"([A-Za-z_]\w*)\s*(?:[,)=])", head.group(0).split("(", 1)[1]))
+        hit = [n for ln in body for n in _REASSIGN.findall(ln) if n in top and n not in own and n not in params]
+        if hit:
+            return head.group(1), list(dict.fromkeys(hit))
+    return None
+
+
 def compile_problem(pine: Any) -> Optional[str]:
     """Why THIS script, as the assistant wrote it, would not compile or would draw nothing, in one sentence for its
     repair; None when its structure holds. (A first look of `script_problem` passed first.)"""
@@ -1414,6 +1447,13 @@ def compile_problem(pine: Any) -> Optional[str]:
         names = ", ".join(f"`{n}()`" for n in dict.fromkeys(undefined))
         return (f"it calls {names}, which the script never defines and Pine does not have: the script does not "
                 f"compile. Define it, or use the built-in that does this")
+    reassigned = _function_global_assignments(code)
+    if reassigned:
+        fn, names = reassigned
+        said = ", ".join(f"`{n}`" for n in names)
+        return (f"function `{fn}` reassigns {said}, declared outside it: Pine does not compile that (a function may "
+                f"only change its own variables). Do the reassignment inline in the `if` block that calls it, or "
+                f"return the new values from the function and assign them where it is called")
     if not _PINE_OUTPUTS.search(code):
         return ("it shows nothing: no plot, shape, fill, background, bar colour or drawing. Return the whole script, "
                 "with what it draws")

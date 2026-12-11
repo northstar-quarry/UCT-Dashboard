@@ -240,7 +240,10 @@ function optionPair(option) {
  * cannot draw — which is why the descriptor and the renderer landed together.
  */
 export function fieldFromInput(input) {
-  const f = fieldOfInput(input)
+  let f = fieldOfInput(input)
+  // ⭐⭐ PICK ON THE CHART — a Pine `confirm = true` input carries `pick` ('time' | 'price') to its control,
+  // which offers "Pick on chart" beside the value and says "Not set" while there is none
+  if (f && (input.pick === 'time' || input.pick === 'price')) f = { ...f, pick: input.pick }
   // ⭐ SETTINGS PARITY (timeframe) — a setting its document LOCKS (`locked: '<sentence>'`) is shown READ-ONLY
   // at its value with that sentence (`disabled`, the reason every settings surface already renders inert),
   // never as a control that accepts a choice the run would then refuse (`runtimeInputs.withTimeframeInputs`)

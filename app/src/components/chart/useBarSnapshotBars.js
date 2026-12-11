@@ -351,7 +351,7 @@ export function useBarSnapshotBars({
   // ⭐⭐ (2026-12-10, the ticker sweep: a date gone to on a zoomed-out intraday chart showed 494 to 1,152 candles in a view
   // 2,100 to 7,000 bars wide, for good) ...AND A WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS. It is read once and never
   // scrolls back, so the first-paint count was all it ever held. (Not `barCount`: after Origin that is 32,000.)
-  const _windowDepth = viewWindow && isIntraday && !replayCutoff && anchorWidth > 0 ? windowReadRows(rowsLeftOfDate(anchorWidth)) : 0
+  const _windowDepth = viewWindow && isIntraday && !replayCutoff && anchorWidth > 0 ? windowReadRows(rowsLeftOfDate(anchorWidth), !!showExtended) : 0
   const _wantDepth = _isCustomTf ? (_customBaseIntraday ? 5000 : 6000) : barCount
   // ⛔ (a window, `_windowDepth`) ...NEVER MORE THAN AN ANSWERED WINDOW HOLDS: those rows are painted now, and a deeper read
   // of them would fill in after the paint. (The date box's read-ahead and the switch's prepare ask the view's own count.)
@@ -947,7 +947,7 @@ export function useBarSnapshotBars({
       // a row at its press, painted that row's page (468 of the 600 rows a 5m regular-hours view draws) and asked the
       // WHOLE depth here, awaited and never cancelled, for a row the member was passing through. A timeframe press and a
       // custom timeframe (its rows are a resample of the key's) ask the whole depth, as before.
-      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard) })?.catch?.(() => {})
+      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard), ahead: hidden })?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
   }, [_askDeepKey])
