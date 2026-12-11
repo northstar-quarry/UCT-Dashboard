@@ -2,10 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // Mock the IDB import so the hot-pack ingest can be asserted without a real
 // IndexedDB. vi.hoisted lets the mock factory (hoisted to top) reference the spies.
-const { idbImportPack, idbApplyDelta, idbCountKeys } = vi.hoisted(() => ({
-  idbImportPack: vi.fn(), idbApplyDelta: vi.fn(), idbCountKeys: vi.fn(),
+const { idbImportPack, idbApplyDelta, idbCountPresent, sample } = vi.hoisted(() => ({
+  idbImportPack: vi.fn(), idbApplyDelta: vi.fn(), idbCountPresent: vi.fn(async (keys) => keys.length),
+  sample: { syms: Array.from({ length: 64 }, (_, i) => `T${String(i).padStart(2, '0')}`) },
 }))
-vi.mock('../utils/barsIDB', () => ({ idbImportPack, idbApplyDelta, idbCountKeys }))
+vi.mock('../utils/barsIDB', () => ({ idbImportPack, idbApplyDelta, idbCountPresent }))
+// the universe's busiest tickers: the presence probe's sample (64 of them unless a test says otherwise)
+vi.mock('./tickerUniverse', () => ({ ensureTickerUniverse: async () => true, universeSample: (n) => sample.syms.slice(0, n) }))
 let light = false
 vi.mock('./lightPacks', () => ({ packsSkipped: () => light }))
 
@@ -347,7 +350,7 @@ describe('an older tab stamped the version after a delta that skipped chunked re
     localStorage.removeItem(DELTA_PROGRESS_KEY)
     idbApplyDelta.mockReset()
     idbImportPack.mockReset()
-    idbCountKeys.mockReset()
+    idbCountPresent.mockReset(); idbCountPresent.mockImplementation(async (keys) => keys.length)
     idbApplyDelta.mockImplementation(async (entries) => ({ updated: entries.length, skipped: 0, aborted: false }))
     globalThis.fetch = vi.fn(async (url) => (String(url).endsWith('/manifest')
       ? { ok: true, json: async () => manifestAt(version) }
@@ -432,7 +435,7 @@ describe('a light browser (lib/lightPacks.js): the nightly delta, never the shar
     for (const k of [L_CFG.versionKey, L_CFG.seedKey, LAYOUT_STAMP_KEY, DELTA_PROGRESS_KEY]) localStorage.removeItem(k)
     idbApplyDelta.mockReset(); idbApplyDelta.mockResolvedValue({ updated: 1, skipped: 0, aborted: false })
     idbImportPack.mockReset(); idbImportPack.mockResolvedValue({ written: 1, skipped: 0, aborted: false })
-    idbCountKeys.mockReset(); idbCountKeys.mockResolvedValue(3)
+    idbCountPresent.mockReset(); idbCountPresent.mockImplementation(async (keys) => keys.length)
     globalThis.fetch = vi.fn(async (url) => (String(url).endsWith('/manifest')
       ? { ok: true, json: async () => manifest }
       : { ok: true, json: async () => okShard }))
@@ -471,7 +474,7 @@ describe('a light browser (lib/lightPacks.js): the nightly delta, never the shar
     try {
       localStorage.setItem('barspack.version', '2026-11-10')
       localStorage.setItem('barspack.seed', 'abc')
-      idbCountKeys.mockResolvedValue(13000)                           // (its weeks-old copies are all still there)
+      idbCountPresent.mockImplementation(async (keys) => keys.length)   // (its weeks-old copies are all still there)
       for (const on of [true, false]) {
         light = on
         vi.resetModules()
@@ -508,23 +511,38 @@ describe('a light browser (lib/lightPacks.js): the nightly delta, never the shar
   })
 })
 
-describe('_packDataPresent — verify the pre-seed before trusting the stamp', () => {
-  beforeEach(() => { idbCountKeys.mockReset() })
+describe('_packDataPresent — verify the pre-seed before trusting the stamp (asked by name: a sample of presence keys)', () => {
+  const ALL = sample.syms.slice()
+  beforeEach(() => { idbCountPresent.mockReset(); sample.syms = ALL.slice() })
+  const holding = (n) => async (keys) => Math.min(n, keys.length)
 
-  it('is FALSE when the stored key count is far below the manifest ticker_count', async () => {
-    idbCountKeys.mockResolvedValue(100)          // 100 of 1000 = 10% → evicted / dead-stamped
-    expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 1000 })).toBe(false)
+  it('a WHOLE store is present: the stamp is trusted, nothing re-ingests', async () => {
+    idbCountPresent.mockImplementation(holding(64))
+    expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 13000 })).toBe(true)
+    expect(idbCountPresent.mock.calls[0][0], 'the sample keys, by name').toEqual(ALL.map((s) => `${s}_D`))
   })
 
-  it('is TRUE when the store holds most of the universe', async () => {
-    idbCountKeys.mockResolvedValue(900)          // 90% present → trust the stamp, skip
-    expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 1000 })).toBe(true)
+  it('a HALF-EVICTED store (fewer than half the sample present) is MISSING: re-ingested', async () => {
+    idbCountPresent.mockImplementation(holding(31))
+    expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 13000 })).toBe(false)
+    idbCountPresent.mockImplementation(holding(0))
+    expect(await _packDataPresent({ presenceSuffix: '_5' }, { ticker_count: 13000 })).toBe(false)
   })
 
-  it('is TRUE (does not force churn) when it cannot verify — no ticker_count', async () => {
-    idbCountKeys.mockResolvedValue(0)
+  it('half the sample or more is present (some names a pack never carried)', async () => {
+    idbCountPresent.mockImplementation(holding(32))
+    expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 13000 })).toBe(true)
+  })
+
+  it('unverified is present (never a needless re-download): no ticker_count, no universe, a failed read', async () => {
+    idbCountPresent.mockImplementation(holding(0))
     expect(await _packDataPresent({ presenceSuffix: '_D' }, {})).toBe(true)
-    expect(idbCountKeys).not.toHaveBeenCalled()  // short-circuits before the probe
+    expect(idbCountPresent).not.toHaveBeenCalled()
+    sample.syms = []
+    expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 13000 })).toBe(true)
+    sample.syms = ALL.slice()
+    idbCountPresent.mockRejectedValue(new Error('read failed'))
+    expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 13000 })).toBe(true)
   })
 })
 

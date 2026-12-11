@@ -32,7 +32,8 @@
  * total outage.
  */
 import { afterFirstChartPaint } from './firstChartPaint'
-import { idbApplyDelta, idbCountKeys } from '../utils/barsIDB'
+import { idbApplyDelta, idbCountPresent } from '../utils/barsIDB'
+import { ensureTickerUniverse, universeSample } from './tickerUniverse'
 import { RECORD_LAYOUT_COLUMNAR } from '../utils/barsIDBChunks'
 import { decodeShardPayload } from './barsPackShard'
 import { packsSkipped } from './lightPacks'
@@ -204,18 +205,23 @@ function _connectionTooCostly() {
   return false
 }
 
-// Is the pack's pre-seed actually in IDB? The universe pack seeds one
-// `${sym}${cfg.presenceSuffix}` key per ticker, so a stored count well below the
-// manifest's ticker_count means the pre-seed is gone (a stamped-but-failed ingest, or
-// eviction) even though the localStorage version stamp still says "done". In that case
-// the caller re-ingests instead of trusting the stamp. Probe failures / no ticker_count
-// return true (don't force a needless re-download).
+// Is the pack's pre-seed actually in IDB? A stamped pack whose pre-seed is gone (a stamped-but-failed ingest, or eviction)
+// must re-ingest even though the localStorage version stamp still says "done". Probe failures / no ticker_count return true
+// (don't force a needless re-download).
+// ⭐ (2026-12-12) ASKED BY NAME: the PRESENCE_SAMPLE busiest tickers of the universe (every pack carries them), their
+// `${sym}${cfg.presenceSuffix}` keys counted in one readonly transaction (barsIDB.idbCountPresent). Fewer than half of
+// them present means the pre-seed is gone; half or more, present. (It walked the whole store before: ~30 s of IndexedDB on a
+// profile holding the history lake.) No universe to ask by: unverified, so present.
+export const PRESENCE_SAMPLE = 64
 export async function _packDataPresent(cfg, manifest) {
   const expected = Number(manifest && manifest.ticker_count) || 0
   if (!cfg.presenceSuffix || expected <= 0) return true
   try {
-    const have = await idbCountKeys(cfg.presenceSuffix)
-    return have >= expected * PACK_PRESENCE_MIN_FRACTION
+    await ensureTickerUniverse()
+    const syms = universeSample(PRESENCE_SAMPLE)
+    if (!syms.length) return true
+    const have = await idbCountPresent(syms.map((s) => `${s}${cfg.presenceSuffix}`))
+    return have >= syms.length * PACK_PRESENCE_MIN_FRACTION
   } catch { return true }
 }
 

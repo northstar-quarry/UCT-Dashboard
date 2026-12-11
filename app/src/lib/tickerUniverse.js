@@ -259,6 +259,13 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
   return rows.slice(0, k).map((r) => r.s)
 }
 
+/** (2026-12-12, the pack presence probe) The `n` busiest tickers of the cap universe (popularity, 1 = busiest), [] while no
+ *  list is held. Every bars pack carries them, so a sample of their keys says whether a pack's pre-seed is in the store. */
+export function universeSample(n = 64) {
+  if (!_cap || !(n > 0)) return []
+  return [..._cap].sort((a, b) => ((_pop.get(a) || Infinity) - (_pop.get(b) || Infinity)) || (a < b ? -1 : a > b ? 1 : 0)).slice(0, n)
+}
+
 /** Tests: forget the list (and, with `cache`, this browser's copy). */
 export function __resetTickerUniverseForTests({ cache = true } = {}) {
   _list = null; _set = null; _loading = null; _checkedAt = 0; _v = null; _pop = new Map()
