@@ -34,6 +34,25 @@ export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 export const TOUCH_TIER_QUERY = '(max-width: 1024px), (pointer: coarse)'
 /** The most shadows a board holds (each one a second chart's canvases, ~25-40 MB at DPR 2). */
 export const MAX_SHADOWS = 2
+/**
+ * ⭐ (2026-12-11) ...UNLESS THE BOARD HAS MORE CHARTS, UP TO BOARD_SHADOWS_MAX: a board of 3 or 4 charts gives each its own
+ * (`boardShadowCap`). With 2 on a board of four linked charts, a press flipped two and switched the other two the normal
+ * way, in the press. Measured (rig, production build, the same 48 tickers each way, each arm first once, PC load ~40%):
+ * 37 of 48 presses within 60 ms with 4 against 11 of 48 with 2, the same ticker 12-16 ms faster at the median. The cost
+ * is the extra hidden charts' canvases: +33-35 MB each in Chrome after garbage collection (8-chart blocks, 2 -> 8).
+ * A board of 5 or more charts keeps MAX_SHADOWS, and so does a device that reports BOARD_SHADOWS_MIN_DEVICE_GB of memory
+ * or less (navigator.deviceMemory; one that reports none is not limited by it).
+ */
+export const BOARD_SHADOWS_MAX = 4
+export const BOARD_SHADOWS_MIN_DEVICE_GB = 4
+/** The shadows a board of `charts` charts may hold (the measurement key above, when set, wins). */
+export function boardShadowCap(charts, nav = globalThis.navigator) {
+  const cap = shadowCap()
+  if (cap !== MAX_SHADOWS) return cap
+  const gb = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null
+  if (gb != null && gb <= BOARD_SHADOWS_MIN_DEVICE_GB) return MAX_SHADOWS
+  return Number.isInteger(charts) && charts > MAX_SHADOWS && charts <= BOARD_SHADOWS_MAX ? charts : MAX_SHADOWS
+}
 // ⛔ MEASUREMENT ONLY (lead ruling, 2026-12-02): localStorage `uct.maxShadows.measure` = 3..16 raises the cap for THIS
 // browser so the speed rig can read heap and canvases with more buffered widgets. No product code writes the key; without
 // it (or with anything else in it) the cap is MAX_SHADOWS. Read once per page load.
@@ -72,13 +91,14 @@ export function __setDoubleBufferForTests(v) { _flag = v === null || v === undef
 // ─── the board's shadow budget ─────────────────────────────────────────────────────────────────────────────────
 const _held = new WeakMap()   // scope (an object: the board's group store) -> Set of owners holding a shadow
 const _NO_SCOPE = {}
-/** Take one of the board's MAX_SHADOWS shadows for `owner`. Returns the release, or null when the board has none
- *  left (that chart stays single-buffered). Taking it again for the same owner returns a release too. */
-export function acquireShadow(scope, owner) {
+/** Take one of the board's shadows for `owner` (`charts`: the charts the board holds now, `boardShadowCap`). Returns the
+ *  release, or null when the board has none left (that chart stays single-buffered). Taking it again for the same owner
+ *  returns a release too. A board that grows past the cap keeps the shadows already taken; a new one is refused. */
+export function acquireShadow(scope, owner, { charts = null } = {}) {
   const s = scope && typeof scope === 'object' ? scope : _NO_SCOPE
   let set = _held.get(s)
   if (!set) { set = new Set(); _held.set(s, set) }
-  if (!set.has(owner) && set.size >= shadowCap()) return null
+  if (!set.has(owner) && set.size >= boardShadowCap(charts)) return null
   set.add(owner)
   return () => { set.delete(owner) }
 }
