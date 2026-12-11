@@ -33,7 +33,7 @@
  */
 import { afterFirstChartPaint } from './firstChartPaint'
 import { idbApplyDelta, idbCountPresent } from '../utils/barsIDB'
-import { ensureTickerUniverse, universeSample } from './tickerUniverse'
+import { cachedUniverseSample } from './tickerUniverse'
 import { RECORD_LAYOUT_COLUMNAR } from '../utils/barsIDBChunks'
 import { decodeShardPayload } from './barsPackShard'
 import { packsSkipped } from './lightPacks'
@@ -92,7 +92,9 @@ const PACK_LIGHT = {
 const PACK_BREADTH = {
   base: '/api/breadthpack', versionKey: 'breadthpack.version', seedKey: 'breadthpack.seed',
   ingestBatchSize: 20, ingestYield: true, replaceIfNewer: true,
-  presenceSuffix: '_D',
+  // (review of #4854, M1) its OWN series are the presence sample (the manifest's `sample`), never the stock universe: a light
+  // browser holds no daily pack, and a stock sample would call its breadth pack missing on every load
+  presenceSuffix: '_D', presenceFrom: 'manifest',
 }
 const PACK_INTRADAY = {
   base: '/api/intradaypack', versionKey: 'intradaypack.version', seedKey: 'intradaypack.seed',
@@ -208,17 +210,26 @@ function _connectionTooCostly() {
 // Is the pack's pre-seed actually in IDB? A stamped pack whose pre-seed is gone (a stamped-but-failed ingest, or eviction)
 // must re-ingest even though the localStorage version stamp still says "done". Probe failures / no ticker_count return true
 // (don't force a needless re-download).
-// ⭐ (2026-12-12) ASKED BY NAME: the PRESENCE_SAMPLE busiest tickers of the universe (every pack carries them), their
-// `${sym}${cfg.presenceSuffix}` keys counted in one readonly transaction (barsIDB.idbCountPresent). Fewer than half of
-// them present means the pre-seed is gone; half or more, present. (It walked the whole store before: ~30 s of IndexedDB on a
-// profile holding the history lake.) No universe to ask by: unverified, so present.
+// ⭐ (2026-12-12) ASKED BY NAME: PRESENCE_SAMPLE names the pack must hold, their `${sym}${cfg.presenceSuffix}` keys counted
+// in one readonly transaction (barsIDB.idbCountPresent). Fewer than half of them present means the pre-seed is gone; half
+// or more, present. (It walked the whole store before: ~30 s of IndexedDB on a profile holding the history lake.)
+//   * the daily and intraday packs: the universe's busiest tickers, from what this browser already holds
+//     (cachedUniverseSample: never a fetch here);
+//   * a pack whose config says `presenceFrom: 'manifest'` (breadth): its own series, the manifest's `sample`.
+// Nothing to ask by (no copy of the universe, a manifest without a sample): unverified, so present.
 export const PRESENCE_SAMPLE = 64
+export function _presenceSample(cfg, manifest) {
+  if (cfg.presenceFrom === 'manifest') {
+    const m = manifest && Array.isArray(manifest.sample) ? manifest.sample : []
+    return m.filter((x) => typeof x === 'string' && x).slice(0, PRESENCE_SAMPLE)
+  }
+  return cachedUniverseSample(PRESENCE_SAMPLE)
+}
 export async function _packDataPresent(cfg, manifest) {
   const expected = Number(manifest && manifest.ticker_count) || 0
   if (!cfg.presenceSuffix || expected <= 0) return true
   try {
-    await ensureTickerUniverse()
-    const syms = universeSample(PRESENCE_SAMPLE)
+    const syms = _presenceSample(cfg, manifest)
     if (!syms.length) return true
     const have = await idbCountPresent(syms.map((s) => `${s}${cfg.presenceSuffix}`))
     return have >= syms.length * PACK_PRESENCE_MIN_FRACTION

@@ -265,6 +265,15 @@ export function universeSample(n = 64) {
   if (!_cap || !(n > 0)) return []
   return [..._cap].sort((a, b) => ((_pop.get(a) || Infinity) - (_pop.get(b) || Infinity)) || (a < b ? -1 : a > b ? 1 : 0)).slice(0, n)
 }
+/** (review of #4854, L2) ...from what this browser already holds (memory, else its saved copy): NEVER a fetch, so a pack's
+ *  presence probe adds no request on a first open and nothing that can hang the pack's lock. [] when neither is held. */
+export function cachedUniverseSample(n = 64) {
+  if (!_cap) {
+    const c = _readCache()
+    if (c) { _adopt(c.symbols, c.pop); _checkedAt = Number(c.at) || 0; _v = c.v ?? null }
+  }
+  return universeSample(n)
+}
 
 /** Tests: forget the list (and, with `cache`, this browser's copy). */
 export function __resetTickerUniverseForTests({ cache = true } = {}) {

@@ -8,11 +8,11 @@ const { idbImportPack, idbApplyDelta, idbCountPresent, sample } = vi.hoisted(() 
 }))
 vi.mock('../utils/barsIDB', () => ({ idbImportPack, idbApplyDelta, idbCountPresent }))
 // the universe's busiest tickers: the presence probe's sample (64 of them unless a test says otherwise)
-vi.mock('./tickerUniverse', () => ({ ensureTickerUniverse: async () => true, universeSample: (n) => sample.syms.slice(0, n) }))
+vi.mock('./tickerUniverse', () => ({ cachedUniverseSample: (n) => sample.syms.slice(0, n) }))
 let light = false
 vi.mock('./lightPacks', () => ({ packsSkipped: () => light }))
 
-import { decodeShardPayload, _shardIdx, _ingestHotPack, _ingestFull, _packDataPresent, _oneWindowAtATime, _run, packLock, LAYOUT_STAMP_KEY, afterFirstChartPaint, markFirstChartPaint, __resetFirstChartPaint, FIRST_CHART_PAINT_EVENT, DELTA_PROGRESS_KEY, DELTA_PROGRESS_LAYOUT } from './barsPackClient'
+import { _presenceSample, decodeShardPayload, _shardIdx, _ingestHotPack, _ingestFull, _packDataPresent, _oneWindowAtATime, _run, packLock, LAYOUT_STAMP_KEY, afterFirstChartPaint, markFirstChartPaint, __resetFirstChartPaint, FIRST_CHART_PAINT_EVENT, DELTA_PROGRESS_KEY, DELTA_PROGRESS_LAYOUT } from './barsPackClient'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -532,6 +532,21 @@ describe('_packDataPresent — verify the pre-seed before trusting the stamp (as
   it('half the sample or more is present (some names a pack never carried)', async () => {
     idbCountPresent.mockImplementation(holding(32))
     expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 13000 })).toBe(true)
+  })
+
+  // (review of #4854, M1) a light browser holds no daily pack: breadth asks for ITS OWN series, never the stock universe
+  it("M1 breadth asks for its own series (the manifest's sample): a light browser with breadth and few stocks is present", async () => {
+    const BREADTH = { presenceSuffix: '_D', presenceFrom: 'manifest' }
+    const series = Array.from({ length: 40 }, (_, i) => `NYSE:B${i}`)
+    const held = new Set([...series.map((s) => `${s}_D`), 'T00_D', 'T01_D'])   // breadth whole, two stocks
+    idbCountPresent.mockImplementation(async (keys) => keys.filter((k) => held.has(k)).length)
+    expect(_presenceSample(BREADTH, { sample: series })).toEqual(series)
+    expect(await _packDataPresent(BREADTH, { ticker_count: 300, sample: series })).toBe(true)
+    expect(idbCountPresent.mock.calls.at(-1)[0], 'its own series, by name').toEqual(series.map((s) => `${s}_D`))
+    // CONTROL: the daily pack on the same browser (two stocks of 64) is missing
+    expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 13000 })).toBe(false)
+    // a manifest without a sample: unverified, so present
+    expect(await _packDataPresent(BREADTH, { ticker_count: 300 })).toBe(true)
   })
 
   it('unverified is present (never a needless re-download): no ticker_count, no universe, a failed read', async () => {
