@@ -85,6 +85,16 @@ log = logging.getLogger("api.services.ingest_runtime")
 #: The bar_stream owner every web client's channels are held under.
 REMOTE_OWNER = "remote"
 SNAPSHOT_LOOKBACK_MIN = float(os.environ.get("INGEST_SNAPSHOT_LOOKBACK_MIN", "15"))
+#: (2026-12-11) A closed bucket built only from a seed's vendor REST minutes that ENDED this long before the client added
+#: its key (in trade time: the symbol's high-water mark then) is not in that key's snapshot or re-offers: the client holds
+#: it already, as the live AM sum (bar_broadcaster.snapshot_bars `skip_seeded_before_ms`).
+SNAPSHOT_SKIP_SEEDED_LAG_MS = int(float(os.environ.get("INGEST_SNAPSHOT_SKIP_SEEDED_LAG_S", "45")) * 1000)
+
+
+def snapshot_skip_seeded_enabled() -> bool:
+    """Kill switch (default on): STREAM_SNAPSHOT_SKIP_SEEDED_ENABLED=0 sends every closed bucket again, as before. Read on
+    each snapshot, so a variable set on the service takes effect without a deploy."""
+    return (os.environ.get("STREAM_SNAPSHOT_SKIP_SEEDED_ENABLED", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 # 16 (was 4): with coverage a charted symbol's open bucket waits for its seed, so after a
 # vendor reconnect (every chart symbol at once) the seeds must not queue for tens of seconds.
 SEED_WORKERS = max(1, int(os.environ.get("INGEST_SEED_WORKERS", "16")))
@@ -239,6 +249,7 @@ class IngestRuntime:
         self._key_routes: dict = {}              # (sym, key) -> [client]
         self._sym_routes: dict = {}              # sym -> [client]
         self._client_view: dict = {}             # client_id -> (keys, syms) already snapshotted
+        self._added_ref: dict = {}               # (client_id, sym, key) -> the symbol's trade-time mark when it was added
         self._price_dirty: set = set()
         self._price_sent: dict = {}              # (client_id, sym) -> last price dict offered
         self._pool: Optional[ThreadPoolExecutor] = None
@@ -275,7 +286,7 @@ class IngestRuntime:
         self._wm_grouped_fetcher = grouped_fetcher
         self._wm_route_ok: dict = {}
         self.counters = {"bars_routed": 0, "bars_unrouted": 0, "bars_superseded": 0,
-                         "prices_offered": 0, "snapshot_bars": 0, "snapshots": 0,
+                         "prices_offered": 0, "snapshot_bars": 0, "snapshots": 0, "snapshot_seeded_skipped": 0,
                          "forgets": 0, "seeds_started": 0, "seeds_applied": 0,
                          "seed_errors": 0, "reseeds": 0, "upstream_changes": 0,
                          "bars_invalid": 0, "prices_invalid": 0, "keys_without_channels": 0,
@@ -385,6 +396,8 @@ class IngestRuntime:
         gone_keys = old_keys - keys
         if gone_keys:
             self._wm_forget(lambda c, s, k: c == cid and (s, k) in gone_keys)
+            for sk in gone_keys:
+                self._added_ref.pop((cid,) + tuple(sk), None)
         for sym in old_syms - syms:
             self._price_sent.pop((cid, sym), None)
         self._reindex()
@@ -397,7 +410,8 @@ class IngestRuntime:
         for sym, key in added:
             tf, sess = fp.KEY_SPEC[key]
             held = sym in self._seed_hold and self._holding(sym)
-            for bar in self.bc.snapshot_bars(sym, tf, sess, lookback_ms=self.lookback_ms):
+            self._added_ref[(cid, sym, key)] = self.bc.hwm_ms(sym)
+            for bar in self._snapshot_for(cid, sym, key, tf, sess):
                 if held and not bar.get("final"):
                     continue                  # partial: the seed's _reoffer sends it
                 if buf.offer_bar(sym, key, bar, bool(bar.get("final"))) is fp.Offer.STALLED:
@@ -406,11 +420,26 @@ class IngestRuntime:
         for sym in sorted(syms - old_syms):
             self._offer_price(client, sym)
 
+    def _snapshot_for(self, cid, sym: str, key, tf: str, sess: str) -> list:
+        """`sym`/`key`'s snapshot for client `cid`: without the old seeded-only closed buckets (snapshot_skip_seeded_enabled)."""
+        skip = None
+        if snapshot_skip_seeded_enabled():
+            ref = self._added_ref.get((cid, sym, key))
+            if ref is not None:
+                skip = int(ref) - SNAPSHOT_SKIP_SEEDED_LAG_MS
+        stats: dict = {}
+        bars = self.bc.snapshot_bars(sym, tf, sess, lookback_ms=self.lookback_ms, skip_seeded_before_ms=skip, stats=stats)
+        if stats.get("seeded_skipped"):
+            self.counters["snapshot_seeded_skipped"] += stats["seeded_skipped"]
+        return bars
+
     def client_gone(self, client) -> None:
         cid = client.client_id
         if self._routes.get(cid) is client:
             del self._routes[cid]
             self._client_view.pop(cid, None)
+            for k in [k for k in self._added_ref if k[0] == cid]:
+                del self._added_ref[k]
             self._wm_forget(lambda c, s, k: c == cid)
             self._wm_last.pop(cid, None)
             for k in [k for k in self._price_sent if k[0] == cid]:
@@ -910,9 +939,8 @@ class IngestRuntime:
             if not targets:
                 continue
             tf, sess = fp.KEY_SPEC[key]
-            bars = self.bc.snapshot_bars(s, tf, sess, lookback_ms=self.lookback_ms)
             for client in targets:
-                for bar in bars:
+                for bar in self._snapshot_for(client.client_id, s, key, tf, sess):
                     if client.buffer.offer_bar(s, key, bar, bool(bar.get("final"))) is fp.Offer.STALLED:
                         break
                     self.counters["seed_reoffers"] += 1

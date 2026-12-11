@@ -167,7 +167,7 @@ _STRAGGLER_MS = 2_000
 
 class _Minute:
     """One minute of one symbol. Prices are None until an eligible print/bar."""
-    __slots__ = ("o", "o_ts", "h", "l", "c", "c_ts", "v", "last_ts", "auth", "seeded")
+    __slots__ = ("o", "o_ts", "h", "l", "c", "c_ts", "v", "last_ts", "auth", "seeded", "seed_only")
 
     def __init__(self):
         self.o = None
@@ -180,6 +180,9 @@ class _Minute:
         self.last_ts = None   # unix ms of the latest T trade seen for this minute
         self.auth = False     # True = AM / completed-REST bar (T can no longer change it)
         self.seeded = False   # True = a REST partial covered this minute's start (coverage)
+        # True = the minute is the vendor's REST 1-min bar a SEED wrote, and nothing the live feed saw (an AM, a trade)
+        # has touched it since (snapshot_bars `skip_seeded_before_ms`)
+        self.seed_only = False
 
 
 def _default_tape_probe(sym: str, at_ms: int) -> bool:
@@ -352,8 +355,29 @@ class BarBroadcaster:
             except Exception as e:
                 _logger.warning("[bar_broadcaster] on_first_subscribe(%s) failed: %s", sym, e)
 
+    def hwm_ms(self, sym: str) -> Optional[int]:
+        """The symbol's trade-time high-water mark (unix ms), or None."""
+        with self._lock:
+            return self._hwm.get(sym.upper())
+
+    def _seed_only_bucket(self, sym: str, k: str, start: int) -> bool:
+        """Every minute of bucket `start` that holds anything is the vendor's REST bar a seed wrote (see snapshot_bars)."""
+        mins = self._minutes.get(sym) or {}
+        tf, sess = _KEY_SPEC[k]
+        _, end = tv_bucket_bounds(start, tf, sess)
+        seen = False
+        for m in range(start, end, _MINUTE_MS):
+            st = mins.get(m)
+            if st is None or (st.o is None and not st.v):
+                continue
+            if not st.seed_only:
+                return False
+            seen = True
+        return seen
+
     def snapshot_bars(self, sym: str, tf: str, session: str = "rth",
-                      lookback_ms: int = 15 * _MINUTE_MS) -> list:
+                      lookback_ms: int = 15 * _MINUTE_MS, skip_seeded_before_ms: Optional[int] = None,
+                      stats: Optional[dict] = None) -> list:
         """stream-ingest (PR4b): what a (re)connecting feed client must get for (sym, tf).
 
         Every bucket the minute map can derive whose END is within `lookback_ms` of
@@ -362,7 +386,16 @@ class BarBroadcaster:
         final=True). A stalled client lost its pending frames, late-AM corrections
         of closed buckets among them, so the developing bucket alone is not enough
         (PR3 review): a correction lands within seconds of its minute, and a client
-        reconnects within seconds, so 15 minutes covers it many times over."""
+        reconnects within seconds, so 15 minutes covers it many times over.
+
+        ⛔ (2026-12-11, the market-hours sweep: 45 chart switches saw a closed bucket of TODAY change volume 0.2-2.5 s after
+        their first paint, 1-95%, four of them DOWN) `skip_seeded_before_ms`: a CLOSED bucket every minute of which is the
+        vendor's REST 1-min bar a seed wrote (`_Minute.seed_only`: no AM, no trade of the live feed since), and which ENDED
+        at or before this time, is not sent. The client holds that bucket already, from /api/bars or the device's minute
+        frames, and both carry the live AM sum: the seeded vendor aggregate (late and corrected prints included) arrived
+        as a second, different truth that replaced it on screen. During the session the live AM sum is shown
+        consistently; the late prints reach every copy with the nightly settle. A bucket that closed later, or that the
+        live feed touched, is sent as before. `stats['seeded_skipped']` counts what was left out."""
         su = sym.upper()
         k = _key_for(tf, session)
         tfx, sess = _KEY_SPEC[k]
@@ -375,11 +408,18 @@ class BarBroadcaster:
             starts = sorted({tv_bucket_bounds(m, tfx, sess)[0] for m in mins})
             out = []
             for st in starts:
-                if tv_bucket_bounds(st, tfx, sess)[1] <= floor:
+                end = tv_bucket_bounds(st, tfx, sess)[1]
+                if end <= floor:
                     continue
                 b = self._derive(su, k, st)
-                if b is not None:
-                    out.append(b)
+                if b is None:
+                    continue
+                if (skip_seeded_before_ms is not None and b.get("final") and end <= skip_seeded_before_ms
+                        and self._seed_only_bucket(su, k, st)):
+                    if stats is not None:
+                        stats["seeded_skipped"] = stats.get("seeded_skipped", 0) + 1
+                    continue
+                out.append(b)
             return out
 
     def unsubscribe(self, sym: str, tf: str, q: asyncio.Queue, session: str = "rth") -> None:
@@ -882,6 +922,7 @@ class BarBroadcaster:
         if st.auth:
             st.last_ts = t if st.last_ts is None else max(st.last_ts, t)
             return None   # the AM / completed REST bar for this minute already includes it
+        st.seed_only = False   # the live feed saw this minute
         self._fold_trade(st, t, p, s, hl_ok, last_ok, vol_ok)
         return m
 
@@ -920,6 +961,7 @@ class BarBroadcaster:
             st.o, st.h, st.l, st.c, st.v = bar["o"], bar["h"], bar["l"], bar["c"], bar["v"]
             st.o_ts, st.c_ts = m, m + _MINUTE_MS - 1
             st.auth = True
+            st.seed_only = bool(from_seed)
             # An AM means the minute is over in trade time; a seed only proves it began.
             self._bump_hwm(sym, m if from_seed else m + _MINUTE_MS - 1)
         else:
