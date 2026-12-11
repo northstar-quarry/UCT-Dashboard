@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Picture door round 5 (feat/picture-render-compare, 2026-12-11): a picture build is rendered on the chart's bars by its own self-check engine and compared with the member's picture in ONE vision call (flagged, bounded by the turn, the better build kept); a JavaScript program whose output the browser would refuse, or that draws nothing, is repaired before it ships; one side of a bull / bear pair is a check sent to the one repair. Every rule, broken once, must turn its rail red. The rails need quickjs (requirements.txt).",
+ "about": "Picture door round 5 (feat/picture-render-compare, 2026-12-11): a picture build is rendered on the chart's bars by its own self-check engine and compared with the member's picture in ONE vision call (flagged, bounded by the turn, the better build kept); a JavaScript program whose output the browser would refuse, or that draws nothing, is repaired before it ships; one side of a bull / bear pair is a check sent to the one repair. Every rule, broken once, must turn its rail red. The rails need quickjs (requirements.txt). (2026-12-11, round 6) P3, P4, P5 and P10 repointed at the text round 6 left; P14 removed: a Pine script that draws objects is now rendered with the bundle's placed drawings (picture-round6.json S9, S10 hold that rule).",
  "mutants": [
   {
    "id": "P1",
@@ -22,15 +22,15 @@
    "id": "P3",
    "mutant": "the both-sides check is not sent to the one repair",
    "file": "api/services/definition_conversation.py",
-   "from": "        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides",
-   "to": "        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)",
+   "from": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides\n                    + unshown)",
+   "to": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)\n                    + unshown)",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_one_repair_carries_the_missing_side"
   },
   {
    "id": "P4",
    "mutant": "the comparer's differences are not sent to the one repair",
    "file": "api/services/definition_conversation.py",
-   "from": "        findings += pc.findings(diff)",
+   "from": "        findings += compared",
    "to": "        findings += []",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_differences_go_to_the_one_repair"
   },
@@ -38,8 +38,8 @@
    "id": "P5",
    "mutant": "the compare is made when its repair would not fit the turn",
    "file": "api/services/definition_conversation.py",
-   "from": "        diff = compare(result) if callable(compare) and not stopped and another_call_fits() else None",
-   "to": "        diff = compare(result) if callable(compare) and not stopped else None",
+   "from": "        diff = (compare(result) if callable(compare) and not agreed and not stopped and another_call_fits()",
+   "to": "        diff = (compare(result) if callable(compare) and not agreed and not stopped",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_no_compare_is_made_when_its_repair_would_not_fit"
   },
   {
@@ -78,7 +78,7 @@
    "id": "P10",
    "mutant": "a Pine build is not rendered (no pane of its own)",
    "file": "api/services/picture_compare.py",
-   "from": "        meta[\"pane\"] = \"own\"",
+   "from": "        meta[\"pane\"] = \"own\"                           # the bundle's word for a pane of its own",
    "to": "        meta[\"pane\"] = \"pane\"",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pine_build_is_rendered_through_the_door_verify_engine"
   },
@@ -105,14 +105,6 @@
    "from": "        if not outs and not drawings:",
    "to": "        if False:",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_an_output_the_browser_would_refuse"
-  },
-  {
-   "id": "P14",
-   "mutant": "a Pine script that draws objects is rendered without them",
-   "file": "api/services/picture_compare.py",
-   "from": "    if not isinstance(source, str) or not source.strip() or _PINE_DRAWS.search(source) or not dve.available():",
-   "to": "    if not isinstance(source, str) or not source.strip() or not dve.available():",
-   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pine_build_is_rendered_through_the_door_verify_engine"
   },
   {
    "id": "P15",
