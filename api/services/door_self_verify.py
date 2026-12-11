@@ -1078,12 +1078,26 @@ _NAMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:-\s*)?(%|(?:percent|
 #: its 20 EMA" (an average of another series)
 _VOLUME_AVG_ASK = re.compile(r"(?<!balance\s)\bvolume\b\s+(?:is\s+|was\s+)?(?:above|below|over|under|greater|less|higher|"
                              r"lower|at\s+least|more\s+than)\b[^.;]{0,80}(?<!not\s)\b(?:average|avg|sma|ema|mean)\b|"
-                             r"\baverage\s+(?:daily\s+)?volume\b", re.I)
+                             r"\baverage\s+(?:daily\s+)?volume\b(?!\s+per\b)", re.I)   # ("average volume PER trade": another measure)
 #: a number the member is moving AWAY from ("12% instead of 8%", "from 8% to 12%"): never required
 _OLD_VALUE = re.compile(r"(?:instead\s+of|rather\s+than|\bfrom|\bwas|\bnot)\s+$", re.I)
 _VOLUME_AVG_BUILT = re.compile(r"(?:sma|ema|rma|wma|average|avg|mean)\w*\s*\(\s*['\"]?(?:bar\.)?volume\b|"
                                r"\"name\":\s*\"(?:sma|ema|rma|wma)\",\s*\"args\":\s*\[\{\"type\":\s*\"series\",\s*"
                                r"\"name\":\s*\"volume\"", re.I)
+
+
+def _volume_alias_averaged(text: str) -> bool:
+    """(the FTD build: `v = bar.symbol('SPY', 'volume')` then `bar.ta.sma('v', ...)`) an average of a NAME the build
+    gave to volume, in Pine (`vol = volume`, `ta.sma(vol, 50)`) or JavaScript (`bar.ta.sma('v', ...)`)."""
+    names = set(re.findall(r"\b([A-Za-z_]\w*)\s*:?=\s*[^=\n;]{0,60}?\bvolume\b", text))
+    # a JavaScript series the build stores volume under (`bar.set('sv', v)`, then `bar.ta.sma('sv', 50)`)
+    for key, expr in re.findall(r"bar\.set\(\s*['\"](\w+)['\"]\s*,\s*([^)]*)\)", text):
+        if re.search(r"\bvolume\b", expr) or any(re.search(rf"\b{re.escape(n)}\b", expr) for n in names):
+            names.add(key)
+    for name in names:
+        if re.search(rf"(?:sma|ema|rma|wma|average|avg|mean)\w*\s*\(\s*['\"]?{re.escape(name)}\b", text, re.I):
+            return True
+    return False
 
 
 def _number_spellings(value: float, unit: str) -> List[str]:
@@ -1097,11 +1111,13 @@ def _number_spellings(value: float, unit: str) -> List[str]:
     if u in ("%", "percent", "pct"):
         out |= {fmt(value / 100), fmt(1 + value / 100), fmt(1 - value / 100)}
     elif u.startswith("week"):
-        out.add(fmt(value * 5))
+        # (event_memory-019 "52-week high" written as highest(high, 252): weeks as trading-year bars, too)
+        out |= {fmt(value * 5), fmt(round(value * 252 / 52))}
     elif u.startswith("month"):
         out.add(fmt(value * 21))
     elif u.startswith("year"):
-        out.add(fmt(value * 252))
+        # (2026-12-11, session_seasonal-029 "the last 20 years" written as a start year, 2006) daily bars or the year
+        out |= {fmt(value * 252), fmt(_dt.date.today().year - value)}
     return sorted(out)
 
 
@@ -1114,7 +1130,7 @@ def missing_conditions(built: Any, message: Any) -> List[Finding]:
         text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
         if not words or not text:
             return []
-        if _VOLUME_AVG_ASK.search(words) and not _VOLUME_AVG_BUILT.search(text):
+        if _VOLUME_AVG_ASK.search(words) and not (_VOLUME_AVG_BUILT.search(text) or _volume_alias_averaged(text)):
             return [Finding("condition-missing", "volume-average", "the average of volume the member named in a "
                                                                    "condition is not in the build")]
         for m in _NAMED_NUMBER.finditer(words):

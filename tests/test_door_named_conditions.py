@@ -36,6 +36,7 @@ def test_IT_FINDS_a_named_number_with_its_unit_missing(old, new, named):
 
 @pytest.mark.parametrize("words,built", [
     ("the 10-week average", "ta.sma(close, 50)"),                 # weeks as daily bars
+    ("after each new 52-week high", "highest(high, 252)"),        # weeks as trading-year bars
     ("up at least 2 percent", "close >= close[1] * 1.02"),
     ("down 0.5%", "close <= close[1] * 0.995"),
     ("a 20-day high", "input.int(20, 'Lookback')"),               # a setting's default
@@ -53,6 +54,8 @@ def test_CONTROLS_each_spelling_of_a_named_number(words, built):
     ("Only show swings bigger than 12% instead of 8%", "const pct = 12"),                       # the old value
     ("change it from 8% to 12%", "const pct = 12"),
     ("compute a rolling median of volume over 50 bars (not average)", "median('volume', 50)"),
+    # (corpus precision pass) "average volume PER TRADE" is another measure; "the last 20 years" as a start year
+    ("Show average volume per trade, or volume per bar range instead", "volume / (high - low)"),
 ])
 def test_CONTROLS_an_average_of_another_series_and_a_value_moved_away_from(words, built):
     assert dsv.missing_conditions(built, words) == []
@@ -64,3 +67,28 @@ def test_THE_FORMULA_LANE_reads_the_patch_ops(monkeypatch):
         {"type": "series", "name": "close"}, {"type": "num", "value": 20}]}}]}], "reply": "Plotted the average."}
     v = dsv.verify_formula(env, "plot the 50 day moving average", {"sym": "SPY", "tf": "D"})
     assert [f.code for f in v.findings] == ["condition-missing"] and "add the missing one" in dsv.repair_note({}, v.findings)
+
+
+def test_CONTROL_the_last_n_years_written_as_a_start_year():
+    import datetime as dt
+    assert dsv.missing_conditions(f"startYear = input.int({dt.date.today().year - 20}, 'Start year')",
+                                  "include only last 20 years") == []
+
+
+def test_CONTROL_volume_averaged_through_a_name_the_build_gave_it():
+    """(gallery bo5c s1, graded 87) `v = bar.symbol('SPY', 'volume')` then `bar.ta.sma('v', ...)`"""
+    js = ("const c = bar.symbol('SPY', 'close'), v = bar.symbol('SPY', 'volume')\n"
+          "const av = bar.ta.sma('v', bar.input.volLen)")
+    assert dsv.missing_conditions(js, "a close down on volume above its 50-day average") == [] or \
+        dsv.missing_conditions(js, "a close down on volume above its 50-day average")[0].key != "volume-average"
+    pine = "vol = volume\navgVol = ta.sma(vol, 50)"
+    assert dsv.missing_conditions(pine, "volume above its 50-day average") == []
+
+
+def test_CONTROL_volume_stored_as_a_series_then_averaged():
+    """(gallery bo5c s2/s4/s5) `v = bar.symbol('SPY', 'volume')`, `bar.set('sv', v)`, `bar.ta.sma('sv', 50)`"""
+    js = "const v = bar.symbol('SPY', 'volume')\nbar.set('sv', v)\nconst vma = bar.ta.sma('sv', 50)"
+    assert dsv.missing_conditions(js, "volume above its 50-day average") == []
+    # and the s3 build, which never averaged volume, is still found
+    s3 = "const v = bar.symbol('SPY', 'volume')\nconst upVol = v > pv\nconst ma = bar.ta.sma('spyC', 50)"
+    assert [f.key for f in dsv.missing_conditions(s3, "volume above its 50-day average")] == ["volume-average"]
