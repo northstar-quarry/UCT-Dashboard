@@ -21,6 +21,10 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     was written by then is never taken back by itself (after a wild first day it may be right): the alert says so.
   * ALL OF A TICKER OR NOTHING: one timeframe refused and nothing of it is written, or its chart would change scale from
     one timeframe to the next.
+  * A DAILY OLDER THAN THE VENDOR'S (`older`): a company that changed its ticker, or a ticker that was another company's.
+    The proof is asked of the days the vendor holds. The days before them take, one by one and backwards, the factor that
+    continues the day after; where that breaks (a gap of more than GAP_DAYS, or ODD_RUN days in a row that fit none)
+    that day and all before it are left as stored.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
 W and M are judged by the repaired daily; what cannot be repaired is refused BY NAME, never skipped in silence.
 
@@ -66,6 +70,9 @@ PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
 UNRESOLVED_SHARE = 0.01
+#: the days older than the vendor's: where their chain back from its first day breaks, and how far a day may be from the
+#: day after it where no other factor comes within as much again (an 8-for-1 is never a day's move; a 2-for-1 can be)
+GAP_DAYS, ODD_RUN, WILD = 45, 5, 1.0
 INTRADAY = ("1", "5", "15", "30", "60")
 #: calendar days of one vendor read, about one 50k-row page
 _SPAN = {"1": 25, "5": 120, "15": 360}
@@ -272,6 +279,32 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
     return out, proven, len(old) - proven
 
 
+def older(rows: Sequence, after: tuple, events: Sequence) -> list:
+    """[the factor of each row] of the `rows` [(session iso, key, close)] (oldest first) older than the vendor's first, the
+    row `after` them being (session iso, close, factor): see "A DAILY OLDER THAN THE VENDOR'S". 1.0 = left as stored."""
+    from api.services import split_heal_rows as shr
+    out = [1.0] * len(rows)
+    day, ref, last = date.fromisoformat(after[0]), after[1] / after[2], after[2]
+    odd = 0
+    for i in range(len(rows) - 1, -1, -1):
+        s, _k, c = rows[i]
+        if (day - date.fromisoformat(s)).days > GAP_DAYS:
+            break
+        day = date.fromisoformat(s)
+        d = sorted((abs(math.log(c / f / ref)), f) for f in {float(f"{f:.10g}") for f in shr.candidates(s, events)})
+        apart = d[1][0] - d[0][0]                          # (always two: these days are before a split)
+        if d[0][0] <= NEAR and apart >= CLEAR or d[0][0] <= WILD <= apart:
+            out[i] = last = d[0][1]
+            ref, odd = c / last, 0
+            continue
+        odd += 1
+        if odd >= ODD_RUN:
+            out[i:i + odd] = [1.0] * odd                   # this one and the odd ones after it
+            break
+        out[i] = last                                      # a stray one: the day after's
+    return out
+
+
 def spans(rows: Sequence, factors: Sequence) -> list:
     """[(first key, last key + 1, factor, rows)] of the runs of rows on an old scale, at most BATCH rows each."""
     out: list = []
@@ -408,7 +441,13 @@ def _daily_plan(sym: str, events: Sequence) -> tuple:
     if len(old) < len(stored):
         facts.next = float(stored[len(old)]["c"])
     rows = [(_iso(b["t"]), int(b["t"]), float(b["c"])) for b in old]
-    f, proven, inferred = judge(rows, _daily(sym, rows[0][0], rows[-1][0]), events)
+    vendor = _daily(sym, rows[0][0], rows[-1][0])
+    n = next((i for i, r in enumerate(rows) if r[1] in vendor), 0)      # the vendor's first day of ours
+    f, proven, inferred = judge(rows[n:], vendor, events)
+    if n:
+        early = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events)
+        inferred += n
+        f = early + f
     facts.add(rows, f, proven, inferred)
     fixed = _scaled(old, f)
     by = {int(b["t"]): b for b in fixed}
