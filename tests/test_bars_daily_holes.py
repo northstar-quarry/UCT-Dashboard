@@ -680,6 +680,9 @@ def test_one_an_unfinished_day_is_in_is_left_alone(env, what):
     moved = {tf: {k for k, r in stored(sq, tf=tf).items() if before[tf].get(k) != r} for tf in "WM"}
     assert moved == {"W": {20261106, 20261113} | ({20261120} if what == "whole" else set()),
                      "M": {20261101} if what == "whole" else set()}
+    listed = {tf: {int(x.replace("-", "")) for x in (*p["new"], *(o[0] for o in p["over"]))}
+              for tf, p in dh._load()["tickers"]["XLP"]["periods"].items()}
+    assert listed == {tf: ks for tf, ks in moved.items() if ks}, "and the list says the same"
 
 
 def test_no_other_week_is_touched_nor_the_one_in_progress(env):
@@ -839,6 +842,16 @@ def test_an_undo_while_a_pass_runs_is_kept(env, monkeypatch):
     assert HOLE[0] in stored(sq, "AAA") and HOLE[0] not in stored(sq) and dh._left() == {"XLP"}
     go(v)
     assert HOLE[0] not in stored(sq)
+
+
+def test_an_undo_that_is_cut_short_has_already_stopped_the_pass(env, monkeypatch):
+    sq, v = env
+    seed(sq)
+    go(v)
+    monkeypatch.setattr(bf, "wm_undo", lambda *a, **k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        dh.undo(["XLP"])
+    assert dh._left() == {"XLP"}
 
 
 def test_undo_of_nothing(env):
