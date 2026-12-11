@@ -149,6 +149,21 @@ describe('idbCountKeys reads in pieces', () => {
     expect(worst, 'one task converted more than a piece of keys').toBeLessThanOrEqual(KEY_WALK_PIECE)
   })
 
+  it('(review of #4778) a caller arriving mid-walk shares it: one walk, the right count for each', async () => {
+    const f = installFakeIDB([...keysFor(2000, 'D'), ...keysFor(800, '5'), 'S00001_5#c3g1', 'S00002_5@hist'])
+    const first = idbCountKeys('_D')
+    while (f.reads().length < 3) await new Promise((r) => setTimeout(r, 0))
+    const late = idbCountKeys('_5')
+    const latest = (async () => { while (f.reads().length < 6) await new Promise((r) => setTimeout(r, 0)); return idbCountKeys('') })()
+    expect(await Promise.all([first, late, latest])).toEqual([2000, 800, 2802])
+    expect(f.reads().length, 'a late caller walked again').toBe(Math.ceil(2802 / KEY_WALK_PIECE))
+  })
+
+  it('a suffix with a _ past its start is refused, never miscounted', async () => {
+    installFakeIDB(keysFor(10, 'D'))
+    await expect(idbCountKeys('x_D')).rejects.toThrow()
+  })
+
   it('still resolves 0 when the database cannot open', async () => {
     vi.stubGlobal('indexedDB', { open: () => { throw new Error('no idb') } })
     await expect(idbCountKeys('_D')).resolves.toBe(0)
