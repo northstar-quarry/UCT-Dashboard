@@ -392,6 +392,7 @@ async function _ingestDelta(cfg, version) {
                  && Number.isInteger(had.n) && had.n > 0 && had.n < len) ? had.n : 0
   try {
     const res = await idbApplyDelta(start ? entries.slice(start) : entries, {
+      joinOnly: true,   // never across days that neither holds
       onBatch: (done) => _writeDeltaProgress(cfg.versionKey, { layout: DELTA_PROGRESS_LAYOUT, v: version, len, n: start + done }),
     })
     if (!res.aborted) _writeDeltaProgress(cfg.versionKey, null)   // done: the version stamp takes over
