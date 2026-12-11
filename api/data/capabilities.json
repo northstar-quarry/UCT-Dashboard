@@ -289,6 +289,23 @@
    }
   },
   {
+   "id": "guide_lines",
+   "feature": "a fixed guide line (zero, 70 and 30, a threshold)",
+   "words": "\\b(?:flat|zero|guide|horizontal|reference|threshold|constant)\\s+(?:level\\s+)?lines?\\b|\\bhlines?\\b",
+   "formula": {
+    "status": "yes",
+    "detail": "set_levels: at most 8 fixed levels, or a constant output"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "an `hline` output at any price"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "hline(price) or a constant plot"
+   }
+  },
+  {
    "id": "fills",
    "feature": "a fill between two series",
    "words": "(?<!\\byour\\s)\\bfills?\\b(?!['’]?\\s+(?:prices?|of\\s+(?:your|the)\\s+(?:orders?|trades?)))|\\bshade\\s+between\\b|\\bclouds?\\b",
