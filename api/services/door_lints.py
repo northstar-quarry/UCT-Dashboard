@@ -39,7 +39,7 @@ _LATEST = re.compile(r"\b(?:last|latest|most\s+recent|newest|current)\s+(?:\w+\s
                      r"split|announcement|filing|high|low)\b", re.I)
 #: JavaScript: an event latch, a state flag tested false in the event's condition and set true inside it
 _JS_LATCH = re.compile(r"if\s*\(([^)]*?)&&\s*!\s*(?:bar\.)?(?:state|s)\.(\w+)\s*\)\s*\{[^}]*?"
-                       r"(?:bar\.)?(?:state|s)\.\2\s*=\s*true", re.S)
+                       r"(?:bar\.)?(?:state|s)\.\2\s*=\s*(?:true|1|!0)\b", re.S)   # (2026-12-11) `= 1` latches too
 #: Pine: `var bool <flag> = false` ... `if <cond> and not <flag>` ... `<flag> := true`
 _PINE_VAR_FLAG = re.compile(r"(?m)^\s*var\s+bool\s+(\w+)\s*=\s*false\b")
 
@@ -55,17 +55,20 @@ ANCHOR_LATEST_REPAIR = (
     "An anchored line from the LATEST event is ONE line from that one anchor: read the latest-only read (EV-FRL-D0, "
     "UCT_LATEST_EARNINGS_DAYS_SINCE), never the every-report one, so it never restarts at older reports; a fallback anchor "
     "is the ONE largest-volume bar of the window, fixed once (never `volume >= highest(volume, N)`, which moves to every "
-    "new high), and the reply says when the fallback is used.")
+    "new high), and the reply says when the fallback is used. Never draw the fallback as a placeholder on the bars "
+    "before the event arrives: those bars hold no value.")
 
 FROM_HIGH_REPAIR = (
     "A distance from the N-bar high (or low) includes THIS bar unless the member said \"prior\" or \"before today\": "
     "read the window high on this bar (highest(high, N), never highest(high, N)[1]), so a bar that makes the high reads "
     "0 as the member asked.")
+#: ⭐ (2026-12-11, gallery blind grade b32a7a, coordinator ruling) an ANCHORED line from the latest event is ONE line
+#: from the newest event, never restarted at each older one (`ANCHOR_LATEST_REPAIR`); this repair names that
 LATEST_EVENT_REPAIR = (
-    "\"The last / most recent\" event is the NEWEST one: the anchor moves to each new event when it happens (set the "
-    "anchor and restart the sums on EVERY bar the event fires), never a flag that takes the first event on the chart "
-    "and stops. A read that counts from the latest event (days since the report) marks a new event on the bar it "
-    "returns to 0 or drops. When the symbol has no such event, draw nothing for it and say so.")
+    "\"The last / most recent\" event is the NEWEST one, never a flag that takes the FIRST event on the chart and "
+    "stops: anchor on the latest event's own read (EV-FRL-D0, UCT_LATEST_EARNINGS_DAYS_SINCE: its first known bar IS the "
+    "latest report), one line from there, the bars before it empty. When the symbol has no such event, draw nothing for "
+    "it (or the single stated fallback) and say so.")
 
 
 #: (slice relative_strength-007, lane_specific-007) A SETTING THE CODE NEVER READS: the reply said "SPY, changeable" over
