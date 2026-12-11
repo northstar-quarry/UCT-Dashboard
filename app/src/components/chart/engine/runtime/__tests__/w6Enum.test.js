@@ -106,15 +106,19 @@ describe('W6-T10 input.enum at its default', () => {
   })
 })
 
-describe('W6-T10 kept refused until W6-E1', () => {
-  it('str.tostring of an enum value', () => {
-    refused(`${D}plot(str.length(str.tostring(E.a)))`, /str\.tostring.*W6-E1/)
+// ⭐ W6-E1 LANDED (95a0e6a9f5, graded every bar by vendorHarness.w6EnumE1.test.js): `str.tostring` of an enum value
+// and an `na` enum (declared, assigned, tested with `na()`) are served; an `na` arm and `== na` stay refused.
+describe('W6-E1 served (was: kept refused until W6-E1)', () => {
+  it('str.tostring of an untitled enum value is its field name', () => {
+    expect(out0(`${D}plot(str.length(str.tostring(E.a)))`)).toEqual(ones(1))
   })
-  it('an na enum value: declared, assigned, an arm, compared', () => {
-    refused(`${D}E m = na\nplot(close)`, /`na`.*W6-E1/)
-    refused(`${D}var m = E.a\nm := na\nplot(m == E.a ? 1 : 0)`, /`na`.*W6-E1/)
-    refused(`${D}m = close > 103 ? E.a : na\nplot(m == E.a ? 1 : 0)`, /W6-E1/)
-    refused(`${D}m = E.a\nplot(m == na ? 1 : 0)`, /W6-E1/)
+  it('an na enum value: declared, assigned; equal to no field', () => {
+    expect(out0(`${D}E m = na\nplot(close)`)).toEqual(BARS.map((b) => b.c))
+    expect(out0(`${D}var m = E.a\nm := na\nplot(m == E.a ? 1 : 0)`)).toEqual(ones(0))
+  })
+  it('still refused: an na arm, and a comparison with na', () => {
+    refused(`${D}m = close > 103 ? E.a : na\nplot(m == E.a ? 1 : 0)`)
+    refused(`${D}m = E.a\nplot(m == na ? 1 : 0)`)
   })
 })
 
@@ -123,7 +127,8 @@ describe('W6-T10 refused by name everywhere else', () => {
     refused(`${D}plot(E.a)`)
     refused(`${D}m = E.a\nplot(str.length("x" + m))`)
     refused(`${D}m = E.a\nplot(m ? 1 : 0)`)
-    refused(`${D}m = E.a\nplot(na(m) ? 1 : 0)`)
+    // W6-E1: `na()` of an enum value is served (a field is never na)
+    expect(out0(`${D}m = E.a\nplot(na(m) ? 1 : 0)`)).toEqual(ones(0))
   })
   it('== against another enum or text', () => {
     refused(`${D}enum F\n    a\nplot(E.a == F.a ? 1 : 0)`, /two different enums/)
