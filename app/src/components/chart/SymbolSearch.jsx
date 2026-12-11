@@ -402,15 +402,19 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (!open || !onTypedCandidates || chip === 'economic' || chip === 'breadth') return
     const q = query.trim()
     const clean = q ? canonicalTicker(q, breadthAll) : ''
-    if (!clean || !/^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean)) return
+    const shaped = !!clean && /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean)
     // ⛔ (2026-11-28) NEVER A ONE-LETTER PREFIX'S COMPLETIONS: "A" is no intent (it would fetch AAPL, AMZN ... for a
     // member typing ACGL). Only the letter itself when it IS a ticker (F, T, X).
-    const up = clean.toUpperCase()
-    const list = up.length === 1
-      ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
-      : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
+    const up = shaped ? clean.toUpperCase() : ''
+    const list = !shaped ? []
+      : up.length === 1
+        ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
+        : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
     const sig = list.join(',')
-    if (!list.length || sig === lastCandidatesRef.current) return undefined
+    // (2026-12-11) a text with no completions after one that had some (Backspace to nothing, a text no ticker starts with):
+    // told `[]` once, so the host takes back the names it gave for the text the member deleted
+    if (!list.length && !lastCandidatesRef.current) return undefined
+    if (sig === lastCandidatesRef.current) return undefined
     const t = setTimeout(() => {
       if (!openRef.current) return   // Enter (or a close) came first
       lastCandidatesRef.current = sig
