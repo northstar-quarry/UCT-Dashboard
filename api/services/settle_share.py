@@ -352,18 +352,19 @@ def apply_day(obj: dict, *, write: bool) -> dict:
     provider check of this store took (`bars_sqlite._drop_stale_sealed`); such a row is counted and never listed as a
     change, so a dry pass shows what a write would really do. `obj["watch"]` ([[sym, tf, t]]): the verdict on each
     (`watched`).
-    ⭐ THE PACK RECONCILE'S OBJECT (`kind` "pack-reconcile", review M1 of #4874): each row carries bars-api's own read
-    instant (7th field, None when unrecorded). Our row stays when our own read of its session is the newer
-    (`newer_read`); with an instant missing on either side only a HIGHER volume at bars-api proves its read the newer
-    (a closed bar's volume only grows), anything else is `unproven` and stays ours. A proven row is written at the
-    object's `write_at`. Each change lists bars-api's instant, our read and our seal; `refused_keys` (basis, not_held,
-    sealed) go back to bars-api (review L3).
+    ⭐ THE PACK RECONCILE'S OBJECT (`kind` "pack-reconcile", review HIGH of #4874): each row carries the instant it
+    was READ from the vendor (7th field: the vendor arbitration's read, or bars-api's settle record; None unrecorded).
+    Neither store is the authority: a row is written ONLY when both instants are known and the row's is the newer.
+    Ours = max(our ledger read of the session, our seal's check instant when the seal covers the bar). Ours the newer
+    (or equal), or a row with no instant while ours is known: `newer_read`; no instant on our side: `unproven`. Never
+    a volume as proof (#4709: a stream bar holding a print the vendor withdrew has MORE volume). Written at the row's
+    own instant. Each change lists the row's instant, our read and our seal; `refused_keys` (basis, not_held, sealed)
+    go back to bars-api (review L3).
     {"rows", "unchanged", "skipped" (not held), "basis", "newer_read", "unproven", "kept_hl", "sealed", "up", "down",
     "price", "watched", "changes": [{sym, tf, t, held, new, dv, ...}]}."""
     from api.services import bars_corrections, bars_sqlite, spike_share
     ymd = int(obj.get("ymd") or 0)
     reconcile = obj.get("kind") == "pack-reconcile"
-    write_at = float(obj.get("write_at") or 0.0)
     st = {"ymd": ymd, "write": bool(write), "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "newer_read": 0,
           "unproven": 0, "kept_hl": 0, "sealed": 0, "up": 0, "down": 0, "price": 0, "changes": []}
     refused: List[list] = []
@@ -379,7 +380,7 @@ def apply_day(obj: dict, *, write: bool) -> dict:
 
     for sym, e in (obj.get("tickers") or {}).items():
         sym = str(sym).upper()
-        at = write_at if reconcile else float(e.get("at") or 0.0)
+        at = 0.0 if reconcile else float(e.get("at") or 0.0)
         reads: Dict[int, Optional[float]] = {}
         for tf, rows in (e.get("rows") or {}).items():
             reads.clear()
@@ -404,6 +405,8 @@ def apply_day(obj: dict, *, write: bool) -> dict:
             with bars_corrections.raw_reads():
                 held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
             seal = bars_sqlite.series_meta(sym, tf).get("sealed_checked_at") if reconcile else None
+            # the keys our seal covers: a write checked before the seal's instant would drop them
+            covered = set(bars_sqlite.sealed_drops(sym, tf, ts, -1.0)) if seal is not None else set()
             mine, changes = [], []
             for r in live:
                 h0 = held.get(int(r[0]))
@@ -429,19 +432,22 @@ def apply_day(obj: dict, *, write: bool) -> dict:
                 ch = {"sym": sym, "tf": str(tf), "t": int(r[0]), "held": old, "new": new, "dv": dv}
                 if reconcile:
                     row_at = float(r[6]) if len(r) > 6 and r[6] is not None else None
-                    ours = read_of(r[0])
-                    ch.update({"row_at": row_at, "worker_read": ours, "worker_seal": seal})
-                    if row_at is not None and ours is not None:
-                        if ours > row_at:
-                            st["newer_read"] += 1           # our read of that session is the newer one
-                            seen(sym, tf, r[0], "newer_read", old, new)
-                            continue
-                    elif dv <= 0:
-                        st["unproven"] += 1                 # no instant says bars-api read last; its volume does not
+                    led = read_of(r[0])
+                    reads_ = [x for x in (led, seal if int(r[0]) in covered else None) if x is not None]
+                    ours = max(reads_) if reads_ else None
+                    ch.update({"row_at": row_at, "worker_read": led, "worker_seal": seal, "ours": ours})
+                    if ours is None:
+                        st["unproven"] += 1                 # nothing says when we read it: neither store decides
                         seen(sym, tf, r[0], "unproven", old, new)
+                        continue
+                    if row_at is None or ours >= row_at:
+                        st["newer_read"] += 1               # our read is the newer one (or the row has no instant)
+                        seen(sym, tf, r[0], "newer_read", old, new)
                         continue
                 changes.append(ch)
                 mine.append({"t": int(r[0]), "o": new[0], "h": new[1], "l": new[2], "c": new[3], "v": new[4]})
+            if reconcile and changes:
+                at = max(ch["row_at"] for ch in changes)   # each written row was read after ours
             drop = set(bars_sqlite.sealed_drops(sym, tf, [b["t"] for b in mine], at)) if mine else set()
             for ch in changes:
                 if ch["t"] in drop:
