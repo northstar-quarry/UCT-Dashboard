@@ -79,7 +79,7 @@ import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
-import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount } from '../../components/chart/barTime'
+import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, drawnInRth } from '../../components/chart/barTime'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -359,8 +359,8 @@ export const NEIGHBOR_KEEP_AHEAD = 30
  */
 export const NEIGHBOR_KEEP_TOTAL = 60
 /** (2026-12-11) The views' worth of newest rows a pinned row that is not about to be shown keeps (createNeighborHold `set`):
- *  twice the page's widest view, so a view never lands short of its rows (a regular-hours view of a key with extended rows
- *  draws fewer than it holds). */
+ *  newest rows enough that its view DRAWS twice the page's widest view (`_rawRowsForView`: a regular-hours view of a key
+ *  with extended rows draws ~41% of them), so a press onto it is never short of its view. */
 export const NEIGHBOR_TRIM_VIEWS = 2
 /** (2026-12-11, review of #4776) ...and only a row out of the hold's `deep` rows for this many selection changes (two rows
  *  past them, one row a press; a caller that names no selection counts each `set`) ... */
@@ -1400,6 +1400,30 @@ export function createPrefetch(o = {}) {
     if (S().network?.answered?.(key)) return true
     return isIntradayTf(parseKey(key)?.tf)
   }
+  /** Does a view of parsed key `p` (`ext`: the extended session's) draw only the key's regular-session rows (`_viewRows`)? */
+  function _rthView(p, ext) {
+    return !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+  }
+  /**
+   * ⭐ (2026-12-11, the paired ABBA of #4776: B's clicks onto trimmed rows went down the prepare and waited 50-220 ms on a lake
+   * join, `gate=route:prepare wait=join:N`) HOW MANY OF THE NEWEST RAW ROWS OF `s` A VIEW NEEDS TO DRAW `want` OF THEM: the
+   * neighbour trim's count (createNeighborHold `trimPass`). A regular-hours view of a key holding extended rows (5m / 15m,
+   * and the 1h 'session' grid's pre- and post-market clock hours: ~41% drawn) drew ~490 of 1,200 raw rows kept for a
+   * 600-row view, so the switch's own count (`_viewRows`, useSymbolHandoff paintsWholeNow `rows >= need`) read the row SHORT,
+   * the trimmed key's lake depth read due again, and the switch waited for the join. Counted by the one rule `_viewRows`
+   * counts by (barTime.drawnInRth); any other view: `want`. All the rows when they draw fewer.
+   */
+  function _rawRowsForView(s, key, ext, want) {
+    if (!s || !(want > 0)) return want
+    if (!_rthView(parseKey(key), ext)) return want
+    const bars = s.bars || []
+    let n = s.developing && drawnInRth(s.developing) ? 1 : 0
+    for (let i = bars.length - 1; i >= 0; i--) {
+      if (n >= want) return bars.length - 1 - i
+      if (drawnInRth(bars[i])) n++
+    }
+    return bars.length
+  }
   /**
    * ⭐ (2026-11-26, review of #2871) THE ROWS THE VIEW DRAWS. A regular-hours view of an intraday key both sessions share
    * (1/5/15/30: `parseKey().session` null) draws only its regular-session rows (barTime.isRthBar, the chart's own test):
@@ -1416,7 +1440,7 @@ export function createPrefetch(o = {}) {
     // (chartDerived.sessionBarsOf -> barTime.keepRthBars), and this count is the same rule (barTime.rthRowCount). The
     // `rth` key (1h) was counted whole, so a copy of pre-market rows read as rows the view would draw.
     // (2026-12-10: a dated window too. Its rows are the whole day's, and counted whole a view 40% drawn read as covered)
-    const rthView = !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+    const rthView = _rthView(p, ext)
     if (!rthView) return all
     // ...unless it holds what a read for this many rows asks (coverRows windowReadRows): an ordinary jump's first page draws
     // about 468 of the 600 the switch names, and going back to it would read it again for nothing
@@ -2852,6 +2876,7 @@ export function createPrefetch(o = {}) {
     // SHORT of a view: a press onto a trimmed row paints at once, and its deep history joins from the lake left of the view
     // (network.lakePending reads it due again), as for any row the hold did not deepen.
     let trimDeep = new Set()
+    let trimExt   // the session the hold's charts show (`set`'s showExtended): what the trim counts a view's rows by
     const outOfDeep = new Map()   // key -> { since: steady(), moves }: how long, and over how many selection changes, it has been out
     let trimTimer = null
     const stopTrim = () => { if (trimTimer != null) { clearTimer(trimTimer); trimTimer = null } }
@@ -2870,7 +2895,9 @@ export function createPrefetch(o = {}) {
         if (o.moves < NEIGHBOR_TRIM_MOVES) continue
         const left = NEIGHBOR_TRIM_AFTER_MS - (steady() - o.since)
         if (left > 0) { wait = Math.min(wait, left); continue }
-        try { st.registry.trimView?.(k, NEIGHBOR_TRIM_VIEWS * Math.max(COVER_ROWS, pageViewNeed(p.tf) || 0)) } catch { /* an optimisation */ }
+        // (2026-12-11, the paired ABBA) the rows the VIEW draws, never raw rows: `_rawRowsForView`
+        const want = NEIGHBOR_TRIM_VIEWS * Math.max(COVER_ROWS, pageViewNeed(p.tf) || 0)
+        try { st.registry.trimView?.(k, _rawRowsForView(st.peek(k), k, extOf(trimExt), want)) } catch { /* an optimisation */ }
       }
       if (wait !== Infinity) trimTimer = setTimer(() => { trimTimer = null; trimPass(false) }, wait)
     }
@@ -3102,6 +3129,7 @@ export function createPrefetch(o = {}) {
         // this hold's rows and 196k its kept rows: the rows the member had arrowed past stayed in the window as deep as their
         // chart had made them) A ROW NOT ABOUT TO BE SHOWN KEEPS ITS VIEW, NOT ITS DEPTH: see `trimPass`.
         trimDeep = new Set()
+        trimExt = showExtended
         for (const sym of deep || []) { const k = keyFor(sym, tf, kOpts); if (k) trimDeep.add(k) }
         trimPass(selected === undefined || selChanged)
         // the rows kept current across a boundary (intraday, held by this hold): asked now if behind, then at each boundary

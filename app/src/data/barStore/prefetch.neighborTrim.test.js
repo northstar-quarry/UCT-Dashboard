@@ -8,6 +8,11 @@
 //       NEIGHBOR_TRIM_AFTER_MS out of the deep rows; arrowing back and forth at the deep rows' edge trims nothing there
 //   NT3 the trim itself (registry.trimView / reducer TRIM_VIEW): the scroll-back floor goes, `restFrom` moves to the first
 //       row kept, the registry's total follows; a subscribed entry is refused
+//   NT5 (the paired ABBA of #4776: B's clicks onto trimmed rows waited 50-220 ms on a lake join, `gate=route:prepare
+//       wait=join:N`) A TRIMMED ROW STILL COVERS ITS VIEW BY THE SWITCH'S OWN COUNT. A key holding extended-hours rows (5m,
+//       and the 1h 'session' grid's pre- and post-market clock hours) keeps the newest rows its regular-hours view DRAWS
+//       NEIGHBOR_TRIM_VIEWS x the view of: heldRows (what useSymbolHandoff paintsWholeNow reads) covers the view, so a
+//       press paints at once. 1,200 raw rows drew ~490. An extended view counts every row (CONTROL)
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -60,6 +65,32 @@ function rows5(n) {
 }
 const dailyRows = (n) => Array.from({ length: n }, (_, i) => ({ t: etUnix('2026-11-09', 0) - (n - i) * 86400, o: 10, h: 11, l: 9, c: 10, v: 1 }))
 const full = (bars) => ({ type: 'rest-full', payload: { bars } })
+/** The weekdays before 2026-11-10, oldest first, enough for `n` rows at `perDay` a day. */
+function weekdays(n, perDay) {
+  const days = []
+  const day = new Date(Date.UTC(2026, 10, 9))
+  while (days.length * perDay < n) {
+    day.setUTCDate(day.getUTCDate() - 1)
+    const wd = day.getUTCDay()
+    if (wd !== 0 && wd !== 6) days.unshift(day.toISOString().slice(0, 10))
+  }
+  return days
+}
+const row = (t) => ({ t, o: 10, h: 11, l: 9, c: 10, v: 1 })
+/** `n` closed 5-minute rows of both sessions (04:00-20:00 ET, 192 a day: 78 of them regular-hours), oldest first. */
+function rowsExt5(n) {
+  const out = []
+  for (const iso of weekdays(n, 192)) for (let k = 0; k < 192; k++) out.push(row(etUnix(iso, 240 + k * 5)))
+  return out.slice(out.length - n)
+}
+/** `n` closed 1h rows on the 'session' grid (barTime's 60-minute policy): pre-market clock hours 04:00-08:00 and the 09:00
+ *  bar, the regular 09:30 ... 15:30, post-market 16:00-19:00: 17 a day, 7 of them regular-hours. Oldest first. */
+function rowsExt60(n) {
+  const mins = [240, 300, 360, 420, 480, 540, 570, 630, 690, 750, 810, 870, 930, 960, 1020, 1080, 1140]
+  const out = []
+  for (const iso of weekdays(n, mins.length)) for (const m of mins) out.push(row(etUnix(iso, m)))
+  return out.slice(out.length - n)
+}
 const DEEP = 6000
 
 describe('a neighbour row not about to be shown keeps its view, not its depth', () => {
@@ -150,5 +181,43 @@ describe('a neighbour row not about to be shown keeps its view, not its depth', 
     expect(reg.trimView(K2, 1000), 'a shown entry was trimmed').toBe(false)
     expect(reg.peek(K2).depth).toBe(s0.depth)
     off()
+  })
+
+  it('NT5 a key with extended-hours rows keeps the rows its regular-hours view DRAWS (5m and the 1h session grid)', async () => {
+    const { registry, pf, keepRows, advance, afterMs } = await boot()
+    const { NEIGHBOR_TRIM_VIEWS } = await import('./prefetch')
+    const ext5 = rowsExt5(6000)
+    const ext60 = rowsExt60(4000)
+    for (const s of ['XA', 'XB']) {
+      registry.dispatch(pf.keyFor(s, '5', { showExtended: false }), full(ext5))
+      registry.dispatch(pf.keyFor(s, '60', { showExtended: false }), full(ext60))
+    }
+    registry.dispatch(pf.keyFor('XE', '5', { showExtended: true }), full(ext5))
+    const trim = (tf, ext) => {
+      const hold = pf.createNeighborHold()
+      for (const sel of ['S1', 'S2', 'S3']) hold.set(['XA', 'XB', 'XE'], tf, { showExtended: ext, deep: ['XB'], selected: sel })
+      advance(afterMs)
+      return hold
+    }
+    const holds = [trim('5', false), trim('60', false)]
+    await settle()
+    for (const tf of ['5', '60']) {
+      const need = keepRows(tf) / NEIGHBOR_TRIM_VIEWS
+      const k = pf.keyFor('XA', tf, { showExtended: false })
+      const d0 = registry.peek(pf.keyFor('XB', tf, { showExtended: false })).depth
+      const e = registry.peek(k)
+      // the fixture's view draws well under half its rows (else this could not tell a view count from a raw one)
+      expect(pf.heldRows('XA', tf, { showExtended: false, upTo: Infinity }), `${tf}: the view draws fewer`).toBeLessThan(e.depth * 0.5)
+      expect(e.depth, `${tf}: not trimmed`).toBeLessThan(d0)
+      // ...the switch's own count: the view drawn NEIGHBOR_TRIM_VIEWS times over, and the newest rows
+      expect(pf.heldRows('XA', tf, { showExtended: false, upTo: Infinity }), `${tf}: short of the view`).toBe(keepRows(tf))
+      expect(pf.heldRows('XA', tf, { showExtended: false, upTo: need }), `${tf}: paintsWholeNow would hold it`).toBeGreaterThanOrEqual(need)
+      expect(e.bars.at(-1).t).toBe((tf === '5' ? ext5 : ext60).at(-1).t)
+    }
+    // CONTROL: an extended view counts every row it holds
+    holds.push(trim('5', true))
+    await settle()
+    expect(registry.peek(pf.keyFor('XE', '5', { showExtended: true })).depth).toBe(keepRows('5'))
+    for (const h of holds) h.clear()
   })
 })
