@@ -13,15 +13,18 @@ import { mergeChartSettings } from '../../components/chart/chartDefaults'
 const LOOK = { background: '#0b0c0d', chartType: 'hollow', grid: { color: '#3a3a3a', lines: 'horizontal' }, sessionBreaks: true, nextEarningsMarker: true }
 vi.mock('./WidgetHost', async () => {
   const { useWorkspace } = await import('./WorkspaceContext')
+  const { useContext } = await import('react')
+  const { BoardChartsContext } = await import('./boardCharts')
   const { mergeChartSettings: merge } = await import('../../components/chart/chartDefaults')
   function StubWidget({ widget }) {
-    const { countOtherCharts, applyAppearanceToOtherCharts, countBoardCharts } = useWorkspace()
+    const { countOtherCharts, applyAppearanceToOtherCharts } = useWorkspace()
+    const boardCharts = useContext(BoardChartsContext)
     if (widget.type !== 'chart') return <div data-testid={`body-${widget.id}`} />
     const source = { chartId: widget.id, tabId: null }
     return (
       <div data-testid={`body-${widget.id}`}>
         <span data-testid={`count-${widget.id}`}>{String(countOtherCharts(source))}</span>
-        <span data-testid={`board-${widget.id}`}>{String(countBoardCharts())}</span>
+        <span data-testid={`board-${widget.id}`}>{String(boardCharts)}</span>
         <button data-testid={`apply-${widget.id}`} onClick={() => {
           const n = applyAppearanceToOtherCharts(source, merge({ ...(widget.opts?.settings || {}), ...LOOK }))
           document.body.setAttribute('data-applied', String(n))
@@ -106,7 +109,7 @@ describe('Apply to all charts — through the workspace', () => {
   })
 
   // (2026-12-11, the double buffer's budget: components/chart/doubleBuffer.js boardShadowCap) each chart widget once
-  test("countBoardCharts: the charts this layout holds, a chart's extra tab not counted", () => {
+  test("the board's chart count reaches its widgets (boardCharts.js): c1, c2, c3, a chart's extra tab not counted", () => {
     renderWS()
     expect(screen.getByTestId('board-c1').textContent).toBe('3')            // c1, c2, c3
   })

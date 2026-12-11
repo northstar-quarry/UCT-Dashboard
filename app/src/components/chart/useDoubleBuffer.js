@@ -288,8 +288,6 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   const pendingRef = useRef(null)           // the press's decision, applied in its commit (F8: no side effect in render)
   const mirrorRef = useRef({ timer: 0, idle: 0 })
   const heldRef = useRef(false)             // the widget holds a shadow NOW (set in the board handle's own task)
-  const boardChartsRef = useRef(boardCharts) // () => the charts the board holds (the budget's cap: doubleBuffer.boardShadowCap)
-  boardChartsRef.current = boardCharts
   // when each layer was last set to a row / last reported; (2026-12-02, the stage clocks) `ask`: when its re-target was
   // issued; `sched`: when the re-target was scheduled (the press's commit, a list publishing); `press`: the last press
   const timesRef = useRef({ set: IDX.map(() => null), report: IDX.map(() => null), ask: IDX.map(() => null), sched: null, press: null })
@@ -314,9 +312,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const shown = !parentVis || parentVis.state === 'visible' || parentVis.away === true
       let next = null
       if (shown && !release) {
-        let charts = null
-        try { charts = boardChartsRef.current ? boardChartsRef.current() : null } catch { charts = null }
-        release = acquireShadow(key, owner, { charts })
+        release = acquireShadow(key, owner, { charts: Number.isInteger(boardCharts) ? boardCharts : null })
         next = !!release
       } else if (!shown && release) {
         release(); release = null
@@ -330,7 +326,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     sync(true)
     const off = parentVis && typeof parentVis.subscribe === 'function' ? parentVis.subscribe(() => sync(false)) : null
     return () => { if (off) off(); if (release) release(); heldRef.current = false }
-  }, [eligible, scope, owner, parentVis])
+  // (2026-12-11) `boardCharts` too: a board whose charts change gives back and takes again under its new cap (every cleanup of
+  // a commit runs before its effects, so the widgets the old cap held let go first, and the first ones under the new cap
+  // keep theirs)
+  }, [eligible, scope, owner, parentVis, boardCharts])
   // a widget without a shadow holds no hidden pane (its canvases go): in idle time, as a transition
   useEffect(() => {
     if (!eligible || slotOk) return undefined
