@@ -731,13 +731,29 @@ def test_a_weekly_older_than_the_daily_is_repaired_by_the_weeks_beside_it(tk):
     assert "inferred" in res["facts"]["W"] and " 0 inferred" not in res["facts"]["W"]
 
 
-def test_a_weekly_far_older_than_the_daily_is_refused_by_name(tk):
+def test_a_weekly_far_older_than_the_daily_is_judged_on_the_weeks_the_daily_holds(tk):
+    """(review of #4743) as a daily older than the vendor's: the weeks before the daily take the factor that continues
+    the week after them. It was refused: 1 of 9 old weeks held."""
     t, _v = tk
     bs.put_bars("SMU", "W", [old_scale(b) if b["t"] < key(EX) else b for b in t["W"]])
     bs._conn().execute("DELETE FROM ohlcv WHERE ticker='SMU' AND tf='D' AND ts<?", (key(DAYS[40]),))
     bs._conn().commit()
-    before = _rows("SMU", "W")
-    assert "W" in check()["refused"] and _rows("SMU", "W") == before
+    res = check()
+    assert "W" not in res["refused"] and right(t, "W") == []
+    assert "inferred" in res["facts"]["W"] and " 0 inferred" not in res["facts"]["W"]
+
+
+def test_a_monthly_older_than_the_daily_is_judged_on_the_months_the_daily_holds(tk):
+    """SMU: four monthly rows of 2003-09..12, older than its daily, kept the whole ticker refused."""
+    t, _v = tk
+    first = t["M"][0]
+    extra = [{**first, "t": k} for k in (20260601, 20260701, 20260801)]
+    bs.put_bars("SMU", "M", [old_scale(b) for b in extra] + [old_scale(b) if b["t"] < key(EX) else b for b in t["M"]])
+    res = check()
+    assert "M" not in res["refused"]
+    got = {int(r[0]): float(r[4]) for r in _rows("SMU", "M")}
+    assert all(abs(got[k] / first["c"] - 1) < 1e-3 for k in (20260601, 20260701, 20260801))
+    assert all(abs(got[b["t"]] / b["c"] - 1) < 1e-3 for b in t["M"][:-1])
 
 
 def test_a_weekly_with_no_daily_at_all_is_refused_by_name(tk):
