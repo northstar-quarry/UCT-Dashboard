@@ -173,8 +173,49 @@ def test_what_is_due_and_in_what_order(disk, monkeypatch):
     assert built == ["NEW", "REPORTED", "REPORTS", "OLDER", "OLD"] and r["due"] == 5
 
 
-def test_a_night_stops_at_its_limit(disk, monkeypatch):
-    monkeypatch.setattr(ep, "NIGHT_MAX", 3)
+def test_the_companies_people_look_at_come_first(disk, monkeypatch):
+    monkeypatch.setattr(ep, "_first", lambda: {"ZED"})
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    ep.refresh_records(["AAA", "ZED"], today=TODAY, sleep=lambda s: None)
+    assert built == ["ZED", "AAA"]
+
+
+def test_a_company_whose_vendor_call_was_refused_is_built_again(disk, monkeypatch):
+    from api.services import finnhub_client as fh
+    built, denied, slept = [], [0], []
+
+    def build(s):
+        built.append(s)
+        denied[0] += len(built) == 1                          # the first build is refused a call
+        return {"ok": len(built)}
+    monkeypatch.setattr(fh, "fh_budget_denied_total", lambda: denied[0])
+    monkeypatch.setattr(ei, "refresh_earnings", build)
+    ep.refresh_records(["AAA", "BBB"], today=TODAY, sleep=slept.append)
+    assert built == ["AAA", "AAA", "BBB"] and ep.SHED_WAIT_S in slept
+
+
+def test_the_leaders_lists_are_read():
+    assert {"NVDA", "AAPL"} <= ep._first() and len(ep._first()) > 450
+
+
+def test_an_unfinished_night_goes_straight_on_and_a_finished_one_is_marked(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    due, waits = [ep.PASS_MAX + 1, ep.PASS_MAX], []
+    monkeypatch.setattr(ep, "run_night", lambda: {"due": due.pop(0)})
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 3:
+            raise SystemExit
+    monkeypatch.setattr(ep.time, "sleep", sleep)
+    with pytest.raises(SystemExit):
+        ep._loop()
+    assert waits[1] < 60 and waits[2] == ep._POLL_S and (tmp_path / ".earnings_pack_day").exists()
+
+
+def test_a_pass_stops_at_its_limit(disk, monkeypatch):
+    monkeypatch.setattr(ep, "PASS_MAX", 3)
     built = []
     monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
     r = ep.refresh_records([f"N{i}" for i in range(9)], today=TODAY, sleep=lambda s: None)
