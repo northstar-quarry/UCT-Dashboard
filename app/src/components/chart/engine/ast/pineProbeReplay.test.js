@@ -252,8 +252,10 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
       // so the walk stops resolving what it would have refused anyway. The script stays refused
       // with the SAME guards (pine:statement, pine:strategy-call; corpus_metric row unchanged).
       // Pre-STRAT-COLOR: [104, 1483, '5adeff2487d271ca'] both.
+      // syminfo-type (ENGINE NUMBER PENDING): this script reads `syminfo.type` (lines 155-161), which now resolves as a
+      // symbol-scoped name instead of refusing, so its Resolver walks further: 1430 -> 1480 steps (both paths alike).
       '72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt': {
-        plain: [92, 1430, '404861a4920130ba'], manifest: [92, 1430, '404861a4920130ba'] },
+        plain: [92, 1480, '5e46caad2455e646'], manifest: [92, 1480, '5e46caad2455e646'] },
     }
     const got = {}
     for (const name of Object.keys(PINNED)) {

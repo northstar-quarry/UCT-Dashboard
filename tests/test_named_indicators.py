@@ -259,7 +259,9 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     for none in L1_UNGRADED:
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
     # (2026-12-02 sweep, T028) the Cyber Cycle: TradingView has no built-in of it, no capture; it claims nothing about it
-    SWEEP_UNGRADED = ("ehlers_cyber_cycle",)
+    SWEEP_UNGRADED = ("ehlers_cyber_cycle",
+                      # (2026-12-11, 1,200 set A class #10) LazyBear's community script, not a built-in: no capture
+                      "wavetrend_oscillator")
     for none in SWEEP_UNGRADED:
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
     # (2026-12-08 builtin5) the built-in parity entries, graded EQUAL: each tells the member so

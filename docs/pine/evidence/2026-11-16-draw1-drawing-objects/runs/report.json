@@ -3,9 +3,9 @@
   "capture": {
    "scripts": 1046,
    "admitted": 838,
-   "runtimeLane": 236,
-   "hostLane": 323,
-   "refused": 279,
+   "runtimeLane": 237,
+   "hostLane": 368,
+   "refused": 233,
    "coreOnly": 51
   },
   "committed": {
@@ -2911,7 +2911,7 @@
   },
   {
    "capture": "machine-learning-knn-based-strategy-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5684,7 +5684,7 @@
   },
   {
    "capture": "rs-syminfo-industry-aapl-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5697,7 +5697,7 @@
   },
   {
    "capture": "rs-syminfo-industry-alab-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5710,7 +5710,7 @@
   },
   {
    "capture": "rs-syminfo-industry-alab-1d-2026-11-16",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5723,7 +5723,7 @@
   },
   {
    "capture": "rs-syminfo-industry-amd-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5736,7 +5736,7 @@
   },
   {
    "capture": "rs-syminfo-industry-arkk-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5749,7 +5749,7 @@
   },
   {
    "capture": "rs-syminfo-industry-coin-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5762,7 +5762,7 @@
   },
   {
    "capture": "rs-syminfo-industry-crwv-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5775,7 +5775,7 @@
   },
   {
    "capture": "rs-syminfo-industry-crwv-1d-2026-11-16",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5788,7 +5788,7 @@
   },
   {
    "capture": "rs-syminfo-industry-gld-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5801,7 +5801,7 @@
   },
   {
    "capture": "rs-syminfo-industry-iwm-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5814,7 +5814,7 @@
   },
   {
    "capture": "rs-syminfo-industry-jpm-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5827,7 +5827,7 @@
   },
   {
    "capture": "rs-syminfo-industry-ko-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5840,7 +5840,7 @@
   },
   {
    "capture": "rs-syminfo-industry-listing-aapl-1d-2026-11-20",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5853,7 +5853,7 @@
   },
   {
    "capture": "rs-syminfo-industry-listing-amzn-1d-2026-11-20",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5866,7 +5866,7 @@
   },
   {
    "capture": "rs-syminfo-industry-listing-goog-1d-2026-11-20",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5879,7 +5879,7 @@
   },
   {
    "capture": "rs-syminfo-industry-listing-nflx-1d-2026-11-20",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5892,7 +5892,7 @@
   },
   {
    "capture": "rs-syminfo-industry-listing-tsla-1d-2026-11-20",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5905,7 +5905,7 @@
   },
   {
    "capture": "rs-syminfo-industry-msft-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5918,7 +5918,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-a-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5931,7 +5931,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-adt-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5944,7 +5944,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-aer-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5957,7 +5957,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-appn-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5970,7 +5970,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-avpt-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5983,7 +5983,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-azta-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -5996,7 +5996,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-bgin-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6009,7 +6009,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-box-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6022,7 +6022,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-brkr-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6035,7 +6035,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-cyrx-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6048,7 +6048,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-frog-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6061,7 +6061,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nhdot-gct-1d-2026-11-19",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6074,7 +6074,7 @@
   },
   {
    "capture": "rs-syminfo-industry-nvda-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6087,7 +6087,7 @@
   },
   {
    "capture": "rs-syminfo-industry-pltr-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6100,7 +6100,7 @@
   },
   {
    "capture": "rs-syminfo-industry-pm-alab-1d-2026-11-16",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6113,7 +6113,7 @@
   },
   {
    "capture": "rs-syminfo-industry-pm-rddt-1d-2026-11-16",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6126,7 +6126,7 @@
   },
   {
    "capture": "rs-syminfo-industry-qqq-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6139,7 +6139,7 @@
   },
   {
    "capture": "rs-syminfo-industry-rddt-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6152,7 +6152,7 @@
   },
   {
    "capture": "rs-syminfo-industry-rddt-1d-2026-11-16",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6165,7 +6165,7 @@
   },
   {
    "capture": "rs-syminfo-industry-smh-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6178,7 +6178,7 @@
   },
   {
    "capture": "rs-syminfo-industry-spy-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6191,7 +6191,7 @@
   },
   {
    "capture": "rs-syminfo-industry-tlt-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6204,7 +6204,7 @@
   },
   {
    "capture": "rs-syminfo-industry-tsla-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6217,7 +6217,7 @@
   },
   {
    "capture": "rs-syminfo-industry-unh-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6230,7 +6230,7 @@
   },
   {
    "capture": "rs-syminfo-industry-xlk-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -6243,7 +6243,7 @@
   },
   {
    "capture": "rs-syminfo-industry-xom-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -10154,9 +10154,9 @@
   },
   {
    "capture": "vw-hs2-v3-highestbars-spy-1d-2026-11-16",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
    "caps": [
     "core"
    ]

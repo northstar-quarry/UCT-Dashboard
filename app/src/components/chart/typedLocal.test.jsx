@@ -7,6 +7,9 @@ import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
 import { createTypedLocal, publishTypedLocal, typedLocalList, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
+// (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
+const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && Object.keys(c[1]).length === 1 && 'originGate' in c[1] ? [c[0]] : c))
+
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
@@ -43,7 +46,7 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
     // CONTROL: the fetch lane has not spoken yet at this instant, and does after its pause
     expect(onTypedCandidates).not.toHaveBeenCalled()
     await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
-    expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+    expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']]])
   })
   it('every key is told (no settle); the same list is not told twice; a one-letter prefix tells nothing', async () => {
     const { input, onTypedLocal } = await openSearch()
@@ -90,7 +93,7 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
   it('without the prop nothing changes (the list helper is pure)', async () => {
     const { input, onTypedCandidates } = await openSearch({ onTypedLocal: null })
     fireEvent.change(input, { target: { value: 'cr' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
-    expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+    expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']]])
     expect(typedLocalList('cr', { sym: 'AAPL' })).toEqual(['CRM', 'CRWD', 'CRBG'])
     expect(typedLocalList('cr', { sym: 'CRM' })).toEqual(['CRWD', 'CRBG', 'CRS'])
     expect(typedLocalList('', { sym: 'AAPL' })).toEqual([])
@@ -299,7 +302,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(a.input, { key: 'Enter' })
     await wait(60)
     expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
-    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
+    expect(told(a.onTypedCandidates).filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
     cleanup()
     const b = await openSearch()
     fireEvent.change(b.input, { target: { value: 'cr' } })
@@ -307,7 +310,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await wait(60)
     expect(b.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
-    expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
+    expect(told(b.onTypedCandidates).filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
   })
 
   // (review of #3719) THE CHOICE IS FORGOTTEN ONLY WHEN A SEARCH OPENS. Enter hides the dialog at once and closes it after
@@ -350,7 +353,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await wait(60)
     expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
-    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
+    expect(told(a.onTypedCandidates).filter((c) => c[0] === null)).toEqual([[null]])
     cleanup()
     const b = await openSearch({ ref: createRef() })
     fireEvent.change(b.input, { target: { value: 'cr' } })
@@ -358,7 +361,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(b.input, { key: 'Enter' })
     await wait(60)
     expect(b.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null, { selected: true }]])
-    expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null, { selected: true }]])
+    expect(told(b.onTypedCandidates).filter((c) => c[0] === null), 'CONTROL').toEqual([[null, { selected: true }]])
   })
 
   // ...and the open edge is where it is forgotten: the same search, opened again after a chosen close, closes plain on Escape
@@ -378,6 +381,86 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await wait(60)
     expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
-    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
+    expect(told(a.onTypedCandidates).filter((c) => c[0] === null)).toEqual([[null]])
+  })
+})
+
+// ⭐ (2026-12-11, the typed-ticker render probe: 31 of 198 typed Enters on four linked charts found the hidden layers on
+// another row; 22 a ticker whose chart held a copy SAVED this session, which no device rule names)
+//   TL5a a held copy the switch paints (prefetch.heldPaints) names the top one as a device copy does; neither: nothing
+//   TL5b WHAT IS TYPED NOW: AK (top AKAM) -> AKA (top AKA, itself a ticker) -> AKAM: the prefix's read landing after the
+//        longer text never names it, and the last text's top is the name
+//   TL5c a changed or deleted text takes this lane's standing name back at once (a new top, `[]`); not a name another
+//        lane stands with; the same top keeps it
+//   TL5d the search tells `[]` once when the text is emptied (or no ticker starts with it) after it told a list
+describe('TL5 the held copy, and what is typed now', () => {
+  it('TL5a a held copy the switch paints names the top one; a copy neither rule paints names nothing', async () => {
+    for (const held of [true, false]) {
+      const heldPaints = vi.fn(() => held)
+      const r = rig({ heldPaints })
+      r.tl.report(['CRM'], CTX({ tf: '5' }))
+      await r.land('CRM', false)                       // the device copy does not paint (none, or refused)
+      await r.settle()
+      expect(r.publish.mock.calls, `held ${held}`).toEqual(held ? [['AAPL', 'CRM']] : [])
+      expect(heldPaints).toHaveBeenCalledWith('CRM', '5', { showExtended: false })
+    }
+    // CONTROL: a lane given no heldPaints names nothing for the same copy (as before)
+    const r = rig()
+    r.tl.report(['CRM'], CTX())
+    await r.land('CRM', false); await r.settle()
+    expect(r.publish).not.toHaveBeenCalled()
+  })
+  it('TL5b AK -> AKA -> AKAM: never the prefix after the longer text; the last text names AKAM', async () => {
+    const standing = { v: null }
+    const publish = vi.fn((c, s) => { standing.v = s })
+    const r = rig({ heldPaints: () => true, publish })
+    const ctx = CTX({ standing: () => standing.v })
+    r.tl.report(['AKAM'], ctx); await r.land('AKAM'); await r.settle()          // "AK": its top completion
+    expect(publish.mock.calls).toEqual([['AAPL', 'AKAM']])
+    r.tl.report(['AKA', 'AKAM'], ctx)                                            // "AKA": the prefix, its read out
+    r.tl.report(['AKAM'], ctx)                                                   // "AKAM" typed before it landed
+    await r.land('AKA'); await r.settle(); await r.land('AKAM'); await r.settle()
+    expect(publish.mock.calls.filter(([, s]) => s === 'AKA'), 'the prefix named after the longer text').toEqual([])
+    expect(standing.v).toBe('AKAM')
+  })
+  it('TL5c a changed text (another top) and a deleted one (`[]`) take the name back at once; the same top keeps it', async () => {
+    const standing = { v: null }
+    const publish = vi.fn((c, s) => { standing.v = s })
+    const r = rig({ publish })
+    const ctx = CTX({ standing: () => standing.v })
+    r.tl.report(['NVDA'], ctx); await r.land('NVDA'); await r.settle()
+    expect(publish.mock.calls).toEqual([['AAPL', 'NVDA']])
+    r.tl.report(['NVDA', 'NVDL'], ctx); await r.settle()                        // the same top: kept
+    expect(publish.mock.calls.length).toBe(1)
+    r.tl.report(['NVDS'], ctx)                                                   // "NVDS": another top, its copy not in
+    expect(publish.mock.calls.length, '(review of #4769) taken back between keys, before the text held').toBe(1)
+    await r.settle()
+    expect(publish.mock.calls.at(-1), 'the changed text left NVDA held').toEqual(['AAPL', null])
+    await r.land('NVDS')
+    expect(standing.v, 'NON-VACUITY: the new top is named').toBe('NVDS')
+    r.tl.report([], ctx)                                                         // Backspace to nothing
+    expect(standing.v, 'taken back before the text held').toBe('NVDS')
+    await r.settle()
+    expect(publish.mock.calls.at(-1), 'the deleted text left NVDS held').toEqual(['AAPL', null])
+    // a name ANOTHER lane put there since is not this lane's to take back
+    r.tl.report(['AMD'], ctx); await r.land('AMD'); await r.settle()
+    standing.v = 'TSLA'
+    const n = publish.mock.calls.length
+    r.tl.report([], ctx); await r.settle()
+    expect(publish.mock.calls.length, 'withdrew the other lane’s name').toBe(n)
+  })
+})
+
+describe('TL5d the search tells an emptied text', () => {
+  it('told `[]` once after a list (Backspace to nothing, then a text no ticker starts with), never before one', async () => {
+    const { input, onTypedLocal, onTypedCandidates } = await openSearch()
+    fireEvent.change(input, { target: { value: 'zq' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(onTypedLocal, 'CONTROL: nothing told before a list').not.toHaveBeenCalled()
+    expect(onTypedCandidates).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: 'cr' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    fireEvent.change(input, { target: { value: '' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    fireEvent.change(input, { target: { value: 'zq' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [[]]])
+    expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']], [[]]])
   })
 })

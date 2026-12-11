@@ -68,3 +68,10 @@ def test_the_door_reads_the_name_and_says_what_it_read():
     (said,) = conv.misspelt_notes(change, r["misspelt"])
     assert said["text"] == "“McGinly Dynamic” is read as McGinley Dynamic. Say if you meant something else."
     assert conv.misspelt_notes({"disposition": "answer"}, r["misspelt"]) == []
+
+
+def test_an_inflected_english_word_is_never_a_name_two_edits_away():
+    """(2026-12-11, 1,200-idea eval style_heavy-015) "darker" is a word, not the DeMarker indicator (two edits)."""
+    text, found = read("Plot ADX as a column chart whose colour gets darker the higher ADX is")
+    assert found == [] and "darker" in text
+    assert read("add the stochastic oscilatr")[1][0]["id"] == "stochastic_oscillator"     # CONTROL: two slips, no inflection

@@ -64,6 +64,10 @@ def stub(monkeypatch):
     monkeypatch.setattr(et, "_forward_quarters", lambda sym, limit, *a, **kw: k.forward)
     import api.services.annual_financials as af
     monkeypatch.setattr(af, "get_annual_financials", lambda sym, **kw: k.annual)
+    # The fixture's untouched quarters carry a token $1 of sales, so a named quarter reads as a
+    # billionfold unit slip; that check has its own tests (test_earnings_sec.py).
+    import api.services.earnings_sec as es
+    monkeypatch.setattr(es, "slips", lambda *a, **kw: None)
     return k
 
 

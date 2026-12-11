@@ -204,10 +204,11 @@ export function makeBroker(cfg, data) {
   // ⭐ (2026-11-19, D12b point 4) two more shapes settled by their own captures (`ast/strategyBroker.js` V4_MARGIN0_SHAPES)
   if (cfg.version === 4 && defaulted.margin === true) {
     if (cfg.v4MarginReadBack !== true) {
-      throw new BrokerRefusal('this Pine v4 strategy states no `margin_long` / `margin_short`, and the v4 default is not '
-        + 'settled for its declaration: the v4 reference reads 100, and TradingView read 0 back only for the declarations '
-        + 'the v4 captures took (a title and `overlay`; the same with a `shorttitle`; and one with a commission, a default '
-        + 'size and a capital); state both margins in strategy() to run it', 'Q-S1b',
+      // ⭐ D12c (2026-12-11): a v4 strategy stating NEITHER margin runs at 0 (`v4MarginReadBack`); only one stated
+      // alone reaches here (not captured)
+      throw new BrokerRefusal('this Pine v4 strategy states only one of `margin_long` / `margin_short`, and what '
+        + 'TradingView uses for the other is not measured: with neither stated it runs both at 0 (16 captures), and the '
+        + 'v4 reference reads 100; state both margins in strategy() to run it', 'Q-S1b',
       V4_MARGIN_DEFAULT_SETTING)
     }
     rule('B-V4-MARGIN0')

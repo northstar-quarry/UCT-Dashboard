@@ -288,7 +288,9 @@ export function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
 // not counted: the census supplies no secondary bars, and a member's chart does.
 const BOUND_REFERENCE = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness/k-clustering-rddt-1d-2026-09-28.json')
 const BOUND_CTX = Object.freeze({
-  tf: 'D', symbol: Object.freeze({ ticker: 'RDDT', exchange: 'NYSE' }), newestBarIsForming: false, historyFromListing: true,
+  // syminfo-type (ENGINE NUMBER PENDING): the chart hands its symbol's class (`ticker_meta.security_type`,
+  // StockChart's `symbolMeta.securityType`); NYSE:RDDT is a common stock, `Stock` in our store.
+  tf: 'D', symbol: Object.freeze({ ticker: 'RDDT', exchange: 'NYSE', securityType: 'Stock' }), newestBarIsForming: false, historyFromListing: true,
 })
 /** The other-symbol refusal codes a SPELLING decides (no store, no bars, no chart state). */
 const SPELLING_DECIDED = new Set([OTHER_SYMBOL_REFUSAL.UNSPELLED, OTHER_SYMBOL_REFUSAL.VENUE_UNREADABLE,

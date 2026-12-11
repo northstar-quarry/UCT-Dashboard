@@ -60,6 +60,7 @@ licensing table clears it for member display (`pine_financial_uct.field_licence_
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
@@ -454,6 +455,132 @@ def held_hours(sym: str) -> Optional[dict]:
     return _HOURS.get(str(sym or "").upper())
 
 
+# ── (2026-12-11) each past report's session from the company's own earnings 8-K ──────────────────────────────────
+#: The earnings calendar's read answers only its RECENT past reports (about the last month, measured 2026-12-11: NVDA's
+#: report 24 days back held, CELH's 36 days back gone), so a report older than that had no session and an anchor read
+#: placed a before-the-open report one session late. Each REPORTED quarter the calendar gives no session for takes it
+#: from the company's Item 2.02 8-K (its earnings release) on the report date, by the instant SEC EDGAR accepted it.
+#: How long a symbol's filed sessions are held before EDGAR is read again (past filings do not move; the calendar
+#: answers the newest month).
+FILED_TTL_S = 7 * 86400
+#: How far back the company's older submissions files are read, and at most how many of them (each ~2,000 filings: a
+#: bank filing thousands of notes a year reaches about a year back, an ordinary company the whole ten).
+FILED_BACK_DAYS = 10 * 365
+FILED_MAX_OLDER_FILES = 12
+_SUBMISSIONS = "https://data.sec.gov/submissions/"
+
+
+def filed_session(accepted) -> Optional[tuple]:
+    """``(ET day, session)`` of an Item 2.02 8-K by the instant EDGAR ACCEPTED it: before 09:30 ET ``bmo`` (public
+    before that session's first trade), 16:00 or later ``amc``, in between ``dmh`` (during the session). The filing
+    follows the release, never precedes it, so this can only place a report LATER than it was public, never earlier.
+    None when the instant cannot be read."""
+    from api.services.fundamentals_pit.filings import ET
+    try:
+        t = datetime.fromisoformat(str(accepted).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if t.tzinfo is None:
+        return None
+    t = t.astimezone(ET)
+    m = t.hour * 60 + t.minute
+    return t.date().isoformat(), ("bmo" if m < 9 * 60 + 30 else "amc" if m >= 16 * 60 else "dmh")
+
+
+def filed_sessions_of(blocks: list) -> dict:
+    """``{ET day: session}`` of every Item 2.02 8-K in EDGAR submissions blocks (each the columnar ``filings.recent``
+    shape: ``form``, ``items``, ``acceptanceDateTime``); two on one day keep the EARLIER (the release went out with
+    it). An amendment (8-K/A) is filed later than the release and is never read."""
+    seen: dict = {}
+    for b in blocks:
+        if not isinstance(b, dict):
+            continue
+        for form, items, acc in zip(b.get("form") or [], b.get("items") or [], b.get("acceptanceDateTime") or []):
+            if form != "8-K" or "2.02" not in str(items or ""):
+                continue
+            got = filed_session(acc)
+            if got and (got[0] not in seen or str(acc) < seen[got[0]][0]):
+                seen[got[0]] = (str(acc), got[1])
+    return {d: v[1] for d, v in sorted(seen.items())}
+
+
+def _filed_path(sym: str) -> str:
+    from api.services import pine_financial as pf
+    return os.path.join(os.path.dirname(os.path.normpath(pf._dir())), "pine_financial_filed",
+                        os.path.basename(pf._path(sym)))
+
+
+def _sec_json(url: str) -> dict:
+    from api.services.fundamentals_pit import sec_client
+    return json.loads(sec_client.get_bytes(url, retries=1, timeout=8))
+
+
+def _cik_of(sym: str) -> Optional[str]:
+    from api.services import earnings_session_resolver
+    return earnings_session_resolver._cik_for(sym)
+
+
+def read_filed(sym: str, now: Optional[float] = None, fetch=None, cik_of=None) -> Optional[dict]:
+    """``{"fetchedAt", "cik", "sessions": {day: session}}``: the company's Item 2.02 8-K sessions (the financial
+    refresh's background pool only), held on disk and read from EDGAR again at most every ``FILED_TTL_S``. A symbol
+    EDGAR does not know holds none. A failed EDGAR read keeps the held copy; with none it raises (the field says so)."""
+    from api.services import pine_financial as pf
+    now = time.time() if now is None else float(now)
+    s = str(sym or "").upper()
+    if not s:
+        return None
+    path = _filed_path(s)
+    held = None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            held = json.load(fh)
+    except (OSError, ValueError):
+        held = None
+    if isinstance(held, dict) and now - float(held.get("fetchedAt") or 0) < FILED_TTL_S:
+        return held
+    fetch = fetch or _sec_json
+    try:
+        cik = (cik_of or _cik_of)(s)
+        if not cik:
+            doc = {"fetchedAt": now, "cik": None, "sessions": {}}
+        else:
+            sub = fetch(f"{_SUBMISSIONS}CIK{int(cik):010d}.json") or {}
+            filings = sub.get("filings") or {}
+            blocks = [filings.get("recent") or {}]
+            cutoff = date.fromtimestamp(now) - timedelta(days=FILED_BACK_DAYS)
+            older = sorted((f for f in filings.get("files") or [] if isinstance(f, dict) and f.get("name")
+                            and str(f.get("filingTo") or "9999") >= cutoff.isoformat()),
+                           key=lambda f: str(f.get("filingTo") or ""), reverse=True)[:FILED_MAX_OLDER_FILES]
+            for f in older:
+                blocks.append(fetch(_SUBMISSIONS + str(f["name"])) or {})
+            doc = {"fetchedAt": now, "cik": str(cik), "sessions": filed_sessions_of(blocks)}
+    except Exception:  # noqa: BLE001 -- a failed EDGAR read keeps the held copy, or the field says so by name
+        if isinstance(held, dict):
+            log.warning("pine_financial EDGAR 8-K sessions read failed for %s; the held copy stands", s)
+            return held
+        raise
+    pf._write_atomic(path, doc)
+    return doc
+
+
+def with_filed_sessions(timing: Optional[dict], filed: Optional[dict], earn: Optional[dict]) -> Optional[dict]:
+    """The calendar read (``read_timing``) with each REPORTED quarter it gives no session for (absent, or no hour)
+    taking its Item 2.02 8-K's session ON its report date (``read_filed``). The calendar's own session stands where it
+    gives one; an 8-K on a day that is not a reported quarter's date adds nothing (an 8-K on the day after an
+    after-the-close report, or a mid-quarter Item 2.02, is never read as a report)."""
+    sessions = filed.get("sessions") if isinstance(filed, dict) else None
+    if not isinstance(sessions, dict) or not sessions or not isinstance(earn, dict):
+        return timing
+    days = {str(r.get("date") or "")[:10] for r in earn.get("rows") or [] if isinstance(r, dict)}
+    hours = dict(timing.get("hours") or {}) if isinstance(timing, dict) else {}
+    for d in days:
+        if d in sessions and not str(hours.get(d) or "").strip():
+            hours[d] = sessions[d]
+    out = dict(timing) if isinstance(timing, dict) else {"fetchedAt": filed.get("fetchedAt")}
+    out["hours"] = hours
+    return out
+
+
 # ── the door ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def why(store: str) -> str:
     return {
@@ -461,7 +588,8 @@ def why(store: str) -> str:
         "analyst_actions": "UCT's nightly analyst pass has not read this symbol's analyst actions since it began "
                            "recording them",
         "analyst_timeline": "UCT's nightly analyst pass has not observed this symbol's consensus yet",
-        "earnings_timing": "UCT's earnings calendar gives no past report session for this symbol",
+        "earnings_timing": "neither UCT's earnings calendar nor the company's earnings 8-K filings give a session for "
+                           "any of this symbol's reported quarters",
         "institutional_13f": "UCT has taken no 13F snapshot of this symbol yet (one is taken the first time a chart "
                              "asks, at most once a day, and nothing earlier is filled in)",
         "darkpool_daily": "UCT's dark-pool store holds no qualifying block print ($4M or more, off-exchange) for this "
@@ -495,6 +623,7 @@ def read_all(sym: str) -> dict:
     out: dict = {}
     for key, fn in (("oi", lambda: read_oi(sym)), ("analyst", lambda: read_analyst(sym)),
                     ("13f", lambda: read_13f(sym)), ("timing", lambda: read_timing(sym)),
+                    ("filed", lambda: read_filed(sym)),          # (2026-12-11) each report's 8-K session
                     ("dp", lambda: read_dp(sym))):
         try:
             out[key] = fn()

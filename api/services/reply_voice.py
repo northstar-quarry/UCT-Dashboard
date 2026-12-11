@@ -45,7 +45,9 @@ EDIT_SHORT_RULE = (
     "For a change to an existing script, the reply says only what changed and its new value, in one or two sentences "
     "(then the one offer); it does not restate the parts that stayed the same.")
 #: the reply rules of both script lanes and the reply-only call, in one string
-SCRIPT_REPLY_RULES = " ".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE))
+#: ⭐⭐ (2026-12-11, REPORT-1200 communication) ...and the SHAPE every lane's reply takes (`reply_voice_shape`)
+from api.services.reply_voice_shape import REPLY_SHAPE_RULE  # noqa: E402 -- a pure constant, no import cycle
+SCRIPT_REPLY_RULES = " ".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE, REPLY_SHAPE_RULE))
 #: what a script lane's `not_built` list may hold
 NOT_BUILT_RULE = (
     "ONLY parts the member's OWN words asked for that this build leaves out (a message it cannot send, data it cannot "
@@ -490,3 +492,168 @@ def settings_line(source: Any, message: Any, reply: Any, lane: str = "pine") -> 
     if not items:
         return ""
     return "Numbers I chose, all changeable in the indicator's settings: " + ", ".join(items) + "."
+
+
+# ── ⭐⭐ (2026-12-11, REPORT-1200 set A cluster 2: 28 FAIL items) THE MEMBER SEES ONLY THE FINAL BUILD ──────────────────
+# A build the door checked and sent back for ONE repair comes home with the model's account of the REPAIR ("Fixed: the
+# required hidden plot now carries the bar's high", "Same counter, with the running count now started 200 bars back
+# instead of 300", "Everything else is unchanged"). The member never saw the attempt it repairs: to them that is talk
+# about a hidden draft, and on a first build "unchanged" describes nothing they have. The reply describes the build.
+
+#: the member's own words that ask for a repair: then "Fixed ..." answers them
+FIX_ASKED = re.compile(r"\b(?:fix\w*|broke\w*|wrong|bug\w*|errors?|not\s+working|doesn'?t\s+work|isn'?t\s+working|"
+                       r"blank|empty|nothing\s+(?:shows?|appears?|draws?|plots?)|missing|issue|problem|glitch\w*|"
+                       r"squash\w*|squeez\w*)\b", re.I)
+#: a sentence that narrates a repair, on any turn: "Fixed ...", the defect it had ("was coming out blank"), plumbing
+REPAIR_LEAD = re.compile(r"^(?:I\s+(?:have\s+)?)?(?:Fixed|Repaired|Corrected)\b", re.I)
+REPAIR_DEFECT = re.compile(
+    r"\b(?:was|were)\s+(?:coming\s+out|returning|being\s+(?:wiped|read|squash\w*|carried)|reading\s+as|drawing\s+nothing)\b|"
+    r"\b(?:lines?|plots?|values?|levels?|outputs?|it|they)\s+(?:was|were)\s+(?:coming\s+out\s+)?(?:blank|empty)\b|\bwhich\s+is\s+what\s+was\b|\bcould\s+never\s+(?:fire|draw|plot|show)\b|\bnothing\s+ever\s+qualified\b|"
+    r"\b(?:no\s+longer|stopped)\s+(?:squash\w*|squeez\w*|reads?\s+as\s+empty|comes?\s+out\s+blank|blank)\b|"
+    r"\bscale\s+problem\b|\bthe\s+(?:required\s+)?hidden\s+(?:plot|reference\s+line|value)\b[^.]*\b(?:now|instead|no\s+longer)\b|"
+    r"\bTo\s+get\s+the\s+[\w+\-]+(?:\s+[\w+\-]+)?\s+(?:lines?\s+)?(?:plotting|working|drawing|to\s+(?:plot|draw|show))\b|"
+    r"\binstead\s+of\s+(?:leaving\s+(?:them|it|those\s+bars)\s+)?blank\b|\bso\s+the\s+(?:line|level|mark|marker)\s+is\s+drawn\s+instead\b|"
+    r"\bnothing\s+(?:drew|was\s+drawn|showed|plotted|fired)\s+before\b|\bwhy\s+nothing\s+(?:drew|showed|plotted|was\s+showing)\b|"
+    r"\b(?:and|so\s+it)\s+drew\s+nothing\b|\bsquash\w*|\bsqueez\w*\s+(?:the\s+)?(?:candles|price|pane|scale|plot)\b|"
+    r"^(?:Only|Just)\s+the\s+(?:hidden|required)\b",
+    re.I)
+#: on a FIRST build only (nothing was built before): a CLAUSE that carries something over from a build the member never
+#: had ("everything else is unchanged", "same measure as before", "no longer")
+FIRST_CARRYOVER = re.compile(
+    r"\bas\s+before\b|\b(?:everything|all)\s+else\b|"
+    r"\b(?:the\s+)?(?:rest|labels?|lines?|rules?|logic|measure|colou?rs|settings|inputs|averages?|markers?|shading|band|"
+    r"levels?|counts?|table|triangles?|arrows?|zones?|boxes)\b[^.;,]*\b(?:is|are|stays?|remains?)\s+(?:still\s+)?unchanged\b|"
+    r"\bnothing\s+about\s+the\s+(?:rules?|colou?rs|numbers)\b|\bonly\s+(?:changed|renamed)\b",
+    re.I)
+#: a LEAD clause that carries over ("Same counter, with ...", "I kept the same measure and only changed ..."): the
+#: sentence keeps only what follows its first colon, else it goes
+FIRST_LEAD = re.compile(r"^(?:I\s+)?(?:Dropped|Removed|Swapped)\b|^(?:The\s+)?Same\s+(?:\w+[\s/-]+){0,2}?(?:as\s+before|rule|rules|measure|measurement|formula|"
+                        r"counter|script|build|indicator|logic|setup|lines?|panel|reading)\b|^I\s+kept\s+the\s+same\b|"
+                        r"^(?:Only|Just)\s+the\s+(?:hidden|required)\b", re.I)
+#: ... and the words of one: "now", "now also", "instead of <the hidden attempt>", "alongside the existing"
+_FIRST_WORDS = (
+    (re.compile(r",?\s+instead\s+of\s+[^,.;:()]*", re.I), ""),
+    (re.compile(r"(?<!right\s)(?<!from\s)\bnow\s+(?=\w)(?!on\b)", re.I), ""),
+    (re.compile(r"\balongside\s+the\s+existing\b", re.I), "alongside the"),
+    (re.compile(r"\bthe\s+existing\s+", re.I), "the "),
+)
+#: the word rewrite runs only on a sentence that speaks of the build as CHANGED ("now ... instead of", "the existing"): an
+#: "instead of" alone is a substitution the member must hear (a 50-day SMA instead of an EMA), never cut
+_NOW_OR_INSTEAD = re.compile(r"(?<!right\s)(?<!from\s)\bnow\b(?!\s+on\b)[^.;:]*\binstead\s+of\b|\bnow\s+also\b|"
+                             r"\bthe\s+existing\b", re.I)
+#: a defect said as the REASON for a substitution the member should know ("needs more monthly history than this chart
+#: loads"): a disclosure, kept
+_SUBSTITUTION_REASON = re.compile(r"\bneeds?\s+more\b|\bthan\s+(?:this|the)\s+chart\s+(?:loads|has|holds)\b", re.I)
+_CLAUSES = re.compile(r"(;\s+|:\s+|,\s+(?:and|so|but|with|while)\s+|,\s+)")
+
+
+def _clause_cut(sentence: str, rx: "re.Pattern[str]") -> str:
+    """``sentence`` without its clauses that ``rx`` finds; "" when every clause goes or what is left is a scrap."""
+    parts = _CLAUSES.split(sentence)
+    pieces = [("", parts[0])] + [(parts[k], parts[k + 1]) for k in range(1, len(parts) - 1, 2)]
+    rest = [(sep, x) for sep, x in pieces if x.strip() and not rx.search(x)]
+    if len(rest) == len(pieces):
+        return sentence
+    if not rest:
+        return ""
+    first = rest[0][1].strip().rstrip(".!?,;")
+    joined = (first[:1].upper() + first[1:] + "".join(sep + x for sep, x in rest[1:])).strip().rstrip(" ,;:")
+    if len(joined) < 25:
+        return ""
+    return joined if joined.endswith((".", "!", "?")) else joined + "."
+
+
+def _first_words(sentence: str) -> str:
+    out = sentence
+    for rx, repl in _FIRST_WORDS:
+        out = rx.sub(repl, out)
+    out = re.sub(r"\s{2,}", " ", out).strip()
+    return out[:1].upper() + out[1:] if out else out
+
+
+#: (cluster 2, plumbing) a clause about how UCT ran it: a hidden helper plot, a lane or a writer that turned it down
+PLUMBING = re.compile(r"\bhidden\s+(?:dummy\s+|session-code\s+|helper\s+|reference\s+|pass/fail\s+)?(?:plot|column|value|series|output|line)s?\b|"
+                      r"\bdummy\s+plot\b|\bUCT's\s+(?:Pine|JavaScript|JS|formula)\s+(?:writer|lane)\b|\bturned\s+this\s+(?:one\s+)?down\b|"
+                      r"\bthat\s+lane\b|\bthe\s+(?:Pine|JavaScript|JS|formula)\s+lane\b", re.I)
+
+
+#: a thing the chart draws, named (never "bars", which a defect's history also speaks of)
+_DRAWN_THING = re.compile(r"\b(?:lines?|histogram|columns|markers?|triangles?|arrows?|dots?|labels?|tables?|boxes|box|"
+                          r"fill|shad\w+|background|band|cloud|guide|step\s+line|candles?)\b", re.I)
+
+
+def _repair_kind(sentence: str, fix_asked: bool, first: bool = False) -> bool:
+    """A sentence that narrates a hidden repair (its lead or the defect it had), the member not having asked for one."""
+    return bool(not fix_asked and (REPAIR_LEAD.search(sentence) or REPAIR_DEFECT.search(sentence))
+                and not _SUBSTITUTION_REASON.search(sentence))
+
+
+def cut_repair_talk(text: Any, message: Any = "", first: bool = False) -> Any:
+    """``text`` without the sentences that narrate a hidden repair (`REPAIR_LEAD`, `REPAIR_DEFECT`) unless the member's
+    own words asked for a fix, and, on a first build, without those that carry something over from an earlier build
+    (`FIRST_CARRYOVER`). A sentence whose lead clause (up to its first colon) is repair talk keeps the description after
+    it. UCT's own lines are kept. A non-string is returned as it came. Never raises."""
+    if not isinstance(text, str) or not text.strip():
+        return text
+    try:
+        from api.services import reply_claims           # noqa: PLC0415
+        fix_asked = bool(isinstance(message, str) and FIX_ASKED.search(message))
+        kept: List[str] = []
+        for sentence in sentences(text):
+            s = sentence.strip()
+            if reply_claims.DOOR_LINE.search(s):
+                kept.append(s)
+                continue
+            if _repair_kind(s, fix_asked):
+                head, colon, tail = s.partition(": ")
+                if REPAIR_DEFECT.search(tail):             # keep what the tail says of the build, not its defect,
+                    tail = _clause_cut(tail, REPAIR_DEFECT)  # and only when what is left says what is drawn
+                    tail = tail if _DRAWN_THING.search(tail) else ""
+                if not (colon and tail.strip() and len(tail) > 40 and not PLUMBING.search(head)):
+                    continue
+                s = tail[:1].upper() + tail[1:]
+            if first and FIRST_LEAD.search(s):
+                head, colon, tail = s.partition(": ")
+                s = (tail[:1].upper() + tail[1:]) if colon and len(tail) > 40 and not FIRST_LEAD.search(tail) else ""
+            if first and s:
+                s = _clause_cut(s, FIRST_CARRYOVER) if FIRST_CARRYOVER.search(s) else s
+                s = _first_words(s) if s and _NOW_OR_INSTEAD.search(s) else s
+            if s:
+                kept.append(s)
+        return cut_plumbing(" ".join(kept), message)
+    except Exception:                                   # noqa: BLE001
+        return text
+
+
+_PLUMB_SPLIT = re.compile(r"(;\s+|,\s+(?:and|so|but|while)\s+)")
+
+
+def cut_plumbing(text: Any, message: Any = "") -> Any:
+    """``text`` without each clause about how UCT ran the build (`PLUMBING`): the clause goes, or the sentence when it
+    is all plumbing. A clause after ", so" that says what was done instead is kept. Words the member used are theirs.
+    Never raises."""
+    if not isinstance(text, str) or not PLUMBING.search(text):
+        return text
+    try:
+        if isinstance(message, str) and PLUMBING.search(message):
+            return text
+        from api.services import reply_claims           # noqa: PLC0415
+        kept: List[str] = []
+        for sentence in sentences(text):
+            s = sentence.strip()
+            if reply_claims.DOOR_LINE.search(s) or not PLUMBING.search(s):
+                kept.append(s)
+                continue
+            parts = _PLUMB_SPLIT.split(s)
+            pieces = [("", parts[0])] + [(parts[k], parts[k + 1]) for k in range(1, len(parts) - 1, 2)]
+            rest = [(sep, x) for sep, x in pieces if x.strip() and not PLUMBING.search(x)]
+            if not rest:
+                continue
+            first_piece = rest[0][1].strip().rstrip(".!?,;")
+            if len(first_piece) < 12 and len(rest) == 1:
+                continue
+            joined = (first_piece[:1].upper() + first_piece[1:] + "".join(sep + x for sep, x in rest[1:])).rstrip(" ,;")
+            kept.append(joined if joined.endswith((".", "!", "?")) else joined + ".")
+        return " ".join(kept)
+    except Exception:                                   # noqa: BLE001
+        return text

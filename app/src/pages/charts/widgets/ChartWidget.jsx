@@ -162,6 +162,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // modal, and the leverage picker routes its symbol change through it so the
   // chart refocuses exactly as a search pick does.
   const paneRef = useRef(null)
+  // The earnings panel's "Show on chart": the Time Navigator's own jump, one stable function (no re-render).
+  const goToDateRef = useRef((ms) => paneRef.current?.goToDate?.(ms))
 
   // ── Multi-tab context ───────────────────────────────────────────────────────
   // A Chart widget can hold multiple INDEPENDENT chart profiles as tabs. Tab 0
@@ -1433,7 +1435,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   return (
     <PaintMemberContext.Provider value={switchMember}>
-      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings}>
+      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} onGoToDate={goToDateRef.current}>
       {db.on ? (
         <div className={dbStyles.slot} data-double-buffer="">
           {/* (review of #2932) a pane's refocus after a typed Enter that flipped lands in the pane shown now (ChartPane) */}

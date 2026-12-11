@@ -7,7 +7,7 @@ four hours late). The live fold now pins them out (`trade_conditions._HL_PINNED`
 and re-reading the vendor (the settle) returns the same wick. Only the bar's trades can repair it, so the repair is
 TARGETED:
 
-  * FLAG a stored bar only when its high reaches above max(open, close), or its low below min(open, close), by MORE
+  * FLAG a stored bar (of the extended session: an overnight bar is neither judged nor counted) only when its high reaches above max(open, close), or its low below min(open, close), by MORE
     than max(3 x that ET day's median bar range for the same timeframe, 0.3% of the price) (coordinator's rule);
   * RE-AGGREGATE a flagged bar's high/low from the vendor's trades of its bucket with the live fold's rule
     (`trade_conditions.classify3`, the pinned codes included), clamped to its own open/close;
@@ -169,10 +169,14 @@ def reaggregate_hl(pages) -> Optional[tuple[float, float]]:
 
 
 def _day_rows(sym: str, tf: str, lo: int, hi: int) -> list:
-    from api.services import bars_sqlite
-    return bars_sqlite._conn().execute(
+    """The stored bars of one ET day that a chart of it draws: a US-listed name's of the EXTENDED session only. ⛔ Since
+    2026-12-07 the calendar day also holds bars of two overnight sessions. They are quiet, so counted in they shrink the
+    day's median range, and ordinary daytime wicks are flagged and read from the vendor for nothing."""
+    from api.services import bars_sqlite, extended_session as ext
+    rows = bars_sqlite._conn().execute(
         "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? ORDER BY ts",
         (sym.upper(), tf, int(lo), int(hi))).fetchall()
+    return [r for r in rows if ext.inside(r[0])] if ext.applies(sym) else rows
 
 
 def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional[float] = None,
@@ -228,8 +232,10 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
     return out
 
 
-#: (review of #4744) relative slack of `overlaps_body`: rounding of the stored prices, never a scale
+#: (review of #4744) slack of `overlaps_body`: rounding of the stored prices, never a scale. Relative, and absolute for
+#: the 4 decimals prices are stored to (review of #4754: a doji under ~$0.05 read off_scale from rounding alone)
 BODY_OVERLAP_TOL = 0.001
+BODY_OVERLAP_ABS = 0.00005
 
 
 def overlaps_body(hl: tuple, o: float, c: float) -> bool:
@@ -244,7 +250,8 @@ def overlaps_body(hl: tuple, o: float, c: float) -> bool:
     wick by that ratio at most, against a flag threshold of 3 x the day's median range."""
     hi, lo = float(hl[0]), float(hl[1])
     blo, bhi = min(o, c), max(o, c)
-    return hi >= blo * (1 - BODY_OVERLAP_TOL) and lo <= bhi * (1 + BODY_OVERLAP_TOL)
+    return (hi >= blo * (1 - BODY_OVERLAP_TOL) - BODY_OVERLAP_ABS
+            and lo <= bhi * (1 + BODY_OVERLAP_TOL) + BODY_OVERLAP_ABS)
 
 
 def run_day(d: date, tickers: list[str], take: Callable[[], None], rederive: Optional[Callable] = None,
@@ -339,12 +346,15 @@ def _progress_add(d: date, syms: list) -> None:
 
 
 def _progress_clear(d: date) -> None:
+    """The marked day's resume point, and every one older than the backfill can still reach (`pending_days`' horizon,
+    review of #4754): a day cut there and never finished would otherwise keep its rows for good."""
     from api.services import bars_sqlite
+    horizon = int((d - timedelta(days=HISTORY_DAYS * 2 + 14)).strftime("%Y%m%d"))
     try:
         with bars_sqlite._WRITE_LOCK:
             c = bars_sqlite._conn()
             c.execute(_PROGRESS_DDL)
-            c.execute("DELETE FROM spike_repair_progress WHERE ymd=?", (int(d.strftime("%Y%m%d")),))
+            c.execute("DELETE FROM spike_repair_progress WHERE ymd=? OR ymd<?", (int(d.strftime("%Y%m%d")), horizon))
             c.commit()
     except Exception as e:  # noqa: BLE001
         _log.debug("[spike-repair] progress not cleared: %s", e)

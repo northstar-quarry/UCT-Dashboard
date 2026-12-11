@@ -400,7 +400,9 @@ def test_the_scalar_section_PARTITIONS_snapshot_db_COLUMNS_exactly():
     # `seas_month_up_pct`, `seas_month_years`, `post_earn_drift_5d`, `factor_mkt`, `factor_size`, `factor_growth`,
     # `factor_mom`, `factor_r2`, `up_capture_1y`, `down_capture_1y` (the build's `bars_row_columns` step), NULL until
     # the first build after they land (R8). The declared half did not move.
-    assert (len(declared), len(excluded)) == (149, 190)
+    # (149, 190) -> (149, 195) on 2026-12-11: #4750's five earnings-record columns land EXCLUDED, NULL until the first
+    # build after they land (R8). The declared half did not move.
+    assert (len(declared), len(excluded)) == (149, 195)
 
 
 def test_a_scalar_tree_is_non_repainting_AND_as_of_snapshot__both_verdicts_or_neither():

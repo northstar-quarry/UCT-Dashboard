@@ -24327,6 +24327,7 @@ function StockChartBody({
           containerRef={containerRef}
           plan={chartIqPlan}
           candles={ohlcData}
+          canvas={canvasSample}
         />
       )}
       {/* Chart IQ is ON but this chart is not daily: say so (and offer the switch) instead of a switch that silently does nothing.
