@@ -418,7 +418,8 @@ def test_a_day_whose_only_5m_is_overnight_is_repaired_from_its_15m(env):
     day[10]["h"] = 66.0
     sq.put_bars("SPY", "5", _overnight(NEW))
     sq.put_bars("SPY", "15", day)
-    trades["rows"] = [_trade(NEW, 12, 1, 0, 60.1)]
+    # (a bar's trades reach its own body: #4744's `overlaps_body`) the trade at the bar's open
+    trades["rows"] = [_trade(NEW, 12, 1, 0, day[10]["o"])]
     assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 1, "replaced": 1}
     assert trades["calls"] == [("SPY", _ts(NEW, 12, 0), _ts(NEW, 12, 15))]
 
@@ -430,7 +431,7 @@ def test_the_whole_extended_session_is_still_judged(env, t):
     spike = next(b for b in day if b["t"] == _ts(NEW, *t))
     spike["h"] = 66.0
     sq.put_bars("SPY", "5", day + _overnight(NEW))
-    trades["rows"] = [_trade(NEW, t[0], t[1] + 1, 0, 60.1)]
+    trades["rows"] = [_trade(NEW, t[0], t[1] + 1, 0, spike["o"])]          # (at the bar's open: its body, #4744)
     assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 1, "replaced": 1}
     assert _row(sq, "SPY", "5", spike["t"])[2] < 61
 
