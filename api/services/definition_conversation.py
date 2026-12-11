@@ -15795,6 +15795,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
 
             # ⭐⭐ (2026-12-10) the picture is refused by the reader's own gates before ANY lane is tried (said, no call)
             picture, carried_picture = picture_of(image)
+            # ⭐⭐ (2026-12-11) A PICTURE THE DOOR CANNOT READ NEVER REFUSES THE TURN: the reader off, or the picture failing
+            # its gates, and the turn is built from the words alone and says so (`picture_parts.with_picture_unread`)
+            unread = carried_picture.get("gate") if isinstance(carried_picture, Mapping) else None
+            if unread is not None:
+                trace["picture_unread"] = unread
+                image, carried_picture = None, None
             if carried_picture is None and image is not None and _view_is_empty(view):
                 # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
                 # it in silence; said, with no call, unless the words ask for a new indicator
@@ -15819,6 +15825,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
+            if unread is not None:
+                from api.services import picture_parts as _pp_unread
+                result = _pp_unread.with_picture_unread(result)
             # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
             # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
             plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
@@ -18821,9 +18830,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     except _Refused as refused:
         return {"ok": False, "gate": refused.gate, "reason": refused.reason}
     revision = view["revision"]
-    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: refused by the picture reader's own gates
+    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: the picture reader's own gates
     if picture_refused is not None:
-        return picture_refused
+        # ⭐⭐ (2026-12-11) never a refusal: the words alone are built (`converse` says the picture was not read)
+        trace["picture_unread"] = picture_refused.get("gate")
+        picture = None
     if picture:
         trace["picture"] = True
 
