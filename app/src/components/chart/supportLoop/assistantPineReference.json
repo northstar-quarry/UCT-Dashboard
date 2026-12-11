@@ -1741,8 +1741,8 @@
   },
   {
    "id": "input-time",
-   "state": "not-yet",
-   "standing": true
+   "state": "runs",
+   "standing": false
   },
   {
    "id": "no-plot",

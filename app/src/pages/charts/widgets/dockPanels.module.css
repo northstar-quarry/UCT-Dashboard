@@ -864,6 +864,12 @@
   color: var(--text-muted); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
 }
 
+/* A result the newswire has and the record does not yet. Shown at every width: the figure is provisional. */
+.etNew {
+  flex: 0 0 auto; font-size: 8.5px; font-weight: 600; padding: 0 3px; border-radius: 3px;
+  color: var(--ut-gold); border: 1px solid color-mix(in srgb, var(--ut-gold) 45%, transparent);
+}
+
 /* LEVELS — real reported financials, kept at the panel's primary value tier.
    Growth outranks them by WEIGHT, COLOUR and COLUMN POSITION, never by dimming
    the levels into metadata: the Overview rewrite established that low contrast

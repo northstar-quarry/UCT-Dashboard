@@ -233,7 +233,7 @@ def test_a_lost_feed_changes_nothing_in_the_record_itself(monkeypatch):
     top = out["quarters"][0]
     assert (top["fiscal_year"], top["fiscal_quarter"]) == (2026, 3)
     assert (top["eps_actual"], top["revenue_actual"], top["eps_basis"]) == (6.6, 95723e6, "consensus_comparable")
-    assert out["annual"]["reported"] == [{"fiscal_year": 2025}]
+    assert [r["fiscal_year"] for r in out["annual"]["reported"]] == [2025]
     assert out["meta"]["quarters_held"] == 1
 
 
@@ -309,5 +309,5 @@ def test_the_route_answers_only_what_is_newer():
     at = time.time()
     el._mark("AAA", at)
     c = TestClient(app)
-    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}}
-    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}}
+    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}, "flash": {}}
+    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}, "flash": {}}

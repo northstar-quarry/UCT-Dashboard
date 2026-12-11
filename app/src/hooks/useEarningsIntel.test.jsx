@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../lib/earningsPack', async (orig) => ({ ...(await orig()), packedEarnings: vi.fn(), earningsChangedAt: vi.fn(() => 0), onEarningsChanged: vi.fn(() => () => {}) }))
 import { earningsChangedAt, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
-import useEarningsIntel from './useEarningsIntel'
+import useEarningsIntel, { withFlash } from './useEarningsIntel'
 
 const rec = (n, at) => ({ quarters: [{ eps_actual: n }], meta: { retrieved_at: at } })
 const wrapper = ({ children }) => <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>
@@ -50,8 +50,9 @@ describe('useEarningsIntel', () => {
 
   it('asks again, once, when the company on screen reports', async () => {
     packedEarnings.mockReturnValue(undefined)
-    let fire
-    onEarningsChanged.mockImplementation(fn => { fire = fn; return () => {} })
+    const heard = new Set()
+    const fire = () => heard.forEach(fn => fn())
+    onEarningsChanged.mockImplementation(fn => { heard.add(fn); return () => {} })
     earningsChangedAt.mockReturnValue(0)
     let n = 0
     const f = vi.fn(async () => rec(++n, 10))            // the server keeps answering with the old build
@@ -74,5 +75,16 @@ describe('useEarningsIntel', () => {
     await new Promise(r => setTimeout(r, 60))
     expect(f).toHaveBeenCalledTimes(1)
     earningsChangedAt.mockReturnValue(0)
+  })
+})
+
+describe('withFlash', () => {
+  const intel = { quarters: [{ fiscal_year: 2026, fiscal_quarter: 3 }] }
+  it('stands beside the record until the record has that quarter', () => {
+    const flash = { fiscal_year: 2026, fiscal_quarter: 4 }
+    expect(withFlash(intel, flash)).toEqual({ ...intel, flash })
+    expect(withFlash(intel, { fiscal_year: 2026, fiscal_quarter: 3 })).toBe(intel)
+    expect(withFlash(intel, undefined)).toBe(intel)
+    expect(withFlash(undefined, flash)).toBeUndefined()
   })
 })

@@ -242,15 +242,23 @@ describe('the pack delta and a chunked D record', () => {
   it('DC5b a whole copy deeper than the pack is kept wherever its last chunk starts; one with a missing day, or ending too early, is replaced', async () => {
     const PACK = 300
     let shortLast = 0
-    for (let n = 2400; n <= 2900; n += 50) {
+    let tight = 0
+    for (let n = 2400; n <= 2800; n += 5) {
       const s = days('2015-01-02', n)
       const pack = { sym: `K${n}`, tf: 'D', bars: s.slice(-PACK) }
       await IDB.idbPutMonotonic(`K${n}`, 'D', s, { returnRows: false })
       if (stored(`K${n}_D`).chunks.at(-1).n < PACK) shortLast++
+      let held = 0
+      for (const c of [...stored(`K${n}_D`).chunks].reverse()) { if (held < PACK) held += c.n }
+      if (held < PACK + 5) tight++
       expect(await IDB.idbImportPack([pack]), `${n} rows`).toEqual({ written: 0, skipped: 1, aborted: false })
       expect(stored(`K${n}_D`).n).toBe(n)
+      // ...and with days newer than the pack's: they are the first rows read back, and stand in for none of the pack's
+      const older = { sym: `K${n}`, tf: 'D', bars: s.slice(-PACK - 5, -5) }
+      expect(await IDB.idbImportPack([older]), `${n} rows, 5 newer`).toEqual({ written: 0, skipped: 1, aborted: false })
     }
     expect(shortLast, 'NON-VACUITY: a last chunk shorter than the pack').toBeGreaterThan(0)
+    expect(tight, 'NON-VACUITY: chunks that hold the pack and not five more').toBeGreaterThan(0)
     const s = days('2015-01-02', 2600)
     const bars = s.slice(-PACK)
     await IDB.idbPutMonotonic('GAP', 'D', s.filter((_, i) => i !== 2600 - 290), { returnRows: false })
@@ -260,7 +268,7 @@ describe('the pack delta and a chunked D record', () => {
     expect([await put('GAP'), await put('OLD'), await put('WEEK')]).toEqual([1, 1, 0])
     expect(stored('GAP_D').bars).toEqual(bars)
     expect(stored('WEEK_D').n).toBe(2594)
-  })
+  }, 60_000)
 
   it('DC6 the daily age rule holds for a manifest', async () => {
     const s = days('2015-01-02', 2600)

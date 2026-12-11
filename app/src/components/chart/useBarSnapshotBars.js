@@ -422,7 +422,9 @@ export function useBarSnapshotBars({
     [_isCustomTf, all, status, _customSpec],
   )
   // ── W/M while its own key is empty: the same-frame resample of the held DAILY snapshot ──
-  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && !all?.length)
+  // (or holds the live feed's forming candle alone: no bar, no answer)
+  const _loneCandle = !!all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true
+  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle))
     ? store.peek(keyOf({ sym, tf: 'D' })) : null
   const _aggBars = useMemo(() => {
     const d = _dSnap ? legacyBars(_dSnap) : null
@@ -469,8 +471,9 @@ export function useBarSnapshotBars({
   if (_overrideArr) chosen = barsOverride
   else if (barsOverridePending || _econId) chosen = null
   else if (_deviceRefused) chosen = null
-  // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart
-  else if (snap && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true) chosen = null
+  // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart: W / M keep the held
+  // daily's weeks and months (below), anything else shows nothing
+  else if (_loneCandle) chosen = _aggBars?.length ? _aggBars : null
   else if (_isCustomTf) chosen = _customBars
   else if (all?.length) {
     if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all

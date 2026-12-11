@@ -1970,11 +1970,77 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     return n, seen
 
 
+# ⭐ THE POLL WRITES TODAY'S BAR WITHOUT LOOKING BEHIND IT (2026-12-10): a ticker whose stored daily stopped days ago is
+# then up to date by its newest bar, and the read path's own delta, which reaches back to the newest bar
+# (`bars_fetch._delta_days`), never reaches past today. So once a day, from REACH_FROM on (well after the open), the
+# tickers whose bar BEFORE today's is older than the previous session get that delta from THAT bar: most traded first, at
+# most REACH_MAX, one every REACH_PAUSE_S, on the warm share of the delta slots. Today's bar is still written at once:
+# skipped, a chart opened meanwhile would wait for the vendor (a daily missing today is read before it is answered). The
+# quiet names this also asks (no trade yesterday) are the reason for the cap; what it leaves, the nightly repair finds.
+REACH_FROM = 10 * 60
+REACH_MAX = 600
+REACH_PAUSE_S = 1.0
+_reach = {"running": False, "day": None, "found": 0, "asked": 0}
+
+
+def _behind(rows, now: datetime) -> list:
+    """[(ticker, the stored daily before today's)] of today's poll `rows` whose daily skips the previous session, the most
+    traded first."""
+    from api.services import bars_sqlite
+    today, prev = int(now.strftime("%Y%m%d")), _prev_session_ymd(now)
+    c, out = bars_sqlite._conn(), []
+    for sym, ymd, _o, _h, _l, cl, v in rows:
+        if ymd != today:
+            continue
+        r = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf='D' AND ts<?", (sym, today)).fetchone()[0]
+        if r is not None and int(r) < prev:
+            out.append((float(cl) * float(v), sym, int(r)))
+    return [(sym, ts) for _t, sym, ts in sorted(out, key=lambda x: -x[0])]
+
+
+def _reach_back(names: list, day: int) -> None:
+    from api.services import bars_fetch as bf
+    bf.set_background_caller(True)
+    try:
+        for sym, ts in names[:REACH_MAX]:
+            if not _in_daily_window(datetime.now(_ET)):
+                break
+            try:
+                bf._bounded_date_delta(sym, "D", ts)
+            except Exception as e:  # noqa: BLE001 - one ticker never ends it
+                _log.info("[bars-live] daily reach-back %s: %s", sym, type(e).__name__)
+            _reach["asked"] += 1
+            time.sleep(REACH_PAUSE_S)
+    finally:
+        _reach["running"] = False
+        _log.info("[bars-live] daily reach-back %s: %d found, %d asked", day, _reach["found"], _reach["asked"])
+
+
+def _start_reach(names: list, day: int) -> None:
+    if _reach["running"] or _reach["day"] == day:
+        return
+    _reach.update(running=True, day=day, found=len(names), asked=0)
+    threading.Thread(target=_cpu_pin.bg(_reach_back), args=(names, day), daemon=True, name="bars-live-daily-reach").start()
+
+
+def _report_behind(q, last: dict, told: dict) -> None:
+    """The child's, after a poll: once a day, from REACH_FROM."""
+    now = datetime.now(_ET)
+    today = int(now.strftime("%Y%m%d"))
+    if now.hour * 60 + now.minute < REACH_FROM or told.get("day") == today or not last:
+        return
+    names = _behind(last.values(), now)
+    told["day"] = today
+    if names:
+        q.put(("behind", today, names))
+
+
 def _daily_child(q, poll_s: float) -> None:
     """Long-lived child process: poll, write, and report (time, rows, NEW tickers) to
     the parent. Only new tickers cross the pipe, so a report is a few bytes."""
     last: dict = {}
     reported: set = set()
+    told: dict = {}
     while True:
         try:
             if enabled() and _in_daily_window(datetime.now(_ET)):
@@ -1983,6 +2049,7 @@ def _daily_child(q, poll_s: float) -> None:
                     fresh = seen - reported
                     reported |= fresh
                     q.put(("ok", n, sorted(fresh)))
+                _report_behind(q, last, told)
         except Exception as e:  # noqa: BLE001
             try:
                 q.put(("err", 0, str(e)[:200]))
@@ -1994,6 +2061,9 @@ def _daily_child(q, poll_s: float) -> None:
 def apply_daily_report(msg) -> None:
     """Parent side of the child's report."""
     kind, n, payload = msg
+    if kind == "behind":
+        _start_reach(payload, n)
+        return
     if kind != "ok":
         _log.warning("[bars-live] daily poll failed: %s", payload)
         return
@@ -3701,6 +3771,7 @@ def status() -> dict:
             s["vendor_check"] = _vcheck.status()
         except Exception:  # noqa: BLE001 - a status read never fails
             pass
+        s["daily_reach"] = dict(_reach)
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
         try:
             from api.services import split_auto

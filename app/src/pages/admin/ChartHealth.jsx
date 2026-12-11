@@ -48,8 +48,8 @@ export const SEVERITY_TIER = { quiet: 0, unknown: 1, warning: 2, critical: 3 }
 
 export const UNKNOWN_SEVERITY_NOTE = 'unrecognised severity'
 
-const CRITICAL_ROW_STYLE = { background: 'var(--loss-bg, rgba(240,138,138,0.16))', fontWeight: 600 }
-const UNKNOWN_ROW_STYLE = { background: 'rgba(220,187,94,0.14)', fontStyle: 'italic' }
+const CRITICAL_ROW_STYLE = { background: 'var(--set-bad-soft-hi, rgba(232,102,90,0.18))', fontWeight: 600 }
+const UNKNOWN_ROW_STYLE = { background: 'rgba(224,168,78,0.12)', fontStyle: 'italic' }
 
 export function severityTreatment(raw) {
   const severity = String(raw ?? '').trim().toLowerCase()
@@ -302,7 +302,7 @@ export default function ChartHealth() {
           <h3 className={styles.sectionHeading}>Sample issues (first 50)</h3>
           <table className={styles.table}>
             <thead>
-              <tr><th>Ticker</th><th>TF</th><th>Bar time</th><th>Reason</th></tr>
+              <tr><th>Ticker</th><th>Timeframe</th><th>Bar time</th><th>Reason</th></tr>
             </thead>
             <tbody>
               {(report.issues || []).slice(0, 50).map((i, idx) => (
@@ -320,7 +320,7 @@ export default function ChartHealth() {
 
       <div className={styles.livenessSection}>
         <h2 className={styles.subheading}>Live feed freshness</h2>
-        <p className={styles.muted}>Top 50 most-stale subscribed tickers. Red = &gt;60s old (potential stall during RTH).</p>
+        <p className={styles.muted}>The 50 stalest subscribed tickers. Red means older than 60s (a possible stall during market hours).</p>
         {Object.keys(liveness).length === 0 ? (
           <p className={styles.muted}>No tickers subscribed yet.</p>
         ) : (
@@ -343,7 +343,7 @@ export default function ChartHealth() {
 
       <div className={styles.livenessSection}>
         <h2 className={styles.subheading}>Data sources</h2>
-        <p className={styles.muted}>Per-source pass rate (1hr rolling). Below 95% with 20+ attempts → degraded.</p>
+        <p className={styles.muted}>Pass rate per source over the last hour. Below 95% with 20 or more attempts counts as degraded.</p>
         {Object.keys(sourceHealth.sources).length === 0 ? (
           <p className={styles.muted}>No source attempts recorded yet.</p>
         ) : (
@@ -406,17 +406,17 @@ export default function ChartHealth() {
       {/* Quality Heatmap */}
       <div className={styles.livenessSection}>
         <h2 className={styles.subheading}>Quality score by ticker</h2>
-        <p className={styles.muted}>0-100 composite. Red = &lt;50, Amber = 50-69, Olive = 70-89, Green = 90+.</p>
+        <p className={styles.muted}>A 0-100 composite: red under 50, amber 50-69, pale green 70-89, green 90 and up.</p>
         {Object.keys(quality).length === 0 ? (
           <p className={styles.muted}>No quality data yet — run an audit to populate.</p>
         ) : (
           <div className={styles.heatmap}>
             {Object.entries(quality).sort((a, b) => a[1] - b[1]).map(([sym, score]) => (
               <div key={sym} className={styles.qualityCell} style={{
-                background: score >= 90 ? '#1d6f3f'
-                          : score >= 70 ? '#7a6614'
-                          : score >= 50 ? '#8b3a16'
-                          : '#5a1414',
+                background: score >= 90 ? 'rgba(63,191,154,0.24)'
+                          : score >= 70 ? 'rgba(63,191,154,0.1)'
+                          : score >= 50 ? 'rgba(224,168,78,0.18)'
+                          : 'rgba(232,102,90,0.22)',
               }}>
                 <div>{sym}</div>
                 <div className={styles.qualityScore}>{score}</div>
