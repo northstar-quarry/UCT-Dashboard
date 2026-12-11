@@ -310,6 +310,12 @@ def test_before_the_names_are_covered_again_nothing_is_concluded(night):
     assert bls.spike_backfill_step(AFTER) is None and night == []
 
 
+def test_with_no_name_covered_yet_no_day_is_marked(night):
+    with bls._lock:
+        bls._covered5.clear()
+    assert bls.spike_backfill_step(AFTER) is None and NEW in sr.pending_days(AFTER.date())
+
+
 def test_it_ends_where_it_may_no_longer_run_and_the_day_stays_pending(night, monkeypatch):
     clock = iter([datetime(2026, 11, 12, 3, 59, tzinfo=_ET)] * 3 + [datetime(2026, 11, 12, 4, 0, tzinfo=_ET)] * 9)
     got = bls.spike_backfill_step(AFTER, clock=lambda: next(clock))
