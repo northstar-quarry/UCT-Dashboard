@@ -174,8 +174,11 @@ def test_IT_RUNS_a_runtime_lane_script_is_checked_when_the_member_may_draw_it(en
     v = dsv.verify_pine(RUNNING_TOTAL, "plot a running total of close minus open", CHART, runtime_permitted=True)
     assert v.ran, v.skipped
     assert v.facts.get("bars") == 260 and v.facts.get("lines") == 1
-    no = dsv.verify_pine(RUNNING_TOTAL, "plot a running total of close minus open", CHART)    # CONTROL
-    assert not no.ran and no.skipped.startswith("engine:")
+    # CONTROL: not permitted, the member's chart refuses it on the host lane (`pine:state`): no run of the runtime lane,
+    # and the chart's own refusal is said (`chart-refuses`, 2026-12-11), never a run the member would not see
+    no = dsv.verify_pine(RUNNING_TOTAL, "plot a running total of close minus open", CHART)
+    assert [f.code for f in no.findings] == ["chart-refuses"] and no.findings[0].key.startswith("pine:")
+    assert not no.facts
 
 
 def test_IT_RUNS_a_flat_runtime_lane_output_is_found(engine):
@@ -188,4 +191,4 @@ def test_CONTROL_a_script_the_members_chart_declines_stays_unchecked(engine, mon
     the check does not invent a run the member would never see."""
     monkeypatch.setenv("PINE_RUNTIME_CAPABILITY_ADMISSION", "off")
     v = dsv.verify_pine(RUNNING_TOTAL, "plot a running total", CHART, runtime_permitted=True)
-    assert not v.ran and v.skipped.startswith("engine:")
+    assert not v.facts and "plots-flat" not in [f.code for f in v.findings]         # no run the member would not see

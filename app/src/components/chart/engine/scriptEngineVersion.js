@@ -479,7 +479,22 @@
  *  withheld by name. Graded on TradingView, vw-bgcolor-state RDDT / SPY 1D (#4803: B1 var flag red from bar 0, B2
  *  computed transparency alpha 82/61/41/20 on bars 0-3, B3 := latch), every bar of the runtime document a member gets.
  *  Rails: vendorHarness/vendorHarness.bgStatePaints.test.js, ast/bgStateRunColour.test.js. */
-export const SCRIPT_ENGINE_VERSION = 104
+/** NUMBER PENDING = (feat/time-session-iana-zone) THREE SYMBOL / CLOCK NAMES NOW READ FROM WITNESSES:
+ *  `time(tf, session, zone)` takes a zone that keeps ONE offset (bare "UTC"/"GMT"/"Etc/UTC", and an IANA zone the database
+ *  holds at one offset 1970-2100: Asia/Tokyo, Asia/Kolkata); `syminfo.type` settles by the symbol's class from Q-RS4 rows
+ *  (Stock -> "stock", ETF -> "fund"; any other class refused by name); `session.isfirstbar` is the `sessionfirst` column
+ *  (Q-BI-SFB, SPY 5 extended and SPY 1D graded every bar). Scripts that refused these now translate. */
+/** 105 = (feat/mk-look-markers; the MK-LOOK pin lands, design rule 7) A STRATEGY'S TRADE MARKERS ARE DRAWN AS TRADINGVIEW
+ *  DRAWS THEM: one marker per filled order (a reversal one order, the summed size), entry buy #2962FF / entry sell #FF1744 /
+ *  every exit #D500F9, the tip 11 px off the bar's low / high, a 5 px fill-price triangle, 10 x 15 px arrows and 12 px text,
+ *  an exit's 2 px base bar, orders on one bar and side stacked (61 px for an exit), the size line on top above the bar,
+ *  the text hidden when crowded (bar spacing < 10 and 20 px per marker > the pane); `strategy.close` / `close_all` read
+ *  `Close entry(s) order <id>` / `Close position order`. Pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers graded
+ *  equal; `brokerPins.json` MK-LOOK, lock entry 105); the look is `tradeMarkerPaint.js`, its rails
+ *  `vendorHarness/mkLookMarkers.test.js`. RULING D12c: a Pine v4 strategy that states neither margin runs at margin 0
+ *  (16 of 16 shapes read back 0 / 0; s1b-v4-margin-g1/g3/g4/g5 and w9-q-s1b-v4-shape-d now MATCH); one margin stated alone
+ *  stays refused. W9-K1: a trade's report profit is compared at float32 precision (TradingView stores it so). */
+export const SCRIPT_ENGINE_VERSION = 105
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

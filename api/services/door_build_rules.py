@@ -156,6 +156,14 @@ LABEL_ABOVE_RULE = (
 #: ⭐⭐ (2026-12-11, state_machine-028: "Oversold, Bounce, Exit" built as three conditions read on their own, the reply
 #: admitting it) NAMED STATES OF ONE THING ARE ITS STAGES: the sequence rule above applies even when the member never
 #: says "then" or "after".
+#: ⭐⭐ (2026-12-11, gallery market-direction-ftd graded 42) ORDER OF OPERATIONS IN A STATE MACHINE: a new 20-bar low reset
+#: the rally's low BEFORE the failure test "close below the low that started the rally" ran, so on any bar that made a new
+#: low the failure could never fire (the close is never below the bar's own low).
+STAGE_ORDER_RULE = (
+    "IN A STATE MACHINE, EACH BAR TESTS EXITS AND FAILURES FIRST, against the state and anchors as they stood on the bar "
+    "before (the rally's low, the entry price, the current stage), and only THEN updates anchors or starts a new "
+    "sequence: a reset that runs first (a new low replacing the rally low) erases what the failure test compares with, "
+    "so the failure can never fire on the bar that should trigger it.")
 NAMED_STATES_RULE = (
     "NAMED STATES OF ONE THING ARE ITS STAGES, IN THE ORDER NAMED (Oversold, Bounce, Exit; Base, Breakout, Extended; "
     "Setup, Trigger, Failed), even without \"then\" or \"after\", unless the member says they are separate signals: "
@@ -411,6 +419,7 @@ RULES = tuple(r for r in (
     SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
 RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
 RULES += (SWING_EXTREME_RULE, LEVEL_GRID_RULE, ZONE_BASE_RULE, LABEL_ABOVE_RULE)   # (2026-12-10) class-d57c5d-h
+RULES += (STAGE_ORDER_RULE,)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
 RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,
           SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)   # (2026-12-11) state_machine-028 + slice 9e23a7 classes
 

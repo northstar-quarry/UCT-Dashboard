@@ -36,7 +36,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
-  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport,
+  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
 } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -88,7 +88,7 @@ function Move({ cell, at }) {
   )
 }
 
-function Row({ row, open, onToggle, sym, annual }) {
+function Row({ row, open, onToggle, sym, annual, onGoToDate }) {
   const expandable = row.expandable
   return (
     <>
@@ -126,13 +126,13 @@ function Row({ row, open, onToggle, sym, annual }) {
           <Move cell={row.reaction} at={styles.etMid} />
         </>)}
       </div>
-      {open && <Detail q={row.source} ccy={row.ccy} sym={sym} />}
+      {open && <Detail q={row.source} ccy={row.ccy} sym={sym} onGoToDate={annual ? null : onGoToDate} />}
     </>
   )
 }
 
 // ── row expansion ───────────────────────────────────────────────────────────
-function Detail({ q, ccy, sym }) {
+function Detail({ q, ccy, sym, onGoToDate }) {
   const model = useMemo(() => expansionModel(q, ccy), [q, ccy])
   // Filings are fetched only when a row is actually opened, so the vast majority
   // of Earnings views cost nothing extra.
@@ -199,6 +199,12 @@ function Detail({ q, ccy, sym }) {
 
       {model.notes.map((n, i) => <p key={i} className={styles.etNote}>{n}</p>)}
 
+      {onGoToDate && q?.reported === true && reportViewEnd(q.report_date) != null && (
+        <button type="button" className={`${styles.etPrimaryDoc} ${styles.etGoChart}`}
+          onClick={() => onGoToDate(reportViewEnd(q.report_date))}>
+          Show this report on the chart
+        </button>
+      )}
       {own && (
         <a className={styles.etPrimaryDoc} href={own} target="_blank" rel="noreferrer">
           Open this quarter&apos;s press release →
@@ -291,7 +297,7 @@ function Quality({ facts }) {
 }
 
 // ── panel ───────────────────────────────────────────────────────────────────
-export default function DockEarnings({ sym }) {
+export default function DockEarnings({ sym, onGoToDate = null }) {
   const [mode, setMode] = useState('quarterly')
   const [growth, setGrowth] = useState('yoy')
   const [limit, setLimit] = useState(DEFAULT_LIMIT)
@@ -392,7 +398,7 @@ export default function DockEarnings({ sym }) {
     : 'Change against the same fiscal period one year earlier.'
   const row = r => r.kind === 'section'
     ? <SectionHead key={r.key} row={r} />
-    : <Row key={r.key} row={r} sym={sym} annual={annual}
+    : <Row key={r.key} row={r} sym={sym} annual={annual} onGoToDate={onGoToDate}
         open={openKey === r.key}
         onToggle={() => setOpenKey(openKey === r.key ? null : r.key)} />
 

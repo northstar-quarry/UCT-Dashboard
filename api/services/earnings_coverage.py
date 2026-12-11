@@ -12,10 +12,13 @@ A company is in one of three states:
 """
 from __future__ import annotations
 
+import logging
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 
 from api.services import fundamentals_snapshot_store as snap_store
+
+_log = logging.getLogger(__name__)
 
 _KIND, _KEY = "earnings_coverage", "*"
 _HISTORY = "earnings_coverage_history"
@@ -64,6 +67,13 @@ def judge(payload: dict | None, held_out: list[str] | None, today: date) -> tupl
     return ("noted" if reasons else "complete"), reasons
 
 
+_SINCE_KINDS = (("is not in the record", "a filing the record does not carry"),
+                ("the company is late", "the company is late"),
+                ("foreign filer", "foreign interim results not carried"),
+                ("nothing filed since", "nothing filed"),
+                ("not an SEC filer", "not an SEC filer"))
+
+
 def kind(reason: str) -> str:
     """A reason without its company's particulars, to count: "held out: one quarter twice" is
     "held out", "FY2026 Q3: no EPS" is "latest quarter: no EPS", "7 quarters on record" is
@@ -71,6 +81,9 @@ def kind(reason: str) -> str:
     if reason.startswith(("held out", "last good record shown")):
         return reason.split(":")[0]
     if reason.startswith("no report since"):
+        for phrase, short in _SINCE_KINDS:
+            if phrase in reason:
+                return f"no report since: {short}"
         return "no report since"
     if reason.endswith("quarters on record"):
         return "short history"
@@ -104,7 +117,61 @@ def _checked(payload: dict | None) -> bool:
     return False
 
 
-def report(syms, shown: dict, bad: dict, today: date | None = None) -> dict:
+# ── why a company has no recent report: what it has filed since ────────────
+_RESULTS = ("10-Q", "10-K", "20-F", "40-F")      # a period's results (an amendment adds no period)
+_FOREIGN = ("20-F", "20-F/A", "6-K", "40-F")
+SAME_QUARTER_DAYS = 21                          # the 10-Q that follows the release is the same quarter
+
+
+def since(filings: list[tuple[str, str]], last: str) -> tuple[str, str]:
+    """(state, reason) for a company with no report since `last`, from [(form, filing date)]
+    of what it filed with the SEC. A late notice or nothing at all is the company's own state
+    (the record is as current as the company); interim results a foreign filer files by 6-K, or
+    a 10-Q the record does not carry, are ours to name as missing."""
+    after = sorted(((f, d) for f, d in filings if d > last), key=lambda x: x[1])
+    forms = {f for f, _ in after}
+    try:
+        cut = (date.fromisoformat(last) + timedelta(days=SAME_QUARTER_DAYS)).isoformat()
+    except ValueError:
+        cut = last
+    results = [(f, d) for f, d in after if f in _RESULTS and d > cut]
+    if results:
+        return "missing", f"a {results[0][0]} filed {results[0][1]} is not in the record"
+    late = [(f, d) for f, d in after if f.startswith("NT ")]
+    if late:
+        return "noted", f"the company is late: {late[-1][0]} filed {late[-1][1]}"
+    if forms & set(_FOREIGN):
+        return "missing", "foreign filer: its interim results (6-K) are not carried"
+    return "noted", f"nothing filed since {last}"
+
+
+def _sec_filings(cik: int) -> list[tuple[str, str]]:
+    from api.services.fundamentals_pit import sec_client
+    r = ((sec_client.get_json(f"{sec_client.DATA}/submissions/CIK{cik:010d}.json").get("filings") or {})
+         .get("recent") or {})
+    return list(zip(r.get("form", []), r.get("filingDate", [])))
+
+
+def _explain(listed: dict, lookup, tickers) -> None:
+    """Replace "no report since" with what the company filed since, in place. Read only for
+    those companies (a few dozen a night); one that cannot be read keeps its first reason."""
+    for sym, entry in listed.items():
+        first = entry["why"][0]
+        if not first.startswith("no report since "):
+            continue
+        cik = tickers.get(sym)
+        if not cik:
+            entry["why"] = [f"{first}; not an SEC filer"]
+            continue
+        try:
+            state, reason = since(lookup(cik), first[len("no report since "):])
+        except Exception as e:  # noqa: BLE001 -- one company's filings never stop the report
+            _log.debug("coverage lookup %s: %s", sym, e)
+            continue
+        entry["state"], entry["why"] = state, [f"{first}: {reason}"]
+
+
+def report(syms, shown: dict, bad: dict, today: date | None = None, lookup=None, tickers=None) -> dict:
     """Tonight's report over `syms`, stored with its totals added to the history."""
     today = today or date.today()
     states: Counter = Counter()
@@ -113,17 +180,27 @@ def report(syms, shown: dict, bad: dict, today: date | None = None) -> dict:
     checked = 0
     for sym in syms:
         state, why = judge(shown.get(sym), bad.get(sym), today)
-        states[state] += 1
-        for w in why:
-            reasons[kind(w)] += 1
         if why:
             listed[sym] = {"state": state, "why": why}
         checked += _checked(shown.get(sym))
+    try:
+        if tickers is None:
+            from api.services.fundamentals_pit import sec_client
+            tickers = sec_client.company_tickers()
+        _explain(listed, lookup or _sec_filings, tickers)
+    except Exception as e:  # noqa: BLE001 -- without the SEC, the reasons stay as judged
+        _log.debug("coverage explain: %s", e)
+    for sym in syms:
+        state, why = (listed[sym]["state"], listed[sym]["why"]) if sym in listed else ("complete", [])
+        states[state] += 1
+        for w in why:
+            reasons[kind(w)] += 1
     total = sum(states.values())
     totals = {"day": today.isoformat(), "companies": total,
               "complete": states["complete"], "noted": states["noted"], "missing": states["missing"],
               "shown_pct": round(100 * (total - states["missing"]) / total, 2) if total else 0.0,
               "latest_checked": checked,
+              "fresh": _fresh(today),
               "reasons": dict(reasons.most_common(12))}
     snap_store.put(_KIND, _KEY, {**totals, "companies_listed": listed}, KEEP_S)
     held = snap_store.get(_HISTORY, _KEY)
@@ -131,6 +208,19 @@ def report(syms, shown: dict, bad: dict, today: date | None = None) -> dict:
     days = (days + [{k: v for k, v in totals.items() if k != "reasons"}])[-HISTORY_DAYS:]
     snap_store.put(_HISTORY, _KEY, days, HISTORY_DAYS * 86400)
     return totals
+
+
+def _fresh(today: date) -> dict | None:
+    """How fresh the last whole report day was (earnings_live): the day before tonight's."""
+    d = today - timedelta(days=1)
+    while d.weekday() > 4:
+        d -= timedelta(days=1)
+    try:
+        from api.services import earnings_live
+        return earnings_live.freshness(d.isoformat())
+    except Exception as e:  # noqa: BLE001 -- the report stands without it
+        _log.debug("coverage freshness: %s", e)
+        return None
 
 
 def current() -> dict:

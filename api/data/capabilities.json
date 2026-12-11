@@ -291,7 +291,7 @@
   {
    "id": "fills",
    "feature": "a fill between two series",
-   "words": "\\bfills?\\b|\\bshade\\s+between\\b|\\bclouds?\\b",
+   "words": "(?<!\\byour\\s)\\bfills?\\b(?!['’]?\\s+(?:prices?|of\\s+(?:your|the)\\s+(?:orders?|trades?)))|\\bshade\\s+between\\b|\\bclouds?\\b",
    "formula": {
     "status": "yes",
     "detail": "set_fill between two outputs, two colours by which side is above; no gradient fill"

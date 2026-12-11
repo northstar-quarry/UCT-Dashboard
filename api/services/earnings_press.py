@@ -26,6 +26,7 @@ _DONE = "earnings_press_done"         # "*" -> {"day": the last day a read ran}
 KEEP_DAYS = 400
 QUARTERS = 4                          # the newest four reported quarters of each company
 _FILED_AFTER, _FILED_BEFORE = -2, 7   # days around the report date the 8-K may be dated
+_SIX_K_DAYS, _SIX_K_TRIES = 3, 2      # a foreign filer's 6-Ks read for a report: days after it, at most
 _NEAR = 220                           # characters a figure may stand from the words that name it
 
 _EPS_WORDS = re.compile(r"(?:earnings|income|loss) per (?:diluted |basic and diluted |common )?share"
@@ -112,18 +113,44 @@ def releases(subs: dict) -> list[tuple[str, str]]:
     return out
 
 
-def exhibit(index_html: str) -> str | None:
-    """The press release's path in a filing index: the first EX-99 document."""
+def foreign_reports(subs: dict) -> list[tuple[str, str]]:
+    """[(filing date, accession)] of the company's 6-Ks, newest first. A foreign filer furnishes its
+    results release on a 6-K, which names no item, so a 6-K is a candidate only: it counts as the
+    release where it prints the quarter's figures (see `refresh`)."""
+    r = (subs.get("filings") or {}).get("recent") or {}
+    return [(day, acc) for form, day, acc in zip(r.get("form", []), r.get("filingDate", []),
+                                                 r.get("accessionNumber", [])) if form == "6-K"]
+
+
+def exhibit(index_html: str, main: str | None = None) -> str | None:
+    """The press release's path in a filing index: the first EX-99 document; else, when `main` names
+    a form ("6-K"), the filing's own document of that type (a 6-K often IS the release)."""
+    first = None
     for row in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", index_html):
         href = re.search(r'href="([^"]+)"', row)
         cells = [re.sub(r"(?s)<[^>]+>", "", c).strip() for c in re.findall(r"(?is)<td[^>]*>(.*?)</td>", row)]
-        if href and any(c.upper().startswith("EX-99") for c in cells) and href.group(1).lower().endswith((".htm", ".html", ".txt")):
+        if not href or not href.group(1).lower().endswith((".htm", ".html", ".txt")):
+            continue
+        if any(c.upper().startswith("EX-99") for c in cells):
             return href.group(1).replace("/ix?doc=", "")
-    return None
+        if main and first is None and any(c.upper() == main for c in cells):
+            first = href.group(1).replace("/ix?doc=", "")
+    return first
 
 
 def _days(a: str, b: str) -> int:
     return (date.fromisoformat(b) - date.fromisoformat(a)).days
+
+
+def _read(sc, cik: int, acc: str, q: dict, main: str | None = None) -> dict | None:
+    """What one filing's release (exhibit 99, or its `main` document) confirms of quarter `q`, with
+    its address; None without one."""
+    base = f"{sc.WWW}/Archives/edgar/data/{cik}/{acc.replace('-', '')}"
+    path = exhibit(sc.get_bytes(f"{base}/{acc}-index.htm").decode("utf-8", "replace"), main)
+    if not path:
+        return None
+    url = sc.WWW + path if path.startswith("/") else f"{base}/{path}"
+    return {**check(q, text_of(sc.get_bytes(url).decode("utf-8", "replace"))), "url": url}
 
 
 def check(q: dict, text: str) -> dict:
@@ -166,16 +193,24 @@ def refresh(records, budget_s: float = 1500.0, today: date | None = None, client
             break
         try:
             if cik not in subs:
-                subs[cik] = releases(sc.get_json(f"{sc.DATA}/submissions/CIK{cik:010d}.json"))
-            hit = next((acc for day, acc in subs[cik] if _FILED_AFTER <= _days(rd, day) <= _FILED_BEFORE), None)
+                doc = sc.get_json(f"{sc.DATA}/submissions/CIK{cik:010d}.json")
+                subs[cik] = (releases(doc), foreign_reports(doc))
+            results, sixk = subs[cik]
+            hit = next((acc for day, acc in results if _FILED_AFTER <= _days(rd, day) <= _FILED_BEFORE), None)
             got = {"eps": None, "eps_gaap": None, "rev": None, "url": None}
             if hit:
-                base = f"{sc.WWW}/Archives/edgar/data/{cik}/{hit.replace('-', '')}"
-                path = exhibit(sc.get_bytes(f"{base}/{hit}-index.htm").decode("utf-8", "replace"))
-                if path:
-                    url = sc.WWW + path if path.startswith("/") else f"{base}/{path}"
-                    got = {**check(q, text_of(sc.get_bytes(url).decode("utf-8", "replace"))), "url": url}
-                    found += 1
+                got = _read(sc, cik, hit, q) or got
+                found += got["url"] is not None
+            else:
+                # A foreign filer: the 6-Ks of the report day and the few after it, nearest first;
+                # the first that prints any of the quarter's figures is its release.
+                near = sorted((d, a) for d, a in sixk if 0 <= _days(rd, d) <= _SIX_K_DAYS)
+                for _day, acc in near[:_SIX_K_TRIES]:
+                    seen = _read(sc, cik, acc, q, main="6-K")
+                    if seen and any(seen[k] is not None for k in ("eps", "eps_gaap", "rev")):
+                        got = seen
+                        found += 1
+                        break
         except Exception as e:  # noqa: BLE001 -- one company's filing never stops the others
             _log.debug("press release %s %s: %s", sym, rd, e)
             continue
