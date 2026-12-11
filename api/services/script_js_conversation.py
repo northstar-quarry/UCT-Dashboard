@@ -1569,6 +1569,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {steps}".strip()
             # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
             verdict = verified(source)
+            trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             checked = door_self_verify.line_for(verdict)
             if checked and checked not in said:
                 said = f"{said} {checked}".strip()
