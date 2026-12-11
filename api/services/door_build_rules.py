@@ -170,6 +170,18 @@ STAGE_ORDER_RULE = (
 #: ⭐⭐ (2026-12-11, state_machine-028: "Oversold, Bounce, Exit" built as three conditions read on their own, the reply
 #: admitting it) NAMED STATES OF ONE THING ARE ITS STAGES: the sequence rule above applies even when the member never
 #: says "then" or "after".
+#: ⭐⭐ (2026-12-11, gallery market-direction-ftd graded 58) after "red" the machine went green again on any +1.2% day with
+#: no new rally start: a stage re-entered without its predecessor
+STAGE_REENTRY_RULE = (
+    "AFTER A FAILURE A STATE MACHINE RETURNS TO ITS START STAGE and must pass every stage again in order: no stage is "
+    "re-entered except through the stage the member named before it (after a failure, a new rally start comes before "
+    "a follow-through can confirm again). Keep the stage in ONE value and gate each transition on its predecessor.")
+#: (2026-12-11, gallery market-direction-ftd graded 58) "Using SPY daily bars" was read at the chart's own timeframe
+#: (`request.security("SPY", timeframe.period, ...)`) under a reply that said "SPY's own daily bars"
+OTHER_SYMBOL_TF_RULE = (
+    "ANOTHER SYMBOL READ AT A NAMED TIMEFRAME (\"SPY daily bars\", \"weekly QQQ\") is pinned to that timeframe in the read "
+    "(Pine: request.security(\"SPY\", \"D\", ...); JavaScript: the declared timeframe, bar.tf; a formula: the read's tf), "
+    "never the chart's own timeframe, and the reply names the timeframe the build actually reads.")
 NAMED_STATES_RULE = (
     "NAMED STATES OF ONE THING ARE ITS STAGES, IN THE ORDER NAMED (Oversold, Bounce, Exit; Base, Breakout, Extended; "
     "Setup, Trigger, Failed), even without \"then\" or \"after\", unless the member says they are separate signals: "
@@ -426,7 +438,7 @@ RULES = tuple(r for r in (
 RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
 RULES += (SWING_EXTREME_RULE, LEVEL_GRID_RULE, ZONE_BASE_RULE, LABEL_ABOVE_RULE)   # (2026-12-10) class-d57c5d-h
 RULES += (OUTCOME_AFTER_EVENT_RULE,)   # (2026-12-11) slice stats_table-023: an outcome is read after its event
-RULES += (STAGE_ORDER_RULE,)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
+RULES += (STAGE_ORDER_RULE, STAGE_REENTRY_RULE, OTHER_SYMBOL_TF_RULE)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
 RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,
           SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)   # (2026-12-11) state_machine-028 + slice 9e23a7 classes
 
@@ -450,6 +462,22 @@ SHAPE_RULE = (
     "from its pivot until the bar price closes through it, then stops (or is removed); only unbroken ones reach the "
     "last bar.")
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (SHAPE_RULE,) for k in ("script", "js")})
+def _js_max_drawings() -> int:
+    """The JavaScript sandbox's drawing cap, read from its one file (`drawingBounds.json`), never restated."""
+    from api.services import script_server_lane
+    return script_server_lane.drawing_caps()["maxDrawings"]
+
+
+#: ⭐⭐ (2026-12-11, class-slice grade event_memory-012) a gap line per gap, filled ones never freed: refused on the
+#: member's chart past 500 drawings (`script:object-cap`), though it passed a 260-bar check
+DRAWING_LIFECYCLE_RULE = (
+    "A DRAWING MADE PER EVENT IS FREED WHEN ITS EVENT RESOLVES: a filled gap's, broken level's or expired zone's line, "
+    "box or label is removed (JavaScript bar.remove(id); Pine line.delete / box.delete / label.delete) or reused under "
+    "the same id, and the drawings still alive are capped to the newest N, a setting the reply names. A JavaScript "
+    f"chart holds at most {_js_max_drawings()} drawings at once and refuses a script that keeps more; a Pine script "
+    "keeps only the newest max_lines_count / max_boxes_count / max_labels_count (set it to what the build needs, at "
+    "most 500).")
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (DRAWING_LIFECYCLE_RULE,) for k in ("script", "js")})
 #: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
@@ -468,11 +496,18 @@ OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_R
 #: state_machine-021 at 500, event_memory-011 the 4th test never reached) or counting bars for events (stats_table-002);
 #: a mark on every bar of a run (alerts-021, alerts-026, multi_part-021); named states shown only as a colour
 #: (state_machine-026, -028, -029).
+#: ⭐ (2026-12-11, class-slice blind grade) two regressions of the first wording, fixed in it: "a later stage can fall
+#: back" made a trade machine's Extended fall back to Triggered (state_machine-004, forward-only asked); a label on every
+#: change where the member named the one stage to label (state_machine-009); and a Rally Attempt that never expired
+#: (state_machine-003).
 STATE_EXIT_RULE = (
     "EVERY STATE HAS A WAY OUT. Each state or held level a build keeps (a stage, a regime, Extended, Topping, an "
     "active breakout level, a pivot) leaves by the exit the member named or, when none was named, the one a trader "
-    "assumes (a newer breakout or pivot of the same kind replaces the held one; a later stage can fall back to the one "
-    "before it; an extended state ends when price returns to its average): no state or level stays frozen for years. "
+    "assumes (a newer breakout or pivot of the same kind replaces the held one; stages that form a CYCLE, such as market "
+    "stages 1 to 4, move on to the next stage when its condition holds; a TRADE's or setup's stages move only FORWARD and "
+    "end on their stop, target or reset, then return to the start, never falling back a stage; a stage that must be "
+    "followed within N bars (a follow-through day on day 4 to 7 of a rally attempt) expires back to the start when N "
+    "bars pass without it): no state or level stays frozen for years. "
     "A regime with N named states can reach all N (a three-state hysteresis keeps Neutral between its two bands, never "
     "a two-state toggle), and a bull/bear machine is built for BOTH sides unless the member names one.")
 COUNT_RULE = (
@@ -489,7 +524,8 @@ ONSET_RULE = (
 STATE_NAME_RULE = (
     "NAMED STATES ARE SHOWN BY NAME. A build with named states draws a label (or a text marker) naming the new state "
     "on the bar it changes, besides any colour for the state's span, and the legend or reply says which colour is which "
-    "state. A colour, a line level or a number code (1, 2, 3) alone never names a state.")
+    "state. A colour, a line level or a number code (1, 2, 3) alone never names a state. When the member says which "
+    "states get a label or a mark (\"label only the Resumed bar\"), only those do.")
 RULES += (STATE_EXIT_RULE, COUNT_RULE, ONSET_RULE, STATE_NAME_RULE)   # (2026-12-11) 1,200 set A class #7
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #12 "build every requested part", 19 FAIL items) two shapes of a part
