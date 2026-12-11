@@ -291,7 +291,7 @@ def test_a_session_that_was_not_read_leaves_the_hole_for_later(env, where):
     seed(sq)
     v["fail"].add(HOLE[5] if where == "in the hole" else CAL[CAL.index(HOLE[-1]) + 1])
     out = go(v)
-    assert out["ended"] == "reads failed" and HOLE[0] not in stored(sq)
+    assert out["ended"] == "reads failed" and HOLE[0] not in stored(sq) and out["failed"] == 0
     assert dh._load()["done"] is False and "XLP" not in dh._load()["tickers"]
     v["fail"].clear()
     go(v)
@@ -980,6 +980,12 @@ def test_once_a_night_and_again_when_it_did_not_finish(env, monkeypatch):
     assert not dh.due(tomorrow)
     monkeypatch.setenv("BARS_DAILY_HOLES", "0")
     assert not dh.due(datetime(2026, 12, 12, 1, 0, tzinfo=ET))
+
+
+def test_it_does_not_start_when_it_is_not_quiet(env, monkeypatch):
+    assert dh.due(NOW)
+    monkeypatch.setattr(dh, "quiet", lambda now: False)
+    assert not dh.due(NOW)
 
 
 def test_it_stops_when_it_is_no_longer_quiet(env, monkeypatch):
