@@ -27,6 +27,10 @@
 //      hold the same controls); while a replay runs only the front chart holds them, and they move with a flip at once;
 //      a replay that starts or ends mid-way moves them at once; a chart that is not linked holds them as before; a custom
 //      timeframe (2h, 4h) the same
+//   W16 (2026-12-11) a board of four linked charts gives each its own hidden layer (the workspace's chart count); without
+//      the count, or on a device reporting 4 GB of memory or less, two of them, as before
+//   W17 (review of #4747, M1) two kept boards of 4 and 2 charts, switched A, B, A: each holds its own count's hidden charts
+//   W18 (review of #4747, M2) a board that grows from 4 charts to 5 gives two back; shrunk to 4 again, it takes them again
 //   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
 //      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
@@ -153,6 +157,7 @@ vi.mock('../../../components/chart/useDateWindowWarm', () => ({ useDateWindowWar
 
 
 import ChartWidget from './ChartWidget'
+import { BoardChartsContext } from '../boardCharts'
 import { beginGroupSwitch, chartGroupKey } from '../../../hooks/handoffGroups'
 import { createGroupSymsStore } from '../groupSymsStore'
 import * as nf from '../../../components/chart/neighborFrames'
@@ -169,7 +174,7 @@ let setGroup = null
 const DOORS = Object.freeze({ stepReplayTo: () => {}, setReplayPlayId: () => {}, setReplaySpeed: () => {}, exitReplay: () => {}, startReplayAt: () => {},
   replayPlayId: null, replaySpeed: 1 })
 let wrapStore = null
-function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false, doors = false, tf = 'D' }) {
+function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false, doors = false, tf = 'D', many = 0, counted = true, count = null }) {
   const [store] = useState(() => createGroupSymsStore({ A: initial, B: null, C: null, D: null }))
   wrapStore = store
   const [groupSyms, setGroupSyms] = useState({ A: initial, B: null, C: null, D: null })
@@ -188,13 +193,20 @@ function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff
   return (
     <MemoryRouter>
       <WorkspaceContext.Provider value={value}>
-        {board ? (
+        {board && many ? (
+          <BoardVisibilityContext.Provider value={board}>
+            <BoardChartsContext.Provider value={counted ? (count ?? many) : null}>
+              {Array.from({ length: many }, (_, i) => <ChartWidget key={i} color="A" opts={{ tf: 'D' }} />)}
+            </BoardChartsContext.Provider>
+          </BoardVisibilityContext.Provider>
+        ) : board ? (
           <BoardVisibilityContext.Provider value={board}>
             <Profiler id="widget" onRender={() => { log?.push('widget') }}>
               <ChartWidget color="A" opts={{ tf }} />
             </Profiler>
           </BoardVisibilityContext.Provider>
-        ) : (<><ChartWidget color="A" opts={{ tf }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
+        ) : many ? (<BoardChartsContext.Provider value={counted ? (count ?? many) : null}>{Array.from({ length: many }, (_, i) => <ChartWidget key={i} color="A" opts={{ tf: 'D' }} />)}</BoardChartsContext.Provider>)
+          : (<><ChartWidget color="A" opts={{ tf }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
       </WorkspaceContext.Provider>
     </MemoryRouter>
   )
@@ -291,6 +303,49 @@ test('W19e a custom timeframe (2h, 4h): the two layers hold the same controls ou
     unmount()
     for (const k of Object.keys(renders.props)) delete renders.props[k]
   }
+})
+
+const shadowsShown = () => document.querySelectorAll('[data-db-layer="shadow"]').length
+test("W16 four linked charts: four hidden layers; without the board's count, or on a 4 GB device, two", async () => {
+  const one = async (props, expected, why) => {
+    const { unmount } = render(<Wrap many={4} {...props} />)
+    for (let k = 0; k < 10; k++) await settle(500)   // (each hidden layer is set to its row in a lane of its own, one after another)
+    expect(document.querySelectorAll('[data-db-layer="front"]').length, 'NON-VACUITY: four charts').toBe(4)
+    expect(dbm.shadowsHeld(wrapStore), why).toBe(expected)
+    expect(shadowsShown(), `${why} (hidden layers on the page)`).toBe(expected)
+    unmount()
+  }
+  await one({}, 4, 'a board of four charts: each its own hidden layer')
+  await one({ counted: false }, 2, 'CONTROL no count from the workspace: the old two')
+  vi.stubGlobal('navigator', { ...globalThis.navigator, deviceMemory: 4 })
+  try { await one({}, 2, 'a device reporting 4 GB: the old two') } finally { vi.unstubAllGlobals(); vi.stubGlobal('requestIdleCallback', undefined) }
+})
+
+const held = (board) => dbm.shadowsHeld(board)
+test('W17 (review of #4747, M1) boards of 4 and 2 charts switched A, B, A: each holds its own count, the return included', async () => {
+  const A = createBoardVisibility({ layer: true }), B = createBoardVisibility({ layer: true })
+  B.set('hidden')
+  render(<><Wrap board={A} many={4} /><Wrap board={B} many={2} initial="BBB" /></>)
+  await settle()
+  expect([held(A), held(B)]).toEqual([4, 0])
+  act(() => { A.set('hidden'); B.set('visible') })        // the switch, as the workspace makes it (in the click)
+  expect([held(A), held(B)]).toEqual([0, 2])
+  act(() => { B.set('hidden'); A.set('visible') })        // ...and back: A takes four again, never B's two
+  expect([held(A), held(B)]).toEqual([4, 0])
+  await settle()
+})
+
+test('W18 (review of #4747, M2) a board grown from 4 charts to 5 gives two back; shrunk to 4 again, takes them again', async () => {
+  const A = createBoardVisibility({ layer: true })
+  const { rerender } = render(<Wrap board={A} many={4} />)
+  await settle()
+  expect(held(A), 'NON-VACUITY: four held').toBe(4)
+  rerender(<Wrap board={A} many={5} />)
+  await settle()
+  expect(held(A), 'five charts: the old two').toBe(2)
+  rerender(<Wrap board={A} many={4} />)
+  await settle()
+  expect(held(A), 'four again: four').toBe(4)
 })
 
 test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead (hidden, inert); no scope, no slot', async () => {

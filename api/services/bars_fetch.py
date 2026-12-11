@@ -4203,6 +4203,11 @@ def _massive_raw_to_iso(raw, ticker: str | None = None) -> list[dict]:
 _REQUEST_YF_DAILY_TIMEOUT = float(_os.environ.get("BARS_REQUEST_YF_TIMEOUT", "3.5"))
 
 
+def _no_trade(b: dict) -> bool:
+    """Yahoo's row for a day without trades: one price four times, and no volume."""
+    return not b.get("v") and b.get("o") == b.get("h") == b.get("l") == b.get("c")
+
+
 def _fill_daily_tail_with_yf(ticker: str, massive_iso: list[dict]) -> list[dict]:
     """Fill the lagging recent tail of a Massive daily series from yfinance.
 
@@ -4215,9 +4220,13 @@ def _fill_daily_tail_with_yf(ticker: str, massive_iso: list[dict]) -> list[dict]
     pay ZERO latency — this is the single chokepoint that keeps every D/W/M
     path (daily/weekly/monthly · delta + cold full-fetch) accurate.
 
+    ⛔ ONLY SESSIONS AFTER MASSIVE'S NEWEST BAR (2026-12-10). It used to fill every session of the window Massive
+    lacked, and on a day a thin name did not trade Yahoo answers with the day before's price and no volume: a flat
+    candle that never was. A session inside Massive's answer that Massive has no bar of is a session without trades.
+    (Nor is such a flat, empty Yahoo row taken after it: `_no_trade`.)
+
     ``massive_iso`` is normalized daily bars (t = ISO date). Returns the
-    merged, date-sorted list (bounded by the Massive window's oldest bar so
-    it stays a recent-tail fill, not a full-history replacement). Callers
+    merged, date-sorted list (a tail fill, not a full-history replacement). Callers
     slice/filter as needed.
     """
     massive_max = max((int(b["t"].replace("-", "")) for b in massive_iso), default=0)
@@ -4237,13 +4246,12 @@ def _fill_daily_tail_with_yf(ticker: str, massive_iso: list[dict]) -> list[dict]
         yf_daily = []
     if not yf_daily:
         return massive_iso
-    lower = min((int(b["t"].replace("-", "")) for b in massive_iso), default=0)
     by_date = {
         b["t"]: b for b in yf_daily
-        if int(b["t"].replace("-", "")) >= lower
+        if int(b["t"].replace("-", "")) > massive_max and not _no_trade(b)
     }
     for b in massive_iso:
-        by_date[b["t"]] = b  # Massive wins overlap
+        by_date[b["t"]] = b
     out = [by_date[k] for k in sorted(by_date)]
     if not massive_iso and out:
         # ⛔ No Massive answer at all: this is yfinance's WHOLE history, unjoined (ruling 2026-11-21). Held
@@ -4254,15 +4262,75 @@ def _fill_daily_tail_with_yf(ticker: str, massive_iso: list[dict]) -> list[dict]
     return out
 
 
-def _recent_daily_iso(ticker: str, days: int) -> list[dict]:
+def _recent_daily_iso(ticker: str, days: int, far: bool = False) -> list[dict]:
     """Recent daily bars (t = ISO) over the last ``days`` calendar days from
     Massive, with a yfinance tail-fill when Massive lags. Shared by the
-    daily/weekly/monthly delta paths."""
+    daily/weekly/monthly delta paths.
+
+    ``far`` (the newest bar held is older than the delta's usual window): an EMPTY Massive answer, which is also how an
+    error reads (`get_agg_bars`), is no answer. Yahoo alone would fill the months between, the newest bar would then be
+    today's, and nothing would ever look back: nothing is written, and the next read asks again."""
     from api.services.massive import get_agg_bars
     from_date = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
     to_date   = datetime.utcnow().strftime("%Y-%m-%d")
     massive_iso = _massive_raw_to_iso(get_agg_bars(ticker, from_date, to_date), ticker)
+    if far and not massive_iso:
+        return []
     return _fill_daily_tail_with_yf(ticker, massive_iso)
+
+
+def _delta_days(last_ts: int, least: int, spare: int = 0) -> int:
+    """How many calendar days back a D / W / M delta asks: to the newest stored bar (and `spare` more), `least` anyway.
+
+    ⚰️ 2026-12-10: the daily delta asked for the last TEN days however old the newest stored bar was, and wrote what it
+    got. On 08-31 and 09-01 the warm pass was widened to every ETF and stock: names untouched since May (XLP, UUP, XLU)
+    or July (EWY, USO) got the bars from 08-21 on, and since their newest bar was then today's, nothing looked back
+    again. XLP's daily chart went from 05-04 to 08-21."""
+    try:
+        s = str(int(last_ts))
+        old = (datetime.utcnow() - datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))).days + 1
+    except (TypeError, ValueError):
+        return least
+    return max(least, old + spare)
+
+
+#: Beyond a delta's usual window it is joined to what is held: the close of the bar before the newest one, this far off
+#: the vendor's, is another price basis.
+_JOIN_TOL = 0.02
+_JOIN_MORE_DAYS = {"D": 10, "W": 14, "M": 62}      # ...and how many more days are read to have that bar
+
+
+def _joined(ticker: str, tf: str, got: list[dict], new: list[dict], last_ts: int) -> list[dict]:
+    """`new` (the rows from the newest bar held on), or the WHOLE series read again where what is held before them is on
+    another basis: a split since it was written, older than any heal looks (2026-12-10). [] when that read fails."""
+    if not new:
+        return new
+    theirs = {int(b["t"].replace("-", "")): float(b["c"]) for b in got}
+    try:
+        held = [r for r in _sqlite.get_bars(ticker.upper(), tf, 6) if int(r[0]) < int(last_ts)]
+    except Exception:  # noqa: BLE001 - nothing to join to
+        held = []
+    for r in reversed(held):
+        c = theirs.get(int(r[0]))
+        if not c or not r[4]:
+            continue
+        if abs(float(r[4]) / c - 1.0) <= _JOIN_TOL:
+            return new
+        whole = {"D": _fetch_daily, "W": _fetch_weekly, "M": _fetch_monthly}[tf](ticker, 60000, deep=True)
+        # (Massive's read can fail the second time, and what comes back is then Yahoo's: `AddOnlyBar`s, or its newest bar
+        # alone. Only an answer that holds THIS day again, as Massive's, replaces the series.)
+        again = {int(b["t"].replace("-", "")) for b in whole if not isinstance(b, _sqlite.AddOnlyBar)}
+        return whole if int(r[0]) in again else []
+    return new
+
+
+def _delta_rows(ticker: str, tf: str, last_ts: int, least: int, spare: int = 0, resample=None) -> list[dict]:
+    days = _delta_days(last_ts, least, spare)
+    far = days > least
+    daily = _recent_daily_iso(ticker, days + (_JOIN_MORE_DAYS[tf] if far else 0), far)
+    got = resample(daily) if resample else daily
+    new = [b for b in got if int(b["t"].replace("-", "")) >= last_ts]
+    return _joined(ticker, tf, got, new, last_ts) if far else new
 
 
 def _delta_daily(ticker: str, last_ts: int) -> list[dict]:
@@ -4274,8 +4342,7 @@ def _delta_daily(ticker: str, last_ts: int) -> list[dict]:
     closes on D/W/M; the 5-min SWR TTL handles flicker, commit 8517729.)
     Massive-stale thin tickers are healed via the yfinance tail-fill inside
     ``_recent_daily_iso`` (FJET fix, 2026-06-12)."""
-    daily = _recent_daily_iso(ticker, 10)
-    return [b for b in daily if int(b["t"].replace("-", "")) >= last_ts]
+    return _delta_rows(ticker, "D", last_ts, 10)
 
 
 def _delta_weekly(ticker: str, last_ts: int) -> list[dict]:
@@ -4283,8 +4350,8 @@ def _delta_weekly(ticker: str, last_ts: int) -> list[dict]:
     (>=). The in-progress weekly bar (week-to-date OHLC) keeps updating;
     without >= the cached W bar freezes at first-fetch. Massive-stale thin
     tickers are healed via the yfinance tail-fill in ``_recent_daily_iso``."""
-    daily = _recent_daily_iso(ticker, 14)
-    return [b for b in _resample_weekly_iso(daily) if int(b["t"].replace("-", "")) >= last_ts]
+    # (a week's key is its Friday: from the Monday before it, so the oldest week written is whole)
+    return _delta_rows(ticker, "W", last_ts, 14, 5, _resample_weekly_iso)
 
 
 def _delta_monthly(ticker: str, last_ts: int) -> list[dict]:
@@ -4292,8 +4359,7 @@ def _delta_monthly(ticker: str, last_ts: int) -> list[dict]:
     (>=). Current month's bar keeps evolving; without >= it freezes at
     first-fetch. Massive-stale thin tickers are healed via the yfinance
     tail-fill in ``_recent_daily_iso``."""
-    daily = _recent_daily_iso(ticker, 60)
-    return [b for b in _resample_monthly_iso(daily) if int(b["t"].replace("-", "")) >= last_ts]
+    return _delta_rows(ticker, "M", last_ts, 60, 0, _resample_monthly_iso)          # (a month's key is its 1st)
 
 
 #: ⭐ THE 60-MINUTE GRID POLICY — the one server-side switch (client twin:
