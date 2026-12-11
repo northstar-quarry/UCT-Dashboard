@@ -286,8 +286,9 @@ DOORS: dict[str, Door] = {
         "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
         "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call, spend "
         "recorded after it (cost_guard.record + definition_concierge._record_spend); ONE call per read_parts; "
-        "model definition_concierge.MODEL, max_tokens 700 (PLAN_MAX_TOKENS), effort low (PLAN_EFFORT), 0 HTTP "
-        "retries, timeout 25 s (PLAN_TIMEOUT_S) cut to the turn's time left (>= 3 s)"),
+        "model definition_concierge.MODEL, max_tokens 700 (PLAN_MAX_TOKENS); effort low (PLAN_EFFORT) only when "
+        "definition_concierge.door_effort_kwargs() returns its kwargs (CONVERSE_EFFORT is not `model`), otherwise "
+        "no effort is sent; 0 HTTP retries, timeout 25 s (PLAN_TIMEOUT_S) cut to the turn's time left (>= 3 s)"),
     # 2026-12-10 (plan "capable of anything", step 1): the intent spec of a /converse turn, one call, behind
     # DOOR_SPEC (unset = off in production). HOUSE COST: UCT checking its own work is never charged to the member's
     # `concierge:<user>` allowance; it is written under its own BACKGROUND ledger ticker and listed in the turn's usage.
