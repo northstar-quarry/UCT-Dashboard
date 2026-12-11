@@ -1,0 +1,46 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-11: EV-FRL-D0 (UCT_LATEST_EARNINGS_DAYS_SINCE:D) was absent from every production financial document because a held copy gathered under an older field map was served as is. A copy now stamps the field map it was built from (`fieldsKey`) and one of another map answers pending and is gathered again. Each break must turn tests/test_pine_financial_fields_key.py red.",
+ "mutants": [
+  {
+   "id": "FK1",
+   "mutant": "a copy of another field map is served as is (the production bug)",
+   "file": "api/services/pine_financial.py",
+   "from": "    if (doc.get(\"familyState\") in (\"ok\", \"none\") and doc.get(\"fieldsKey\") != _current_fields_key()):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_pine_financial_fields_key.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FK2",
+   "mutant": "a refreshed copy is never stamped (every copy is gathered again on every read)",
+   "file": "api/services/pine_financial.py",
+   "from": "                 \"fieldsKey\": _current_fields_key()}",
+   "to": "                 }",
+   "rail": "python -m pytest tests/test_pine_financial_fields_key.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FK3",
+   "mutant": "the field map's key ignores which series a field reads",
+   "file": "api/services/pine_financial.py",
+   "from": "    rows = sorted((k, str(v.get(\"series\")), str(v.get(\"store\"))) for k, v in field_map(catalog).items())",
+   "to": "    rows = sorted((k, str(v.get(\"store\"))) for k, v in field_map(catalog).items())",
+   "rail": "python -m pytest tests/test_pine_financial_fields_key.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FK4",
+   "mutant": "a copy kept over a failed store read is answered pending too (pending for ever while the store is down)",
+   "file": "api/services/pine_financial.py",
+   "from": "    if (doc.get(\"familyState\") in (\"ok\", \"none\") and doc.get(\"fieldsKey\") != _current_fields_key()):",
+   "to": "    if (doc.get(\"familyState\") in (\"ok\", \"none\", \"unavailable\") and doc.get(\"fieldsKey\") != _current_fields_key()):",
+   "rail": "python -m pytest tests/test_pine_financial_fields_key.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FK5",
+   "mutant": "the latest-earnings read keeps every report (the read is served, but not as the latest)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if series in LATEST_ONLY and out:",
+   "to": "    if False and out:",
+   "rail": "python -m pytest tests/test_pine_financial_fields_key.py -q -p no:cacheprovider"
+  }
+ ]
+}
