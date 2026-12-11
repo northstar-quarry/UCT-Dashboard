@@ -3301,7 +3301,13 @@ export function createPrefetch(o = {}) {
    *  left alone). Never for a prefix: only where this warm itself tells its own timeframe. */
   function _tellTyped(T, tf, alsoTfs, originGate = null) {
     // (2026-12-11) the companions are origin asks: they wait for the text to hold (`originGate`, below)
-    if (originGate) { Promise.resolve(originGate).then((ok) => { if (ok === true) _tellTyped(T, tf, alsoTfs) }, () => {}); return }
+    // ⛔ (review of #4848, L1) ...and only while the typed slot that scheduled them is still the live one: a newer warm (an
+    // arrow-highlighted row told under its own open gate) supersedes it, and its own tell is the one that goes
+    if (originGate) {
+      const slot = typed
+      Promise.resolve(originGate).then((ok) => { if (ok === true && typed === slot) _tellTyped(T, tf, alsoTfs) }, () => {})
+      return
+    }
     // `typed`: a companion queue drops an earlier typed text's asks (lib/symbolResourceWarm.js, F6)
     tellSymbolWarmers([T], tf, { priority: true, typed: true })
     const own = String(tf)
