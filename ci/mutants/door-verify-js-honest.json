@@ -25,6 +25,22 @@
       "from": "spec.get(\"type\") != \"background\" and defined >= EVERY_BAR_MIN",
       "to": "defined >= EVERY_BAR_MIN",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-4",
+      "mutant": "a set-once anchor passes",
+      "file": "api/services/door_lints.py",
+      "from": "latched = bool(_JS_LATCH.search(built)) or js_set_once(built)",
+      "to": "latched = bool(_JS_LATCH.search(built))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-5",
+      "mutant": "a skipped Pine run says nothing of what is not drawn",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if answer and not answer.get(\"ok\") and lane == \"pine\" and answer.get(\"withheld\"):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
     }
   ]
 }

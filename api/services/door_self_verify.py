@@ -813,6 +813,14 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                                   "cut": 0, "otherBars": other}) or answer
             else:
                 return _skip(v, "supply-missing", ",".join(k for k in needs if k not in other)[:120])
+        if answer and not answer.get("ok") and lane == "pine" and answer.get("withheld"):
+            # ⭐⭐ (2026-12-11) a run skipped, but the chart door says what it does not draw: a finding on the script
+            found = check_withheld({"withheld": answer.get("withheld")})
+            if found:
+                SKIPS[f"engine:{answer.get('skip')}"] = SKIPS.get(f"engine:{answer.get('skip')}", 0) + 1
+                v.findings, v.ran, v.skipped = found, True, f"engine:{answer.get('skip')}"
+                v.seconds = round(time.monotonic() - started, 4)
+                return v
         if not answer or not answer.get("ok"):
             # skipped by the engine: nothing checked, nothing said to the member (the reason is counted and traced)
             return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")

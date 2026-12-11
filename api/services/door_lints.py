@@ -108,6 +108,18 @@ def inert_settings(lane: str, source: Any) -> List[str]:
     return []
 
 
+def js_set_once(source: str) -> bool:
+    """(2026-12-11, gallery rerun) the other spelling of a first-event latch: an anchor set only while it is UNSET
+    (`if (ev !== null && s.a === undefined) { s.a = bar.index ... }`), through `bar.state` or any alias of it."""
+    owners = ["bar.state", "state"] + re.findall(r"\b(\w+)\s*=\s*bar\s*\.\s*state\b", source)
+    own = "|".join(re.escape(o) for o in owners)
+    unset = rf"(?:{own})\s*\.\s*(\w+)\s*(?:===?\s*(?:undefined|null)|==\s*null)"
+    for m in re.finditer(rf"if\s*\(([^)]*?)&&\s*{unset}\s*\)\s*\{{([^}}]*)", source):
+        if re.search(rf"(?:{own})\s*\.\s*{re.escape(m.group(2))}\s*=(?!=)", m.group(3)):
+            return True
+    return False
+
+
 @dataclass
 class Lint:
     code: str
@@ -154,7 +166,7 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
         if _LATEST.search(said) and isinstance(built, str):
             latched = False
             if lane == "js":
-                latched = bool(_JS_LATCH.search(built))
+                latched = bool(_JS_LATCH.search(built)) or js_set_once(built)
             elif lane == "pine":
                 for m in _PINE_VAR_FLAG.finditer(built):
                     flag = re.escape(m.group(1))

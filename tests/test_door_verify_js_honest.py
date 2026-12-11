@@ -33,3 +33,28 @@ def test_THE_RULE_a_background_regime_is_not_a_signal_on_every_bar():
                                           "buy": {"type": "marker", "label": "Buy"}}}
     cols = {"bear": [1 if i < 153 else None for i in range(N)], "buy": [1] * N}
     assert [(f.code, f.key) for f in dsv.check_events(meta, cols, dsv.Intent(events=True))] == [("fires-every-bar", "buy")]
+
+
+def test_THE_LINT_an_anchor_set_only_while_unset_is_a_first_event_latch():
+    """(gallery anchored-vwap-earnings, round 4) `if (frl !== null && s.a === undefined) { s.a = bar.index ... }`"""
+    from api.services import door_lints
+    src = ("compute(bar) { const s = bar.state; const frl = bar.data('EV-FRL-D0')\n"
+           "  if (frl !== null && s.a === undefined) { s.a = bar.index; s.pv = 0 } }")
+    assert door_lints.js_set_once(src)
+    assert [x.code for x in door_lints.lints("js", src, "anchor at the most recent earnings report")] == ["first-event-latch"]
+    moves = src.replace(" && s.a === undefined", "")                                        # CONTROL: re-anchors
+    assert not door_lints.js_set_once(moves)
+
+
+def test_THE_RULE_a_skipped_pine_run_still_says_what_the_chart_does_not_draw(monkeypatch):
+    from api.services import door_verify_engine as dve
+    monkeypatch.setattr(dve, "available", lambda: True)
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(BARS))
+    said = ["`bgcolor` (line 41): `bgcolor` (line 41) is not drawn: `bgcolor`'s colour is an expression this door cannot "
+            "carry yet."]
+    monkeypatch.setattr(dve, "run", lambda req, **k: {"ok": False, "skip": "other-symbol:bare", "withheld": said})
+    v = dsv.verify_pine("//@version=5\nindicator('x')\nplot(close)\n", "market state background", {"sym": "AAPL", "tf": "D"})
+    assert v.ran and [f.code for f in v.findings] == [dsv.PAINT_WITHHELD] and v.skipped == "engine:other-symbol:bare"
+    monkeypatch.setattr(dve, "run", lambda req, **k: {"ok": False, "skip": "other-symbol:bare"})     # CONTROL
+    w = dsv.verify_pine("//@version=5\nindicator('y')\nplot(open)\n", "plot", {"sym": "AAPL", "tf": "D"})
+    assert not w.ran
