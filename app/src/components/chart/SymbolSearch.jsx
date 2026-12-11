@@ -62,6 +62,11 @@ function originHoldFor(exact) {
 }
 /** A promise of `text` having held: true once `open()` (the hold passed, or Enter on it), false once `cancel()` (a new text,
  *  a close, another symbol chosen). Settles once. */
+/** (review of #4891, L2) A told name as `submit` spells the chosen one (canonicalTicker: an alias or a breadth spelling). */
+function toldName(x, breadthAll) {
+  const c = canonicalTicker(String(x || ''), breadthAll)
+  return String(c || x || '').toUpperCase()
+}
 export function makeOriginGate(text) {
   let settle = null
   const promise = new Promise((r) => { settle = r })
@@ -445,7 +450,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const t = setTimeout(() => {
       lastIntentRef.current = target
       const g = originGateRef.current
-      if (g && toldUnderGateRef.current.gate === g) toldUnderGateRef.current.names.add(String(target).toUpperCase())
+      if (g && toldUnderGateRef.current.gate === g) toldUnderGateRef.current.names.add(toldName(target, breadthAllRef.current))
       try { onTypedIntent(target, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
     }, delay)
     intentTimerRef.current = t
@@ -512,7 +517,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       if (!openRef.current) return   // Enter (or a close) came first
       lastCandidatesRef.current = sig
       lastCandGateRef.current = g
-      if (g && toldUnderGateRef.current.gate === g) for (const x of list) toldUnderGateRef.current.names.add(String(x).toUpperCase())
+      if (g && toldUnderGateRef.current.gate === g) for (const x of list) toldUnderGateRef.current.names.add(toldName(x, breadthAllRef.current))
       try { onTypedCandidates(list, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
     }, TYPED_CANDIDATES_DEBOUNCE_MS)
     return () => clearTimeout(t)

@@ -6,6 +6,8 @@
 //   O3 Enter on the text opens its gate at once
 //   O4 the measurement key sets the holds
 //   G8 (review of #4891) choosing a name told under the text (CRW typed, the CRWD row clicked) OPENS its gate, never cancels
+//   G9 a name told under an EARLIER text, chosen before anything is told of it under the new one: the new gate CANCELS
+//   G10 Enter on an arrowed candidate row before its own re-tell: the gate OPENS (the row was told in the text's list)
 import { render, screen, fireEvent, cleanup, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_ORIGIN_HOLD_MS, TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_CANDIDATES_DEBOUNCE_MS, makeOriginGate } from './SymbolSearch'
@@ -149,5 +151,45 @@ describe('the typed text\'s origin gate', () => {
     await wait(0)
     expect(onSymbolChange, 'NON-VACUITY: the row was chosen').toHaveBeenCalledWith('CRWD')
     expect(s1.v, "the text's gate opened, not cancelled").toBe(true)
+  })
+
+  it('G9 a name told under an earlier text, chosen before anything is told of it under the new text: the new gate cancels', async () => {
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    localStorage.setItem('uct.typedOriginHold.measure', '9000,9000')
+    const { input, onTypedIntent, onTypedCandidates, onSymbolChange } = await openSearch()
+    fireEvent.change(input, { target: { value: 'crw' } })
+    await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(onTypedIntent.mock.calls.some((c) => c[0] === 'CRWD'), 'NON-VACUITY: CRWD told under CRW').toBe(true)
+    fireEvent.change(input, { target: { value: 'crx' } })       // a new text: CRWD is no candidate of it
+    await wait(200)                                              // (CRX's own intent told, after its settle; its answer listed)
+    const row = await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    const crx = onTypedIntent.mock.calls.find((c) => c[0] === 'CRX')
+    expect(crx && crx[1] && crx[1].originGate, "NON-VACUITY: CRX's gate").toBeInstanceOf(Promise)
+    const s2 = watch(crx[1].originGate)
+    await wait(0)
+    expect(s2.v, 'NON-VACUITY: pending before the choice').toBe('pending')
+    fireEvent.click(row)
+    await wait(0)
+    expect(onSymbolChange).toHaveBeenCalledWith('CRWD')
+    expect(s2.v, "the new text's gate cancels: CRWD was never told under it").toBe(false)
+  })
+
+  it("G10 Enter on an arrowed candidate row before the highlight's own re-tell: the gate opens", async () => {
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRM', name: 'Salesforce' }, { ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    localStorage.setItem('uct.typedOriginHold.measure', '9000,9000')
+    const { input, onTypedCandidates, onSymbolChange } = await openSearch()
+    fireEvent.change(input, { target: { value: 'cr' } })
+    await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    const last = onTypedCandidates.mock.calls.at(-1)
+    expect(last && last[0], "NON-VACUITY: CRWD is one of the text's candidates").toContain('CRWD')
+    const s1 = watch(last[1].originGate)
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })                // in the same task: the highlight's re-tell has not run
+    await wait(0)
+    expect(onSymbolChange).toHaveBeenCalledWith('CRWD')
+    expect(s1.v, "the text's gate opened").toBe(true)
   })
 })
