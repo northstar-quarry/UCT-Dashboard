@@ -128,6 +128,10 @@ export function resampleDailyIncremental(prevDaily, prevOut, daily, tf, prevClea
   let s = prevDaily.length
   while (s > 0 && keyOf(prevDaily[s - 1].t) === lastKey) s--
   if (s === prevDaily.length) return null
+  // ⛔ (review of #4876 / #4888, L1) ONLY ROWS PROVABLY FROZEN: the bar store's are (reducer freezeBar), the legacy cache's
+  // (the bar store off, uct.barStore) are not, and an unfrozen row edited in place would leave a reused bucket stale. The
+  // oldest row and the newest reused one are checked (rows of one source are frozen alike)
+  if (!Object.isFrozen(daily[0]) || (s > 0 && !Object.isFrozen(daily[s - 1]))) return null
   // every row before it is the same object: its buckets are the ones already built
   for (let i = 0; i < s; i++) if (daily[i] !== prevDaily[i]) return null
   // the rows from it on: valid, ascending, above the reused rows, and starting after the last reused bucket

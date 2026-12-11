@@ -7,6 +7,7 @@
 //   I4 a split / basis change (every row a new object, prices rewritten): null, the full resample
 //   I5 a row replaced in the middle (a correction): null; a newest row re-dated into an EARLIER week: null
 //   I6 the previous aggregation not proved clean (an unsorted or invalid row): null; the series shrank: null
+//   I8 (review, L1) rows that are not frozen (the legacy cache, the bar store off): null, always the full resample
 //   I7 deriveWmFromDaily through the chart's filing: a tick's W/M equal to the full resample, and a split's too
 import { describe, it, expect, afterEach } from 'vitest'
 import { resample, resampleDailyIncremental, dailyRowsClean } from './resampleBars'
@@ -103,6 +104,17 @@ describe('resampleDailyIncremental', () => {
     expect(dailyRowsClean([d1[3], d1[2]])).toBe(false)
     expect(dailyRowsClean(d1)).toBe(true)
     expect(resampleDailyIncremental(d1, full(d1, 'W'), d1.slice(0, -1), 'W', true)).toBe(null)
+  })
+})
+
+describe('unfrozen rows', () => {
+  it('I8 rows that are not frozen (the legacy cache, the bar store off) never take the incremental path', () => {
+    const loose = series().map((b) => ({ ...b }))
+    const next = [...loose.slice(0, -1), { ...loose[loose.length - 1], c: 1, v: 2 }]
+    expect(resampleDailyIncremental(loose, full(loose, 'W'), next, 'W', true)).toBe(null)
+    expect(resampleDailyIncremental(loose, full(loose, 'M'), next, 'M', true)).toBe(null)
+    // CONTROL: the same rows frozen take it
+    const ice = series(); expect(resampleDailyIncremental(ice, full(ice, 'W'), tick(ice), 'W', true)).not.toBe(null)
   })
 })
 
