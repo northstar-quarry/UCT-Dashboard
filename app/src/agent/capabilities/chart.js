@@ -58,6 +58,8 @@ import { matchName } from '../nl/match'
 import { whenVisible } from '../frames'
 // C1-178: as app.js NAV_DELAY_MS — the receipt is on screen before Ask AI leaves Charts
 const ASK_AI_DELAY_MS = 900
+// the timeframe a chart shows when none is stored (ChartWidget/usePressedTf: `opts.tf || 'D'`)
+const DEFAULT_TF = 'D'
 import { readFavoriteTools, writeFavoriteTools } from '../../components/chart/drawToolFavorites'
 import { normalizeDock } from '../../pages/charts/widgets/chartDock'
 import { replayDone, replaySig, replayContext, bareExitFast, exitGuard, isCutoffExit, replayStopped } from './chartReplay'
@@ -494,6 +496,8 @@ export const chartKind = {
     if (!snap) return false
     if ('settings' in patch && !sameJson(snap.stored, patch.settings)) return false
     if ('tf' in patch && snap.tf !== patch.tf) return false
+    // T-001: an Undo that unsets the timeframe has landed only once nothing is stored again
+    if (patch.tfUnset && (snap.tfStored ?? null) !== null) return false
     if ('symbol' in patch && snap.symbol !== patch.symbol) return false
     if ('goto' in patch && !viewAt(snap.view, patch.goto)) return false
     if ('replay' in patch && (snap.replay ?? null) !== patch.replay) return false
@@ -515,7 +519,13 @@ export const chartKind = {
     if ('askAi' in item.patch && Object.keys(item.patch).length === 1) return null
     const p = {}
     if ('settings' in item.patch) p.settings = item.before.stored ?? null
-    if ('tf' in item.patch) p.tf = item.before.tf
+    if ('tf' in item.patch) {
+      p.tf = item.before.tf
+      // T-001: a chart whose timeframe was never STORED (it showed the default) is put back with it unset, never pinned to the
+      // default it showed: the layout bytes are as the member left them, and a later default still reaches it. Only when the
+      // host reports the stored value (`tfStored`, null = unset) and the chart showed the default; otherwise as before.
+      if (item.before.tfStored === null && item.before.tf === DEFAULT_TF) p.tfUnset = true
+    }
     if ('symbol' in item.patch) p.symbol = item.before.symbol
     // Undo a date jump = jump back to where the right edge was. When that edge was never read there
     // is no Undo for the change — and the receipt says why (chart.goToDate's undoNote, F6).

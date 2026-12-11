@@ -56,7 +56,7 @@ export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null
     const pos = positionWord(w, charts) || null
     return {
       ref: id, label: `Chart ${id}`, position: pos, alertScope: id, cell: { x: w.x, y: w.y, w: w.w, h: w.h }, group: w.color,
-      symbol: state.groupSyms[keyOf(w)] || 'SPY', tf: w.opts.tf || 'D',
+      symbol: state.groupSyms[keyOf(w)] || 'SPY', tf: w.opts.tf || 'D', tfStored: w.opts.tf || null,
       stored: w.opts.settings ?? null, cs: mergeChartSettings(w.opts.settings || null),
       watermarkPos: w.opts.watermarkPos ?? null,
       // a board chart widget's dock (ChartWidget adapter: canDock, the RAW opts.dock, the chart tabs sharing it)
@@ -75,6 +75,7 @@ export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null
         const opts = { ...w.opts }
         if ('settings' in patch) opts.settings = patch.settings
         if ('tf' in patch) opts.tf = patch.tf
+        if (patch.tfUnset) delete opts.tf           // ChartWidget's agent.commit: an Undo of a never-stored timeframe
         if ('watermarkPos' in patch) opts.watermarkPos = patch.watermarkPos
         if ('dock' in patch) { if (patch.dock == null) delete opts.dock; else opts.dock = patch.dock }
         state.widgets = state.widgets.map(x => (x.id === ref ? { ...x, opts } : x))

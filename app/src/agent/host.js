@@ -148,6 +148,9 @@ export function buildChartSource({ chartApiById, getWidgets, selectedChart = nul
         snap: {
           ref: e.ref, label: `${name} (${e.r.symbol})`, position: pos || null,
           symbol: e.r.symbol, tf: e.r.tf, cs: e.r.cs, stored: e.r.stored,
+          // T-001: the timeframe the layout STORES for this chart (null = none: it shows the default) — so an Undo puts an unset
+          // timeframe back unset. Absent when the adapter does not report it (then an Undo writes the timeframe it showed).
+          ...('tfStored' in e.r ? { tfStored: e.r.tfStored ?? null } : {}),
           // C2-094: the id this chart's Indicator Alerts popover is mounted with (ChartWidget's paneChartId: the widget id, or
           // widget:tab on an added chart tab) — what a "this chart only" indicator alert is scoped to
           alertScope: e.r.tabId ? `${e.r.chartId}:${e.r.tabId}` : e.r.chartId,
