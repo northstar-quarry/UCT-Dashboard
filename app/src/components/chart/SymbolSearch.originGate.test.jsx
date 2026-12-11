@@ -5,9 +5,9 @@
 //   O2 the next key cancels the text's gate (false), and the next text has its own
 //   O3 Enter on the text opens its gate at once
 //   O4 the measurement key sets the holds
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import SymbolSearch, { TYPED_ORIGIN_HOLD_MS, TYPED_ORIGIN_HOLD_EXACT_MS, makeOriginGate } from './SymbolSearch'
+import SymbolSearch, { TYPED_ORIGIN_HOLD_MS, TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_CANDIDATES_DEBOUNCE_MS, makeOriginGate } from './SymbolSearch'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const POP = { v: 't', symbols: ['CRBG', 'CRBN', 'CRM', 'CRWD', 'CRS', 'AAPL', 'F', 'FA'], pop: [40, 300, 2, 3, 90, 1, 5, 6] }
@@ -87,25 +87,35 @@ describe('the typed text\'s origin gate', () => {
     expect(s.v).toBe(true)
   })
 
-  it("O1b an exact ticker's gate opens after TYPED_ORIGIN_HOLD_EXACT_MS (70), a prefix's after TYPED_ORIGIN_HOLD_MS (140)", async () => {
+  // ⛔ FAKE TIMERS (review): a real-timer wait can stretch past a hold on a slow runner, so a mutant could pass and a
+  // correct build could flake red. The search opens on real timers (the universe loads), then every step is a fake step.
+  it("O1b an exact ticker's gate opens at TYPED_ORIGIN_HOLD_EXACT_MS (70), a prefix's at TYPED_ORIGIN_HOLD_MS (140), not a millisecond before", async () => {
     const { input, onTypedIntent, onTypedCandidates } = await openSearch()
-    fireEvent.change(input, { target: { value: 'crbg' } })
-    await wait(10)
-    const s = watch(gateOf(onTypedIntent, 'CRBG'))
-    await wait(TYPED_ORIGIN_HOLD_EXACT_MS + 30)
-    expect(s.v, 'an exact ticker, held 70 ms').toBe(true)
-    fireEvent.change(input, { target: { value: 'crb' } })        // no ticker: its completions' gate
-    await wait(90)
-    const last = onTypedCandidates.mock.calls.at(-1)
-    expect(last && last[0] && last[0].length, 'the prefix told its completions').toBe(2)
-    const p = last[1].originGate
-    expect(p, "NON-VACUITY: the prefix's candidates were told with a gate").toBeInstanceOf(Promise)
-    expect(p, "the prefix's own gate, not the ticker's").not.toBe(gateOf(onTypedIntent, 'CRBG'))
-    const s2 = watch(p)
-    await wait(0)
-    expect(s2.v, 'a prefix, ~90 ms after its key (past 70, short of 140)').toBe('pending')
-    await wait(TYPED_ORIGIN_HOLD_MS - 90 + 40)
-    expect(s2.v, 'a prefix, held 140 ms').toBe(true)
+    vi.useFakeTimers()
+    try {
+      const step = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+      act(() => { fireEvent.change(input, { target: { value: 'crbg' } }) })
+      await step(0)
+      const p1 = gateOf(onTypedIntent, 'CRBG')
+      expect(p1, 'NON-VACUITY: the exact ticker was told at once, with a gate').toBeInstanceOf(Promise)
+      const s1 = watch(p1)
+      await step(TYPED_ORIGIN_HOLD_EXACT_MS - 1)
+      expect(s1.v, 'an exact ticker, 1 ms short of its hold').toBe('pending')
+      await step(1)
+      expect(s1.v, 'an exact ticker, held 70 ms').toBe(true)
+      act(() => { fireEvent.change(input, { target: { value: 'crb' } }) })     // no ticker: its completions' gate
+      await step(TYPED_CANDIDATES_DEBOUNCE_MS)
+      const last = onTypedCandidates.mock.calls.at(-1)
+      expect(last && last[0] && last[0].length, 'the prefix told its completions').toBe(2)
+      const p2 = last[1].originGate
+      expect(p2, "NON-VACUITY: the prefix's candidates were told with a gate").toBeInstanceOf(Promise)
+      expect(p2, "the prefix's own gate, not the ticker's").not.toBe(p1)
+      const s2 = watch(p2)
+      await step(TYPED_ORIGIN_HOLD_MS - TYPED_CANDIDATES_DEBOUNCE_MS - 1)
+      expect(s2.v, 'a prefix, 1 ms short of 140 (and long past 70)').toBe('pending')
+      await step(1)
+      expect(s2.v, 'a prefix, held 140 ms').toBe(true)
+    } finally { vi.useRealTimers() }
   })
 
   it('O4 the measurement key sets the holds', async () => {
