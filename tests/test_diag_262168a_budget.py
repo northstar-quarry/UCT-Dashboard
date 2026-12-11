@@ -66,7 +66,8 @@ def test_B_the_hand_off_is_marked_before_the_script_lanes_run():
     from api.services import definition_conversation as dconv
     src = inspect.getsource(dconv._with_script_lane)
     # (speed5) plus the js() helper's own mark: a JavaScript call after any earlier model call is a hand-off
-    assert src.count('trace["handed_off"] = True') == 4
+    # (2026-12-10, #4674 picture round 3) plus the picture-parts route: a script call after the parts call is a hand-off
+    assert src.count('trace["handed_off"] = True') == 5
 
 
 def test_B_the_budget_is_hard_and_compact():
