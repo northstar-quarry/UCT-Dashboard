@@ -791,6 +791,20 @@
   background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .etExportBtn:hover { color: var(--text); }
 .etExportBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.etCols { position: relative; }
+.etColsList {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 190px;
+  display: flex; flex-direction: column; padding: 6px; border-radius: 8px;
+  background: var(--bg-elevated); border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.etColsItem { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 5px;
+  font-size: 12px; color: var(--text); cursor: pointer; white-space: nowrap; }
+.etColsItem:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.etColsItem input { accent-color: var(--ut-gold); margin: 0; }
+/* Chosen columns past the panel's width: the table scrolls sideways, header and rows together. */
+.etHasExtra { overflow-x: auto; }
+.etHasExtra .etHead, .etHasExtra .etBody { min-width: calc(400px + var(--et-extra-w, 0px)); }
 
 /* ── the table ───────────────────────────────────────────────────────────── */
 .etTable {
@@ -807,7 +821,8 @@
 .etHead,
 .etRow {
   display: grid;
-  grid-template-columns: var(--et-cols);
+  /* The chosen optional columns follow the fixed ones (--et-extra, set on .etTable by the chooser). */
+  grid-template-columns: var(--et-cols) var(--et-extra,);
   column-gap: var(--et-gap);
   align-items: baseline;
 }

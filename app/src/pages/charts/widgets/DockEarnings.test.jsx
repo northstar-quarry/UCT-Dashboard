@@ -492,3 +492,61 @@ describe('show a report on the chart', () => {
     expect(screen.queryByRole('button', { name: 'Show this report on the chart' })).toBeNull()
   })
 })
+
+
+describe('the column chooser', () => {
+  beforeEach(() => { localStorage.removeItem('uct.earnings.columns'); mockApi() })
+  afterEach(() => localStorage.removeItem('uct.earnings.columns'))
+
+  it('adds a chosen column to the header and every row alike, and remembers it', async () => {
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Net margin' }))
+    expect(headLabels()).toContain('Net mgn')
+    expect(screen.getByRole('button', { name: 'Columns (1)' })).toBeTruthy()
+    const n = headCells().length
+    expect(n).toBe(9)
+    for (const row of rows()) expect(row.children).toHaveLength(n)
+    expect(JSON.parse(localStorage.getItem('uct.earnings.columns'))).toEqual(['net_margin'])
+    const table = document.querySelector('[class*="etTable"]')
+    expect(table.className).toMatch(/etHasExtra/)
+    expect(table.style.getPropertyValue('--et-extra')).toBe('60px')
+  })
+
+  it('a saved choice is there on the next open, and unticking removes it', async () => {
+    localStorage.setItem('uct.earnings.columns', JSON.stringify(['analysts']))
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    expect(headLabels()).toContain('Analysts')
+    fireEvent.click(screen.getByRole('button', { name: 'Columns (1)' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Analysts (estimates)' }))
+    expect(headLabels()).not.toContain('Analysts')
+    expect(document.querySelector('[class*="etTable"]').className).not.toMatch(/etHasExtra/)
+  })
+
+  it('the annual view has no chooser and no added columns', async () => {
+    localStorage.setItem('uct.earnings.columns', JSON.stringify(['net_margin']))
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    choose('Periods', 'Annual')
+    expect(screen.queryByRole('button', { name: /^Columns/ })).toBeNull()
+    expect(headLabels()).not.toContain('Net mgn')
+  })
+
+  it('a broken saved choice is no choice', async () => {
+    localStorage.setItem('uct.earnings.columns', '{not json')
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    expect(headCells().length).toBe(8)
+  })
+
+  it('Escape closes the list', async () => {
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    expect(screen.getByRole('group', { name: 'Optional columns' })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('group', { name: 'Optional columns' })).toBeNull()
+  })
+})
