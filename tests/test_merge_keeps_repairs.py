@@ -120,7 +120,7 @@ def test_every_statement_stays_a_seek(recorded):
     data_sync._ensure_spike_keys(c)
     for sql in (data_sync._MERGE_CORRECT_SQL, data_sync._MERGE_HISTORY_SQL):
         plan = [r[3] for r in c.execute("EXPLAIN QUERY PLAN " + sql, (0,) * sql.count("?"))]
-        assert not any(re.match(r"SCAN", p) for p in plan), plan
+        assert not any(re.match(r"SCAN\b", p) for p in plan), plan
         if recorded:
             assert any("spike_repaired_keys" in p or re.match(r"SEARCH (k|spike)", p) for p in plan), plan
 
@@ -129,10 +129,11 @@ def test_every_statement_stays_a_seek(recorded):
 @pytest.mark.parametrize("tf, keys", [("D", (20261201, 20261202, 20261203, 20261204, 20261207)),
                                       ("W", (20261109, 20261116, 20261123, 20261130, 20261207)),
                                       ("M", (20260801, 20260901, 20261001, 20261101, 20261201))])
-def test_the_wick_rule_never_reaches_a_daily_weekly_or_monthly_bar(tmp_path, tf, keys):
-    """(review of #4734) the rule is intraday: a D / W / M row is never corrected by a merge (only an `interior`,
-    intraday, merge runs the correction), so a longer wick there is neither kept nor taken by it. Pinned: were the
-    correction ever widened to D / W / M, this fails and the rule must be limited in the SQL."""
+def test_the_wick_rule_never_reaches_a_daily_bar_or_a_weekly_or_monthly_period_in_progress(tmp_path, tf, keys):
+    """(review of #4734) the rule is intraday: a D row and the W / M period IN PROGRESS (here the newest key) are never
+    corrected by a merge (only an `interior`, intraday, merge runs this correction; a COMPLETED W / M row has its own,
+    #4763, never the tail's), so a longer wick there is neither kept nor taken by it. Pinned: were a correction ever
+    widened to a D row or a period in progress, this fails and the rule must be limited in the SQL."""
     local, snap = tmp_path / "bars.db", tmp_path / "delta.db"
     for path, last in ((local, OURS), (snap, THEIRS)):
         c = sqlite3.connect(path)

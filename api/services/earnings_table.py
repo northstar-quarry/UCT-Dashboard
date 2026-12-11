@@ -455,18 +455,19 @@ def _stamp_next_report_date(ticker, rows, now=None):
     return rows
 
 
-def _forward_quarters(ticker, limit, reported_labels=frozenset(), now=None):
+def _forward_quarters(ticker, limit, reported_labels=frozenset(), now=None, yahoo=True):
     """Forward-estimate quarters for the strip, coverage-maximizing chain:
     FMP analyst-estimates (depth, period-labeled, FMP Ultimate) → yfinance
     (broad backstop, 2 near quarters, no labels) → single Finnhub next-earnings
-    event. First non-empty wins. Rows are normalized to
+    event. First non-empty wins. `yahoo=False` leaves Yahoo out (licensing register T-73: the earnings
+    record, `earnings_intel`, carries no Yahoo figure). Rows are normalized to
     {label?, period_end?, report_date?, eps_estimate, rev_estimate}; the
     nearest quarter gets the real scheduled report date."""
     try:
         rows = _fmp_forward_quarters(ticker, limit, reported_labels, now=now)
     except Exception:
         rows = []
-    if not rows:
+    if not rows and yahoo:
         try:
             rows = [{"period_end": None, "label": None,
                      "eps_estimate": r.get("eps_estimate"),

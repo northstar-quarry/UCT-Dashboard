@@ -1013,6 +1013,7 @@ def night(monkeypatch):
 
     monkeypatch.setattr(onemin, "backfill", lambda asof, **kw: {"not_reached": 0})
     monkeypatch.setattr(onemin, "retention", lambda asof: None)
+    monkeypatch.setattr(onemin, "catchup_due", lambda now=None: None)   # the one-time post-market catch-up: its own tests
     monkeypatch.setattr(intraday, "complete_session", the_pass)
     monkeypatch.setattr(ffseed, "build_and_publish", bp)
     return log, script
