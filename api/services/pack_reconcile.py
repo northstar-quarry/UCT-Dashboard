@@ -27,8 +27,14 @@ THE SHAPE: the comparison is made where both copies are, and only differences tr
     ⛔ THE SEAL. Every provider read of the worker seals its series (`record_sealed`: through ~now, at its check
     instant) and `put_bars(checked_at=...)` DROPS a row inside a seal a NEWER check took. Written at an old instant
     (a past settle's) every past-session row would vanish without a trace, and a dry pass (which never writes) would
-    still list them. So the object's `at` is `write_at`, bars-api's PUBLISH instant (its rows are its store as of
-    then), and the apply counts what a seal would still drop (`sealed`) instead of listing it.
+    still list them. The apply counts what a seal would still drop (`sealed`) instead of listing it.
+    ⭐ WHO READ LAST (review M1). Each row carries bars-api's OWN read instant (`_row_at`: its settle's recorded
+    replacement inside it, None when nothing records it). The worker keeps its row when its own read of that session
+    (`settle_share.last_read`) is the newer; with no instant on one side, only a volume bars-api holds MORE of proves
+    bars-api the newer read (a closed bar's volume only grows as late trades are reported): a lower volume or a
+    price-only change is `unproven` and never written. A PROVEN row is written at `write_at`, bars-api's publish
+    instant, past the worker's own seal (the seal's check never read that session again: it would have been the
+    newer read). Breaker, refused keys, mode: review M2 / L2 / L3 (`compare_pack`, `build_object`, `run_due`).
 THE DRY LOG. bars-api: stats (packs, symbols, bars compared, absent, basis, flagged, count-only flags, rows, raw and
 gzipped bytes, ms, capped) and the largest changes (`pack_reconcile_publish.json` in DATA_DIR holds every flag); the
 worker: what it would change (`pack_reconcile_worker_<mode>.json`). Both log every PROBE on every run
@@ -65,6 +71,13 @@ DERIVED = ("30", "60")
 MAX_ROWS_DEFAULT = 250_000
 LOG_BARS = 50
 DEADLINE_S_DEFAULT = 1800
+#: (review M2) a pack with more flags than this share of its compared bars publishes nothing
+BREAKER_PCT_DEFAULT = 5.0
+#: (review M2) the flags the publish file keeps (the largest |dv|), beside the counts
+PUBLISH_FILE_FLAGS = 1000
+#: (review L3) the keys the worker refused at its last apply, read by bars-api's next run
+REFUSED_KEY = "pack-reconcile/refused.json.gz"
+REFUSED_MAX = 100_000
 #: on a trading day bars-api compares only from 21:30 ET (the session's packs and its settle are done) to 04:00
 QUIET_FROM_MIN = 21 * 60 + 30
 QUIET_UNTIL_MIN = 4 * 60
@@ -139,6 +152,15 @@ def probes(spec: Optional[str] = None) -> List[Tuple[str, str, int]]:
 
 # ── bars-api: the comparison ─────────────────────────────────────────────────────────────────────────────────────────
 
+def breaker_pct() -> float:
+    """(review M2) A pack whose flags exceed this share of its compared bars publishes NOTHING (an ERROR is logged):
+    that many differences is a wrong comparison (a basis, a grid, a store), never late blocks."""
+    try:
+        return float(os.environ.get("PACK_RECONCILE_BREAKER_PCT", BREAKER_PCT_DEFAULT))
+    except ValueError:
+        return BREAKER_PCT_DEFAULT
+
+
 def _stored(c, sym: str, tf: str, lo: int, hi: int) -> Dict[int, tuple]:
     """{ts: (ts, o, h, l, c, v)} of this store's rows of (sym, tf) with lo <= ts <= hi, AS STORED. READ ONLY."""
     return {int(r[0]): r for r in c.execute("SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? "
@@ -147,13 +169,18 @@ def _stored(c, sym: str, tf: str, lo: int, hi: int) -> Dict[int, tuple]:
 
 
 def _eth_hours(c, sym: str, lo: int, hi: int) -> Dict[int, tuple]:
-    """{hour: (t, o, h, l, c, v)}: this store's 15m of [lo, hi + 1 h) resampled on the extended (clock-hour) grid, as
-    `/api/bars` derives the extended 60m and the extended pack holds it."""
+    """{hour: (t, o, h, l, c, v, quarters)}: this store's 15m of [lo, hi + 1 h) resampled on the extended (clock-hour)
+    grid, as `/api/bars` derives the extended 60m and the extended pack holds it; `quarters`: the 15m rows it holds."""
     from api.services import bars_fetch
     rows = [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
             for r in _stored(c, sym, "15", lo, hi + 3599).values()]
+    n: Dict[int, int] = {}
+    for b in rows:
+        k = int(bars_fetch.bucket_60_et_unix_seconds(int(b["t"]), grid="eth"))
+        n[k] = n.get(k, 0) + 1
     out = bars_fetch._session_resample_hourly(rows, grid="eth") if rows else []
-    return {int(b["t"]): (int(b["t"]), b["o"], b["h"], b["l"], b["c"], b.get("v") or 0) for b in out}
+    return {int(b["t"]): (int(b["t"]), b["o"], b["h"], b["l"], b["c"], b.get("v") or 0, n.get(int(b["t"]), 0))
+            for b in out}
 
 
 def _verdict(pack: dict, mine: tuple) -> Optional[str]:
@@ -171,20 +198,31 @@ def _row(x) -> list:
     return [round(float(v), 6) for v in x[:4]] + [int(round(float(x[4] or 0)))]
 
 
-def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watch=(), deadline: float = 0.0) -> dict:
+def _sign(dv: int) -> str:
+    return "up" if dv > 0 else "down" if dv < 0 else "price"
+
+
+def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watch=(),
+                 stop: Optional[Callable[[], Optional[str]]] = None) -> dict:
     """One pack against this store. Appends each flagged bar to `out["flags"]` ({sym, pack, tf, t, packed, stored,
-    dv}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth (eth 60 = the
-    15m resampled)."""
+    dv, sign}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth (eth 60 =
+    the 15m resampled). `stop()`: a reason to stop now (the deadline, the quiet window), asked every symbol.
+    (review L1) An extended hour bars-api holds fewer than four 15m rows of is never flagged (`eth_partial`): its sum is
+    short of rows, not of trades. (review M2) Over `breaker_pct()` of the compared bars flagged: the pack's flags are
+    dropped (`breaker`) and an ERROR logged."""
     from api.services import bars_sqlite
     from api.services import ffseed_format as fmt
     c = conn or bars_sqlite._conn()
     tr = fmt.read_trailer(data)
     eth60 = label == "eth" and tf == "60"
-    st = {"pack": label, "tf": tf, "symbols": 0, "bars": 0, "absent": 0, "basis": 0, "flagged": 0, "cut": False}
+    st = {"pack": label, "tf": tf, "symbols": 0, "bars": 0, "absent": 0, "basis": 0, "flagged": 0, "eth_partial": 0,
+          "breaker": False, "cut": None}
     want = {(s, t) for s, wtf, t in watch if wtf == tf}
+    flags0 = len(out["flags"])
     for sym in fmt.iter_symbols(tr):
-        if deadline and time.monotonic() > deadline:
-            st["cut"] = True
+        why = stop() if stop else None
+        if why:
+            st["cut"] = why
             break
         served = fmt.read_served(data, sym, tr) or []
         if not served or tf == "D":
@@ -200,6 +238,8 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
             t = int(b["t"])
             m = mine.get(t)
             v = None if m is None else _verdict(b, m)
+            if v == "flag" and eth60 and m[6] < 4:
+                v = "eth_partial"
             if (sym, t) in want:
                 out["probes"].append({"sym": sym, "tf": tf, "t": t, "pack": label,
                                       "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]),
@@ -209,13 +249,21 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 st["absent"] += 1
             elif v == "basis":
                 st["basis"] += 1
+            elif v == "eth_partial":
+                st["eth_partial"] += 1
             elif v == "flag":
                 st["flagged"] += 1
+                dv = int(round(float(m[5] or 0))) - int(round(float(b.get("v") or 0)))
                 out["flags"].append({"sym": sym, "pack": label, "tf": tf, "t": t,
                                      "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]),
-                                     "stored": _row(m[1:6]),
-                                     "dv": int(round(float(m[5] or 0))) - int(round(float(b.get("v") or 0)))})
+                                     "stored": _row(m[1:6]), "dv": dv, "sign": _sign(dv)})
         time.sleep(0)                                   # the serving threads' turn
+    compared = st["bars"] - st["absent"]
+    if st["flagged"] and st["flagged"] > breaker_pct() / 100.0 * max(1, compared):
+        st["breaker"] = True
+        del out["flags"][flags0:]
+        log.error("[pack-reconcile] BREAKER %s %sm: %d flags of %d compared bars (over %.1f%%): nothing of this pack "
+                  "is published", label, tf, st["flagged"], compared, breaker_pct())
     return st
 
 
@@ -236,9 +284,16 @@ def _bucket(tf: str, t: int) -> int:
     return int(bars_fetch._derived_bucket_start(tf, int(t)))
 
 
+def _quarters(d: str, b: int) -> List[int]:
+    """The 15m keys a stored `d` (30 / 60) bucket starting at `b` is derived from (a 60m half hour: two)."""
+    return [k for k in range(b, b + int(d) * 60, 900) if _bucket(d, k) == b]
+
+
 def span_keys(c, f: dict) -> Dict[str, set]:
     """{tf: keys} this store holds for one flagged bar: its 5m and 15m rows (the bar itself for a 5m; for a 5m, the 15m
-    holding it) and the 30m / 60m buckets holding any of them, plus the flagged key itself."""
+    holding it) and the 30m / 60m buckets holding any of them, plus the flagged key itself. (review L1) A 30m / 60m
+    bucket goes only when this store holds EVERY 15m row it is derived from: a bucket summed over missing rows would
+    teach the worker a short bar."""
     from api.services import bars_fetch, bars_sqlite
     c = c or bars_sqlite._conn()
     tf, t, eth60 = f["tf"], int(f["t"]), f["pack"] == "eth" and f["tf"] == "60"
@@ -260,21 +315,71 @@ def span_keys(c, f: dict) -> Dict[str, set]:
         ks = {_bucket(d, k) for k in base_keys}
         if tf == d and not eth60:
             ks.add(t)
-        if ks:
-            keys[d] = ks
+        whole = set()
+        for b in ks:
+            need = _quarters(d, b)
+            if need and len(_stored(c, f["sym"], "15", min(need), max(need))) == len(need):
+                whole.add(b)
+        if whole:
+            keys[d] = whole
     if tf in ("5", "15") and not eth60:
         keys.setdefault(tf, set()).add(t)
     return keys
 
 
-def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, watch=()) -> Tuple[dict, dict]:
-    """(the object, its counts): bars-api's stored rows at each flagged bar's keys, the largest |dv| first; a bar whose
-    keys would take the object past `cap` is left out (`capped`) and a smaller one that still fits goes in. READ ONLY."""
+def _recorded(c, sym: str) -> Dict[int, float]:
+    """{5m / 1m key: the instant bars-api's settle read it from the vendor and replaced it} (`settle_share`'s record;
+    empty when it is off or the table does not exist). READ ONLY."""
+    try:
+        return {int(ts): float(at) for ts, at in c.execute(
+            "SELECT ts, at FROM settle_replaced WHERE ticker=? AND tf IN ('1', '5')", (sym,)).fetchall()}
+    except Exception:  # noqa: BLE001 - no record
+        return {}
+
+
+def _row_at(rec: Dict[int, float], tf: str, t: int) -> Optional[float]:
+    """(review M1) bars-api's own READ instant of its stored row: the newest settle replacement inside it, None when no
+    record says when this store read it (the worker then needs the volume to prove bars-api's the newer read)."""
+    span = 3600 if tf == "60" else int(tf) * 60
+    hit = [a for k, a in rec.items() if t <= k < t + span and (tf in ("1", "5") or _bucket(tf, k) == t)]
+    return max(hit) if hit else None
+
+
+def _refused_flag(f: dict, refused: set) -> bool:
+    """(review L3) The worker refused this bar's own key last time (basis, not held, sealed; an extended hour: all four
+    of its 15m)."""
+    if not refused:
+        return False
+    if f["pack"] == "eth" and f["tf"] == "60":
+        return all((f["sym"], "15", int(f["t"]) + 900 * i) in refused for i in range(4))
+    return (f["sym"], f["tf"], int(f["t"])) in refused
+
+
+def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, watch=(), refused: Optional[set] = None,
+                 stop: Optional[Callable[[], Optional[str]]] = None, run_mode: str = "dry") -> Tuple[dict, dict]:
+    """(the object, its counts): bars-api's stored rows at each flagged bar's keys. Order: bars the worker did not
+    refuse last time first (`refused`, review L3), then a volume bars-api holds MORE of (a late block: provably the
+    newer read), then the largest |dv|. A bar whose keys would take the object past `cap` is left out (`capped`) and a
+    smaller one that still fits goes in; once `cap` is reached, or `stop()` names a reason (the deadline), nothing more
+    is looked at (review M2). Each row carries bars-api's own read instant (`_row_at`, None when unrecorded) as its 7th
+    field (review M1). READ ONLY."""
     from api.services import bars_sqlite, settle_share
     c = conn or bars_sqlite._conn()
+    refused = refused or set()
     want: Dict[str, Dict[str, set]] = {}
-    n, capped = 0, 0
-    for f in sorted(flags, key=lambda x: (-abs(x["dv"]), x["sym"], x["tf"], x["t"])):
+    n, capped, cut = 0, 0, None
+    late = sum(1 for f in flags if _refused_flag(f, refused))
+    order = sorted(flags, key=lambda x: (_refused_flag(x, refused), x["dv"] <= 0, -abs(x["dv"]), x["sym"], x["tf"],
+                                         x["t"]))
+    for i, f in enumerate(order):
+        if n >= cap:
+            capped += len(order) - i
+            break
+        why = stop() if stop else None
+        if why:
+            cut = why
+            capped += len(order) - i
+            break
         ks = span_keys(c, f)
         held = want.setdefault(f["sym"], {})
         new = sum(len(v - held.get(tf, set())) for tf, v in ks.items())
@@ -286,18 +391,19 @@ def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, wat
         n += new
     tickers = {}
     for sym, by in sorted(want.items()):
+        rec = _recorded(c, sym)
         rows = {}
         for tf, ks in sorted(by.items()):
-            rs = [[int(r[0]), *(float(x) for x in r[1:5]), int(r[5] or 0)] for r in settle_share._rows_at(c, sym, tf, ks)
-                  if None not in r[1:5]]
+            rs = [[int(r[0]), *(float(x) for x in r[1:5]), int(r[5] or 0), _row_at(rec, tf, int(r[0]))]
+                  for r in settle_share._rows_at(c, sym, tf, ks) if None not in r[1:5]]
             if rs:
                 rows[tf] = rs
         if rows:
-            tickers[sym] = {"at": float(write_at), "rows": rows}
-    body = {"v": VERSION, "kind": KIND, "write_at": float(write_at), "tickers": tickers,
+            tickers[sym] = {"rows": rows}
+    body = {"v": VERSION, "kind": KIND, "mode": run_mode, "write_at": float(write_at), "tickers": tickers,
             "watch": sorted([list(w) for w in watch])}
     digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
-    return dict(body, digest=digest), {"keys": n, "capped": capped}
+    return dict(body, digest=digest), {"keys": n, "capped": capped, "refused_last": late, "cut": cut}
 
 
 def _manifests(get) -> Tuple[Optional[dict], Optional[dict]]:
@@ -331,9 +437,28 @@ def _pack_bytes(get, entry: dict) -> Optional[bytes]:
     return data
 
 
+def load_refused(get) -> set:
+    """{(SYM, tf, t)} the worker refused at its last apply (`REFUSED_KEY`), or empty. Never raises."""
+    try:
+        raw = get(REFUSED_KEY)
+        got = json.loads(gzip.decompress(raw)) if raw else {}
+        return {(str(k[0]), str(k[1]), int(k[2])) for k in got.get("keys") or () if len(k) >= 3}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _rss_peak_kb() -> Optional[int]:
+    try:
+        import resource
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    except Exception:  # noqa: BLE001 - no `resource` (Windows)
+        return None
+
+
 def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional[Callable[[str, bytes, str], bool]] = None,
-        now: Optional[float] = None) -> Optional[dict]:
-    """bars-api's comparison and publish (dry or 1). Stats, or None (off, no manifest). Never raises."""
+        now: Optional[float] = None, window: Optional[Callable[[], bool]] = None) -> Optional[dict]:
+    """bars-api's comparison and publish (dry or 1). `window()`: is the quiet window still open (`step` passes it; the
+    run stops when it closes, `stopped` = "window"). Stats, or None (off, no manifest). Never raises."""
     try:
         m = mode()
         if m == "0":
@@ -345,28 +470,43 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
         if main is None:
             log.warning("[pack-reconcile] no published manifest: nothing compared")
             return None
-        t0 = time.monotonic()
+        t0, cpu0 = time.monotonic(), time.thread_time()
         try:
             deadline = t0 + float(os.environ.get("PACK_RECONCILE_DEADLINE_S", DEADLINE_S_DEFAULT))
         except ValueError:
             deadline = t0 + DEADLINE_S_DEFAULT
+        checks = {"window": 0}
+
+        def stop() -> Optional[str]:
+            if time.monotonic() > deadline:
+                return "deadline"
+            if window is not None:
+                checks["window"] += 1
+                if not window():
+                    return "window"
+            return None
         watch = probes()
+        refused = load_refused(get)
         acc = {"flags": [], "probes": [], "counted": {}}
         packs = []
         for label, tf, entry in pack_entries(main, eth):
+            if stop():
+                packs.append({"pack": label, "tf": tf, "cut": "before"})
+                continue
             data = _pack_bytes(get, entry)
             if data is None:
                 packs.append({"pack": label, "tf": tf, "error": "unreadable"})
                 continue
             flags0 = len(acc["flags"])
-            st = compare_pack(data, label, tf, acc, watch=watch, deadline=deadline)
+            st = compare_pack(data, label, tf, acc, watch=watch, stop=stop)
             del data
             if tf in count_tfs():                       # counted only: never published
                 acc["counted"][f"{label}:{tf}"] = acc["counted"].get(f"{label}:{tf}", 0) + st["flagged"]
                 del acc["flags"][flags0:]
             packs.append(st)
         write_at = float(now if now is not None else time.time())
-        obj, cs = build_object(acc["flags"], write_at=write_at, cap=max_rows(), watch=_worker_watch(watch, acc["probes"]))
+        obj, cs = build_object(acc["flags"], write_at=write_at, cap=max_rows(), watch=_worker_watch(watch, acc["probes"]),
+                               refused=refused, stop=stop, run_mode=m)
         obj["build"], obj["eth_build"] = main.get("build"), (eth or {}).get("build")
         raw = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("ascii")
         body = gzip.compress(raw, 6, mtime=0)
@@ -374,23 +514,30 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
         ok = bool(put(key, body, "application/gzip"))
         if ok:
             ok = bool(put(INDEX_KEY, json.dumps({"key": key, "digest": obj["digest"], "build": obj["build"],
-                                                 "eth_build": obj["eth_build"], "write_at": write_at},
+                                                 "eth_build": obj["eth_build"], "write_at": write_at, "mode": m},
                                                 sort_keys=True).encode("ascii"), "application/json"))
         rows = sum(len(rs) for e in obj["tickers"].values() for rs in e["rows"].values())
+        signs = {s: sum(1 for f in acc["flags"] if f["sign"] == s) for s in ("up", "down", "price")}
+        stopped = cs["cut"] or next((p["cut"] for p in packs if p.get("cut")), None)
         st = {"mode": m, "build": obj["build"], "eth_build": obj["eth_build"], "flagged": len(acc["flags"]),
+              "flagged_up": signs["up"], "flagged_down": signs["down"], "flagged_price": signs["price"],
               "tickers": len(obj["tickers"]), "rows": rows, "keys": cs["keys"], "capped": cs["capped"],
-              "counted": acc["counted"], "bytes_raw": len(raw), "bytes_gz": len(body),
-              "ms": round((time.monotonic() - t0) * 1000.0, 1), "uploaded": ok, "packs": packs,
-              "cut": any(p.get("cut") for p in packs)}
+              "refused_last": cs["refused_last"], "refused_known": len(refused), "counted": acc["counted"],
+              "breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("breaker")],
+              "bytes_raw": len(raw), "bytes_gz": len(body), "ms": round((time.monotonic() - t0) * 1000.0, 1),
+              "cpu_s": round(time.thread_time() - cpu0, 2), "rss_peak_kb": _rss_peak_kb(),
+              "window_checks": checks["window"], "stopped": stopped, "cut": bool(stopped), "uploaded": ok,
+              "packs": packs}
         flags = sorted(acc["flags"], key=lambda x: -abs(x["dv"]))
-        _write_json(_PUBLISH_FILE, {"stats": st, "probes": acc["probes"], "flags": flags})
+        _write_json(_PUBLISH_FILE, {"stats": st, "probes": acc["probes"], "flags": flags[:PUBLISH_FILE_FLAGS],
+                                    "flags_total": len(flags)})
         log.warning("[pack-reconcile] published %s", json.dumps({k: v for k, v in st.items() if k != "packs"},
                                                                  sort_keys=True))
         for p in packs:
             log.warning("[pack-reconcile] pack %s", json.dumps(p, sort_keys=True))
         for f in flags[:LOG_BARS]:
-            log.warning("[pack-reconcile] bars-api %s %s tf=%s t=%s pack %s -> stored %s (volume %+d)", f["pack"],
-                        f["sym"], f["tf"], _et(f["t"]), f["packed"], f["stored"], f["dv"])
+            log.warning("[pack-reconcile] bars-api %s %s %s tf=%s t=%s pack %s -> stored %s (volume %+d)", f["sign"],
+                        f["pack"], f["sym"], f["tf"], _et(f["t"]), f["packed"], f["stored"], f["dv"])
         _log_probes(watch, acc["probes"])
         return st
     except Exception as e:  # noqa: BLE001 - the packs stay as they are; the next build pair tries again
@@ -429,10 +576,11 @@ def _quiet(now: datetime) -> bool:
     return mins >= QUIET_FROM_MIN or mins < QUIET_UNTIL_MIN
 
 
-def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool = True) -> Optional[str]:
+def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool = True,
+         clock: Optional[Callable[[], datetime]] = None) -> Optional[str]:
     """bars-api's settle loop, every minute: when on, the leader, quiet hours, and the published pair of builds (or the
-    mode) has not been compared yet, `run` (in its own thread off the serving CPU). The marker it started, or None.
-    Never raises."""
+    mode) has not been compared yet, `run` (in its own thread off the serving CPU), which stops when the quiet window
+    closes under it (`clock`, the wall clock by default). The marker it started, or None. Never raises."""
     try:
         m = mode()
         if m == "0" or _running.is_set():
@@ -449,11 +597,13 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         if _read_json(_DONE_FILE).get("marker") == marker:
             return None
         _running.set()
+        clock = clock or (lambda: datetime.now(_ET))
 
         def go():
             try:
-                st = run(get=get, put=put)
-                _write_json(_DONE_FILE, {"marker": marker, "at": time.time(), "ok": bool(st and st.get("uploaded"))})
+                st = run(get=get, put=put, window=lambda: _quiet(clock()))
+                _write_json(_DONE_FILE, {"marker": marker, "at": time.time(), "ok": bool(st and st.get("uploaded")),
+                                         "stopped": (st or {}).get("stopped")})
             finally:
                 _running.clear()
         if background:
@@ -482,10 +632,20 @@ def load(key: str, *, get) -> Optional[dict]:
     return None
 
 
-def run_due(now: Optional[datetime] = None, *, get=None) -> Optional[dict]:
+def _publish_refused(keys: List[list], build, *, put) -> bool:
+    """(review L3) The keys this apply refused (basis, not held, sealed), for bars-api's next run to send last."""
+    try:
+        body = json.dumps({"build": build, "keys": keys[:REFUSED_MAX]}, separators=(",", ":")).encode("ascii")
+        return bool(put(REFUSED_KEY, gzip.compress(body, 6, mtime=0), "application/gzip"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def run_due(now: Optional[datetime] = None, *, get=None, put=None) -> Optional[dict]:
     """The worker, FIRST in `ffseed.share_steps`, in `spike_share.due`'s window: the index once a pass; the object
-    when its digest is new for this mode, applied (`1`) or dry-listed (`dry`) with `settle_share.apply_day`. Off:
-    nothing is read. Never raises."""
+    when its digest is new for this mode, applied (`1`) or dry-listed (`dry`) with `settle_share.apply_day`.
+    (review L2) A worker on `1` applies only an object bars-api built on `1` (`built_dry` otherwise: not applied, not
+    marked). Off: nothing is read. Never raises."""
     try:
         m = mode()
         if m == "0":
@@ -493,9 +653,10 @@ def run_due(now: Optional[datetime] = None, *, get=None) -> Optional[dict]:
         from api.services import settle_share, spike_share
         if spike_share.due(now) is None:
             return None
-        if get is None:
+        if get is None or put is None:
             from api.services import data_sync
-            get = data_sync.get_bytes
+            get = get or data_sync.get_bytes
+            put = put or data_sync.put_bytes
         raw = get(INDEX_KEY)
         idx = json.loads(raw) if raw else None
         if not isinstance(idx, dict) or not idx.get("key") or not idx.get("digest"):
@@ -506,17 +667,23 @@ def run_due(now: Optional[datetime] = None, *, get=None) -> Optional[dict]:
         obj = load(str(idx["key"]), get=get)
         if obj is None or obj.get("digest") != idx["digest"]:
             return None
+        if m == "1" and obj.get("mode") != "1":
+            return {"mode": m, "built_dry": True}
         st = settle_share.apply_day(obj, write=(m == "1"))
         applied[m] = idx["digest"]
         _write_json(_APPLIED_FILE, applied)
+        refused = st.pop("refused_keys", [])
+        st["refused_published"] = _publish_refused(refused, obj.get("build"), put=put)
         changes = sorted(st.pop("changes"), key=lambda x: -abs(x["dv"]))
-        st.update({"mode": m, "build": obj.get("build"), "bars": len(changes)})
-        _write_json(f"pack_reconcile_worker_{m}.json", {"stats": st, "changes": changes})
+        st.update({"mode": m, "build": obj.get("build"), "bars": len(changes), "refused": len(refused)})
+        _write_json(f"pack_reconcile_worker_{m}.json", {"stats": st, "changes": changes[:PUBLISH_FILE_FLAGS],
+                                                         "changes_total": len(changes)})
         log.warning("[pack-reconcile] worker %s %s", m, json.dumps({k: v for k, v in st.items() if k != "watched"},
                                                                     sort_keys=True))
         for ch in changes[:LOG_BARS]:
-            log.warning("[pack-reconcile] worker %s %s tf=%s t=%s %s -> %s (volume %+d)", m, ch["sym"], ch["tf"],
-                        _et(ch["t"]), ch["held"], ch["new"], ch["dv"])
+            log.warning("[pack-reconcile] worker %s %s tf=%s t=%s %s -> %s (volume %+d; bars-api read %s, ours %s, "
+                        "our seal %s)", m, ch["sym"], ch["tf"], _et(ch["t"]), ch["held"], ch["new"], ch["dv"],
+                        ch.get("row_at"), ch.get("worker_read"), ch.get("worker_seal"))
         for w in st.get("watched") or ():
             log.warning("[pack-reconcile] worker probe %s %sm %s: %s held %s new %s", w["sym"], w["tf"], _et(w["t"]),
                         w["verdict"], w.get("held"), w.get("new"))

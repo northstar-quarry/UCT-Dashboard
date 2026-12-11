@@ -69,6 +69,7 @@ def sq(tmp_path, monkeypatch):
     monkeypatch.setenv("PACK_RECONCILE_PROBE", "")
     monkeypatch.delenv("PACK_RECONCILE_MAX_ROWS", raising=False)
     monkeypatch.delenv("PACK_RECONCILE_COUNT_TFS", raising=False)
+    monkeypatch.setenv("PACK_RECONCILE_BREAKER_PCT", "50")   # the tiny world's 60m packs hold 42 bars (its own test: 5)
     sq.bump_db_epoch()
     sq.init_db()
     return sq
@@ -148,10 +149,14 @@ def _io(r2):
     return r2.get, (lambda k, b, ct: r2.__setitem__(k, b) or True)
 
 
-def _published(sq, r2, monkeypatch, mode="dry", **kw):
+def _published(sq, r2, monkeypatch, mode="dry", tweak=None, before=None, **kw):
     monkeypatch.setenv("PACK_RECONCILE", mode)
     old, new = _worlds()
+    if tweak:
+        tweak(old, new)
     _load(sq, new)                                       # bars-api's store
+    if before:
+        before(sq)
     _publish_packs(old, r2, **kw)                        # the worker's packs
     get, put = _io(r2)
     st = pr.run(get=get, put=put, now=float(PUBLISH))
@@ -208,7 +213,8 @@ def test_the_object_carries_the_stored_rows_of_the_span_and_the_buckets_holding_
     v = {tf: next(r[5] for r in orcl[tf] if r[0] == bars_fetch._derived_bucket_start(tf, ORCL_T)) for tf in ("15", "30")}
     assert next(r[5] for r in orcl["5"] if r[0] == ORCL_T) == next(b["v"] for b in new["ORCL"][TUE] if b["t"] == ORCL_T)
     assert all(x >= 450_000 for x in v.values()), "bars-api's stored rows, the block in"
-    assert obj["tickers"]["DIA"]["at"] == obj["write_at"] == PUBLISH, "the publish instant (the seal)"
+    assert obj["write_at"] == PUBLISH and obj["mode"] == "dry", "the publish instant (the seal), the run's mode"
+    assert all(len(r) == 7 and r[6] is None for rs in orcl.values() for r in rs), "no settle record: no read instant"
 
 
 def test_the_cap_keeps_the_largest_changes_first(sq, r2, monkeypatch):
@@ -290,19 +296,19 @@ def test_step_runs_once_per_pair_of_builds_and_mode_in_quiet_hours_on_the_leader
                                datetime(2026, 12, 11, 21, 45, tzinfo=ET))
     monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
     monkeypatch.delenv("PACK_RECONCILE", raising=False)
-    assert pr.step(sat, get=get, put=put, background=False) is None, "off"
+    assert pr.step(sat, get=get, put=put, background=False, clock=lambda: sat) is None, "off"
     monkeypatch.setenv("PACK_RECONCILE", "dry")
-    assert pr.step(fri_noon, get=get, put=put, background=False) is None, "a trading day's session: never"
+    assert pr.step(fri_noon, get=get, put=put, background=False, clock=lambda: sat) is None, "a trading day's session: never"
     monkeypatch.setattr(bars_api_roles, "is_follower", lambda: True)
-    assert pr.step(sat, get=get, put=put, background=False) is None, "the leader only"
+    assert pr.step(sat, get=get, put=put, background=False, clock=lambda: sat) is None, "the leader only"
     monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
-    assert pr.step(sat, get=get, put=put, background=False) == "dry|B1|E1"
+    assert pr.step(sat, get=get, put=put, background=False, clock=lambda: sat) == "dry|B1|E1"
     assert pr.INDEX_KEY in r2
-    assert pr.step(sat, get=get, put=put, background=False) is None, "the same builds: once"
+    assert pr.step(sat, get=get, put=put, background=False, clock=lambda: sat) is None, "the same builds: once"
     monkeypatch.setenv("PACK_RECONCILE", "1")
-    assert pr.step(fri_late, get=get, put=put, background=False) == "1|B1|E1", "a new mode: again (after 21:30)"
+    assert pr.step(fri_late, get=get, put=put, background=False, clock=lambda: sat) == "1|B1|E1", "a new mode: again (after 21:30)"
     _publish_packs(old, r2, build="B2")
-    assert pr.step(sat, get=get, put=put, background=False) == "1|B2|E1", "a new build: again"
+    assert pr.step(sat, get=get, put=put, background=False, clock=lambda: sat) == "1|B2|E1", "a new build: again"
 
 
 # ── the worker ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -383,15 +389,16 @@ def test_run_due_off_dry_then_one_once_per_digest_in_the_window(sq, r2, monkeypa
     from api.services import spike_share
     monkeypatch.setenv("PACK_RECONCILE_PROBE", "DIA@60@2026-12-07T09:30,ORCL@60@2026-12-08T08:00,"
                                                "ORCL@60@2026-12-08T07:30")
-    obj, _old, new = _worker(sq, r2, monkeypatch, tmp_path)
+    obj, _old, new = _worker(sq, r2, monkeypatch, tmp_path, mode="1")
     monkeypatch.setattr(spike_share, "due", lambda now=None: datetime(2026, 12, 8).date())
+    put = _io(r2)[1]
     asked = []
     get = lambda k: asked.append(k) or r2.get(k)                                       # noqa: E731
     monkeypatch.setenv("PACK_RECONCILE", "0")
-    assert pr.run_due(get=get) is None and asked == [], "off: nothing is read"
+    assert pr.run_due(get=get, put=put) is None and asked == [], "off: nothing is read"
     monkeypatch.setenv("PACK_RECONCILE", "dry")
     with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
-        st = pr.run_due(get=get)
+        st = pr.run_due(get=get, put=put)
     assert st["write"] is False and st["bars"] > 0 and _row(sq, "DIA", "5", DIA_T)[5] < 4_500
     verdicts = {(w["sym"], w["tf"], w["t"]): w["verdict"] for w in st["watched"]}
     assert verdicts[("DIA", "60", DIA_T)] == "would_write"
@@ -400,15 +407,15 @@ def test_run_due_off_dry_then_one_once_per_digest_in_the_window(sq, r2, monkeypa
     assert verdicts[("ORCL", "60", _ts(TUE, 8, 0))] == "would_write"
     assert any("worker probe DIA 60m 12-07 09:30: would_write" in r.getMessage() for r in caplog.records)
     assert json.loads((tmp_path / "pack_reconcile_worker_dry.json").read_text())["stats"]["bars"] == st["bars"]
-    assert pr.run_due(get=get) == {"mode": "dry", "applied": True}, "the same object: once a mode"
+    assert pr.run_due(get=get, put=put) == {"mode": "dry", "applied": True}, "the same object: once a mode"
     monkeypatch.setenv("PACK_RECONCILE", "1")
-    st = pr.run_due(get=get)
+    st = pr.run_due(get=get, put=put)
     assert st["write"] is True and _row(sq, "DIA", "5", DIA_T)[5] == next(
         b["v"] for b in new["DIA"][MON] if b["t"] == DIA_T)
     monkeypatch.setattr(spike_share, "due", lambda now=None: None)
     asked.clear()
     monkeypatch.setenv("PACK_RECONCILE", "dry")
-    assert pr.run_due(get=get) is None and asked == [], "outside the window: nothing"
+    assert pr.run_due(get=get, put=put) is None and asked == [], "outside the window: nothing"
 
 
 def test_the_pass_order_is_reconcile_settle_spike(monkeypatch):
@@ -419,3 +426,160 @@ def test_the_pass_order_is_reconcile_settle_spike(monkeypatch):
     monkeypatch.setattr(spike_share, "run_due", lambda *a, **k: order.append("spike"))
     ffseed.share_steps()
     assert order == ["reconcile", "settle", "spike"]
+
+
+# ── review of #4874 ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _ledger(tmp_path, asof, entries):
+    """The worker's own record of its newest read of a session (`ffseed_intraday`'s ledger: [rev, first day, instant])."""
+    (tmp_path / "ffseed_intraday_complete.json").write_text(json.dumps({"v": 1, "asof": asof, "tfs": entries}))
+
+
+def _record(at, *keys):
+    """bars-api's settle record (settle_share): it read these (ticker, 5m key) from the vendor at `at`."""
+    def before(sq):
+        c = sq._conn()
+        c.execute(settle_share._DDL)
+        c.executemany("INSERT INTO settle_replaced (ymd, ticker, tf, ts, at) VALUES (?, ?, '5', ?, ?)",
+                      [(settle_share._et_ymd(t), s, t, at) for s, t in keys])
+        c.commit()
+    return before
+
+
+def test_m1_a_worker_read_newer_than_bars_api_s_own_read_keeps_the_worker_s_row(sq, r2, monkeypatch, tmp_path):
+    """bars-api's row of DIA 12-07 09:30 was READ at `read_at` (its settle's record); the worker read that session again
+    after it (its ledger). Higher volume or not, the newer read wins: the worker keeps its own."""
+    read_at = float(_ts(MON, 20, 40))
+    _st, obj, old, _new = _published(sq, r2, monkeypatch, before=_record(read_at, ("DIA", DIA_T)))
+    rows5 = {r[0]: r for r in obj["tickers"]["DIA"]["rows"]["5"]}
+    assert rows5[DIA_T][6] == read_at and rows5[DIA_T2][6] is None, "each row carries bars-api's own read instant"
+    assert next(r for r in obj["tickers"]["DIA"]["rows"]["60"] if r[0] == DIA_T)[6] == read_at, "a bucket: its rows'"
+    _worker_db(sq, tmp_path, monkeypatch)
+    _load(sq, old)
+    _ledger(tmp_path, "2026-12-07", {"5": {"DIA": [1, "2026-12-07", read_at + 60]}})
+    dry = settle_share.apply_day(obj, write=False)
+    ch = {(c["tf"], c["t"]): c for c in dry["changes"] if c["sym"] == "DIA"}
+    assert ("5", DIA_T) not in ch and dry["newer_read"] >= 1
+    assert ch[("15", DIA_T)]["row_at"] == read_at and ch[("15", DIA_T)]["worker_read"] is None
+    assert "worker_seal" in ch[("15", DIA_T)] and ch[("5", DIA_T2)]["row_at"] is None
+    held = _row(sq, "DIA", "5", DIA_T)
+    settle_share.apply_day(obj, write=True)
+    assert _row(sq, "DIA", "5", DIA_T) == held, "the worker's newer read stays"
+
+
+LOW_T = _ts(MON, 11, 0)
+
+
+def _low(old, new):
+    """LOW: the WORKER holds 500 shares more at 12-07 11:00 than bars-api (bars-api's row may be the stale one)."""
+    old["LOW"] = {MON: _bump(_fives(MON, 11), LOW_T, 500)}
+    new["LOW"] = {MON: _fives(MON, 11)}
+
+
+def test_m1_a_lower_volume_needs_both_reads_to_prove_bars_api_the_newer(sq, r2, monkeypatch, tmp_path):
+    st, obj, old, _new = _published(sq, r2, monkeypatch, tweak=_low)
+    assert st["flagged_down"] == 5 and st["flagged_up"] == 16 and st["flagged_price"] == 0, "dry splits by sign"
+    _worker_db(sq, tmp_path, monkeypatch)
+    _load(sq, old)
+    held = _row(sq, "LOW", "5", LOW_T)
+    got = settle_share.apply_day(obj, write=True)
+    assert got["unproven"] == 4 and _row(sq, "LOW", "5", LOW_T) == held, "no instant: a lower volume is never written"
+    assert got["up"] > 0 and got["down"] == 0
+    # bars-api's read is recorded AFTER the worker's own read of that session: now it is the newer read
+    for rows in obj["tickers"]["LOW"]["rows"].values():
+        for r in rows:
+            r[6] = float(PUBLISH - 3600)
+    _ledger(tmp_path, "2026-12-07", {tf: {"LOW": [1, "2026-12-07", float(PUBLISH - 7200)]} for tf in ("5", "15", "30", "60")})
+    got = settle_share.apply_day(obj, write=True)
+    assert got["down"] == 4 and _row(sq, "LOW", "5", LOW_T)[5] == held[5] - 500
+
+
+def test_m2_the_breaker_publishes_nothing_of_a_pack_flagged_over_its_share(sq, r2, monkeypatch, caplog):
+    monkeypatch.setenv("PACK_RECONCILE_BREAKER_PCT", "5")
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        st, _obj, _old, _new = _published(sq, r2, monkeypatch)
+    assert st["breakers"] == ["main:60"], "3 of 42 bars (7%); every other pack under 5%"
+    flags = json.loads((sq_path(monkeypatch) / pr._PUBLISH_FILE).read_text())["flags"]
+    assert not any(f["pack"] == "main" and f["tf"] == "60" for f in flags)
+    assert any(f["pack"] == "main" and f["tf"] == "5" for f in flags)
+    assert any(r.levelno == logging.ERROR and "BREAKER main 60m" in r.getMessage() for r in caplog.records)
+    assert pr.BREAKER_PCT_DEFAULT == 5.0
+
+
+def test_m2_nothing_more_is_looked_at_once_the_cap_is_reached_or_the_deadline_passed(sq, r2, monkeypatch):
+    _published(sq, r2, monkeypatch)
+    flags = json.loads((sq_path(monkeypatch) / pr._PUBLISH_FILE).read_text())["flags"]
+    calls, real = [], pr.span_keys
+    monkeypatch.setattr(pr, "span_keys", lambda c, f: calls.append(f) or real(c, f))
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=0)
+    assert calls == [] and cs["capped"] == len(flags) == 16 and obj["tickers"] == {}
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=10 ** 6, stop=lambda: "deadline")
+    assert calls == [] and cs["cut"] == "deadline" and cs["capped"] == 16
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=10 ** 6)
+    assert len(calls) == 16 and cs["capped"] == 0 and cs["cut"] is None
+
+
+def test_m2_the_publish_file_keeps_the_largest_flags_and_the_counts(sq, r2, monkeypatch):
+    monkeypatch.setattr(pr, "PUBLISH_FILE_FLAGS", 2)
+    _published(sq, r2, monkeypatch)
+    got = json.loads((sq_path(monkeypatch) / pr._PUBLISH_FILE).read_text())
+    assert [f["dv"] for f in got["flags"]] == [1_760_001, 1_760_001] and got["flags_total"] == 16
+    assert pr.PUBLISH_FILE_FLAGS == 2 and got["stats"]["flagged"] == 16
+
+
+def test_l1_a_short_extended_hour_and_a_bucket_missing_base_rows_never_travel(sq, r2, monkeypatch):
+    def before(sq):
+        c = sq._conn()
+        c.execute("DELETE FROM ohlcv WHERE ticker='ORCL' AND tf='15' AND ts=?", (ORCL_T + 900,))
+        c.execute("DELETE FROM ohlcv WHERE ticker='DIA' AND tf='15' AND ts=?", (_ts(MON, 10, 15),))
+        c.commit()
+    st, obj, _old, _new = _published(sq, r2, monkeypatch, before=before)
+    eth = next(p for p in st["packs"] if p["pack"] == "eth" and p["tf"] == "60")
+    assert eth["eth_partial"] == 2, "ORCL 08:00 and DIA 12-07 10:00: three quarters of four"
+    assert "ORCL" not in obj["tickers"]
+    dia = obj["tickers"]["DIA"]["rows"]
+    assert DIA_T not in [r[0] for r in dia["60"]], "its 10:15 15m is missing at bars-api: the 60m is not sent"
+    assert DIA_T2 in [r[0] for r in dia["60"]] and DIA_T in [r[0] for r in dia["5"]]
+
+
+def test_l2_a_worker_on_1_applies_only_an_object_built_on_1(sq, r2, monkeypatch, tmp_path):
+    from api.services import spike_share
+    obj, _old, _new = _worker(sq, r2, monkeypatch, tmp_path)          # bars-api ran on dry
+    monkeypatch.setattr(spike_share, "due", lambda now=None: datetime(2026, 12, 8).date())
+    get, put = _io(r2)
+    monkeypatch.setenv("PACK_RECONCILE", "1")
+    held = _row(sq, "DIA", "5", DIA_T)
+    assert obj["mode"] == "dry" and json.loads(r2[pr.INDEX_KEY])["mode"] == "dry"
+    assert pr.run_due(get=get, put=put) == {"mode": "1", "built_dry": True}
+    assert _row(sq, "DIA", "5", DIA_T) == held and not (tmp_path / pr._APPLIED_FILE).exists()
+
+
+def test_l3_the_worker_sends_back_what_it_refused(sq, r2, monkeypatch, tmp_path):
+    from api.services import spike_share
+    obj, _old, _new = _worker(sq, r2, monkeypatch, tmp_path)
+    sq._conn().execute("DELETE FROM ohlcv WHERE ticker='DIA' AND tf='5' AND ts=?", (DIA_T,))
+    sq._conn().commit()
+    monkeypatch.setattr(spike_share, "due", lambda now=None: datetime(2026, 12, 8).date())
+    get, put = _io(r2)
+    st = pr.run_due(get=get, put=put)
+    assert st["refused"] >= 1 and st["refused_published"] is True
+    assert ("DIA", "5", DIA_T) in pr.load_refused(get)
+
+
+def test_l3_bars_api_sends_a_bar_the_worker_refused_after_the_others(sq, r2, monkeypatch):
+    _published(sq, r2, monkeypatch)
+    flags = [f for f in json.loads((sq_path(monkeypatch) / pr._PUBLISH_FILE).read_text())["flags"]
+             if f["pack"] == "main" and f["tf"] == "5" and f["sym"] == "DIA"]
+    assert sorted(f["t"] for f in flags) == sorted([DIA_T, DIA_T2])
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=4)
+    assert [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]] == [DIA_T2], "the largest first"
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=4, refused={("DIA", "5", DIA_T2)})
+    assert [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]] == [DIA_T] and cs["refused_last"] == 1
+
+
+def test_l4_the_log_reports_its_cost_and_a_window_closing_mid_run(sq, r2, monkeypatch):
+    st, _obj, _old, _new = _published(sq, r2, monkeypatch)
+    assert st["cpu_s"] >= 0 and "rss_peak_kb" in st and st["window_checks"] == 0 and st["stopped"] is None
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put, window=lambda: False)
+    assert st["stopped"] == "window" and st["window_checks"] >= 1 and st["flagged"] == 0 and st["cut"] is True

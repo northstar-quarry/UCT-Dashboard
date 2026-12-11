@@ -352,43 +352,58 @@ def apply_day(obj: dict, *, write: bool) -> dict:
     provider check of this store took (`bars_sqlite._drop_stale_sealed`); such a row is counted and never listed as a
     change, so a dry pass shows what a write would really do. `obj["watch"]` ([[sym, tf, t]]): the verdict on each
     (`watched`).
-    {"rows", "unchanged", "skipped" (not held), "basis", "newer_read", "kept_hl", "sealed", "watched", "changes":
-    [{sym, tf, t, held, new, dv}]}."""
+    ⭐ THE PACK RECONCILE'S OBJECT (`kind` "pack-reconcile", review M1 of #4874): each row carries bars-api's own read
+    instant (7th field, None when unrecorded). Our row stays when our own read of its session is the newer
+    (`newer_read`); with an instant missing on either side only a HIGHER volume at bars-api proves its read the newer
+    (a closed bar's volume only grows), anything else is `unproven` and stays ours. A proven row is written at the
+    object's `write_at`. Each change lists bars-api's instant, our read and our seal; `refused_keys` (basis, not_held,
+    sealed) go back to bars-api (review L3).
+    {"rows", "unchanged", "skipped" (not held), "basis", "newer_read", "unproven", "kept_hl", "sealed", "up", "down",
+    "price", "watched", "changes": [{sym, tf, t, held, new, dv, ...}]}."""
     from api.services import bars_corrections, bars_sqlite, spike_share
     ymd = int(obj.get("ymd") or 0)
+    reconcile = obj.get("kind") == "pack-reconcile"
+    write_at = float(obj.get("write_at") or 0.0)
     st = {"ymd": ymd, "write": bool(write), "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "newer_read": 0,
-          "kept_hl": 0, "sealed": 0, "changes": []}
+          "unproven": 0, "kept_hl": 0, "sealed": 0, "up": 0, "down": 0, "price": 0, "changes": []}
+    refused: List[list] = []
     watch = {(str(w[0]).upper(), str(w[1]), int(w[2])) for w in (obj.get("watch") or ()) if len(w) == 3}
     verdict: Dict[tuple, dict] = {}
 
     def seen(sym, tf, t, why, held=None, new=None):
+        if why in ("basis", "not_held", "sealed") and reconcile:
+            refused.append([sym, str(tf), int(t), why])
         if (sym, str(tf), int(t)) in watch:
             verdict[(sym, str(tf), int(t))] = {"sym": sym, "tf": str(tf), "t": int(t), "verdict": why, "held": held,
                                                "new": new}
 
-    reads: Dict[tuple, Optional[float]] = {}
     for sym, e in (obj.get("tickers") or {}).items():
         sym = str(sym).upper()
-        at = float(e.get("at") or 0.0)
+        at = write_at if reconcile else float(e.get("at") or 0.0)
+        reads: Dict[int, Optional[float]] = {}
         for tf, rows in (e.get("rows") or {}).items():
+            reads.clear()
+
+            def read_of(t: int) -> Optional[float]:
+                day = ymd or _et_ymd(int(t))
+                if day not in reads:
+                    reads[day] = last_read(sym, tf, day)
+                return reads[day]
             live = []
             for r in rows:
-                day = ymd or _et_ymd(int(r[0]))
-                if (tf, day) not in reads:
-                    reads[(tf, day)] = last_read(sym, tf, day)
-                mine_read = reads[(tf, day)]
+                mine_read = None if reconcile else read_of(r[0])
                 if mine_read is not None and mine_read > at:
                     st["newer_read"] += 1                   # our own read of that session is the newer one
                     seen(sym, tf, r[0], "newer_read")
                     continue
                 live.append(r)
-            reads.clear()
             if not live:
                 continue
             ts = [int(r[0]) for r in live]
             # (read-modify-write: on a spike-repaired bar our high / low are written back) the rows AS STORED
             with bars_corrections.raw_reads():
                 held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
+            seal = bars_sqlite.series_meta(sym, tf).get("sealed_checked_at") if reconcile else None
             mine, changes = [], []
             for r in live:
                 h0 = held.get(int(r[0]))
@@ -410,8 +425,22 @@ def apply_day(obj: dict, *, write: bool) -> dict:
                     st["unchanged"] += 1
                     seen(sym, tf, r[0], "unchanged", old, new)
                     continue
-                changes.append({"sym": sym, "tf": str(tf), "t": int(r[0]), "held": old, "new": new,
-                                "dv": new[4] - old[4]})
+                dv = new[4] - old[4]
+                ch = {"sym": sym, "tf": str(tf), "t": int(r[0]), "held": old, "new": new, "dv": dv}
+                if reconcile:
+                    row_at = float(r[6]) if len(r) > 6 and r[6] is not None else None
+                    ours = read_of(r[0])
+                    ch.update({"row_at": row_at, "worker_read": ours, "worker_seal": seal})
+                    if row_at is not None and ours is not None:
+                        if ours > row_at:
+                            st["newer_read"] += 1           # our read of that session is the newer one
+                            seen(sym, tf, r[0], "newer_read", old, new)
+                            continue
+                    elif dv <= 0:
+                        st["unproven"] += 1                 # no instant says bars-api read last; its volume does not
+                        seen(sym, tf, r[0], "unproven", old, new)
+                        continue
+                changes.append(ch)
                 mine.append({"t": int(r[0]), "o": new[0], "h": new[1], "l": new[2], "c": new[3], "v": new[4]})
             drop = set(bars_sqlite.sealed_drops(sym, tf, [b["t"] for b in mine], at)) if mine else set()
             for ch in changes:
@@ -420,12 +449,15 @@ def apply_day(obj: dict, *, write: bool) -> dict:
                     seen(sym, tf, ch["t"], "sealed", ch["held"], ch["new"])
                 else:
                     st["changes"].append(ch)
+                    st["up" if ch["dv"] > 0 else "down" if ch["dv"] < 0 else "price"] += 1
                     seen(sym, tf, ch["t"], "write" if write else "would_write", ch["held"], ch["new"])
             mine = [b for b in mine if b["t"] not in drop]
             if write and mine:
                 st["rows"] += int(bars_sqlite.put_bars(sym, tf, mine, checked_at=at) or 0)
     if watch:
         st["watched"] = [verdict.get(k) or {"sym": k[0], "tf": k[1], "t": k[2], "verdict": "absent"} for k in sorted(watch)]
+    if reconcile:
+        st["refused_keys"] = refused
     return st
 
 
