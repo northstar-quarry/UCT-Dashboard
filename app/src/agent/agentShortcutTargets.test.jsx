@@ -80,7 +80,9 @@ beforeEach(() => { globalThis.__SHORTCUT_FORCE_DECLINE = false; resetModules() }
 afterEach(() => { globalThis.__SHORTCUT_FORCE_DECLINE = false; vi.restoreAllMocks(); cleanup() })
 
 /** One message on a fresh panel; config `shortcut_targets` = `on`; routing v2 as production has it (default ON). */
-async function run({ board, msg, on, selected = null, prior = [], routingV2 = true, force = false, noFast = false }) {
+// `midClick` { after, to }: the member's click lands on chart `to` WHILE the message runs — the moment chart `after` first reads
+// differently from how it read when the message was sent (the selection the agent reads from then on is `to`)
+async function run({ board, msg, on, selected = null, prior = [], routingV2 = true, force = false, noFast = false, midClick = null }) {
   resetModules()                                       // the second run of a test never reads what the first one taught
   const p = setupPanel()
   const harness = globalThis.fetch
@@ -92,9 +94,14 @@ async function run({ board, msg, on, selected = null, prior = [], routingV2 = tr
   const { board: b, h, say } = p.mount(...board())
   if (selected) p.select(selected)
   for (const m of prior) await say(m)
+  if (midClick) {
+    const at0 = JSON.stringify(h.charts.read(midClick.after))
+    h.charts.selected = () => (JSON.stringify(h.charts.read(midClick.after)) !== at0 ? midClick.to : (selected || null))
+  }
   const snap = () => b.state.widgets.map(w => JSON.stringify([w.opts, p.instancesOn(b, w.id).length])).concat(h.charts.list().map(c => JSON.stringify(c)))
   const ids = () => b.state.widgets.map(w => w.id).concat(h.charts.list().map(c => c.ref))
-  const before = snap(); const t0 = p.turns()
+  const chartState = () => h.charts.list().map(c => [c.ref, JSON.stringify(c)])     // what each chart SHOWS (not how its opts are stored)
+  const before = snap(); const t0 = p.turns(); const shown0 = chartState()
   const receipts = () => screen.queryAllByTestId('agent-receipt').length
   const r0 = receipts()
   globalThis.__SCT_YIELDS = []
@@ -104,7 +111,8 @@ async function run({ board, msg, on, selected = null, prior = [], routingV2 = tr
   globalThis.__SHORTCUT_FORCE_DECLINE = false; globalThis.__SCT_NO_FASTPARSE = false
   const after = snap()
   const written = [...new Set(ids().filter((id, i) => before[i] !== after[i]))]
-  const res = { written, turns: p.turns() - t0, out: String(out), body: p.lastTurnBody(), receipts: receipts() - r0, yields: [...globalThis.__SCT_YIELDS] }
+  const shown = chartState().filter(([ref, s]) => shown0.find(([r]) => r === ref)?.[1] !== s).map(([ref]) => ref)
+  const res = { written, shown, turns: p.turns() - t0, out: String(out), body: p.lastTurnBody(), receipts: receipts() - r0, yields: [...globalThis.__SCT_YIELDS] }
   cleanup()
   return res
 }
@@ -215,6 +223,49 @@ describe('B. per gate site: a forced "not sure" yields there, exactly once, noth
       expect(forcedRun.turns, 'exactly one planner turn').toBe(1)
     }, 60000)
   }
+})
+
+// ── B (compound). each of the compound path's TWO guards alone ───────────────────────────────────────────────────────────
+// The compound reading is gated twice: the PREFLIGHT (every step's targeted writes, read on the board as the message was sent,
+// before anything runs) and the PER-STEP GATE (runCompound's `gate`, each step as it runs, on the board and conversation the
+// earlier steps left; a decline takes back what ran). The two read at different moments, so they can disagree. Each pin below is
+// a real state where ONE guard's read says "not sure" and the other's says "sure": the forced verdict of B cannot tell them
+// apart (both decline there), so these are what turn red when either guard is removed on its own.
+describe('B. per gate site (compound, each guard alone): one guard reads "not sure" where the other reads "sure"', () => {
+  it('PREFLIGHT only: AMD is the conversation\'s chart, the click is on NVDA — "make the NVDA chart weekly then put it on log scale"', async () => {
+    // before anything runs, "it" reads as the clicked NVDA chart while the conversation's chart is AMD (anaphor-click); once step 1
+    // has written NVDA, NVDA IS the conversation's chart, so the per-step gate's read at step 2 is sure (without the preflight,
+    // both steps write NVDA with no planner turn — master's reading)
+    const c = { board: () => TWO('NVDA', 'AMD'), selected: 'cl', prior: ['switch the AMD chart to weekly'], msg: 'make the NVDA chart weekly then put it on log scale' }
+    const off = await run({ ...c, on: false })
+    expect(off.written, 'control: the old path writes NVDA for both steps').toEqual(['cl'])
+    expect(off.turns).toBe(0)
+    const on = await run({ ...c, on: true })
+    expect(on.yields, 'the preflight declined it').toContain('compound-preflight:anaphor-click')
+    expect(on.yields.filter(y => y.startsWith('compound:')), 'nothing ran, so the per-step gate never read it').toEqual([])
+    expect(on.written, 'nothing written, nothing taken back').toEqual([])
+    expect(on.receipts).toBe(0)
+    expect(on.turns, 'exactly one planner turn').toBe(1)
+  }, 60000)
+  it('PER-STEP GATE only: no click and no conversation chart when sent; the click lands on NVDA after step 1 — "make the AMD chart weekly then put it on log scale"', async () => {
+    const c = { board: () => TWO('NVDA', 'AMD'), msg: 'make the AMD chart weekly then put it on log scale' }
+    // not vacuous: with no click mid-run, the preflight and both step gates are sure — AMD gets both writes, no planner turn
+    const calm = await run({ ...c, on: true })
+    expect(calm.written).toEqual(['cr'])
+    expect(calm.turns).toBe(0)
+    expect(calm.yields).toEqual([])
+    // the click lands on NVDA once step 1 has changed AMD: at step 2 "it" reads as the clicked NVDA while the conversation's chart
+    // is now AMD (anaphor-click) — a read the preflight never had (there was no click and no conversation chart when it read)
+    const late = { ...c, midClick: { after: 'cr', to: 'cl' } }
+    const off = await run({ ...late, on: false })
+    expect(off.written, 'control: the old path puts NVDA on log scale').toContain('cl')
+    expect(off.turns).toBe(0)
+    const on = await run({ ...late, on: true })
+    expect(on.yields, 'the preflight was sure; the per-step gate declined step 2').toEqual(['compound:anaphor-click'])
+    expect(on.written, 'NVDA is never written').not.toContain('cl')
+    expect(on.shown, 'step 1 taken back: every chart shows what it showed before').toEqual([])
+    expect(on.turns, 'exactly one planner turn').toBe(1)
+  }, 60000)
 })
 
 // ── C. the classes, synthetic wording: old path (OFF) writes the wrong chart; ON yields once ────────────────────────────
