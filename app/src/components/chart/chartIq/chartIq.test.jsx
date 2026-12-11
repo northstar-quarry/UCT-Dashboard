@@ -3,6 +3,7 @@
 // chartIqV6.test.jsx; the price-pane rule in ChartIqOverlay.pricePane.test.jsx.
 // The payload is SYNTHETIC (__fixtures__/syntheticV6.json: 60 made-up sessions), built with the engine's own
 // contract.mark() and checked by contract.validate(); no market data is committed.
+import switchesCss from './ChartIqSwitches.module.css'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import FIX from './__fixtures__/syntheticV6.json'
@@ -255,24 +256,27 @@ describe('ChartIqPanel', () => {
     expect(screen.queryByTestId('chart-iq-switches')).toBeNull()
     expect(screen.getByRole('button', { expanded: false })).toBe(screen.getByTestId('chart-iq-strip'))
   })
-  it('open: the six level controls (each with its glyph), the key, the feedback row and the one-line disclaimer', () => {
+  it('open: Detail, one on/off per area (each with its glyph), the key, the feedback row and the one-line disclaimer', () => {
     const { seen } = open()
-    const groups = screen.getAllByRole('radiogroup')
-    for (const a of AREAS) expect(screen.getByRole('radiogroup', { name: a.label })).toBeTruthy()   // named by the area's row
-    expect(groups.map((g) => g.getAttribute('data-level'))).toEqual(['3', '3', '3', '3', '3', '3', '3', '3'])
+    const rows = screen.getAllByRole('switch')
+    expect(rows.map((r) => r.getAttribute('data-area'))).toEqual(AREAS.map((a) => a.id))
+    expect(rows.every((r) => r.getAttribute('aria-checked') === 'true')).toBe(true)
+    for (const a of AREAS) expect(screen.getByRole('switch', { name: new RegExp(a.label.replace('&', '\\&')) })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Detail: Standard' })).toBeTruthy()       // every area at the default level 3
     expect(document.querySelectorAll('[data-glyph]').length).toBe(8)
-    fireEvent.click(screen.getByRole('radio', { name: 'Candlesticks, off' }))
+    expect(screen.queryByRole('radiogroup')).toBeNull()                                   // UCT Signature: no segmented controls
+    fireEvent.click(screen.getByRole('switch', { name: /Candlesticks/ }))
     expect(seen).toEqual([['candle', 0]])
     expect(loadAreas().candle).toBe(0)                       // the level persists
     expect(screen.queryByTestId('chart-iq-key')).toBeNull()
-    fireEvent.click(screen.getByText('? What the marks mean'))
+    fireEvent.click(screen.getByText('What the marks mean'))
     expect(screen.getByTestId('chart-iq-key').querySelectorAll('li')).toHaveLength(KEY.length)
     expect(screen.getByText('Education only, not advice.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Yes' })).toBeTruthy()
   })
   it('no plan, stop, target, record, odds, ATR, random, style picker or persona anywhere in the panel', () => {
     const { container } = open()
-    fireEvent.click(screen.getByText('? What the marks mean'))
+    fireEvent.click(screen.getByText('What the marks mean'))
     expect(container.textContent).not.toMatch(/Plan|Stop|Target|Record|odds|ATR|random|Minervini|Qullamaggie|Kell|Drendel|Chart like/i)
     expect(screen.queryByTestId('chart-iq-plan')).toBeNull()
     expect(screen.queryByTestId('chart-iq-lenses')).toBeNull()
@@ -318,11 +322,11 @@ describe('ChartIqPanel', () => {
     try {
       open()
       const sheet = screen.getByRole('dialog', { name: 'Chart IQ switches' })
-      expect(sheet.style.position).toBe('fixed')
-      for (const b of screen.getAllByRole('radio')) {       // every level button is a 44 px target in the sheet
-        expect(b.style.minHeight).toBe('44px')
-        expect(b.style.minWidth).toBe('44px')
-      }
+      expect(sheet.classList.contains(switchesCss.sheet)).toBe(true)      // the fixed bottom sheet (ChartIqSwitches.module.css)
+      expect(sheet.classList.contains(switchesCss.pop)).toBe(false)
+      const rows = screen.getAllByRole('switch')
+      expect(rows).toHaveLength(AREAS.length)                          // not vacuous: one row per area
+      for (const r of rows) expect(r.classList.contains(switchesCss.tall)).toBe(true)   // every row a 44 px target
     } finally { window.matchMedia = real }
   })
 })

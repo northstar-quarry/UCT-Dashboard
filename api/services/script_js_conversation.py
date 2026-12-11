@@ -806,7 +806,21 @@ def reads_problem(source: str) -> Optional[str]:
     undeclared = sorted(used - set(symbols))
     if undeclared:
         return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
+    # ⭐⭐ (2026-12-10, picture round 4) a timeframe READ must be declared too: the sandbox stops the run on its first
+    # read ("is not declared in the indicator's timeframes list"), so the build shipped and then drew nothing
+    tfs = set(declared_timeframes(source))
+    read = {t.strip().upper() for t in _TF_CALL_RX.findall(source or "")} | {
+        t.strip().upper() for t in _SYMBOL_TF_RX.findall(source or "")}
+    unlisted = sorted(read - tfs)
+    if unlisted:
+        return (f"it reads the timeframe {', '.join(unlisted[:5])} without listing it in timeframes: [...] (every code "
+                f"read with bar.tf or bar.symbol(t, src, tf) must be there)")
     return None
+
+
+#: `bar.tf('W'` and `bar.symbol('SPY', 'close', 'W'`: the literal timeframe codes a program reads
+_TF_CALL_RX = re.compile(r"\bbar\s*\.\s*tf\s*\(\s*['\"]([^'\"]+)['\"]")
+_SYMBOL_TF_RX = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*[^,()]+,\s*[^,()]+,\s*['\"]([^'\"]+)['\"]")
 
 
 #: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
@@ -1403,6 +1417,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 reply = got["reply"]
             reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
+            if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before
+                said = reply_claims.cut_carryover(said) or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
             said, cut = with_reply_fidelity(said, source)

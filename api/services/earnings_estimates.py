@@ -604,6 +604,36 @@ def _year_earnings_from_fmp(ticker: str, year: int) -> list:
     return list(best.values())
 
 
+def fmp_reports(ticker: str) -> list:
+    """Every report in FMP's history, oldest first, one row a report. ⛔ Not sorted into calendar
+    quarters (`_year_earnings_from_fmp`): a company reporting on 10 April and 15 May has two
+    reports in one of those and loses one."""
+    from datetime import datetime
+    rows = _raw_history("fmp", ticker.upper(),
+                        lambda n: _fmp_rows(ticker, fmp_client.get_earnings, limit=n))
+    out: list = []
+    for q in sorted((q for q in rows or [] if isinstance(q, dict)), key=lambda q: str(q.get("date") or "")):
+        ds, eps_a, rev_a = str(q.get("date") or "")[:10], q.get("epsActual"), q.get("revenueActual")
+        try:
+            at = datetime.strptime(ds, "%Y-%m-%d")
+        except ValueError:
+            continue
+        if eps_a is None and rev_a is None:
+            continue
+        eps_e, rev_e = q.get("epsEstimated"), q.get("revenueEstimated")
+        row = {"date": ds, "eps_actual": eps_a, "eps_estimate": eps_e, "eps_surprise_pct": _surprise_pct(eps_a, eps_e),
+               "revenue_actual": rev_a, "revenue_estimate": rev_e, "leg": "fmp", "date_kind": "report"}
+        if out and (at - datetime.strptime(out[-1]["date"], "%Y-%m-%d")).days <= SAME_REPORT_DAYS:
+            if _earn_row_preferred(row, out[-1]):
+                out[-1] = {**row, "date": out[-1]["date"]}     # the announcement is the earlier date
+            continue
+        out.append(row)
+    return out
+
+
+SAME_REPORT_DAYS = 25
+
+
 def _earn_row_preferred(new: dict, old: dict) -> bool:
     """Tie-break two reports landing in the same fiscal quarter: the one with a
     real EPS surprise (estimate present) wins; otherwise the later report date."""

@@ -200,6 +200,15 @@
       "to": "    if False:\n",
       "rail": "python -m pytest tests/test_door_unserved_named_said.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_fact_reaches_the_formula_turn"
+    },
+    {
+      "id": "F3-SEQ1",
+      "mutant": "the sequence (state machine) rule never reaches a lane (house gallery vcp / slice state_machine-028)",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (SEQUENCE_RULE,)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest tests/test_door_sequence_rule.py -q -p no:cacheprovider -k \"test_THE_RULE_an_ordered_sequence\"",
+      "expectRed": "test_THE_RULE_an_ordered_sequence"
     }
   ]
 }

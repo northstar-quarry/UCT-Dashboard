@@ -89,7 +89,7 @@ export function initialState(key, ctx = {}) {
     wholeFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
-    gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
+    gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null, extGapFrom: null,
     lakeOnly: false,
     // ⭐ (review of #2721) the closed bucket (unix s) the switch painted this copy without: UPDATING until held (ACTION.AWAIT_CLOSED)
     awaitingClosed: null,
@@ -276,7 +276,8 @@ export const inSealedSpan = (state, t) => _inSpans(state, t)
 function computeDeltaFrom(st) {
   const d = _deltaFromHeld(st)
   // A live gap (below) must be re-read: the delta starts no later than its first missing bucket.
-  return (finite(st.liveGapFrom) && (d == null || st.liveGapFrom < d)) ? st.liveGapFrom : d
+  const g = finite(st.extGapFrom) ? Math.min(st.extGapFrom, st.liveGapFrom ?? Infinity) : st.liveGapFrom
+  return (finite(g) && (d == null || g < d)) ? g : d
 }
 // ⭐ PERF (2026-11-30, noon profiles of run 46466791058, one live chart: this walk 0.9 s of CPU a minute) the walk back
 // to the newest sealed row runs on EVERY action (finalize), live ticks included, and on a copy whose newest rows are live
@@ -315,19 +316,29 @@ function _deltaFromHeld(st) {
 // a new bucket sets it.
 
 /** Is `sec` a minute of the key's session on an exchange trading day? */
-function _sessionMinute(state, sec) {
+function _sessionMinute(state, sec, session) {
   const iso = etDateOf(sec)
   const dow = new Date(iso + 'T12:00:00Z').getUTCDay()
   if (dow === 0 || dow === 6 || isHolidayISO(iso)) return false
-  if (_sessionOf(state) === 'eth') { const m = etMinuteOfDay(sec); return m >= 240 && m < 1200 }
+  if ((session ?? _sessionOf(state)) === 'eth') { const m = etMinuteOfDay(sec); return m >= 240 && m < 1200 }
   return isRthBar(sec)
 }
 function _sessionOf(state) {
   const p = parseKey(state.key)
   return p?.session === 'eth' ? 'eth' : 'rth'
 }
+/** The next time to look at after the out-of-session minute at `sec`: a closed day, and the hours before and after a
+ *  session, are stepped over whole (a clock change lands an hour off and is looked at again). */
+function _nextLook(sec, eth) {
+  const iso = etDateOf(sec)
+  const dow = new Date(iso + 'T12:00:00Z').getUTCDay()
+  const m = etMinuteOfDay(sec)
+  const open = eth ? 240 : 570
+  const closed = dow === 0 || dow === 6 || isHolidayISO(iso)
+  return sec - (sec % 60) + (!closed && m < open ? open - m : 1440 - m) * 60
+}
 /** First EXPECTED bucket start strictly between closed row `lastT` and bucket `devT`, or null. */
-export function liveGapStart(state, lastT, devT) {
+export function liveGapStart(state, lastT, devT, session = _sessionOf(state)) {
   if (isDateTf(state.tf) || !finite(lastT) || !finite(devT) || devT <= lastT) return null
   // ⭐ SERVER PROOF FIRST (bar-contract.md §verified_through). A bucket the server VOUCHED for is
   // not missing when it holds no row — it is a proven-empty bucket (a thin name's quiet minute).
@@ -335,17 +346,31 @@ export function liveGapStart(state, lastT, devT) {
   const vt = numOrNull(state.verifiedThrough)
   const floor = Math.max(bucketEnd(lastT, state), vt != null ? vt : -Infinity)
   let cur = floor
-  // Bounded walk (a long weekend is ~6k minutes): out-of-session minutes step by one minute.
+  // Bounded walk: closed days and the hours outside a session are stepped over (`_nextLook`).
   for (let n = 0; cur < devT && n < 8000; n++) {
-    if (_sessionMinute(state, cur)) {
+    if (_sessionMinute(state, cur, session)) {
       const b = bucketOf(cur, state)
       if (b < floor) { cur = bucketEnd(b, state); continue }   // vouched for by the server
       return b >= devT ? null : b
     }
-    cur += 60
+    cur = _nextLook(cur, session === 'eth')
   }
   return null
 }
+
+/**
+ * ⛔ (2026-12-10) THE SAME GAP, BEFORE AND AFTER THE REGULAR SESSION, of a key both sessions share (1m - 30m): a copy not yet
+ * answered that ends at the close, under a live candle at 17:05. Only an extended view draws those hours (prefetch and the
+ * chart ask it there). ⛔ A QUIET NAME IS NOT A GAP: 48 of 50 list names have an empty 5m bucket in the ten minutes before any
+ * moment of the pre-market, so what the server VOUCHED for (`verified_through`, kept with the copy: liveGapStart) is empty,
+ * not missing. (An answer's rows are of both sessions, whichever was asked for, and so is its proof.)
+ */
+function _extGapStart(state, bars, devT) {
+  if (state.restSeen || _sessionOf(state) === 'eth' || !EXT_GAP_TFS.has(state.tf) || !bars.length || !sessionClampApplies(state.sym)) return null
+  return liveGapStart(state, bars[bars.length - 1].t, devT, 'eth')
+}
+const _gapsUnder = (state, bars, devT) => ({ liveGapFrom: liveGapStart(state, bars[bars.length - 1].t, devT), extGapFrom: _extGapStart(state, bars, devT) })
+const EXT_GAP_TFS = new Set(['1', '5', '15', '30'])
 
 const MAX_SPANS = 16
 /** Union `[a, c]` into a sorted, disjoint span list (frozen). */
@@ -577,7 +602,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -657,11 +682,12 @@ function finalize(prev, next, ctx) {
   n.depth = n.bars.length
   // Live gap: checked only when a LIVE action opens a new developing bucket (a server answer
   // passes `liveGapFrom` explicitly — null — and so clears it; see liveGapStart).
-  if (!('liveGapFrom' in next) && devChanged && n.developing && n.liveGapFrom == null
+  if (!('liveGapFrom' in next) && devChanged && n.developing
       && n.developing.src !== DEV_SRC.SERVER && n.developing.src !== DEV_SRC.LOCAL
       && (!prev.developing || prev.developing.t !== n.developing.t) && n.bars.length) {
-    const g = liveGapStart(n, n.bars[n.bars.length - 1].t, n.developing.t)
-    if (g != null) n.liveGapFrom = g
+    const g = _gapsUnder(n, n.bars, n.developing.t)
+    n.liveGapFrom ??= g.liveGapFrom
+    n.extGapFrom ??= g.extGapFrom
   }
   n.deltaFrom = computeDeltaFrom(n)
   // ⛔ A LOCAL HOLE OLDER THAN THE DELTA START IS NEVER RE-READ by a since= delta (it asks only
@@ -1217,9 +1243,13 @@ function applyRest(state, action, ctx, kind) {
         const srv = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
         const vt = numOrNull(p.verified_through)
         const covers = finite(dev.seenAt) && vt != null && vt >= dev.seenAt
-        dev = (!srv || covers) ? srv : Object.freeze({
-          ...srv, h: Math.max(srv.h, dev.h), l: Math.min(srv.l, dev.l), v: Math.max(srv.v, dev.v),
-        })
+        // ⛔ (2026-12-10, review of #4616) ...and the wider pair is what later frames merge FROM (`authHigh` / `authLow`): left
+        // at the answer's own, the next live frame brought the kept high down again. ⛔ Intraday only: a day, week or month is
+        // open so long that a bad print in the saved copy, corrected since, would keep its wick to the end of it; there the
+        // answer's own pair stands, and the next one puts it right.
+        const wide = srv && !covers ? { h: Math.max(srv.h, dev.h), l: Math.min(srv.l, dev.l) } : null
+        dev = !wide ? srv : Object.freeze({ ...srv, ...wide, ...(isDateTf(state.tf) ? null : { authHigh: wide.h, authLow: wide.l }),
+          v: Math.max(srv.v, dev.v) })
       } else if (devIn.legacy && !finite(dev.rev)) {
         // Writer D's rule (no revs to order by): server open, H/L union, live close stands.
         const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
@@ -1303,7 +1333,7 @@ function applyRest(state, action, ctx, kind) {
       stagedRise: Object.freeze({ ...sr, skip: sr.skip - 1 }) } : {}),
     // A full answer re-proves what it carries: a local hole it did not fill is the server's.
     localHoleFrom: kind === 'full' ? null : state.localHoleFrom,
-    liveGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
+    liveGapFrom: null, extGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
     awaitingClosed: null,   // ...and its own status says whether it is current (review of #2721)
     newestForming: _formingOf(p, state),
   }, ctx)
@@ -1653,6 +1683,10 @@ function _applyLocal(state, action, ctx, source) {
     adjBasis: ab ?? state.adjBasis,
     sealedSpans: spans,
     localHoleFrom,
+    // ⛔ (2026-12-10) ...and what lies between the copy's newest bar and the candle the live feed was already forming (the
+    // feed first, the copy after it): the other order is finalize's
+    ...(!state.restSeen && dev && dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL && bars.length
+      ? _gapsUnder({ ...working, verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)) }, bars, dev.t) : {}),
     // Restored seals make a since= delta sound (deltaFrom starts after the newest seal).
     ...(spans !== state.sealedSpans ? { needsFull: false } : {}),
     source,
@@ -2158,11 +2192,13 @@ function _keepNewerProved(before, out, action, kind, ctx) {
       && ((dev.src === DEV_SRC.LOCAL && already(dev.t)) || (unsure && !(killed && dev.src === DEV_SRC.LOCAL)) || dev.src === DEV_SRC.SERVER || dev.src === DEV_SRC.PUSH || (dev.src === DEV_SRC.LOCAL && stamp >= dev.t + 60))
     const lost = []
     if (_tailNewer(before, top)) {
+      // (a live feed's closed bar stays the live feed's, ordered by its own rev, as under an answer that deletes nothing:
+      // named a saved copy's, any answer for it replaced it, one behind the feed included)
       const has = new Set()
       for (let i = bars.length - 1; i >= 0 && bars[i].t > top; i--) has.add(bars[i].t)
       for (let i = before.bars.length - 1; i >= 0 && before.bars[i].t > top; i--) {
         const b = before.bars[i]
-        if (!has.has(b.t) && missing(b.t) && proved(b) && !gone(b.t)) lost.unshift({ ...b, src: 'local' })
+        if (!has.has(b.t) && missing(b.t) && proved(b) && !gone(b.t)) lost.unshift(b.src === 'push' || b.src === 'final' ? b : { ...b, src: 'local' })
       }
     }
     if ((lost.length || devProved) && !_identityChange(before, p).ckChanged && _sharesAClose(before.bars, p, out.tf)) {

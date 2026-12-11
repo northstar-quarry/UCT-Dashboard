@@ -688,26 +688,6 @@ def invalidate(ticker):
     snap_store.delete(_SNAP_KIND, s)
 
 
-def refresh_now(ticker, max_age=600, now=None):
-    """Synchronous rebuild if the stored snapshot is older than `max_age`
-    seconds (the earnings-day reporters warm). Also clears the inner per-year
-    earnings cache so a just-reported quarter is pulled fresh from the source
-    rather than served from a pre-print inner entry. Returns True if rebuilt."""
-    now = time.time() if now is None else now
-    s = (ticker or "").upper().strip()
-    if not s:
-        return False
-    snap = snap_store.get(_SNAP_KIND, s, now=now)
-    if snap is not None and snap[1] <= max_age:
-        return False
-    cache.invalidate(_cache_key(s))
-    # Separator-anchored prefix (must span the per-year suffix) — same idiom as
-    # the fundamentals monitor heal.
-    cache.delete_prefix(f"mb_year_earnings_{s}_")
-    _build_and_cache(s, now=now)
-    return True
-
-
 def get_earnings_table(ticker, now=None, debug=False):
     now = time.time() if now is None else now
     ticker = (ticker or "").upper().strip()
