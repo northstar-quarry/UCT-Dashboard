@@ -690,6 +690,9 @@ def start(server: str = "bars-api", building: Optional[Callable[[], object]] = N
                 now = datetime.now(_ET)
                 if due(now):
                     run(now)
+                # (2026-12-11) late-reported volume, by the same shared read (bars_late_volume; off: nothing)
+                from api.services import bars_late_volume
+                bars_late_volume.tick(now)
             except Exception as e:  # noqa: BLE001
                 _status.update(running=False)
                 _log.warning("[daily-holes] loop error: %s", type(e).__name__)

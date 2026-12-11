@@ -1803,10 +1803,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           objectLayers.set(inst.instanceId, rlayer)
         }
         const objPayload = runtimeObjectsOf(memo && memo.cols)
-        const payload = objPayload && !markLive.length ? objPayload
-          : objPayload ? { ...objPayload, live: objPayload.live.concat(markLive) }
-            : markLive.length ? { live: markLive, withheld: {}, reason: null, stats: { nextId: `mk${markLive.length}` }, pineVersion: null }
-              : null
+        // ⭐⭐ MK-LOOK — served markers are not the run's objects: they join the run's picture below
+        // (`joinMarkersToState`), drawn by the pinned look, never as labels
+        const payload = objPayload ? objPayload
+          : markLive.length ? { live: [], withheld: {}, reason: null, stats: { nextId: 'mk0' }, pineVersion: null }
+            : null
         if (!payload) {
           // ⭐ OZ r1 — a run that withheld its drawings whole (`WITHHELD`) says why
           const wr = runtimeObjectsWithheldOf(memo && memo.cols)
@@ -1814,9 +1815,16 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           publishDrops(inst.instanceId, null, { why: ws ? { [STOPPED_KEY]: ws } : null })
           attempt(() => rlayer.set(null, '')); continue
         }
-        const rstate = attempt(() => toRenderState(payload.live,
+        const rstate0 = attempt(() => toRenderState(payload.live,
           { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion })).value
-        if (!rstate) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
+        if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
+        let rstate = rstate0
+        let rIds = payload.live.map((o) => o.id)
+        let rBars = payload.live.map((o) => o.createdBar)
+        if (markLive.length) {
+          const joined = attempt(() => joinMarkersToState(rstate0, rIds, rBars, markLive, { bars, tf: ctx.tf, theme })).value
+          if (joined) { rstate = joined.state; rIds = joined.liveIds; rBars = joined.createdBars } else markersCleared()
+        }
         // ⭐ OZ — a family the RUN withheld whole draws none; its name reaches the
         // member's drawing note on this lane too (`runtimeWithheldWhy`).
         // ⭐ OZ r1 — and a run STOPPED on a step no capture settles (`OBJECT_UNWITNESSED`,
@@ -1836,8 +1844,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         const rsig = `rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
           + markSig
         const rset = attempt(() => rlayer.set(rstate, rsig, {
-          liveIds: payload.live.map((o) => o.id),
-          createdBars: payload.live.map((o) => o.createdBar),
+          liveIds: rIds,
+          createdBars: rBars,
           lane: 'runtime',
           withheld: payload.withheld || {},
           reason: payload.reason || null,

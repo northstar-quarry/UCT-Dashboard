@@ -41,6 +41,8 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
       'B-MARGIN-CALL-ALL', 'B-MARGIN-ZERO', 'B-MARKET', 'B-OCA', 'B-ORDER', 'B-PATH', 'B-PYR', 'B-QTY', 'B-QTY-REVERSE', 'B-QTY-REVERSE-M0',
       'B-REVERSE', 'B-RISK-ALLOW', 'B-RISK-DDOWN', 'B-ROUND', 'B-ROUND-LEVEL', 'B-ROUND-TRAIL', 'B-SIG', 'B-SLIPPAGE', 'B-START-DEEP', 'B-TICK-HIST', 'B-TRAIL', 'B-TRAIL-PLACED',
       'B-TXT-CLOSE-ALL-ID', 'B-TXT-CLOSE-ID', 'B-TXT-ENTRY-CLOSE-ID', 'B-TXT-NO-COMMENT', 'B-V3', 'B-V4-MARGIN0', 'B-VAL', 'B-WHEN',
+      // ⭐ MK-LOOK (engine 105): the presentation rule, pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers equal)
+      'MK-LOOK',
     ])
   })
   it('with the real ledger a run that exercises only pinned rules completes; an unpinned rule stops it by name', () => {

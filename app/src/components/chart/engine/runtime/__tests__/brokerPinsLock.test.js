@@ -35,7 +35,7 @@ const SRC = path.resolve(here, '../../../../..') // app/src
 // Engine 92 train (#2160, the strategy deep daily window: B-START-DEEP, B-ROUND; the ledger 46 -> 47 rules): the
 // lock appends 92, so this is the digest of the older entries 17, 60, 66, 68, 80 and 89
 // (brokerPinsLock.js::olderEntriesDigest over the committed lock).
-const COMMITTED_OLDER_DIGEST = 'e1f682eb7ac40b4dc974eef3bd6dd6988b14f0a4a2b38405af639951fbb02a82'
+const COMMITTED_OLDER_DIGEST = '00c50bc20c7482e1687baa001a00cd428b4c498d60c057260e753753b37232e7'
 
 const ledgerA = canonicalJson({ schema: 'uct.broker-pins.resolved/v1', rules: {} })
 const ledgerB = canonicalJson({ schema: 'uct.broker-pins.resolved/v1', rules: { 'B-PATH': ['fx-1'] } })
