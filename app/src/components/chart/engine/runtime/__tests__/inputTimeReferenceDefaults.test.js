@@ -97,8 +97,9 @@ describe('C1 — what stays refused, by name', () => {
   it('a zone with an offset (its sign is CR-S1\'s) and every other spelling (Q-D2)', () => {
     // ⭐ r3: a timezone argument is a TradingView compile error; `+0300` and ISO-T are witnessed forms now (serve)
     for (const z of ['GMT+3', 'UTC', 'GMT']) refused(body(`timestamp("${z}", 2024, 1, 1, 0, 0)`), /does not compile/)
-    refused(body('timestamp("1 Jan 2024 00:00 -0300")'), /not written in the captured form/)
-    refused(body('timestamp("2024-01-01T00:00:00Z")'), /not written in the captured form/)
+    // (the spellings capture: a WEST numeric offset serves now; an ISO `Z` is a TradingView compile error)
+    refused(body('timestamp("2024-01-01 00:00-03:00")'), /not written in the captured form/)
+    refused(body('timestamp("2024-01-01T00:00:00Z")'), /does not compile/)
     expect(run(body('timestamp("2024-01-01T00:00:00")'))[1][0]).toBe(MS_2024)
   })
   it('the shared reader with no symbol (settings, translator): the exchange form stays skipped; the others serve', () => {
