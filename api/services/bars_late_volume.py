@@ -17,15 +17,20 @@ A PAIR IS FLAGGED (review of #4823) only where the difference is more than ALL o
   * what per-bar IMMATERIAL gaps can explain: the settle rewrites a 5m bar only when its volume is off by more than
     max(SETTLE_VOL_REL x the bar, SETTLE_VOL_ABS shares), so up to BOUND x (SETTLE_VOL_REL x our 5m volume +
     SETTLE_VOL_ABS x our 5m bars) of difference can sit in bars the settle would leave as they are;
-and never for a ticker with a split declared inside the window (the adjusted daily and the old-basis 5m always differ),
+unless the difference is BLOCK-SHAPED (follow-up review of #4823: the bound is about 2% of the day plus 19,200 shares and hid
+the large caps' blocks, SPY's +453,200 among them): a whole number of hundreds, at least BLOCK shares, in the day's
+total, or in ONE 5m bar's gap alone (`bar_blocks`: read for at most SAMPLE pairs the bound would remove, the largest
+first); and never for a ticker with a split declared inside the window (the adjusted daily and the old-basis 5m always differ),
 nor for a pair whose re-settle wrote nothing within QUIET_DAYS (remembered). Flagged pairs are ranked by RELATIVE size,
 round-lot ("looks like a block": a whole number of hundreds, at least BLOCK shares) first.
   * dry: the flagged pairs are logged and written to `bars_late_volume_<date>.json` with, per session, the whole
-    distribution of |difference| / vendor volume (median, p90, p99, how many over the threshold and over the bound),
+    distribution of |difference| / vendor volume (median, p90, p99, how many over the threshold and over the bound,
+    how many the bound removed and the largest of them),
     and for a SAMPLE of the top pairs, read-only, how many of the day's 5m bars the settle WOULD write (`_material`, on
     the settle's share of the vendor budget).
   * 1: each flagged pair is settled again (`_settle_one` of its 5m, and of its 1m where held; then `_settle_rederive`),
-    at most MAX_REREADS a morning, on the settle's budget; a pair that wrote nothing is remembered for QUIET_DAYS. Where
+    at most MAX_REREADS a morning, on the settle's budget; a pair whose re-read was ANSWERED and wrote nothing is
+    remembered for QUIET_DAYS (a failed read is asked again). Where
     the settle share is present (`settle_share`, #4806) each re-settled session is published again.
 NOT ARMED until the daily-hole pass's dry-run lists have been read.
 """
@@ -167,7 +172,7 @@ def check(sessions: List[int], read: Callable[[int], dict], today: Optional[date
     quiet = quiet or {}
     held5 = _five_series() if held5 is None else held5
     frm = date(sessions[0] // 10000, sessions[0] // 100 % 100, sessions[0] % 100) if sessions else today
-    out, dist = [], {}
+    out, dist, bounded = [], {}, []
     splits: dict = {}
     for ymd in sessions:
         try:
@@ -176,7 +181,7 @@ def check(sessions: List[int], read: Callable[[int], dict], today: Optional[date
             log.warning("[late-volume] %s not read: %s", ymd, e)
             continue
         lo, hi = _window(ymd)
-        ratios, over, over_bound, skipped = [], 0, 0, {"split": 0, "quiet": 0}
+        ratios, over, over_bound, skipped = [], 0, 0, {"split": 0, "quiet": 0, "bound_removed": 0}
         for sym, bar in market.items():
             if held5 and sym not in held5:
                 continue
@@ -190,8 +195,13 @@ def check(sessions: List[int], read: Callable[[int], dict], today: Optional[date
             if abs(dv) <= max(r * vv, a):
                 continue
             over += 1
-            if abs(dv) <= immaterial_bound(s["v5"], s["bars5"]):
-                continue                                   # bars the settle would leave can hold all of it
+            pair = {"sym": sym, "ymd": int(ymd), "vendor_v": vv, "stored_5m_v": s["v5"], "bars5": s["bars5"],
+                    "stored_D_v": s["vD"], "dv": dv, "rel": round(abs(dv) / vv, 6) if vv else None,
+                    "block": _looks_like_block(dv), "has1": s["has1"]}
+            if abs(dv) <= immaterial_bound(s["v5"], s["bars5"]) and not pair["block"]:
+                skipped["bound_removed"] += 1              # bars the settle would leave can hold all of it, unless
+                bounded.append(pair)                       # one bar's gap alone is a block (`bar_blocks`)
+                continue
             over_bound += 1
             if sym not in splits:
                 splits[sym] = split_in(sym, frm, today)
@@ -201,28 +211,67 @@ def check(sessions: List[int], read: Callable[[int], dict], today: Optional[date
             if str(quiet.get(f"{sym}:{ymd}", "")) >= today.isoformat():
                 skipped["quiet"] += 1                      # settled again lately and nothing was written
                 continue
-            out.append({"sym": sym, "ymd": int(ymd), "vendor_v": vv, "stored_5m_v": s["v5"], "bars5": s["bars5"],
-                        "stored_D_v": s["vD"], "dv": dv, "rel": round(abs(dv) / vv, 6) if vv else None,
-                        "block": _looks_like_block(dv), "has1": s["has1"]})
+            out.append(pair)
         dist[str(ymd)] = {"compared": len(ratios), "median": _pct(ratios, 0.5), "p90": _pct(ratios, 0.9),
                           "p99": _pct(ratios, 0.99), "over_threshold": over, "over_bound": over_bound, **skipped}
     out.sort(key=lambda x: (not x["block"], -(x["rel"] or 0)))
-    return out, dist
+    bounded.sort(key=lambda x: -abs(x["dv"]))
+    for ymd, d in dist.items():
+        d["bound_largest"] = [{"sym": b["sym"], "dv": b["dv"]} for b in bounded if str(b["ymd"]) == ymd][:5]
+    return out, dist, bounded
+
+
+def bar_blocks(sym: str, ymd: int) -> dict:
+    """READ-ONLY, one vendor read (on the settle's share of the budget): the session's 5m from the vendor against ours:
+    {"vendor_bars", "would_write" (bars the settle would write, `_material`), "blocks" ([(t, gap)] of bars whose gap
+    alone is a whole number of hundreds, at least BLOCK shares)}."""
+    from api.services import bars_live_store as bls
+    lo, hi = _window(ymd)
+    bls._settle_take()
+    got = [b for b in bls._fetch(sym, 5, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    held = bls._stored_rows(sym, "5", lo, hi)
+    blocks = []
+    for b in got:
+        r = held.get(int(b["t"]))
+        gap = int(b.get("v") or 0) - (int(r[5] or 0) if r is not None else 0)
+        if _looks_like_block(gap):
+            blocks.append([int(b["t"]), gap])
+    return {"vendor_bars": len(got), "would_write": sum(1 for b in got if bls._material(b, held.get(int(b["t"])))),
+            "blocks": blocks}
+
+
+def promote_blocks(bounded: List[dict], quiet: Optional[dict] = None, today: Optional[date] = None,
+                   since: Optional[date] = None) -> List[dict]:
+    """The pairs the bound removed (the largest first, at most SAMPLE read) whose one 5m bar's gap is a block: flagged
+    after all, marked `block` with that bar. A ticker with a split in the WINDOW (from `since`, its first session, as
+    `check` judges it: review of #4833), or a quiet pair, stays out."""
+    today = today or datetime.now(_ET).date()
+    quiet = quiet or {}
+    out = []
+    for p in bounded[:sample_size()]:
+        if str(quiet.get(f"{p['sym']}:{p['ymd']}", "")) >= today.isoformat():
+            continue
+        d0 = since or date(p["ymd"] // 10000, p["ymd"] // 100 % 100, p["ymd"] % 100)
+        if split_in(p["sym"], d0, today):
+            continue
+        try:
+            got = bar_blocks(p["sym"], p["ymd"])
+        except Exception as e:  # noqa: BLE001 - unread: not promoted
+            log.info("[late-volume] %s %s not read for blocks: %s", p["sym"], p["ymd"], type(e).__name__)
+            continue
+        if got["blocks"]:
+            out.append(dict(p, block=True, block_bars=got["blocks"]))
+    return out
 
 
 def would_write(pairs: List[dict]) -> List[dict]:
-    """Dry, READ-ONLY: for the first SAMPLE pairs, the vendor's 5m of the session (one read each, on the settle's share
-    of the budget) and how many of those bars the settle would write (`_material`)."""
-    from api.services import bars_live_store as bls
+    """Dry, READ-ONLY: for the first SAMPLE pairs, `bar_blocks` (one vendor read each, on the settle's budget)."""
     out = []
     for p in pairs[:sample_size()]:
-        lo, hi = _window(p["ymd"])
         try:
-            bls._settle_take()
-            got = [b for b in bls._fetch(p["sym"], 5, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
-            held = bls._stored_rows(p["sym"], "5", lo, hi)
-            out.append({"sym": p["sym"], "ymd": p["ymd"], "vendor_bars": len(got),
-                        "would_write": sum(1 for b in got if bls._material(b, held.get(int(b["t"]))))})
+            got = bar_blocks(p["sym"], p["ymd"])
+            out.append({"sym": p["sym"], "ymd": p["ymd"], "vendor_bars": got["vendor_bars"],
+                        "would_write": got["would_write"], "blocks": got["blocks"]})
         except Exception as e:  # noqa: BLE001
             out.append({"sym": p["sym"], "ymd": p["ymd"], "error": type(e).__name__})
     return out
@@ -234,7 +283,7 @@ def resettle(pairs: List[dict], today: Optional[date] = None) -> dict:
     Never raises for a pair."""
     from api.services import bars_live_store as bls
     today = today or datetime.now(_ET).date()
-    st = {"asked": 0, "rows": 0, "failed": 0, "nothing_written": 0, "days": []}
+    st = {"asked": 0, "rows": 0, "failed": 0, "nothing_written": 0, "unanswered": 0, "days": []}
     days = set()
     quiet = _load(_QUIET)
     until = (today + timedelta(days=quiet_days())).isoformat()
@@ -251,9 +300,11 @@ def resettle(pairs: List[dict], today: Optional[date] = None) -> dict:
                 bls._settle_rederive(p["sym"], lo, hi, at)
             if n:
                 days.add(p["ymd"])
-            else:
+            elif answered:
                 st["nothing_written"] += 1
-                quiet[f"{p['sym']}:{p['ymd']}"] = until     # not asked again for a while
+                quiet[f"{p['sym']}:{p['ymd']}"] = until     # answered and nothing to write: not asked again for a while
+            else:
+                st["unanswered"] += 1                       # a failed read is asked again tomorrow
         except Exception as e:  # noqa: BLE001 - one pair never stops the rest
             st["failed"] += 1
             log.info("[late-volume] %s %s not settled again: %s", p["sym"], p["ymd"], type(e).__name__)
@@ -287,8 +338,13 @@ def tick(now: datetime, *, read=None) -> Optional[dict]:
         _write(_STATE, {"day": today.isoformat(), "mode": m})
         sessions = dh.calendar(now, sessions_back())
         read = read or (lambda d: dh.shared_session(d, today.isoformat()))
-        pairs, dist = check(sessions, read, today, _load(_QUIET))
-        out = {"day": today.isoformat(), "mode": m, "sessions": sessions, "flagged": len(pairs), "rel": rel(),
+        quiet = _load(_QUIET)
+        pairs, dist, bounded = check(sessions, read, today, quiet)
+        promoted = promote_blocks(bounded, quiet, today,
+                                  date(sessions[0] // 10000, sessions[0] // 100 % 100, sessions[0] % 100))
+        pairs = sorted(pairs + promoted, key=lambda x: (not x["block"], -(x["rel"] or 0)))
+        out = {"day": today.isoformat(), "mode": m, "sessions": sessions, "flagged": len(pairs),
+               "promoted_blocks": len(promoted), "rel": rel(),
                "abs": abs_shares(), "bound": bound_share(), "distribution": dist}
         if m == "dry":
             out["would_write"] = would_write(pairs)

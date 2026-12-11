@@ -33,3 +33,39 @@ def test_CONTROL_a_symbol_the_store_does_not_hold_stays_a_named_skip(engine, mon
     monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: [] if sym == "SPY" else list(_bars(cap)))
     v = dsv.verify_formula({**RATIO, "baseRevision": 0, "reply": "x"}, "plot the ratio to SPY please", AAPL)
     assert not v.ran and v.skipped == "supply-missing"
+
+
+# ⭐⭐ (2026-12-11) A BARE `request.security("SPY", ...)` IS THE LISTING OUR STORE'S EXCHANGE SPELLING READS (C29), and the
+# chart answers that spelling from `/api/ticker-meta` (`useOtherSymbolExchanges` -> the bind's `exchangeOf`). The
+# headless run had no `exchangeOf`, so every such Pine build skipped `other-symbol:bare` even with SPY's bars supplied:
+# the server now sends each supplied key's exchange (`read_exchange`), on both of the chart's lanes.
+BARE_HOST = ('//@version=6\nindicator("Ratio to SPY")\ns = request.security("SPY", "D", close)\n'
+             'plot(close / s, "Ratio")\n')
+#: a `var` carried forward with no window: the chart draws it through the RUNTIME lane
+BARE_RUNTIME = ('//@version=6\nindicator("SPY low since start")\ns = request.security("SPY", "D", low)\n'
+                'var float m = na\nm := na(m) ? s : math.min(m, s)\nplot(m, "Low")\n')
+
+
+def _store(monkeypatch, exchange):
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(_bars(260)))
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: list(_bars(cap)))
+    monkeypatch.setattr(dsv, "read_exchange", lambda sym: exchange)
+
+
+def test_IT_RUNS_a_bare_other_symbol_pine_read_is_checked_with_its_exchange(engine, monkeypatch):
+    _store(monkeypatch, "NYSE Arca")
+    v = dsv.verify_pine(BARE_HOST, "plot the ratio of the chart to SPY", AAPL)
+    assert v.ran and not v.skipped, (v.skipped, v.findings)
+
+
+def test_CONTROL_with_no_exchange_a_bare_read_stays_a_named_skip(engine, monkeypatch):
+    _store(monkeypatch, None)
+    v = dsv.verify_pine(BARE_HOST, "plot the ratio of the chart to SPY", AAPL)
+    assert not v.ran and "other-symbol:bare" in str(v.skipped), v.skipped
+
+
+def test_IT_RUNS_a_runtime_lane_script_reading_another_symbol_is_supplied_too(engine, monkeypatch):
+    _store(monkeypatch, "NYSE Arca")
+    v = dsv.verify_pine(BARE_RUNTIME, "the lowest SPY low since the chart starts", AAPL, runtime_permitted=True)
+    assert v.ran and not v.skipped, (v.skipped, v.findings)
+    assert v.facts.get("lines") == 1, v.facts
