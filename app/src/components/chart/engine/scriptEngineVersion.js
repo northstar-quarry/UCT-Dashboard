@@ -468,6 +468,11 @@
  *  the host's rules; it was declined `runtime:request` ("not handed yet"). And `s[k]` / `(s * 2)[k]` of a name bound to
  *  another symbol's request is the run's committed series: it took the columnar path and read `na` on every bar, drawn,
  *  nothing said. Rail: builder/memberPane/runtimeOtherSymbolState.test.js. */
+/** NUMBER PENDING = (RULING-0927 spellings; feat/ruling-0927-spellings) MORE `input.time` DEFAULT SPELLINGS SERVE, each
+ *  read as TradingView read it (`docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`, 12 captures): a WEST
+ *  numeric offset (`"D MMM YYYY hh:mm[:ss] -0400"`, `-400`, `-0530`), ISO with a space or `T` and no zone (GMT+0, seconds
+ *  kept) and ISO `T` with a `±hh:mm` offset. An ISO `Z` suffix is a TradingView compile error and refuses with that
+ *  witness. Rail: vendorHarness/vendorHarness.ruling0927Spellings.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
