@@ -110,5 +110,6 @@ export function fmtMove(v) {
   const n = Number(v)
   if (!Number.isFinite(n)) return ''
   const digits = Math.abs(n) < 10 ? 1 : 0
-  return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(digits)}%`
+  const shown = Number(n.toFixed(digits))          // the sign of what is printed: never "−0.0%"
+  return `${shown > 0 ? '+' : shown < 0 ? '−' : ''}${Math.abs(n).toFixed(digits)}%`
 }

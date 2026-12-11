@@ -131,6 +131,7 @@ export function loadAgentConfig() {
       // v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): "apply" | "card"; absent (or anything else) = off
       serverStream.v2TargetCheck = c && (c.v2_target_check === 'apply' || c.v2_target_check === 'card') ? c.v2_target_check : null
       serverStream.v2Ask = !!(c && c.v2_ask === true)  // v2 structured ask (UCT_AGENT_V2_ASK_ENABLED, default OFF): absent = off
+      serverStream.v2LayoutRefs = !!(c && c.v2_layout_refs === true)  // V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS_ENABLED, admin, DARK): absent = off
       serverStream.v2Fastpath = c && c.v2_fastpath === 'yield' ? 'yield' : 'all'   // v2 fast-path yield (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1; planner v2 + v2_ask only): absent = all
       serverStream.targetRoles = !!(c && c.target_roles === true)  // target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF): absent = off
       serverStream.v2TargetingRule = !!(c && c.v2_targeting_rule === true)  // MODEL-FACING-1209 (UCT_AGENT_V2_TARGETING_RULE_ENABLED): absent = off
@@ -174,6 +175,9 @@ export const serverTargetRoles = () => serverStream.targetRoles === true
 export const serverV2Ask = () => serverStream.v2Ask === true
 // MODEL-FACING-1209 (config `v2_targeting_rule`, default OFF): false until the config has answered exactly true, and on any error
 export const serverV2TargetingRule = () => serverStream.v2TargetingRule === true
+// V2 LAYOUT REFS (config `v2_layout_refs`, admin only, DARK): false until the config has answered exactly true, and on any error.
+// Off, the v2 context and step bodies are master's byte for byte (C:/w/pl-notes/V2-CHART-REFS-1210.md).
+export const serverV2LayoutRefs = () => serverStream.v2LayoutRefs === true
 // Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
 // answered true, and on any error.
 export const serverServesStudy = () => serverStream.study === true

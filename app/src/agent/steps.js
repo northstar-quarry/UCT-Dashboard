@@ -18,7 +18,7 @@
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
 import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
-import { agentTurnV2, agentResumeV2, agentStepResult, serverV2Ask } from './agentClient'
+import { agentTurnV2, agentResumeV2, agentStepResult, serverV2Ask, serverV2LayoutRefs } from './agentClient'
 import { chooseLinesOn } from './carryover'
 import { bindSourceRefs } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps, clarifyChoices } from './useAgent'
@@ -290,6 +290,22 @@ export function targetCheckSentence(v, refMap, host, { mode = 'card', capped = f
     return `Target check: the member's words ${cands ? `point at ${cands}` : 'do not say which chart'}, not ${wrote}, and this turn ` +
       'has no more target retries: ask the member which chart (ask_member); this step will not run.'
   }
+  if (v.why === 'contradiction') {
+    return `Target check: the member's words name ${cands || 'another chart'}, not ${wrote}. Aim the step at the chart they named; ` +
+      'if they placed this chart RELATIVE to that one, set `anchor` to it and the side; or ask them (ask_member). It will not run as is.'
+  }
+  if (v.why === 'anchor-unknown') {
+    return 'Target check: this step’s `anchor` is not a chart in <workspace_context>. Give {ref, side} with a context ref, or null ' +
+      'when the member did not place this chart relative to another.'
+  }
+  if (v.why === 'count') {
+    return `Target check: the member said ${v.count} charts, and no single change in this step writes exactly ${v.count} (it writes ${wrote}). ` +
+      'Aim it at the charts they mean, or ask them (ask_member).'
+  }
+  if (v.why === 'deictic') {
+    return `Target check: the member said "this / that" with nothing selected and no earlier chart to point back to, not ${wrote}. ` +
+      'Ask them which chart (ask_member).'
+  }
   if (v.why === 'declared') {
     return `Target check: this step's own reference is ${name(v.reference)}, the chart to follow, not the one to change. Aim it at ` +
       `the chart to change, or ask the member (ask_member); it will not run on ${wrote}.`
@@ -429,7 +445,9 @@ export function createStepRunner() {
       // board of several asks which chart; F1–F5). A screen that must ASK puts the question to the member and refuses the
       // step (the member's answer is a new message); nothing runs before the answer.
       const words = active.text || ''
-      const screened = screenModelOps(host, scopeChartOps(translateRefs(bindSourceRefs(ops, active.refMap, { host, message: '' }), active.refMap), host, words), words, deps.capCtx || {})
+      // V2 LAYOUT REFS (dark; with the target check on): F5's plural is judged by the verifier (a card), not asked here
+      const layoutCheck = serverV2LayoutRefs() && typeof deps.targetCheckMode === 'function' && !!deps.targetCheckMode()
+      const screened = screenModelOps(host, scopeChartOps(translateRefs(bindSourceRefs(ops, active.refMap, { host, message: '' }), active.refMap), host, words), words, layoutCheck ? { ...(deps.capCtx || {}), f5Verifier: true } : (deps.capCtx || {}))
       let bodies = null
       let bound = screened.ops || []
       if (screened.ask) {
@@ -451,8 +469,16 @@ export function createStepRunner() {
         // (option 3) a reference a step of this group DECLARED (its `reference`, a context ref) → the real ref
         const decl = run.map(r => r.ev.reference).find(x => typeof x === 'string' && x)
         const declared = decl ? (active.refMap?.[decl]?.ref || null) : null
-        const v = await deps.targetCheck(bound, words, { declared })
-        if (v) {
+        // V2 LAYOUT REFS: each step's declared anchor (a context ref → the real ref; one that is not a context ref → `invalid`)
+        const anchors = layoutCheck ? run.map(r => r.ev.anchor).filter(Boolean).map(a => (active.refMap?.[a.ref]?.ref ? { ref: active.refMap[a.ref].ref, side: a.side } : { invalid: true })) : []
+        const v = await deps.targetCheck(bound, words, layoutCheck ? { declared, anchors } : { declared })
+        if (v?.card) {
+          // V2 LAYOUT REFS: a write the verifier could not confirm, or a step placed relative to another chart → an approval card
+          // that names each target by ticker and position; never a refusal round
+          mode = 'propose'
+          deps.push?.({ role: 'agent', text: v.note })
+          try { deps.mark?.('v2-target', `card:${(v.rails || []).join('+')}`) } catch { /* observability only */ }
+        } else if (v) {
           const key = bound.map(o => `${o.action}|${o.target}`).join(';')
           active.challenged = active.challenged || new Set()
           active.challenges = active.challenges || 0
@@ -632,10 +658,17 @@ export function createStepRunner() {
       const full = manifestFor({ ...capCtx, manageIndicators, chooseLines: chooseLinesOn() })
       await refreshContext(1500, { host })
       mark?.('context:refreshed')
-      const { context, refMap } = buildContext(host, { ...capCtx, message: text })
+      // V2 LAYOUT REFS (admin, DARK): the charts' grid / neighbors and last_change_charts; off, the body is master's byte for byte
+      // (#4549 AUDIT B1: only with the target check on — its verifier is what checks an anchored step; the server also never
+      // serves v2_layout_refs without it. Check off: the body is master's)
+      const layoutRefs = serverV2LayoutRefs() && typeof deps.targetCheckMode === 'function' && !!deps.targetCheckMode()
+      const { context, refMap } = buildContext(host, { ...capCtx, message: text, ...(layoutRefs ? { layoutRefs: true } : {}) })
       mark?.('context:built')
       const back = Object.fromEntries(Object.entries(refMap).map(([k, v]) => [v.ref, k]))
-      const mem = memoryRef.current?.forModel?.()
+      const mem0 = memoryRef.current?.forModel?.()
+      // last_change_charts: the charts the last applied turn wrote (fresh only: none after a set-aside question or a subject change)
+      const lcc = layoutRefs ? (deps.lastChangeCharts?.(text) || []).map(r => back[r]).filter(Boolean) : []
+      const mem = lcc.length ? { ...(mem0 || {}), last_change_charts: lcc } : mem0
       const body = {
         conversationId: conversationRef.current, message: text, voice,
         pending: pending ? { ops: pending.ops.map(o => ({ ...o, target: back[o.target] || o.target })) } : null,
