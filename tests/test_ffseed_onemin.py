@@ -187,12 +187,12 @@ def test_the_ledger_records_what_the_pass_stored_and_when_each_was_active(monkey
     onemin.backfill(FRI, list(stored), fetch=fetch, store=lambda sym, rows, t: 0 if sym == "REJ" else len(rows),
                     last_ts=stored.get, n_workers=1)
     led = onemin.load_ledger()
-    assert led["symbols"] == {"A": {"first": "2026-11-19", "active": None},
-                              "B": {"first": "2026-11-19", "active": "2026-11-20"}}
+    assert led["symbols"] == {"A": {"first": "2026-11-16", "active": None},
+                              "B": {"first": "2026-11-16", "active": "2026-11-20"}}
     # a later pass from a later day never moves `first` forward
     onemin.backfill(date(2026, 11, 23), ["A"], fetch=fetch, store=lambda sym, rows, t: len(rows),
                     last_ts=lambda s: None, n_workers=1)
-    assert onemin.load_ledger()["symbols"]["A"]["first"] == "2026-11-19"
+    assert onemin.load_ledger()["symbols"]["A"]["first"] == "2026-11-16"
 
 
 def test_an_unreadable_ledger_reads_as_empty_and_trims_nothing(tmp_path):
