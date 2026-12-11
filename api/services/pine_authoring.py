@@ -1386,6 +1386,34 @@ def _pine_calls(code: str) -> List[str]:
     return [re.sub(r"\s+", "", m.group(1)) for m in _PINE_CALL.finditer(code)]
 
 
+_FUNCTION_HEAD = re.compile(r"^(?:method\s+)?([A-Za-z_]\w*)\s*\([^)]*\)\s*=>\s*$")
+_DECLARED = re.compile(r"^(?:var\s+|varip\s+)?(?:[A-Za-z_][\w.]*(?:\[\])?(?:<[^>]*>)?\s+)?([A-Za-z_]\w*)\s*=(?!=)")
+_REASSIGN = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*:=")
+
+
+def _function_global_assignments(code: str) -> Optional[Tuple[str, List[str]]]:
+    """``(function, [names])`` for the first top-level function whose body reassigns (`:=`) a variable declared at the
+    top level and not in the body itself; None when none does. (2026-12-10, slice drawing_set-002.)"""
+    lines = code.split("\n")
+    top = {m.group(1) for ln in lines if ln and not ln[0].isspace() for m in [_DECLARED.match(ln)] if m}
+    i = 0
+    while i < len(lines):
+        head = _FUNCTION_HEAD.match(lines[i]) if lines[i] and not lines[i][0].isspace() else None
+        i += 1
+        if not head:
+            continue
+        body = []
+        while i < len(lines) and (not lines[i].strip() or lines[i][0].isspace()):
+            body.append(lines[i])
+            i += 1
+        own = {m.group(1) for ln in body for m in [_DECLARED.match(ln.strip())] if m}
+        params = set(re.findall(r"([A-Za-z_]\w*)\s*(?:[,)=])", head.group(0).split("(", 1)[1]))
+        hit = [n for ln in body for n in _REASSIGN.findall(ln) if n in top and n not in own and n not in params]
+        if hit:
+            return head.group(1), list(dict.fromkeys(hit))
+    return None
+
+
 def compile_problem(pine: Any) -> Optional[str]:
     """Why THIS script, as the assistant wrote it, would not compile or would draw nothing, in one sentence for its
     repair; None when its structure holds. (A first look of `script_problem` passed first.)"""
@@ -1419,6 +1447,13 @@ def compile_problem(pine: Any) -> Optional[str]:
         names = ", ".join(f"`{n}()`" for n in dict.fromkeys(undefined))
         return (f"it calls {names}, which the script never defines and Pine does not have: the script does not "
                 f"compile. Define it, or use the built-in that does this")
+    reassigned = _function_global_assignments(code)
+    if reassigned:
+        fn, names = reassigned
+        said = ", ".join(f"`{n}`" for n in names)
+        return (f"function `{fn}` reassigns {said}, declared outside it: Pine does not compile that (a function may "
+                f"only change its own variables). Do the reassignment inline in the `if` block that calls it, or "
+                f"return the new values from the function and assign them where it is called")
     if not _PINE_OUTPUTS.search(code):
         return ("it shows nothing: no plot, shape, fill, background, bar colour or drawing. Return the whole script, "
                 "with what it draws")

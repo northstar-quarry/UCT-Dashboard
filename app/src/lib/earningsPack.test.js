@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { __resetEarningsPack, checkEarningsChanged, earningsChangedAt, loadEarningsPack, newerEarnings, onEarningsChanged, packedEarnings } from './earningsPack'
+import { __resetEarningsPack, checkEarningsChanged, earningsChangedAt, earningsFlash, loadEarningsPack, newerEarnings, onEarningsChanged, packedEarnings } from './earningsPack'
 import fx from './__fixtures__/earningsPackShard.json'
 
 const MANIFEST = { version: 'e1', format: 1, shards: [{ idx: 0 }, { idx: 1 }] }
@@ -118,5 +118,26 @@ describe('a copy with more history', () => {
   it('changes nothing when the newer one already has it all', () => {
     const b = rec(40, 2)
     expect(newerEarnings(rec(12, 1), b)).toBe(b)
+  })
+})
+
+describe('a result only the newswire has', () => {
+  it('is told once, keeps one object while it stands, and goes when the server drops it', async () => {
+    const heard = vi.fn()
+    const stop = onEarningsChanged(heard)
+    const reply = flash => { globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ changed: {}, flash }) })) }
+    reply({ AAA: { label: 'FY2027 Q3' } })
+    await checkEarningsChanged()
+    const held = earningsFlash('aaa')
+    expect(held.label).toBe('FY2027 Q3')
+    reply({ AAA: { label: 'FY2027 Q3' } })
+    await checkEarningsChanged()
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(earningsFlash('AAA')).toBe(held)
+    reply({})
+    await checkEarningsChanged()
+    expect(earningsFlash('AAA')).toBeUndefined()
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
   })
 })

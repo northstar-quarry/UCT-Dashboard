@@ -63,7 +63,8 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
       // as the server (routers/uct_agent._with_conversation): every step event names the turn's chat
       srv.stream.emit({ t: 'step', turnId: srv.turnId, conversationId: 'ac_1', id: `s${srv.steps}`, round: srv.steps, action: it.action, target: it.target,
         args: it.args || {}, mode: it.mode || 'apply', ...(gid ? { group: { id: gid, index: i, size: items.length } } : {}),
-        ...(it.reference ? { reference: it.reference } : {}) })   // (option 3) a declared reference rides on the step
+        ...(it.reference ? { reference: it.reference } : {}),   // (option 3) a declared reference rides on the step
+        ...(it.anchor ? { anchor: it.anchor } : {}) })           // (V2 LAYOUT REFS) a declared anchor, as turn_v2 sends it
     })
   }
 
