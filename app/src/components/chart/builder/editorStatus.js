@@ -98,7 +98,7 @@ export const FAMILIES = Object.freeze([
   },
   {
     id: 'request',
-    exact: ['pine:request'],
+    exact: ['pine:request', 'runtime:other-symbol-column'],
     prefix: ['runtime:request', 'other-symbol:', 'lower-tf:'],
     label: 'Data from another symbol or timeframe',
     why: 'This asks for prices from another symbol or timeframe that we cannot supply exactly yet, '

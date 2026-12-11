@@ -484,6 +484,12 @@
  *  holds at one offset 1970-2100: Asia/Tokyo, Asia/Kolkata); `syminfo.type` settles by the symbol's class from Q-RS4 rows
  *  (Stock -> "stock", ETF -> "fund"; any other class refused by name); `session.isfirstbar` is the `sessionfirst` column
  *  (Q-BI-SFB, SPY 5 extended and SPY 1D graded every bar). Scripts that refused these now translate. */
+/** NUMBER PENDING = (fix/latest-only-financial-na) A LATEST-ONLY FINANCIAL READ STARTS LATE, IT IS NOT UNKNOWN BEFORE ITS
+ *  POINT: `UCT_LATEST_EARNINGS_DAYS_SINCE` (EV-FRL-D0, catalogue `latest_report_day`) holds one point, so the bars before
+ *  it are placed as KNOWN `na` (`placeFinancial` `latestOnly`), as the disclosure says ("every bar before that session
+ *  holds no value"), never withheld: `not na(x) and na(x[1])` now anchors on the report's session (gallery
+ *  anchored-vwap-earnings had 0 values on 1,499 AAPL bars). Every other financial read keeps 'before'. Rail:
+ *  latestOnlyFinancial.test.js. */
 /** NUMBER PENDING = (fix/request-input-value) A STATE-COLOURED `bgcolor` WHOSE STATE READS ANOTHER SYMBOL'S REQUEST IS
  *  PAINTED (gallery market-direction-ftd painted 0 bars): BG-STATE's run read (`runtimeObjectValues`, the pane lane)
  *  is supplied its requests from the chart's other-symbol cache, as a runtime document's run is (the object door's
