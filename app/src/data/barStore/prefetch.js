@@ -358,6 +358,10 @@ export const NEIGHBOR_KEEP_AHEAD = 30
  * (clear, or a `set` with no keep) gives its share back at their next `set`.
  */
 export const NEIGHBOR_KEEP_TOTAL = 60
+/** (2026-12-11) The views' worth of newest rows a pinned row that is not about to be shown keeps (createNeighborHold `set`):
+ *  twice the page's widest view, so a view never lands short of its rows (a regular-hours view of a key with extended rows
+ *  draws fewer than it holds). */
+export const NEIGHBOR_TRIM_VIEWS = 2
 /** Does the entry hold rows (closed or the developing one)? What a kept row must hold to be pinned (see above). */
 const _holdsRows = (s) => !!s && (s.bars.length > 0 || !!s.developing)
 /** (review of fb6fed4328, MEDIUM-1) THE SERVER'S WRITE LAG. A tail answer that lands exactly ONE bucket behind within
@@ -3042,6 +3046,20 @@ export function createPrefetch(o = {}) {
         }
         for (const k of kept.keys()) if (!keepWant.has(k)) st.registry.release(k)
         kept = keepWant
+        // ⭐ (2026-12-11, the heap rig, 126 switches on a 4-chart board: the registry held ~1.2M bars, ALL pinned, 687k of them
+        // this hold's rows and 196k its kept rows: the rows the member had arrowed past stayed in the window as deep as their
+        // chart had made them) A ROW NOT ABOUT TO BE SHOWN KEEPS ITS VIEW, NOT ITS DEPTH. Every intraday row this hold pins that
+        // is not one of its `deep` rows (the first ahead, the first behind, the urgent next: the rows a press lands on) keeps
+        // its newest NEIGHBOR_TRIM_VIEWS x the page's widest view (registry.trimView: never one a chart or a hidden layer
+        // reads). Still never SHORT of a view: a press onto it paints at once, and its deep history joins from the lake left
+        // of the view (network.lakePending reads it due again), as for any row the hold did not deepen.
+        const deepKeys = new Set()
+        for (const sym of deep || []) { const k = keyFor(sym, tf, kOpts); if (k) deepKeys.add(k) }
+        for (const k of [...want.keys(), ...keepWant.keys()]) {
+          const p = deepKeys.has(k) ? null : parseKey(k)
+          if (!p || p.window || !isIntradayTf(p.tf)) continue
+          try { st.registry.trimView?.(k, NEIGHBOR_TRIM_VIEWS * Math.max(COVER_ROWS, pageViewNeed(p.tf) || 0)) } catch { /* an optimisation */ }
+        }
         stopDeep()
         dropDeep()
         // the selection window (TAIL_ACTIVE_MS): opened by the member's first selection and by every CHANGE of it, never by

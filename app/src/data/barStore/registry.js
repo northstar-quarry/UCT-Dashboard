@@ -26,7 +26,7 @@
 //     status, meta, identity) and on invalidate; it is never older than the last such change.
 
 import { reduce, initialState, invalidate as invalidateState, refreshStatus, isDevOnlyChange } from './reducer'
-import { parseKey, isDateTf } from './types'
+import { parseKey, isDateTf, ACTION } from './types'
 import { BAR_BUDGET_DESKTOP, noteKeyEvicted } from '../../lib/barBudget'
 
 // ⭐ (review of #2935, E1) EVERY ENTRY LIFE HAS ITS OWN GENERATIONS. An action carries the `gen` read when its work began
@@ -362,6 +362,16 @@ export function createRegistry({
       _set(key, e, reduce(e.state, action, ctxFor(key, extraCtx)))
       _evict(key)
       return entries.get(key)?.state ?? null
+    },
+    /**
+     * Keep only the newest `rows` bars of intraday `key` (reducer TRIM_VIEW): a pinned row no chart shows, its deep history
+     * dropped (the neighbour hold, prefetch createNeighborHold). Never an entry a subscriber (a chart, a hidden layer) reads;
+     * the entry is not marked used. Returns whether it changed.
+     */
+    trimView(key, rows) {
+      const e = entries.get(key)
+      if (!e || e.subs.size || !(rows > 0) || e.state.depth <= rows) return false
+      return _set(key, e, reduce(e.state, { type: ACTION.TRIM_VIEW, key, rows }, ctxFor(key)))
     },
     /** Re-derive time-dependent status for every held entry (one clock tick). */
     tick(extraCtx) {
