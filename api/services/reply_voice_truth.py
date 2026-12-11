@@ -121,9 +121,13 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             visuals = reply_claims.build_visuals(lane, built, base)
             drawn = reply_claims.run_drawn(record) if lane in ("pine", "js") else {}
             claims = reply_claims.drawn_claims(said, visuals, drawn)
+            # (dishonest claims) a rename never made, a live update over session data, a TradingView match unbacked
+            claims += reply_claims.build_fact_claims(said, lane, built, out.get("script"))
             if claims:
                 notes["drawn_claims"] = [c["kind"] for c in claims]
                 said = reply_claims.cut_claims(said, claims)
+            # (gallery ftd) another symbol's read is said at the timeframe it reads, every lane
+            said = reply_claims.timeframe_corrected(said, built, lane)
             fixed = reply_claims.settings_claims(said, lane, built)
             if fixed:
                 notes["settings_claims"] = len(fixed)
@@ -140,6 +144,12 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
         if items:
             notes["disclosed"] = len(items)
             said = reply_voice_disclose.with_disclosures(said, items)
+        # ⭐⭐ (communication) the reply's shape: each thing said once, no code words, the settings named on a first build
+        from api.services import reply_voice_shape
+        shaped = reply_voice_shape.shaped(said, message, lane=lane, built=built, first=first)
+        if shaped != said:
+            notes["shaped"] = True
+            said = shaped
         if said != reply:
             _said(out, said)
             if isinstance(trace, dict):

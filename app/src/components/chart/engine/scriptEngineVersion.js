@@ -490,6 +490,12 @@
  *  holds no value"), never withheld: `not na(x) and na(x[1])` now anchors on the report's session (gallery
  *  anchored-vwap-earnings had 0 values on 1,499 AAPL bars). Every other financial read keeps 'before'. Rail:
  *  latestOnlyFinancial.test.js. */
+/** NUMBER PENDING = (fix/request-input-value) A STATE-COLOURED `bgcolor` WHOSE STATE READS ANOTHER SYMBOL'S REQUEST IS
+ *  PAINTED (gallery market-direction-ftd painted 0 bars): BG-STATE's run read (`runtimeObjectValues`, the pane lane)
+ *  is supplied its requests from the chart's other-symbol cache, as a runtime document's run is (the object door's
+ *  master lane still refuses them); and a scalar input read inside a request's value (`input.int/float/bool/string`,
+ *  a literal default) is its settled value, not `runtime:input-state`. Rail: builder/memberPane/bgStateRequest.test.js
+ *  (every bar's colour against the state recomputed by hand from the requested bars). */
 /** NUMBER PENDING = (feat/lower-tf-1-30) TWO CAPTURED WALLS WIRED. (1) LOWER-TF "1" AND "30" BELOW A DAILY CHART ARE
  *  WITNESSED (vw-lower-tf-1-30-spy-1d-2026-10-02; `LOWER_TF_CODE_WITNESS`): M02/M03 641 bars compared, M04/M05 23, every
  *  bar equal, the rest withheld by name. Where the store's window is unmeasured the read still refuses as

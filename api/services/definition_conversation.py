@@ -73,6 +73,7 @@ from api.services import presentation_schema
 from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read against the final build, every lane
+from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -1933,7 +1934,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  `reply` is shown to the member as your words; the read-back of the indicator is "
     "computed separately from the RESULT. Keep it to at most four short sentences of "
     "plain English: no formula syntax unless the member used it, no internal names, "
-    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + "\n"
+    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + " " + reply_voice_shape.REPLY_SHAPE_RULE + "\n"
     + READ_BACK_TIMING_RULE +
     "\n"
     "SOURCE OF TRUTH AND DATA\n"

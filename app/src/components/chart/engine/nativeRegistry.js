@@ -2947,6 +2947,9 @@ function withRuntimeColours(def, out, bars, inputs, ctx) {
     refuse('runtime:not-loaded')
   } else {
     const v = fn(runSpecOf(rc, def), bars, {
+      // ⭐⭐ (2026-12-11) the chart's other-symbol context (`secondary`, `exchangeOf`, …): the pane lane's run is
+      // supplied its requests from it (`runtimeColumns.js::runtimeObjectValues`), as a runtime document's run is
+      ...(ctx || {}),
       tf: ctx && ctx.tf,
       symbol: ctx && ctx.symbol,
       newestBarIsForming: ctx && ctx.newestBarIsForming,

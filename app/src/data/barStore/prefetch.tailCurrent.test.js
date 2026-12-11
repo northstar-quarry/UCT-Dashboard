@@ -79,9 +79,17 @@ async function boot(mode, { visible = () => true, random = () => 0, packIngestin
     return p
   }
   const timers = []
-  const setTimer = (fn, ms) => { timers.push(ms); return setTimeout(fn, ms) }
+  // (2026-12-11, #4776) `tailTimers`: every delay but the neighbour trim's. Its hysteresis (prefetch createNeighborHold
+  // `trimPass`: NEIGHBOR_TRIM_AFTER_MS out of the deep rows) arms ONE one-shot timer of its own per hold, cleared and re-armed
+  // at each press; no ask, no herd. Told apart by the function that armed it (its delay can equal TAIL_RETRY_MS).
+  const tailTimers = []
+  const setTimer = (fn, ms) => {
+    timers.push(ms)
+    if (!/\btrimPass\b/.test(new Error().stack || '')) tailTimers.push(ms)
+    return setTimeout(fn, ms)
+  }
   return {
-    server, store, P, timers, live,
+    server, store, P, timers, tailTimers, live,
     pf: P.createPrefetch({ store, tickerMeta: () => {}, extended: () => false, visible, random, setTimer, ...(packIngesting ? { packIngesting } : {}) }),
   }
 }
@@ -282,20 +290,21 @@ describe('review of #2619, MEDIUM-2: the timer runs only while the member naviga
     const w = await boot('closed', { visible: () => vis })
     await warmAll(w, ['AAA', 'BBB'], '1')
     const hold = w.pf.createNeighborHold()
-    let n0 = w.timers.length
+    // (2026-12-11, #4776) the tail's timers: every timer but the neighbour trim's one-shot (boot `tailTimers`)
+    let n0 = w.tailTimers.length
     navigate(hold, ['AAA', 'BBB'], '1', ['AAA', 'BBB'])
-    expect(w.timers.length - n0).toBe(0)                       // hidden: nothing armed
+    expect(w.tailTimers.length - n0).toBe(0)                   // hidden: nothing armed
     vis = true
-    n0 = w.timers.length
+    n0 = w.tailTimers.length
     press(hold, ['AAA', 'BBB'], '1', ['AAA', 'BBB'])
-    expect(w.timers.length - n0).toBe(1)                       // (control) visible: one timer, the boundary
+    expect(w.tailTimers.length - n0).toBe(1)                   // (control) visible: one timer, the boundary
     vis = false                                                // hidden before that boundary
-    n0 = w.timers.length
+    n0 = w.tailTimers.length
     const before = w.server.calls.length
     await tick(13_000)                                         // the boundary fires into a hidden app
     await w.server.drain()
     expect(w.server.calls.length - before).toBe(0)
-    expect(w.timers.length - n0).toBe(0)                       // ...and arms nothing after it
+    expect(w.tailTimers.length - n0).toBe(0)                   // ...and arms nothing after it
     hold.clear()
     w.store.dispose()
   })
