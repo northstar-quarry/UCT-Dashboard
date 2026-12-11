@@ -158,6 +158,17 @@ export function boardHiddenNow(vis) {
   return !!vis && !!vis.layer && vis.state !== 'visible'
 }
 
+/**
+ * (2026-12-11, review of #4762, LOW 1) Is the chart on this handle one NO MEMBER SEES: a hidden double-buffer layer or chart
+ * slot, by its OWN state? The bar store lets the device's copy join a saved one only such charts hold (persist `_seen`).
+ * ⛔ Never `boardHiddenNow` (the EFFECTIVE state): every chart on a hidden kept board, or an away workspace, would count as
+ * unseen, a device read could replace the saved copy under that board's front chart, and the return could draw it as a
+ * second paint. A BOARD's own handle (`kept`) is never unseen: a chart on it is its front chart.
+ */
+export function layerOwnHidden(vis) {
+  return !!vis && !!vis.layer && !vis.kept && vis.ownState !== 'visible'
+}
+
 /** The pause gate of an adaptive frame loop on this board (adaptiveFrameLoop.js `gate`), or null (no layer handle). */
 export function boardLoopGate(vis) {
   if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return null
@@ -221,7 +232,11 @@ export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hidde
 // row (or the keystroke that named it) is followed ~100 ms later by the click (or the Enter), and an input-quiet wait
 // (HIDDEN_QUIET_MS) left the layer one bar behind exactly then, so the click took a full switch instead of the flip.
 // A small catch-up costs an append; anything larger keeps every rule above (input quiet, the gap).
-export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null, sameAsShown = null, smallFromShown = null } = {}) {
+// ⭐ (2026-12-11, the bar store lets the device's copy join a saved one only a hidden layer holds: persist `_seen`)
+// `promptChange`: is the store's change since the data the chart last rendered one the layer must draw BEFORE the next press
+// (useBarSnapshot: a saved copy turned the device's)? Such a change is run as a re-target's first pass (`promptUntil`): its
+// own task once the page is input-quiet, never after the gap, so the press that follows finds the layer current and flips.
+export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null, sameAsShown = null, smallFromShown = null, promptChange = null } = {}) {
   if (!vis || !vis.current) return forwardWhileShown(vis, notify, catchUp)
   let cancel = null
   // when this feed's last RATE-LIMITED re-render started. ⛔ (review of #3744, F3) a prompt run and a press's flush do
@@ -243,7 +258,8 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // (review of #2918, LOW 1) a disposed slot (still mounted, about to go) schedules no idle re-render
     if (vis.state === 'disposed') return
     if (!boardHiddenNow(vis)) { notify(...args); return }
-    const promptNow = Number.isFinite(vis.promptUntil) && _hiddenNow() < vis.promptUntil
+    let promptNow = Number.isFinite(vis.promptUntil) && _hiddenNow() < vis.promptUntil
+    if (!promptNow && typeof promptChange === 'function') { try { promptNow = promptChange() === true } catch { promptNow = false } }
     let smallNow = false
     if (vis.hot === true && typeof smallFromShown === 'function' && !awayNow(vis) && !keptCurrentNow(vis)) {
       try { smallNow = smallFromShown() === true } catch { smallNow = false }

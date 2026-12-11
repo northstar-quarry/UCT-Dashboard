@@ -339,6 +339,8 @@ const _defaultIdle = (fn) => {
  * @param {object|null} [o.device]  the on-device bar store (deviceStore/source: {peek, read}); default
  *   = the app's, which is null while its switch (localStorage 'uct.deviceStore') is off
  * @param {(key:string)=>boolean} [o.onScreen]       a chart shows `key` (index.js: a subscriber's life cycle runs)
+ * @param {(key:string)=>boolean} [o.shown]          ...and one that is SEEN: a subscriber that is not a hidden layer's (index.js;
+ *                                                   default `onScreen`). What `_savedWm` / `_savedHeld` ask: `_seen`
  * @param {(key:string)=>boolean} [o.answerPending]  a server request for `key` is on its way (network.inflight)
  * @param {() => number} [o.lastInput]  ms of the page's last press or text input (the quiet gate's clock; tests pass theirs)
  * @param {() => number} [o.pressNow]   now, on `lastInput`'s clock: the PC's, as lib/pressClock's. ⛔ Never `now`, the server's
@@ -349,7 +351,7 @@ const _defaultIdle = (fn) => {
 export function createPersist({
   registry, io = null, debounceMs = PERSIST_DEBOUNCE_MS, idle = _defaultIdle, now = () => Date.now(), stamp = now,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), device = undefined,
-  onDeviceKill = null, onScreen = null, answerPending = null,
+  onDeviceKill = null, onScreen = null, answerPending = null, shown = onScreen,
   steady = now,   // the steady clock (lib/serverClock steadyNow): how long ago
   lastInput = _lastPressOrInput, pressNow = () => Date.now(), quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
 } = {}) {
@@ -419,8 +421,20 @@ export function createPersist({
    */
   const _savedWm = (s) => {
     if (!s || !(s.tf === 'W' || s.tf === 'M') || s.restSeen || s.source === 'device' || _empty(s)) return false
-    try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
+    return !_seen(s.key)
   }
+  /**
+   * ⭐ (2026-12-11, a sweep after hours with the W / M packs on: 85 switches painted partly from the device and were still
+   * slow, 27 of them because the device's good copy was never ASKED, a saved copy holding the key) "A CHART SHOWS IT" MEANS
+   * A MEMBER CAN SEE IT. The rule exists so a copy on screen is never replaced under the member (a second paint). A hidden
+   * double-buffer layer holds the row ahead (set on a row's press, or as a ticker is typed) and is seen by nobody, so it
+   * shuts no device read out: its subscribe's own read (index.js `_start`, urgent) joins the copy while the layer is
+   * hidden, long before the press; the layer draws the joined copy at once, its feed marking a saved copy turned the
+   * device's as PROMPT (useBarSnapshot `promptChange`, boardVisibility.forwardWhileCurrent), and the press flips to it. A key
+   * a shown chart holds too is seen (index.js counts `shown` per key, the hidden layers' subscriptions left out).
+   * (Every other "a chart holds it" rule here, `_joinWaits` and the answer's own, still counts hidden layers: `onScreen`.)
+   */
+  const _seen = (key) => { try { return !!(shown && shown(key) !== false) } catch { return true } }
   /**
    * ⭐ (2026-12-09, the whole-feed ledger's biggest miss bucket, "local copy held", 29 records: `LATE MWG 60 idb ... 5
    * commit+92ms rest/ext:ok pre=held:idb gate=route:prepare`) A SAVED COPY THE SWITCH VOUCHES IS BEHIND. A stamped saved
@@ -434,7 +448,7 @@ export function createPersist({
    */
   const _savedHeld = (s) => {
     if (!s || s.restSeen || s.source === 'device' || _empty(s) || !isIntradayTf(s.tf)) return false
-    try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
+    return !_seen(s.key)
   }
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
   /**
