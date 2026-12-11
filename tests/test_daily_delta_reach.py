@@ -96,6 +96,39 @@ def test_every_month_since_is_there_and_whole(vendor, months):
         assert got[0]["v"] == 100 * days
 
 
+@pytest.fixture(params=range(7))
+def weekday(request, monkeypatch):
+    """Today, for each day of a week: what a delta asks for must not hang on the day the tests run."""
+    today = datetime(2026, 12, 7) + timedelta(days=request.param)
+
+    class _Clock(datetime):
+        @classmethod
+        def utcnow(cls):
+            return today
+    monkeypatch.setattr(bars_fetch, "datetime", _Clock)
+    return today
+
+
+@pytest.mark.parametrize("back", range(8, 16))
+def test_it_asks_from_the_newest_bar_held_itself(vendor, weekday, back):
+    held = weekday - timedelta(days=back)
+    bars_fetch._delta_daily("XLP", int(held.strftime("%Y%m%d")))
+    assert vendor[0][0] <= held.strftime("%Y-%m-%d")
+
+
+@pytest.mark.parametrize("weeks", range(5))
+def test_it_asks_from_the_monday_of_the_newest_week_held(vendor, weekday, weeks):
+    friday = weekday + timedelta(days=(4 - weekday.weekday()) % 7 - 7 * weeks)
+    bars_fetch._delta_weekly("XLP", int(friday.strftime("%Y%m%d")))
+    assert vendor[0][0] <= (friday - timedelta(days=4)).strftime("%Y-%m-%d")
+
+
+def test_a_fresh_weekly_asks_for_fourteen_days_as_before(vendor, weekday):
+    friday = weekday + timedelta(days=(4 - weekday.weekday()) % 7 - 7)
+    bars_fetch._delta_weekly("XLP", int(friday.strftime("%Y%m%d")))
+    assert vendor[0][0] == (weekday - timedelta(days=14)).strftime("%Y-%m-%d")
+
+
 @pytest.mark.parametrize("last", [None, "", "nonsense", 0])
 def test_a_key_that_cannot_be_read_asks_the_usual_days(last):
     assert bars_fetch._delta_days(last, 10) == 10
@@ -135,6 +168,15 @@ def thin(monkeypatch, store):
     got["want"] = lambda back: [b["t"] for n, b in sorted(m.items(), reverse=True) if n <= back] + [
         y[n]["t"] for n in all_[-2:]]
     return got
+
+
+@pytest.mark.parametrize("ohlc, v, none", [
+    ((2.0, 2.0, 2.0, 2.0), 0, True), ((2.0, 2.0, 2.0, 2.0), None, True),
+    ((2.0, 2.0, 2.0, 2.0), 100, False),                          # it traded, at one price
+    ((2.0, 2.1, 2.0, 2.0), 0, False),                            # it moved: a volume Yahoo has not got yet
+])
+def test_a_day_without_trades(ohlc, v, none):
+    assert bars_fetch._no_trade({**dict(zip("ohlc", ohlc)), "v": v}) is none
 
 
 @pytest.mark.parametrize("back", [8, 60, 300])
@@ -240,6 +282,7 @@ def test_weeks_and_months_too(vendor, store, monkeypatch, tf, delta, close, whol
     got = getattr(bars_fetch, delta)("XLP", int(newest.replace("-", "")))
     assert (got[0]["t"] < _day(5000).strftime("%Y-%m-%d")) is whole
     assert whole or got[0]["t"] == newest
+    assert all(b["t"] in keys for b in got if b["t"] >= keys[0]), "weeks stay weeks, months months"
 
 
 # ── the live poll ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -289,8 +332,15 @@ def test_they_are_told_once_a_day_well_after_the_open(store, monkeypatch, hour, 
     assert q.qsize() == int(told) and (not told or q.get() == ("behind", 20261210, [("XLP", 20260504)]))
 
 
-def test_nothing_is_told_before_a_poll_has_rows(store):
-    bls._report_behind(None, {}, {})
+def test_nothing_is_told_before_a_poll_has_rows(store, monkeypatch):
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.replace(hour=15)
+    monkeypatch.setattr(bls, "datetime", _Clock)
+    told = {}
+    bls._report_behind(None, {}, told)
+    assert told == {}, "...and the day is not used up by it"
 
 
 def test_each_gets_the_long_delta_from_the_bar_before_todays_and_no_chart_waits_for_it(reach, monkeypatch):
