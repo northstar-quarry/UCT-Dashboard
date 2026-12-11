@@ -386,10 +386,33 @@ export function timeInputDefaultOf(node, lookup, opts = {}) {
   return why ? { skip: why } : r
 }
 
-/** The one default form a capture holds: an RFC 2822 date string, minutes, zone written `+0000`. */
+/** ⭐⭐ RULING-0927 r3 (2026-12-10) — THE DATE-STRING DEFAULTS A CAPTURE HOLDS, each read by `timestampOfDateString`
+ *  to the value TradingView read (`docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`):
+ *    · `"D MMM YYYY"`, `"D MMM YYYY hh:mm"` with NO zone: GMT+0, not the exchange's (Q-D1,
+ *      `vw-input-time-default-spy-1d-2026-12-10` / `-spy-15-`: "20 Feb 2020" 00:00Z, "20 Feb 2020 15:30" 15:30Z);
+ *    · `"YYYY-MM-DD"` (Q-D1, same captures) and `"YYYY-MM-DDThh:mm:ss"` (Q-D4, `vw-input-time-forms-str-spy-1d-`): GMT+0;
+ *    · `"D MMM YYYY hh:mm[:ss] +hhmm"` and the short `+hmm` (`+0000`, `+0530`, `+530`: T16, Q-D2, Q-D4; `-hhmm` unwitnessed);
+ *    · `"D MMM YYYY hh:mm[:ss] GMT±h[h]"`, the NATURAL sign (`GMT+10` = UTC+10, `GMT-5` = UTC-5; Q-D2, Q-D4).
+ *  A literal millisecond count is witnessed too (`vw-input-time-forms-ms-spy-1d-`), and served by `constTimeOf`.
+ *  ⛔ Every other spelling (a named zone, `Z`, an ISO offset, a weekday, a space-separated ISO time) refuses by name. */
+const RFC_DATE = '\\d{1,2} [A-Z][a-z]{2} \\d{4}'
+export const WITNESSED_TIME_DEFAULTS = Object.freeze([
+  new RegExp(`^${RFC_DATE}$`),
+  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}$`),
+  // a numeric offset is witnessed EAST only (`+0000`, `+0530`, `+530`); `-hhmm` waits for a capture
+  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? \\+\\d{3,4}$`),
+  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
+  /^\d{4}-\d{2}-\d{2}$/,
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/,
+])
+/** Is `text` a date-string default written in a witnessed form? */
+export const witnessedTimeDefault = (text) => typeof text === 'string' && WITNESSED_TIME_DEFAULTS.some((re) => re.test(text))
+/** (kept for its readers) the T16 form, the first one captured */
 export const WITNESSED_TIME_DEFAULT = /^\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2} \+0000$/
-const TIME_NEEDS_CAPTURE = ' — no capture holds this form yet (RULING-0927 r1, '
-  + '`docs/pine/capture-queue-2026-09-27.md`); the one captured form is `timestamp("D MMM YYYY hh:mm +0000")`'
+const TIME_NEEDS_CAPTURE = ' — no capture holds this form yet (RULING-0927 r1, widened by r3: '
+  + '`docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`); the captured forms are '
+  + '`"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"`, `"D MMM YYYY hh:mm[:ss] +hhmm"` '
+  + 'and `"D MMM YYYY hh:mm[:ss] GMT+h"`'
 export const TIME_CONFIRM_SKIP = 'it asks the member to pick the time on the chart (`confirm = true`), so the '
   + "author's default is not what TradingView runs" + TIME_NEEDS_CAPTURE
 
@@ -403,9 +426,11 @@ function terminalTimeNode(v, lookup) {
   return v
 }
 
-/** ⭐⭐ ENGINE 84 (C1) — THE ZONES `timestamp(timezone, …)` NAMES THAT ARE UTC ITSELF: no offset, so
- *  no sign to read (the sign of `GMT+N` is CR-S1's, queued). */
-const UTC_ZONE_NAMES = /^(?:UTC|GMT)$/
+// ⚰️ ENGINE 84 (C1) served `timestamp("UTC" | "GMT", year, …)`; RULING-0927 r3 withdrew it (TradingView does not compile it).
+/** Why `timestamp(timezone, …)` as a time input's default is refused: TradingView does not compile it. */
+export const TIME_TZ_ARG_SKIP = 'its default is `timestamp(timezone, year, …)`, which TradingView does not compile as an '
+  + '`input.time` default (RULING-0927 r3, `docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/batch-results/'
+  + 'vw-input-time-forms-tzarg-spy-d.json`)'
 
 /** Why a READABLE default is still not served (null when it is the captured form, or a form the reference
  *  alone settles).
@@ -421,13 +446,16 @@ const UTC_ZONE_NAMES = /^(?:UTC|GMT)$/
 function unwitnessedTimeDefault(v) {
   if (literalNumber(v) !== null) return null
   const args = v && v.type === 'call' && v.name === 'timestamp' ? (v.args || []).filter((a) => a && !a.name) : []
-  if (args.length >= 6 && args[0].value && args[0].value.type === 'string' && UTC_ZONE_NAMES.test(args[0].value.value.trim())) {
-    return null
-  }
+  // ⛔⛔ RULING-0927 r3 (2026-12-10): `timestamp(timezone, year, …)` — even `"UTC"` — is a COMPILE ERROR on TradingView
+  // as an `input.time` default (`batch-results/vw-input-time-forms-tzarg-spy-d.json`, `-zones-tzarg-`): no script
+  // TradingView runs has one, so it is refused by name with that witness (engine 84's UTC carve-out is withdrawn).
+  if (args.length >= 2 && args[0].value && args[0].value.type === 'string') return TIME_TZ_ARG_SKIP
+  // (the named spelling, `timestamp(timezone = "UTC", year = …)`, is the same call)
+  if (v && v.type === 'call' && v.name === 'timestamp' && (v.args || []).some((a) => a && a.name === 'timezone')) return TIME_TZ_ARG_SKIP
   if (args.length >= 5 && literalNumber(args[0].value) !== null) return null
   if (args.length === 1 && args[0].value && args[0].value.type === 'string') {
     const text = args[0].value.value
-    return WITNESSED_TIME_DEFAULT.test(text)
+    return witnessedTimeDefault(text)
       ? null
       : `its default \`timestamp("${text}")\` is not written in the captured form` + TIME_NEEDS_CAPTURE
   }
@@ -668,7 +696,16 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   // ⭐⭐ PICK ON THE CHART — `confirm = true`: no default is offered (TradingView never runs one,
   // Q-D5); the member's picked value is the setting, and until there is one the run waits.
   const pick = pickOf(node)
-  if (pick) return { spec: { key: name, type: pick === 'time' ? 'time' : 'float', label: titleOf(), pick } }
+  if (pick) {
+    const spec = { key: name, type: pick === 'time' ? 'time' : 'float', label: titleOf(), pick }
+    // the census's question only (`runtimePickDefaultsOf`): what the author's default would hand the run
+    if (opts.pickDefaults === true) {
+      const stripped = { ...node, args: withoutConfirm(node.args) }
+      const v = pick === 'time' ? timeInputDefaultOf(stripped, lookup) : { ms: literalNumber(def) }
+      if (!v.skip && v.ms !== null && v.ms !== undefined) spec.authorDefault = v.ms
+    }
+    return { spec }
+  }
   if (isTimeInputCall(node)) {
     const r = timeInputDefaultOf(node, lookup)
     return r.skip ? { skip: r.skip } : { spec: { key: name, type: 'time', default: r.ms, label: titleOf() } }
@@ -754,6 +791,24 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
     }
   }
   return { spec }
+}
+
+/** A call's arguments without its `confirm` (named, or positional index 5). */
+function withoutConfirm(args) {
+  const list = Array.isArray(args) ? args : []
+  const positional = list.filter((a) => a && !a.name)
+  return list.filter((a) => !(a && a.name === 'confirm') && !(a && !a.name && positional.indexOf(a) === 5))
+}
+
+/** ⭐ PICK ON THE CHART — the coverage census's question (`coverageMapDoorCensus.measure.test.js`): the value each
+ *  `confirm = true` input's AUTHOR default would hand the run, `{key: value}` (a time default this module cannot
+ *  read exactly is left out). Never a member's value: a member's run waits for the pick (`runtime:awaiting-pick`). */
+export function runtimePickDefaultsOf(source) {
+  const out = {}
+  for (const s of runtimeInputSpecsOf(source, { pickDefaults: true }).specs) {
+    if (s.pick && s.authorDefault !== undefined) out[s.key] = s.authorDefault
+  }
+  return out
 }
 
 /** The script's literal `name = input.*(…)` settings, in source order, as `defSchema`

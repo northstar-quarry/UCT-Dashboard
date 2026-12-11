@@ -83,6 +83,7 @@ import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount } from '../../com
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
+import { packsSkipped } from '../../lib/lightPacks'
 import { prefetchTickerMeta as _defaultTickerMeta } from '../../hooks/useTickerMeta'
 import {
   _packStillIngesting, URGENT_MAX_PER_CALL, GRID_WARM_TFS, listPrewarmDisabled, _typedCachePaints,
@@ -110,6 +111,8 @@ export const PREPARED = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UN
 // handoff waited on a lane-held warm request and the candles came 546-1,180 ms after the key,
 // while keys the store judged `context` painted in ~30 ms. `provisional` (a local-only copy
 // behind the frontier) stays out: that is the legacy handoff's rule too (`seriesDisplayable`).
+/** (2026-12-10) The backstop of a switch's pin (pinForSwitch): past the longest a switch is held (its 4 s guard, and the grace). */
+export const SWITCH_PIN_MS = 8000
 export const HANDOFF_PAINTS = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
 /** The most linked charts' keys a typed warm fetches beside its own (_fetchLinked): a board's linked group is 2-4 charts. */
 export const LINKED_TYPED_MAX = 3
@@ -461,7 +464,8 @@ function _dailySeedable(sym) {
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
   const tickerMeta = o.tickerMeta ?? _defaultTickerMeta
-  const packIngesting = o.packIngesting ?? _packStillIngesting
+  // (may the daily pack still be on its way, so that a ticker it lacks says nothing? On a browser it never reaches, always)
+  const packIngesting = o.packIngesting ?? (() => packsSkipped() || _packStillIngesting())
   const extended = o.extended ?? viewShowExtended
   // ⭐ (2026-11-25) THE SERVER'S CLOCK (lib/serverClock.js): every roll and bucket decision below reads it, never the
   // member's own clock (6 s slow on the session-open test PC: copies a closed bar short painted in the key task).
@@ -973,7 +977,10 @@ export function createPrefetch(o = {}) {
     const close = closedSessionCloseUnix(sec, true)
     return Number.isFinite(close) && at < close * 1000 && tail < close - HOUR
   }
+  /** Bars missing before or after the regular session, under the live candle, in a view that draws them (reducer `extGapFrom`)? */
+  const _extGap = (s, ext) => ext && !!s && s.extGapFrom != null && s.deviceRows !== true
   function _behindClock(key, s, showExtended) {
+    if (_extGap(s, _viewExt(key, showExtended))) return true
     const n = _bucketsBehind(key, s, showExtended)
     if (n < 1) return _extHourBehind(key, s, showExtended)
     return !_ownGrace(key, s, n, showExtended)
@@ -1468,6 +1475,10 @@ export function createPrefetch(o = {}) {
   function _localPaints(s, tf, showExtended) {
     if (!s || s.restSeen || !isIntradayTf(normTf(tf))) return false
     if (_deviceRefusal(s, showExtended)) return false
+    // ⛔ (2026-12-10: MRVL, NEM 1h from the lake, SNOW 1h from a saved copy, 8 - 60 bars short inside the view) the live feed's
+    // forming candle is not this copy's newest bar while bars are missing before it, or when it is all there is
+    if (s.deviceRows !== true && (s.liveGapFrom != null || !s.bars.length)) return false
+    if (_extGap(s, extOf(showExtended))) return false
     const rows = s.developing ? [...s.bars, s.developing] : s.bars
     const lastT = rows.length ? rows[rows.length - 1].t : null
     return isCacheCurrentForView(rows, lastT, normTf(tf), { session: extOf(showExtended) ? 'extended' : 'rth', nowMs: now() })
@@ -1968,6 +1979,18 @@ export function createPrefetch(o = {}) {
 
   /** ...and while it holds, THE bars request for that key, now (the chart's own when it is shown, which then joins it): the
    *  prepare's request, at `visible` rank, never a warm. Resolves with the snapshot; never rejects. */
+  /** The copy held of the chart a switch is about to show stays held until it does (registry `pinFor`): the release, or null. */
+  function pinForSwitch(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return key && S().peek(key) ? S().registry?.pinFor?.(key, SWITCH_PIN_MS) ?? null : null
+  }
+
+  /** (diagnostics) the bars the store holds now: `held` no budget may drop (a chart or a pin on them), `idle` it may, of `budget`. */
+  function barsNow() {
+    const r = S().registry, s = r.stats()
+    return { held: s.held, idle: s.bars - s.held, keys: s.keys, budget: r.limits().barBudget }
+  }
+
   function askForDisplay(sym, tf, { showExtended, viewWindow = null, signal = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return Promise.resolve(null)
@@ -2645,11 +2668,13 @@ export function createPrefetch(o = {}) {
     for (const tf of tfs) prefetchBarsToIDB(list, tf)
   }
 
-  /** Multi-Chart grid: every cell × every tf at `grid` (shares the lane's slots). */
+  /** Multi-Chart grid: every cell × every tf, behind everything else in the lane.
+   *  ⛔ (2026-12-10) It asked at `grid`, up to 64 `&warm=1` origin reads in arrival order through the lane's two slots, so
+   *  the timeframes of the cell being worked in (useWorkedCellWarm, `grid`) waited behind all of them. */
   function prefetchGridWarm(tickers) {
     if (!tickers?.length) return
     const list = [...new Set(tickers.filter(Boolean))].slice(0, SCAN_WARM_CAP)
-    for (const tf of GRID_WARM_TFS) _many(list, tf, 'grid', { warm: true })
+    for (const tf of GRID_WARM_TFS) _many(list, tf, 'background', { warm: true })
   }
 
   /**
@@ -3618,7 +3643,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3675,6 +3700,8 @@ export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sy
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
+export function barsNow() { return _f().barsNow() }
+export function pinForSwitch(sym, tf, opts = {}) { return _f().pinForSwitch(sym, tf, opts) }
 export function askForDisplay(sym, tf, opts = {}) { return _f().askForDisplay(sym, tf, opts) }
 /** Does the chart of (sym, tf) say "no data" now (the server's word, or the build's proof)? (createPrefetch `noDataNow`) */
 export function noDataNow(sym, tf, opts = {}) { return _f().noDataNow(sym, tf, opts) }

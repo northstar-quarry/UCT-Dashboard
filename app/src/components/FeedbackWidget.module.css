@@ -100,3 +100,16 @@
     display: none !important;
   }
 }
+
+/* What kind of feedback (2026-12-10): the team sorts the inbox by it, and the prompt below adapts. */
+.kinds { display: flex; flex-wrap: wrap; gap: 5px; }
+.kind {
+  min-height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid rgba(248, 247, 243, .08);
+  background: rgba(248, 247, 243, .05); color: #c9c6be; font: 600 11.5px var(--font-sans); cursor: pointer;
+}
+.kind:hover { background: rgba(248, 247, 243, .1); color: #f8f7f3; }
+.kind:focus-visible { outline: 2px solid rgba(248, 247, 243, .45); outline-offset: 1px; }
+.kindOn { border-color: var(--ut-gold); color: #f8f7f3; }
+@media (max-width: 1024px) {
+  .kind { min-height: var(--tap-min, 44px); }
+}

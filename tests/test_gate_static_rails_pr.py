@@ -207,7 +207,9 @@ def test_a_failure_note_is_not_a_check_and_a_nameless_command_is_refused():
 # drift from the gate's, "green in the queue" stops meaning "green in the gate", which is the whole point.
 QUEUE, QUEUE_PR, QUEUE_CHECK = "gate-rails-queue.yml", "gate-rails-queue-pr.yml", "merge queue gate rails"
 #: queue job -> the gate job it must equal in every key below
-QUEUE_MIRRORS = {"engine": "whole-app-engine-rails", "bars": "bars-rails"}
+QUEUE_MIRRORS = {"engine": "whole-app-engine-rails", "bars": "bars-rails",
+                 # 2026-12-10: the door rails (tools/door_gate_rails.py), run when a commit changes a door path
+                 "door": "door-rails"}
 QUEUE_SAME_KEYS = ("runs-on", "timeout-minutes", "env", "steps")
 
 
@@ -275,6 +277,7 @@ def test_the_queue_runs_the_gates_engine_and_bars_jobs_exactly_and_one_verdict_n
     q = _doc(QUEUE)["jobs"]
     assert "tools/ci_whole_app_rails.py --print-list" in str(q["engine"]["steps"])
     assert "tools/bars_gate_rails.py" in str(q["bars"]["steps"])
+    assert "tools/door_gate_rails.py --changed" in str(q["door"]["steps"])
 
 
 def test_the_queue_judge_names_each_kind_of_drift():
