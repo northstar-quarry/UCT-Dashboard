@@ -490,8 +490,9 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
         acc = {"flags": [], "probes": [], "counted": {}}
         packs = []
         for label, tf, entry in pack_entries(main, eth):
-            if stop():
-                packs.append({"pack": label, "tf": tf, "cut": "before"})
+            why = stop()
+            if why:
+                packs.append({"pack": label, "tf": tf, "cut": why, "compared": False})
                 continue
             data = _pack_bytes(get, entry)
             if data is None:
