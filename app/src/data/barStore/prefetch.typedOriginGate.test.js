@@ -5,6 +5,7 @@
 //   G2 a gate cancelled (the text moved on): nothing asked, ever, and the warm says 'held'
 //   G3 CONTROL: no gate: asked at once, as before
 //   G4 an intraday warm waiting on ANOTHER text's gate (typed through and back) is replaced by this text's
+//   G6 (2026-12-12) the typed key's lake frame is joined BEFORE the gate opens (an edge read), never after it only
 //   G5 (review of #4848, L1) the companions a superseded slot deferred are never told when its gate opens
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -39,7 +40,7 @@ async function boot() {
   const mem = await import('../../utils/barsMemCache')
   const told = []
   legacy.registerSymbolWarmer((syms, tf) => told.push([syms.join(), String(tf)]))
-  return { pf, mem, told, srv }
+  return { pf, mem, told, srv, store }
 }
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
 const HELD = [
@@ -125,5 +126,21 @@ describe('the typed warm asks the origin once its text held', () => {
     g2.open()
     await tick(50)
     expect(w.told.filter((t) => t[0] === 'AA' && t[1] === '30'), 'told once, by the live slot').toHaveLength(1)
+  })
+
+  it('G6 the lake frame of the typed key joins before the gate opens: the edge read never waits for the text to hold', async () => {
+    const w = await boot()
+    w.mem.memPut('AA', 'D', HELD)
+    const seeded = []
+    w.store.lakeCarries = () => true
+    w.store.lakePending = () => true
+    w.store.lakeSeed = (key) => { seeded.push(key); return Promise.resolve(true) }
+    const g = gate()
+    w.pf.warmTypedSymbol('aa', '30', { originGate: g.promise })
+    await tick(200)
+    expect(barsOf(w, 'AA', '30'), 'NON-VACUITY: the gate still holds the origin').toEqual([])
+    expect(seeded.filter((k) => /^AA_30/.test(k)).length, 'the lake frame joined before the gate opened').toBeGreaterThan(0)
+    g.cancel()
+    await tick(50)
   })
 })

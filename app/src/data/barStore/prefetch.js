@@ -3579,6 +3579,11 @@ export function createPrefetch(o = {}) {
       // after Enter (owner board: 51-110 ms, the newest lake piece landing late), so a short copy is now asked from the
       // server too, here, like a ticker with no copy at all: by Enter its answer covers the view and the switch paints it.
       if (!behind && _localPaints(s0, fetchTf(String(tf))) && _viewRows(s0, key, extOf(undefined)) >= COVER_ROWS) { _joinLake(key, null, ownFrame); return 'cache' }
+      // ⭐ (2026-12-12, the 1m typed misses of the 12-11 sweep: 10 of 38 switched the normal way, the typed name not on the
+      // layers by Enter) ITS FRAME'S LAKE ROWS JOIN NOW, BEFORE ANY ORIGIN WAIT: an edge read the gate never held, which
+      // made them wait for the text to hold and the origin's answer. The rows the view draws are then held while the member
+      // still types (the early name and the flip read them: covers), and the join after the answer below finds them done.
+      if (originGate && typed === mine && S().lakePending?.(key)) _joinLake(key, null, ownFrame)
       // ⭐ (2026-12-11, typed-switch requests on live production) THE ORIGIN ONCE THE TEXT HELD (`originGate`, SymbolSearch:
       // TYPED_ORIGIN_HOLD_MS still, or Enter): a prefix typed through gets the device's copy and the edge's pieces only
       if (originGate) {
