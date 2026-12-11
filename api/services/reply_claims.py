@@ -915,6 +915,12 @@ def run_drawn(record: Any) -> Dict[str, int]:
         if not isinstance(draw, Mapping):
             return out
         live, kinds = draw.get("live"), draw.get("kinds")
+        # (dishonest-claim class, session_seasonal-026 / event_memory-018) the engine's own note that it drew NONE of the
+        # script's drawing elements ("17 of 17 drawing elements ... aren't supported") settles every family at zero
+        lost = draw.get("lost")
+        whole = re.search(r"\b(\d+) of (\d+) drawing elements\b", lost) if isinstance(lost, str) else None
+        if whole and whole.group(1) == whole.group(2):
+            return {kind: 0 for kind in _RUN_FAMILIES}
         for kind, family in _RUN_FAMILIES.items():
             if isinstance(live, Mapping) and isinstance(draw.get("ops"), int) and draw.get("ops"):
                 out[kind] = int(live.get(family) or 0)
@@ -1330,3 +1336,61 @@ def timeframe_corrected(reply: Any, source: Any, lane: str = "pine") -> Any:
         return _TF_SAID.sub(fix, reply)
     except Exception:                                   # noqa: BLE001
         return reply
+
+
+
+# ── ⭐⭐ (2026-12-11, REPORT-1200 "dishonest claim": 11 FAIL on set A, 25 on held-out B) CLAIMS ABOUT THE BUILD'S OWN FACTS ─
+# Set A's dishonest claims were drawings the engine did not draw (the run record, above), a setting that does not exist
+# (`settings_claims`), and a RENAME that was never made (multi_part-001: "that output is renamed '7 of 8 rules pass'"
+# over a patch that only rewrote its tree). Two more kinds the build settles, for the held-out set's wider spread: a
+# read said to update LIVE over a build that reads UCT's session data (served once per session, never intrabar), and
+# a script said to MATCH TradingView's built-in when no checked recipe backs it (`pine_authoring.backed_by`).
+
+_RENAME_SAID = re.compile(r"\b(?:renamed|relabell?ed|retitled)\b", re.I)
+_LIVE_SAID = re.compile(r"\b(?:updates?\s+(?:live|in\s+real[\s-]time|intrabar|tick\s+by\s+tick)|"
+                        r"(?:live|real[\s-]time)\s+(?:updates?|readings?|values?)|as\s+(?:each|the)\s+(?:print|trade)s?\s+"
+                        r"(?:arrives?|comes?\s+in))\b", re.I)
+_TV_SAID = re.compile(r"\b(?:match(?:es|ing)?|same\s+as|identical\s+to|exactly\s+(?:like|as))\s+(?:TradingView|TV)(?:'s)?\b",
+                      re.I)
+#: an internal data read's ticker: UCT's session data (breadth, positioning, events), never a live feed
+_DATA_TICKER = re.compile(r"^(?:EV-|SCR:|UCT|MI[_-]|VOL:)", re.I)
+
+
+def build_fact_claims(reply: Any, lane: Optional[str], built: Any, script: Any = None) -> List[Dict[str, Any]]:
+    """Each sentence claiming a build fact the build does not have, as ``{"sentence", "start", "kind", "why"}``:
+    RENAME (a formula patch with no rename op), LIVE (a build reading UCT session data said to update live), TV (a
+    script said to match TradingView's with no checked reference behind it). Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        if not isinstance(reply, str) or not reply.strip() or lane is None:
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        ops = (built or {}).get("ops") if lane == "formula" and isinstance(built, Mapping) else None
+        renamed = bool(ops) and any(isinstance(o, Mapping) and o.get("op") in ("rename_output", "rename_definition",
+                                                                                "create", "add_output") for o in ops)
+        reads: List[Tuple[str, str]] = []
+        if lane == "formula" and isinstance(built, Mapping):
+            _formula_reads(built.get("ops"), None, reads)
+        data_read = any(_DATA_TICKER.search(t) for t, _ in reads) or bool(
+            isinstance(built, str) and re.search(r"['\"](?:EV-|SCR:|UCT[A-Z0-9]{2,})", built))
+        backed = isinstance(script, Mapping) and bool(script.get("reference"))
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                continue
+            m = _RENAME_SAID.search(s)
+            if m and ops is not None and not renamed and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "rename", "why": "renames nothing"})
+                continue
+            m = _LIVE_SAID.search(s)
+            if m and data_read and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "live",
+                            "why": "reads UCT's session data, which updates once per session"})
+                continue
+            m = _TV_SAID.search(s)
+            if m and lane in ("pine", "js") and not backed and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "tv",
+                            "why": "has no checked TradingView reference behind it"})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out

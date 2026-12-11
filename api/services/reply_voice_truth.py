@@ -121,6 +121,8 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             visuals = reply_claims.build_visuals(lane, built, base)
             drawn = reply_claims.run_drawn(record) if lane in ("pine", "js") else {}
             claims = reply_claims.drawn_claims(said, visuals, drawn)
+            # (dishonest claims) a rename never made, a live update over session data, a TradingView match unbacked
+            claims += reply_claims.build_fact_claims(said, lane, built, out.get("script"))
             if claims:
                 notes["drawn_claims"] = [c["kind"] for c in claims]
                 said = reply_claims.cut_claims(said, claims)
