@@ -348,6 +348,10 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
             fy, fq = placed.get("fiscal_year"), placed.get("fiscal_quarter")
             if not fy or not fq:
                 continue
+            # A quarter that has not ended has no result (CorVel: a December quarter "reported" by
+            # Finnhub on the 10th, an older one under the wrong date).
+            if str(placed.get("period_end") or "") >= date.today().isoformat():
+                continue
             row = {
                 "fiscal_year": fy, "fiscal_quarter": fq,
                 "period_end": placed.get("period_end"),

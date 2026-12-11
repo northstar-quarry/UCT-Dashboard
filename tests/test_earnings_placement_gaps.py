@@ -48,9 +48,9 @@ def test_nothing_is_moved_to_a_quarter_that_has_not_ended(feed):
 
 
 def test_two_quarters_in_a_row_can_report_the_same_eps(feed):
-    fh = {"date": "2026-12-31", "date_kind": "calendar_quarter_end", "leg": "finnhub", "eps_actual": 3.91,
+    fh = {"date": "2026-09-30", "date_kind": "calendar_quarter_end", "leg": "finnhub", "eps_actual": 3.91,
           "eps_estimate": 3.89}
-    assert feed([("2026-10-28", 3.91)], [fh])(DEC) == {(2026, 3): 3.91, (2026, 4): 3.91}
+    assert feed([("2026-07-28", 3.91)], [fh])(DEC) == {(2026, 2): 3.91, (2026, 3): 3.91}
 
 
 # Albertsons: quarters of 16, 12, 12 and 12 weeks.
@@ -209,3 +209,15 @@ def test_a_row_nobody_forecast_gives_way_to_the_filing_it_contradicts(build):
                 {(2025, n): row(2025, n, 50.0, eps_basis="gaap") for n in (1, 2, 3)})
     assert {q["fiscal_quarter"]: (q["eps_actual"], q["revenue_actual"]) for q in got} == {
         1: (1.0, 50.0), 2: (9.0, 60.0), 3: (9.0, 50.5), 4: (9.0, 60.0)}
+
+
+def test_a_quarter_that_has_not_ended_has_no_result(feed, monkeypatch):
+    from datetime import date
+
+    class Tenth(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 10)
+    monkeypatch.setattr(ei, "date", Tenth)
+    fh = {"date": "2026-12-31", "date_kind": "calendar_quarter_end", "leg": "finnhub", "eps_actual": .61}
+    assert feed([("2026-11-03", .67)], [fh])(DEC) == {(2026, 3): .67}
