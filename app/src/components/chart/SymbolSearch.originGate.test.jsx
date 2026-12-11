@@ -1,6 +1,7 @@
 // (2026-12-11, typed-switch requests on live production) EVERY TEXT'S ORIGIN GATE (SymbolSearch makeOriginGate), told with
 // its intents and candidate lists: the host's typed warm asks the origin only once it opens (prefetch warmTypedSymbol).
-//   O1 a text that holds: the gate is open after TYPED_ORIGIN_HOLD_MS, not before
+//   O1 a text that holds: the gate is open after its hold, not before
+//   O1b an exact ticker opens after TYPED_ORIGIN_HOLD_EXACT_MS (70), a prefix after TYPED_ORIGIN_HOLD_MS (140)
 //   O2 the next key cancels the text's gate (false), and the next text has its own
 //   O3 Enter on the text opens its gate at once
 //   O4 the measurement key sets the holds
@@ -36,7 +37,7 @@ const gateOf = (fn, sym) => {
 describe('the typed text\'s origin gate', () => {
   it('the holds, and a gate settles once', async () => {
     expect(TYPED_ORIGIN_HOLD_MS).toBe(140)
-    expect(TYPED_ORIGIN_HOLD_EXACT_MS).toBeGreaterThan(0)
+    expect(TYPED_ORIGIN_HOLD_EXACT_MS).toBe(70)
     const g = makeOriginGate('X')
     const s = watch(g.promise)
     g.cancel(); g.open()
@@ -84,6 +85,26 @@ describe('the typed text\'s origin gate', () => {
     await wait(0)
     expect(onSymbolChange, 'NON-VACUITY: Enter opened the text').toHaveBeenCalledWith('CRBG')
     expect(s.v).toBe(true)
+  })
+
+  it("O1b an exact ticker's gate opens after TYPED_ORIGIN_HOLD_EXACT_MS (70), a prefix's after TYPED_ORIGIN_HOLD_MS (140)", async () => {
+    const { input, onTypedIntent, onTypedCandidates } = await openSearch()
+    fireEvent.change(input, { target: { value: 'crbg' } })
+    await wait(10)
+    const s = watch(gateOf(onTypedIntent, 'CRBG'))
+    await wait(TYPED_ORIGIN_HOLD_EXACT_MS + 30)
+    expect(s.v, 'an exact ticker, held 70 ms').toBe(true)
+    fireEvent.change(input, { target: { value: 'crb' } })        // no ticker: its completions' gate
+    await wait(90)
+    const last = onTypedCandidates.mock.calls.at(-1)
+    expect(last && last[0], 'the prefix told its completions').toEqual(['CRBN', 'CRBG'])
+    const p = last[1].originGate
+    expect(p, "NON-VACUITY: the prefix's candidates were told with a gate").toBeInstanceOf(Promise)
+    const s2 = watch(p)
+    await wait(0)
+    expect(s2.v, 'a prefix, ~90 ms after its key (past 70, short of 140)').toBe('pending')
+    await wait(TYPED_ORIGIN_HOLD_MS - 90 + 40)
+    expect(s2.v, 'a prefix, held 140 ms').toBe(true)
   })
 
   it('O4 the measurement key sets the holds', async () => {

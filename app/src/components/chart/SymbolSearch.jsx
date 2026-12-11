@@ -47,9 +47,10 @@ export const TYPED_CANDIDATES_K = 2
 // on the way to AMZN, and each text's top completion) HOW LONG THE TEXT MUST HOLD BEFORE THE HOST'S TYPED WARM ASKS THE
 // ORIGIN (`originGate`, told with every intent and candidate list): the device's copy and the edge's pieces go at once, the
 // server's bars, the linked charts' rows and the companions once the text held, or at Enter on it. A new text cancels it.
-// `_EXACT_`: a text that IS a ticker.
+// `_EXACT_`: a text that IS a ticker, held 70 ms (the ABBA of 2026-12-11, 1 / 4 / 8 linked charts at 90 and 135 ms a key: 140 for
+// it cost the 1-chart typist; 70 matched or beat production in every block, 4 linked at 90 ms a key 24/28 -> 28/28 within 60 ms).
 export const TYPED_ORIGIN_HOLD_MS = 140
-export const TYPED_ORIGIN_HOLD_EXACT_MS = 140
+export const TYPED_ORIGIN_HOLD_EXACT_MS = 70
 // (measurement only, the typed-switch ABBA) `localStorage['uct.typedOriginHold.measure'] = '<ms>,<exact ms>'`
 const ORIGIN_HOLD_MEASURE_KEY = 'uct.typedOriginHold.measure'
 function originHoldFor(exact) {
