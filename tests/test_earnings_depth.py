@@ -136,6 +136,7 @@ def test_the_record_carries_all_of_it(monkeypatch):
     monkeypatch.setattr(ei, "_split_basis", lambda qs: split.append(len(qs)))
     from api.services import earnings_sec
     monkeypatch.setattr(earnings_sec, "mark", lambda s, qs: qs[0].update(sales_checked="sec"))
+    monkeypatch.setattr(earnings_sec, "repair", lambda s, qs: qs[0].update(revenue_actual=105.0))
     monkeypatch.setattr(financial_statements, "get_statements", lambda s: {
         "income": {"annual": [filed(f"{yr}-12-31", 400.0, operating_income=100.0) for yr in range(y - 1, y - 6, -1)],
                    "quarterly": [filed(e, 100.0, operating_income=30.0) for e in ends]},
@@ -168,5 +169,6 @@ def test_the_record_carries_all_of_it(monkeypatch):
     assert out["summary"]["eps_beats_of"] == 12 and seen == [12]              # the recent record, not ten years
     assert out["summary"]["sales_cagr_3y_pct"] == 0.0
     assert out["quarters"][0]["sales_checked"] == "sec" and out["meta"]["sales_checked"] == 1
+    assert out["quarters"][0]["revenue_actual"] == 105.0 and out["quarters"][0]["rev_yoy_pct"] == 5.0  # repaired before growth
     assert out["estimates"][0]["ebitda_estimate"] == 44.0
     assert split == [20]

@@ -76,6 +76,53 @@ def test_a_quarter_is_marked_only_where_the_two_agree(rev, end, ok):
     assert (q.get("sales_checked") == "sec") is ok and q["revenue_actual"] == rev
 
 
+def _pair(a_end="2025-03-31", b_end="2024-12-31", rev=81058e6):
+    return [{"revenue_actual": rev, "period_end": a_end}, {"revenue_actual": rev, "period_end": b_end}]
+
+
+def test_the_copy_of_a_neighbours_sales_takes_the_figure_filed():
+    store.put(es._KIND, "XOM", {"2025-03-31": [83130e6, 2e6], "2024-12-31": [81058e6]}, 9e6)
+    qs = _pair()
+    es.repair("XOM", qs)
+    assert qs[0]["revenue_actual"] == 83130e6 and qs[0]["revenue_source"] == "sec"
+    assert qs[1]["revenue_actual"] == 81058e6 and "revenue_source" not in qs[1]
+
+
+def test_of_two_filed_revenue_lines_the_nearer_is_taken():
+    store.put(es._KIND, "XOM", {"2025-03-31": [99000e6, 83130e6]}, 9e6)
+    qs = _pair()
+    es.repair("XOM", qs)
+    assert qs[0]["revenue_actual"] == 83130e6
+
+
+def test_the_copy_is_found_when_the_other_quarter_has_no_filing():
+    store.put(es._KIND, "XOM", {"2025-03-31": [83130e6]}, 9e6)
+    qs = _pair()
+    es.repair("XOM", qs)
+    assert [q["revenue_actual"] for q in qs] == [83130e6, 81058e6]
+
+
+@pytest.mark.parametrize("held", [
+    {"2025-03-31": [83130e6], "2024-12-31": [79000e6]},     # both disagree: which is the copy is unknown
+    {"2025-03-31": [81058e6], "2024-12-31": [81058e6]},     # both agree: two real quarters
+    {"2025-03-31": [300000e6]},                              # nothing filed near the repeat's size
+    {"2025-06-30": [83130e6]},                               # a filing for another quarter
+])
+def test_no_repair_unless_the_filing_names_the_copy(held):
+    store.put(es._KIND, "XOM", held, 9e6)
+    qs = _pair()
+    es.repair("XOM", qs)
+    assert [q["revenue_actual"] for q in qs] == [81058e6, 81058e6]
+
+
+def test_sales_that_differ_are_never_touched():
+    store.put(es._KIND, "XOM", {"2025-03-31": [83130e6]}, 9e6)
+    qs = [{"revenue_actual": 81058e6, "period_end": "2025-03-31"},
+          {"revenue_actual": 81059e6, "period_end": "2024-12-31"}]
+    es.repair("XOM", qs)
+    assert qs[0]["revenue_actual"] == 81058e6
+
+
 def test_a_quarter_with_no_figure_or_no_date_is_passed_over():
     store.put(es._KIND, "AAA", {"2026-09-30": [100.0]}, 9e6)
     qs = [{"revenue_actual": None, "period_end": "2026-09-30"}, {"revenue_actual": 100.0, "period_end": None}]
