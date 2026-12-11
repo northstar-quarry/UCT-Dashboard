@@ -544,6 +544,23 @@ def test_the_charted_universe_first_then_the_longest_unchecked(sq, monkeypatch):
     assert vc._order(st, NIGHT, ts(4, 0, D0)) == ["DDD", "CCC", "BBB", "AAA"]
 
 
+@pytest.mark.parametrize("names, want", [
+    ("", ["CCC", "DDD", "AAA", "BBB", "CRD-A"]),
+    ("bbb", ["BBB", "CCC", "DDD", "AAA", "CRD-A"]),
+    (" CRD.A,DDD  AAA ZZZ", ["DDD", "AAA", "CRD-A", "CCC", "BBB"]),       # (the charted one among them first; ZZZ is none of ours)
+])
+def test_the_named_ones_before_all_every_night(sq, monkeypatch, names, want):
+    for sym in ("AAA", "BBB", "CCC", "DDD", "CRD-A"):
+        put(sq, sym, DAY)
+    monkeypatch.setattr(bls, "_universe", lambda: ["CCC", "DDD"])
+    monkeypatch.setenv("BARS_VENDOR_CHECK_FIRST", names)
+    st = vc._open(NIGHT)
+    assert vc._order(st, NIGHT, ts(4, 0, D0)) == want
+    st["checked"]["on"] = {"AAA": NIGHT - 1, "DDD": NIGHT}
+    assert vc._order(st, NIGHT, ts(4, 0, D0)) == [s for s in {"": ["CCC", "BBB", "CRD-A", "AAA"], "bbb": [
+        "BBB", "CCC", "CRD-A", "AAA"]}.get(names, ["CRD-A", "AAA", "CCC", "BBB"])], "once a night"
+
+
 def test_tonights_share(sq, monkeypatch):
     s, v = sq
     damaged(sq, "AAA", "BBB", "CCC")
