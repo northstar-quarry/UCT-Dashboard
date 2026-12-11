@@ -108,18 +108,15 @@ describe('RULING-0927 r3 — what stays refused, by name', () => {
     expect(reader(def).skip).toMatch(/does not compile[\s\S]*vw-input-time-forms-tzarg-spy-d\.json/)
   })
 
-  // CONTROL — spellings no capture holds; each one alone flips the reader if the gate were widened past the witness
+  // CONTROL — spellings no capture holds; each one alone flips the reader if the gate were widened past the witness.
+  // (a space-separated ISO time, ISO without seconds, an ISO `±hh:mm` offset and a WEST numeric offset are witnessed
+  // since the spellings capture, and the ISO `Z` refuses with its compile-error witness: `vendorHarness.ruling0927Spellings.test.js`)
   it.each([
     '18 May 2022 00:00 GMT',          // zone name with no offset
     '18 May 2022 00:00 EST',          // a named zone
-    '2022-05-18 00:00',               // space-separated ISO time
-    '2022-05-18T00:00:00Z',           // ISO with Z
-    '2022-05-18T00:00:00+05:30',      // ISO with an offset
-    '2022-05-18T00:00',               // ISO without seconds
     'Wed, 18 May 2022 00:00 +0000',   // a weekday
     'Jan 01 2023 00:00:00',           // month first (`vw-input-time-month-first.pine`, not yet captured)
     '01 Jan 2023 00:00:00',           // seconds with no zone
-    '18 May 2022 00:00 -0500',        // a numeric WEST offset (only `+hhmm` is captured)
   ])('⛔ CONTROL timestamp("%s") is not a witnessed form and refuses by name', (text) => {
     expect(witnessedTimeDefault(text), text).toBe(false)
     const r = reader(`timestamp("${text}")`)

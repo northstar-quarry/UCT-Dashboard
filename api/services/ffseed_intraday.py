@@ -1462,11 +1462,18 @@ def agreeing_post_market(sym: str, tf: str, answer: list,
                          stored_open: Callable[[str, str, int], Optional[float]] = None) -> Tuple[list, int]:
     """(the post-market rows of `answer` of every session whose newest regular bucket held on both sides opens at the
     stored open, the number of sessions refused). See THE PRICE BASIS, SESSION BY SESSION."""
+    rows, _ok, refused = agreeing_sessions(sym, tf, answer, stored_open)
+    return rows, len(refused)
+
+
+def agreeing_sessions(sym: str, tf: str, answer: list,
+                      stored_open: Callable[[str, str, int], Optional[float]] = None) -> Tuple[list, set, set]:
+    """`agreeing_post_market` with its sessions named: (rows, sessions written, sessions refused)."""
     stored_open = stored_open or _stored_open
     days: Dict[date, list] = {}
     for b in answer or ():
         days.setdefault(_et_day(int(b["t"])), []).append(b)
-    out, refused = [], 0
+    out, written, refused = [], set(), set()
     for d in sorted(days):
         rows = days[d]
         pm = onemin.post_market_rows(rows)
@@ -1485,17 +1492,21 @@ def agreeing_post_market(sym: str, tf: str, answer: list,
             break
         if agree:
             out.extend(pm)
+            written.add(d)
         else:
-            refused += 1
-    return out, refused
+            refused.add(d)
+    return out, written, refused
 
 
 def split_in_window(sym: str, frm: date, asof: date) -> bool:
-    """A split of `sym` listed (`split_known.splits`) effective after `frm` and on or before `asof`: sessions of the
-    window lie on both sides of it. Unknown (no list, an error): False, and the session check still stands."""
+    """A split of `sym` listed effective after `frm` and on or before `asof`: sessions of the window lie on both sides of
+    it. The list is `split_known.splits` with FMP's own, the stored FMP answer (`known(sym)["meta"]["splits"]`), beside
+    the vendor's (review of #4765: without it only the vendor's local table was read). split_known off, no list, an
+    error: False, and the session check still stands."""
     try:
         from api.services import split_known
-        for d, _r in split_known.splits(sym):
+        meta = split_known.known(sym).get("meta") or {}
+        for d, _r in split_known.splits(sym, fmp=meta.get("splits") or ()):
             if frm < date.fromisoformat(str(d)[:10]) <= asof:
                 return True
     except Exception:  # noqa: BLE001
@@ -1528,7 +1539,7 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
     stop_at = t0 + (deadline if deadline is not None else deadline_s())
     stats = {"asof": asof.isoformat(), "from": {k: v.isoformat() for k, v in frm.items()}, "symbols": len(syms),
              "todo": len(todo), "fetched": 0, "rows": {"5": 0, "15": 0, "30": 0, "60": 0}, "basis": 0,
-             "sessions_refused": 0, "failed": 0, "not_reached": 0, "secs": 0.0}
+             "sessions_refused": 0, "only_15m": 0, "failed": 0, "not_reached": 0, "secs": 0.0}
     lock = threading.Lock()
     pace = onemin.Pacer(onemin.eth_per_min() if per_min is None else per_min)
 
@@ -1545,21 +1556,30 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 return
             wrote: Dict[str, int] = {}
             refused = 0
+            sessions: Dict[str, Tuple[set, set]] = {}
             for tf in ("15", "5"):
                 pace.take()
                 checked = time.time()
                 answer = fetch(sym, tf, frm[tf], asof)
-                rows, r_ = agreeing_post_market(sym, tf, answer, stored_open)
-                refused += r_
+                rows, ok_, no_ = agreeing_sessions(sym, tf, answer, stored_open)
+                sessions[tf] = (ok_, no_)
+                refused += len(no_)
                 wrote[tf] = store(sym, tf, rows, checked) if rows else 0
                 if tf == "15" and rows:
                     first = min(int(b["t"]) for b in rows)
                     for d_tf in ("30", "60"):
                         drows = onemin.post_market_rows(derive(sym, d_tf, first))
                         wrote[d_tf] = store(sym, d_tf, drows, checked) if drows else 0
+            # (review of #4765) a session whose 15m post-market was written while its 5m was refused: the 15m / 30m / 60m
+            # packs hold it whole and the 5m does not (the 5m's own rows on another basis than the store's, or not held)
+            split = sorted(sessions["15"][0] & sessions["5"][1])
+            if split:
+                log.info("[ffseed-intraday] eth catch-up %s: 15m written, 5m refused for %s", sym,
+                         ", ".join(d.isoformat() for d in split[:5]))
             with lock:
                 stats["fetched"] += 1
                 stats["sessions_refused"] += refused
+                stats["only_15m"] += len(split)
                 for k, v in wrote.items():
                     stats["rows"][k] += int(v or 0)
                 done.add(str(sym).upper())

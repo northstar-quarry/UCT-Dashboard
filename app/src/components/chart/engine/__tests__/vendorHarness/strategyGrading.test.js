@@ -267,6 +267,9 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'w9-mk1-markers-rddt-1d-2026-12-10': 'W9-MK1',
   'mk-look-markers-all-rddt-1d-2026-12-10': 'W9-MK1',
   'mk-look-markers-all-pooc-rddt-1d-2026-12-10': 'W9-MK1',
+  // MK-LOOK-2 (2026-12-11): the fill order of two same-side orders on one bar at one price (a fact capture, gradeMethod
+  // none; docs/pine/evidence/2026-12-11-mk2-fill-order/EVIDENCE.md)
+  'mk2-fill-order-rddt-1d-2026-12-11': 'Q-S1d',
   's1b-v4-margin-g1-rddt-1d-2026-12-10': 'Q-S1b',
   's1b-v4-margin-g2-rddt-1d-2026-12-10': 'Q-S1b',
   's1b-v4-margin-g3-rddt-1d-2026-12-10': 'Q-S1b',
@@ -278,6 +281,25 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'w9-q-s1b-v4-shape-c-rddt-1d-2026-12-10': 'Q-S1b',
   'w9-q-s1b-v4-shape-d-rddt-1d-2026-12-10': 'Q-S1b',
   'w9-q-s1b-v4-shape-e-rddt-1d-2026-12-10': 'Q-S1b',
+  // 2026-12-10 evening (s1 queue remainders + the strategy options our run refuses), our own probes `s1q-*` / `opt-*`
+  // plus the queued `w9-d2-currency` (docs/pine/evidence/2026-12-10-s1q-remainders-and-options/EVIDENCE.md)
+  's1q-q-s1a-pyr-pct-comm-rddt-1d-2026-12-10': 'Q-S1a',
+  's1q-q-s1a-reverse-pct50-rddt-1d-2026-12-10': 'Q-S1a',
+  's1q-q-s1i-long-call-m25-rddt-1d-2026-12-10': 'Q-S1i',
+  's1q-q-s1i-short-m50-rddt-1d-2026-12-10': 'Q-S1i',
+  's1q-q-s1d-close-and-enter-rddt-1d-2026-12-10': 'Q-S1d',
+  's1q-q-s1k-rel-and-abs-rddt-1d-2026-12-10': 'Q-S1k',
+  's1q-w9-x1-trail-price-rddt-1d-2026-12-10': 'W9-X1',
+  's1q-b-modify-rddt-1d-2026-12-10': 'Q-S1-core',
+  's1q-b-immediate-rddt-1d-2026-12-10': 'Q-S1e',
+  'opt-currency-eur-pct-rddt-1d-2026-12-10': 'W9-D2',
+  'opt-currency-usd-rddt-1d-2026-12-10': 'W9-D2',
+  'w9-d2-currency-rddt-1d-2026-12-10': 'W9-D2',
+  'opt-slippage-price-orders-rddt-1d-2026-12-10': 'W9-K4',
+  'opt-close-entries-any-rddt-1d-2026-12-10': 'Q-S1h',
+  'opt-fill-limits-3-rddt-1d-2026-12-10': 'W9-T6',
+  'opt-v4-margin-long-only-rddt-1d-2026-12-10': 'Q-S1b',
+  'opt-v4-margin-short-only-rddt-1d-2026-12-10': 'Q-S1b',
 })
 
 function committedReportCaptures() {

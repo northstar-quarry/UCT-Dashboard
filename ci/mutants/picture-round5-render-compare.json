@@ -1,0 +1,126 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Picture door round 5 (feat/picture-render-compare, 2026-12-11): a picture build is rendered on the chart's bars by its own self-check engine and compared with the member's picture in ONE vision call (flagged, bounded by the turn, the better build kept); a JavaScript program whose output the browser would refuse, or that draws nothing, is repaired before it ships; one side of a bull / bear pair is a check sent to the one repair. Every rule, broken once, must turn its rail red. The rails need quickjs (requirements.txt).",
+ "mutants": [
+  {
+   "id": "P1",
+   "mutant": "a build with one side of a bull / bear pair is not a finding",
+   "file": "api/services/picture_parts.py",
+   "from": "        if has_a == has_b and not (both_shown and not has_a):",
+   "to": "        if True:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_one_side_of_a_pair_is_a_finding"
+  },
+  {
+   "id": "P2",
+   "mutant": "a picture showing both sides no longer checks the script's own direction words",
+   "file": "api/services/picture_parts.py",
+   "from": "        elif bool(_UP.search(text)) != bool(_DOWN.search(text)):",
+   "to": "        elif False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_picture_showing_both_sides"
+  },
+  {
+   "id": "P3",
+   "mutant": "the both-sides check is not sent to the one repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides",
+   "to": "        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_one_repair_carries_the_missing_side"
+  },
+  {
+   "id": "P4",
+   "mutant": "the comparer's differences are not sent to the one repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "        findings += pc.findings(diff)",
+   "to": "        findings += []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_differences_go_to_the_one_repair"
+  },
+  {
+   "id": "P5",
+   "mutant": "the compare is made when its repair would not fit the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "        diff = compare(result) if callable(compare) and not stopped and another_call_fits() else None",
+   "to": "        diff = compare(result) if callable(compare) and not stopped else None",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_no_compare_is_made_when_its_repair_would_not_fit"
+  },
+  {
+   "id": "P6",
+   "mutant": "a repair the comparer scores lower is kept anyway",
+   "file": "api/services/definition_conversation.py",
+   "from": "                if second_score is not None and second_score < first_score:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_differences_go_to_the_one_repair"
+  },
+  {
+   "id": "P7",
+   "mutant": "the flag no longer turns the compare off",
+   "file": "api/services/picture_compare.py",
+   "from": "    return os.environ.get(FLAG, \"1\").strip() != \"0\"",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_compare_is_flagged_bounded"
+  },
+  {
+   "id": "P8",
+   "mutant": "the compare is made with under MIN_LEFT_S seconds of the turn left",
+   "file": "api/services/picture_compare.py",
+   "from": "        if left is not None and left < MIN_LEFT_S:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_compare_is_flagged_bounded"
+  },
+  {
+   "id": "P9",
+   "mutant": "a Pine render's placeholder colours are compared",
+   "file": "api/services/picture_compare.py",
+   "from": "        ask = \"First: the target picture. Second: UCT's render. List the differences.\" + (\"\" if colours else NO_COLOURS)",
+   "to": "        ask = \"First: the target picture. Second: UCT's render. List the differences.\"",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pine_render_tells_the_comparer"
+  },
+  {
+   "id": "P10",
+   "mutant": "a Pine build is not rendered (no pane of its own)",
+   "file": "api/services/picture_compare.py",
+   "from": "        meta[\"pane\"] = \"own\"",
+   "to": "        meta[\"pane\"] = \"pane\"",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pine_build_is_rendered_through_the_door_verify_engine"
+  },
+  {
+   "id": "P11",
+   "mutant": "an output the sandbox refuses ships",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if refused.guard in OUTPUT_GUARDS:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_an_output_the_browser_would_refuse"
+  },
+  {
+   "id": "P12",
+   "mutant": "an output with no number on any bar ships",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if not empty:\n            return None",
+   "to": "        if True:\n            return None",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_an_output_the_browser_would_refuse"
+  },
+  {
+   "id": "P13",
+   "mutant": "a program that draws nothing ships",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if not outs and not drawings:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_an_output_the_browser_would_refuse"
+  },
+  {
+   "id": "P14",
+   "mutant": "a Pine script that draws objects is rendered without them",
+   "file": "api/services/picture_compare.py",
+   "from": "    if not isinstance(source, str) or not source.strip() or _PINE_DRAWS.search(source) or not dve.available():",
+   "to": "    if not isinstance(source, str) or not source.strip() or not dve.available():",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pine_build_is_rendered_through_the_door_verify_engine"
+  },
+  {
+   "id": "P15",
+   "mutant": "a line that appears once a blank setting is typed is sent back as empty",
+   "file": "api/services/script_js_conversation.py",
+   "from": "    if empty and _typed_in(meta, bars):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_line_that_appears_once_a_setting_is_typed"
+  }
+ ]
+}

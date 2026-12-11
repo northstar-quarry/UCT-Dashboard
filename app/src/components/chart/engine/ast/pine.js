@@ -112,6 +112,7 @@ import { memberNumber } from './memberValue.js'
 // ⭐⭐ CBC-FMT — the request reads a `calc_bars_count` window refuses (pure, imports nothing).
 import { CALC_BARS_REQUEST_SOURCE } from '../calcBarsWindow.js'
 import { timeInputDefaultOf, isTimeInputCall } from '../runtime/runtimeInputs.js'
+import { constantZoneOffsetMin } from '../runtime/clockFns.js'
 // ⭐ The budget's own verdict, asked at the translate door (see the row builder
 // in `translatePine`). ⚠️ NOT A CYCLE: `budget.js` imports `interpret.js` and
 // `parse.js`, neither of which imports this file.
@@ -2102,6 +2103,12 @@ export const BUILTIN_TIMEFRAME_ALIAS = Object.freeze({
 export const BUILTIN_SESSION_ALIAS = Object.freeze({
   'session.isfirstbar_regular': 'regularfirst',
   'session.ismarket': 'regularhours',
+  // ⭐⭐ ENGINE NUMBER PENDING (session-isfirstbar) — `session.isfirstbar` is the first bar of each New York trading
+  // day IN THE BARS THE CHART HOLDS: the `sessionfirst` column. Captures Q-BI-SFB (`vw-bi-session-isfirstbar-spy-5`,
+  // extended hours ON: the 04:00 bar, not the 09:30 one; `-spy-1d`: every bar), graded in `sessionIsFirstBar.test.js`.
+  // The oldest bar is blank (no previous day to differ from). ⛔ `session.islastbar` stays refused: it is decided by
+  // the session's END, which no bar before it shows.
+  'session.isfirstbar': 'sessionfirst',
 })
 
 /** ⭐⭐ `timeframe.multiplier` — A FIFTH KIND OF DOTTED NAME: a value the BARS
@@ -2296,6 +2303,9 @@ export const BUILTIN_SYMBOL_SCOPED = Object.freeze({
   // by name from the fold.
   'syminfo.industry': 'industry',
   'syminfo.sector': 'sector',
+  // ⭐⭐ ENGINE NUMBER PENDING (syminfo-type) — by the symbol's instrument class, from a witnessed row only
+  // (`symbolScope.json::instrument_type`, `bind.js::symbolConstantsWith`), else refused by name from the fold.
+  'syminfo.type': 'type',
 })
 
 /** The `syminfo.*` fields REFUSED BY NAME, with their reasons — read straight off
@@ -15207,13 +15217,33 @@ export class Resolver {
           ? /^(?:GMT|UTC)([+-])(?:(\d{1,2})|(\d{2}):?(\d{2}))$/.exec(tz.trim()) : null
         const hh = g ? Number(g[2] !== undefined ? g[2] : g[3]) : NaN
         const mm = g && g[4] !== undefined ? Number(g[4]) : 0
-        if (!g || hh > 14 || mm > 59 || hh * 60 + mm > 14 * 60) {
+        // ⭐ ENGINE NUMBER PENDING (time-zone) — A ZONE WITH ONE OFFSET IS THAT FIXED OFFSET.
+        // Bare `"UTC"` / `"GMT"` (and `"Etc/UTC"`, `"Etc/GMT"`) is the zero offset (the user manual,
+        // Time: "UTC (or GMT) offset notation"; `"UTC+0"` is the same zone). An IANA `Area/Location`
+        // name the database holds at ONE offset from 1970 to 2100 (`clockFns.js::constantZoneOffsetMin`:
+        // "Asia/Tokyo" +09:00, "Asia/Kolkata" +05:30) is that fixed offset, read by the arithmetic
+        // measured on "GMT-4" / "GMT-5" below. ⛔ A zone that keeps daylight saving ("Europe/London",
+        // "Australia/Sydney", "America/Chicago") or changed its offset since 1970 stays refused by
+        // name: its offset is a per-bar question this tree does not ask.
+        const bare = typeof tz === 'string' && /^(?:UTC|GMT|Etc\/UTC|Etc\/GMT)$/.test(tz.trim())
+        const fixedIana = !g && !bare && typeof tz === 'string' ? constantZoneOffsetMin(tz) : null
+        if (bare || fixedIana !== null) {
+          offset = bare ? 0 : fixedIana
+        } else if (!g || hh > 14 || mm > 59 || hh * 60 + mm > 14 * 60) {
+          if (typeof tz === 'string' && /^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+$/.test(tz.trim())
+            && !/^Etc\//.test(tz.trim())) {
+            throw no(`the zone \`"${tz}"\` keeps more than one offset (daylight saving, or a change since 1970) `
+              + 'or is not one the time-zone database holds, and this translation reads a zone at ONE offset. '
+              + 'It takes `"America/New_York"`, `syminfo.timezone`, `"UTC"`, a fixed UTC/GMT offset (`"GMT-4"`, '
+              + '`"UTC+05:30"`), or an IANA zone that keeps one offset ("Asia/Tokyo", "Asia/Kolkata").')
+          }
           throw no(`the zone ${tz === null ? 'is not text this translation can read' : `\`"${tz}"\``} `
             + 'is not one this engine reads. It takes `"America/New_York"`, '
             + '`syminfo.timezone`, or a fixed UTC/GMT offset (`"GMT-4"`, `"UTC+1"`, `"UTC+05:30"`, '
             + '`"GMT+0100"`) — the forms the vendor was measured on and the manual spells.')
+        } else {
+          offset = (g[1] === '-' ? -1 : 1) * (hh * 60 + mm) // minutes east of UTC
         }
-        offset = (g[1] === '-' ? -1 : 1) * (hh * 60 + mm) // minutes east of UTC
       }
     }
 

@@ -209,6 +209,15 @@
       "to": "RULES += ()",
       "rail": "python -m pytest tests/test_door_sequence_rule.py -q -p no:cacheprovider -k \"test_THE_RULE_an_ordered_sequence\"",
       "expectRed": "test_THE_RULE_an_ordered_sequence"
+    },
+    {
+      "id": "F3-SEQ2",
+      "mutant": "the swing-extreme, level-grid, zone-base and label-above rules never reach a lane (class-d57c5d-h)",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (SWING_EXTREME_RULE, LEVEL_GRID_RULE, ZONE_BASE_RULE, LABEL_ABOVE_RULE)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest tests/test_door_rules_round7.py -q -p no:cacheprovider -k \"test_THE_RULE_reaches_every_lane\"",
+      "expectRed": "test_THE_RULE_reaches_every_lane"
     }
   ]
 }
