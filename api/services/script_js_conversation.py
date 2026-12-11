@@ -806,7 +806,21 @@ def reads_problem(source: str) -> Optional[str]:
     undeclared = sorted(used - set(symbols))
     if undeclared:
         return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
+    # ⭐⭐ (2026-12-10, picture round 4) a timeframe READ must be declared too: the sandbox stops the run on its first
+    # read ("is not declared in the indicator's timeframes list"), so the build shipped and then drew nothing
+    tfs = set(declared_timeframes(source))
+    read = {t.strip().upper() for t in _TF_CALL_RX.findall(source or "")} | {
+        t.strip().upper() for t in _SYMBOL_TF_RX.findall(source or "")}
+    unlisted = sorted(read - tfs)
+    if unlisted:
+        return (f"it reads the timeframe {', '.join(unlisted[:5])} without listing it in timeframes: [...] (every code "
+                f"read with bar.tf or bar.symbol(t, src, tf) must be there)")
     return None
+
+
+#: `bar.tf('W'` and `bar.symbol('SPY', 'close', 'W'`: the literal timeframe codes a program reads
+_TF_CALL_RX = re.compile(r"\bbar\s*\.\s*tf\s*\(\s*['\"]([^'\"]+)['\"]")
+_SYMBOL_TF_RX = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*[^,()]+,\s*[^,()]+,\s*['\"]([^'\"]+)['\"]")
 
 
 #: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
@@ -1070,6 +1084,38 @@ def _js_shadowed_param(name: str, code: str) -> bool:
 _OWN_FINANCIAL_ID = re.compile(r"^EV-F[A-Z]{2}-(?:[QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])$")
 FUND_FINANCIAL_WHY = ("{sym} is a fund: UCT holds no company filings for it, so {ids} (read as a company figure of the "
                       "chart's own symbol) gives no value on this chart and the indicator would stop when it runs")
+
+
+#: a timeframe code's length in minutes (the chart's own codes, and the ones a script reads)
+_TF_MINUTES = {"D": 1440, "W": 10080, "M": 43200}
+
+
+def _tf_minutes(code: Any) -> Optional[int]:
+    c = str(code or "").strip().upper()
+    if c in _TF_MINUTES:
+        return _TF_MINUTES[c]
+    return int(c) if c.isdigit() and int(c) > 0 else None
+
+
+def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-10, picture round 4) A TIMEFRAME READ MUST BE ABOVE THE CHART'S OWN. A picture of an hourly dashboard
+    rebuilt on a daily chart declared '60' and '240'; the sandbox serves only higher timeframes, so every read was empty
+    and the table drew nothing, silently. Sent back with the codes this chart can read. Never raises."""
+    try:
+        own = _tf_minutes(chart.get("tf") if isinstance(chart, Mapping) else None)
+        if own is None or not isinstance(source, str):
+            return None
+        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) <= own]
+        if not low:
+            return None
+        cc = dconv.cross_context()
+        ok = [t for t in cc["scriptTimeframes"] if (_tf_minutes(t) or 0) > own]
+        return (f"timeframes lists {', '.join(low)}, which is not above this chart's own timeframe "
+                f"({str(chart.get('tf')).upper()}): a script reads only higher ones"
+                + (f" ({' or '.join(ok)})" if ok else "") + ", so read the chart's own bars for it instead, or the "
+                "nearest higher one, and say in `reply` which timeframe each part uses")
+    except Exception:                              # noqa: BLE001 -- the build goes on to its other checks
+        return None
 
 
 def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
@@ -1403,6 +1449,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 reply = got["reply"]
             reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
+            if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before
+                said = reply_claims.cut_carryover(said) or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
             said, cut = with_reply_fidelity(said, source)
@@ -1576,7 +1624,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             problem = None if answered else shape_problem(source)
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
-                problem = fund_financial_problem(source, chart)
+                problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
             cut = _scut.cut_problem(msg, "program")

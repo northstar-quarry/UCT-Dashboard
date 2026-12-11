@@ -110,7 +110,7 @@ import ChartDrawingOverlay from './chart/ChartDrawingOverlay'
 import ChartCalloutOverlay from './chart/ChartCalloutOverlay'
 import ChartVLineOverlay from './chart/ChartVLineOverlay'
 import SetupMoveOverlay from './chart/SetupMoveOverlay'
-import { applySessionCandle, computeSessionTagLines } from './chart/sessionPreview'
+import { applySessionCandle, computeSessionTagLines, extTagWord } from './chart/sessionPreview'
 import { etDayOf, snapSyncedBar } from './chart/crosshairSync'
 import useMarketOpen from '../hooks/useMarketOpen'
 import { useIsPhone } from '../hooks/useBreakpoint'
@@ -9908,7 +9908,7 @@ function StockChartBody({
     [anchorWidth, anchorDate, replayCutoff, resolvedTf])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
-    bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data, error, retry: retryBars, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
@@ -10403,6 +10403,7 @@ function StockChartBody({
   const sessionExtPrice = (_sessionLive && _sessionLive.ext_session
     && Number.isFinite(_sessionLive.ext_price) && _sessionLive.ext_price > 0)
     ? _sessionLive.ext_price : null
+  const _extOvernight = !!(sessionExtPrice && _sessionLive.overnight)   // that print is an overnight one (20:00 to 04:00 ET)
   // Include-mode: synthesize/extend the D/W/M candle from extended-hours data.
   // replayCutoff (Custom-Period Sort replay) suppresses ALL live extended-hours session
   // preview — the candle, the freeze, and the Pre/Post right-axis tags — just like the
@@ -10424,6 +10425,11 @@ function StockChartBody({
   // toggle. Intraday has no synthetic session candle (that's D/W/M only); it just
   // gets the price-scale references, sourced straight from the live feed.
   const sessionTagsIntraday = sessionView != null && !_isDWM && _inExtWindow && !replayCutoff
+  // The word on the orange price tag. At night the extended quote is the overnight one, so D/W/M and regular-hours charts
+  // say so; an extended-hours chart's tag follows its own last candle instead, which is a post-market one (24H: `_ovLive`).
+  const _extTagWord = extTagWord({
+    session: marketSession, overnight: _ovLive || (_extOvernight && !(sessionTagsIntraday && showExtended)),
+  })
   // (sessionPreviewLastBar — the muted-white preview paint — is derived below, once
   // we know whether the session candle actually got applied to the bars.)
   // Writers A + D yield the D/W/M last bar to the memo-driven setData while owned.
@@ -11473,12 +11479,12 @@ function StockChartBody({
     const effUp = boldCandles ? mbUp : modelBookLook ? BOLD_UP : cs.candles.upColor
     const effDown = boldCandles ? mbDown : modelBookLook ? BOLD_DOWN : cs.candles.downColor
     return computeSessionTagLines({
-      rthBars: __heavy.filteredBars, session: marketSession, extPrice,
+      rthBars: __heavy.filteredBars, extTitle: _extTagWord, extPrice,
       upColor: effUp, downColor: effDown, extColor: SESSION_EXT_COLOR,
     })
   }
   const sessionTagLines = useMemo(() => _sessionTagLinesFor(sessionExtPrice),
-    [sessionTagsActive, filteredBars, marketSession, sessionExtPrice, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
+    [sessionTagsActive, filteredBars, _extTagWord, sessionExtPrice, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Intraday (1m..1h) version of the Pre/Post tag. ONE tag only, by owner request:
   // during pre/post the price scale carries just the orange Pre/Post price — no
@@ -11507,11 +11513,11 @@ function StockChartBody({
     return [{
       price: extPx, color: SESSION_EXT_COLOR, lineWidth: 1, lineStyle: 0,
       axisLabelVisible: true, lineVisible: false,
-      title: _ovLive ? 'Overnight' : marketSession === 'post' ? 'Post' : 'Pre', _sessionTag: 'ext',
+      title: _extTagWord, _sessionTag: 'ext',
     }]
   }
   const intradaySessionTagLines = useMemo(() => _intradaySessionTagLinesFor(sessionExtPrice),
-    [sessionTagsIntraday, sessionExtPrice, marketSession, _ovLive])  // eslint-disable-line react-hooks/exhaustive-deps
+    [sessionTagsIntraday, sessionExtPrice, _extTagWord])  // eslint-disable-line react-hooks/exhaustive-deps
   /** The session tags this chart shows for an ext price (daily OR intraday — mutually exclusive by timeframe). */
   const _activeSessionTagsFor = (extPrice) => {
     const d = _sessionTagLinesFor(extPrice)
@@ -22546,7 +22552,7 @@ function StockChartBody({
       {showFatalError && (
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
-          <button className="btn btn-secondary btn-sm" onClick={() => mutate()}>Retry</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => retryBars()}>Retry</button>
         </div>
       )}
       {showNoData && (
@@ -22588,7 +22594,7 @@ function StockChartBody({
             Check the spelling. If it is a real ticker, it may be new or thinly traded;
             try again in a minute.
           </span>
-          <button className="btn btn-secondary btn-sm" onClick={() => { setWarmingGaveUp(false); mutate() }}>Retry</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setWarmingGaveUp(false); retryBars() }}>Retry</button>
         </div>
       )}
       {!loading && !showFatalError && selectedRangeEmpty && (
@@ -22650,7 +22656,7 @@ function StockChartBody({
             userSelect: 'none',
           }}
         >
-          {_ovLive ? 'Overnight' : marketSession === 'post' ? 'Post' : 'Pre'}
+          {_extTagWord}
         </div>
       )}
       {/* ── Dark Pool volume profile bars — uses series.priceToCoordinate() to

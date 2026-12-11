@@ -8,6 +8,7 @@ import uctLogo from '../intro/assets/compass-mark.webp'
 import { FREE_PAGES } from '../../constants/freePages'
 import { useTerminalNavPath } from '../../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
+import useSupportUnread from '../../hooks/useSupportUnread'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -83,6 +84,7 @@ export default function MoreSheet({ open, onClose }) {
     { refreshInterval: 30_000 },
   )
   const compassUnread = pending?.insights?.length || 0
+  const supportUnread = useSupportUnread(Boolean(open && user))
 
   // Dark launch: hide the Community item until COMMUNITY_ENABLED is on
   // (mirrors the NavBar gate).
@@ -155,6 +157,9 @@ export default function MoreSheet({ open, onClose }) {
                     <span className={styles.itemLabel}>{l.label}</span>
                     {!locked && l.to === '/journal' && compassUnread > 0 && (
                       <span className={styles.badge}>{compassUnread > 9 ? '9+' : compassUnread}</span>
+                    )}
+                    {l.to === '/support' && supportUnread > 0 && (
+                      <span className={styles.badge} aria-label={`${supportUnread} new from support`}>{supportUnread > 9 ? '9+' : supportUnread}</span>
                     )}
                     <span className={styles.chev} aria-hidden="true">
                       <UIcon name={locked ? 'lock' : 'chevronRight'} size={16} />

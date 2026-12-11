@@ -291,10 +291,32 @@ export function createRegistry({
     onAcquire(fn) { acquireFns.add(fn); return () => { acquireFns.delete(fn) } },
     /** Called with `key` whenever a subscriber is added to it (any `wake`). Returns the unsubscribe. */
     onSubscribe(fn) { subscribeFns.add(fn); return () => { subscribeFns.delete(fn) } },
-    release(key) {
+    /** `soon`: what this allows to go, goes at idle (a subscriber that leaves: see `subscribe`). */
+    release(key, { soon = false } = {}) {
       const e = entries.get(key)
       if (e && e.refs > 0) e.refs--
-      _evict()
+      if (soon) _evictSoon(); else _evict()
+    },
+    /**
+     * ⛔⛔ (2026-12-10, production, after hours: NVDA, ORCL, CSCO 1h shown as ONE candle for 0.1 - 0.3 s, then filled) PIN a held
+     * key a switch is about to show, until the switch ends (the release; `ms` the backstop). Unlike `holdUntilShown`, a
+     * chart on the key already (the hidden layer, which may leave it in the very commit that shows it) changes nothing.
+     */
+    pinFor(key, ms) {
+      const e = entries.get(key)
+      if (!e) return () => {}
+      e.refs++
+      e.used = ++clock
+      let done = false
+      const end = () => {
+        if (done) return
+        done = true
+        try { clearTimer(t) } catch { /* gone */ }
+        if (e.refs > 0) e.refs--
+        _evictSoon()      // (at idle: the chart that shows it subscribes in the task that ends the switch)
+      }
+      const t = setTimer(end, ms)
+      return end
     },
     refs(key) { return entries.get(key)?.refs ?? 0 },
     /** Subscribe to one key's snapshot changes (`wake`: 'all' | 'base' | 'dev', see header).
@@ -400,9 +422,10 @@ export function createRegistry({
     /** The bounds this registry evicts by (lib/barBudget.js's ledger reads them). */
     limits() { return { barBudget, maxKeys, recentSymbols } },
     stats() {
-      let dwell = 0
-      for (const e of entries.values()) if (e.dwell) dwell++
-      return { keys: entries.size, bars: totalBars, dwell }
+      let dwell = 0, held = 0
+      for (const e of entries.values()) { if (e.dwell) dwell++; if (e.refs > 0 || e.subs.size) held += e.state.depth }
+      // `held`: bars of the entries no budget may drop (a pin or a chart on them); the rest are idle
+      return { keys: entries.size, bars: totalBars, dwell, held }
     },
   }
 }

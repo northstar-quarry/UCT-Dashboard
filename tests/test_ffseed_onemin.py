@@ -37,17 +37,43 @@ def test_sessions_back_and_last_regular_minute_follow_the_nyse_calendar():
 
 # ---- the plan --------------------------------------------------------------------------------
 
-def test_plan_skips_current_symbols_and_reaches_back_a_session_only_when_needed():
+MON = date(2026, 11, 16)               # the fifth session back of FRI
+
+
+def test_plan_skips_current_symbols_and_reaches_back_to_the_newest_minute_held():
     stored = {
         "CUR": et(FRI, 19, 59),       # the prewarm keeps it current: no call
         "RTH": et(FRI, 15, 59),       # reaches the last regular minute: no call
         "THIN": et(FRI, 15, 30),      # today, but short of the close: fetch today only
-        "YDAY": et(THU, 16, 30),      # holds yesterday: fetch today only
-        "OLD": et(date(2026, 11, 17), 15, 59),   # older: fetch from yesterday
-        "NONE": None,                 # nothing stored: fetch from yesterday
+        "YDAY": et(THU, 16, 30),      # reaches yesterday: all of it again (it may hold a part)
+        "PART": et(THU, 11, 0),       # ...as here
+        "LATE": et(THU, 19, 59),      # (an ET day, not a UTC one)
+        "OLD": et(date(2026, 11, 17), 15, 59),   # missed for days: every one since, that one included
+        "EDGE": et(MON, 9, 30),       # the fifth session back...
+        "ANCIENT": et(date(2026, 11, 13), 15, 59),   # ...and no further
+        "NONE": None,                 # nothing stored: the five
+        "AHEAD": et(date(2026, 11, 23), 5, 0),       # (a row past the session: never from a day after it)
     }
-    got = dict(onemin.plan(FRI, list(stored), stored.get))
-    assert got == {"THIN": FRI, "YDAY": FRI, "OLD": THU, "NONE": THU}
+    rth = {"AHEAD": et(FRI, 15, 0)}
+    got = dict(onemin.plan(FRI, list(stored), stored.get, lambda s: rth.get(s, et(FRI, 15, 59))))
+    assert got == {"THIN": FRI, "YDAY": THU, "PART": THU, "LATE": THU, "OLD": date(2026, 11, 17), "EDGE": MON, "ANCIENT": MON,
+                   "NONE": MON, "AHEAD": FRI}
+
+
+def test_a_session_half_held_is_made_whole():
+    """A member read it until 11:00; the rest of it was never fetched again."""
+    have = set(range(et(THU, 9, 30), et(THU, 11, 0), 60))
+    full = [t for d in (THU, FRI) for t in range(et(d, 9, 30), et(d, 16, 0), 60)]
+
+    def fetch(sym, frm, to):
+        return [{"t": t, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for t in full if t >= et(frm, 0, 0)]
+    onemin.backfill(FRI, ["A"], fetch=fetch, store=lambda s, rows, c: have.update(b["t"] for b in rows) or len(rows),
+                    last_ts=lambda s: max(have), n_workers=1, rev=lambda s: 1)
+    assert sorted(have) == full
+
+
+def test_it_reaches_no_further_than_what_is_kept():
+    assert onemin.REACH_SESSIONS == 5 == onemin.keep_sessions()
 
 
 # ---- the pass --------------------------------------------------------------------------------
@@ -69,7 +95,7 @@ def test_backfill_fetches_the_plan_stores_rows_and_counts_failures():
         return len(rows)
 
     st = onemin.backfill(FRI, list(stored), fetch=fetch, store=store, last_ts=stored.get, n_workers=2)
-    assert sorted(calls) == [("A", THU, FRI), ("B", FRI, FRI), ("BAD", THU, FRI), ("EMPTY", THU, FRI)]
+    assert sorted(calls) == [("A", MON, FRI), ("B", THU, FRI), ("BAD", MON, FRI), ("EMPTY", MON, FRI)]
     assert writes == {"A": 3, "B": 3}
     assert (st["current"], st["todo"], st["fetched"], st["rows"], st["failed"], st["empty"]) == (1, 4, 3, 6, 1, 1)
 
@@ -161,12 +187,12 @@ def test_the_ledger_records_what_the_pass_stored_and_when_each_was_active(monkey
     onemin.backfill(FRI, list(stored), fetch=fetch, store=lambda sym, rows, t: 0 if sym == "REJ" else len(rows),
                     last_ts=stored.get, n_workers=1)
     led = onemin.load_ledger()
-    assert led["symbols"] == {"A": {"first": "2026-11-19", "active": None},
-                              "B": {"first": "2026-11-19", "active": "2026-11-20"}}
+    assert led["symbols"] == {"A": {"first": "2026-11-16", "active": None},
+                              "B": {"first": "2026-11-16", "active": "2026-11-20"}}
     # a later pass from a later day never moves `first` forward
     onemin.backfill(date(2026, 11, 23), ["A"], fetch=fetch, store=lambda sym, rows, t: len(rows),
                     last_ts=lambda s: None, n_workers=1)
-    assert onemin.load_ledger()["symbols"]["A"]["first"] == "2026-11-19"
+    assert onemin.load_ledger()["symbols"]["A"]["first"] == "2026-11-16"
 
 
 def test_an_unreadable_ledger_reads_as_empty_and_trims_nothing(tmp_path):

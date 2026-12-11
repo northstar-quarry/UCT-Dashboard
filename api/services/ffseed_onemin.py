@@ -10,9 +10,8 @@ THE PASS (`backfill`). Runs as soon as a session has closed (`pass_due`: from `F
 nightly seed build (`ffseed.nightly`) just before it builds, where it costs nothing for the symbols the first
 run already brought current: the build never starts before the pass for its session has run (bounded by
 the deadline below). For every cap_universe symbol whose stored 1m does not already reach the
-as-of session's last regular minute, it fetches that session's 1m (and the session before it when the
-store does not hold that one either: the seed's 600 regular-session bars span ~1.5 sessions) with the
-same provider read and write the serve path's range repairs use (`bars_fetch._fetch_intraday_range`,
+as-of session's last regular minute, it fetches from the session of its newest stored minute on (`plan`:
+at most REACH_SESSIONS back) with the same provider read and write the serve path's range repairs use (`bars_fetch._fetch_intraday_range`,
 split-adjusted, then `bars_sqlite.put_bars` inside `provider_check`). So the seed then reads those rows
 through the unchanged `/api/bars` read path, exactly as for every other symbol. Symbols the prewarm
 keeps current cost one `MAX(ts)` read and no call. Bounded: `FFSEED_1M_WORKERS` threads (default 2),
@@ -88,6 +87,10 @@ def prev_session(d: date) -> date:
             return x
         x -= timedelta(days=1)
     return x
+
+
+#: how far back a fetch reaches for the sessions the store lacks (one provider page either way): what the retention keeps
+REACH_SESSIONS = 5
 
 
 def sessions_back(asof: date, k: int) -> date:
@@ -307,16 +310,20 @@ def plan(asof: date, symbols: Iterable[str],
          rth_tail: Optional[Callable[[str], Optional[int]]] = None,
          proven: Optional[Callable[[str], bool]] = None) -> List[Tuple[str, date]]:
     """(symbol, first day to fetch) for every symbol whose stored 1m does not reach `asof`'s last
-    regular minute: from `asof` when the store already reaches into the session before it, else from
-    that session (the seed's window spans ~1.5 sessions).
+    regular minute: from the session of its newest stored minute, that one included, and no further back than
+    REACH_SESSIONS (a symbol with none: from there).
+
+    ⚰️ (2026-12-10) It was "from `asof` when the store reaches into the session before it, else from that session". A
+    session the store held only the START of (a member's read at 11:00) counted as held, and a symbol the pass missed two
+    nights running got the last two sessions and never the ones between: 909 of the 11,677 symbols in the 1m packs built
+    on 12-09 lacked minutes, nearly all of 12-01 to 12-03, the last nights the pass was cut short.
 
     `rth_tail` (the build's pass gives it): a stored AFTER-HOURS bar is not the last regular minute. A symbol whose
     newest row is later than that minute is planned too unless its regular session ends on it (review of #3951: a
     thin symbol with one post-market print was never asked for, so never proven). `proven`: a symbol the pass already
     proved whole for `asof` (`known_complete`) is not asked again."""
     need = last_rth_minute_ts(asof)
-    prev = prev_session(asof)
-    prev_start = session_start_ts(prev)
+    floor = sessions_back(asof, REACH_SESSIONS)
     out = []
     for sym in symbols:
         lt = last_ts(sym)
@@ -325,7 +332,8 @@ def plan(asof: date, symbols: Iterable[str],
                 continue
         if proven is not None and proven(sym):
             continue
-        out.append((sym, asof if (lt is not None and int(lt) >= prev_start) else prev))
+        day = floor if lt is None else datetime.fromtimestamp(int(lt), ffseed.ET).date()
+        out.append((sym, min(asof, max(floor, day))))
     return out
 
 
