@@ -16,6 +16,8 @@ lane has answered), so one pass covers the formula, Pine and JavaScript lanes, f
      (`reply_claims.drawn_claims` / `cut_claims`): never a "correction" sentence after it.
   3. THE SETTINGS ARE THE BUILD'S (cluster 5): a script reply that calls a length or a spacing a setting while the
      program declares no number input says what is fixed in the code instead (`reply_claims.settings_claims`).
+  4. WHAT WAS LEFT OUT OR APPROXIMATED IS SAID (cluster 6): one "Not included / approximated:" line for a pasted
+     script opened as it came while a change was asked, and for numbers read from a picture (`reply_voice_disclose`).
 
 If those cuts leave the reply describing nothing, the description is read off the build itself (`described_build`).
 Pure functions of their arguments; ⛔ NEVER RAISES (the result as it came).
@@ -119,9 +121,20 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             visuals = reply_claims.build_visuals(lane, built, base)
             drawn = reply_claims.run_drawn(record) if lane in ("pine", "js") else {}
             claims = reply_claims.drawn_claims(said, visuals, drawn)
+            # (dishonest claims) a rename never made, a live update over session data, a TradingView match unbacked
+            claims += reply_claims.build_fact_claims(said, lane, built, out.get("script"))
+            # (gallery) a legend value the reply names must be an output the build has
+            claims += reply_claims.legend_claims(said, lane, built)
             if claims:
                 notes["drawn_claims"] = [c["kind"] for c in claims]
                 said = reply_claims.cut_claims(said, claims)
+            # (gallery ftd) another symbol's read is said at the timeframe it reads, every lane
+            said = reply_claims.timeframe_corrected(said, built, lane)
+            # (gallery FTD: a teal marker called "lime") a colour word is the colour the build draws, by eye
+            colours = reply_claims.colour_claims(said, built) if lane in ("pine", "js") else []
+            if colours:
+                notes["colour_claims"] = [c["word"] + "->" + c["near"] for c in colours]
+                said = reply_claims.colours_corrected(said, colours)
             fixed = reply_claims.settings_claims(said, lane, built)
             if fixed:
                 notes["settings_claims"] = len(fixed)
@@ -131,6 +144,24 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
                 if line and line not in said:
                     said = (line + " " + said).strip()
                     notes["described_from_build"] = True
+        # ⭐⭐ (cluster 6) what was left out or approximated, in one plain line (`reply_voice_disclose`)
+        from api.services import reply_voice_disclose
+        items = reply_voice_disclose.items_for({**out, "reply": said}, message, lane=lane, built=built, working=base,
+                                               picture=picture)
+        if items:
+            notes["disclosed"] = len(items)
+            said = reply_voice_disclose.with_disclosures(said, items)
+        # ⭐⭐ (communication) the reply's shape: each thing said once, no code words, the settings named on a first build
+        from api.services import reply_voice_shape
+        shaped = reply_voice_shape.shaped(said, message, lane=lane, built=built, first=first)
+        if shaped != said:
+            notes["shaped"] = True
+            said = shaped
+        # (gallery bo5) whole sentences only: an orphaned clause, left by a cut or written so, joins the one before it
+        whole = reply_voice_shape.whole_sentences(said)
+        if whole != said:
+            notes["orphans_joined"] = True
+            said = whole
         if said != reply:
             _said(out, said)
             if isinstance(trace, dict):

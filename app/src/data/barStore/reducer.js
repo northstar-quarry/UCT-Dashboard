@@ -395,6 +395,12 @@ function _wins(inc, held, state) {
   // over the server — S8); otherwise a sealed row is immutable.
   if (inc.src === 'rest' && held.src === 'local') return true
   if (_isSealed(state, held)) return false
+  // ⭐ (2026-12-11) A FRAME MARKED `rest_post_close` NEVER REPLACES A FINAL WE HOLD. The stream marks an ENDED post-market
+  // bucket it built from the vendor's REST minute bars, which carry late closing-price prints for a while (META 60m 16:00:
+  // 286,780 on the stream, 119,202 in the store and, by 22:15 ET, in the vendor's own bars). Where the chart already holds
+  // that bucket closed (a server row that was not forming, a saved copy, a final), the store and the settle are the judges
+  // and the frame changes nothing; where it holds none, or a forming one (a reconnect's gap fill), it is taken as ever.
+  if (inc._rpc && _holdsFinal(held, state)) return false
   // ⛔ (2026-12-04, production, the wire: the stream sent IWM's closed 11:30 ET hour as `final` with open 277.48 and volume
   // 475,381; the server's /api/bars row of that hour, already held, said open 276.88 and volume 1,666,081. The frame
   // carried a `rev`, the server row none, so the frame won and the chart drew a candle built from part of its hour for
@@ -408,6 +414,15 @@ function _wins(inc, held, state) {
   const ri = revOf(inc.rev), rh = Math.max(revOf(held.rev), revOf(_restatedRev.get(held)))
   if (ri !== rh) return ri > rh
   return RANK[inc.src] >= RANK[held.src]
+}
+
+/** `held` is a CLOSED bucket's final row: a server row that was not the answer's forming bar, a saved copy of one, or a
+ *  stream final (see `_wins`, `rest_post_close`). */
+function _holdsFinal(held, state) {
+  if (held.src === 'final' || held.src === 'local') return true
+  if (held.src !== 'rest') return false
+  const nf = state.newestForming
+  return !(nf && nf.forming === true && nf.t === held.t)
 }
 
 /**
@@ -433,7 +448,7 @@ function _mergeRows(state, rows, span, skip) {
   const room = _bucketRoom(state.tf)
   const grain = !pairCandidate(state.sym)      // (a currency pair is served to every digit the vendor gave: 4 decimals show)
   const inSpan = (t) => span && t >= span[0] && finite(span[1]) && _endsBy(t, span[1], state, room)
-  const strip = (r) => { if (!('_sealed' in r)) return freezeBar(r); const { _sealed, ...b } = r; return freezeBar(b) }
+  const strip = (r) => { if (!('_sealed' in r) && !('_rpc' in r)) return freezeBar(r); const { _sealed, _rpc, ...b } = r; return freezeBar(b) }
   if (skip) {
     const firstT = rows.length ? rows[0].t : Infinity
     const from = span ? Math.min(firstT, span[0]) : firstT
@@ -1794,10 +1809,28 @@ function normFrame(ev, state) {
     ...b,
     rev: numOrNull(ev.rev ?? bar.rev),
     final: !!(ev.final ?? bar.final),
+    rpc: bar.rest_post_close === true,      // (see `_wins`)
     tradeTs: tradeTs != null ? (tradeTs > 1e11 ? tradeTs : tradeTs * 1000) : null,   // ms
   }
 }
 
+/** (applyPush) the seconds a final's bucket must have ended before its key's subscription began to be a replay */
+export const REPLAY_LAG_SEC = 45
+function _replayed(action, f, state) {
+  const since = action?.since
+  return Number.isFinite(since) && bucketEnd(f.t, state) <= Math.floor(since / 1000) - REPLAY_LAG_SEC
+}
+/** The held closed row at `t` is a server row (binary search over the ascending bars). */
+function _restRowAt(state, t) {
+  const b = state.bars
+  let lo = 0, hi = b.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (b[mid].t === t) return b[mid].src === 'rest'
+    if (b[mid].t < t) lo = mid + 1; else hi = mid - 1
+  }
+  return false
+}
 function applyPush(state, action, ctx, isFinal) {
   const ev = action.event ?? action.payload
   if (isForeign(state, ev)) return state
@@ -1836,7 +1869,15 @@ function applyPush(state, action, ctx, isFinal) {
   // inside the sealed region).
   if ((last && f.t <= last.t) || (dev && f.t < dev.t)) {
     if (_inSpans(state, f.t)) return closed ? finalize(state, closed, ctx) : state
+    // ⛔ (2026-12-11, the market-hours sweep: 45 switches saw a closed bucket of today change volume after the first paint,
+    // some DOWN, NDSN_5 1257 -> 1060 -> 1257 within one switch) A REPLAYED FINAL NEVER REPLACES A SERVER ROW. A final of a
+    // bucket that ended REPLAY_LAG_SEC or more before this key's subscription began (`action.since`, liveFeed) is not that
+    // bucket's close: it is the stream's connect-time snapshot or post-seed re-offer, built from the vendor's aggregate,
+    // while /api/bars carries the live AM sum the session shows consistently (late prints arrive with the nightly settle).
+    // It still fills a row nobody holds, or one only a local copy holds. A frame with no `since` behaves exactly as before.
+    if (_replayed(action, f, state) && _restRowAt(state, f.t)) return closed ? finalize(state, closed, ctx) : state
     const row = { t: f.t, o: f.o, h: f.h, l: f.l, c: f.c, v: f.v, rev: f.rev, fin: final, src: final ? 'final' : 'push' }
+    if (final && f.rpc) row._rpc = true
     return finalize(state, { bars: mergeRows(state, [row]), ...closed }, ctx)
   }
 
@@ -2344,8 +2385,23 @@ export function reduce(state, action, ctx = {}) {
     case ACTION.DEVICE_KILLED:
       return state.deviceRows && state.deviceThrough != null ? Object.freeze({ ...state, deviceThrough: null }) : state
     case ACTION.DEVICE_ABSENT: return applyAbsent(state, action, ctx)
+    case ACTION.TRIM_VIEW: return applyTrimView(state, action, ctx)
     default: return state
   }
+}
+
+/**
+ * ⭐ (2026-12-11, the heap rig: the registry held ~1.2M bars, all pinned, 687k of them the neighbour hold's rows, most of
+ * them rows the member had arrowed past, still as deep as their chart had made them) AN INTRADAY ENTRY KEEPS ONLY ITS NEWEST
+ * `action.rows` BARS. Through the ONE depth cap (`finalize`'s, which also moves `restFrom` / `serverFrom` to the first row
+ * kept), with the scroll-back floor dropped: the rows a scroll fetched go too, the lake brings them back. Never a D / W / M
+ * entry (a whole daily history is a few thousand bars, and its deep history is the edge's) nor a window (read once, whole).
+ * The registry refuses an entry a chart subscribes to (registry.trimView).
+ */
+function applyTrimView(state, action, ctx) {
+  const rows = Number(action.rows)
+  if (!(rows > 0) || state.bars.length <= rows || isDateTf(state.tf) || parseKey(state.key)?.window) return state
+  return finalize(state, { depthFloor: 0 }, { ...ctx, depthCap: rows })
 }
 
 /** Re-derive only the time-dependent status (a clock tick, no data change). */

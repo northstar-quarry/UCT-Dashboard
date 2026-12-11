@@ -80,9 +80,14 @@ async function boot(mode, { visible = () => true, random = () => 0, packIngestin
   }
   const timers = []
   const setTimer = (fn, ms) => { timers.push(ms); return setTimeout(fn, ms) }
+  // (2026-12-11, #4776 + its follow-up L2) the neighbour trim's one-shot (createNeighborHold `trimPass`: NEIGHBOR_TRIM_AFTER_MS
+  // out of the deep rows; cleared and re-armed at each press, no ask, no herd) arms through its OWN hook, so `timers` stays
+  // the tail's and the rest of the facade's, as these tests were written to count
+  const trimTimers = []
+  const setTrimTimer = (fn, ms) => { trimTimers.push(ms); return setTimeout(fn, ms) }
   return {
-    server, store, P, timers, live,
-    pf: P.createPrefetch({ store, tickerMeta: () => {}, extended: () => false, visible, random, setTimer, ...(packIngesting ? { packIngesting } : {}) }),
+    server, store, P, timers, trimTimers, live,
+    pf: P.createPrefetch({ store, tickerMeta: () => {}, extended: () => false, visible, random, setTimer, setTrimTimer, ...(packIngesting ? { packIngesting } : {}) }),
   }
 }
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
@@ -287,8 +292,10 @@ describe('review of #2619, MEDIUM-2: the timer runs only while the member naviga
     expect(w.timers.length - n0).toBe(0)                       // hidden: nothing armed
     vis = true
     n0 = w.timers.length
+    const t0 = w.trimTimers.length
     press(hold, ['AAA', 'BBB'], '1', ['AAA', 'BBB'])
     expect(w.timers.length - n0).toBe(1)                       // (control) visible: one timer, the boundary
+    expect(w.trimTimers.length - t0).toBe(1)                   // (#4776) the trim's one-shot: exactly one a press, its own hook
     vis = false                                                // hidden before that boundary
     n0 = w.timers.length
     const before = w.server.calls.length

@@ -28,3 +28,26 @@ def test_THE_RULE_reaches_every_lane(name, phrases):
     r = getattr(rules, name)
     assert all(p in r for p in phrases), [p for p in phrases if p not in r]
     assert all(r in rules.text(lane) for lane in LANES)
+
+
+def test_THE_RULE_an_outcome_is_read_after_its_event():
+    """(2026-12-11, slice stats_table-023: a hold rate of 100 on every bar, the touch bar's own close)"""
+    r = rules.OUTCOME_AFTER_EVENT_RULE
+    assert "AFTER the event" in r and "never on the event bar itself" in r and "cannot fail" in r
+
+
+def test_THE_RULE_exits_and_failures_are_tested_before_resets():
+    """(2026-12-11, gallery market-direction-ftd graded 42: a new low reset the rally low before the failure test)"""
+    r = rules.STAGE_ORDER_RULE
+    assert "TESTS EXITS AND FAILURES FIRST" in r and "the bar before" in r and "only THEN updates anchors" in r
+    assert all(r in rules.text(lane) for lane in LANES)
+
+
+def test_THE_RULES_stage_reentry_and_a_named_timeframe_for_another_symbol():
+    """(2026-12-11, gallery market-direction-ftd graded 58: green again after red with no new rally start; "SPY daily
+    bars" read at the chart's own timeframe under a reply that said daily)"""
+    r = rules.STAGE_REENTRY_RULE
+    assert "RETURNS TO ITS START STAGE" in r and "except through the stage the member named before it" in r
+    t = rules.OTHER_SYMBOL_TF_RULE
+    assert 'request.security(\"SPY\", \"D\"' in t and "never the chart's own timeframe" in t and "reply names" in t
+    assert all(x in rules.text(lane) for lane in LANES for x in (r, t))

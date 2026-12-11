@@ -5,7 +5,7 @@
 // chart. Asserted on what the renderer is handed (the object layer's render state) and on the
 // published outcome a member surface reads, never on a function count.
 //
-//   1. While W9-MK1 is open the binder draws NO marker and publishes the refusal by name.
+//   1. While the look is not pinned (this file's pin mock) the binder draws NO marker and publishes the refusal by name.
 //   2. CONTROL: an indicator publishes nothing and its layer is unchanged.
 //   3. Behind the test pin (the look pinned), a served record's markers reach the render state.
 //   4. (review F1) A strategy whose drawings come from the HOST object program draws exactly what
@@ -122,22 +122,24 @@ describe('W9-T12 the markers at the member door', () => {
     expect(t.exitId).toBe(null)   // a strategy.close: TradingView names that exit itself
     const m = bind(def, cols)
     expect(tradeMarkersFor(m.instanceId).status).toBe('ok')
-    const labels = m.layers.filter(Boolean).pop().labels
-    expect(labels.map((l) => [l.x, l.y, l.style, l.text])).toEqual([
-      [t.entryTime, t.entryPrice, 'arrowup', `L\n+${t.qty}`],
-      [t.exitTime, t.exitPrice, 'arrowdown', `out\n-${t.qty}`],
+    // ⭐ MK-LOOK: the markers are the painter's own list (never labels), each with its bar's high and low
+    const st = m.layers.filter(Boolean).pop()
+    expect(st.labels || []).toEqual([])
+    const bar = (time) => BARS.find((b) => b.t === time)
+    expect(st.tradeMarkers.map((k) => [k.x, k.price, k.pos, k.high, k.low, `${k.label}\n${k.qty}`])).toEqual([
+      [t.entryTime, t.entryPrice, 'lower', bar(t.entryTime).h, bar(t.entryTime).l, `L\n+${t.qty}`],
+      [t.exitTime, t.exitPrice, 'upper', bar(t.exitTime).h, bar(t.exitTime).l, `out\n-${t.qty}`],
     ])
     m.binder.teardown()
   })
 
-  it('⛔ CONTROL — the same run with a close that carries NO comment refuses by name (its exit has no stated name)', () => {
+  it('⭐ MK-LOOK: the same run with a close that carries NO comment reads `Close entry(s) order L` (witnessed)', () => {
     globalThis.__w9t12LookPinned = true
     const def = build(SRC.replace('strategy.close("L", comment = "out")', 'strategy.close("L")'))
     const m = bind(def, computeRuntimeColumns(def, BARS, CTX))
     const out = tradeMarkersFor(m.instanceId)
-    expect(out.status).toBe('refused')
-    expect(out.guard).toBe('runtime:strategy-markers-unlabelled')
-    expect(m.layers.filter(Boolean).flatMap((s) => s.labels)).toEqual([])
+    expect(out.status).toBe('ok')
+    expect(m.layers.filter(Boolean).pop().tradeMarkers.map((k) => k.label)).toEqual(['L', 'Close entry(s) order L'])
     m.binder.teardown()
   })
 })
@@ -189,14 +191,15 @@ describe('W9-T12 4 (review F1) a strategy drawn by the HOST object program keeps
     })
   }
 
-  it('behind the test pin, served markers JOIN the host picture (labels = host + markers)', () => {
+  it('behind the test pin, served markers JOIN the host picture (the host\'s drawings + the markers)', () => {
     const def = build(hostedSrc(HOSTED['var line once']))
     const base = drawn(bind({ ...def, meta: { ...def.meta, runtimeHistory: 'listing' } }, computeRuntimeColumns(def, BARS, CTX)).layers)
     globalThis.__w9t12LookPinned = true
     const m = bind(def, served(def))
     const s = m.layers.filter(Boolean).pop()
     expect(s.lines.length).toBe(base.lines)
-    expect(s.labels.map((l) => l.style)).toEqual(['arrowup', 'arrowdown'])
+    expect(s.labels.length).toBe(base.labels)
+    expect(s.tradeMarkers.map((k) => k.pos)).toEqual(['lower', 'upper'])
     m.binder.teardown()
   })
 })
@@ -228,7 +231,7 @@ describe('W9-T12 6 (review F4) the repaint signature carries the markers', () =>
     const two = bind(def, served(def, 'second'))
     const again = bind(def, served(def, 'first'))
     const last = (m) => m.sigs.filter((x, i) => m.layers[i]).pop()
-    const n = (m) => m.layers.filter(Boolean).pop().labels.length
+    const n = (m) => m.layers.filter(Boolean).pop().tradeMarkers.length
     expect(n(one)).toBe(n(two))
     expect(last(one)).not.toBe(last(two))
     expect(last(one)).toBe(last(again))
@@ -274,7 +277,7 @@ describe('W9-T12 r2 (N1) the published outcome equals the picture', () => {
     const def = build(hostedSrc(HOSTED['var line once']))
     const m = bind(def, served(def))
     expect(tradeMarkersFor(m.instanceId).status).toBe('ok')
-    expect(m.layers.filter(Boolean).pop().labels).toHaveLength(2)
+    expect(m.layers.filter(Boolean).pop().tradeMarkers).toHaveLength(2)
     m.binder.teardown()
   })
 
@@ -296,7 +299,8 @@ describe('W9-T12 r2 (N2) the host-path merge keeps ids and bars in step and coun
     expect(meta.createdBars.length).toBe(meta.liveIds.length)
     const t = runtimeStrategyOf(cols).trades[0]
     const barOf = (time) => BARS.findIndex((b) => b.t === time)
-    expect(meta.liveIds.slice(-2)).toEqual([`mk:${t.entryTime}|buy`, `mk:${t.exitTime}|sell`])
+    // MK-LOOK: one marker per filled order, numbered in fill sequence
+    expect(meta.liveIds.slice(-2)).toEqual(['mk:1', 'mk:2'])
     expect(meta.createdBars.slice(-2)).toEqual([barOf(t.entryTime), barOf(t.exitTime)])
     m.binder.teardown()
   })
@@ -339,7 +343,7 @@ describe('W9-T12 r3 every way the run branch draws nothing turns a served outcom
     const def = build(SRC)
     const m = bind(def, withObjects(served(def), goodLine))
     const s = m.layers.filter(Boolean).pop()
-    expect(s.labels).toHaveLength(2)
+    expect(s.tradeMarkers).toHaveLength(2)
     expect(tradeMarkersFor(m.instanceId).status).toBe('ok')
     m.binder.teardown()
   })

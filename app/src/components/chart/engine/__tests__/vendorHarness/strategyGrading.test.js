@@ -811,17 +811,23 @@ describe('ruling D12b: the two Pine v4 captures run at the margin TradingView re
   // the SETTING (`BrokerRefusal.setting`, `V4_MARGIN_DEFAULT_SETTING`), and that refusal is EXPECTED, never a DIVERGE.
   // ⚰️ Once D12b ran both committed v4 captures, no committed capture refused on a setting, and mutant D3
   // (ci/mutants/strategy-readbacks-b.json: the setting clause of `runOurBroker`'s `expected` removed) stayed green.
-  // The case: a committed v4 capture with one more declaration argument, a shape `V4_MARGIN0_SHAPES` does not hold.
-  it('a v4 declaration shape no capture settles stops on the SETTING, graded EXPECTED-REFUSAL, never a DIVERGE (ruling D12)', () => {
+  // ⚰️ (D12c, 2026-12-11) The case WAS a v4 capture with one more declaration argument (`pyramiding=1`): every v4
+  // strategy that states NEITHER margin now runs at 0 (16 of 16 shapes read back 0 / 0). The one v4 shape still unsettled
+  // is ONE margin stated alone (is the other 0 or 100?), so the case states `margin_long` only.
+  it('a v4 declaration that states ONE margin alone stops on the SETTING, graded EXPECTED-REFUSAL, never a DIVERGE (D12 / D12c)', () => {
     const capture = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, 'w9-q-s1a-size-v4-rddt-1d-2026-11-15.json'), 'utf8'))
-    const text = capture.source.text.replace(/^(strategy\(title="[^"]*", overlay=false)\)$/m, '$1, pyramiding=1)')
+    const text = capture.source.text.replace(/^(strategy\(title="[^"]*", overlay=false)\)$/m, '$1, margin_long=50)')
     expect(text).not.toBe(capture.source.text)
-    expect(text).not.toMatch(/margin_(long|short)/)
+    expect(text).not.toMatch(/margin_short/)
     const unsettled = { ...capture, source: { ...capture.source, text } }
     const run = runOurBroker(unsettled)
     expect(run.ok).toBe(false)
     expect(run.refusal).toMatchObject({ guard: 'runtime:strategy-unsettled', expected: true })
-    expect(run.refusal.message).toMatch(/states no `margin_long` \/ `margin_short`/)
+    expect(run.refusal.message).toMatch(/states only one of `margin_long` \/ `margin_short`/)
+    // ⛔ CONTROL (D12c): the same capture with one more NON-margin argument now runs
+    const widened = { ...capture, source: { ...capture.source,
+      text: capture.source.text.replace(/^(strategy\(title="[^"]*", overlay=false)\)$/m, '$1, pyramiding=1)') } }
+    expect(runOurBroker(widened).ok).toBe(true)
     expect(gradeStrategyCapture(unsettled, { slotMap: SLOT_MAP })).toMatchObject({ verdict: 'EXPECTED-REFUSAL', step: 1 })
   })
 })

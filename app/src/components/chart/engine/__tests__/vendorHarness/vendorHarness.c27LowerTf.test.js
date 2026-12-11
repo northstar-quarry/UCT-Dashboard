@@ -233,8 +233,8 @@ describe('C27 / C41 the door — a read below the chart is served on a chart, re
     expect(refusalOf('plot(request.security(syminfo.tickerid, "5", close, lookahead = barmerge.lookahead_on))', HOST).message)
       .toContain(R.LOOKAHEAD)
     expect(refusalOf('plot(request.security("AMEX:SPY", "15", close))', HOST).message).toContain(R.OTHER_SYMBOL)
-    // a code the store could build but no capture shows read below a chart
-    expect(refusalOf('plot(request.security(syminfo.tickerid, "30", close))', HOST).message).toContain(R.UNWITNESSED)
+    // a chart period no capture shows a lower read on (a monthly chart; "1" / "30" below D are witnessed since 2026-12-11)
+    expect(refusalOf('plot(request.security(syminfo.tickerid, "60", close))', { strict: true, basePeriod: 'M' }).message).toContain(R.UNWITNESSED)
     // (every code the Pine spelling table knows is now one the store builds, so
     // `lower-tf:not-served` is reached only through `lowerTfRefusal` itself — `lowerTf.test.js`)
     expect(refusalOf('plot(request.security_lower_tf(syminfo.tickerid, "5", close))', HOST).message)

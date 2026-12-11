@@ -54,9 +54,9 @@ ENVELOPE = {"ops": [{"op": "create", "outputs": [{"key": "dd", "tree": {"type": 
     {"type": "offset", "value": 1, "args": [{"type": "call", "name": "highest", "args": [
         {"type": "series", "name": "high"}, {"type": "num", "value": 252}]}]}]}}]}]}
 DIST = "Plot how far the close is below the highest high of the last 252 bars, as a percent (0 means at the high)"
-JS_LATCH = ("compute(bar) { const s = bar.state; const frl = bar.data('EV-FRL-D0')\n"
+JS_LATCH = ("compute(bar) { const s = bar.state; const frl = bar.data('EV-FRD-D0')\n"
             "  if (frl !== null && !s.earn) { s.earn = true; s.pv = 0 } }")
-JS_MOVES = "compute(bar) { const s = bar.state; const frl = bar.data('EV-FRL-D0')\n  if (frl !== null) { s.pv = 0 } }"
+JS_MOVES = "compute(bar) { const s = bar.state; const frl = bar.data('EV-FRD-D0')\n  if (frl !== null) { s.pv = 0 } }"
 PINE_LATCH = ("//@version=5\nindicator('a')\nvar bool done = false\nev = ta.change(time('W')) != 0\n"
               "if ev and not done\n    done := true\nplot(close)\n")
 LATEST = "Draw an anchored VWAP that starts on the bar of the most recent earnings report"

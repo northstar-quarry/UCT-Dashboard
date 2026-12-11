@@ -2417,7 +2417,8 @@ const RUNTIME_COLOUR_KEY = (k) => `rtcolour${k + 1}`
 function runtimeReadPaints(source, t, allPaints) {
   const version = t && t.version
   if (!(Number.isInteger(version) && version >= 4)) return null
-  const picked = allPaints.filter((p) => p && p.kind === 'barcolor' && p.withheld
+  // ⭐ BG-STATE — a `bgcolor` too (the translator marks only one with no `transp` / v4 default: `pine.js`, DIV-4)
+  const picked = allPaints.filter((p) => p && (p.kind === 'barcolor' || p.kind === 'bgcolor') && p.withheld
     && p.withheld.code === 'paint:colour' && p[PAINT_RUNTIME_COLOUR] && Number.isInteger(p.line))
   if (!picked.length) return null
   // the runtime pane's own per-script gates, first (the kill list, the starter allowlist)
@@ -2510,7 +2511,14 @@ function runtimeCandlePresentation(kind, version, ro, overlay, { displayRead = f
  *  @param {{showLast?, display?, forceOverlay?, colour: (param) => ({value}|{absent}|{refused})}} facts */
 function candleRule(kind, version, facts, overlay, couldNot) {
   const why = (w) => ({ ok: false, why: w })
-  if (!(Number.isInteger(version) && version >= 5)) {
+  // ⭐ (2026-12-11) v4 is captured: `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (docs/pine/evidence/2026-12-11-
+  // capture-gated-top5/EVIDENCE.md, item 4). A v4 candle / bar carries the colours it writes as written, through the v4
+  // palette (`pinePalette.js`: `color.blue` #2196F3, `color.red` #FF5252), opaque (no default transparency in the
+  // vendor's own state), and a per-bar colour is one colorer column over that palette. Below v4 `plotcandle` /
+  // `plotbar` do not exist. ⭐ A colour a v4 call does not write arrives here already as the captured default (body /
+  // bar #2962FF, wick #737375, border #000000: `pine.js::V4_CANDLE_DEFAULT_COLOURS`, written by both lanes' facts),
+  // so the refusal below is reached only by a v5 / v6 call, whose defaults are not captured.
+  if (!(Number.isInteger(version) && version >= 4)) {
     return why(`the colour rules of a v${version ?? '1'} candle have no capture here`)
   }
   if (facts.showLast === true) return why('its `show_last` limits the candle to the last bars, which this pane does not apply')

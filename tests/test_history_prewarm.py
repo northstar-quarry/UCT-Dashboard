@@ -9,12 +9,12 @@ import pytest
 
 from api.services import history_prewarm as HP
 
-AUTH = {"Authorization": "Bearer s3cret"}
+AUTH = {"Authorization": "Bearer s3cret", "X-Chart-Edge-Token": "v1.edge.tok"}
 
 
 class _Resp:
-    def __init__(self, status, body=None, cf="MISS"):
-        self.status_code, self._body, self.headers = status, body or {}, {"cf-cache-status": cf}
+    def __init__(self, status, body=None, cf="MISS", edge="history-cache"):
+        self.status_code, self._body, self.headers = status, body or {}, {"cf-cache-status": cf, "x-bars-edge": edge}
 
     def json(self):
         return self._body
@@ -67,7 +67,7 @@ def test_a_pass_warms_every_symbol_and_timeframe_on_the_browser_s_url(edge):
 
 
 def test_a_pass_that_warms_nothing_is_an_error_not_complete(edge, monkeypatch, caplog):
-    monkeypatch.setattr(HP, "_svc_headers", lambda: {})          # the token missing: every read refused
+    monkeypatch.setattr(HP, "_svc_headers", lambda: {"X-Chart-Edge-Token": "t"})   # the bearer missing: every read refused
     with caplog.at_level(logging.INFO, logger="history_prewarm"):
         stats = HP.prewarm_pass()
     assert stats["ok"] == 0                                    # D is still asked (calendar), and refused
@@ -128,3 +128,123 @@ def test_no_edge_secret_means_no_edge_token_and_nothing_else_changes(monkeypatch
     monkeypatch.setenv("PUSH_SECRET", "s3cret")
     monkeypatch.delenv("CHART_EDGE_SECRET", raising=False)
     assert HP._svc_headers() == {"Authorization": "Bearer s3cret"}
+
+
+# ── 2026-12-11: the sweep stocked nothing for days, and re-read the boundary before every symbol ──────────────────
+
+def test_no_edge_token_means_no_sweep_at_all(edge, monkeypatch, caplog):
+    """Without the edge token the Worker sends every read to the origin with the cache bypassed (Cloudflare: DYNAMIC,
+    ~65k reads a day, CHART_EDGE_SECRET unset on the worker service): a pass that can only load the origin is skipped,
+    and says so as an ERROR."""
+    monkeypatch.setattr(HP, "_svc_headers", lambda: dict(Authorization="Bearer s3cret"))
+    with caplog.at_level(logging.INFO, logger="history_prewarm"):
+        stats = HP.prewarm_pass()
+    assert edge.calls == [] and stats["requests"] == 0 and stats["skipped"] == "no_edge_token"
+    assert any(r.levelno == logging.ERROR and "SKIPPED" in r.getMessage() for r in caplog.records)
+
+
+def test_a_pass_the_edge_did_not_take_as_entitled_is_an_error(edge, monkeypatch, caplog):
+    """A token the Worker cannot verify (a CHART_EDGE_SECRET that differs from the Worker's) is answered by the origin
+    (`X-Bars-Edge: history-origin`): 200s that stock nothing are an ERROR, never "complete"."""
+    monkeypatch.setattr(_Client, "get", lambda self, url, headers=None: (
+        self.calls.append((url, dict(headers or {}))) or _Resp(200, {"last_sealed": "2026-11-17"}, cf="DYNAMIC",
+                                                              edge="history-origin")))
+    with caplog.at_level(logging.INFO, logger="history_prewarm"):
+        stats = HP.prewarm_pass()
+    assert stats["ok"] == 6 and stats["stocked"] == 0 and stats["dynamic"] == 6
+    assert any(r.levelno == logging.ERROR and "stocked NOTHING" in r.getMessage() for r in caplog.records)
+    assert not any("sweep complete" in r.getMessage() for r in caplog.records)
+
+
+def test_a_stocked_pass_counts_what_met_the_cache(edge, caplog):
+    with caplog.at_level(logging.INFO, logger="history_prewarm"):
+        stats = HP.prewarm_pass()
+    assert stats["stocked"] == 6 and stats["dynamic"] == 0
+    assert any("sweep complete" in r.getMessage() for r in caplog.records)
+
+
+def test_no_running_build_is_not_a_wait_even_on_a_moving_clock():
+    """⛔ `clock() - t0` is a few microseconds when no build runs, never 0, and the sweep read it as a wait (29caf87fc5):
+    a moving clock, as in production, must still say "did not wait"."""
+    ticks = iter(range(10_000))
+    assert HP._wait_for_seed_build(sleep=lambda s: None, clock=lambda: next(ticks) * 1e-6, max_wait=3600) == 0.0
+
+
+def test_the_boundary_is_read_once_per_timeframe_when_no_build_runs(edge, monkeypatch):
+    """The production shape of the bug: with no build running, the W/M boundary (an uncached SPY read each) was read
+    again before EVERY symbol. With the real wait helper on a clock that always moves (Linux's monotonic clock does
+    between two reads; Windows' 15.6 ms tick often does not, which is why the rail supplies its own) it is read once per
+    timeframe."""
+    import functools
+    import itertools
+    from api.services import ffseed
+    monkeypatch.setattr(ffseed, "building", lambda: False)
+    ticks = itertools.count()
+    monkeypatch.setattr(HP, "_wait_for_seed_build",
+                        functools.partial(HP._wait_for_seed_build, clock=lambda: next(ticks) * 1e-6))
+    monkeypatch.setattr(HP, "_universe", lambda: ["AAA", "BBB", "CCC", "DDD"])
+    HP.prewarm_pass()
+    boundary_reads = [u for u, _h in edge.calls if "&d=" not in u]
+    assert len(boundary_reads) == 2, boundary_reads          # W and M once each (D comes from the calendar)
+    assert len([u for u, _h in edge.calls if "&d=" in u]) == 12
+
+
+# ── (2026-12-11) a token the Worker rejects stops the pass, not 11k reads later ──────────────────────────────────────
+
+_RAISE = object()
+
+
+def _edge_answers(monkeypatch, edges, then=None):
+    """Every SWEEP read (`&d=`) answered 200 with the next `X-Bars-Edge` from `edges` (cycled, or `then` forever once
+    they are used up when given); `_RAISE` makes that read raise. Boundary reads take nothing from the sequence
+    (review of #4847, L4)."""
+    import itertools
+    seq = itertools.chain(edges, itertools.repeat(then)) if then else itertools.cycle(edges)
+
+    def get(self, url, headers=None):
+        self.calls.append((url, dict(headers or {})))
+        if "&d=" not in url:
+            return _Resp(200, {"last_sealed": "2026-11-17"})
+        e = next(seq)
+        if e is _RAISE:
+            raise OSError("connection reset")
+        r = _Resp(200, {"last_sealed": "2026-11-17"}, edge=e)
+        r.headers["cf-ray"] = "8f00test-ORD"
+        return r
+    monkeypatch.setattr(_Client, "get", get)
+
+
+def test_a_pass_stops_after_twenty_answers_in_a_row_the_edge_did_not_cache(edge, monkeypatch, caplog):
+    _edge_answers(monkeypatch, ["history-origin"])
+    monkeypatch.setattr(HP, "_universe", lambda: [f"S{i}" for i in range(100)])
+    with caplog.at_level(logging.INFO, logger="history_prewarm"):
+        stats = HP.prewarm_pass()
+    assert HP._ABORT_AFTER_UNSTOCKED == 20
+    assert stats["requests"] == 20 and stats["aborted"] == "edge_not_caching"
+    assert len([u for u, _h in edge.calls if "&d=" in u]) == 20              # not one read after the stop, any tf
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1 and "ABORTED" in errors[0], errors                 # ONE error line (L3)
+    assert "HTTP 200" in errors[0] and "8f00test-ORD" in errors[0]              # what it saw, and where (L2)
+    assert not any("sweep complete" in r.getMessage() for r in caplog.records)
+
+
+def test_a_stocked_answer_resets_the_count(edge, monkeypatch):
+    _edge_answers(monkeypatch, ["history-origin"] * 19 + ["history-cache"])
+    monkeypatch.setattr(HP, "_universe", lambda: [f"S{i}" for i in range(50)])
+    stats = HP.prewarm_pass()
+    assert "aborted" not in stats and stats["requests"] == 150
+
+
+def test_a_failed_read_is_neutral_it_neither_counts_nor_resets(edge, monkeypatch):
+    """A network failure says nothing about the token: 10 unstocked, a failure, 10 unstocked is 20 in a row."""
+    _edge_answers(monkeypatch, ["history-origin"] * 10 + [_RAISE] + ["history-origin"] * 10, then="history-cache")
+    monkeypatch.setattr(HP, "_universe", lambda: [f"S{i}" for i in range(100)])
+    stats = HP.prewarm_pass()
+    assert stats["aborted"] == "edge_not_caching" and stats["requests"] == 20 and stats["err"] == 1
+
+
+def test_an_aborted_pass_never_marks_the_boundary_warmed():
+    """(L1) An abort after stocking some is likely transient: the next check runs the pass again."""
+    assert HP.pass_warmed({"ok": 6, "stocked": 6})
+    assert not HP.pass_warmed({"ok": 40, "stocked": 15, "aborted": "edge_not_caching"})
+    assert not HP.pass_warmed({"ok": 0})

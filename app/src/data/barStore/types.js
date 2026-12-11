@@ -90,6 +90,9 @@ export const ACTION = Object.freeze({
   // the switch painted this copy while it still lacked the closed bucket `t` (its hold ran out): UPDATING until it holds it
   // or a server answer lands (prefetch._untilClosed, review of #2721)
   AWAIT_CLOSED: 'await-closed',
+  // (2026-12-11) an intraday entry no chart shows keeps only its newest `rows` (registry.trimView: the neighbour hold's rows
+  // that are not about to be shown); its deep history is joined again from the lake on demand
+  TRIM_VIEW: 'trim-view',
 })
 
 /** Where the developing bar's current value came from. */

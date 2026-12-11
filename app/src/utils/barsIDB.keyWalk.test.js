@@ -46,10 +46,10 @@ function installFakeIDB(allKeys, { failOnCall = 0 } = {}) {
 
 const keysFor = (n, tf) => Array.from({ length: n }, (_, i) => `S${String(i).padStart(5, '0')}_${tf}`)
 
-let idbCountKeys, KEY_WALK_PIECE
+let idbCountKeys, KEY_WALK_PIECE, __keyWalkForTests
 beforeEach(async () => {
   vi.resetModules()
-  ;({ idbCountKeys, KEY_WALK_PIECE } = await import('./barsIDB'))
+  ;({ idbCountKeys, KEY_WALK_PIECE, __keyWalkForTests } = await import('./barsIDB'))
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -167,5 +167,27 @@ describe('idbCountKeys reads in pieces', () => {
   it('still resolves 0 when the database cannot open', async () => {
     vi.stubGlobal('indexedDB', { open: () => { throw new Error('no idb') } })
     await expect(idbCountKeys('_D')).resolves.toBe(0)
+  })
+
+  // (2026-12-11, a heap-sampled pan: 664 MB of garbage and a 185 ms task in _countOf, the lake's history keys each its own entry)
+  it('KW1 a history key never enters the counts: only presence-shaped segments do, and the totals stay exact', async () => {
+    const hist = Array.from({ length: 600 }, (_, i) => `S${String(i).padStart(5, '0')}_1@hist#${String(58000 + i).padStart(9, '0')}.mxfkhz4uewdb4cf3w${i}`)
+    const chunks = Array.from({ length: 50 }, (_, i) => `S${String(i).padStart(5, '0')}_5#c3g${i}`)
+    installFakeIDB([...keysFor(700, 'D'), ...keysFor(300, '5'), ...keysFor(40, 'xD'), ...hist, ...chunks])
+    expect(await idbCountKeys('_D')).toBe(700)
+    const segs = __keyWalkForTests().segments
+    expect(segs, 'NON-VACUITY: the walk recorded its segments').not.toBe(null)
+    expect(segs.filter((x) => /[@#.]/.test(x)), 'a history or chunk key entered the Map').toEqual([])
+    expect(segs.sort()).toEqual(['', '_5', '_D', '_xD'])
+    expect(await idbCountKeys('')).toBe(700 + 300 + 40 + 600 + 50)
+    expect(await idbCountKeys('_5')).toBe(300)
+  })
+
+  it('KW2 callers sharing a walk share each suffix total: computed once per suffix, not once per caller', async () => {
+    installFakeIDB([...keysFor(KEY_WALK_PIECE * 3, 'D'), ...keysFor(400, '5')])
+    const before = __keyWalkForTests().computes
+    const res = await Promise.all([idbCountKeys('_D'), idbCountKeys('_D'), idbCountKeys('_5'), idbCountKeys('_D'), idbCountKeys('')])
+    expect(res).toEqual([KEY_WALK_PIECE * 3, KEY_WALK_PIECE * 3, 400, KEY_WALK_PIECE * 3, KEY_WALK_PIECE * 3 + 400])
+    expect(__keyWalkForTests().computes - before, 'one computation per suffix (the total needs none)').toBe(2)
   })
 })

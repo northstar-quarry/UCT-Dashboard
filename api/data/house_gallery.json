@@ -131,7 +131,7 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "approved": false
+      "approved": true
     },
     {
       "id": "up-down-volume-ratio",

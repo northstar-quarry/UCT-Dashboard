@@ -261,7 +261,10 @@ def without_false_drawing_limit(reply: Any, source: Any) -> Any:
 # PROGRAM, never the model: a length test against a number beside a removal (bar.remove / shift / splice) is a cap of
 # that many drawings, and the reply says it (`DRAWING_CAP_NOTE`) unless it already names that number.
 _CAP_TEST = re.compile(r"\b(\w*)\s*\.\s*length\s*>=?\s*(\d{1,5})\b")
-_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(|\.\s*shift\s*\(\s*\)|\.\s*splice\s*\(")
+#: ⭐ (2026-12-11, gallery market-direction-ftd graded 60) a REMOVAL OF A DRAWING is `bar.remove(...)`: a rolling window of
+#: numbers (`if (s.dist.length > bar.input.distWin) s.dist.shift()`, 25 distribution flags) removes no drawing, and the
+#: reply was told "it keeps only the newest 25 drawings (setting: distWin)" of a script that draws none
+_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(")
 DRAWING_CAP_NOTE = ("It keeps only the newest {n} {noun} on the chart: older ones are removed as new ones are drawn, so "
                     "history further back is not marked.")
 
@@ -358,7 +361,32 @@ def with_placement_note(reply: str, source: Any) -> str:
         return reply
     if not _DRAWING_CALL_RX.search(_code_views(source)[1]):
         return reply
+    if not next_schedule_value_used(source):          # (gallery bo5) a read only tested for being there draws nothing
+        return reply                                   # for the next report: the note would describe another build
     return f"{reply} {FUTURE_DATE_NOTE}".strip()
+
+
+def next_schedule_value_used(source: Any) -> bool:
+    """Does the program USE a next-schedule read's value (in arithmetic, an argument, a comparison with a number), not
+    only test that it is there (``nx !== null``)? (gallery best-of-5, anchored-vwap-earnings: the next-report read only
+    set a "has earnings" flag, and the reply still said what it draws for the next scheduled report.)"""
+    try:
+        code = _code_views(source)[0]                  # comments out, the read's quoted name kept
+        for read in future_schedule_reads(source):
+            q = re.escape(read)
+            names = re.findall(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*bar\s*\.\s*data\s*\(\s*['\"`]" + q, code)
+            direct = len(re.findall(r"bar\s*\.\s*data\s*\(\s*['\"`]" + q + r"['\"`]\s*\)", code)) - len(names)
+            if direct > 0:
+                return True
+            for name in names:
+                n = re.escape(name)
+                rest = re.sub(r"\b" + n + r"\s*[!=]==?\s*(?:null|undefined)\b|\b(?:null|undefined)\s*[!=]==?\s*" + n + r"\b",
+                              " ", code)
+                if len(re.findall(r"(?<![\w$.])" + n + r"(?![\w$])", rest)) > 1:   # more than its own declaration
+                    return True
+        return False
+    except Exception:                                  # noqa: BLE001 -- the note as before
+        return True
 
 
 # ⭐⭐ (2026-12-04, frontier F025, the JavaScript lane's half) A PROGRAM THE ASSISTANT WROTE IS RUN BEFORE IT IS OFFERED.
@@ -1796,13 +1824,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # while a call is left and the turn has room (`soft_repair_fits`); this program is its fallback, and
                 # otherwise it ships with the honest line (`ship`)
                 verdict = verified(source)
-                if (verdict.findings and not verify_repaired and fallback is None
+                # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
+                found = list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+                if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and hint_fits):
                     verify_repaired = True
                     fallback = (answer, reply, source)
-                    trace["js"]["verify_repaired"] = [f.code for f in verdict.findings]
+                    trace["js"]["verify_repaired"] = [f.code for f in found]
                     messages = _with_repair(messages, tool_use_id, answer,
-                                            door_self_verify.repair_note(verdict.facts, verdict.findings))
+                                            door_self_verify.repair_note(verdict.facts, found))
                     continue
                 # ⭐⭐ (2026-12-10, DOOR_SPEC=check) a clean run, judged against the turn's spec: ONE repair for its
                 # CONFIDENT findings (`door_check.spec_findings`), told to the model only; this program is the fallback

@@ -36,6 +36,7 @@ import { helperKeysOfRows, sameTree } from './colorRules'
 import { tableSpecOf } from './tables'
 import PREFLIGHT_RULES from './preflightRules.json'
 import { recogniseExpansion, collapseExpansions } from '../../engine/ast/callExpansions'
+import { formulaDataReadOf } from '../../engine/ast/parse'
 import { libraryParts, libraryOutputsOf, namedByTitle, ribbonContext } from './checkedLibrary'
 
 const OP_WORDS = Object.freeze({
@@ -238,7 +239,19 @@ const EXPANSION_LABELS = Object.freeze({
  *  ⭐ 2026-11-21 — `legacy` is `plain` as it read until that day: the same sentences, with only the thirteen
  *  functions of `WORDED_BEFORE_2026_11_21` said in words and every other call upper-cased. It is never
  *  written again; it exists so a name SAVED in it is recognised, exactly as `formula` does. */
-export const NAME_MODES = Object.freeze(['plain', 'formula', 'legacy'])
+export const NAME_MODES = Object.freeze(['plain', 'formula', 'legacy', 'tickers'])
+
+/** ⭐⭐ (2026-12-11, REPORT-1200 set A cluster 11: a legend read "UCTA50 Close") A DATA READ IS NAMED BY ITS WORDS.
+ *  In the `plain` wording a `sym` node that is one of UCT's data reads (`formulaDataReadOf`) reads as the catalogue's
+ *  member-facing name up to its first bracket ("% of Stocks Above 50-Day MA"), and its `close` is not repeated (a read's
+ *  close IS its value). `tickers` is `plain` as it read until that day (the ticker and the field): never written again,
+ *  kept so a name SAVED in it is still recognised as automatic (`namingSnapshot`), exactly as `legacy` is. */
+export function dataReadWords(ticker) {
+  const read = formulaDataReadOf(ticker)
+  const words = read && typeof read.words === 'string' ? read.words : ''
+  const head = words.split(/\s+\(|, as |; /)[0].trim()
+  return head.length >= 3 && head.length <= 48 ? head : null
+}
 
 const PLAIN_RELATIONS = Object.freeze({
   '>': 'above', '<': 'below', '>=': 'at or above', '<=': 'at or below', '==': 'equals', '!=': 'not equal to',
@@ -343,6 +356,11 @@ export function nameOfTree(node, parentPrec = 0, mode = 'plain') {
     // "High (W, forming)". A name must not hide another symbol or timeframe.
     case 'sym': {
       const child = Array.isArray(node.args) ? node.args[0] : null
+      const words = mode === 'plain' ? dataReadWords(String(node.value || '')) : null
+      if (words) {
+        const plainClose = isObj(child) && child.type === 'series' && child.name === 'close'
+        return plainClose ? words : `${words} ${sub(child, 9)}`
+      }
       return `${String(node.value || '?')} ${sub(child, 9)}`
     }
     case 'tf':
@@ -529,7 +547,7 @@ export function libraryTitleOf(model) {
 }
 
 /** Every wording a formula-derived name may have been SAVED in: today's, and the two before it. */
-const OLDER_WORDINGS = Object.freeze(['plain', 'formula', 'legacy'])
+const OLDER_WORDINGS = Object.freeze(['plain', 'formula', 'legacy', 'tickers'])
 
 /** What "auto" looked like before the patch: name + each row's label. */
 export function namingSnapshot(model) {
@@ -577,6 +595,43 @@ function onlyRemovedOutputs(model, before) {
   return rows.length > 0 && rows.every((r) => before.trees.has(r.key) && before.trees.get(r.key) === JSON.stringify(r.ast))
 }
 
+// ─── ⭐⭐ (2026-12-11, REPORT-1200 set A cluster 11: 62 items) A NAME A TRADER CAN READ, THAT FOLLOWS THE EDIT ───
+//
+// ⚰️ A name the assistant gave and the dock kept (`readableName.js`: a CUSTOM name, appended as a rename) went stale
+// after the edit it named ("50-Day MA" after "make it 20"; readableName.js bounds it to two number words for exactly
+// that reason). A kept name now FOLLOWS THE EDIT where it can be followed without a model: a number the edit moved in the maths
+// (`50` -> `20`, the only number that changed) moves in a name or label that carried it ("50-Day MA" -> "20-Day MA").
+const numbersOfTree = (json) => {
+  const out = new Set()
+  let tree = null
+  try { tree = typeof json === 'string' ? JSON.parse(json) : null } catch { tree = null }
+  const walk = (n) => {
+    if (Array.isArray(n)) { n.forEach(walk); return }
+    if (!isObj(n)) return
+    if (n.type === 'num' && Number.isFinite(n.value)) out.add(n.value)
+    for (const v of Object.values(n)) if (v && typeof v === 'object') walk(v)
+  }
+  walk(tree)
+  return out
+}
+/** `[old, new]` when an edit moved exactly ONE number of the maths (one value gone, one new), else null. */
+export function movedNumber(beforeJson, afterJson) {
+  const a = numbersOfTree(beforeJson)
+  const b = numbersOfTree(afterJson)
+  const gone = [...a].filter((v) => !b.has(v))
+  const added = [...b].filter((v) => !a.has(v))
+  return gone.length === 1 && added.length === 1 ? [gone[0], added[0]] : null
+}
+/** `text` with the standalone number `from` written as `to` ("50-Day MA" -> "20-Day MA"); unchanged when absent. */
+export function withNumberMoved(text, move) {
+  if (typeof text !== 'string' || !move) return text
+  const [from, to] = move.map(fmtNum)
+  // ⛔ no lookbehind (older Safari cannot parse one; `agentNoLookbehindStrings.test.js`): the character before the
+  // number is captured instead and written back
+  const re = new RegExp(`(^|[^\\d.])${from.replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'g')
+  return text.replace(re, (_m, before) => before + to)
+}
+
 /**
  * Apply the rule to the patched model IN PLACE. Returns the disclosures.
  * @param {object} model  st.model after every op
@@ -602,6 +657,16 @@ export function applyDerivedNaming(model, before, explicit) {
       changes.push({ kind: 'name-derived', from: model.name, to: next })
       model.name = next
     }
+  } else if (!explicit.renamedDefinition && before && before.trees instanceof Map) {
+    // a kept name follows a number the edit moved
+    const moves = model.rows.filter((r) => r && r.ast && before.trees.has(r.key))
+      .map((r) => movedNumber(before.trees.get(r.key), JSON.stringify(r.ast))).filter(Boolean)
+    const one = moves.length && moves.every((m) => m[0] === moves[0][0] && m[1] === moves[0][1]) ? moves[0] : null
+    const moved = withNumberMoved(model.name, one)
+    if (moved !== model.name) {
+      changes.push({ kind: 'name-followed', from: model.name, to: moved })
+      model.name = moved
+    }
   }
   // ── each output's label ──
   const helpers = helperKeysOfRows(model.rows)
@@ -610,7 +675,12 @@ export function applyDerivedNaming(model, before, explicit) {
     if (helpers.has(row.key)) return               // ⭐ PHASE 5 — keeps "<owner> colour rule"
     const prior = before ? before.rows.get(row.key) : null
     const isNew = !prior
-    if (!isNew && !prior.auto) return                 // custom label: keep
+    if (!isNew && !prior.auto) {                      // custom label: kept, following a number the edit moved
+      const tree = before && before.trees instanceof Map ? before.trees.get(row.key) : null
+      const moved = row.ast && tree ? withNumberMoved(row.label, movedNumber(tree, JSON.stringify(row.ast))) : row.label
+      if (moved !== row.label) row.label = moved
+      return
+    }
     // ⭐ …and a plot 1 whose TABLE names it (a calculator's "Shares") carries that
     // label — the definition's name is the table's title, not this value's.
     const tableLabelled = !!(tableNames(model) && tableNames(model).labelOf.has(row.key))
