@@ -90,10 +90,11 @@ def test_CONTROLS_the_latest_read_each_report_asked_and_a_running_value():
 def test_THE_GALLERY_PROMPTS_say_what_they_mean():
     entries = {e["id"]: e for e in json.loads((ROOT / "api/data/house_gallery.json").read_text(encoding="utf-8"))["entries"]}
     ftd = entries["market-direction-ftd"]["prompt"]
-    # (2026-12-11, gallery best-of-5, coordinator ruling) the standard trader rules, in plain words
-    assert "5 or more distribution days in the last 25 sessions" in ftd and "closes below the rally's low" in ftd
-    assert "first up close after the lowest close since red" in ftd and "up at least 1.25% on higher volume" in ftd
-    assert len(ftd) <= 600
+    # (2026-12-11, coordinator ruling) a three-state market direction traders recognise, plausible for SPY (simulated on
+    # SPY 2021-26: 60% green, 9% yellow, 31% red)
+    assert "three states" in ftd and "Yellow (under pressure)" in ftd and "show the count" in ftd
+    assert "above its 50-day average" in ftd and "up at least 1.25% on higher volume" in ftd
+    assert "Back to green only at a new follow-through day" in ftd and len(ftd) <= 600
     avwap = entries["anchored-vwap-earnings"]["prompt"]
     assert "one anchored VWAP line" in avwap and "does not restart at older reports" in avwap
     assert "anchor it once at the single largest-volume bar" in avwap
