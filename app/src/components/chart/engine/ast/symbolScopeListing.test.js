@@ -115,18 +115,23 @@ describe('C29 — the member door plots the syminfo probe as TradingView did', (
         .map((l) => l.replace(/^plot\((.*), ("S\d+_[A-Za-z_]+")\)$/, 'plot(($1) + close * 0, $2)')).join('\n'),
     },
   })
-  it('the probe as captured is refused by name on `syminfo.type`, and only on it', () => {
+  it('with no instrument class, only the `syminfo.type` rows are withheld (by name, at bind time)', () => {
     const { c } = byPro.get('NASDAQ:AAPL')
     expect(c.source.text.split('\n').filter((l) => l.includes('syminfo.type')).length).toBe(3)
     // (the whole probe is past the pane's plot cap, which is why the served rows run in halves below; the type
     // lines alone, with the ticker control, are asked here)
     const typeOnly = { ...c, source: { ...c.source, text: c.source.text.split('\n')
-      .filter((l) => !/^plot\(/.test(l) || l.includes('syminfo.type') || l.includes('S19_len_ticker_CONTROL')).join('\n') } }
+      .filter((l) => !/^plot\(/.test(l) || l.includes('syminfo.type') || l.includes('S19_len_ticker_CONTROL'))
+      .map((l) => l.replace(/^plot\((.*), ("S\d+_[A-Za-z_]+")\)$/, 'plot(($1) + close * 0, $2)')).join('\n') } }
     const ours = runOurSide(typeOnly)
     // syminfo-type (ENGINE NUMBER PENDING): the capture's symbol carries no instrument class, so the fold leaves
-    // `syminfo.type` unsettled and the run refuses it by name (a class row settles it: symbolInstrumentType.test.js)
-    expect(ours.ok, JSON.stringify(ours.refusal)).toBe(false)
-    expect(String(ours.refusal)).toMatch(/syminfo\.type/)
+    // `syminfo.type` unsettled and EACH plot that reads it is withheld at bind time (`interpret:bind-time-text`, which
+    // names the field); the ticker control beside them draws. A class row settles it: symbolInstrumentType.test.js.
+    expect(ours.ok, JSON.stringify(ours.refusal)).toBe(true)
+    const byTitle = Object.fromEntries(ours.plots.map((p) => [p.title, p]))
+    for (const t of TYPE) expect(String(byTitle[t].missingReason), t).toMatch(/interpret:bind-time-text/)
+    expect(byTitle.S19_len_ticker_CONTROL.missingReason).toBeFalsy()
+    expect(Object.keys(byTitle.S19_len_ticker_CONTROL.column || {}).length).toBeGreaterThan(0)
   })
   for (const pro of ['AMEX:SPY', 'NASDAQ:AAPL', 'NYSE:BRK.B', 'NYSE:F']) {
     it(`${pro}: every served row equals the vendor on all 300 bars`, () => {
