@@ -186,13 +186,21 @@ def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
 CAP_GUARDS = ("script:object-cap", "script:table-cells-cap")
 
 
+#: ⭐ (2026-12-11, event_memory-012 rerun on #4852) the projection is a trigger for the longer run, never a verdict: a
+#: straight-line scale said 83 gap lines on 260 bars would be 479 on 1,500 (under 500), and the chart refused the build at
+#: its 1,062nd bar. Events cluster, so the longer run is made once the scaled count reaches HALF the cap.
+CAP_PROJECTION_MARGIN = 2
+
+
 def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
-    """Would ``alive`` drawings at the end of a run on ``bars`` bars, growing at that rate over the chart's history
-    (``confirm_cap(tf)`` bars), reach the sandbox's drawing cap?"""
+    """Might ``alive`` drawings at the end of a run on ``bars`` bars, growing at that rate over the chart's history
+    (``confirm_cap(tf)`` bars), reach the sandbox's drawing cap (within ``CAP_PROJECTION_MARGIN``)? A yes only asks for
+    the run on the longer history, whose own refusal is the finding."""
     from api.services import script_server_lane as ssl
     if alive <= 0 or bars <= 0:
         return False
-    return alive * max(confirm_cap(tf), bars) / bars >= ssl.drawing_caps()["maxDrawings"]
+    scaled = alive * max(confirm_cap(tf), bars) / bars
+    return scaled * CAP_PROJECTION_MARGIN >= ssl.drawing_caps()["maxDrawings"]
 
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:

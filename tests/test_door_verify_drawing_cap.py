@@ -24,12 +24,12 @@ PER_EVENT = """indicator({ name: 'Per event', pane: 'price', inputs: {}, data: [
   compute(bar) {
     if (bar.index > 0) bar.line('g' + bar.index, bar.index - 1, bar.close, bar.index, bar.close, { color: '#2962ff' })
     return { a: bar.close } } })"""
-#: the same, keeping only the newest 50 (the old one removed as each new one is drawn)
+#: the same, keeping only the newest 20 (the old one removed as each new one is drawn)
 RECYCLED = """indicator({ name: 'Recycled', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [],
   outputs: { a: { type: 'line' } },
   compute(bar) {
     if (bar.index > 0) bar.line('g' + bar.index, bar.index - 1, bar.close, bar.index, bar.close, { color: '#2962ff' })
-    if (bar.index > 50) bar.remove('g' + (bar.index - 50))
+    if (bar.index > 20) bar.remove('g' + (bar.index - 20))
     return { a: bar.close } } })"""
 
 
@@ -63,14 +63,18 @@ def test_CONTROL_drawings_recycled_under_the_cap_are_not_run_again(monkeypatch):
     asked = _store(monkeypatch)
     v = dsv.verify_js(RECYCLED, "draw a line at each close", CHART)
     assert v.ran and not [f for f in v.findings if f.code == "runtime-error"], v.findings
-    assert asked == []                                  # 50 alive of 260: no longer run
+    assert asked == []                                  # 20 alive of 260: no longer run
 
 
 def test_the_projection_scales_the_drawings_alive_to_the_charts_history():
     cap = ssl.drawing_caps()["maxDrawings"]
-    assert dsv.drawings_may_pass_cap(260, 260, "D") and not dsv.drawings_may_pass_cap(50, 260, "D")
-    assert dsv.drawings_may_pass_cap(cap, 1500, "D") and not dsv.drawings_may_pass_cap(cap - 1, 1500, "D")
+    m = dsv.CAP_PROJECTION_MARGIN
+    assert dsv.drawings_may_pass_cap(260, 260, "D") and not dsv.drawings_may_pass_cap(20, 260, "D")
+    assert dsv.drawings_may_pass_cap(cap // m, 1500, "D") and not dsv.drawings_may_pass_cap(cap // m - 1, 1500, "D")
     assert not dsv.drawings_may_pass_cap(0, 260, "D")
+    # (event_memory-012 rerun) 83 gap lines alive on 260 bars scaled to 479 under a straight line, and the chart
+    # refused the build at its 1,062nd bar: the longer run is made
+    assert dsv.drawings_may_pass_cap(83, 260, "D")
 
 
 def test_THE_RULE_a_drawing_per_event_is_freed_in_the_script_lanes_only():
