@@ -230,6 +230,98 @@ def test_a_settle_whose_repair_mostly_failed_leaves_today_pending(env, monkeypat
 
 
 
+# ---- a settle cut by a restart (2026-12-10) -----------------------------------------------------------------------------
+
+@pytest.fixture
+def night(env, monkeypatch):
+    """Ten names covered, the vendor answering nothing, `seen` = what the repair was asked."""
+    from api.services import halfday_gap
+    sq, trades, pages = env
+    seen: list = []
+    for k, v in (("enabled", lambda: True), ("SETTLE_ENABLED", True), ("_fetch", lambda *a: []), ("_settle_take", lambda: None)):
+        monkeypatch.setattr(bls, k, v)
+    monkeypatch.setattr(sr, "repair_day", lambda sym, d, take, **k: seen.append((sym, d)) or {"flagged": 0, "replaced": 0})
+    monkeypatch.setattr(halfday_gap, "pending_days", lambda *a: [])
+    with bls._lock:
+        bls._covered5.update(f"T{i}" for i in range(10))
+    return seen
+
+
+NAMES = [f"T{i}" for i in range(10)]
+AFTER = datetime(2026, 11, 12, 1, 0, tzinfo=_ET)                 # past midnight, the night of NEW
+
+
+def test_a_resumed_settle_repairs_every_name_not_only_the_ones_to_go(night):
+    for s in NAMES[:8]:
+        bls._progress_add(20261111, s, "5")
+    counts = bls.settle_pass(datetime(2026, 11, 11, 20, 31, tzinfo=_ET))
+    assert counts["tickers"] == 2 and [s for s, _d in night] == NAMES and counts["spike"]["tickers"] == 10
+    assert NEW not in sr.pending_days(date(2026, 11, 12), covered=10)
+
+
+def test_one_with_nothing_left_to_settle_too(night):
+    for s in NAMES:
+        bls._progress_add(20261111, s, "5")
+    bls.settle_pass(datetime(2026, 11, 11, 20, 31, tzinfo=_ET))
+    assert [s for s, _d in night] == NAMES
+
+
+def test_the_half_days_rebuild_is_every_names_too(night, monkeypatch):
+    from api.services import halfday_gap
+    asked: list = []
+    monkeypatch.setattr(bls, "HALFDAY_GAP_ENABLED", True)
+    monkeypatch.setattr(halfday_gap, "gap_window", lambda d: (1, 2))
+    monkeypatch.setattr(halfday_gap, "done_days", lambda: set())
+    monkeypatch.setattr(halfday_gap, "run_day", lambda d, names, *a, **k: asked.extend(names) or {})
+    for s in NAMES[:8]:
+        bls._progress_add(20261111, s, "5")
+    bls.settle_pass(datetime(2026, 11, 11, 20, 31, tzinfo=_ET))
+    assert asked == NAMES
+
+
+@pytest.mark.parametrize("marked, again", [(7, True), (8, False), (10, False)])
+def test_a_day_marked_over_too_few_of_the_names_is_run_again_once(night, marked, again):
+    """What 12-10 was left as."""
+    for d in (NEW, date(2026, 11, 10), date(2026, 11, 9)):
+        sr.mark_done(d, {"tickers": 10})
+    sr.mark_done(NEW, {"tickers": marked})
+    bls.spike_backfill_step(AFTER)
+    assert (night[:10] == [(s, NEW) for s in NAMES]) is again
+    assert NEW not in sr.pending_days(AFTER.date(), covered=10), "and is whole then"
+
+
+@pytest.mark.parametrize("day, whole", [(date(2026, 11, 9), False), (date(2026, 11, 6), True)])
+def test_only_of_the_last_three_sessions(day, whole):
+    """An older one was marked when fewer names were covered: it is not all done again."""
+    monkey = {20261111: 10, 20261110: 10, 20261109: 10, 20261106: 10, int(day.strftime("%Y%m%d")): 2}
+    real, sr._marks = sr._marks, lambda: monkey
+    try:
+        assert (day not in sr.pending_days(AFTER.date(), days=4, covered=10)) is whole
+    finally:
+        sr._marks = real
+
+
+def test_before_the_names_are_covered_again_nothing_is_concluded(night):
+    with bls._lock:
+        bls._covered5.clear()
+        bls._covered5.add("T0")
+    for d in sr.pending_days(AFTER.date()):
+        sr.mark_done(d, {"tickers": 10})
+    assert bls.spike_backfill_step(AFTER) is None and night == []
+
+
+def test_it_ends_where_it_may_no_longer_run_and_the_day_stays_pending(night, monkeypatch):
+    clock = iter([datetime(2026, 11, 12, 3, 59, tzinfo=_ET)] * 3 + [datetime(2026, 11, 12, 4, 0, tzinfo=_ET)] * 9)
+    got = bls.spike_backfill_step(AFTER, clock=lambda: next(clock))
+    assert got["stopped_after"] == 3 and [s for s, _d in night] == NAMES[:3]
+    assert NEW in sr.pending_days(AFTER.date(), covered=10)
+
+
+def test_the_loop_gives_it_the_clock():
+    import inspect
+    assert "spike_backfill_step(now, clock=lambda: datetime.now(_ET))" in inspect.getsource(bls._settle_loop)
+
+
 def test_F1_the_keys_are_recorded_BEFORE_the_write(env, monkeypatch):
     """A crash between the two never leaves a repaired bar unrecorded: the record raising writes nothing; the write
     raising leaves the key recorded over the vendor's own row (harmless)."""
