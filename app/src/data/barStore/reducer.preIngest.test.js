@@ -84,7 +84,7 @@ describe('a background join builds its rows before its dispatch (preIngestLocal)
     expect(reads.n).toBeGreaterThanOrEqual(300)
   })
 
-  it('PI6 a saved copy is built with its own payload's stamps', async () => {
+  it('PI6 a saved copy is built with the stamps of its own payload', async () => {
     const payload = (bars) => ({ bars, series_rev: 7, adj_basis: 'b1', saved_at: 1, repair_from: null })
     const hit = (state, bars) => reduce(state, { type: ACTION.IDB_HIT, key: state.key, gen: state.gen, payload: payload(bars) }, ctx)
     const expected = hit(initialState(K, ctx), rawRows(300, { n: 0 }))

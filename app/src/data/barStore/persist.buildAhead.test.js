@@ -90,10 +90,10 @@ describe('a local copy the press applies is built before its dispatch', () => {
     // BA1 no raw price read inside either dispatch, and the page counter agrees
     expect(hits.map((h) => h.reads)).toEqual([0, 0])
     expect(ingestCounts().dispatchLocal - c0.dispatchLocal).toBe(0)
-    expect(ingestCounts().aheadUsed - c0.aheadUsed).toBeGreaterThanOrEqual(N - 100)
     expect(reads.n, 'the control: the rows were built (every price read once, ahead)').toBeGreaterThanOrEqual(N)
     const want = expectedSaved(K, deepN)
-    expect(want.bars.length).toBeGreaterThan(N - 100)
+    expect(want.bars.length).toBeGreaterThan(N * 0.9)   // (the session clamp drops the fixture's holiday and half-day rows)
+    expect(ingestCounts().aheadUsed - c0.aheadUsed).toBeGreaterThanOrEqual(want.bars.length)
     expect(plain(registry.peek(K).bars)).toEqual(plain(want.bars))
     // BA2 never more than one chunk of rows between two tasks
     const marks = [0, ...yields]
