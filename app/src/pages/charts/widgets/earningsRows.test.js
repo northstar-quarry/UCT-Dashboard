@@ -737,8 +737,8 @@ describe('the optional columns', () => {
   })
 
   it('adds one track per column and its width with the gap', () => {
-    expect(extraTracks(chosenColumns(['gross_margin', 'analysts']))).toEqual({ tracks: '64px 58px', px: 64 + 8 + 58 + 8 })
-    expect(extraTracks([])).toEqual({ tracks: '', px: 0 })
+    expect(extraTracks(chosenColumns(['gross_margin', 'analysts']))).toEqual({ tracks: '64px 58px', px: 64 + 58, n: 2 })
+    expect(extraTracks([])).toEqual({ tracks: '', px: 0, n: 0 })
   })
 
   it('a result shows its margins, cash flow and the consensus it reported against', () => {
