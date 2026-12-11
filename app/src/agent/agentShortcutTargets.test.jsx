@@ -577,6 +577,61 @@ describe('F. flag off: outcomes and planner request bodies are master\'s, byte f
   }
 })
 
+// ── F (compound). flag OFF on the compound path = master, byte for byte: the board, the reply, every ledger record and every
+// planner request body. The fixture was RECORDED ON MASTER (its commit is in the file, `recordedOn`) by running the block
+// between the COMPOUND-GOLDEN markers, copied verbatim into a scratch test on a master worktree — never this PR's own output.
+// >>> COMPOUND-GOLDEN
+const COMPOUND_GOLDEN_CASES = [
+  ['TWO', null, [], 'switch the AMD chart to NVDA then make the NVDA chart weekly'],   // a step it cannot settle: the run stops there
+  ['TWO', null, [], 'make the AMD chart weekly then put it on log scale'],            // both steps on the chart step 1 names
+  ['TWO', 'cl', [], 'make the AMD chart weekly then put it on log scale'],            // the same with a click on the other chart
+  ['TWO', null, [], 'make the left chart weekly then undo that'],                    // an Undo step
+  ['TWO', 'cl', [], 'make the AMD chart weekly then add rsi to it'],                 // one the fast path hands to the planner whole
+]
+const compoundKey = ([b, s, pr, m]) => `${b}|${s}|${pr.join('/')}|${m}`
+async function compoundOutcome([b, sel, prior, msg], boards) {
+  const p = setupPanel()
+  const harness = globalThis.fetch
+  globalThis.fetch = vi.fn(async (u, i) => (String(u) === '/api/agent/config' ? new Response(JSON.stringify({ stream: false, planner: 'v1', routing_v2: true }), { status: 200, headers: { 'content-type': 'application/json' } }) : harness(u, i)))
+  _resetAgentConfig(); await loadAgentConfig()
+  const { board, h, say } = p.mount(...boards[b]())
+  if (sel) p.select(sel)
+  for (const m of prior) await say(m)
+  const c0 = p.st.calls.length
+  const reply = await say(msg)
+  const calls = p.st.calls.slice(c0)
+  const got = {
+    widgets: board.state.widgets.map(w => [w.id, w.opts, p.instancesOn(board, w.id).length]),
+    charts: h.charts.list(),
+    turns: calls.filter(c => c[1] === '/api/agent/turn').length,
+    bodies: calls.filter(c => c[1] === '/api/agent/turn').map(c => c[2]),
+    // (a record's telemetry timings — latency_ms, visible_ms, verified_ms — are wall-clock: kept as keys, the values masked)
+    records: calls.filter(c => c[1] === '/api/agent/record').map(c => JSON.parse(JSON.stringify(c[2], (k, v) => (/_ms$/.test(k) && typeof v === 'number' ? '<ms>' : v)))),
+    outcome: String(reply).replace(/\d{1,2}:\d{2}\s?[AP]M/g, '<time>'),
+  }
+  cleanup()
+  return got
+}
+// <<< COMPOUND-GOLDEN
+const COMPOUND_GOLDEN_PATH = path.join(REPO, 'app/src/agent/__fixtures__/shortcutTargets/master-flag-off-compound.json')
+describe('F. flag off (compound path): board, reply, ledger records and planner request bodies are master\'s, byte for byte', () => {
+  const g = () => JSON.parse(fs.readFileSync(COMPOUND_GOLDEN_PATH, 'utf8'))
+  it('the fixture names the master commit it was recorded on and covers every case', () => {
+    expect(g().recordedOn).toMatch(/^[0-9a-f]{40}$/)
+    expect(Object.keys(g().cases).sort()).toEqual(COMPOUND_GOLDEN_CASES.map(compoundKey).sort())
+  })
+  for (const c of COMPOUND_GOLDEN_CASES) {
+    it(`${c[0]} · ${c[1] ? `click ${c[1]} · ` : ''}${c[3]}`, async () => {
+      const got = await compoundOutcome(c, GBOARDS)
+      const want = g().cases[compoundKey(c)]
+      expect(got.turns).toBe(want.turns)
+      expect(got.outcome).toBe(want.outcome)
+      expect(got.records.length).toBe(want.records)
+      expect(sha256(JSON.stringify(got))).toBe(want.sha256)
+    }, 60000)
+  }
+})
+
 // ── F2. the golden cases with the flag ON: every case that yields is named here (false yields are counted, not hidden) ───
 // measured 12-09: exactly the four wrong-chart cases (W1, W3, W4, W5); every other golden case is untouched by the flag. (The
 // first measurement also yielded the compound "make the left chart weekly then put the right chart on log scale": the position
