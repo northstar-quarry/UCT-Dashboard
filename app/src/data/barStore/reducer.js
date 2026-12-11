@@ -2368,8 +2368,23 @@ export function reduce(state, action, ctx = {}) {
     case ACTION.DEVICE_KILLED:
       return state.deviceRows && state.deviceThrough != null ? Object.freeze({ ...state, deviceThrough: null }) : state
     case ACTION.DEVICE_ABSENT: return applyAbsent(state, action, ctx)
+    case ACTION.TRIM_VIEW: return applyTrimView(state, action, ctx)
     default: return state
   }
+}
+
+/**
+ * ⭐ (2026-12-11, the heap rig: the registry held ~1.2M bars, all pinned, 687k of them the neighbour hold's rows, most of
+ * them rows the member had arrowed past, still as deep as their chart had made them) AN INTRADAY ENTRY KEEPS ONLY ITS NEWEST
+ * `action.rows` BARS. Through the ONE depth cap (`finalize`'s, which also moves `restFrom` / `serverFrom` to the first row
+ * kept), with the scroll-back floor dropped: the rows a scroll fetched go too, the lake brings them back. Never a D / W / M
+ * entry (a whole daily history is a few thousand bars, and its deep history is the edge's) nor a window (read once, whole).
+ * The registry refuses an entry a chart subscribes to (registry.trimView).
+ */
+function applyTrimView(state, action, ctx) {
+  const rows = Number(action.rows)
+  if (!(rows > 0) || state.bars.length <= rows || isDateTf(state.tf) || parseKey(state.key)?.window) return state
+  return finalize(state, { depthFloor: 0 }, { ...ctx, depthCap: rows })
 }
 
 /** Re-derive only the time-dependent status (a clock tick, no data change). */
