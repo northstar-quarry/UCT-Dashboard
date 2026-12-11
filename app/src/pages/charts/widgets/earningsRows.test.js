@@ -11,6 +11,7 @@ import {
   fmtEps, fmtSales, fmtPct, shortLabel,
   growthCell, surpriseCell,
   barsModel, buildRows, headline, hiddenCount, nextReportNote, qualityFacts, expansionModel, tableExport,
+  EXTRA_COLUMNS, chosenColumns, extraTracks,
 } from './earningsRows'
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -719,5 +720,47 @@ describe('the table as text', () => {
   it('never claims a currency it was not given', () => {
     expect(tableExport(many).csv.split('\n')[1].endsWith(',')).toBe(true)
     expect(tableExport({ ...many, quarters_currency: 'EUR' }).csv.split('\n')[1].endsWith(',EUR')).toBe(true)
+  })
+})
+
+
+describe('the optional columns', () => {
+  const col = key => EXTRA_COLUMNS.find(c => c.key === key)
+  const rep = (over = {}) => ({ estimate: false, ccy: null, source: { gross_margin_pct: 70.014, operating_margin_pct: 34.87,
+    net_margin_pct: -2.5, free_cash_flow: -2.1e8, eps_estimate: 1.68, ...over } })
+  const est = (over = {}) => ({ estimate: true, ccy: null, source: { eps_estimate: 3.1, eps_low: 2.9, eps_high: 3.4,
+    eps_analysts: 24, eps_30d: 3.0, ...over } })
+
+  it('keeps the table order and drops a key it no longer knows', () => {
+    expect(chosenColumns(['analysts', 'gone', 'gross_margin']).map(c => c.key)).toEqual(['gross_margin', 'analysts'])
+    expect(chosenColumns(null)).toEqual([])
+  })
+
+  it('adds one track per column and its width with the gap', () => {
+    expect(extraTracks(chosenColumns(['gross_margin', 'analysts']))).toEqual({ tracks: '64px 58px', px: 64 + 8 + 58 + 8 })
+    expect(extraTracks([])).toEqual({ tracks: '', px: 0 })
+  })
+
+  it('a result shows its margins, cash flow and the consensus it reported against', () => {
+    expect(col('gross_margin').cell(rep())).toEqual({ text: '70.0%' })
+    expect(col('net_margin').cell(rep())).toEqual({ text: '-2.5%' })
+    expect(col('free_cash_flow').cell(rep()).tone).toBe('down')
+    expect(col('consensus').cell(rep())).toEqual({ text: '$1.68' })
+    expect(col('gross_margin').cell(rep({ gross_margin_pct: null }))).toBeNull()
+  })
+
+  it('an estimate shows its range, analysts and 30-day move, and no margins', () => {
+    expect(col('range').cell(est())).toEqual({ text: '$2.90–$3.40' })
+    expect(col('analysts').cell(est())).toEqual({ text: '24' })
+    expect(col('revision').cell(est())).toEqual({ text: '+3.3%', tone: 'up' })
+    expect(col('revision').cell(est({ eps_30d: 3.2 })).tone).toBe('down')
+    expect(col('revision').cell(est({ eps_30d: null }))).toBeNull()
+    expect(col('revision').cell(est({ eps_30d: 0.001 }))).toBeNull()       // no rate off a near-zero base
+    expect(col('gross_margin').cell(est({ gross_margin_pct: 50 }))).toBeNull()
+    expect(col('consensus').cell(est())).toBeNull()                       // the EPS column already shows it
+  })
+
+  it('a result has no range, analysts or revision', () => {
+    for (const k of ['range', 'analysts', 'revision']) expect(col(k).cell(rep({ eps_low: 1, eps_high: 2, eps_analysts: 9, eps_30d: 1 }))).toBeNull()
   })
 })

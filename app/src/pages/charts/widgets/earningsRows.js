@@ -651,3 +651,51 @@ export function reportViewEnd(day, now = Date.now()) {
   if (!Number.isFinite(t)) return null
   return Math.min(t + REACTION_DAYS * 86400000, now)
 }
+
+// ── optional columns (the column chooser) ──────────────────────────────────
+const textCell = text => (text == null ? null : { text })
+const pct1 = v => (typeof v === 'number' && Number.isFinite(v) ? `${v.toFixed(1)}%` : null)
+
+/**
+ * The columns a member may add to the quarterly table, in the order they appear. Each `cell` reads
+ * one row (a result or an estimate) and answers { text, tone? } or null for an empty cell. A
+ * column that means nothing for a kind of row (a range on a result) answers null there; nothing is
+ * filled in to make a column look complete.
+ */
+export const EXTRA_COLUMNS = [
+  { key: 'gross_margin', name: 'Gross margin', label: 'Gross mgn', title: 'Gross margin: gross profit as a share of sales.', px: 64,
+    cell: r => (r.estimate ? null : textCell(pct1(r.source?.gross_margin_pct))) },
+  { key: 'operating_margin', name: 'Operating margin', label: 'Op. mgn', title: 'Operating margin: operating income as a share of sales.', px: 60,
+    cell: r => (r.estimate ? null : textCell(pct1(r.source?.operating_margin_pct))) },
+  { key: 'net_margin', name: 'Net margin', label: 'Net mgn', title: 'Net margin: net income as a share of sales.', px: 60,
+    cell: r => (r.estimate ? null : textCell(pct1(r.source?.net_margin_pct))) },
+  { key: 'free_cash_flow', name: 'Free cash flow', label: 'FCF', title: 'Free cash flow for the quarter.', px: 66,
+    cell: r => (r.estimate || r.source?.free_cash_flow == null ? null
+      : { text: salesIn(r.source.free_cash_flow, r.ccy), tone: r.source.free_cash_flow < 0 ? 'down' : null }) },
+  { key: 'consensus', name: 'EPS consensus (results)', label: 'EPS est.', title: 'The EPS consensus going into the report.', px: 62,
+    cell: r => (r.estimate || r.source?.eps_estimate == null ? null : textCell(epsIn(r.source.eps_estimate, r.ccy))) },
+  { key: 'range', name: 'EPS range (estimates)', label: 'EPS range', title: 'The lowest and highest EPS estimate among the analysts.', px: 96,
+    cell: r => (!r.estimate || r.source?.eps_low == null || r.source?.eps_high == null ? null
+      : textCell(`${epsIn(r.source.eps_low, r.ccy)}–${epsIn(r.source.eps_high, r.ccy)}`)) },
+  { key: 'analysts', name: 'Analysts (estimates)', label: 'Analysts', title: 'How many analysts the EPS estimate is drawn from.', px: 58,
+    cell: r => (!r.estimate || r.source?.eps_analysts == null ? null : textCell(String(Math.round(r.source.eps_analysts)))) },
+  { key: 'revision', name: 'Estimate change, 30 days (estimates)', label: 'Est. 30d', title: 'How far the EPS estimate has moved in the last 30 days.', px: 62,
+    cell: r => {
+      const now = r.source?.eps_estimate
+      const was = r.source?.eps_30d
+      if (!r.estimate || now == null || was == null || Math.abs(was) < 0.01) return null
+      const move = (now - was) / Math.abs(was) * 100
+      return { text: fmtPct(move, 1), tone: Math.abs(move) < 0.05 ? 'none' : move > 0 ? 'up' : 'down' }
+    } },
+]
+
+/** The chosen keys a member's saved choice still names, in the table's own order. */
+export function chosenColumns(saved) {
+  const want = new Set(Array.isArray(saved) ? saved : [])
+  return EXTRA_COLUMNS.filter(c => want.has(c.key))
+}
+
+/** The grid tracks and the width the chosen columns add, for the table's --et-extra / --et-extra-w. */
+export function extraTracks(cols) {
+  return { tracks: cols.map(c => `${c.px}px`).join(' '), px: cols.reduce((n, c) => n + c.px + 8, 0) }
+}
