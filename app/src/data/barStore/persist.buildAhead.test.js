@@ -21,6 +21,8 @@ vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 beforeAll(() => { installFakeIndexedDB() })
 
 const N = 30_000
+// the saved history shares its newest rows with the tail: an unstamped segment joins only where shared rows prove its basis
+const OVERLAP = 200
 /** `n` 5-minute regular-session rows on consecutive weekdays from 2024-01-02, oldest first; each read of `o` is counted. */
 function rawRows(n, reads) {
   const out = []
@@ -69,7 +71,7 @@ function expectedSaved(K, deepN) {
   const ctx = { nowMs: Date.now() }
   let s = initialState(K, ctx)
   s = reduce(s, { type: ACTION.IDB_HIT, key: K, gen: s.gen, payload: { bars: all.slice(deepN), saved_at: 1, repair_from: null } }, ctx)
-  s = reduce(s, { type: ACTION.IDB_HIT, key: K, gen: s.gen, payload: { bars: all.slice(0, deepN), history: true } }, ctx)
+  s = reduce(s, { type: ACTION.IDB_HIT, key: K, gen: s.gen, payload: { bars: all.slice(0, deepN + OVERLAP), history: true } }, ctx)
   return s
 }
 
@@ -81,12 +83,12 @@ describe('a local copy the press applies is built before its dispatch', () => {
     const deepN = N - 1000
     const { registry, persist, log, yields } = rig({ reads, io: {
       idbGet: async () => ({ bars: all.slice(deepN), savedAt: 1, meta: null }),
-      idbGetHistoryEntry: async () => ({ bars: all.slice(0, deepN), meta: null }),
+      idbGetHistoryEntry: async () => ({ bars: all.slice(0, deepN + OVERLAP), meta: null }),
     } })
     const c0 = ingestCounts()
     await persist.hydrate(K, { urgent: true })
     const hits = log.filter((a) => a.type === ACTION.IDB_HIT)
-    expect(hits.map((h) => [h.history, h.n])).toEqual([[false, 1000], [true, deepN]])
+    expect(hits.map((h) => [h.history, h.n])).toEqual([[false, 1000], [true, deepN + OVERLAP]])
     // BA1 no raw price read inside either dispatch, and the page counter agrees
     expect(hits.map((h) => h.reads)).toEqual([0, 0])
     expect(ingestCounts().dispatchLocal - c0.dispatchLocal).toBe(0)
