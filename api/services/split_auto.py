@@ -13,6 +13,12 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     the rows, must be one or the other, in every stretch judged; otherwise nothing of that series is written;
   * the few others (a thin after-hours print the vendor does not hold) take the one factor that continues the proven
     rows beside them, and are counted as inferred. More than UNRESOLVED_SHARE left unplaced refuses the series.
+  * THE PRICE RAN ON ACROSS IT (`never_made`): the vendor can list, and adjust for, a split that never happened (LAB's
+    2-for-1 of 2026-12-07: 21.19 the day before, 20.34 that day). The vendor's own adjusted closes must not jump by
+    anything like the split's factor; a jump part of the way, on a day of real news, is refused too, for a person to look
+    at. Before the first trade since the split there is no jump to judge: it is applied, and the evening judges it, and
+    takes it back.
+  * A ticker whose DAILY is refused has nothing else of it rescaled: its intraday would be left on another scale.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
 W and M are judged by the repaired daily; what cannot be repaired is refused BY NAME, never skipped in silence.
 
@@ -179,6 +185,32 @@ def require_applied(sym: str, events: Sequence, today: date) -> None:
     both = sorted(set(raw) & set(adj))
     if not both or abs(raw[both[-1]] / adj[both[-1]] / ratio - 1.0) > TOL:
         raise NotYet(f"{sym}: the vendor's bars do not carry its split of {ex} yet")
+
+
+#: The vendor's adjusted close on a split's day over the one before it, in logs, as a share of the split's own ratio: 0 =
+#: the price ran on, 1 = the split was never made, -1 = it was adjusted for twice. (The 405 splits of 2026-08-12 to
+#: 12-10: 389 within 0.2; -0.34 to 0.37 the real ones on wild days; beyond: LAB 0.94, GCTK -1.0, and NXTC, ENVX, SMX.)
+RAN_ON = (-0.6, 0.4)
+
+
+def never_made(sym: str, events: Sequence, today: date) -> Optional[tuple]:
+    """(date, why) of a split of `sym` in the window that is not to be believed, or None. One vendor read."""
+    first = (today - timedelta(days=WINDOW_DAYS)).isoformat()
+    recent = [e for e in events if e[0] >= first]
+    if not recent:
+        return None
+    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=12)).isoformat(), today.isoformat())
+    for ex, ratio in recent:
+        k = int(ex.replace("-", ""))
+        before, after = [d for d in close if d < k], [d for d in close if d >= k]
+        if not after:
+            continue                                       # not traded since: there is nothing to judge yet
+        if not before:
+            return ex, f"the vendor has no bar before its split of {ex}"
+        a, b = close[max(before)], close[min(after)]
+        if not RAN_ON[0] <= math.log(b / a) / math.log(ratio) <= RAN_ON[1]:
+            return ex, f"the split of {ex} (x{ratio:g}): the vendor's own adjusted closes go from {a:g} to {b:g} across it"
+    return None
 
 
 # ---- the judgement -----------------------------------------------------------------------------------------------
@@ -423,6 +455,14 @@ def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None
         return res
     res["split"] = [[d, float(f"{r:.6g}")] for d, r in events if d >= (today - timedelta(days=WINDOW_DAYS)).isoformat()]
     require_applied(sym, events, today)
+    wrong = never_made(sym, events, today)
+    if wrong:
+        res["refused"]["split"] = wrong[1]
+        if write:                                          # what was written before its first trade
+            got = _put_back(_written(sym, wrong[0]))
+            if got["failed"]:
+                res["refused"]["undo"] = ", ".join(got["failed"])
+        return res
     vendor = _Vendor(sym, events[-1][0])
     written: set = set()
     days: Optional[list] = None
@@ -453,6 +493,9 @@ def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None
                     _write_dated(sym, tf, events, rows, hold, written, res)
         for tf in INTRADAY:
             if bars_sqlite.get_first_ts(sym, tf) is None:
+                continue
+            if "D" in res["refused"]:
+                res["refused"][tf] = "its daily was refused"
                 continue
             try:
                 room -= _intraday(sym, tf, events, vendor, res, write, room, hold, written)
@@ -545,15 +588,26 @@ def resume(syms: Sequence[str]) -> None:
 def undo(syms: Sequence[str] = ()) -> dict:
     """Put back everything the check wrote (to `syms`, or to every ticker), newest first, each row only while it is still
     exactly as written, and LEAVE THOSE TICKERS ALONE from now on (`resume` ends that)."""
-    from api.services import bars_split_repair as bsr
-    from api.services import bars_sqlite
-    from api.services import intraday_split_heal as ish
     want = {_norm(s) for s in syms}
     rows = [r for r in _db(lambda c: c.execute(
         "SELECT at_ms, ticker, tf FROM split_auto_log WHERE undone IS NULL ORDER BY at_ms DESC").fetchall())
         if not want or _norm(r[1]) in want]
+    leave(sorted(want | {_norm(r[1]) for r in rows}))                  # first: a check running now passes them by
+    return _put_back(rows)
+
+
+def _written(sym: str, since: str) -> list:
+    """[(at_ms, ticker, tf)] of what the check wrote to `sym` from the day before `since` on and nobody undid, newest first."""
+    ms = int((datetime.fromisoformat(since).replace(tzinfo=_ET) - timedelta(days=1)).timestamp() * 1000)
+    return _db(lambda c: c.execute("SELECT at_ms, ticker, tf FROM split_auto_log WHERE undone IS NULL AND ticker=? AND "
+                                   "at_ms>=? ORDER BY at_ms DESC", (sym, ms)).fetchall())
+
+
+def _put_back(rows: Sequence) -> dict:
+    from api.services import bars_split_repair as bsr
+    from api.services import bars_sqlite
+    from api.services import intraday_split_heal as ish
     out: dict = {"tickers": sorted({r[1] for r in rows}), "restored": 0, "kept": 0, "failed": []}
-    leave(sorted(want | {_norm(t) for t in out["tickers"]}))          # first: a check running now passes them by
     for at_ms, sym, tf in rows:
         got = bsr.undo_repair(sym, tf, at_ms) if tf in ("D", "W", "M") else bars_sqlite.undo_split_basis(sym, tf, at_ms)
         if got["status"] not in ("reverted", "already-reverted"):
