@@ -266,6 +266,9 @@
           "function": "get_bars"
         },
         {
+          "function": "get_bars"
+        },
+        {
           "function": "get_bars_since"
         },
         {
@@ -407,6 +410,9 @@
         },
         {
           "function": "get_bars_before"
+        },
+        {
+          "function": "get_bars_before"
         }
       ],
       "evidence": {
@@ -417,6 +423,9 @@
     "api/services/ffseed_onemin.py": {
       "classification": "positional",
       "calls": [
+        {
+          "function": "get_bars_before"
+        },
         {
           "function": "get_bars_before"
         },

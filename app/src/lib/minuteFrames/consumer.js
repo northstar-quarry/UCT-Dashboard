@@ -96,6 +96,7 @@
 // newest CATCHUP_LOG catch-ups that had work to do (a step that found the device current is not one), each:
 //   at          wall ms (`now`) the catch-up began
 //   headMs      head.json's round trip
+//   kept        null, or the frames this device kept across the reload (dayKeep.js): { ms, bytes, frames }
 //   today       null, or the day file: { reqMs (from `at`), ms (request -> bytes inflated), bytes }
 //   apply       null, or its replay: { ms (wall, first frame -> last), workMs, waitMs (yielded: other worker tasks ran,
 //               a read included), yields, frames (applied), symbols (the rollup holds after it) }
@@ -108,6 +109,7 @@ import {
   SESSION_START_MIN,
 } from './codec'
 import { createMinuteRollup } from './rollup'
+import { keptFrames } from './dayKeep'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 import { isAppVisible } from '../deskVisibility'
 
@@ -162,6 +164,8 @@ class HttpError extends Error {
  * @param {boolean} [o.tailOnly]           follow the newest minute only: never head.json, never today.bin (see the header)
  * @param {number} [o.tailRetries]         tailOnly: asks again for a minute file that is not there yet, before giving it up
  * @param {number} [o.repairCheckMs]       while a publisher gap is held: how often head.json is read for its repair
+ * @param {object|null} [o.keep]           today's frames kept across a page reload (dayKeep.js): read before today.bin is,
+ *                                         and given every frame read since. Never with `tailOnly`
  * @param {number|Function} [o.recheckMs]  while `isVisible` says no: when to look again (default a minute; a function
  *                                         is asked each time, so a caller can look sooner for a reason it knows).
  *                                         A value that names no time (null): tailOnly looks again when the next
@@ -174,7 +178,7 @@ export function createMinuteFrameConsumer({
   clearTimer = (t) => clearTimeout(t), random = Math.random,
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
-  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS,
+  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS, keep = null,
   stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
@@ -197,6 +201,8 @@ export function createMinuteFrameConsumer({
   const dly = { epoch: null, knownStart: false, seen: false, ok: false }
   /** tailOnly: the seq being asked for and how often it was not there. */
   const tail = { want: null, tries: 0 }
+  /** The kept frames' read, once a day: { day, p } (loadKept). */
+  let kept = null
   /** askMinute: the reads asked so far, one after the other. */
   let asking = Promise.resolve()
   /** The publisher gaps this device holds today ({fromSeq, toSeq}) and when the head was last read for their repair. */
@@ -285,6 +291,7 @@ export function createMinuteFrameConsumer({
     // rows this device holds are the server's current ones (see the header).
     // file: this frame was read as ITS OWN minute file (a step, the catch-up's minute files), not replayed from
     // today.bin. Only such a minute is in the browser's HTTP cache under its own URL (lib/minuteFrames/applied.js).
+    if (keep && f.raw) keep.add(day, f, f.raw)
     sink.frameDone?.({ day, seq: f.seq, minute: f.minute, withAv: !f.refused && !!f.withAv, dailyOk: dly.ok, file: file === true })
     return true
   }
@@ -358,7 +365,7 @@ export function createMinuteFrameConsumer({
     if (rec) rec.apply = ap
     const a0 = stamp()
     let t0 = elapsed()
-    for (const f of todayFrames(raw, { refused: true })) {
+    for (const f of todayFrames(raw, { refused: true, raw: !!keep })) {
       if (f.seq > upTo) break
       if (applyChecked(f)) ap.frames++
       if (elapsed() - t0 >= sliceMs) {
@@ -376,8 +383,33 @@ export function createMinuteFrameConsumer({
     return info.seq
   }
 
+  /** ⭐ (2026-12-10, dayKeep.js) The frames this device kept of today, replayed through the same checks as the day file's: a page
+   *  reload then reads only the minutes since. Once a day, before anything else of it is applied. */
+  function loadKept(repairedAt, rec) {
+    if (kept?.day === day) return kept.p
+    if (lastSeq != null) return Promise.resolve()
+    kept = { day, p: _loadKept(day, repairedAt, rec).catch(() => {}) }
+    return kept.p
+  }
+  async function _loadKept(d, repairedAt, rec) {
+    const r0 = stamp()
+    const body = await keep.open(d, repairedAt)
+    if (!body) return
+    let bytes = 0, seq = null, n = 0
+    let t0 = elapsed()
+    for (const { f, end } of keptFrames(body, d)) {
+      if (day !== d) return                       // the day turned while it was read
+      if (applyChecked(f)) n++
+      bytes = end
+      seq = f.seq
+      if (elapsed() - t0 >= sliceMs) { await yieldTo(); t0 = elapsed() }
+    }
+    keep.cut(d, bytes, seq)
+    if (rec) { rec.kept = { ms: Math.round(stamp() - r0), bytes, frames: n }; rec.worked = true }
+  }
+
   /** Open a timed record for the catch-up beginning now (see the header). */
-  function _cuBegin() { cu = { at: now(), t0: stamp(), headMs: null, today: null, apply: null, minutes: { n: 0, ms: 0 }, ms: null, lagS: null } }
+  function _cuBegin() { cu = { at: now(), t0: stamp(), headMs: null, kept: null, today: null, apply: null, minutes: { n: 0, ms: 0 }, ms: null, lagS: null } }
   /** ...and keep it when it had work to do (a step that found the device current is not logged). */
   function _cuEnd(c) {
     if (cu === c) cu = null
@@ -410,6 +442,11 @@ export function createMinuteFrameConsumer({
       throw e
     } finally { if (rec) rec.headMs = Math.round(stamp() - h0) }
     learnTiming(head)
+    if (keep) {
+      const rep = Number.isFinite(head.repaired_at_ms) ? head.repaired_at_ms : 0
+      await loadKept(rep, rec)              // (before noteHead: a hole it holds is answered by this head)
+      keep.repairedAt(day, rep)
+    }
     noteHead(head)
     const target = head.seq
     if (target == null) return { current: true }
@@ -450,12 +487,15 @@ export function createMinuteFrameConsumer({
   /** One minute file, or null when it is not there; a frame refused for good comes back as
    *  `{ refused: true, error, ...header }` (applied as a gap, never asked for again). */
   async function fetchFrame(seq) {
+    let raw = null
     try {
-      const raw = await getBytes(`${base}/${day}/${hhmmOfSeq(seq)}.bin`)
-      return decodeFrame(raw)
+      raw = await getBytes(`${base}/${day}/${hhmmOfSeq(seq)}.bin`)
+      const f = decodeFrame(raw)
+      if (keep) f.raw = raw
+      return f
     } catch (e) {
       if (e.status === 404) return null
-      if (e instanceof FrameError && e.frame) return { refused: true, error: e.message, ...e.frame }
+      if (e instanceof FrameError && e.frame) return { refused: true, error: e.message, ...e.frame, ...(keep ? { raw } : {}) }
       throw e
     }
   }

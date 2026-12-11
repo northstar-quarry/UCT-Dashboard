@@ -445,6 +445,13 @@
  *  statement popped a value no one pushed ("the program left -1 value(s) on the stack", census, equal-highs-and-lows).
  *  A call that reads the result refuses by name; `l.copy()` keeps its value. Rail:
  *  runtime/__tests__/voidDrawingMethodEnd.test.js. */
+/** NUMBER PENDING = (RULING-0927 r3; feat/ruling-0927-time-defaults) `input.time` DEFAULTS IN EVERY WITNESSED FORM SERVE:
+ *  `"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"` (no zone = GMT+0, not the exchange's),
+ *  `"D MMM YYYY hh:mm[:ss] +hhmm"` / `+hmm`, `"… GMT±h"` (natural sign), and a literal ms count (the 2026-12-10 captures,
+ *  `docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`); they were refused `pine:input-kind`.
+ *  ⛔ `timestamp(timezone, y, m, d, …)` (engine 84's `"UTC"`/`"GMT"` carve-out included) is REFUSED now: TradingView does
+ *  not compile it as a default (the tzarg witness). `confirm = true` stays refused. Rail:
+ *  vendorHarness/vendorHarness.ruling0927r3TimeDefaults.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

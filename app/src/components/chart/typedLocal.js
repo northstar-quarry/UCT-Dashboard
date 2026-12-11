@@ -21,6 +21,13 @@
 // the rows in the store), and the NAME is told only when no newer text came for TYPED_LOCAL_SETTLE_MS. A fast typist's
 // intermediate tops are read and never drawn; a pasted or typed-then-paused text is named SETTLE after its last key.
 //
+// ⭐ (2026-12-11, the typed-ticker render probe: 31 of 198 typed Enters on four linked charts found the hidden layers on
+// another row, 22 of them a ticker whose chart held a copy SAVED this session) ...OR WHOSE HELD COPY PAINTS: a saved copy
+// or a server answer the switch paints at once (prefetch.heldPaints, `heldPaints` below) names the top one exactly as a
+// device copy does. And WHAT IS TYPED NOW, NOTHING ELSE: a new text whose top is another name takes this lane's name
+// back at once (a deleted or changed ticker holds no hidden layer), and so does a text with no completions (the
+// search tells `[]`: emptied, or no longer ticker-shaped).
+//
 // What it never does: ask a network, name a symbol whose device copy does not paint or does not cover the view, or name
 // anything once a newer text, a closed search or another typed intent has moved on. Whether a named symbol's pane may be
 // SHOWN is the flip's own proofs (doubleBuffer flipDecision), untouched.
@@ -61,11 +68,14 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     if (!open || !onTypedLocal || chip === 'economic' || chip === 'breadth') return undefined
     const list = typedLocalList(query, { sym, breadthAll })
     const sig = list.join(',')
-    if (!list.length || sig === lastRef.current) return undefined
+    // (2026-12-11) a text with no completions after one that had some (Backspace to nothing, a text no ticker starts
+    // with): told `[]` once, so the host takes back the name of the text the member deleted
+    if (!list.length && !(lastRef.current && toldRef.current)) return undefined
+    if (sig === lastRef.current) return undefined
     const t = setTimeout(() => {
       if (openRef && !openRef.current) return
       lastRef.current = sig
-      toldRef.current = onTypedLocal
+      if (list.length) toldRef.current = onTypedLocal
       try { onTypedLocal(list) } catch { /* a warm never breaks search */ }
     }, TYPED_LOCAL_DELAY_MS)
     return () => clearTimeout(t)
@@ -116,11 +126,12 @@ const _up = (s) => String(s || '').toUpperCase()
  * @param {(sym, tf, opts) => Promise<boolean>} o.deviceWarm     prefetch.deviceWarm: the URGENT device read (no network)
  * @param {(sym, tf, opts) => any} [o.deviceWarmBackground]      the same read on the device client's BACKGROUND lane
  * @param {(sym, tf, opts) => boolean} o.devicePaints            prefetch.devicePaints (the device rule's verdict)
+ * @param {(sym, tf, opts) => boolean} [o.heldPaints]           prefetch.heldPaints (a saved copy or an answer the switch paints)
  * @param {(center, sym|null) => void} o.publish                 names (or, null, withdraws) the typed next symbol
  * @param {number} [o.settleMs]
  * @param {{set: Function, clear: Function}} [o.timers]
  */
-export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devicePaints, publish, k = TYPED_LOCAL_K,
+export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devicePaints, heldPaints = null, publish, k = TYPED_LOCAL_K,
   settleMs = TYPED_LOCAL_SETTLE_MS, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) } } = {}) {
   let cur = null          // the newest report: { syms, timer }
   let named = null        // { center, sym }: what this lane published last and has not withdrawn
@@ -134,21 +145,42 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
      * @param {boolean} [ctx.showExtended]
      * @param {(sym) => boolean} ctx.covers  do the store's rows for `sym` cover the pane's view now?
      * @param {(top) => boolean} [ctx.live]  false once the chart or a newer typed intent has moved on
+     * @param {(center) => string|null} [ctx.standing]  the typed next symbol standing for `center` now (neighborFrames.typedNextFor)
      * @returns {string[]} the names of this text (the top one is read now)
      */
     report(list, ctx) {
-      const { center, tf, showExtended, covers, live = () => true } = ctx || {}
+      const { center, tf, showExtended, covers, live = () => true, standing = null } = ctx || {}
       const c = _up(center)
       const syms = [...new Set((Array.isArray(list) ? list : []).map(_up).filter((s) => s && s !== c))].slice(0, k)
       drop()                                         // a newer text: the older one's name and later reads are given up
-      if (!syms.length || !c || !tf) return []
+      // (2026-12-11) WHAT IS TYPED NOW: this lane's name of an older text whose top is not this one's is taken back (a deleted
+      // or changed ticker holds no hidden layer; this text names its own top when it qualifies). ⛔ (review of #4769) Once the
+      // text HELD, like a name: taken back at every keystroke, a typist's prefixes sent the layers back to the list between keys.
+      const withdrawOld = (top) => {
+        if (!named || named.sym === top) return
+        const n = named
+        named = null
+        let still = true
+        if (typeof standing === 'function') { try { still = standing(n.center) === n.sym } catch { still = false } }
+        if (still) { try { publish(n.center, null) } catch { /* the name is a hint */ } }
+      }
+      if (!syms.length || !c || !tf) {
+        if (named) {
+          const gone = { syms: [], timer: null }
+          cur = gone
+          gone.timer = timers.set(() => { gone.timer = null; if (cur === gone) withdrawOld(null) }, settleMs)
+        }
+        return []
+      }
       const mine = { syms, timer: null }
       cur = mine
       const opts = { showExtended }
       const top = syms[0]
       let landed = false
       let held = false
-      const ready = () => { try { return devicePaints(top, tf, opts) === true && covers(top) === true } catch { return false } }
+      // the device rule paints its copy, or (2026-12-11) the switch paints the copy the store holds (`heldPaints`)
+      const paints = () => devicePaints(top, tf, opts) === true || (typeof heldPaints === 'function' && heldPaints(top, tf, opts) === true)
+      const ready = () => { try { return paints() && covers(top) === true } catch { return false } }
       const maybeName = () => {
         if (cur !== mine || !landed || !held) return
         let on = false
@@ -167,6 +199,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         mine.timer = null
         if (cur !== mine) return
         held = true
+        withdrawOld(top)
         const bg = typeof deviceWarmBackground === 'function' ? deviceWarmBackground : null
         if (bg) for (const s of syms.slice(1)) { try { Promise.resolve(bg(s, tf, opts)).catch(() => {}) } catch { /* a warm only */ } }
         maybeName()

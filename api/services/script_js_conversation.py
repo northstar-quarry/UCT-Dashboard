@@ -806,7 +806,21 @@ def reads_problem(source: str) -> Optional[str]:
     undeclared = sorted(used - set(symbols))
     if undeclared:
         return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
+    # ⭐⭐ (2026-12-10, picture round 4) a timeframe READ must be declared too: the sandbox stops the run on its first
+    # read ("is not declared in the indicator's timeframes list"), so the build shipped and then drew nothing
+    tfs = set(declared_timeframes(source))
+    read = {t.strip().upper() for t in _TF_CALL_RX.findall(source or "")} | {
+        t.strip().upper() for t in _SYMBOL_TF_RX.findall(source or "")}
+    unlisted = sorted(read - tfs)
+    if unlisted:
+        return (f"it reads the timeframe {', '.join(unlisted[:5])} without listing it in timeframes: [...] (every code "
+                f"read with bar.tf or bar.symbol(t, src, tf) must be there)")
     return None
+
+
+#: `bar.tf('W'` and `bar.symbol('SPY', 'close', 'W'`: the literal timeframe codes a program reads
+_TF_CALL_RX = re.compile(r"\bbar\s*\.\s*tf\s*\(\s*['\"]([^'\"]+)['\"]")
+_SYMBOL_TF_RX = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*[^,()]+,\s*[^,()]+,\s*['\"]([^'\"]+)['\"]")
 
 
 #: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
@@ -1072,6 +1086,38 @@ FUND_FINANCIAL_WHY = ("{sym} is a fund: UCT holds no company filings for it, so 
                       "chart's own symbol) gives no value on this chart and the indicator would stop when it runs")
 
 
+#: a timeframe code's length in minutes (the chart's own codes, and the ones a script reads)
+_TF_MINUTES = {"D": 1440, "W": 10080, "M": 43200}
+
+
+def _tf_minutes(code: Any) -> Optional[int]:
+    c = str(code or "").strip().upper()
+    if c in _TF_MINUTES:
+        return _TF_MINUTES[c]
+    return int(c) if c.isdigit() and int(c) > 0 else None
+
+
+def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-10, picture round 4) A TIMEFRAME READ MUST BE ABOVE THE CHART'S OWN. A picture of an hourly dashboard
+    rebuilt on a daily chart declared '60' and '240'; the sandbox serves only higher timeframes, so every read was empty
+    and the table drew nothing, silently. Sent back with the codes this chart can read. Never raises."""
+    try:
+        own = _tf_minutes(chart.get("tf") if isinstance(chart, Mapping) else None)
+        if own is None or not isinstance(source, str):
+            return None
+        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) <= own]
+        if not low:
+            return None
+        cc = dconv.cross_context()
+        ok = [t for t in cc["scriptTimeframes"] if (_tf_minutes(t) or 0) > own]
+        return (f"timeframes lists {', '.join(low)}, which is not above this chart's own timeframe "
+                f"({str(chart.get('tf')).upper()}): a script reads only higher ones"
+                + (f" ({' or '.join(ok)})" if ok else "") + ", so read the chart's own bars for it instead, or the "
+                "nearest higher one, and say in `reply` which timeframe each part uses")
+    except Exception:                              # noqa: BLE001 -- the build goes on to its other checks
+        return None
+
+
 def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
     """⭐⭐ (2026-12-08 maint1, 6) A COMPANY-FIGURE READ ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
     program read a rate through the financial family (`EV-F..`, the chart's own symbol) on a fund; the door's checks saw
@@ -1142,8 +1188,14 @@ def _request_text(message: str, chart: Any) -> str:
     # (`code_paste.PINE_CONVERT_TASK`), every substitution listed in the reply. Pasted Pine reaches this lane only to be
     # converted (`definition_conversation._with_script_lane`).
     if code_paste.kind_of(message) == code_paste.PINE:
-        return (f"<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
-                f"{code_paste.PINE_CONVERT_TASK} Write the indicator with the {TOOL_NAME} tool."
+        # ⭐⭐ (2026-12-10, pine_edit-006) the member's own words beside the script are their request ("... and add a fill
+        # between the bands" was dropped with them); the script stays DATA
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        return (f"{said}<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
+                f"{code_paste.PINE_CONVERT_TASK} "
+                + ("Then make every change the member asks for in <member_request>. " if asked else "")
+                + f"Write the indicator with the {TOOL_NAME} tool."
                 + cookbook.facts(message, "js"))
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
@@ -1378,6 +1430,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if source not in verdicts:
                 verdicts[source] = door_self_verify.verify_js(source, message, chart)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
+                door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
 
         def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
@@ -1403,6 +1456,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 reply = got["reply"]
             reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
+            if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before
+                said = reply_claims.cut_carryover(said) or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
             said, cut = with_reply_fidelity(said, source)
@@ -1576,7 +1631,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             problem = None if answered else shape_problem(source)
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
-                problem = fund_financial_problem(source, chart)
+                problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
             cut = _scut.cut_problem(msg, "program")

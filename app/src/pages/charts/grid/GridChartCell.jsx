@@ -96,6 +96,7 @@ function GridChartCell({
   onToggleMaximize,   // () => void — expand/restore this cell
   chartApiById,       // the workspace's chart registry (ref) — this cell's UCT Agent adapter lives in it (gridAgentAdapter.js)
   onAgentChange,      // (write) => void — runs the Agent's write to this cell, so it counts as the Agent's ("the one you just changed")
+  viewExtRef,         // ref — the extended-hours setting this cell draws with, told to the grid (useWorkedCellWarm)
   groupsActive,       // () => boolean — Groups mode: a new ticker here refills the whole grid
   deepWarm,           // bool — this cell is MAXIMIZED; pre-load full history for instant scroll-back (StockChart deepWarm). Gated on maxId (not hover) so the React.memo "hover sweep re-renders zero charts" contract holds.
 }) {
@@ -227,6 +228,7 @@ function GridChartCell({
   })
   const extHoursOn = resolveShowExtended(effectiveCs)
   extRef.current = extHoursOn
+  if (viewExtRef) viewExtRef.current = extHoursOn
   const setExtHours = useCallback((on) => {
     persistMainChart(sessionToggleWrite(effectiveCs, on))
   }, [effectiveCs, persistMainChart])
