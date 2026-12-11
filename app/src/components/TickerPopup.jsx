@@ -15,7 +15,7 @@ import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { prefetchAllTimeframes, prefetchBar } from '../utils/prefetchBars'
-import { prefetchBarOnIntent } from '../utils/barsWarm'
+import { prefetchBarsToIDB } from '../utils/barsWarm'
 import { packsSkipped } from '../lib/lightPacks'
 import JournalBacklinks from './JournalBacklinks'
 import useAppFocus from '../hooks/useAppFocus'
@@ -511,10 +511,12 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           // reliable signal that a popup is coming.
           import('./chart/pane/ChartPane')
         }}
-        // (2026-12-10, lib/lightPacks.js) the finger goes DOWN on a ticker of a browser without the bar packs: its sheet's chart
-        // and its daily bars are asked now, not when the tap ends. (The pointer handlers are the long press's, below.)
-        onTouchStart={() => { if (packsSkipped()) { prefetchBarOnIntent(sym, 'D', { delay: 0 }); import('./chart/pane/ChartPane') } }}
-        {...tickerActions.longPressProps(sym)}
+        // (2026-12-10, lib/lightPacks.js) a finger RESTS on a ticker of a browser without the bar packs: its sheet's chart and the
+        // newest page of its daily bars (that alone, never its history) are asked now, not when the tap ends.
+        {...tickerActions.longPressProps(sym, packsSkipped() ? () => {
+          prefetchBarsToIDB([sym], 'D', { edge: 'tail', warmers: false })
+          import('./chart/pane/ChartPane')
+        } : null)}
         {...(focusable ? { tabIndex: 0 } : null)}
         role="button"
         aria-label={`View chart for ${sym}`}
