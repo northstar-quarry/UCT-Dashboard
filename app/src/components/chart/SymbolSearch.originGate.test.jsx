@@ -90,6 +90,9 @@ describe('the typed text\'s origin gate', () => {
   // ⛔ FAKE TIMERS (review): a real-timer wait can stretch past a hold on a slow runner, so a mutant could pass and a
   // correct build could flake red. The search opens on real timers (the universe loads), then every step is a fake step.
   it("O1b an exact ticker's gate opens at TYPED_ORIGIN_HOLD_EXACT_MS (70), a prefix's at TYPED_ORIGIN_HOLD_MS (140), not a millisecond before", async () => {
+    // the ruled holds as LITERALS: a test that read the constants would move with a mutant of them
+    const EXACT_MS = 70
+    const PREFIX_MS = 140
     const { input, onTypedIntent, onTypedCandidates } = await openSearch()
     vi.useFakeTimers()
     try {
@@ -99,7 +102,7 @@ describe('the typed text\'s origin gate', () => {
       const p1 = gateOf(onTypedIntent, 'CRBG')
       expect(p1, 'NON-VACUITY: the exact ticker was told at once, with a gate').toBeInstanceOf(Promise)
       const s1 = watch(p1)
-      await step(TYPED_ORIGIN_HOLD_EXACT_MS - 1)
+      await step(EXACT_MS - 1)
       expect(s1.v, 'an exact ticker, 1 ms short of its hold').toBe('pending')
       await step(1)
       expect(s1.v, 'an exact ticker, held 70 ms').toBe(true)
@@ -111,7 +114,7 @@ describe('the typed text\'s origin gate', () => {
       expect(p2, "NON-VACUITY: the prefix's candidates were told with a gate").toBeInstanceOf(Promise)
       expect(p2, "the prefix's own gate, not the ticker's").not.toBe(p1)
       const s2 = watch(p2)
-      await step(TYPED_ORIGIN_HOLD_MS - TYPED_CANDIDATES_DEBOUNCE_MS - 1)
+      await step(PREFIX_MS - TYPED_CANDIDATES_DEBOUNCE_MS - 1)
       expect(s2.v, 'a prefix, 1 ms short of 140 (and long past 70)').toBe('pending')
       await step(1)
       expect(s2.v, 'a prefix, held 140 ms').toBe(true)
