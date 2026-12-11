@@ -485,6 +485,25 @@ STATE_NAME_RULE = (
     "state. A colour, a line level or a number code (1, 2, 3) alone never names a state.")
 RULES += (STATE_EXIT_RULE, COUNT_RULE, ONSET_RULE, STATE_NAME_RULE)   # (2026-12-11) 1,200 set A class #7
 
+#: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #12 "build every requested part", 19 FAIL items) two shapes of a part
+#: left out that the every-part rule did not reach: a follow-up adding one more of a kind got only one of its siblings'
+#: parts (drawing_set-024 "add S4 too": its label, no line; relative_strength-017 a second pair: its ratio, no z-score;
+#: pine_edit-004 / -006 an edit to a pasted script dropped the asked midline and fill), and a comparison asked for was
+#: drawn as its two inputs with the comparison itself offered later (volatility_regime-021 "range vs expected range",
+#: -024 the spread, session_seasonal-015 the index's window return read on the chart's own symbol).
+SIBLING_PARTS_RULE = (
+    "ONE MORE OF A KIND GETS EVERY PART ITS SIBLINGS HAVE: a follow-up that adds a level, a pair, a band or a line "
+    "beside existing ones of the same kind gives it each part they carry (\"add S4 too\" beside S1 to S3 that each have "
+    "a line and a label adds S4's line AND its label; a second pair beside a ratio and its z-score gets its own ratio "
+    "AND z-score), in the same colours, styles and settings pattern. An edit to a pasted or saved script applies EVERY "
+    "change the member lists (a midline, a fill between the bands, a second colour), each one present in the new script.")
+COMPARISON_OUTPUT_RULE = (
+    "A COMPARISON ASKED FOR IS ITS OWN OUTPUT: \"X vs Y\", \"X compared with Y\", \"the spread\", \"the ratio\", \"how "
+    "far X is from Y\" builds the comparison itself (a ratio, a difference or a percent gap, as the words say) as a "
+    "line, besides X and Y when they are asked for too, and reads each side on the symbol the member named for it. "
+    "Never draw only X and Y and offer the comparison as a next step.")
+RULES += (SIBLING_PARTS_RULE, COMPARISON_OUTPUT_RULE)   # (2026-12-11) 1,200 set A class #12
+
 
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""

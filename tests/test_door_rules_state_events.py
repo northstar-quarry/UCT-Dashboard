@@ -1,5 +1,5 @@
 """(2026-12-11) The 1,200-idea eval's set-A class #7, "state machines, counters and events" (21 FAIL items), as four
-rules in the block every lane reads (`door_build_rules.RULES`): every state has a way out (a later stage falls back,
+rules (and class #12, two more) in the block every lane reads (`door_build_rules.RULES`): every state has a way out (a later stage falls back,
 a newer level replaces a held one, all N regimes reachable, both sides); a count is a running counter, never a
 windowed sum, and counts events; a mark fires on a condition's first bar; named states are shown by name."""
 import pytest
@@ -19,6 +19,11 @@ LANES = ("formula", "js", "script")
                     "only when the member asks for it")),
     ("STATE_NAME_RULE", ("SHOWN BY NAME", "naming the new state on the bar it changes", "which colour is which state",
                          "alone never names a state")),
+    # (class #12, build every requested part)
+    ("SIBLING_PARTS_RULE", ("EVERY PART ITS SIBLINGS HAVE", "adds S4's line AND its label", "own ratio AND z-score",
+                            "applies EVERY change the member lists")),
+    ("COMPARISON_OUTPUT_RULE", ("ITS OWN OUTPUT", "builds the comparison itself", "on the symbol the member named",
+                                "Never draw only X and Y")),
 ])
 def test_THE_RULE_reaches_every_lane(name, phrases):
     r = getattr(rules, name)
