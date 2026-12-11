@@ -1040,8 +1040,11 @@ export function createPersist({
    * PAINTS FROM IN ITS OWN TASK (not `urgent`: a warm, a prepare's ensure): the mem record's rows and the device copy's are
    * built first, a chunk a task (`_buildAhead`), then the same dispatches run in one task, finding them built. A chart's own
    * subscribe (`urgent`) reads the entry in the task it subscribes in, so it stays synchronous: no task before its paint.
+   * ⛔ SYNCHRONOUS WHEN THERE IS NOTHING TO BUILD (a copy of one chunk or less, none, or one that adds nothing): it returns
+   * `_hydrateMem`'s own answer, not a promise, so the reads after it still leave in the task that asked (a read a display
+   * waits on is never held: persist.warmQuiet A1). Only a copy worth building ahead returns a promise.
    */
-  async function _hydrateMemAhead(key) {
+  function _hydrateMemAhead(key) {
     const p = parseKey(key)
     if (!p || p.window) return _hydrateMem(key)
     const cur = registry.peek(key)
@@ -1053,9 +1056,10 @@ export function createPersist({
       try { dev = DEV.peek(p.sym, _devTf(p, key)) } catch { dev = null }
       if (dev && (!((dev.n ?? 0) > PRE_INGEST_CHUNK) || deviceStoreKillSeen() || _deviceCopyHeld(key, cur, dev))) dev = null
     }
-    if (!payload && !dev) return _hydrateMem(key)
-    const ahead = await _buildAhead(key, [payload, dev ? { bars: dev.rows } : null])
-    try { return _hydrateMem(key, { m, payload, dev }) } finally { for (const raw of ahead) dropPreIngested(raw) }
+    if ((payload?.bars?.length ?? 0) + (dev ? dev.n : 0) <= PRE_INGEST_CHUNK) return _hydrateMem(key)
+    return _buildAhead(key, [payload, dev ? { bars: dev.rows } : null]).then((ahead) => {
+      try { return _hydrateMem(key, { m, payload, dev }) } finally { for (const raw of ahead) dropPreIngested(raw) }
+    })
   }
   /** `hydrate`'s reads. `holdable`: a warm read no chart shows (its IndexedDB reads wait for input quiet). */
   async function _hydrate(key, { urgent = false, holdable = false, onRead = null } = {}) {
@@ -1067,7 +1071,10 @@ export function createPersist({
     const held = holdable ? gate.hold(key) : null
     if (!held) _told(onRead)
     let m
-    try { m = urgent ? _hydrateMem(key) : await _hydrateMemAhead(key) } catch (err) {
+    try {
+      m = urgent ? _hydrateMem(key) : _hydrateMemAhead(key)
+      if (m && typeof m.then === 'function') m = await m   // (only a copy worth building ahead: see _hydrateMemAhead)
+    } catch (err) {
       // (review of #3721) the wait just queued has no consumer now: hand its ticket straight back when it is released,
       // or the work held behind it would wait out the give-up bound
       if (held) held.then((t) => t.done())
