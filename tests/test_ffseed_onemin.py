@@ -45,9 +45,12 @@ def test_plan_skips_current_symbols_and_reaches_back_to_the_newest_minute_held()
         "CUR": et(FRI, 19, 59),       # the prewarm keeps it current: no call
         "RTH": et(FRI, 15, 59),       # reaches the last regular minute: no call
         "THIN": et(FRI, 15, 30),      # today, but short of the close: fetch today only
-        "YDAY": et(THU, 16, 30),      # reaches yesterday: all of it again (it may hold a part)
-        "PART": et(THU, 11, 0),       # ...as here
+        "YDAY": et(THU, 16, 30),      # reaches yesterday's close: today only
+        "LASTMIN": et(THU, 15, 59),
+        "SHORT": et(THU, 15, 58),     # ...and this one does not: all of yesterday again
+        "PART": et(THU, 11, 0),
         "LATE": et(THU, 19, 59),      # (an ET day, not a UTC one)
+        "WED": et(date(2026, 11, 18), 20, 30),      # (the day after a whole one)
         "OLD": et(date(2026, 11, 17), 15, 59),   # missed for days: every one since, that one included
         "EDGE": et(MON, 9, 30),       # the fifth session back...
         "ANCIENT": et(date(2026, 11, 13), 15, 59),   # ...and no further
@@ -56,8 +59,15 @@ def test_plan_skips_current_symbols_and_reaches_back_to_the_newest_minute_held()
     }
     rth = {"AHEAD": et(FRI, 15, 0)}
     got = dict(onemin.plan(FRI, list(stored), stored.get, lambda s: rth.get(s, et(FRI, 15, 59))))
-    assert got == {"THIN": FRI, "YDAY": THU, "PART": THU, "LATE": THU, "OLD": date(2026, 11, 17), "EDGE": MON, "ANCIENT": MON,
-                   "NONE": MON, "AHEAD": FRI}
+    assert got == {"THIN": FRI, "YDAY": FRI, "LASTMIN": FRI, "SHORT": THU, "PART": THU, "LATE": FRI, "WED": THU,
+                   "OLD": date(2026, 11, 18), "EDGE": MON, "ANCIENT": MON, "NONE": MON, "AHEAD": FRI}
+
+
+def test_a_half_day_is_held_to_its_own_close():
+    half, mon = date(2026, 11, 27), date(2026, 11, 30)
+    stored = {"A": et(half, 12, 59), "B": et(half, 12, 58)}
+    got = dict(onemin.plan(mon, list(stored), stored.get))
+    assert got["B"] == half and half < got["A"] <= mon
 
 
 def test_a_session_half_held_is_made_whole():
@@ -95,7 +105,7 @@ def test_backfill_fetches_the_plan_stores_rows_and_counts_failures():
         return len(rows)
 
     st = onemin.backfill(FRI, list(stored), fetch=fetch, store=store, last_ts=stored.get, n_workers=2)
-    assert sorted(calls) == [("A", MON, FRI), ("B", THU, FRI), ("BAD", MON, FRI), ("EMPTY", MON, FRI)]
+    assert sorted(calls) == [("A", MON, FRI), ("B", FRI, FRI), ("BAD", MON, FRI), ("EMPTY", MON, FRI)]
     assert writes == {"A": 3, "B": 3}
     assert (st["current"], st["todo"], st["fetched"], st["rows"], st["failed"], st["empty"]) == (1, 4, 3, 6, 1, 1)
 

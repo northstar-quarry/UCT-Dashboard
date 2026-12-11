@@ -310,8 +310,8 @@ def plan(asof: date, symbols: Iterable[str],
          rth_tail: Optional[Callable[[str], Optional[int]]] = None,
          proven: Optional[Callable[[str], bool]] = None) -> List[Tuple[str, date]]:
     """(symbol, first day to fetch) for every symbol whose stored 1m does not reach `asof`'s last
-    regular minute: from the session of its newest stored minute, that one included, and no further back than
-    REACH_SESSIONS (a symbol with none: from there).
+    regular minute: from the session of its newest stored minute, that one included unless the minute is its last regular
+    one or later, and no further back than REACH_SESSIONS (a symbol with none: from there).
 
     ⚰️ (2026-12-10) It was "from `asof` when the store reaches into the session before it, else from that session". A
     session the store held only the START of (a member's read at 11:00) counted as held, and a symbol the pass missed two
@@ -333,6 +333,8 @@ def plan(asof: date, symbols: Iterable[str],
         if proven is not None and proven(sym):
             continue
         day = floor if lt is None else datetime.fromtimestamp(int(lt), ffseed.ET).date()
+        if lt is not None and int(lt) >= last_rth_minute_ts(day):
+            day += timedelta(days=1)                       # held to its close
         out.append((sym, min(asof, max(floor, day))))
     return out
 
