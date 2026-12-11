@@ -2510,7 +2510,13 @@ function runtimeCandlePresentation(kind, version, ro, overlay, { displayRead = f
  *  @param {{showLast?, display?, forceOverlay?, colour: (param) => ({value}|{absent}|{refused})}} facts */
 function candleRule(kind, version, facts, overlay, couldNot) {
   const why = (w) => ({ ok: false, why: w })
-  if (!(Number.isInteger(version) && version >= 5)) {
+  // ⭐ (2026-12-11) v4 is captured: `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (docs/pine/evidence/2026-12-11-
+  // capture-gated-top5/EVIDENCE.md, item 4). A v4 candle / bar carries the colours it writes as written, through the v4
+  // palette (`pinePalette.js`: `color.blue` #2196F3, `color.red` #FF5252), opaque (no default transparency in the
+  // vendor's own state), and a per-bar colour is one colorer column over that palette. Below v4 `plotcandle` /
+  // `plotbar` do not exist. A colour the call does not write keeps its refusal below: the v4 defaults are captured
+  // (body / bar #2962FF, wick #737375, border #000000) but this rule carries no constant default yet.
+  if (!(Number.isInteger(version) && version >= 4)) {
     return why(`the colour rules of a v${version ?? '1'} candle have no capture here`)
   }
   if (facts.showLast === true) return why('its `show_last` limits the candle to the last bars, which this pane does not apply')
