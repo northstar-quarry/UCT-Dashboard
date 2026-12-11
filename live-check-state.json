@@ -1,5 +1,5 @@
 {
   "fingerprint": "tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
-  "posted_at": "2026-12-11T11:25:32.608411+00:00",
+  "posted_at": "2026-12-11T17:33:35.200850+00:00",
   "reason": "still stuck after 6 h"
 }
