@@ -409,14 +409,15 @@ describe('TL5 the held copy, and what is typed now', () => {
   })
   it('TL5b AK -> AKA -> AKAM: never the prefix after the longer text; the last text names AKAM', async () => {
     const standing = { v: null }
-    const r = rig({ heldPaints: () => true, publish: vi.fn((c, s) => { standing.v = s }) })
+    const publish = vi.fn((c, s) => { standing.v = s })
+    const r = rig({ heldPaints: () => true, publish })
     const ctx = CTX({ standing: () => standing.v })
     r.tl.report(['AKAM'], ctx); await r.land('AKAM'); await r.settle()          // "AK": its top completion
-    expect(r.publish.mock.calls).toEqual([['AAPL', 'AKAM']])
+    expect(publish.mock.calls).toEqual([['AAPL', 'AKAM']])
     r.tl.report(['AKA', 'AKAM'], ctx)                                            // "AKA": the prefix, its read out
     r.tl.report(['AKAM'], ctx)                                                   // "AKAM" typed before it landed
     await r.land('AKA'); await r.settle(); await r.land('AKAM'); await r.settle()
-    expect(r.publish.mock.calls.filter(([, s]) => s === 'AKA'), 'the prefix named after the longer text').toEqual([])
+    expect(publish.mock.calls.filter(([, s]) => s === 'AKA'), 'the prefix named after the longer text').toEqual([])
     expect(standing.v).toBe('AKAM')
   })
   it('TL5c a changed text (another top) and a deleted one (`[]`) take the name back at once; the same top keeps it', async () => {
