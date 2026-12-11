@@ -176,7 +176,7 @@ jobs:
       - name: Credit the production rows (member-served)
         run: |
           W="$RUNNER_TEMP/census"
-          python3 -m pip install -q fastapi
+          python3 -m pip install -q fastapi bcrypt
           python3 tools/pine_coverage/census_full.py serve --items "$W/items.json" --prod "$W/prod" --rt "$W/rt"
       - name: Seal the rows to the operator's public key
         if: always()
