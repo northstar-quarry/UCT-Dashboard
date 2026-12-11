@@ -65,6 +65,16 @@ EVERY_BAR_SHARE = 0.98
 EVERY_BAR_MIN = 20
 #: a price-pane line sits at price when it stays within these multiples of the bars' low and high
 PRICE_SCALE_LOW, PRICE_SCALE_HIGH = 0.2, 5.0
+#: ⭐⭐ (2026-12-11, REPORT-1200 aesthetics: 707 dots under event_memory-027's candles, per-bar labels overlapping in
+#: state_machine-001) a MARK on more than this share of its bars is clutter, not a signal: it goes back for the first bar
+#: of each run (`door_build_rules.ONSET_RULE`) unless the member asked for every bar. Under `EVERY_BAR_SHARE` (that
+#: finding is its own).
+CROWDED_SHARE = 0.25
+CROWDED_MIN = 40
+CROWDED_RUN = 3.0
+#: ...and a price-pane line that spends most of its bars OFF the price band shares a scale with price it does not
+#: belong on (edit_followup-029: an oscillator moved onto the price pane): this share of its values inside the band
+PRICE_BAND_SHARE = 0.5
 #: a level may sit this share of its pane's span beyond the series' own range
 LEVEL_SLACK = 0.5
 
@@ -89,6 +99,9 @@ _EVENT_RX = re.compile(r"\b(signals?|cross(?:es|ing|over|under)?|alerts?|arrows?
                        r"triggers?|fires?|breakouts?|breakdowns?|flags?|dots?|highlight\w*|when)\b", re.I)
 #: words that allow a constant line
 _FLAT_RX = re.compile(r"\b(flat|constant|level|horizontal|hline|fixed)\b", re.I)
+#: words that ask for a mark on EVERY bar of a condition (`door_build_rules.ONSET_RULE`'s exceptions)
+_EVERY_BAR_RX = re.compile(r"\b(?:while|every\s+(?:bar|day|candle|session)|each\s+(?:bar|day|candle|session)|all\s+bars|"
+                           r"whenever|as\s+long\s+as|for\s+the\s+(?:span|run)|shad\w*|colou?r\w*|paint\w*|highlight\w*)\b", re.I)
 
 
 def enabled() -> bool:
@@ -99,12 +112,15 @@ def enabled() -> bool:
 class Intent:
     events: bool = False
     constant_ok: bool = False
+    #: (2026-12-11, REPORT-1200 aesthetics) the member asked for a mark on EVERY bar of a condition ("while", "each bar")
+    every_bar: bool = False
 
 
 def intent_of(message: Any) -> Intent:
     """What the ask implies, by word rules only (deterministic)."""
     text = message if isinstance(message, str) else ""
-    return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)))
+    return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)),
+                  every_bar=bool(_EVERY_BAR_RX.search(text)))
 
 
 @dataclass
@@ -186,13 +202,21 @@ def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
 CAP_GUARDS = ("script:object-cap", "script:table-cells-cap")
 
 
+#: ⭐ (2026-12-11, event_memory-012 rerun on #4852) the projection is a trigger for the longer run, never a verdict: a
+#: straight-line scale said 83 gap lines on 260 bars would be 479 on 1,500 (under 500), and the chart refused the build at
+#: its 1,062nd bar. Events cluster, so the longer run is made once the scaled count reaches HALF the cap.
+CAP_PROJECTION_MARGIN = 2
+
+
 def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
-    """Would ``alive`` drawings at the end of a run on ``bars`` bars, growing at that rate over the chart's history
-    (``confirm_cap(tf)`` bars), reach the sandbox's drawing cap?"""
+    """Might ``alive`` drawings at the end of a run on ``bars`` bars, growing at that rate over the chart's history
+    (``confirm_cap(tf)`` bars), reach the sandbox's drawing cap (within ``CAP_PROJECTION_MARGIN``)? A yes only asks for
+    the run on the longer history, whose own refusal is the finding."""
     from api.services import script_server_lane as ssl
     if alive <= 0 or bars <= 0:
         return False
-    return alive * max(confirm_cap(tf), bars) / bars >= ssl.drawing_caps()["maxDrawings"]
+    scaled = alive * max(confirm_cap(tf), bars) / bars
+    return scaled * CAP_PROJECTION_MARGIN >= ssl.drawing_caps()["maxDrawings"]
 
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
@@ -353,6 +377,30 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     return out
 
 
+def check_crowded(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
+    """A marker that fires on more than `CROWDED_SHARE` of its bars (and under `EVERY_BAR_SHARE`, whose finding is its
+    own), when the member did not ask for every bar: the chart is crowded and a run reads as one event per bar."""
+    if intent.every_bar:
+        return []
+    out: List[Finding] = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("type") != "marker" or spec.get("hidden"):
+            continue
+        col = columns.get(key) or []
+        defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
+        hits = _fired(col)
+        fired = len(hits)
+        runs = sum(1 for i, b in enumerate(hits) if i == 0 or b != hits[i - 1] + 1)
+        # a RUN marked bar by bar (an average run of `CROWDED_RUN` bars or more), never a pattern that is simply common
+        # (an NR4 bar fires on two bars in five, most of them alone)
+        if (defined >= CROWDED_MIN and CROWDED_SHARE * defined < fired < EVERY_BAR_SHARE * defined
+                and runs and fired / runs >= CROWDED_RUN):
+            out.append(Finding("marks-crowded", key,
+                               f"`{_label(key, spec)}` marks {fired} of {defined} bars, crowding the chart; mark the "
+                               "first bar of each run instead (one mark per occurrence)"))
+    return out
+
+
 def check_levels(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
     outs = _outputs(meta)
     levels = {k: s for k, s in outs.items() if s.get("type") == "hline" and isinstance(s.get("price"), (int, float))}
@@ -393,7 +441,12 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
             if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden") or spec.get("type") in UNDRAWN_TYPES:
                 continue
             vals = _finite(columns.get(key))
-            if len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH):
+            # (2026-12-11, REPORT-1200 aesthetics) not only wholly off the band: mostly off it (an oscillator moved
+            # onto the price pane whose 0-100 range overlaps a low-priced stock's band only in part)
+            band_lo, band_hi = low - (high - low), high + (high - low)
+            inside = sum(1 for v in vals if band_lo <= v <= band_hi)
+            if len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH
+                                    or inside < PRICE_BAND_SHARE * len(vals)):
                 out.append(Finding("off-price-scale", key,
                                    f"`{_label(key, spec)}` runs {min(vals):.4g} to {max(vals):.4g} on the price pane "
                                    f"while price runs {low:.4g} to {high:.4g}"))
@@ -545,7 +598,8 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
-             + check_levels(meta, columns, bars) + check_scale(meta, columns, bars))
+             + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
+             + check_crowded(meta, columns, intent))
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found

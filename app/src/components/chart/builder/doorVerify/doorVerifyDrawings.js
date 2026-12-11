@@ -223,7 +223,11 @@ export function suppliedAnswer(req, out) {
     const bars = Array.isArray(req.bars) ? req.bars : []
     const full = suppliedColumns(built.definition, bars, where, req)
     if (full.skip) return { ok: false, skip: `supplied:${full.skip}`, why: full.why }
-    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys }
+    // ⭐⭐ (2026-12-11, gallery market-direction-ftd) the supplied run keeps a Pine script's drawing facts, as a chart-only
+    // run does (`answer`): the chart door's "is not drawn" disclosures were never read on a data-fed build
+    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where) : undefined
+    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys,
+      ...(drawings !== undefined ? { drawings } : {}) }
   } catch {
     return null
   }
