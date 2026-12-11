@@ -466,6 +466,8 @@ def quiet_from(newest: Optional[dict], asof: Optional[date] = None,
             return False
         if mt is None:
             return rth_last is None or int(lt) < rth_last
+        if rth_last is not None and int(lt) >= rth_last and int(mt) < int(lt):
+            return False                                  # its minute bar is older than what we hold: it says nothing
         if int(mt) == int(lt):
             r = row(str(sym).upper(), int(lt))
             try:

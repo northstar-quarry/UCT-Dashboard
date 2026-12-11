@@ -701,6 +701,17 @@ def test_the_snapshot_names_each_symbols_newest_trade_and_is_refused_when_stale(
     assert quiet("NOMIN", et(FRI, 15, 45)) and not quiet("NOMIN", et(FRI, 15, 59))
 
 
+
+def test_a_minute_bar_older_than_the_stored_minute_never_confirms_a_name_quiet():
+    """(review of #4752) stored to 16:29, the snapshot's minute bar 15:59, lastTrade pinned at 16:00, real trades at
+    17:00: without the guard the name read as quiet and its post-market stayed cut for good."""
+    close = onemin.eth_close_ts(FRI)
+    snap = {"PIN": {"last_trade_ns": et(FRI, 16, 0) * 10**9, "min_t_ms": et(FRI, 15, 59) * 1000, "min_close": 5.0,
+                    "min_v": 10}}
+    quiet = onemin.quiet_from(onemin.snapshot_newest(snap, {"data_at_newest": close}, FRI), FRI, row=lambda s, t: None)
+    assert not quiet("PIN", et(FRI, 16, 29))
+
+
 def test_a_quiet_symbol_is_not_read_and_the_pass_says_how_many(monkeypatch):
     stored = {"QUIET": et(FRI, 15, 59), "MOVED": et(FRI, 15, 59), "THIN": et(FRI, 15, 30)}
     asked = []
