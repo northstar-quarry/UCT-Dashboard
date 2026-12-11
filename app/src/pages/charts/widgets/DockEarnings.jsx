@@ -103,14 +103,14 @@ function ColumnsMenu({ chosen, onChange }) {
   useEffect(() => {
     if (!open) return undefined
     const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
-    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+    return () => document.removeEventListener('pointerdown', away)
   }, [open])
   const on = new Set(chosen.map(c => c.key))
   return (
-    <span className={styles.etCols} ref={box}>
+    // Escape is the menu's own key (focus is on its button or a box), not a page-wide listener.
+    <span className={styles.etCols} ref={box}
+      onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }}>
       <button type="button" className={styles.etExportBtn} aria-expanded={open} aria-haspopup="true"
         onClick={() => setOpen(o => !o)}>
         {chosen.length ? `Columns (${chosen.length})` : 'Columns'}

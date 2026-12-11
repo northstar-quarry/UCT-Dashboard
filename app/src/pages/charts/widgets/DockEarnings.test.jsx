@@ -546,7 +546,7 @@ describe('the column chooser', () => {
     await screen.findByText('FY2026 Q3')
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
     expect(screen.getByRole('group', { name: 'Optional columns' })).toBeTruthy()
-    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.keyDown(screen.getByRole('checkbox', { name: 'Net margin' }), { key: 'Escape' })
     expect(screen.queryByRole('group', { name: 'Optional columns' })).toBeNull()
   })
 })
