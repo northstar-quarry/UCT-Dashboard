@@ -37,8 +37,13 @@ def test_THE_RULE_the_chart_doors_not_drawn_disclosure_is_one_finding():
     assert dsv.check_withheld({"withheld": []}) == [] and dsv.check_withheld(None) == []          # CONTROL
 
 
-def test_IT_RUNS_the_real_bundle_says_a_state_background_is_withheld(engine):
-    v = dsv.verify_pine(STATE_BG, "colour the background by state", CHART, runtime_permitted=True)
+#: a background the chart door withholds by name (a v4 `bgcolor` with no `transp` over a colour with its own alpha: no
+#: capture, `paint:v4-default-transp`); its own disclosure says "is not drawn"
+WITHHELD_BG = '//@version=4\nstudy("x", overlay=true)\nbgcolor(color.new(color.red, 50))\nplot(close, "c")\n'
+
+
+def test_IT_RUNS_the_real_bundle_says_a_withheld_background(engine):
+    v = dsv.verify_pine(WITHHELD_BG, "colour the background red", CHART, runtime_permitted=True)
     assert v.ran and dsv.PAINT_WITHHELD in [f.code for f in v.findings], (v.skipped, v.findings)
     ok = dsv.verify_pine(PLAIN_BG, "colour the background on up bars", CHART, runtime_permitted=True)   # CONTROL
     assert dsv.PAINT_WITHHELD not in [f.code for f in ok.findings]

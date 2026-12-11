@@ -71,7 +71,9 @@ function withheldOf(def) {
   const said = def && def.meta && Array.isArray(def.meta.disclosures) ? def.meta.disclosures : []
   const out = []
   for (const d of said) {
-    const text = typeof d === 'string' ? d : (d && typeof d.text === 'string' ? d.text : '')
+    // the chart door's disclosure is `{name, note}` (`memberPaneDefinition`: notes -> meta.disclosures)
+    const text = typeof d === 'string' ? d
+      : (d && typeof d.note === 'string' ? `${typeof d.name === 'string' ? `${d.name}: ` : ''}${d.note}` : '')
     if (/\b(?:is|are) not drawn\b|\bdoes not draw\b/.test(text)) out.push(text.slice(0, 240))
   }
   return out.slice(0, 4)
