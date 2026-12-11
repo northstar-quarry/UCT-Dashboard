@@ -570,6 +570,73 @@ def test_an_open_period_the_daily_does_not_hold_whole_refuses_the_ticker(tk, tf)
     assert "does not hold all of it" in res["refused"][tf] and res["rows"] == {} and _rows("SMU", "60") == before
 
 
+# ---- a daily older than the vendor's -------------------------------------------------------------------------------
+
+def older(closes, after=(30.0, 1.0), events=((EX.isoformat(), R),), gap=1, at=date(2026, 6, 1)):
+    """`sa.older` of days on these closes (oldest first), one every `gap` days up to the day before `at`."""
+    n = len(closes)
+    rows = [((at - timedelta(days=gap * (n - i))).isoformat(), i, c) for i, c in enumerate(closes)]
+    return sa.older(rows, (at.isoformat(), *after), list(events))
+
+
+r_ = pytest.approx(R)
+
+
+@pytest.mark.parametrize("closes, after, want", [
+    ([5.0, 5.1, 4.9], (5.0, R), [r_] * 3),                          # all on the old scale, as the vendor's first day was
+    ([30.0, 31.0], (30.0, 1.0), [1.0, 1.0]),                        # all right already
+    ([5.0, 30.0, 5.2, 31.0], (5.0, R), [r_, 1.0, r_, 1.0]),         # some of each
+    ([9.0, 5.0], (5.0, R), [r_, r_]),                               # it fell 45% in a day: still no 1-for-6
+    ([5.0, 12.2, 5.0], (5.0, R), [r_, r_, r_]),                     # one that fits neither: the day after's...
+    ([5.0] + [12.2] * 4 + [5.0], (5.0, R), [r_] * 6),               # ...up to four in a row
+    ([5.0, 30.0] + [12.2] * 5 + [5.0], (5.0, R), [1.0] * 7 + [r_]),         # five: they and all before them are left
+    ([12.2] * 3 + [5.0] + [12.2] * 3 + [5.0], (5.0, R), [r_] * 8),          # (in a row)
+    ([22.0, 17.0, 13.0, 10.0, 7.7, 6.0, 5.0], (5.0, R), [r_] * 7),          # each by the day after it, not by the last
+])
+def test_days_the_vendor_does_not_hold_continue_the_day_after(closes, after, want):
+    assert older(closes, after) == want
+
+
+@pytest.mark.parametrize("gap, joined", [(45, True), (46, False)])
+def test_but_not_across_months_without_a_bar(gap, joined):
+    """SNDK before 2016 was another company."""
+    assert older([5.0, 5.0], (5.0, R), gap=gap) == ([r_, r_] if joined else [1.0, 1.0])
+
+
+def test_a_days_move_is_no_1_for_40():
+    """AIFC 2024-03-04: it fell by a third. The other scale is forty times off."""
+    ev = ((EX.isoformat(), 0.025),)
+    assert older([1.6] * 6, (2.5, 0.025), ev) == [0.025] * 6
+    assert older([1.6] * 6, (2.5, 0.5), ((EX.isoformat(), 0.5),)) != [0.5] * 6, "but it may be a 1-for-2"
+
+
+def test_a_day_that_fits_both_is_neither():
+    assert older([8.5] * 5, (7.5, 0.75), ((EX.isoformat(), 0.75),)) == [1.0] * 5
+
+
+def test_a_day_that_could_be_a_move_or_a_2_for_1_is_neither():
+    two = ((EX.isoformat(), 0.5),)
+    assert older([7.1] * 5, (5.0, 0.5), two) == [1.0] * 5
+    assert older([5.0, 4.0], (5.0, 0.5), two) == [0.5, 0.5] and older([10.0, 9.0], (5.0, 0.5), two) == [1.0, 1.0]
+
+
+@pytest.mark.parametrize("held_from, ok", [(0, True), (30, True), (45, False)])
+def test_a_daily_the_vendor_holds_the_end_of_is_put_right_whole(tk, monkeypatch, held_from, ok):
+    """VIVS: 3,724 days stored, the vendor has 407 under that ticker. None of them: nothing to prove it by."""
+    t, _v = tk
+    for tf in ("D", "60"):
+        spoil(t, tf, keep=lambda b: tf == "D" and b["t"] == key(DAYS[44]))             # (the last one is right already)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[held_from])})
+    res = check()
+    if not ok:
+        assert res["refused"] and {tf: _rows("SMU", tf) for tf in ALL} == before
+        return
+    assert not res["refused"] and right(t, "D") == [] and right(t, "60") == []
+    assert f"{45 - held_from} proven {held_from} inferred" in res["facts"]["D"]
+
+
 # ---- what it would change must be proven -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sure, guessed, stray, refused", [
