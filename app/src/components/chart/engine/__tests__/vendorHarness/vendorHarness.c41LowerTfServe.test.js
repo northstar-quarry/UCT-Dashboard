@@ -189,7 +189,10 @@ describe('C41 — AMEX:SPY 1D: the probe\'s served rows against TradingView\'s o
     // `vw-time-tf-spy-15-2026-10-01` and `vw-time-tf-spy-5-2026-10-01` (3,300 regular-
     // session bars each), so every session those hold whole grades — and every graded
     // bar is TradingView's number. Everything before them is unknown, never a number.
-    const GRADED = { L05: 125, L06: 41 }
+    // ⚰️ RE-PINNED 2026-12-11 (#4733), with the reason: `vw-time-session-other-tf-spy-{5,60}-rth-2026-12-10` added
+    // regular-session SPY sub-hour bars, so more sessions are held whole. Both rows now grade 209 bars, every one
+    // TradingView's number (0 wrong, 0 numbers where the vendor reads na); the rest stay withheld.
+    const GRADED = { L05: 209, L06: 209 }
     for (const row of ['L05', 'L06']) {
       const g = grade(columnOf(run, row), vendorRow(SPY_1D, row))
       expect(g.wrong, row).toEqual([])
