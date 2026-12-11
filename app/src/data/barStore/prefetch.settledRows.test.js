@@ -1,0 +1,36 @@
+// ROWS WHOSE SILENCE MEANS SOMETHING (2026-12-10, review of #4626): a chart may say "it did not trade then" only from rows the
+// server answered on this page with nothing missing, late or failed. Synthetic entries.
+import { describe, it, expect } from 'vitest'
+import { createPrefetch } from './prefetch'
+import { keyOf, STATUS } from './types'
+
+const BARS = [{ t: '2016-05-11' }, { t: '2025-02-13' }]
+const rowsOf = (entry, net = {}, store = {}) => {
+  const key = keyOf({ sym: 'GAP', tf: 'D' })
+  const pf = createPrefetch({
+    store: { peek: (k) => (k === key ? entry : null), network: { filling: () => false, ...net }, deepPending: () => false, deepUnavailable: () => false, ...store },
+    tickerMeta: () => {}, extended: () => false,
+  })
+  return pf.settledRows('GAP', 'D')
+}
+const ok = { restSeen: true, status: STATUS.CURRENT, bars: BARS, error: null, needsFull: false, pendingHistoryRev: null, localHoleFrom: null, liveGapFrom: null }
+
+describe('settledRows', () => {
+  it('CONTROL an answered, current entry: its rows', () => {
+    expect(rowsOf(ok)).toBe(BARS)
+    expect(rowsOf({ ...ok, status: STATUS.CONTEXT })).toBe(BARS)
+  })
+  it('nothing held, a saved copy, a failed read, a tail behind, a hole, a re-read owed: null', () => {
+    const not = {
+      'nothing held': null, 'a saved copy': { ...ok, restSeen: false }, 'a failed read': { ...ok, error: { status: 500 } }, behind: { ...ok, status: STATUS.UPDATING },
+      provisional: { ...ok, status: STATUS.PROVISIONAL }, 'a local hole': { ...ok, localHoleFrom: 1 }, 'a live gap': { ...ok, liveGapFrom: 1 },
+      'a full read owed': { ...ok, needsFull: true }, 'a correction coming': { ...ok, pendingHistoryRev: 3 },
+    }
+    for (const [why, e] of Object.entries(not)) expect(rowsOf(e), why).toBe(null)
+  })
+  it('a window still filling, a deep history due or failed: null', () => {
+    expect(rowsOf(ok, { filling: () => true })).toBe(null)
+    expect(rowsOf(ok, {}, { deepPending: () => true })).toBe(null)
+    expect(rowsOf(ok, {}, { deepUnavailable: () => true })).toBe(null)
+  })
+})

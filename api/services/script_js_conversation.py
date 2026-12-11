@@ -21,10 +21,12 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import door_self_verify
 from api.services import output_budget
 from api.services import script_reply
+from api.services import reply_voice
 from api.services import own_data_units
 from api.services import style_capabilities
 
@@ -60,10 +62,12 @@ TOOL = {
             # ⭐⭐ (2026-12-07, empty-reply class) `reply` BEFORE the code: written last, after a long script, it came back
             # empty; generated first, the model states the rule before it spends its budget on code
             "reply": {"type": "string", "minLength": 1,
-                      "description": ("REQUIRED and never empty; write it FIRST, before the program. Two or three plain "
-                                      "sentences for the member: what it draws, the key rule it follows (when it marks, "
-                                      "fills, groups or resets), whether it repaints or reads another timeframe with "
-                                      "look-ahead, and any ambiguity resolved.")},
+                      # ⭐⭐ (2026-12-09, communication audit) how to read it, the defaults, plain words, ONE offer
+                      "description": ("REQUIRED and never empty; write it FIRST, before the program. Two to four plain "
+                                      "sentences for the member: what it draws and how to read it, the key rule it "
+                                      "follows (when it marks, fills, groups or resets), whether it repaints or reads "
+                                      "another timeframe with look-ahead, and any ambiguity resolved. "
+                                      + reply_voice.SCRIPT_REPLY_RULES + " " + reply_voice.EDIT_SHORT_RULE)},
             "name": {"type": "string", "description": "a short indicator name"},
             "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
             # ⭐⭐ (2026-12-04, frontier F040) what the build ESTIMATES: the door says it in every reply, its own included
@@ -73,11 +77,11 @@ TOOL = {
                                           "the script, a proxy for data UCT does not serve), each in a few plain "
                                           "words: what it is and what it stands in for. An empty list when every "
                                           "number is read as it is. UCT adds these to the reply itself.")},
+            # ⭐⭐ (2026-12-09, communication audit D5) only what the member's OWN words asked for: never padding
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
-                          "description": ("EVERY part of the member's request this script does NOT do (a message or "
-                                          "delivery it cannot send, data it cannot read, a capability this engine "
-                                          "lacks), each in a few plain words. An empty list only when the script does "
-                                          "everything asked. UCT adds these to the reply itself.")},
+                          "description": reply_voice.NOT_BUILT_RULE},
+            # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
+            "parts": picture_parts.PARTS_FIELD,
         },
         "required": ["disposition", "reply", "not_built"],
     },
@@ -223,7 +227,6 @@ _LIMIT_CLAIM = re.compile(
     r"|\b(\d{1,5})\s*(?:[-\s]\s*)?" + _DRAW_NOUN + r"\b[^.!?\n]{0,40}?\b(?:limit|cap|max(?:imum)?|at\s+(?:a\s+)?time)\b"
     r"|\b" + _DRAW_NOUN + r"\b[^.!?\n]{0,30}?\b(?:limited|capped|restricted)\s+(?:to|at)\s+(\d{1,5})\b",
     re.I)
-_CAP_SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|$)")
 
 
 def without_false_drawing_limit(reply: Any, source: Any) -> Any:
@@ -235,13 +238,19 @@ def without_false_drawing_limit(reply: Any, source: Any) -> Any:
         cap = int(ssl.drawing_caps()["maxDrawings"])
         code = str(source or "")
         kept = []
-        for s in _CAP_SENTENCE.findall(reply):
+        dropped = False
+        # ⭐⭐ (2026-12-09, communication audit D8) split digit- and name-safe (`sentences_of`: "0.5" and "bar.alert()" are
+        # never sentence ends), and the reply comes back UNCHANGED when no sentence was dropped
+        for _start, _end, s in sentences_of(reply):
             m = _LIMIT_CLAIM.search(s)
             n = (m.group(1) or m.group(2) or m.group(3)) if m else None
             if n is not None and int(n) != cap and not re.search(r"(?<![\w.])" + n + r"(?![\w.])", code):
+                dropped = True
                 continue
             kept.append(s)
-        out = re.sub(r"\s+", " ", " ".join(x.strip() for x in kept)).strip()
+        if not dropped:
+            return reply
+        out = re.sub(r"[ \t]+", " ", " ".join(x.strip() for x in kept)).strip()
         return out or reply
     except Exception:                               # noqa: BLE001 -- the reply as written
         return reply
@@ -252,7 +261,10 @@ def without_false_drawing_limit(reply: Any, source: Any) -> Any:
 # PROGRAM, never the model: a length test against a number beside a removal (bar.remove / shift / splice) is a cap of
 # that many drawings, and the reply says it (`DRAWING_CAP_NOTE`) unless it already names that number.
 _CAP_TEST = re.compile(r"\b(\w*)\s*\.\s*length\s*>=?\s*(\d{1,5})\b")
-_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(|\.\s*shift\s*\(\s*\)|\.\s*splice\s*\(")
+#: ⭐ (2026-12-11, gallery market-direction-ftd graded 60) a REMOVAL OF A DRAWING is `bar.remove(...)`: a rolling window of
+#: numbers (`if (s.dist.length > bar.input.distWin) s.dist.shift()`, 25 distribution flags) removes no drawing, and the
+#: reply was told "it keeps only the newest 25 drawings (setting: distWin)" of a script that draws none
+_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(")
 DRAWING_CAP_NOTE = ("It keeps only the newest {n} {noun} on the chart: older ones are removed as new ones are drawn, so "
                     "history further back is not marked.")
 
@@ -394,6 +406,53 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
         return {}
 
 
+#: ⭐⭐ (2026-12-10, picture round 5) the sandbox's refusals of an OUTPUT's value or declaration (`prelude.js`
+#: ``script:output`` / ``script:colour``): the browser refuses the same program, so it is repaired before it ships
+OUTPUT_GUARDS = frozenset({"script:output", "script:colour"})
+#: the outputs that draw a value on every bar they hold one (a marker or a background may rightly never fire on the probe)
+_VALUE_TYPES = ("line", "histogram", "area", "step")
+
+
+def _typed_in(meta: Any, bars: List[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Each setting left blank by default (a number 0, a switch off, empty text) filled as a member would type it: a
+    number with the probe's newest close, a switch on. {} when no setting is blank."""
+    out: Dict[str, Any] = {}
+    close = bars[-1]["c"] if bars else 100.0
+    for key, spec in ((meta or {}).get("inputs") or {}).items():
+        if not isinstance(spec, Mapping):
+            continue
+        d = spec.get("default")
+        if isinstance(d, bool):
+            if d is False:
+                out[key] = True
+        elif isinstance(d, (int, float)) and d == 0:
+            out[key] = round(float(close), 2) if spec.get("type") == "float" else max(1, int(close))
+    return out
+
+
+def output_problem(meta: Any, columns: Any, drawings: int, n: int) -> Optional[str]:
+    """⭐⭐ (2026-12-10, picture round 5) A PROGRAM THAT RUNS BUT DRAWS NOTHING: no output and no drawing, or a
+    line / histogram / area / step output with no number on any probe bar (NaN, or nothing, everywhere). The
+    problem in plain words for ONE repair, or None. Never raises."""
+    import math
+    try:
+        outs = {k: v for k, v in ((meta or {}).get("outputs") or {}).items() if isinstance(v, Mapping)}
+        if not outs and not drawings:
+            return ("the program declares no output and makes no drawing, so it draws nothing when UCT runs "
+                    "it: return each part's value from compute() under a declared output, or draw it")
+        empty = [k for k, v in outs.items() if str(v.get("type") or "line") in _VALUE_TYPES
+                 and not any(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+                             for x in (columns or {}).get(k) or [])]
+        if not empty:
+            return None
+        named = ", ".join(f"`{k}`" for k in empty[:4])
+        return (f"the output{'s' if len(empty) > 1 else ''} {named} {'have' if len(empty) > 1 else 'has'} no number "
+                f"on any of UCT's {n} check bars (NaN or nothing everywhere): return a finite number for it on the "
+                f"bars it draws")
+    except Exception:                                      # noqa: BLE001 -- the probe never blocks a turn
+        return None
+
+
 def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     """``(problem, scale_hint)`` for THIS program: why it does not compile or stops with an error (a repair, then a
     refusal), and whether a visible price-pane output is on another scale from price (a hint). ``(None, None)`` where
@@ -418,10 +477,27 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     except ssl.ScriptRefused as refused:
         if refused.guard == ssl.GUARD_RUN:
             return f"the program stops with an error when UCT runs it: {str(refused.sentence)[:200]}", None
+        if refused.guard in OUTPUT_GUARDS:
+            # ⭐⭐ (2026-12-10, picture round 5: "outputs.sig returned an object") the browser refuses the same output
+            return f"an output breaks when UCT runs it: {str(refused.sentence)[:200]}", None
         return None, None                                  # a named rule of its own (already said by the sandbox)
     except Exception:                                      # noqa: BLE001 -- the probe never blocks a turn
         return None, None
     meta = result.get("meta") or {}
+    empty = output_problem(meta, result.get("columns") or {}, (result.get("drawings") or {}).get("count") or 0,
+                           len(bars))
+    if empty and _typed_in(meta, bars):
+        # a line that appears once the member types a setting ("type your average cost and the line appears"): run
+        # again with each blank setting filled; only what is still empty then is a problem
+        try:
+            again = ssl.run(source, bars, inputs=_typed_in(meta, bars), data_columns=columns) if columns else \
+                ssl.run(source, bars, inputs=_typed_in(meta, bars))
+            empty = output_problem(again.get("meta") or meta, again.get("columns") or {},
+                                   (again.get("drawings") or {}).get("count") or 0, len(bars))
+        except Exception:                                  # noqa: BLE001 -- the probe never blocks a turn
+            empty = None
+    if empty:
+        return empty, None
     if meta.get("pane") != "price":
         return None, mixed_scale_hint(meta, result.get("columns") or {})
     low = min(b["l"] for b in bars)
@@ -797,7 +873,21 @@ def reads_problem(source: str) -> Optional[str]:
     undeclared = sorted(used - set(symbols))
     if undeclared:
         return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
+    # ⭐⭐ (2026-12-10, picture round 4) a timeframe READ must be declared too: the sandbox stops the run on its first
+    # read ("is not declared in the indicator's timeframes list"), so the build shipped and then drew nothing
+    tfs = set(declared_timeframes(source))
+    read = {t.strip().upper() for t in _TF_CALL_RX.findall(source or "")} | {
+        t.strip().upper() for t in _SYMBOL_TF_RX.findall(source or "")}
+    unlisted = sorted(read - tfs)
+    if unlisted:
+        return (f"it reads the timeframe {', '.join(unlisted[:5])} without listing it in timeframes: [...] (every code "
+                f"read with bar.tf or bar.symbol(t, src, tf) must be there)")
     return None
+
+
+#: `bar.tf('W'` and `bar.symbol('SPY', 'close', 'W'`: the literal timeframe codes a program reads
+_TF_CALL_RX = re.compile(r"\bbar\s*\.\s*tf\s*\(\s*['\"]([^'\"]+)['\"]")
+_SYMBOL_TF_RX = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*[^,()]+,\s*[^,()]+,\s*['\"]([^'\"]+)['\"]")
 
 
 #: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
@@ -1063,6 +1153,38 @@ FUND_FINANCIAL_WHY = ("{sym} is a fund: UCT holds no company filings for it, so 
                       "chart's own symbol) gives no value on this chart and the indicator would stop when it runs")
 
 
+#: a timeframe code's length in minutes (the chart's own codes, and the ones a script reads)
+_TF_MINUTES = {"D": 1440, "W": 10080, "M": 43200}
+
+
+def _tf_minutes(code: Any) -> Optional[int]:
+    c = str(code or "").strip().upper()
+    if c in _TF_MINUTES:
+        return _TF_MINUTES[c]
+    return int(c) if c.isdigit() and int(c) > 0 else None
+
+
+def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-10, picture round 4) A TIMEFRAME READ MUST BE ABOVE THE CHART'S OWN. A picture of an hourly dashboard
+    rebuilt on a daily chart declared '60' and '240'; the sandbox serves only higher timeframes, so every read was empty
+    and the table drew nothing, silently. Sent back with the codes this chart can read. Never raises."""
+    try:
+        own = _tf_minutes(chart.get("tf") if isinstance(chart, Mapping) else None)
+        if own is None or not isinstance(source, str):
+            return None
+        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) <= own]
+        if not low:
+            return None
+        cc = dconv.cross_context()
+        ok = [t for t in cc["scriptTimeframes"] if (_tf_minutes(t) or 0) > own]
+        return (f"timeframes lists {', '.join(low)}, which is not above this chart's own timeframe "
+                f"({str(chart.get('tf')).upper()}): a script reads only higher ones"
+                + (f" ({' or '.join(ok)})" if ok else "") + ", so read the chart's own bars for it instead, or the "
+                "nearest higher one, and say in `reply` which timeframe each part uses")
+    except Exception:                              # noqa: BLE001 -- the build goes on to its other checks
+        return None
+
+
 def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
     """⭐⭐ (2026-12-08 maint1, 6) A COMPANY-FIGURE READ ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
     program read a rate through the financial family (`EV-F..`, the chart's own symbol) on a fund; the door's checks saw
@@ -1133,8 +1255,14 @@ def _request_text(message: str, chart: Any) -> str:
     # (`code_paste.PINE_CONVERT_TASK`), every substitution listed in the reply. Pasted Pine reaches this lane only to be
     # converted (`definition_conversation._with_script_lane`).
     if code_paste.kind_of(message) == code_paste.PINE:
-        return (f"<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
-                f"{code_paste.PINE_CONVERT_TASK} Write the indicator with the {TOOL_NAME} tool."
+        # ⭐⭐ (2026-12-10, pine_edit-006) the member's own words beside the script are their request ("... and add a fill
+        # between the bands" was dropped with them); the script stays DATA
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        return (f"{said}<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
+                f"{code_paste.PINE_CONVERT_TASK} "
+                + ("Then make every change the member asks for in <member_request>. " if asked else "")
+                + f"Write the indicator with the {TOOL_NAME} tool."
                 + cookbook.facts(message, "js"))
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
@@ -1193,7 +1321,8 @@ AFTER_PINE_NOTE = (
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              handoff: bool = False, core_only: bool = False, after_pine: bool = False) -> List[dict]:
+              handoff: bool = False, core_only: bool = False, after_pine: bool = False,
+              picture: Optional[Mapping[str, str]] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
@@ -1201,6 +1330,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
+    out[0]["content"] = _sc.with_picture(out[0]["content"], picture)   # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -1329,7 +1459,7 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
             cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None,
-            kept: Optional[str] = None) -> Dict[str, Any]:
+            kept: Optional[str] = None, picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
     script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
 
@@ -1351,7 +1481,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                              core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
-                             after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")))
+                             after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
+                             picture=picture)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -1366,6 +1497,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if source not in verdicts:
                 verdicts[source] = door_self_verify.verify_js(source, message, chart)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
+                door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
 
         def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
@@ -1389,7 +1521,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 extra_state["tokens"]["input"] += got["input"]
                 extra_state["tokens"]["output"] += got["output"]
                 reply = got["reply"]
+            reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
+            if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before
+                said = reply_claims.cut_carryover(said) or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
             said, cut = with_reply_fidelity(said, source)
@@ -1398,7 +1533,19 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
                 said = said or door_reply(source)
             from api.services import script_conversation as _sc
-            said = _sc.with_not_built(said, answer)
+            # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
+            drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source")))   # an edit: only what is new
+            legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source)
+                                                     if i not in drawn_before])
+            if legend:
+                trace["js"]["legend"] = True
+                said = _sc.said_with_line(said, legend, REPLY_MAX_CHARS)
+            if not prior:
+                chosen = reply_voice.settings_line(source, message, reply, "js")
+                if chosen:
+                    trace["js"]["settings_said"] = True
+                    said = _sc.said_with_line(said, chosen, REPLY_MAX_CHARS)
+            said = _sc.with_not_built(said, answer, message, REPLY_MAX_CHARS)
             said = dconv.with_release_bar_note(said, message, source)   # (2026-12-07 ruling) N bars, as asked
             if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
                 trace["js"]["ttm_quarter_soft"] = True
@@ -1418,20 +1565,22 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
             said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
-            said = _sc.with_kept_line(said, prior, source)
+            said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS)
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
                 said = f"{said} {steps}".strip()
             # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
             verdict = verified(source)
+            trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             checked = door_self_verify.line_for(verdict)
             if checked and checked not in said:
                 said = f"{said} {checked}".strip()
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
+            parts = picture_parts.parts_of(answer) if picture else []
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
-                    **({"verified": facts} if facts else {}),
+                    **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
                     "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
                     "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                                  "disposition": "answer", "reply": said},
@@ -1445,7 +1594,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if dc.spend_for(user_id, market_date) >= cap_usd:
                 return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
             extra_state["attempts"] += 1
-            request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
+            from api.services import definition_conversation as _dcn
+            request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
             try:
                 call_started = time.monotonic()
                 try:
@@ -1482,7 +1632,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if answer is not None:
                     trace["js"]["salvaged"] = True
             reply = answer.get("reply") if isinstance(answer, dict) else None
-            reply = reply.strip()[:REPLY_MAX_CHARS] if isinstance(reply, str) else ""
+            reply = reply_voice.fit(reply.strip(), REPLY_MAX_CHARS) if isinstance(reply, str) else ""   # never mid-word
             # ⭐⭐ (2026-12-01, capability sweep S189 / S201 / S184 / S020) an answer that says UCT lacks a series it holds
             # gets its repair while a call is left: the series, by id, and the order to build with it
             claims = data_catalogue.false_claims(" ".join([reply] + _not_built_texts(answer)))
@@ -1549,7 +1699,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             problem = None if answered else shape_problem(source)
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
-                problem = fund_financial_problem(source, chart)
+                problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
             cut = _scut.cut_problem(msg, "program")
@@ -1595,7 +1745,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if answered:
                 trace["js"]["answered"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
-                                              cap=REPLY_MAX_CHARS)
+                                              cap=REPLY_MAX_CHARS, prior=prior)
             if declined:
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
@@ -1603,7 +1753,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
-                                              cap=REPLY_MAX_CHARS)
+                                              cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")

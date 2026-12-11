@@ -95,7 +95,7 @@ import { strategyTaintSinks, strategyDisarmOf, requestNewestReachOf } from './st
 import {
   RUNTIME_SOURCES as MEMBER_SOURCES, textInputKindOf, textInputIsMemberSet, isTimeInputCall,
   timeInputDefaultOf, isTimeValue, isSessionString, constantVarsOf, foldConstantVarsIntoInputs, textInputVarsOf,
-  isTimeframeText, movedTimeframeServed, movedTimeframeRefusal,
+  isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
 import { TEXT_FNS, producesText, compileTimeFormat } from '../runtime/text.js'
 import { canonicalZone, dateStringMs, INSTANT_FIELDS } from '../runtime/clockFns.js'
@@ -404,6 +404,9 @@ export const RUNTIME_REFUSALS = Object.freeze({
   'runtime:directive': 'a compiler directive',
   'runtime:unbound': 'a name nothing in this script binds',
   'runtime:statement': 'a statement shape this front end does not recognise',
+  // ⭐⭐ PICK ON THE CHART (2026-12-10) — not a wall: a `confirm = true` input the member has not
+  // picked yet. TradingView runs nothing until the pick (Q-D5); neither does this lane.
+  'runtime:awaiting-pick': 'waiting for the member to pick a value on the chart',
   'runtime:declaration': 'a script that is not an indicator',
   // ⛔⛔ SPLIT OUT OF `runtime:declaration` BECAUSE THAT SENTENCE WAS FALSE FOR IT.
   // Measured over the committed corpus: 54 scripts stop at `runtime:declaration`,
@@ -2036,6 +2039,34 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const r = timeInputDefaultOf(call, lookup, { exchangeZone })
     if (r.skip) throw new RuntimeRefusal('runtime:statement', '`' + name + '` is a time input, and ' + r.skip, at)
     return { type: 'number', value: r.ms, tok: call.tok }
+  }
+  // ⭐⭐ PICK ON THE CHART (2026-12-10) — a `confirm = true` time or price input (`runtimeInputs.js::
+  // pickOf`). TradingView creates no study until the member picks (capture Q-D5), so a run with
+  // bars and no picked value REFUSES `runtime:awaiting-pick` with the sentence the chart shows,
+  // never runs on the author's default (⚰️ `input.price(…, confirm = true)` used to). A picked
+  // value is read where any member value is: `bindTimeInput` below, the resolver's `inputs`.
+  // ⭐ A COMPILE CHECK (no bars: the member door's probe) computes no value, so the author's
+  // default stands in there — a time default this lane cannot read exactly stands in as 0 —
+  // and the door can mint the document the member then picks for.
+  const awaitingPickRefusal = (call, name, at) => {
+    const named = (call.args || []).find((a) => a && a.name === 'title')
+    const positional = (call.args || []).filter((a) => a && !a.name)[1]
+    const t = named ? named.value : positional ? positional.value : null
+    const label = t && t.type === 'string' && t.value ? t.value : name
+    return new RuntimeRefusal('runtime:awaiting-pick', awaitingPickSentence(label), at)
+  }
+  const bindPickInput = (call, name, at) => {
+    const pick = pickOf(call)
+    if (!pick) return call
+    if (inputs && typeof inputs === 'object' && Object.prototype.hasOwnProperty.call(inputs, name)
+      && inputs[name] !== undefined) return call
+    // "are there bars at all" (the count's class `none`, `buildBarCountClass`): a run waits, a compile check does not
+    if (bars.length > 0) throw awaitingPickRefusal(call, name, at)
+    if (pick !== 'time' || atObjectDoor) return call
+    const args = (call.args || []).filter((a, i) => !(a && a.name === 'confirm')
+      && !(a && !a.name && (call.args || []).filter((x) => x && !x.name).indexOf(a) === 5))
+    const r = timeInputDefaultOf({ ...call, args }, () => null)
+    return { type: 'number', value: r.skip ? 0 : r.ms, tok: call.tok }
   }
   const diagnostics = { statements: 0, columns: 0, slots: 0, families: {} }
 
@@ -5662,6 +5693,47 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (spec) return spec.kind === 'set' ? setterPineParams(spec.family, fn.slice(spec.family.length + 1)) : null
     return method && /^set_/.test(method) ? setterPineParamsOfAny(method, ANY_METHODS[method]) : null
   }
+  /** `line.new(p1, p2, …)` with `chart.point` arguments → the coordinate overload's arguments, or the list unchanged
+   *  when the first two are not points. A point given as anything but a NAME, or an `xloc` that is not a constant
+   *  `xloc.bar_index` / `xloc.bar_time`, refuses by name at build (never a stop mid-run). */
+  const linePointOverload = (given, tok, scope) => {
+    const valueOf = (a) => (a && a.value !== undefined ? a.value : a)
+    const named = (nm) => given.find((a) => a && a.name === nm)
+    const positional = given.filter((a) => a && !a.name)
+    const first = named('first_point') || positional[0]
+    const second = named('second_point') || positional[1]
+    const isPoint = (a) => {
+      const v = valueOf(a)
+      if (!v) return false
+      try { return udtTypeOf(v, scope) === CHART_POINT_TYPE } catch { return false }
+    }
+    if (!first || !second || !isPoint(first)) return given
+    if (!isPoint(second)) refuseObject('line.new', 'its first point is a `chart.point` and its second is not', tok)
+    for (const a of [first, second]) {
+      const v = valueOf(a)
+      if (!v || v.type !== 'name' || /\./.test(String(v.name))) {
+        refuseObject('line.new', 'a `chart.point` given as an expression, not a name, is not one this lane carries', tok)
+      }
+    }
+    // the tail is what is left positionally once the two points are taken (either may have been named)
+    const posRest = positional.filter((a) => a !== first && a !== second)
+    const xlocArg = named('xloc') || posRest[0]
+    const xv = xlocArg ? valueOf(xlocArg) : null
+    let xField = 'index'
+    if (xv) {
+      if (xv.type === 'name' && xv.name === 'xloc.bar_time') xField = 'time'
+      else if (!(xv.type === 'name' && xv.name === 'xloc.bar_index')) {
+        refuseObject('line.new', 'a `chart.point` line whose `xloc` is not written as `xloc.bar_index` or `xloc.bar_time`', tok)
+      }
+    }
+    const field = (a, f) => ({ name: null, value: { type: 'name', name: `${valueOf(a).name}.${f}`, tok: valueOf(a).tok || tok } })
+    const rest = []
+    // the point overload's positional tail (`xloc, extend, color, style, width, force_overlay`) is the coordinate
+    // overload's from its fifth parameter, so it is appended positionally after the four coordinates
+    for (const a of posRest) rest.push(a)
+    const namedRest = given.filter((a) => a && a.name && a.name !== 'first_point' && a.name !== 'second_point')
+    return [field(first, xField), field(first, 'price'), field(second, xField), field(second, 'price'), ...rest, ...namedRest]
+  }
   const lowerObjectCall = (fn, argList, tok, scope, recvNode = null) => {
     // RT5: this lane evaluates BOTH arms of `?:` every bar; Pine runs only the
     // taken arm. A drawing made in an arm would be made on every bar.
@@ -5680,9 +5752,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       refuseObject(`.${method}()`, 'what it returns depends on which kind of drawing the '
         + 'receiver is, and this lane cannot tell', tok)
     }
-    const given = []
+    let given = []
     if (recvNode) given.push({ name: null, value: recvNode })
     for (const a of argList || []) given.push(a)
+    // ⭐⭐ (2026-12-10) `line.new(first_point, second_point, xloc, extend, color, style, width, force_overlay)` — the
+    // Pine reference's `chart.point` overload — is the coordinate overload over the points' fields: `index` (or `time`
+    // under `xloc.bar_time`) and `price`. ⚰️ MEASURED (census, `triangle-pattern-breakout-indicator`): the points
+    // reached `x1` as records and the run stopped on its last bar ("`line.new`: `x1` takes a number"), nothing drawn.
+    if (fn === 'line.new' && !recvNode) given = linePointOverload(given, tok, scope)
     const slotsOf = new Array(params.length).fill(null)
     let pos = 0
     let namedSeen = false
@@ -10904,6 +10981,27 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           slotHistoryGuard(hoisted.slot, offAt)
           return histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb)
         }
+        // ⭐⭐ (2026-12-10) THE PAST OF ANOTHER SERIES' REQUEST (`s = request.security("AMEX:SPY", …)` then `s[1]`, or
+        // `(s * 2)[1]`) IS COMMITTED HERE, the way a colour's past is: the expression is declared into a slot on this
+        // line (`hoistCommittedSeries`), its request is the RUN's (supplied by the host's rules, or refused / waited on
+        // by name), and `[k]` reads that slot's ring. ⚰️ MEASURED (a vitest probe through `computeRuntimeColumns`, SPY
+        // supplied): the name took the column path below, which translated the request into a `sym` column and evaluated
+        // it with NO other-symbol supply: `s[1]` was `na` on every bar, drawn, nothing said, so `s > s[1]` never held
+        // (the gallery's `market-direction-ftd` counted no rally day), while `ta.change(s)` read the run's values. The
+        // engine-95 follow (`readsOtherSeriesRequest`) covered a name inside a call's arguments, never under `[k]`.
+        if (!inRequestValue && !_namedRequestFollowOff && readsOtherSeriesRequest(node.arg)) {
+          const hoisted = hoistCommittedSeries(node.arg, scope, 'request history')
+          if (!hoisted) {
+            note('runtime:request')
+            throw new RuntimeRefusal('runtime:request', 'the past of another symbol\'s value is read from a series this '
+              + 'lane commits on the line that reads it, and this line has no place to commit one (inside a nested '
+              + 'block or a function body)', offAt)
+          }
+          const hb = foldOffset(node.n, offAt, scope)
+          if (hb === 0) return read(hoisted.slot)
+          slotHistoryGuard(hoisted.slot, offAt)
+          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
+        }
         const offExpr = node.n && typeof node.n === 'object' ? node.n.expr : null
         // ⭐⭐ (2026-11-18, WS-C Q1 M2 / M3 + Q-MBB, captured) — AN OFFSET THAT DOES NOT FOLD IS READ BAR BY BAR,
         // DECLARATION OR NOT. It took this path only under a declared `max_bars_back` (`mbbDynamicColumn`), so the
@@ -13237,13 +13335,34 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return w !== null && callFamily(w) === 'runtime:object-op'
       && isPunct((ln.header || [])[1], '(') && !(ln.sub && ln.sub.length)
   }
-  const endsInOwnedDrawing = (list) => {
+  /** ⭐ (2026-12-10) a VOID drawing call written as a METHOD on a line of its own (`ln.set_y2(y)`, `al.lb.set_text(t)`,
+   *  `array.get(ls, 0).delete()`), run by this lane (`objectsInRun`). ⚰️ MEASURED (census, `equal-highs-and-lows`): a
+   *  function ending in one was lowered as if the setter left its value, so a call statement popped a value no one
+   *  pushed: "the program left -1 value(s) on the stack" (or a later call read the wrong slot). Only a call that
+   *  returns nothing counts: `l.copy()` has a value and keeps the value path. */
+  const isVoidObjectMethodStmt = (ln, scope) => {
+    if (!objectsInRun || !scope || !ln || (ln.sub && ln.sub.length)) return false
+    const h = ln.header || []
+    if (!h.length || isBindingHeader(h)) return false
+    try {
+      const node = parseWholeExpression(h)
+      const t = node && node.type === 'method' ? objectMethodTarget(node, scope)
+        : (node && node.type === 'call' ? objectCallTarget(node, scope) : null)
+      if (!t || !t.recv) return false
+      const spec = t.fn.startsWith('any.') ? null : OBJECT_OPS[t.fn]
+      const returns = spec ? spec.returns : anyReturns(t.fn.slice(4))
+      return returns === 'void'
+    } catch {
+      return false
+    }
+  }
+  const endsInOwnedDrawing = (list, scope = null) => {
     if (!list || !list.length) return false
-    if (isDrawingCallStmt(list[list.length - 1])) return true
+    if (isDrawingCallStmt(list[list.length - 1]) || isVoidObjectMethodStmt(list[list.length - 1], scope)) return true
     let k = list.length - 1
     while (k >= 0 && blockKeywordOf(list[k]) === 'else') k -= 1
     if (k < 0 || blockKeywordOf(list[k]) !== 'if') return false
-    for (let j = k; j < list.length; j += 1) if (!endsInOwnedDrawing(list[j].sub)) return false
+    for (let j = k; j < list.length; j += 1) if (!endsInOwnedDrawing(list[j].sub, scope)) return false
     return true
   }
 
@@ -16160,6 +16279,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             && (value.name === 'input' || value.name.startsWith('input.'))) {
           value.boundName = nameTok.value
           applyMemberDefault(value, nameTok.value, locate(first))
+          value = bindPickInput(value, nameTok.value, locate(first))
           value = bindTimeInput(value, nameTok.value, locate(first))
         }
         // ⭐ W6-T10 — an enum initialiser is admitted here (`admitEnumBinding`).
@@ -16375,6 +16495,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             && (value.name === 'input' || value.name.startsWith('input.'))) {
           value.boundName = nameTok.value
           applyMemberDefault(value, nameTok.value, locate(first))
+          value = bindPickInput(value, nameTok.value, locate(first))
           value = bindTimeInput(value, nameTok.value, locate(first))
         }
         // ⭐ W6-T10 — an enum initialiser is admitted here (`admitEnumBinding`).
@@ -17048,7 +17169,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           || (!atObjectDoor && lastWord !== null && LOG_FNS.has(lastWord)
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
           // ⭐ R1 — and a body ending in a drawing the object pass owns.
-          || endsInOwnedDrawing(lines)) {
+          || endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope)) {
           // ⭐⭐ C18 — A BODY THAT ENDS IN A LOOP IS A HELPER CALLED FOR ITS
           // EFFECT (max-pain's `generate_strikes`: clear a global array, refill
           // it in a `while`). Pine's value for it is the loop's last evaluated
@@ -17059,7 +17180,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           body = lowerStmts(lines, fnScope)
           record.valueless = true
           record.valuelessEnd = endsInLoop(lines) ? null
-            : (endsInOwnedDrawing(lines) ? 'drawing' : lastWord)
+            : (endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope) ? 'drawing' : lastWord)
           result = naValue()
         } else if (chainAt >= 0 || (!atObjectDoor && ((lastWord === 'switch' && !sw) || loopEndServed || bodyNeedsBlockValue(lines, fnScope)))) {
           // ⭐⭐ P3 WS-A — THE BODY'S LAST STATEMENT IS A BLOCK (an `if` chain, a

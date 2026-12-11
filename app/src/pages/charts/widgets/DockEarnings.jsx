@@ -5,7 +5,10 @@
  * mini-app: one persistent header, one grid geometry shared by the header and
  * every row, one row per period.
  *
- *   PERIOD    EPS    EPS YOY    SALES    SALES YOY
+ *   Quarter   EPS   YoY   Sales   YoY  | EPS surp.  Sales surp.  Reaction
+ *
+ * The last three are always in the document; the container query shows the reaction from
+ * 470px and all three from 680px, so widening the dock never re-renders.
  *
  * WHY A TABLE (what the previous version got wrong)
  * Each quarter used to be a small stacked block that re-emitted its own EPS and
@@ -18,10 +21,9 @@
  * and every row consume, so that class of misalignment is structurally
  * impossible rather than merely fixed.
  *
- * ONE TIMELINE, reverse-chronological: the furthest estimate at the top, reading
- * down through the present into history. Estimates are IMPORTANT, not disabled —
- * same geometry, same value brightness, distinguished by a section head and a
- * restrained EST mark, because a forward consensus is real information.
+ * The latest result is the first row and history reads down from it; what is expected
+ * follows under its own head. Estimates are IMPORTANT, not disabled: same geometry,
+ * distinguished by the head and a restrained EST mark.
  *
  * RESPONSIVE without React width state: both period forms are rendered and the
  * container query picks one, so nothing re-renders on a drag frame.
@@ -32,10 +34,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
+import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
-  buildRows, hiddenCount, qualityFacts, expansionModel, shortLabel,
+  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
 } from './earningsRows'
 import Spark from './Spark'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import EarningsReaction from './EarningsReaction'
 import styles from './dockPanels.module.css'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
@@ -48,11 +52,15 @@ import { sectionFetcher } from '../../../components/research/sections/sectionFet
 const jsonFetcher = (url) => sectionFetcher(url).then((d) => (d?.paywalled ? null : d))
 
 const MODES = [
-  { key: 'quarterly', label: 'Quarterly' },
-  { key: 'annual', label: 'Annual' },
+  { value: 'quarterly', label: 'Quarterly' },
+  { value: 'annual', label: 'Annual' },
+]
+const GROWTHS = [
+  { value: 'yoy', label: 'YoY' },
+  { value: 'qoq', label: 'QoQ' },
 ]
 const DEFAULT_LIMIT = 8      // two years of quarters — the trend read
-const DEEP_LIMIT = 12        // as far as the model reaches
+const DEEP_LIMIT = 40        // as far as the record reaches
 
 const TONE = { gold: styles.etGold, up: styles.pos, down: styles.neg, none: styles.muted }
 
@@ -61,7 +69,7 @@ function Growth({ cell, projected }) {
   if (!cell) return <span className={`${styles.etGrowth} ${styles.etEmpty}`}>—</span>
   return (
     <span
-      className={`${styles.etGrowth} ${TONE[cell.tone] || ''}${cell.semantic ? ' ' + styles.etSemantic : ''}`}
+      className={`${styles.etGrowth} ${TONE[cell.tone] || ''}${cell.semantic ? ' ' + styles.etSemantic : ''}${cell.strong ? ' ' + styles.etStrong : ''}`}
       title={projected
         ? 'Compares one consensus estimate with another — there is no reported figure underneath this growth rate.'
         : undefined}
@@ -71,13 +79,23 @@ function Growth({ cell, projected }) {
   )
 }
 
-function Row({ row, open, onToggle, sym }) {
+/** A figure in one of the wider columns. `at` is the class that decides the width it appears from. */
+function Move({ cell, at }) {
+  return (
+    <span className={`${styles.etGrowth} ${styles.etMove} ${at} ${cell ? TONE[cell.tone] || '' : styles.etEmpty}`}>
+      {cell ? cell.text : '—'}
+    </span>
+  )
+}
+
+function Row({ row, open, onToggle, sym, annual, onGoToDate }) {
   const expandable = row.expandable
   return (
     <>
       <div
         className={`${styles.etRow}${row.estimate ? ' ' + styles.etRowEst : ''}`
-          + `${open ? ' ' + styles.etRowOpen : ''}${expandable ? '' : ' ' + styles.etRowStatic}`}
+          + `${open ? ' ' + styles.etRowOpen : ''}${expandable ? '' : ' ' + styles.etRowStatic}`
+          + (row.accelerating ? ' ' + styles.etAccel : '')}
         onClick={expandable ? onToggle : undefined}
         role={expandable ? 'button' : undefined}
         tabIndex={expandable ? 0 : undefined}
@@ -86,35 +104,48 @@ function Row({ row, open, onToggle, sym }) {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() }
         } : undefined}
       >
-        <span className={styles.etPeriod}>
+        <span className={styles.etPeriod}
+          title={row.accelerating ? 'EPS growth has sped up two quarters in a row.' : undefined}>
           {/* Both forms ship; the container query shows one. Dropping the
               century ("FY26 Q3") is what buys the five columns their room
               below 340px, and it costs no JS width measurement. */}
           <span className={styles.etPeriodFull}>{row.label}</span>
           <span className={styles.etPeriodShort}>{shortLabel(row.label)}</span>
           {row.estimate && <span className={styles.etEst}>EST</span>}
+          {row.preliminary && <span className={styles.etNew}
+            title="From the newswire, moments after the release. The verified figures replace it as they arrive.">NEW</span>}
+          {row.reportedOn && !row.preliminary && <span className={styles.etOn}>{row.reportedOn}</span>}
         </span>
         <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>{row.eps}</span>
         <Growth cell={row.epsGrowth} projected={row.projectedGrowth} />
         <span className={styles.etVal}>{row.sales}</span>
         <Growth cell={row.salesGrowth} projected={row.projectedGrowth} />
+        {!annual && (row.estimate ? <><span className={styles.etWide} /><span className={styles.etWide} /><span className={styles.etMid} /></> : <>
+          <Move cell={row.epsSurprise} at={styles.etWide} />
+          <Move cell={row.salesSurprise} at={styles.etWide} />
+          <Move cell={row.reaction} at={styles.etMid} />
+        </>)}
       </div>
-      {open && <Detail q={row.source} sym={sym} />}
+      {open && <Detail q={row.source} ccy={row.ccy} sym={sym} onGoToDate={annual ? null : onGoToDate} />}
     </>
   )
 }
 
 // ── row expansion ───────────────────────────────────────────────────────────
-function Detail({ q, sym }) {
-  const model = useMemo(() => expansionModel(q), [q])
+function Detail({ q, ccy, sym, onGoToDate }) {
+  const model = useMemo(() => expansionModel(q, ccy), [q, ccy])
   // Filings are fetched only when a row is actually opened, so the vast majority
   // of Earnings views cost nothing extra.
-  const { data: docs } = useSWR(sym ? `/api/filings/${encodeURIComponent(sym)}/primary` : null,
+  // ...and only for a result: no document exists yet for an estimate, and a whole year is several.
+  const { data: docs } = useSWR(sym && q?.reported === true ? `/api/filings/${encodeURIComponent(sym)}/primary` : null,
     jsonFetcher, { revalidateOnFocus: false, dedupingInterval: 6 * 3600000 })
   if (!model) return null
   const filings = (docs?.filings || []).filter(f => f.direct !== false)
   const release = filings.find(f => (f.form || '').startsWith('8-K'))
   const others = filings.filter(f => f !== release)
+  // This quarter's own results release, found by its report date (earnings_press.py).
+  const own = typeof q?.press_release_url === 'string' && q.press_release_url.startsWith('https://www.sec.gov/')
+    ? q.press_release_url : null
 
   return (
     <div className={styles.etDetail}>
@@ -132,6 +163,18 @@ function Detail({ q, sym }) {
               <span className={styles.etCompareCell}>
                 <span className={styles.etCompareK}>Estimate</span>
                 <span className={styles.etCompareV}>{g.estimate}</span>
+              </span>
+            )}
+            {g.range && (
+              <span className={styles.etCompareCell}>
+                <span className={styles.etCompareK}>Range</span>
+                <span className={styles.etCompareV}>{g.range}</span>
+              </span>
+            )}
+            {g.analysts && (
+              <span className={styles.etCompareCell}>
+                <span className={styles.etCompareK}>Analysts</span>
+                <span className={styles.etCompareV}>{g.analysts}</span>
               </span>
             )}
             {g.surprise && (
@@ -156,9 +199,20 @@ function Detail({ q, sym }) {
 
       {model.notes.map((n, i) => <p key={i} className={styles.etNote}>{n}</p>)}
 
+      {onGoToDate && q?.reported === true && reportViewEnd(q.report_date) != null && (
+        <button type="button" className={`${styles.etPrimaryDoc} ${styles.etGoChart}`}
+          onClick={() => onGoToDate(reportViewEnd(q.report_date))}>
+          Show this report on the chart
+        </button>
+      )}
+      {own && (
+        <a className={styles.etPrimaryDoc} href={own} target="_blank" rel="noreferrer">
+          Open this quarter&apos;s press release →
+        </a>
+      )}
       {filings.length > 0 && (
         <>
-          {release && (
+          {release && !own && (
             <a className={styles.etPrimaryDoc} href={release.url} target="_blank" rel="noreferrer">
               Open earnings report →
             </a>
@@ -185,20 +239,28 @@ function Detail({ q, sym }) {
   )
 }
 
-/* A section head, optionally carrying an annotation on the right (the next
-   report date beside ESTIMATES) and a caveat beneath (estimate-over-estimate
-   growth). The annotation is data, so it is deliberately NOT gold — the gold
-   belongs to the heading, and two golds on one line would compete. */
+/* Eight results and two estimates at a glance. The gold bar is the latest result. */
+function Bars({ title, bars }) {
+  if (!bars) return null
+  return (
+    <div className={styles.etBarsBox}>
+      <span className={styles.etBarsTitle}>{title}</span>
+      <div className={styles.etBars} role="img"
+        aria-label={`${title}: ${bars.map(b => b.label).join(', ')}`}>
+        {bars.map(b => (
+          <span key={b.label} title={b.label} style={{ height: `${Math.abs(b.h) * 100}%` }}
+            className={b.estimate ? styles.etBarEst : b.h < 0 ? styles.etBarLoss : b.latest ? styles.etBarNow : undefined} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/* A section head, optionally with a caveat beneath (estimate-over-estimate growth). */
 function SectionHead({ row }) {
   return (
     <div className={styles.etSection}>
       <span className={styles.etSectionTitle}>{row.title}</span>
-      {row.meta && (
-        <span className={styles.etSectionMeta}>
-          <span className={styles.etSectionMetaK}>{row.meta.label}</span>
-          <span className={styles.etSectionMetaV}>{row.meta.value}</span>
-        </span>
-      )}
       {row.note && <span className={styles.etSectionNote}>{row.note}</span>}
     </div>
   )
@@ -235,32 +297,57 @@ function Quality({ facts }) {
 }
 
 // ── panel ───────────────────────────────────────────────────────────────────
-export default function DockEarnings({ sym }) {
+export default function DockEarnings({ sym, onGoToDate = null }) {
   const [mode, setMode] = useState('quarterly')
+  const [growth, setGrowth] = useState('yoy')
   const [limit, setLimit] = useState(DEFAULT_LIMIT)
   const [openKey, setOpenKey] = useState(null)
   const [methodOpen, setMethodOpen] = useState(false)
+  const [copied, setCopied] = useState(null)
   const bodyRef = useRef(null)
   const moreRef = useRef(null)
 
-  const { data: intel, isLoading, error: intelError, mutate: retryIntel } = useSWR(
-    sym ? `/api/earnings-intel/${encodeURIComponent(sym)}` : null,
-    jsonFetcher, { revalidateOnFocus: false, dedupingInterval: 300000 })
+  // Held on this device (lib/earningsPack.js): the table is in the same render as the symbol.
+  const { data: intel, isLoading, error: intelError, mutate: retryIntel } = useEarningsIntel(
+    sym, { fetcher: jsonFetcher })
 
   // A symbol change arrives from OUTSIDE this component (the chart), so it has
   // no handler to hang the reset on — the legitimate effect case.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOpenKey(null); setLimit(DEFAULT_LIMIT); setMethodOpen(false)
+    setOpenKey(null); setLimit(DEFAULT_LIMIT); setMethodOpen(false); setCopied(null)
   }, [sym])
+
+  // Every period on record, not only the rows on screen.
+  const copyTable = useCallback(() => {
+    const { tsv } = tableExport(intel, mode, growth)
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(tsv))
+      .then(() => setCopied('ok'), () => setCopied('fail'))
+  }, [intel, mode, growth])
+  const downloadCsv = useCallback(() => {
+    const { csv } = tableExport(intel, mode, growth)
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${sym}-earnings-${mode}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }, [intel, mode, growth, sym])
 
   const selectMode = useCallback((key) => {
     setMode(key)
+    setCopied(null)
     setOpenKey(null)
     setLimit(DEFAULT_LIMIT)
   }, [])
 
-  const rows = useMemo(() => buildRows(intel, mode, limit), [intel, mode, limit])
+  const annual = mode === 'annual'
+  const rows = useMemo(() => buildRows(intel, mode, limit, growth), [intel, mode, limit, growth])
+  const facts = useMemo(() => headline(intel), [intel])
+  const bars = useMemo(() => [barsModel(intel, 'eps'), barsModel(intel, 'sales')], [intel])
   // Every fact in Earnings Quality is derived from QUARTERS — an acceleration
   // run, a beat rate, a margin against the year-ago quarter. Rendering
   // "2 quarters" under a table of fiscal years asks the reader to change unit
@@ -306,38 +393,59 @@ export default function DockEarnings({ sym }) {
   const failed = Boolean(intelError) && !intel
   const empty = !isLoading && !failed && rows.length === 0
 
+  const growthLabel = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
+  const growthTitle = growthLabel === 'QoQ' ? 'Change against the quarter before.'
+    : 'Change against the same fiscal period one year earlier.'
+  const row = r => r.kind === 'section'
+    ? <SectionHead key={r.key} row={r} />
+    : <Row key={r.key} row={r} sym={sym} annual={annual} onGoToDate={onGoToDate}
+        open={openKey === r.key}
+        onToggle={() => setOpenKey(openKey === r.key ? null : r.key)} />
+
   return (
     <div className={styles.earn}>
-      {/* MODE is the only control — Quarterly and Annual are two resolutions of
-          one document, so they get the understated text tabs Financials uses
-          for its statements. */}
-      <div className={styles.finBar}>
-        <div className={styles.finSeg}>
-          {MODES.map(m => (
-            <button key={m.key} type="button"
-              className={`${styles.finSegBtn}${mode === m.key ? ' ' + styles.finSegOn : ''}`}
-              onClick={() => selectMode(m.key)}>{m.label}</button>
-          ))}
+      {intel && rows.length > 0 && (
+        <div className={styles.etTop}>
+          <p className={styles.etFactsLine}>
+            {facts.map(f => (
+              <span key={f.label}>{f.label} <b>{f.value}</b>{f.after ? ` ${f.after}` : ''}</span>
+            ))}
+          </p>
+          <Bars title="EPS" bars={bars[0]} />
+          <Bars title="Sales" bars={bars[1]} />
         </div>
+      )}
+      <div className={styles.etControls}>
+        <ChoiceMenu value={mode} options={MODES} onChange={selectMode} ariaLabel="Periods"
+          btnClassName={styles.etPick} />
+        {!annual && (
+          <ChoiceMenu value={growth} options={GROWTHS} onChange={setGrowth} ariaLabel="Growth"
+            btnClassName={styles.etPick} />
+        )}
+        {intel && rows.length > 0 && (
+          <span className={styles.etExport}>
+            <button type="button" className={styles.etExportBtn} onClick={copyTable}
+              title="Copy every period as a table, to paste into a spreadsheet or a note.">
+              {copied === 'ok' ? 'Copied' : copied === 'fail' ? 'Copy failed' : 'Copy'}
+            </button>
+            <button type="button" className={styles.etExportBtn} onClick={downloadCsv}
+              title="Download every period as a CSV file, with plain numbers.">CSV</button>
+          </span>
+        )}
       </div>
 
-      <div className={styles.etTable}>
+      <div className={`${styles.etTable}${annual ? ' ' + styles.etAnnual : ''}`}>
         <div className={styles.etHead}>
-          <span>{mode === 'annual' ? 'Year' : 'Period'}</span>
+          <span>{annual ? 'Year' : 'Quarter'}</span>
           <span className={styles.etHeadR}>EPS</span>
-          {/* At the narrowest width the metric prefix would wrap the header onto
-              a second line and stop it lining up with its own column. The
-              adjacent EPS / Sales column makes the prefix redundant there, so
-              the container query drops it — same two-form trick as the period. */}
-          <span className={styles.etHeadR} title="Change against the same fiscal period one year earlier.">
-            <span className={styles.etHeadFull}>EPS YoY</span>
-            <span className={styles.etHeadShort}>YoY</span>
-          </span>
+          <span className={styles.etHeadR} title={growthTitle}>{growthLabel}</span>
           <span className={styles.etHeadR}>Sales</span>
-          <span className={styles.etHeadR} title="Change against the same fiscal period one year earlier.">
-            <span className={styles.etHeadFull}>Sales YoY</span>
-            <span className={styles.etHeadShort}>YoY</span>
-          </span>
+          <span className={styles.etHeadR} title={growthTitle}>{growthLabel}</span>
+          {!annual && <>
+            <span className={`${styles.etHeadR} ${styles.etWide}`} title="How far EPS came in above or below the consensus.">EPS surp.</span>
+            <span className={`${styles.etHeadR} ${styles.etWide}`} title="How far sales came in above or below the consensus.">Sales surp.</span>
+            <span className={`${styles.etHeadR} ${styles.etMid}`} title="The stock's move, close to close, in the session that reacted to the report.">Reaction</span>
+          </>}
         </div>
 
         <div className={styles.etBody} ref={bodyRef}>
@@ -360,13 +468,7 @@ export default function DockEarnings({ sym }) {
             </div>
           ) : (
             <>
-              {rows.map(r => (
-                r.kind === 'section'
-                  ? <SectionHead key={r.key} row={r} />
-                  : <Row key={r.key} row={r} sym={sym}
-                      open={openKey === r.key}
-                      onToggle={() => setOpenKey(openKey === r.key ? null : r.key)} />
-              ))}
+              {rows.filter(r => r.kind === 'row' && !r.estimate).map(row)}
 
               {(hidden > 0 || expanded) && (
                 <button type="button" className={styles.etMore} ref={moreRef}
@@ -375,7 +477,9 @@ export default function DockEarnings({ sym }) {
                 </button>
               )}
 
-              {/* PROTOTYPE: results, then how the market answered, then the
+              {rows.filter(r => r.kind === 'section' || r.estimate).map(row)}
+
+              {/* Results, then how the market answered, then the
                   quality of the run. Reaction sits BEFORE Quality because it
                   belongs to the events in the table above it. */}
               {mode === 'quarterly' && <EarningsReaction reaction={intel?.reaction} />}
@@ -398,6 +502,18 @@ export default function DockEarnings({ sym }) {
                         ? 'Available — surprise calculated where the accounting basis matches'
                         : 'Not available for this security, so no surprise is shown'}
                     </span>
+                    {meta.eps_checked > 0 && <>
+                      <span className={styles.finProvK}>Releases</span>
+                      <span className={styles.finProvV}>
+                        {`EPS matches the company's own press release in ${meta.eps_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
+                    {meta.sales_checked > 0 && <>
+                      <span className={styles.finProvK}>Checked</span>
+                      <span className={styles.finProvV}>
+                        {`Sales match the company's SEC filings in ${meta.sales_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
                     <span className={styles.finProvK}>Fiscal calendar</span>
                     <span className={styles.finProvV}>
                       {cal.known
@@ -409,8 +525,9 @@ export default function DockEarnings({ sym }) {
                   {meta.yoy_method && <p className={styles.finMethodP}>{meta.yoy_method}</p>}
                   {meta.surprise_method && <p className={styles.finMethodP}>{meta.surprise_method}</p>}
                   <p className={styles.finMethodP}>
-                    Growth of 100% or more is shown in gold. That describes reported growth
-                    only — a small year-ago base can produce it — so it is not a quality rating.
+                    Growth of 100% or more is shown in gold and 25% or more in bright green. That
+                    describes growth only (a small base can produce it), so it is not a quality rating.
+                    A green bar beside a quarter means EPS growth has sped up two quarters in a row.
                   </p>
                 </div>
               )}

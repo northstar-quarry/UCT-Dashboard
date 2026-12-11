@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest'
 import {
   fmtEps, fmtSales, fmtPct, shortLabel,
   growthCell, surpriseCell,
-  buildRows, hiddenCount, nextReportNote, qualityFacts, expansionModel,
+  barsModel, buildRows, headline, hiddenCount, nextReportNote, qualityFacts, expansionModel, tableExport,
 } from './earningsRows'
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -58,6 +58,7 @@ describe('formatting', () => {
     expect(fmtPct(346)).toBe('+346%')
     expect(fmtPct(-9)).toBe('−9%')
     expect(fmtPct(0)).toBe('0%')
+    expect(fmtPct(-0.03, 1)).toBe('0.0%')       // never a signed zero
   })
 
   it('drops the century for the narrow period form', () => {
@@ -131,11 +132,11 @@ describe('surprise cells', () => {
 
 
 describe('buildRows — quarterly', () => {
-  it('puts estimates above reported under their own sections', () => {
+  it('leads with the latest result; the estimates follow under their own head', () => {
     const rows = buildRows(intel(), 'quarterly', 8)
     expect(rows.map(r => r.kind === 'section' ? r.title : r.label)).toEqual([
-      'Estimates', 'FY2027 Q1', 'FY2026 Q4',
-      'Reported', 'FY2026 Q3', 'FY2026 Q2', 'FY2026 Q1',
+      'FY2026 Q3', 'FY2026 Q2', 'FY2026 Q1',
+      'Estimates', 'FY2026 Q4', 'FY2027 Q1',
     ])
   })
 
@@ -202,14 +203,14 @@ describe('buildRows — annual uses the same architecture', () => {
     const r = rows[0]
     expect(Object.keys(r)).toEqual(expect.arrayContaining(
       ['label', 'estimate', 'eps', 'epsGrowth', 'sales', 'salesGrowth', 'expandable']))
-    expect(r.label).toBe('FY2027')
-    expect(r.sales).toBe('$50.00B')
+    expect(r.label).toBe('FY2025')
+    expect(r.sales).toBe('$30.00B')
   })
 
-  it('keeps the estimates-then-reported order', () => {
+  it('keeps the reported-then-estimates order', () => {
     const rows = buildRows(annualIntel, 'annual', 8)
     expect(rows.map(r => r.kind === 'section' ? r.title : r.label)).toEqual([
-      'Estimates', 'FY2027', 'FY2026', 'Reported', 'FY2025', 'FY2024',
+      'FY2025', 'FY2024', 'Estimates', 'FY2026', 'FY2027',
     ])
   })
 
@@ -282,11 +283,88 @@ describe('next report — the one fact the table does not already state', () => 
     expect(v).not.toMatch(/est|confirm/i)
   })
 
-  it('rides on the Estimates section head, not a strip above the table', () => {
-    const rows = buildRows(intel({ summary: { next_report_date: '2026-09-30' } }), 'quarterly', 8)
-    const est = rows.find(r => r.kind === 'section' && r.title === 'Estimates')
-    expect(est.meta).toEqual({ label: 'Next report', value: 'Sep 30' })
-    expect(rows.find(r => r.kind === 'section' && r.title === 'Reported').meta).toBeNull()
+  it.each([
+    ['2026-12-10', 'today'], ['2026-12-11', 'tomorrow'], ['2027-02-24', 'in 76 days'], ['2026-12-01', ''],
+  ])('counts the days to %s, late in the evening too', (date, after) => {
+    const [next] = headline(intel({ summary: { next_report_date: date } }), new Date(2026, 11, 10, 23, 30))
+    expect(next.after).toBe(after)
+  })
+
+  it('says nothing it does not know', () => {
+    expect(headline(intel({ estimates: [], summary: { eps_beats: 1, eps_beats_of: 2 } }))).toEqual([])
+  })
+})
+
+
+describe('growth over the quarter before', () => {
+  const qoq = (quarters, estimates = []) => buildRows(intel({ quarters, estimates }), 'quarterly', 8, 'qoq')
+    .filter(r => r.kind === 'row')
+
+  it('compares with the quarter before, and an estimate with the result before it', () => {
+    const [q, , e] = qoq([quarter(2026, 4, { eps_actual: 3 }), quarter(2026, 3, { eps_actual: 2 })],
+      [estimate(2027, 1, { eps_estimate: 3.3 })])
+    expect(q.epsGrowth.text).toBe('+50%')
+    expect(e.epsGrowth.text).toBe('+10%')             // across the fiscal year end
+  })
+
+  it('never reads a missing quarter as the one before', () => {
+    const [q] = qoq([quarter(2026, 4, { eps_actual: 3 }), quarter(2026, 2, { eps_actual: 2 })])
+    expect(q.epsGrowth).toBeNull()
+    expect(q.salesGrowth).toBeNull()
+  })
+
+  it('never compares GAAP with adjusted; sales have no such basis', () => {
+    const [q] = qoq([quarter(2026, 4), quarter(2026, 3, { eps_basis: 'gaap', eps_actual: 1 })])
+    expect(q.epsGrowth).toBeNull()
+    expect(q.salesGrowth).not.toBeNull()
+  })
+
+  it('says a swing through zero in words', () => {
+    expect(qoq([quarter(2026, 4, { eps_actual: 1 }), quarter(2026, 3, { eps_actual: -1 })])[0].epsGrowth.text).toBe('Profitable')
+    expect(qoq([quarter(2026, 4, { eps_actual: -1 }), quarter(2026, 3, { eps_actual: 1 })])[0].epsGrowth.text).toBe('To loss')
+    const worse = qoq([quarter(2026, 4, { eps_actual: -2 }), quarter(2026, 3, { eps_actual: -1 })])[0].epsGrowth
+    expect(worse).toMatchObject({ text: '−100%', tone: 'down' })
+  })
+})
+
+
+describe('the acceleration mark', () => {
+  const first = (...growth) => buildRows(intel({ quarters: growth.map((g, i) =>
+    quarter(2026, 4 - i, g === null ? { eps_yoy_pct: null } : typeof g === 'number' ? { eps_yoy_pct: g } : g)) }))[0].accelerating
+
+  it('needs the growth rate to rise twice running', () => {
+    expect(first(60, 40, 20)).toBe(true)
+    expect(first(60, 40, 50)).toBe(false)
+    expect(first(60, 40)).toBe(false)
+    expect(first(60, null, 20)).toBe(false)
+  })
+
+  it('does not count a loss that shrank', () => {
+    expect(first(60, { eps_yoy_pct: 40, eps_yoy_note: 'loss_narrowing' }, 20)).toBe(false)
+  })
+})
+
+
+describe('the bars', () => {
+  const run = (n, f = () => ({})) => intel({ quarters: Array.from({ length: n }, (_, i) =>
+    quarter(2026 - Math.floor(i / 4), 4 - i % 4, f(i))) })
+
+  it('shows eight results and two estimates, oldest first, the latest result marked', () => {
+    const b = barsModel(run(12), 'eps')
+    expect(b).toHaveLength(10)
+    expect(b.findIndex(x => x.latest)).toBe(7)
+    expect(b.map(x => x.estimate)).toEqual([...Array(8).fill(false), true, true])
+    expect(b[9].h).toBe(1)                              // the tallest
+  })
+
+  it('a loss points down, and a gap draws nothing', () => {
+    const b = barsModel(run(8, i => ({ eps_actual: i === 0 ? -4 : i === 1 ? null : 2 })), 'eps')
+    expect(b[7].h).toBe(-1)
+    expect(b[6].h).toBe(0)
+  })
+
+  it('claims no trend from under four results', () => {
+    expect(barsModel(run(3), 'eps')).toBeNull()
   })
 })
 
@@ -381,7 +459,7 @@ describe('quarterly and annual do not duplicate each other', () => {
   it('the quarterly page carries NO annual section', () => {
     const titles = buildRows(both, 'quarterly', 8)
       .filter(r => r.kind === 'section').map(r => r.title)
-    expect(titles).toEqual(['Estimates', 'Reported'])
+    expect(titles).toEqual(['Estimates'])
   })
 
   it('the annual page shows the fiscal history WHOLE, never truncated to 8', () => {
@@ -444,6 +522,23 @@ describe('row expansion — a comparison, not a restatement', () => {
     expect(m.notes.join(' ')).toMatch(/negative in both/)
   })
 
+  it('says when a figure has been revised since it was first shown, and what it was', () => {
+    const m = expansionModel(quarter(2026, 3, { revised: { eps: 1.73, rev: 320937000, on: '2026-10-22' } }))
+    const n = m.notes.join(' ')
+    expect(n).toMatch(/Revised since it was first shown here on .*2026/)
+    expect(n).toContain('EPS $1.73')
+    expect(n).toContain('sales $320.94M')
+    expect(n).not.toContain('GAAP EPS')
+    expect(expansionModel(quarter(2026, 3, { revised: { on: '2026-10-22' } })).notes.join(' ')).not.toMatch(/Revised/)
+    expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/Revised/)
+  })
+
+  it('says why a sales figure the feed got wrong by a unit is blank', () => {
+    const m = expansionModel(quarter(2026, 3, { revenue_actual: null, revenue_note: 'feed_unit_slip' }))
+    expect(m.notes.join(' ')).toMatch(/unit error/)
+    expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/unit error/)
+  })
+
   it('handles a quarter with nothing to expand into', () => {
     const m = expansionModel({ fiscal_year: 2026, fiscal_quarter: 3 })
     expect(m.groups).toEqual([])
@@ -452,5 +547,173 @@ describe('row expansion — a comparison, not a restatement', () => {
 
   it('returns nothing for a missing quarter', () => {
     expect(expansionModel(null)).toBeNull()
+  })
+})
+
+describe('currency: the symbol is the one the figures are in', () => {
+  const tsm = { eps_actual: 4.6, revenue_actual: 46.06e9 }
+  const cell = (over) => buildRows(intel({ quarters: [quarter(2026, 3, tsm)], estimates: [], ...over }))
+    .find(r => r.kind === 'row')
+
+  it('a foreign filer quoted in dollars keeps the dollar sign', () => {
+    const r = cell({ currency: 'TWD', quarters_currency: 'USD' })
+    expect([r.eps, r.sales]).toEqual(['$4.60', '$46.06B'])
+  })
+  it('a foreign filer quoted in its own currency never gets one', () => {
+    const r = cell({ currency: 'TWD', quarters_currency: 'TWD' })
+    expect(r.eps).toBe('4.60')
+    expect(r.sales).toBe('TWD 46.06B')
+  })
+  it('an ordinary company is unchanged', () => {
+    expect(cell({ currency: 'USD' }).sales).toBe('$46.06B')
+    expect(cell({}).sales).toBe('$46.06B')
+  })
+  it('the row detail uses the same currency as the row', () => {
+    const m = expansionModel({ eps_actual: 4.6, revenue_actual: 1e9 }, 'TWD')
+    expect(m.groups.map(g => g.actual)).toEqual(['4.60', 'TWD 1.00B'])
+  })
+})
+
+describe('what a row opens into', () => {
+  const est = { label: 'FY2027 Q1', fiscal_year: 2027, fiscal_quarter: 1, reported: false, eps_estimate: 2, revenue_estimate: 1e9,
+    eps_low: 1.8, eps_high: 2.3, eps_analysts: 9, revenue_low: 9e8, revenue_high: 1.1e9, revenue_analysts: 7 }
+
+  it('an estimate opens into its range and how many analysts made it', () => {
+    const row = buildRows({ quarters: [], estimates: [est] }).find(r => r.estimate)
+    expect(row.expandable).toBe(true)
+    const m = expansionModel(row.source, row.ccy)
+    expect(m.groups).toEqual([
+      { key: 'eps', title: 'EPS', range: '$1.80 to $2.30', analysts: '9' },
+      { key: 'rev', title: 'Revenue', range: '$900M to $1.10B', analysts: '7' },
+    ])
+  })
+
+  it('one analyst is not a range', () => {
+    const solo = { ...est, eps_analysts: 1, revenue_analysts: 1 }
+    const row = buildRows({ quarters: [], estimates: [solo] }).find(r => r.estimate)
+    expect(row.expandable).toBe(false)
+    expect(expansionModel(solo).groups).toEqual([])
+  })
+
+  it('a quarter and a year show what the filing says, in the filing currency', () => {
+    const q = { label: 'x', reported: true, eps_actual: 1, gross_margin_pct: 61.23, operating_margin_pct: 30, net_margin_pct: 20,
+      free_cash_flow: -2e9, shares_diluted: 24.5e9 }
+    expect(expansionModel(q).facts).toEqual([
+      { k: 'Gross margin', v: '61.2%' }, { k: 'Operating margin', v: '30.0%' }, { k: 'Net margin', v: '20.0%' },
+      { k: 'Free cash flow', v: '-$2.00B' }, { k: 'Diluted shares', v: '24.50B' }])
+    const y = { fiscal_year: 2025, estimate: false, eps: 1, revenue: 1, net_margin_pct: 5 }
+    const rows = buildRows({ annual: { reported: [y, { ...y, fiscal_year: 2024, net_margin_pct: null }], estimates: [] } }, 'annual')
+    expect(rows.map(r => r.expandable)).toEqual([true, false])
+  })
+
+  it('long-run growth reads five years, or three when five is not known', () => {
+    const of = s => qualityFacts({ summary: { net_margin_pct: 1, ...s } }).filter(f => f.key.startsWith('cagr')).map(f => [f.label, f.value])
+    expect(of({ eps_cagr_3y_pct: 30, eps_cagr_5y_pct: 25.4, sales_cagr_3y_pct: -3 }))
+      .toEqual([['EPS growth, 5 years', '+25.4% a year'], ['Sales growth, 3 years', '−3.0% a year']])
+  })
+})
+
+describe('the facts beside a number', () => {
+  it('an estimate says where it was a month and a quarter ago', () => {
+    const facts = expansionModel(estimate(2027, 1, { eps_estimate: 2.2, eps_30d: 2.0, eps_90d: 2.205 })).facts
+    expect(facts.find(f => f.k.includes('30 days')).v).toBe('$2.00 (+10.0% since)')
+    expect(facts.find(f => f.k.includes('90 days')).v).toContain('unchanged')
+    expect(expansionModel(estimate(2027, 1)).facts.some(f => f.k.includes('ago'))).toBe(false)
+  })
+  it('sales that match the SEC filing say so, and EBITDA and net income estimates are listed', () => {
+    const v = (q, k) => expansionModel(q).facts.find(f => f.k === k)?.v
+    expect(v(quarter(2026, 3, { sales_checked: 'sec' }), 'Sales')).toBe('Match the SEC filing')
+    expect(v(quarter(2026, 3, { sales_checked: 'press_release' }), 'Sales')).toBe("Match the company's press release")
+    expect(v(quarter(2026, 3, { eps_checked: 'press_release' }), 'EPS')).toBe("Matches the company's press release")
+    expect(v(quarter(2026, 3, { eps_gaap_checked: 'press_release' }), 'GAAP EPS')).toBe("Matches the company's press release")
+    expect(v(quarter(2026, 3, { eps_checked: 'press_release', eps_gaap_checked: 'press_release' }), 'GAAP EPS')).toBeUndefined()
+    expect(v(quarter(2026, 3, {}), 'EPS')).toBeUndefined()
+    expect(v(quarter(2026, 3), 'Sales')).toBeUndefined()
+    const e = estimate(2027, 1, { ebitda_estimate: 2.5e9, net_income_estimate: 1.2e9 })
+    expect([v(e, 'EBITDA estimate'), v(e, 'Net income estimate')]).toEqual(['$2.50B', '$1.20B'])
+    expect(v(estimate(2027, 1), 'EBITDA estimate')).toBeUndefined()
+  })
+  it('what the company guided sits beside the consensus, with the range it replaced', () => {
+    const v = (q, k) => expansionModel(q).facts.find(f => f.k === k)?.v
+    const e = estimate(2026, 4, { guide_eps: [4.4, 4.5], guide_revenue: [10e9, 10e9], guide_eps_was: [4.2, 4.3] })
+    expect(v(e, 'Company guides EPS')).toBe('$4.40 to $4.50 (raised from $4.20 to $4.30)')
+    expect(v(e, 'Company guides revenue')).toBe('$10.00B')
+    expect(v(estimate(2026, 4), 'Company guides EPS')).toBeUndefined()
+  })
+  it('the filed EPS is named only where it differs from the one shown', () => {
+    const gaap = q => expansionModel(q).facts.find(f => f.k === 'GAAP EPS')?.v
+    expect(gaap(quarter(2026, 3, { eps_gaap: 1.9 }))).toBe('$1.90')
+    expect(gaap(quarter(2026, 3, { eps_gaap: 2.5 }))).toBeUndefined()
+    expect(gaap(quarter(2026, 3))).toBeUndefined()
+  })
+  it('return on equity and a run of 25% quarters are among the quality facts', () => {
+    const f = s => qualityFacts({ summary: { eps_beats: 8, eps_beats_of: 8, ...s } })
+    expect(f({ roe_pct: 31.25, eps_25_quarters: 4 }).map(x => `${x.label} ${x.value} ${x.tone}`))
+      .toEqual(expect.arrayContaining(['Return on equity 31.3% up', 'EPS up 25% or more 4 straight up']))
+    expect(f({ roe_pct: -3, eps_25_quarters: 1 }).map(x => x.tone)).toContain('down')
+    expect(f({ eps_25_quarters: 1 }).some(x => x.label.includes('25%'))).toBe(false)
+  })
+})
+
+describe('a result only the newswire has', () => {
+  const flash = quarter(2027, 1, { preliminary: true, eps_actual: 3.3 })
+  const intel = { quarters: [quarter(2026, 4)], estimates: [estimate(2027, 1), estimate(2027, 2)], flash }
+  it('is the first row, and its estimate is no longer expected', () => {
+    const rows = buildRows(intel).filter(r => r.kind === 'row')
+    expect(rows.map(r => [r.label, r.estimate, r.preliminary])).toEqual([
+      ['FY2027 Q1', false, true], ['FY2026 Q4', false, false], ['FY2027 Q2', true, false]])
+    expect(rows[0].eps).toBe('$3.30')
+  })
+  it('says it is preliminary when opened', () => {
+    expect(expansionModel(flash).notes[0]).toMatch(/^Preliminary/)
+    expect(expansionModel(quarter(2026, 4)).notes.join()).not.toMatch(/Preliminary/)
+  })
+})
+
+
+describe('the table as text', () => {
+  const many = intel({ quarters: Array.from({ length: 14 }, (_, i) =>
+    quarter(2026 - Math.floor(i / 4), 4 - i % 4, { eps_yoy_pct: 40.123 + i })) })
+
+  it('copies what the table shows, every period on record, estimates marked', () => {
+    const lines = tableExport(many).tsv.split('\n')
+    expect(lines[0].split('\t')).toEqual(['Quarter', 'Type', 'Reported', 'EPS', 'EPS YoY', 'Sales',
+      'Sales YoY', 'EPS surprise', 'Sales surprise', 'Reaction'])
+    expect(lines).toHaveLength(1 + 14 + 2)
+    const first = lines[1].split('\t')
+    expect(first.slice(0, 5)).toEqual(['FY2026 Q4', 'Reported', '2026-06-25', '$2.50', '+40%'])
+    expect(lines.filter(l => l.includes('\tEstimate\t'))).toHaveLength(2)
+  })
+
+  it('downloads plain numbers, unrounded', () => {
+    const lines = tableExport(many).csv.split('\n')
+    expect(lines[0].endsWith(',Currency')).toBe(true)
+    const first = lines[1].split(',')
+    expect(first.slice(0, 9)).toEqual(['FY2026 Q4', 'Reported', '2026-06-25', '2.5', '40.12', '10000000000', '30', '8.7', '5.3'])
+    const est = lines.find(l => l.includes(',Estimate,')).split(',')
+    expect(est[3]).toBe('3.1')                       // the estimate, not an actual
+    expect(est[7]).toBe('')                          // no surprise on a forecast
+    const odd = tableExport(intel({ estimates: [estimate(2027, 1, { eps_surprise_pct: 9 })] })).csv
+    expect(odd.split('\n').find(l => l.includes(',Estimate,')).split(',')[7]).toBe('')
+  })
+
+  it('writes a state as words, and quotes a cell with a comma', () => {
+    const csv = tableExport(intel({ quarters: [quarter(2026, 3, {
+      label: 'FY2026, Q3', eps_yoy_pct: null, eps_yoy_note: 'turned_profitable' })] })).csv
+    const row = csv.split('\n')[1]
+    expect(row.startsWith('"FY2026, Q3",Reported')).toBe(true)
+    expect(row).toContain(',Profitable,')
+  })
+
+  it('follows the QoQ choice and the annual view', () => {
+    expect(tableExport(many, 'quarterly', 'qoq').tsv.split('\n')[0]).toContain('EPS QoQ')
+    const yearly = tableExport(intel({ annual: { reported: [{ fiscal_year: 2025, label: 'FY2025', eps: 9.5,
+      revenue: 4e10, eps_yoy_pct: 12 }], estimates: [] } }), 'annual')
+    expect(yearly.csv.split('\n')[1].split(',').slice(0, 6)).toEqual(['FY2025', 'Reported', '9.5', '12', '40000000000', ''])
+  })
+
+  it('never claims a currency it was not given', () => {
+    expect(tableExport(many).csv.split('\n')[1].endsWith(',')).toBe(true)
+    expect(tableExport({ ...many, quarters_currency: 'EUR' }).csv.split('\n')[1].endsWith(',EUR')).toBe(true)
   })
 })

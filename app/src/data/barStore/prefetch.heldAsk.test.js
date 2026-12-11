@@ -12,6 +12,12 @@ import { memClear } from '../../utils/barsMemCache'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
+// (2026-12-11, #4772) a saved copy over one chunk is built in short REAL tasks before its dispatch (persist `_buildAhead`, a
+// MessageChannel turn: historyLake `nextTask`), which fake timers never drive. Each fake-time step lets those turns run too:
+// the warm's verdict waits for the copy exactly as it does on a page, a few task turns later than it did in one long task.
+const realTurn = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); r() }; ch.port2.postMessage(0) })
+async function advance(ms) { for (let i = 0; i < 40; i++) { await realTurn(); await vi.advanceTimersByTimeAsync(ms / 40) } }
+
 const NOW = (OPEN + 32 * 60 + 20) * 1000
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
@@ -40,10 +46,10 @@ describe('a held background warm never blocks the urgent warm of the same row', 
     // a deep local copy whose tail is two hours behind: held, but not current (provisional)
     await w.idb.idbPutMonotonic('HLD', '5', intradayRows(5, now - 2 * 3600, { from: OPEN - 20 * 86400 }))
     w.pf.prefetchBarsToIDB(['HLD'], '5', { priority: true })          // background: held in the lane
-    await vi.advanceTimersByTimeAsync(50)
+    await advance(50)
     expect(w.server.calls.length).toBe(0)                               // CONTROL: the hold is real
     w.pf.prefetchBars(['HLD'], '5', { urgent: true })                  // the row the member reaches next
-    await vi.advanceTimersByTimeAsync(50)
+    await advance(50)
     expect(w.server.calls.length).toBe(1)
   })
 
@@ -54,12 +60,12 @@ describe('a held background warm never blocks the urgent warm of the same row', 
       const now = Math.floor(NOW / 1000)
       await w.idb.idbPutMonotonic('ANS', '5', intradayRows(5, now - 2 * 3600, { from: OPEN - 20 * 86400 }))
       w.pf.prefetchBars(['ANS'], '5', { urgent: true })
-      await vi.advanceTimersByTimeAsync(50)
+      await advance(50)
       await w.server.drain()
       const after = w.server.calls.length
       expect(after).toBe(1)
       w.pf.prefetchBars(['ANS'], '5', { urgent: true })
-      await vi.advanceTimersByTimeAsync(50)
+      await advance(50)
       expect(w.server.calls.length).toBe(after)                          // answered → cooling / held
     } finally {
       localStorage.removeItem('barspack.version')

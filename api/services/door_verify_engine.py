@@ -86,6 +86,16 @@ def chart_bars(rows: Any) -> list:
     return out
 
 
+def _child_env() -> Dict[str, str]:
+    """The engine process's environment: PATH and NODE_ENV only, plus the OS's own system root where there is one.
+    ⭐ (2026-12-10) node started without SYSTEMROOT aborts on Windows (exit 134), so the self-verify never ran on a
+    Windows rig: the rig measured a door production (Linux) does not run. Nothing else of the parent's is passed."""
+    env = {"PATH": os.environ.get("PATH", ""), "NODE_ENV": "production"}
+    if os.environ.get("SYSTEMROOT"):
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    return env
+
+
 def run(request: Mapping[str, Any], *, bundle: pathlib.Path = BUNDLE, timeout: float = TIMEOUT_S) -> Optional[Dict[str, Any]]:
     """The bundle's answer to one request (``doorVerifyEntry.answer``), or None when it could not answer."""
     exe = node()
@@ -93,7 +103,7 @@ def run(request: Mapping[str, Any], *, bundle: pathlib.Path = BUNDLE, timeout: f
         return None
     try:
         proc = subprocess.run([exe, str(bundle)], input=json.dumps(request), capture_output=True, text=True,
-                              timeout=timeout, env={"PATH": os.environ.get("PATH", ""), "NODE_ENV": "production"},
+                              timeout=timeout, env=_child_env(),
                               check=False)
     except (OSError, subprocess.SubprocessError):
         return None

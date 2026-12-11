@@ -261,9 +261,12 @@ describe('W7 — a window the page already holds asks nobody', () => {
     expect(g.bars).toEqual(originTo(keepRthBars(M.ABC[5]), '2006-03-10', g.bars.length))
   })
   it('CONTROL a few rows short, the date past the held rows, an extended view: read as before', async () => {
-    expect((await goTo({ held: M.ABC[5].slice(-6000) })).from, '6,000 rows, under 2,000 of them regular-hours before the date').not.toBe('held')
+    expect((await goTo({ held: M.ABC[5].slice(-4000) })).from, '4,000 rows, fewer of them before the date than the 813 regular-hours rows a 2,000-row answer draws').not.toBe('held')
     expect((await goTo({ held: M.ABC[5].filter((b) => b.t <= etMidnightEpoch('2006-03-10') + 12 * 3600) })).from, 'its last day half held').not.toBe('held')
     expect((await goTo({ session: 'eth' })).from, 'extended').not.toBe('held')
+  })
+  it('(2026-12-10) the rows a view DRAWS are what must be held: a wide read counts the whole day', async () => {
+    expect((await goTo({ held: M.ABC[5].slice(-6000) })).from, '1,300 regular-hours rows before the date, 813 drawn of 2,000').toBe('held')
   })
   it('⛔ rows whose last answer is not from the last minutes: read as before', async () => {
     expect((await goTo({ later: HELD_WINDOW_MAX_AGE_MS })).from, 'CONTROL').toBe('held')
@@ -470,6 +473,28 @@ describe('W8 — a slow (cold) lake races the origin after a head start; a warm 
     await h.flush()
     expect(seen.length, 'one draw: the lake answering later lands nothing').toBe(1)
     expect(WINDOW_LAKE_HEAD_START_MS).toBeLessThanOrEqual(100)
+  })
+
+  it('(2026-12-10) a WIDE read never races: the origin only once the lake refused, or had its whole wait', async () => {
+    const { WINDOW_LAKE_HEAD_START_MS, WINDOW_LAKE_MAX_WAIT_MS, WINDOW_RACE_MAX_ROWS } = await import('./network')
+    const K = winKey('ABC', '5', '2006-02-15')
+    for (const [depth, waits] of [[WINDOW_RACE_MAX_ROWS, WINDOW_LAKE_HEAD_START_MS], [WINDOW_RACE_MAX_ROWS + 1, WINDOW_LAKE_MAX_WAIT_MS]]) {
+      const o = gatedOrigin(M)
+      const h = net({ request: o.request, history: createHistoryFeed({ source: gatedLake(M, { through: LAKE_THROUGH }).source }) })
+      h.registry.acquire(K)
+      h.network.fetchOnce(K, { priority: 'visible', depth }).catch(() => {})
+      await h.flush()
+      expect(h.timers.map((t) => t.ms).filter((ms) => ms === WINDOW_LAKE_HEAD_START_MS || ms === WINDOW_LAKE_MAX_WAIT_MS), `${depth} rows`).toEqual([waits])
+      expect(o.urls).toEqual([])
+      await fire(h, waits)
+      expect(o.urls.length, `${depth} rows: the lake still silent`).toBe(1)
+    }
+    const o = gatedOrigin(M)
+    const h = net({ request: o.request, history: createHistoryFeed({ source: fakeSource(M, { through: etMidnightEpoch('2006-01-04') }) }) })
+    h.registry.acquire(K)
+    h.network.fetchOnce(K, { priority: 'visible', depth: WINDOW_RACE_MAX_ROWS + 1 }).catch(() => {})
+    await h.flush()
+    expect(o.urls.length, 'refused: the origin at once').toBe(1)
   })
 
   it('the lake answers after the head start but before the origin: the lake lands and the origin request is aborted', async () => {
@@ -856,6 +881,47 @@ describe('W14 — review of #2986 round 4: a chart joining a warm (F-E), an unkn
     expect(o.urls[0], 'the chart never rides a shed-able warm').not.toMatch(/[?&]warm=1(?:&|$)/)
     expect(h.network.answered(K)).toBe(true)
     expect(h.network.windowSource(K)).toBe('origin')
+  })
+
+  it('(review of #4672) a warm\'s pieces are nobody\'s; from the moment a chart joins it they are waited on, and the lane is told', async () => {
+    const src = fakeSource(M, { through: LAKE_THROUGH })
+    src.loadBars = vi.fn(() => new Promise(() => {}))
+    const raise = (src.raise = vi.fn())
+    const h = net({ request: originOf(M).request, history: createHistoryFeed({ source: src }) })
+    const K = winKey('ABC', '5', '2006-02-15')
+    h.network.fetchOnce(K, { priority: 'background', warm: true })
+    await h.flush()
+    const use = src.loadBars.mock.calls[0][2]
+    expect([use.wanted(), use.rank()]).toEqual([false, 2])
+    h.network.start(K)
+    await h.run()
+    expect([use.wanted(), use.rank()]).toEqual([true, 1])
+    expect(raise).toHaveBeenCalled()
+  })
+
+  it('(F-E, 2026-12-10) ...and the origin is asked at the rank of the chart, not of the warm: a lake that stalls, one that is short', async () => {
+    const { WINDOW_LAKE_HEAD_START_MS } = await import('./network')
+    for (const [name, join] of [['a chart', (h, K) => h.network.start(K)], ['a switch', (h, K) => { h.network.fetchOnce(K, { priority: 'visible' }) }], ['CONTROL nobody', () => {}]]) {
+      const o = originOf(M)
+      const ranks = []
+      const short = fakeSource(M, { through: etMidnightEpoch('2006-01-04') })   // the lake ends long before the date: refused
+      let open
+      const gate = new Promise((r) => { open = r })
+      const inner = short.loadIndex
+      short.loadIndex = vi.fn(async (sym) => { await gate; return inner(sym) })
+      const h = net({ request: (u, opts) => { ranks.push(opts.priority); return o.request(u, opts) }, history: createHistoryFeed({ source: short }) })
+      const K = winKey('ABC', '5', '2006-02-15')
+      h.registry.acquire(K)
+      h.network.fetchOnce(K, { priority: 'background', warm: true })
+      await h.flush()
+      join(h, K)
+      if (h.timers.length) await h.run()
+      open()
+      await h.flush()
+      if (h.timers.some((t) => t.ms === WINDOW_LAKE_HEAD_START_MS)) await fire(h, WINDOW_LAKE_HEAD_START_MS)
+      await h.flush()
+      expect(ranks, name).toEqual([name.startsWith('CONTROL') ? 'background' : 'visible'])
+    }
   })
 
   it('(F-F) the newest session not known in time (NEWEST_SESSION_MAX_MS), the present key held after an unapplied split: the origin', async () => {

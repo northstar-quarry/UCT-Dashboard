@@ -1860,14 +1860,44 @@ def _beats_methods() -> list:
                     "5 cents (the copy then gives only the difference in dollars). " + behind + " " + _BLANK)},
         {"column": "eps_beat_streak", "label": "EPS Beat Streak (quarters)",
          "one_line": "How many reported quarters in a row beat the EPS consensus.",
-         "scale": f"0 to {ei._QUARTERS_BACK} quarters",
+         "scale": f"0 to {ei._SUMMARY_QUARTERS} quarters",
          "how": (f"ERNSC's beat rule: {band}. Counted from the newest reported quarter back while each quarter "
                  f"beat and is the fiscal quarter right before the last one counted. " + copy),
          "caveat": (f"The count stops at the first quarter in line, missed, with no comparable consensus, or "
-                    f"missing; at most the {ei._QUARTERS_BACK} quarters the copy holds, so {ei._QUARTERS_BACK} "
-                    f"means at least {ei._QUARTERS_BACK}. Blank when the newest quarter has no comparable "
+                    f"missing; at most the {ei._SUMMARY_QUARTERS} quarters the copy holds, so {ei._SUMMARY_QUARTERS} "
+                    f"means at least {ei._SUMMARY_QUARTERS}. Blank when the newest quarter has no comparable "
                     f"consensus. {ec.IN_LINE_PCT:g}% is ERNSC's default band, not an owner ruling. " + behind
                     + " " + _BLANK)},
+        {"column": "sales_surprise_last", "label": "Sales Surprise, Last Report",
+         "one_line": "The newest report's revenue against the consensus, in percent.",
+         "scale": "percent (3 = 3% above the consensus)",
+         "how": "(actual - consensus) / consensus for the newest reported quarter's revenue: the copy's own figure. " + copy,
+         "caveat": "Blank when the copy holds no revenue consensus for that quarter. " + behind + " " + _BLANK},
+        {"column": "sales_beat_streak", "label": "Sales Beat Streak (quarters)",
+         "one_line": "How many reported quarters in a row beat the revenue consensus.",
+         "scale": f"0 to {ei._SUMMARY_QUARTERS} quarters",
+         "how": f"The same rule and count as the EPS beat streak, on revenue: {band}. " + copy,
+         "caveat": "Blank when the newest quarter has no revenue consensus. " + behind + " " + _BLANK},
+        {"column": "eps_growth_next_q", "label": "EPS Growth Expected, Next Quarter",
+         "one_line": "The consensus EPS for the next quarter against the same quarter a year before, in percent.",
+         "scale": "percent (40 = the consensus is 40% above the year-ago EPS)",
+         "how": ("The copy's own figure for the quarter after the newest reported one: (consensus - year-ago actual) / "
+                 "|year-ago actual|, on one EPS basis. " + copy),
+         "caveat": ("Blank when the year-ago EPS is on another basis or was a loss, or the copy holds no consensus for "
+                    "that quarter. A forecast, not a result. " + behind + " " + _BLANK)},
+        {"column": "sales_growth_next_q", "label": "Sales Growth Expected, Next Quarter",
+         "one_line": "The revenue consensus for the next quarter against the same quarter a year before, in percent.",
+         "scale": "percent",
+         "how": "As the EPS column, on revenue. " + copy,
+         "caveat": "Blank when the copy holds no revenue consensus or year-ago revenue. A forecast. " + behind + " " + _BLANK},
+        {"column": "guide_eps_vs_est", "label": "Company EPS Guidance vs Consensus",
+         "one_line": "Where the company guided next quarter's EPS, against the consensus, in percent.",
+         "scale": "percent (5 = the middle of the company's range is 5% above the consensus)",
+         "how": ("The middle of the company's own EPS range for the next quarter, as printed on the Trade Exchange "
+                 "newswire and held to the record (the company reported within three days, the quarter and the size "
+                 "match the consensus), against the consensus for that quarter. " + copy),
+         "caveat": ("Blank for the many companies that give no quarterly EPS range, when the newswire's print did not "
+                    "prove itself against the record, or the consensus is under 5 cents. " + behind + " " + _BLANK)},
         {"column": "insider_buys_30d", "label": f"Insider Buy Filings, Last {bif.INSIDER_DAYS} Days",
          "one_line": f"How many Form 4 filings reported an open-market purchase in the last {bif.INSIDER_DAYS} days.",
          "scale": "a count of filings",

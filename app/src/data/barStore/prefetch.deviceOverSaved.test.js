@@ -21,6 +21,8 @@
 //   V3b a key a chart already shows: no read; and one a chart subscribes to while the read is out: never joined
 //   V3c the member's ask that does not say the copy is behind, and a warm read: no read at all
 //   V3e a device copy that is not fresh: never joined
+//   V6 (diagnostics) a tester's page says what became of each device copy offered (persist.deviceTrailOf): joined, or why
+//      not; any other page keeps nothing
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -154,6 +156,27 @@ describe('a saved answer behind the clock and a fresh device copy (Fri 11:01:30 
     expect(asks.mock.calls).toEqual([[key, { urgent: true }]])
     again.ctl.abort()
     store.dispose()
+  })
+
+  it('V6 a tester sees what became of the device copy: joined, or the rule that refused it; any other page keeps nothing', async () => {
+    vi.setSystemTime(NOW)
+    const trailOf = async (through, tester) => {
+      memClear()
+      if (tester) localStorage.setItem('uct.deviceStore.diag', '1'); else localStorage.setItem('uct.deviceStore.diag', '0')
+      const { store, pf, key } = boot(fakeDevice(DEV, { through }))
+      saved(store, key, SAVED, et(FRI, 10, 0) * 1000)
+      const run = prepare(pf)
+      await vi.advanceTimersByTimeAsync(40)
+      const out = pf.deviceTrailOf('NEWB', '5', { showExtended: false })
+      run.ctl.abort()
+      store.dispose()
+      return out
+    }
+    try {
+      expect((await trailOf(THROUGH, true)).at(-1)).toMatchObject({ why: 'joined', vouched: true, through: THROUGH, tail: et(FRI, 9, 55) })
+      expect((await trailOf(THROUGH - 600, true)).at(-1)).toMatchObject({ why: 'stamped', through: THROUGH - 600 })
+      expect(await trailOf(THROUGH, false)).toBe(null)
+    } finally { localStorage.removeItem('uct.deviceStore.diag') }
   })
 
   it('V3a on another price basis (a split since the save): never joined, the saved copy stays as it was', async () => {
@@ -333,6 +356,131 @@ describe('a saved copy the flip may not show (savedHold)', () => {
     w.store.registry.dispatch(w.key, { type: 'rest-full', key: w.key, gen: w.store.registry.getSnapshot(w.key).gen, payload: { ticker: 'NEWB', tf: '5', bars: rth(THU) } })
     expect(w.store.peek(w.key).restSeen).toBe(true)
     expect(w.pf.savedHold('NEWB', '5')).toBe(null)
+    w.store.dispose()
+  })
+})
+
+// (review of #4596) a page left open overnight: the answer is yesterday's
+describe('an answered copy of another day (savedHold)', () => {
+  const CLOSE = Date.UTC(2026, 10, 19, 21, 10)                 // Thu 16:10 ET
+  async function answered(at, bars, tf = '5', ext = false) {
+    vi.setSystemTime(at)
+    const request = vi.fn(async () => ({ ticker: 'NEWB', tf, bars, contract: 1, grid: 'eth-clock', session: ext ? 'eth' : 'rth', cache_key: `b1:NEWB:${tf}:${ext ? 'eth-clock' : 'rth'}`,
+      series_rev: 9000, history_rev: 3, verified_through: Math.floor(at / 1000), tail_status: 'verified', developing: null }))
+    const store = createBarStore({ request, device: null, io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+      stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null })
+    const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => ext })
+    const key = ext ? pf.keyFor('NEWB', tf, { showExtended: true }) : keyOf({ sym: 'NEWB', tf })
+    const done = store.network.fetchOnce(key, { priority: 'visible' })
+    await vi.advanceTimersByTimeAsync(500)
+    await done
+    expect(store.peek(key)?.restSeen, 'NON-VACUITY: answered').toBe(true)
+    expect(store.peek(key).bars.at(-1).t, 'NON-VACUITY: its bars').toBe(bars.at(-1).t)
+    return { store, pf, key }
+  }
+  it('FS5 answered yesterday, and behind today: held back', async () => {
+    const w = await answered(CLOSE, rth(THU))
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 16, 1, 30))         // Fri 11:01:30 ET
+    expect(w.pf.savedHold('NEWB', '5')).toBe('behind')
+    w.store.dispose()
+  })
+  it('FS6 CONTROL answered the same day, behind or not; answered yesterday and not behind (the evening it was answered, after midnight)', async () => {
+    const same = await answered(Date.UTC(2026, 10, 20, 15, 0, 30), [...rth(THU), ...rth(FRI, 5)])   // Fri 10:00:30 ET
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 16, 1, 30))
+    expect(same.pf.savedHold('NEWB', '5'), 'the same day').toBe(null)
+    same.store.dispose()
+    const night = await answered(CLOSE, rth(THU))
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 6, 0))              // Fri 01:00 ET: the close is still the frontier
+    expect(night.pf.savedHold('NEWB', '5'), 'after midnight').toBe(null)
+    night.store.dispose()
+  })
+  // the extended 1h view (the default one): clock hours, 04:00 - 20:00 ET
+  const hours = (iso, from, to) => { const o = []; for (let h = from; h <= to; h++) { const t = et(iso, h, 0); o.push({ t, ...pxI(t) }) } return o }
+  const NIGHT = Date.UTC(2026, 10, 20, 1, 10)                   // Thu 20:10 ET: that session over
+  const hold = (w) => w.pf.savedHold('NEWB', '60', { showExtended: true })
+  const paints = (w) => w.pf.peekDisplayable('NEWB', '60', { showExtended: true })
+  it('FS7 an extended 1h chart answered yesterday: held back today, in its first hour and later, and overnight if yesterday went on', async () => {
+    const w = await answered(NIGHT, hours(THU, 4, 19), '60', true)
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 9, 10))            // Fri 04:10 ET
+    expect(hold(w), 'the first hour').toBe('behind')
+    expect(paints(w), 'nor does the switch paint it at once').toBe(false)
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 16, 1, 30))        // Fri 11:01:30 ET
+    expect(hold(w), 'mid-session').toBe('behind')
+    w.store.dispose()
+    const early = await answered(Date.UTC(2026, 10, 19, 20, 10), hours(THU, 4, 14), '60', true)   // Thu 15:10 ET
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 6, 0))             // Fri 01:00 ET
+    expect(hold(early), 'overnight').toBe('behind')
+    early.store.dispose()
+  })
+  it('FS8 CONTROL the same chart after midnight, its session whole; on Saturday; the same day; one the stream kept going', async () => {
+    const w = await answered(NIGHT, hours(THU, 4, 17), '60', true)   // (answered after the close: its last trade was at 17:xx)
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 6, 0))             // Fri 01:00 ET
+    expect(hold(w), 'after midnight').toBe(null)
+    expect(paints(w), 'after midnight').toBe(true)
+    w.store.dispose()
+    const fri = await answered(Date.UTC(2026, 10, 21, 1, 10), hours(FRI, 4, 19), '60', true)      // Fri 20:10 ET
+    vi.setSystemTime(Date.UTC(2026, 10, 21, 16, 0))            // Sat 11:00 ET
+    expect(hold(fri), 'Saturday').toBe(null)
+    fri.store.dispose()
+    const same = await answered(Date.UTC(2026, 10, 20, 15, 10), hours(FRI, 4, 9), '60', true)     // Fri 10:10 ET
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 18, 5))            // Fri 13:05 ET
+    expect(hold(same), 'the same day').toBe(null)
+    same.store.dispose()
+    const kept = await answered(NIGHT, hours(THU, 4, 19), '60', true)
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 16, 1, 30))
+    const t = et(FRI, 10, 0)
+    kept.store.registry.dispatch(kept.key, { type: ACTION.PUSH_BAR, key: kept.key, event: { sym: 'NEWB', tf: '60', bar: { ...pxI(t), t: t * 1000 }, rev: 9e12 } })
+    const s = kept.store.peek(kept.key)
+    expect(Math.max(s.bars.at(-1).t, s.developing?.t ?? 0), 'NON-VACUITY: today is held').toBe(t)
+    expect(hold(kept), 'kept going').toBe(null)
+    kept.store.dispose()
+  })
+})
+
+// ⭐ (2026-12-11, the typed-ticker render probe: 31 of 198 typed Enters found the hidden layers on another row, 22 a ticker
+// whose chart held a copy saved this session) WHAT THE STORE HOLDS AND THE SWITCH PAINTS AT ONCE (prefetch.heldPaints): the
+// typed text names such a ticker to the hidden layers before Enter. Never a copy the flip's own rules hold back.
+//   HP1 a saved copy current on the clock: paints
+//   HP2 the same copy once the clock crosses into the next bucket (named early, then Enter): no longer paints, and the
+//       flip's own rule (savedHold) holds it back: Enter takes the normal switch, never a stale copy
+//   HP3 nothing held, yesterday's copy, D: does not
+//   HP4 a server answer of today paints; one in error does not
+describe('heldPaints: what the switch paints at once', () => {
+  const NOW = Date.UTC(2026, 10, 20, 16, 1, 30)                // Fri 11:01:30 ET: the newest closed bucket is 10:55
+  const boots = (bars, savedAt = NOW - 60_000) => {
+    vi.setSystemTime(NOW)
+    const w = boot(null)
+    if (bars) saved(w.store, w.key, bars, savedAt)
+    return w
+  }
+  it('HP1 + HP2 a current saved copy paints; past the next bucket’s close it does not, and the flip holds it back', () => {
+    const w = boots([...rth(THU), ...rth(FRI, 18)])
+    expect(w.store.peek(w.key)?.source, 'NON-VACUITY: a saved copy').toBe('idb')
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(true)
+    expect(w.pf.savedHold('NEWB', '5'), 'CONTROL: not held back').toBe(null)
+    vi.setSystemTime(NOW + 5 * 60_000)                         // 11:06:30: 11:00 has closed and the copy lacks it
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
+    expect(w.pf.savedHold('NEWB', '5'), 'the flip at Enter').toBe('behind')
+    w.store.dispose()
+  })
+  it('HP3 nothing held, yesterday’s copy, and D: does not paint', () => {
+    const none = boots(null)
+    expect(none.pf.heldPaints('NEWB', '5')).toBe(false)
+    none.store.dispose()
+    const w = boots(rth(THU))
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
+    expect(w.pf.heldPaints('NEWB', 'D')).toBe(false)
+    w.store.dispose()
+  })
+  it('HP4 a server answer of today paints; one in error does not', () => {
+    const w = boots(null)
+    const bars = [...rth(THU), ...rth(FRI, 18)]
+    w.store.registry.dispatch(w.key, { type: 'rest-full', key: w.key, gen: w.store.registry.getSnapshot(w.key).gen, payload: { ticker: 'NEWB', tf: '5', bars } })
+    expect(w.store.peek(w.key).restSeen, 'NON-VACUITY: answered').toBe(true)
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(true)
+    w.store.registry.dispatch(w.key, { type: ACTION.REST_ERROR, key: w.key, payload: { error: 'boom' } })
+    expect(w.store.peek(w.key).error, 'NON-VACUITY: in error').toBeTruthy()
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
     w.store.dispose()
   })
 })

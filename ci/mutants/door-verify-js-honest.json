@@ -1,0 +1,62 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The check does not misjudge fill edges, value outputs or background regimes (2026-12-11).",
+  "mutants": [
+    {
+      "id": "JH-1",
+      "mutant": "a fill edge is a flat line",
+      "file": "api/services/door_self_verify.py",
+      "from": "not intent.constant_ok and key not in edges and spec.get(\"type\") not in UNDRAWN_TYPES",
+      "to": "not intent.constant_ok",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-2",
+      "mutant": "a value output is judged on the price scale",
+      "file": "api/services/door_self_verify.py",
+      "from": " or spec.get(\"hidden\") or spec.get(\"type\") in UNDRAWN_TYPES:",
+      "to": " or spec.get(\"hidden\"):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-3",
+      "mutant": "a background fires on every bar",
+      "file": "api/services/door_self_verify.py",
+      "from": "spec.get(\"type\") != \"background\" and defined >= EVERY_BAR_MIN",
+      "to": "defined >= EVERY_BAR_MIN",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-4",
+      "mutant": "a set-once anchor passes",
+      "file": "api/services/door_lints.py",
+      "from": "latched = bool(_JS_LATCH.search(built)) or js_set_once(built)",
+      "to": "latched = bool(_JS_LATCH.search(built))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-5",
+      "mutant": "a skipped Pine run says nothing of what is not drawn",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if answer and not answer.get(\"ok\") and lane == \"pine\" and answer.get(\"withheld\"):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-6",
+      "mutant": "a fill between fixed levels is refused",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "      if (t && t.type === OUTPUT_TYPES.CONDITION && isConstantNumber(outputTreeOf(def, k))) continue\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/fillBetweenLevels.test.js"
+    },
+    {
+      "id": "JH-7",
+      "mutant": "a rolling window of numbers is a drawing cap",
+      "file": "api/services/script_js_conversation.py",
+      "from": "_REMOVAL = re.compile(r\"\\bbar\\s*\\.\\s*remove\\s*\\(\")",
+      "to": "_REMOVAL = re.compile(r\"\\bbar\\s*\\.\\s*remove\\s*\\(|\\.\\s*shift\\s*\\(\\s*\\)\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    }
+  ]
+}

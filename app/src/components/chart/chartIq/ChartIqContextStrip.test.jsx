@@ -48,6 +48,14 @@ describe('ChartIqContextStrip', () => {
     fireEvent.click(screen.getByTestId('chart-iq-strip'))
     expect(screen.queryByTestId('chart-iq-context')).toBeNull()
   })
+  it('at the top-right spot the lines hang from the strip\'s right edge, so they never run past the chart (owner 12/11)', () => {
+    render(<ChartIqPanel data={WITH} layers={defaultAreas()} onLayer={() => {}} />)
+    const under = screen.getByTestId('chart-iq-under')
+    expect(under.dataset.side).toBe('right')                 // no legend to dock under in jsdom: the fallback spot
+    expect(under.style.right).toBe('0px')
+    expect(under.style.left).toBe('')
+    expect(under.style.alignItems).toBe('flex-end')
+  })
   it('says no odds, plan or warning words', () => {
     render(<ChartIqContextStrip data={WITH} />)
     expect(screen.getByTestId('chart-iq-context').textContent).not.toMatch(/odds|probab|win rate|Plan|Stop|Target|ATR|chase|extended/i)

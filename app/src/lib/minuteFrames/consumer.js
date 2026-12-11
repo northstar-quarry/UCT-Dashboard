@@ -70,6 +70,18 @@
 // it did). A head without it (an older publisher), or a caller that names `pollDelayMs`, keeps the fixed timing. It
 // changes WHEN a frame is read, never what is applied: the same bytes, through the same check.
 //
+// ⛔⛔ A MINUTE IS NEVER SKIPPED (2026-12-10, market hours: the device copies ran a whole minute late for 5 to 8 minutes at a
+// time, half of a 37-minute run, and 35% of the clicks in those minutes missed 60 ms against 11% in the others). Two faults:
+//   • how it began: the clock this consumer reads (the worker's, corrected by each page's estimate of the server's time)
+//     moves by a fraction of a second, so a read timed for 5.7 s after the minute could find the clock at 5.6: nothing
+//     due yet, and the next look was a whole minute away. Now it is when that file IS due, a moment later;
+//   • why it lasted: one minute behind, the read goes by head.json, which is published AFTER the minute file (and after
+//     today.bin, when that rolls; and the edge keeps it 2 s). At 5.7 s it still named the minute before, which was
+//     applied and taken for "current": one behind again, every minute, until a head happened to be early. Now the file due
+//     is asked for by name when the head does not name it.
+// A file that is not out is asked again up to LATE_TRIES times a minute, further and further apart (it was every 2 s for as
+// long as it took); with the publisher stopped, that is one minute of it, then one head.json a minute.
+//
 // ⭐ A REPAIRED HOLE IS TAKEN (2026-12-09). A gap the PUBLISHER has (`not-published`, `incomplete`,
 // `before-first-frame`) used to last the day: today.bin held it too. The publisher now repairs its own holes from the
 // vendor's 1m aggregates, strictly, and DECLARES it in head.json (`repaired_at_ms`, and the seq ranges still
@@ -84,6 +96,7 @@
 // newest CATCHUP_LOG catch-ups that had work to do (a step that found the device current is not one), each:
 //   at          wall ms (`now`) the catch-up began
 //   headMs      head.json's round trip
+//   kept        null, or the frames this device kept across the reload (dayKeep.js): { ms, bytes, frames }
 //   today       null, or the day file: { reqMs (from `at`), ms (request -> bytes inflated), bytes }
 //   apply       null, or its replay: { ms (wall, first frame -> last), workMs, waitMs (yielded: other worker tasks ran,
 //               a read included), yields, frames (applied), symbols (the rollup holds after it) }
@@ -96,6 +109,7 @@ import {
   SESSION_START_MIN,
 } from './codec'
 import { createMinuteRollup } from './rollup'
+import { keptFrames } from './dayKeep'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 import { isAppVisible } from '../deskVisibility'
 
@@ -109,6 +123,13 @@ export const PUBLISH_MARGIN_MS = 700
 export const TIMED_JITTER_MS = 500
 /** Timed by the head: the FIRST ask again for a file not there yet (later ones: `retryMs`). */
 export const FIRST_RETRY_MS = 1000
+/** A minute file that is due and not out: how many times it is asked again before the next minute's read (see the header). */
+export const LATE_TRIES = 6
+/** ...and the longest wait between two of them (ms). */
+export const LATE_WAIT_MAX_MS = 16_000
+/** The least wait after a step that found nothing new (ms). The clock can stand still (the worker's holds while a fast PC
+ *  is corrected, up to minutes), and one standing just short of a due minute asked again every few hundred ms. */
+export const STEP_MIN_MS = 1000
 /** A head's grace is taken only inside this (ms): anything else keeps the fixed timing. */
 export const MAX_HEAD_GRACE_MS = 30_000
 /** The feed's fetch priority (see the header): never ahead of the page's own requests. */
@@ -143,6 +164,8 @@ class HttpError extends Error {
  * @param {boolean} [o.tailOnly]           follow the newest minute only: never head.json, never today.bin (see the header)
  * @param {number} [o.tailRetries]         tailOnly: asks again for a minute file that is not there yet, before giving it up
  * @param {number} [o.repairCheckMs]       while a publisher gap is held: how often head.json is read for its repair
+ * @param {object|null} [o.keep]           today's frames kept across a page reload (dayKeep.js): read before today.bin is,
+ *                                         and given every frame read since. Never with `tailOnly`
  * @param {number|Function} [o.recheckMs]  while `isVisible` says no: when to look again (default a minute; a function
  *                                         is asked each time, so a caller can look sooner for a reason it knows).
  *                                         A value that names no time (null): tailOnly looks again when the next
@@ -155,7 +178,7 @@ export function createMinuteFrameConsumer({
   clearTimer = (t) => clearTimeout(t), random = Math.random,
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
-  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS,
+  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS, keep = null,
   stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
@@ -178,6 +201,8 @@ export function createMinuteFrameConsumer({
   const dly = { epoch: null, knownStart: false, seen: false, ok: false }
   /** tailOnly: the seq being asked for and how often it was not there. */
   const tail = { want: null, tries: 0 }
+  /** The kept frames' read, once a day: { day, p } (loadKept). */
+  let kept = null
   /** askMinute: the reads asked so far, one after the other. */
   let asking = Promise.resolve()
   /** The publisher gaps this device holds today ({fromSeq, toSeq}) and when the head was last read for their repair. */
@@ -266,6 +291,7 @@ export function createMinuteFrameConsumer({
     // rows this device holds are the server's current ones (see the header).
     // file: this frame was read as ITS OWN minute file (a step, the catch-up's minute files), not replayed from
     // today.bin. Only such a minute is in the browser's HTTP cache under its own URL (lib/minuteFrames/applied.js).
+    if (keep && f.raw) keep.add(day, f, f.raw)
     sink.frameDone?.({ day, seq: f.seq, minute: f.minute, withAv: !f.refused && !!f.withAv, dailyOk: dly.ok, file: file === true })
     return true
   }
@@ -339,7 +365,7 @@ export function createMinuteFrameConsumer({
     if (rec) rec.apply = ap
     const a0 = stamp()
     let t0 = elapsed()
-    for (const f of todayFrames(raw, { refused: true })) {
+    for (const f of todayFrames(raw, { refused: true, raw: !!keep })) {
       if (f.seq > upTo) break
       if (applyChecked(f)) ap.frames++
       if (elapsed() - t0 >= sliceMs) {
@@ -357,8 +383,33 @@ export function createMinuteFrameConsumer({
     return info.seq
   }
 
+  /** ⭐ (2026-12-10, dayKeep.js) The frames this device kept of today, replayed through the same checks as the day file's: a page
+   *  reload then reads only the minutes since. Once a day, before anything else of it is applied. */
+  function loadKept(repairedAt, rec) {
+    if (kept?.day === day) return kept.p
+    if (lastSeq != null) return Promise.resolve()
+    kept = { day, p: _loadKept(day, repairedAt, rec).catch(() => {}) }
+    return kept.p
+  }
+  async function _loadKept(d, repairedAt, rec) {
+    const r0 = stamp()
+    const body = await keep.open(d, repairedAt)
+    if (!body) return
+    let bytes = 0, seq = null, n = 0
+    let t0 = elapsed()
+    for (const { f, end } of keptFrames(body, d)) {
+      if (day !== d) return                       // the day turned while it was read
+      if (applyChecked(f)) n++
+      bytes = end
+      seq = f.seq
+      if (elapsed() - t0 >= sliceMs) { await yieldTo(); t0 = elapsed() }
+    }
+    keep.cut(d, bytes, seq)
+    if (rec) { rec.kept = { ms: Math.round(stamp() - r0), bytes, frames: n }; rec.worked = true }
+  }
+
   /** Open a timed record for the catch-up beginning now (see the header). */
-  function _cuBegin() { cu = { at: now(), t0: stamp(), headMs: null, today: null, apply: null, minutes: { n: 0, ms: 0 }, ms: null, lagS: null } }
+  function _cuBegin() { cu = { at: now(), t0: stamp(), headMs: null, kept: null, today: null, apply: null, minutes: { n: 0, ms: 0 }, ms: null, lagS: null } }
   /** ...and keep it when it had work to do (a step that found the device current is not logged). */
   function _cuEnd(c) {
     if (cu === c) cu = null
@@ -391,9 +442,15 @@ export function createMinuteFrameConsumer({
       throw e
     } finally { if (rec) rec.headMs = Math.round(stamp() - h0) }
     learnTiming(head)
+    if (keep) {
+      const rep = Number.isFinite(head.repaired_at_ms) ? head.repaired_at_ms : 0
+      await loadKept(rep, rec)              // (before noteHead: a hole it holds is answered by this head)
+      keep.repairedAt(day, rep)
+    }
     noteHead(head)
     const target = head.seq
-    if (target == null || (lastSeq != null && lastSeq >= target)) return { current: true }
+    if (target == null) return { current: true }
+    if (lastSeq != null && lastSeq >= target) return newestDue()
     let from = lastSeq == null ? 0 : lastSeq + 1
     if (target - from + 1 > maxMinuteFetches && head.today_seq != null && head.today_seq >= from) {
       await loadToday(target, rec)
@@ -409,18 +466,36 @@ export function createMinuteFrameConsumer({
       if (f) applyChecked(f, true)  // a seq that is not there becomes a gap when the next one lands
     }
     if (rec) { rec.minutes.ms = Math.round(stamp() - m0); rec.worked = true }
-    return { current: lastSeq != null && lastSeq >= target }
+    return lastSeq != null && lastSeq >= target ? newestDue() : { current: false }
+  }
+
+  /** Caught up to the head: the file due now too, when it is the next one (the head is published after it, so it can still
+   *  name the minute before: see the header). Not out yet: asked again. Two behind (the minute between was skipped, and
+   *  the head does not name the new one yet: the edge keeps it 2 s): the head is read again. Further behind: the publisher
+   *  is, and the next minute's head says where it is. */
+  async function newestDue() {
+    if (lastSeq == null) return { current: true }
+    const behind = dueSeq(now()) - lastSeq
+    if (behind === 2) return { retry: true, wait: retryMs }
+    if (behind !== 1) return { current: true }
+    const f = await fetchFrame(lastSeq + 1)
+    if (!f) return { retry: true }
+    applyChecked(f, true)
+    return { current: true }
   }
 
   /** One minute file, or null when it is not there; a frame refused for good comes back as
    *  `{ refused: true, error, ...header }` (applied as a gap, never asked for again). */
   async function fetchFrame(seq) {
+    let raw = null
     try {
-      const raw = await getBytes(`${base}/${day}/${hhmmOfSeq(seq)}.bin`)
-      return decodeFrame(raw)
+      raw = await getBytes(`${base}/${day}/${hhmmOfSeq(seq)}.bin`)
+      const f = decodeFrame(raw)
+      if (keep) f.raw = raw
+      return f
     } catch (e) {
       if (e.status === 404) return null
-      if (e instanceof FrameError && e.frame) return { refused: true, error: e.message, ...e.frame }
+      if (e instanceof FrameError && e.frame) return { refused: true, error: e.message, ...e.frame, ...(keep ? { raw } : {}) }
       throw e
     }
   }
@@ -477,9 +552,13 @@ export function createMinuteFrameConsumer({
   }
 
   function nextDelay(result) {
-    if (result?.retry) return ++misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : retryMs
-    misses = 0
     const t = now()
+    if (result?.retry && tailOnly) return retryMs              // (its own bound: `tailRetries`)
+    if (result?.retry && ++misses <= LATE_TRIES) {
+      const wait = result.wait && misses === 1 ? result.wait : misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : Math.min(retryMs * 2 ** Math.max(0, misses - 3), LATE_WAIT_MAX_MS)
+      return Math.min(wait + (misses > 2 ? Math.floor(random() * jitterMs) : 0), Math.max(STEP_MIN_MS, untilNextDue(t)))
+    }
+    misses = 0
     const sec = Math.floor(t / 1000)
     const mod = etMinuteOfDay(sec)
     if (mod < SESSION_START_MIN || mod >= SESSION_START_MIN + SESSION_MINUTES + 1) {
@@ -489,18 +568,14 @@ export function createMinuteFrameConsumer({
       return Math.min(untilOpen, 3_600_000) + pollDelayMs + Math.floor(random() * jitterMs)
     }
     if (result?.idle) return 5 * 60_000 + Math.floor(random() * jitterMs)   // nothing published today yet
-    if (tailOnly) {
-      // The next file is due `pollDelayMs` after ITS minute ends, which is not always the end of the minute the clock
-      // is in: a step taken in a minute's first seconds (the first one, a wake) applied the minute BEFORE the one that
-      // just ended, and that one's file is due in a moment, not a minute from now. (From `pollDelayMs` into a minute
-      // on, this is the line below.) Without it the run would skip a minute at every such step: a gap of its own making.
-      return untilNextDue(t)
-    }
-    const nextMinuteEnd = (Math.floor(t / 60_000) + 1) * 60_000
-    return nextMinuteEnd - t + pollDelayMs + Math.floor(random() * jitterMs)
+    // The next file is due `pollDelayMs` after ITS minute ends, which is not always the end of the minute the clock
+    // is in: a step taken in a minute's first seconds (the first one, a wake, one whose clock had moved back a moment: see
+    // the header) applied the minute BEFORE the one that just ended, and that one's file is due in a moment, not a minute
+    // from now. Without it the run skips a minute at every such step: a gap of its own making.
+    return tailOnly ? untilNextDue(t) : Math.max(STEP_MIN_MS, untilNextDue(t))
   }
 
-  /** tailOnly: ms from `t` until the next minute file is due (`pollDelayMs` after its minute ends), plus the jitter. */
+  /** ms from `t` until the next minute file is due (`pollDelayMs` after its minute ends), plus the jitter. */
   function untilNextDue(t) {
     const nextDue = (Math.floor((t - pollDelayMs) / 60_000) + 1) * 60_000 + pollDelayMs
     return nextDue - t + Math.floor(random() * jitterMs)

@@ -30,6 +30,7 @@ import { lowerIrProgram } from '../../runtime/lowerIr.js'
 import { execute } from '../../runtime/vm.js'
 import { strategyRecordOf } from '../../runtime/strategyRecord.js'
 import { strategyReportOf } from '../../runtime/brokerReport.js'
+import { tradeMarkersOf, MARKER_RULE } from '../../runtime/tradeMarkers.js'
 import { symbolConstants, minContractOf } from '../../ast/bind.js'
 import { historyWindowBarsOf } from '../../runtime/__tests__/strategyArmed.js'
 import { toProductBars } from './ourSide.js'
@@ -682,13 +683,42 @@ export function gradeStrategyCapture(capture, { slotMap = null, run = runOurBrok
     const fd = strategyFirstDifference({ reference, ours: mappedOnce(), tick, span, graded, values: g.values(), texts: g.texts() })
     scope = culpritOf(fd, r)
   }
+  // ⭐⭐ MK-LOOK — a capture that read TradingView's markers (`provenance.markers`) grades ours on a MATCH run: equal
+  // markers EXERCISE the presentation rule (so the capture can pin it) and count in `graded.markers`; a difference
+  // never pins it and is named (`markersDiverge`). The broker's own grade is not moved by the look.
+  const mk = verdict.verdict === 'MATCH' && r && r.ok && capture.provenance.markers
+    ? gradeMarkersOf(capture.provenance.markers, tradeMarkersOf(r.record, { isPinned: () => true })) : null
   return {
     ...verdict,
+    ...(mk && mk.equal ? { graded: { ...verdict.graded, markers: mk.n } } : {}),
+    ...(mk && !mk.equal ? { markersDiverge: mk.first } : {}),
     ...(scope || {}),
     referenceTrades: reference.trades.length,
-    rulesExercised: r && r.ok ? [...r.record.rulesUsed].sort() : [],
+    rulesExercised: r && r.ok ? [...r.record.rulesUsed, ...(mk && mk.equal ? [MARKER_RULE] : [])].sort() : [],
     ...(ranOn.unrun !== null ? { newestBarNotRun: ranOn.unrun } : {}),
   }
+}
+
+/**
+ * ⭐⭐ MK-LOOK — our markers against the capture's `provenance.markers` (TradingView's own strategy-orders view,
+ * `tv_capture.js::readStrategyMarkers`), one per filled order, every field it states, in order.
+ * @returns {{equal: boolean, n: number, first: string|null}}
+ */
+export function gradeMarkersOf(want, got) {
+  const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b))
+  if (!want || want.status !== 'ok' || !Array.isArray(want.markers)) return { equal: false, n: 0, first: 'the capture holds no markers read' }
+  if ((want.dropped || []).length) return { equal: false, n: 0, first: 'the capture dropped orders off the loaded bars' }
+  if (!got || got.status !== 'ok') return { equal: false, n: 0, first: `ours: ${got ? got.guard : 'no record'}` }
+  if (got.markers.length !== want.markers.length) return { equal: false, n: 0, first: `markers: ours ${got.markers.length}, TradingView ${want.markers.length}` }
+  for (let i = 0; i < want.markers.length; i += 1) {
+    const w = want.markers[i]
+    const g = got.markers[i]
+    const same = g.time === w.time && g.bucket === w.bucket && g.side === w.side && g.pos === w.pos && g.label === w.label
+      && g.qtyText === w.qty && near(g.price, w.fillPrice) && near(g.stackPx, w.stackPx)
+      && w.tipAt === (g.pos === 'lower' ? 'low' : 'high')
+    if (!same) return { equal: false, n: i, first: `marker ${i}: ours ${JSON.stringify([g.time, g.bucket, g.label, g.qtyText, g.price, g.stackPx])}, TradingView ${JSON.stringify([w.time, w.bucket, w.label, w.qty, w.fillPrice, w.stackPx, w.tipAt])}` }
+  }
+  return { equal: true, n: want.markers.length, first: null }
 }
 
 /** The verdict file for one capture: what `evidence_engine.py pins` reads. Carries the source
@@ -718,6 +748,7 @@ export function strategyVerdictOf(capture, { captureSha256, queueTargetId, slotM
     // the capture's slots paired with a source call and not compared as a value (a colour, an alert condition):
     // present only when there are any, so a verdict of plots alone keeps its shape
     ...(v.ungradedValues && v.ungradedValues.length ? { ungradedValues: v.ungradedValues } : {}),
+    ...(v.markersDiverge ? { markersDiverge: v.markersDiverge } : {}),
     // ruling D11 (null unless the capture DIVERGEs at an event on a bar): see `culpritOf`
     firstDifference: v.firstDifference ?? null,
     prefixExact: v.prefixExact ?? null,

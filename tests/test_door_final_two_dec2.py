@@ -223,7 +223,7 @@ def test_THE_FINDING_T129_a_reply_about_minute_bars_on_a_daily_chart_is_refused_
     assert got is not None and got.gate == "envelope:reply-timeframe" and got.gate in dc.SOFT_GATES
     assert "5-minute candle" in got.detail and "ask again on that chart" in got.detail
     assert got.soft["cut"] == [s.strip() + "." for s in MINUTE_REPLY.split(".") if s.strip()]
-    assert got.gate in dc.GUARD_REFUSALS and dc.GUARD_REFUSALS[got.gate].startswith("the assistant described bars")
+    assert got.gate in dc.GUARD_REFUSALS and dc.GUARD_AUDIT[got.gate].startswith("the assistant described bars")
 
 
 @pytest.mark.parametrize("said", [

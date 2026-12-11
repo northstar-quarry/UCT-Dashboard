@@ -46,10 +46,10 @@ function installFakeIDB(allKeys, { failOnCall = 0 } = {}) {
 
 const keysFor = (n, tf) => Array.from({ length: n }, (_, i) => `S${String(i).padStart(5, '0')}_${tf}`)
 
-let idbCountKeys
+let idbCountKeys, KEY_WALK_PIECE
 beforeEach(async () => {
   vi.resetModules()
-  ;({ idbCountKeys } = await import('./barsIDB'))
+  ;({ idbCountKeys, KEY_WALK_PIECE } = await import('./barsIDB'))
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -76,7 +76,7 @@ describe('idbCountKeys reads in pieces', () => {
     expect(await idbCountKeys('_D')).toBe(2000)
     const [first, second] = f.reads()
     expect(first.query).toBeUndefined()
-    expect(second.query).toEqual({ lower: 'S00999_D', lowerOpen: true })
+    expect(second.query).toEqual({ lower: `S${String(KEY_WALK_PIECE - 1).padStart(5, '0')}_D`, lowerOpen: true })
   })
 
   it('lets a macrotask run between pieces, which is what a chart read needs', async () => {
@@ -97,9 +97,9 @@ describe('idbCountKeys reads in pieces', () => {
 
   it('three packs asking at once share one walk', async () => {
     // Under one piece of keys, so one shared walk is exactly one read and three walks are three.
-    const f = installFakeIDB(keysFor(500, 'D'))
+    const f = installFakeIDB(keysFor(KEY_WALK_PIECE - 50, 'D'))
     const results = await Promise.all([idbCountKeys('_D'), idbCountKeys('_5'), idbCountKeys('_D')])
-    expect(results).toEqual([500, 0, 500])
+    expect(results).toEqual([KEY_WALK_PIECE - 50, 0, KEY_WALK_PIECE - 50])
     expect(f.reads().length).toBe(1)
   })
 
@@ -126,6 +126,42 @@ describe('idbCountKeys reads in pieces', () => {
     installFakeIDB(keysFor(2500, 'D'), { failOnCall: 2 })
     const results = await Promise.allSettled([idbCountKeys('_D'), idbCountKeys('_5')])
     expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected'])
+  })
+
+  it('(2026-12-11) no task reads more than one piece of keys: the last piece is not followed by a pass over all of them', async () => {
+    // keys that count their own conversions (String(k)), snapshotted at each piece's landing: a pass over every key in one
+    // task (the old `keys.filter` after the walk) shows as one gap holding them all
+    let conv = 0
+    const key = (s) => ({ s, toString() { conv++; return s }, valueOf() { return s } })
+    const all = [...keysFor(3000, 'D'), ...keysFor(1000, '5')].sort().map(key)
+    const f = installFakeIDB(all)
+    const marks = []
+    const wrap = f.reads
+    const pending = Promise.all([idbCountKeys('_D'), idbCountKeys('_5')])
+    const tick = setInterval(() => { marks.push(conv) }, 0)
+    const res = await pending
+    marks.push(conv)
+    clearInterval(tick)
+    expect(res).toEqual([3000, 1000])
+    expect(wrap().length).toBeGreaterThan(4000 / KEY_WALK_PIECE - 1)
+    let worst = 0
+    for (let i = 1; i < marks.length; i++) worst = Math.max(worst, marks[i] - marks[i - 1])
+    expect(worst, 'one task converted more than a piece of keys').toBeLessThanOrEqual(KEY_WALK_PIECE)
+  })
+
+  it('(review of #4778) a caller arriving mid-walk shares it: one walk, the right count for each', async () => {
+    const f = installFakeIDB([...keysFor(2000, 'D'), ...keysFor(800, '5'), 'S00001_5#c3g1', 'S00002_5@hist'])
+    const first = idbCountKeys('_D')
+    while (f.reads().length < 3) await new Promise((r) => setTimeout(r, 0))
+    const late = idbCountKeys('_5')
+    const latest = (async () => { while (f.reads().length < 6) await new Promise((r) => setTimeout(r, 0)); return idbCountKeys('') })()
+    expect(await Promise.all([first, late, latest])).toEqual([2000, 800, 2802])
+    expect(f.reads().length, 'a late caller walked again').toBe(Math.ceil(2802 / KEY_WALK_PIECE))
+  })
+
+  it('a suffix with a _ past its start is refused, never miscounted', async () => {
+    installFakeIDB(keysFor(10, 'D'))
+    await expect(idbCountKeys('x_D')).rejects.toThrow()
   })
 
   it('still resolves 0 when the database cannot open', async () => {

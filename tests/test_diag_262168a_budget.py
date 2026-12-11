@@ -45,6 +45,10 @@ def test_B_CONTROL_a_light_ask_has_no_structure(words):
 
 def test_B_a_follow_up_on_a_build_a_failed_turn_left_empty_is_heavy():
     assert ob.is_heavy("ok try again but only the first break", turns=FAILED)
+    # (2026-12-09, audit D10) the first-person timeout sentence is the door's own failure too
+    from api.services import definition_conversation as dconv
+    now = [FAILED[0], {"role": "assistant", "text": dconv.TOOK_TOO_LONG}]
+    assert ob.is_heavy("ok try again but only the first break", turns=now)
     assert not ob.is_heavy("ok try again but only the first break", turns=FAILED[:1])          # CONTROL: no failure
     assert not ob.is_heavy("make it blue", {"source": "//@version=6\nplot(close)"}, turns=FAILED)   # CONTROL: a build
 
@@ -62,7 +66,8 @@ def test_B_the_hand_off_is_marked_before_the_script_lanes_run():
     from api.services import definition_conversation as dconv
     src = inspect.getsource(dconv._with_script_lane)
     # (speed5) plus the js() helper's own mark: a JavaScript call after any earlier model call is a hand-off
-    assert src.count('trace["handed_off"] = True') == 4
+    # (2026-12-10, #4674 picture round 3) plus the picture-parts route: a script call after the parts call is a hand-off
+    assert src.count('trace["handed_off"] = True') == 5
 
 
 def test_B_the_budget_is_hard_and_compact():

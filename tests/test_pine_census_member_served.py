@@ -36,8 +36,20 @@ def test_not_admitted_killed_or_unknown_is_not_served():
         assert CM.member_served(host(False), rt(), IND, None, adm) is False, adm
 
 
-def test_closed_bar_history_only_is_not_served_on_a_forming_chart():
-    assert CM.member_served(host(False), rt(), IND, None, dict(ADMITTED, historyOnly=True)) is False
+def test_closed_bar_history_only_runtime_document_is_served_on_its_closed_bars():
+    """⭐⭐ owner ruling 2026-12-10: the member door draws a history-only runtime document on every closed bar
+    (`runtime/__tests__/historyOnlyClosedBars.test.js`), so its clean closed-bar result is served, by the runtime."""
+    assert CM.served_by(host(False), rt(), IND, None, dict(ADMITTED, historyOnly=True)) == "runtime"
+    assert CM.member_served(host(False), rt(), IND, None, dict(ADMITTED, historyOnly=True)) is True
+
+
+def test_CONTROL_history_only_still_needs_admission_a_clean_run_and_no_orders():
+    hist = dict(ADMITTED, historyOnly=True)
+    assert CM.member_served(host(False), rt(lossVerdict="partial"), IND, None, hist) is False
+    assert CM.member_served(host(False), rt(), STRAT_ORDERS, None, hist) is False
+    for adm in ({"status": "not-admitted", "missing": ["x"], "historyOnly": True},
+                {"status": "killed", "missing": [], "historyOnly": True}):
+        assert CM.member_served(host(False), rt(), IND, None, adm) is False, adm
 
 
 def test_runtime_result_must_itself_be_clean():

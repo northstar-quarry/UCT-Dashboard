@@ -13,11 +13,13 @@
 // is a parameter so the tests drive it.
 import { PieceError, T_UNIT, encodeSymbol } from './piece'
 import { sharedLakeDecoder } from './decoder'
+import { createLakeLane } from './lane'
 import { adjustColumns, cleanSplitTable } from './adjust'
 
 // (the lake's paths, index URL and switch: ./lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HIST_BASE, lakeSymbol } from './lakeIndex'
 import { HIST_BASE, lakeSymbol, lakeIndexUrl, takeBootLakeIndex } from './lakeIndex'
+import { stalledFetch } from '../../utils/stalledFetch'
 export const HEADER_NAME = 'X-Ubh-Header'
 /** Pieces in flight at once for one load (the connection is shared: HTTP/2 or 3 to the edge).
  *  ⭐ 24, not 8 (2026-11-18): measured live, a cold 1h ticker with 9 yearly pieces fetched its NEWEST one
@@ -145,7 +147,15 @@ export function createHistorySource(o = {}) {
   const decoder = o.decoder ?? sharedLakeDecoder()
   const indexes = new Map()      // lake symbol -> Promise<index | null>
 
-  const get = (url, signal) => doFetch(url, { credentials: 'same-origin', signal })
+  // ⛔ (2026-12-10) ...GIVEN UP ONCE NOTHING HAS COME FOR A MINUTE (utils/stalledFetch: a slow one still coming never is). A read
+  // that never settled was joined, unanswered, by every later ask for that piece, index or load, for the page's life (its
+  // place among the background pieces comes back sooner: lane.js LAKE_PLACE_MS). It fails as any failed read does; the next
+  // ask is a new request. The clock starts when the request goes out, not while a piece waits its turn.
+  const get = (url, signal, priority = null) => stalledFetch(url, { credentials: 'same-origin', signal, ...(priority ? { priority } : {}) }, { doFetch })
+  // which piece is asked when, and at what priority (lane.js): one that a chart waits on at once, any other in turn
+  const lane = o.lane ?? createLakeLane()
+  const ALWAYS = () => true
+  const NEVER = () => false
 
   /** The symbol's index, or null when the lake has nothing for it. Kept for the page's life;
    *  `refreshIndex` drops it. */
@@ -190,13 +200,17 @@ export function createHistorySource(o = {}) {
   // for a read that still wants the piece.
   // A re-ask joins whatever is in flight by then, with the same rule, so it never inherits another caller's abort.
   const inflight = new Map()   // piece URL -> Promise<{ status, ok, headerJson, buf }>
+  const asked = new WeakMap()  // that promise -> its ask in the lane
   const abortReason = (signal) => signal.reason ?? new DOMException('The load was aborted', 'AbortError')
-  function readPiece(url, signal) {
+  // `use`: { wanted, rank, warm, group }, the lane's (lane.js)
+  function readPiece(url, signal, use) {
     const start = () => {
-      const p = (async () => {
-        const res = await get(url, signal)
+      const ask = lane.ask(async (priority) => {
+        const res = await get(url, signal, priority)
         return { status: res.status, ok: res.ok, headerJson: res.headers.get(HEADER_NAME), buf: res.ok ? await res.arrayBuffer() : null }
-      })()
+      }, { ...use, signal })
+      const p = ask.p
+      asked.set(p, ask)
       inflight.set(url, p)
       const settle = () => { if (inflight.get(url) === p) inflight.delete(url) }
       p.then(settle, settle)
@@ -205,12 +219,14 @@ export function createHistorySource(o = {}) {
     const shared = inflight.get(url)
     if (!shared) return start()
     if (signal?.aborted) return Promise.reject(abortReason(signal))
+    asked.get(shared)?.also(use.wanted, use.rank)
     const joined = shared.catch((err) => {
       if (signal?.aborted) throw abortReason(signal)
-      if (err?.name !== 'AbortError') throw err
+      // (or given up for silence, 2026-12-10: this reader has not had a request of its own)
+      if (err?.name !== 'AbortError' && !err?.stalled) throw err
       // asked again through the same door, however deep: a re-ask that is given up in turn is asked again too
       // (review of #2852: adopting the re-ask as it was left a third read with an abort it never asked for)
-      return readPiece(url, signal)
+      return readPiece(url, signal, use)
     })
     if (!signal) return joined
     return new Promise((resolve, reject) => {
@@ -228,14 +244,14 @@ export function createHistorySource(o = {}) {
     `${base}/v1/${series}/${encodeSymbol(symbol)}/${entry.period}.ubh?c=${entry.crc}&o=${entry.off}&n=${entry.bytes}`
   const placed = (entry) => Number.isSafeInteger(entry.off) && entry.off >= 0 && Number.isSafeInteger(entry.bytes) && entry.bytes > 0
 
-  async function loadPiece(symbol, series, entry, signal, wait = yieldTask) {
+  async function loadPiece(symbol, series, entry, signal, wait = yieldTask, use = { wanted: ALWAYS }) {
     // the piece is one ranged read of its pack: offset `off`, length `bytes` (edge history.js)
     if (!placed(entry)) {
       throw new HistoryError(`${symbol} ${series}/${entry.period}: the index gives no place for the piece`, { stale: true })
     }
     const owner = ownerOf(symbol, entry)
     const url = pieceUrl(owner, series, entry)
-    const res = await readPiece(url, signal)
+    const res = await readPiece(url, signal, use)
     if (res.status === 409 || res.status === 404) {
       throw new HistoryError(`${symbol} ${series}/${entry.period}: the index is out of date`, { status: res.status, stale: true })
     }
@@ -277,11 +293,14 @@ export function createHistorySource(o = {}) {
    * first, split-adjusted unless `raw: true`. Bars outside [from, to] in the edge pieces are kept:
    * a caller wanting an exact cut slices by `t`.
    * A piece the index names that the edge no longer has is retried ONCE against a fresh index.
+   * `wanted`: is a chart waiting on this load now (asked again as it runs: `raise`)? A load that says nothing is. `rank`:
+   * whose it is when none does (lane.js).
    */
-  async function loadBars(sym, tf, { from = null, to = null, extended = false, raw = false, signal, yieldTask: wait = yieldTask } = {}) {
+  async function loadBars(sym, tf, { from = null, to = null, extended = false, raw = false, signal, yieldTask: wait = yieldTask, wanted = ALWAYS, rank = 1 } = {}) {
     const symbol = lakeSymbol(sym)
     const series = seriesFor(tf, { extended })
     if (!series) return null
+    const group = lane.group()
     for (let attempt = 0; ; attempt++) {
       const index = await loadIndex(symbol, { signal })
       if (!index) return null
@@ -289,7 +308,7 @@ export function createHistorySource(o = {}) {
       if (!want.length) return index.series[series] ? emptyResult(symbol, series) : null
       let parts
       try {
-        parts = await mapLimit(want, maxParallel, (e) => loadPiece(symbol, series, e, signal, wait))
+        parts = await mapLimit(want, maxParallel, (e) => loadPiece(symbol, series, e, signal, wait, { wanted, rank, group }))
       } catch (err) {
         if (err instanceof HistoryError && err.stale && attempt === 0) { refreshIndex(symbol); continue }
         throw err
@@ -308,12 +327,15 @@ export function createHistorySource(o = {}) {
    */
   // `signal`: a warm given up asks no piece it has not asked yet, and stops waiting on the ones in flight (readPiece: a
   // request it owns is aborted, one it shares goes on for its other reader)
-  async function warmPieces(sym, series, entries, { signal } = {}) {
+  // `wanted`: a chart may be waiting on the newest `first` of them (loadBars' rule); on the rest none is.
+  async function warmPieces(sym, series, entries, { signal, wanted = NEVER, first = 0 } = {}) {
     const symbol = lakeSymbol(sym)
-    await mapLimit((entries || []).filter(placed), maxParallel, async (e) => {
+    const group = lane.group()
+    // (the newest pieces first: a first frame's)
+    await Promise.all((entries || []).filter(placed).reverse().map(async (e, i) => {
       if (signal?.aborted) return
-      try { await readPiece(pieceUrl(ownerOf(symbol, e), series, e), signal) } catch { /* a warm only */ }
-    })
+      try { await readPiece(pieceUrl(ownerOf(symbol, e), series, e), signal, { wanted: i < first ? wanted : NEVER, rank: 2, warm: true, group }) } catch { /* a warm only */ }
+    }))
   }
 
   /**
@@ -327,12 +349,12 @@ export function createHistorySource(o = {}) {
     const list = (entries || []).filter(placed)
     await mapLimit(list, limit, async (e) => {
       if (signal?.aborted) return
-      try { await doFetch(pieceUrl(ownerOf(symbol, e), series, e), { method: 'HEAD', credentials: 'same-origin', signal }) } catch { /* a warm only */ }
+      try { await doFetch(pieceUrl(ownerOf(symbol, e), series, e), { method: 'HEAD', credentials: 'same-origin', signal, priority: 'low' }) } catch { /* a warm only */ }
     })
     return list.length
   }
 
-  return { loadIndex, refreshIndex, loadBars, warmPieces, warmEdge }
+  return { loadIndex, refreshIndex, loadBars, warmPieces, warmEdge, raise: () => lane.raise() }
 }
 
 function emptyResult(symbol, series) {

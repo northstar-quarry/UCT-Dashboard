@@ -177,6 +177,11 @@ function computeOf(source, chart, history, { dropLast = 0, forming = false } = {
   const errors = nativeRegistry.columnErrors(cols) || {}
   const first = Object.keys(errors)[0]
   if (first) return { ok: false, guard: errors[first].guard || 'refused', why: errors[first].message || '', values: 0 }
+  // ⭐⭐ (owner ruling 2026-12-10) a finished-bars-only runtime document on a forming chart is drawn through the last
+  // finished bar and only the newest bar is withheld by name: it still WAITS for that bar (the member is told so)
+  const closedOnly = ((nativeRegistry.chartClockReport(cols) || { withheld: [] }).withheld || [])
+    .some((r) => r && r.code === RUNTIME_FORMING_GUARD)
+  if (closedOnly) return { ok: false, guard: RUNTIME_FORMING_GUARD, why: 'drawn through the last finished bar', values: 0 }
   const keys = Object.keys(cols)
   const column = keys.length ? cols[keys[0]] : []
   let values = 0
@@ -784,7 +789,8 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
   }, 300_000)
   it('names the engine refuses are listed apart, never among what is served', () => {
     const ref = build()
-    expect(ref.refusedNames).toEqual(expect.arrayContaining(['barstate.isnew', 'syminfo.type']))
+    // syminfo-type (feat/time-session-iana-zone): syminfo.type is served by witnessed class now; description stays refused
+    expect(ref.refusedNames).toEqual(expect.arrayContaining(['barstate.isnew', 'syminfo.description']))
     for (const name of ref.refusedNames) {
       expect(ref.barstate.includes(name) || ref.symbol.includes(name) || ref.values.some((v) => v.name === name), name).toBe(false)
     }

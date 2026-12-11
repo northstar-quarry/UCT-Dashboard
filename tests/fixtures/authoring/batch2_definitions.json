@@ -2113,7 +2113,7 @@
     "plots": [
       {
         "key": "reg",
-        "label": "LINREG 50",
+        "label": "Least Squares Moving Average",
         "style": "line",
         "color": "$color",
         "width": "$lineWidth",

@@ -188,7 +188,7 @@ CHART = {"sym": "AAPL", "tf": "D"}
 def test_THE_SCRIPT_LANE_builds_the_members_stop_the_formula_lane_shipped_as_the_standard_one(monkeypatch):
     from tests.test_door_l1_final_sweep import _route
     order = []
-    shipped = {"ok": True, "disposition": "change", "reply": "Built it. This does not: ...",
+    shipped = {"ok": True, "disposition": "change", "reply": "Built it. Not included: ...",
                "softened": [dc.STOP_VARIANT_GATE]}
     theirs = {"ok": True, "turn": "js", "disposition": "change", "reply": "Their stop."}
     assert _route(monkeypatch, order, shipped, theirs) == theirs and order == ["formula", "js"]

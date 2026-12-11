@@ -720,6 +720,10 @@ class ConverseIn(BaseModel):
     #: patched definition on the chart's bars like a new build. Untrusted and optional; `door_self_verify.working_of`
     #: keeps it only when it is a definition within ``WORKING_MAX_CHARS`` (else the edit is not checked), never a 422.
     working: Optional[Any] = None
+    #: ⭐⭐ (2026-12-10) -- the house gallery entry the library's "Open in Create Indicator" placed in the box (its id).
+    #: Untrusted and optional: `house_gallery_builds.answer` serves that entry's verified build only for an APPROVED
+    #: entry whose prompt is sent unedited on a fresh conversation, and only while it passes self-verify; else ignored.
+    gallery_id: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -773,6 +777,12 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     chart = {k: chart[k][:24] for k in ("sym", "tf") if isinstance(chart.get(k), str)}
     import time as _time
     _started = _time.monotonic()
+    # ⭐⭐ (2026-12-10) a house gallery entry opened from the library gets its KNOWN-GOOD build, not a fresh model sample
+    from api.services import house_gallery_builds
+    verified = house_gallery_builds.answer(body.gallery_id, body.message, view=body.view, script=body.script,
+                                           chart=chart, accepts=body.accepts, admin=(user.get("role") == "admin"))
+    if verified is not None:
+        return verified
     result = definition_conversation.converse(
         body.message, user_id=user["id"], view=body.view,
         authoring=body.authoring, snippets=body.snippets, chart=chart,
@@ -964,31 +974,8 @@ def runtime_kill(user: dict = Depends(require_paid)):
     id. Read per request from the env (`PINE_RUNTIME_KILL_LIST`,
     `PINE_RUNTIME_SAVE_ENABLED`), so changing either needs no deploy.
     """
-    # ⭐ GT (D6) — the starter allowlist rides the same read as the kill list:
-    # the member door's preview declines a script not on it by name
-    # (`runtime:not-yet-graded`). An empty list serves nothing.
-    out = {"kill": runtime_definitions.kill_list(),
-           "allow": runtime_definitions.allow_list(),
-           "save_enabled": runtime_definitions.save_enabled()}
-    # ⭐ WS-I Part 2 -- while capability admission is ON the member door also asks
-    # `POST /runtime-admission` per script. The key is ABSENT while it is off, so this read
-    # is byte for byte what it was before Part 2 and a client never asks the new door.
-    if runtime_definitions.capability_admission_on():
-        out["capability_admission"] = True
-    # ⭐ L7 -- the served scripts answered from UCT data, by source sha256 -> the Pine names, for the
-    # member door to disclose ("uses UCT data for: ..."). ABSENT while none is served, so that read is
-    # byte for byte what it was before L7. (Served since 2026-11-16: RS Rating, `syminfo.industry`.)
-    substituted = runtime_definitions.substituted_inputs()
-    if substituted:
-        out["substituted"] = substituted
-    # ⭐ RS RATING L8 -- the run half's object evidence (`runtime_definitions.run_half_evidence`, from the
-    # same committed allowlist records), latched by the member door into `runHalfRailSeam.js`. ABSENT
-    # while no served record carries an objects-v2 capture, so that read is byte for byte what it was
-    # before L8. (Served since 2026-11-16: RS Rating's three captures.)
-    evidence = runtime_definitions.run_half_evidence()
-    if evidence:
-        out["run_half_evidence"] = evidence
-    return out
+    # (2026-12-10) the payload is `runtime_definitions.lists_payload`, which the door's self-check sends the bundle too
+    return runtime_definitions.lists_payload()
 
 
 @router.post("/runtime-admission")
