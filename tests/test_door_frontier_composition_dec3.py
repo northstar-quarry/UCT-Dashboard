@@ -410,7 +410,8 @@ def test_K_AT_THE_DOOR_CONTROL_a_new_indicator_reply_is_untouched(conv, clean_en
     model([emits(env(0, [{"op": "create", "name": "EMA", "placement": "price", "primary": "o0",
                           "outputs": [{"key": "o0", "tree": call("ema", CLOSE, num(9))}]}], reply="Built it."))])
     r = conv.converse("ema 9", user_id="u1", view=empty_view(0), chart=DAILY)
-    assert r["ok"] is True and r["reply"] == "Built it."
+    # (2026-12-11) a first build also names its settings (`reply_voice_shape`); the consumer lines say nothing here
+    assert r["ok"] is True and r["reply"].split(" You can change these in the indicator's settings:")[0] == "Built it."
 
 
 # ── I. a named formula that follows one form of several ─────────────────────────────────────────────────────────────

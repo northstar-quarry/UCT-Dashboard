@@ -12705,6 +12705,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const dv = (named || positional || {}).value
           if (dv && dv.type === 'name' && MEMBER_SOURCES.has(dv.name)) return lowerExpr({ ...dv, tok: node.tok }, scope)
         }
+        // ⭐⭐ (2026-12-11, gallery market-direction-ftd) — A SCALAR INPUT READ INSIDE A REQUEST'S VALUE IS ITS SETTLED
+        // VALUE. `distPct = input.float(0.2, …)` then `request.security(sym, "D", [math.sum(close <= close[1] * (1 -
+        // distPct / 100) ? 1 : 0, 25)])`: an input is settled once, before bar 0 (the member's choice is already in the
+        // default's place, `applyMemberDefault`), so inside the sub-run it is that constant, exactly as outside it,
+        // where the columnar route reads it. It fell through to `runtime:input-state` ("a DEFAULT or BOUNDS read a
+        // mutable variable", which none did), so the whole script lost the run and its state-coloured bgcolor.
+        // ⛔ Only a literal default (a number, `true` / `false`, a string) of the scalar kinds; anything else keeps the refusal.
+        if (inRequestValue && /^input(\.(int|float|bool|string))?$/.test(String(node.name))) {
+          const args = Array.isArray(node.args) ? node.args : []
+          const named = args.find((a) => a && a.name === 'defval')
+          const positional = args.find((a) => a && !a.name)
+          const dv = (named || positional || {}).value
+          if (dv && (dv.type === 'number' || dv.type === 'string'
+              || (dv.type === 'name' && (dv.name === 'true' || dv.name === 'false')))) {
+            return lowerExpr({ ...dv, tok: node.tok }, scope)
+          }
+        }
                 // A builtin whose ARGUMENT is mutable state — and WHICH KIND matters.
         const g = builtinStateFamily(node.name)
         note(g)

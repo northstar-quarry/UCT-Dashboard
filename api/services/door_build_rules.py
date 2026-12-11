@@ -614,6 +614,21 @@ ROLLING_STAT_RULE = (
     "figure (its up and down volume) is read from the stock's own bars, never from a market-wide series.")
 RULES += (ROLLING_STAT_RULE,)   # (2026-12-11) 1,200 set A class #10
 
+#: ⭐⭐ (2026-12-11, REPORT-1200 aesthetics, the lowest dimension at 53.7/100) the clutter and number formats the graders
+#: named: a text label on every bar overlapping into noise (state_machine-001, event_memory-012), per-day drawings kept
+#: for all history (drawing_set-013, -020), and raw share counts or long decimals in labels (event_memory-031).
+CLUTTER_RULE = (
+    "KEEP THE CHART READABLE. A text label goes on the bars where something HAPPENS (an event, a state change, the "
+    "newest bar), never on every bar of a run; keep at most the newest 50 labels, boxes or drawn lines unless the "
+    "member asks for all history, and say the cap in the reply; never put a marker and a label for the same thing on "
+    "the same bar.")
+NUMBER_FORMAT_RULE = (
+    "FORMAT EVERY NUMBER A LABEL OR TABLE SHOWS: volume, shares and dollars with K / M / B (1.2M, 3.4B), a percent with "
+    "% and at most two decimals, a price to the symbol's tick (two decimals), a count as a whole number. Never print a "
+    "raw value with many decimals or an unformatted share count.")
+
+RULES += (CLUTTER_RULE, NUMBER_FORMAT_RULE)   # (2026-12-11) 1,200 set A aesthetics
+
 
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""

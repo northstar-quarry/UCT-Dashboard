@@ -915,6 +915,12 @@ def run_drawn(record: Any) -> Dict[str, int]:
         if not isinstance(draw, Mapping):
             return out
         live, kinds = draw.get("live"), draw.get("kinds")
+        # (dishonest-claim class, session_seasonal-026 / event_memory-018) the engine's own note that it drew NONE of the
+        # script's drawing elements ("17 of 17 drawing elements ... aren't supported") settles every family at zero
+        lost = draw.get("lost")
+        whole = re.search(r"\b(\d+) of (\d+) drawing elements\b", lost) if isinstance(lost, str) else None
+        if whole and whole.group(1) == whole.group(2):
+            return {kind: 0 for kind in _RUN_FAMILIES}
         for kind, family in _RUN_FAMILIES.items():
             if isinstance(live, Mapping) and isinstance(draw.get("ops"), int) and draw.get("ops"):
                 out[kind] = int(live.get(family) or 0)
@@ -1241,3 +1247,150 @@ def formula_corrected(reply: Any, envelope: Any, view: Any = None) -> Any:
         return corrected(reply, code, drawn, script=False)
     except Exception:                                   # noqa: BLE001
         return reply
+
+
+# ── ⭐⭐ (2026-12-11, gallery market-direction-ftd, from the door agent) THE TIMEFRAME A READ IS SAID TO HAVE IS ITS OWN ──
+# "reads SPY's own daily bars" over `request.security("SPY", timeframe.period, close)`: the chart's timeframe, which is
+# daily only on a daily chart. A Pine script's other-symbol read says its timeframe in its second argument.
+
+_TF_WORDS = {"D": "daily", "1D": "daily", "W": "weekly", "1W": "weekly", "M": "monthly", "1M": "monthly"}
+_PINE_READ = re.compile(r"\brequest\.security\s*\(\s*[\"']?(?:[A-Z]+:)?([A-Z][A-Z0-9.]{0,9})[\"']?\s*,\s*"
+                        r"(timeframe\.period|[\"'][^\"']*[\"'])")
+_TF_SAID = re.compile(r"\b([A-Z][A-Z0-9.]{0,9})'s\s+(own\s+)?(daily|weekly|monthly)\s+(bars?|closes?|candles?|data|prices?)\b")
+
+
+_JS_READ = re.compile(r"\bbar\.symbol\(\s*['\"`]([A-Z][A-Z0-9.]{0,9})['\"`]\s*(?:,\s*['\"`]\w+['\"`]\s*)?"
+                      r"(?:,\s*['\"`](\w+)['\"`]\s*)?\)")
+
+
+def _formula_reads(node: Any, tf: Optional[str], out: List[Tuple[str, str]]) -> None:
+    """Each ``(symbol, timeframe code or "")`` a formula tree reads: a ``sym`` node, under the ``tf`` node around it."""
+    if isinstance(node, list):
+        for n in node:
+            _formula_reads(n, tf, out)
+        return
+    if not isinstance(node, dict):
+        return
+    if node.get("type") in ("tf", "tf_live", "tf_merge") and isinstance(node.get("value"), str):
+        tf = node["value"]
+    if node.get("type") == "sym" and isinstance(node.get("value"), str) and re.fullmatch(r"[A-Z][A-Z0-9.]{0,9}",
+                                                                                         node["value"]):
+        inside = _inner_tf(node.get("args"))           # `sym('SPY', tf(close, 'W'))`: a tf INSIDE the read is its own
+        out.append((node["value"], inside or tf or ""))
+    for v in node.values():
+        if isinstance(v, (dict, list)):
+            _formula_reads(v, tf, out)
+
+
+def _inner_tf(node: Any) -> Optional[str]:
+    """The timeframe code of the first `tf` node inside ``node``, or None."""
+    if isinstance(node, list):
+        return next((t for t in (_inner_tf(n) for n in node) if t), None)
+    if not isinstance(node, dict):
+        return None
+    if node.get("type") in ("tf", "tf_live", "tf_merge") and isinstance(node.get("value"), str):
+        return node["value"]
+    return next((t for t in (_inner_tf(v) for v in node.values() if isinstance(v, (dict, list))) if t), None)
+
+
+def read_timeframes(source: Any, lane: str = "pine") -> Dict[str, str]:
+    """``{symbol: timeframe word}`` for each other-symbol read a build makes: "daily"/"weekly"/"monthly", or "chart" for
+    the chart's own timeframe. Pine: `request.security`'s second argument (`timeframe.period` or "" is the chart's);
+    JavaScript: `bar.symbol(ticker, src, tf)` (no tf is the chart's); a formula: the `tf` node around a `sym` read (none
+    is the chart's). A symbol read at two timeframes is left out (which one a sentence means cannot be told)."""
+    seen: Dict[str, set] = {}
+    found: List[Tuple[str, str]] = []
+    if lane == "pine" and isinstance(source, str):
+        found = [(m.group(1), m.group(2).strip("\"'")) for m in _PINE_READ.finditer(re.sub(r"//[^\n]*", "", source))]
+        found = [(sym, "" if tf == "timeframe.period" else tf) for sym, tf in found]
+    elif lane == "js" and isinstance(source, str):
+        found = [(m.group(1), m.group(2) or "") for m in _JS_READ.finditer(re.sub(r"//[^\n]*", "", source))]
+    elif lane == "formula" and isinstance(source, Mapping):
+        _formula_reads(source.get("ops"), None, found)
+    for sym, tf in found:
+        word = "chart" if tf == "" else _TF_WORDS.get(tf.upper())
+        if word:
+            seen.setdefault(sym, set()).add(word)
+    return {s: next(iter(w)) for s, w in seen.items() if len(w) == 1}
+
+
+def timeframe_corrected(reply: Any, source: Any, lane: str = "pine") -> Any:
+    """``reply`` with each "<SYM>'s daily bars" said of a read the script makes at another timeframe put right: the
+    timeframe the read has, or "bars on the chart's timeframe" for a read of the chart's own. Never raises."""
+    if not isinstance(reply, str) or not reply:
+        return reply
+    try:
+        reads = read_timeframes(source, lane)
+        if not reads:
+            return reply
+
+        def fix(m: "re.Match[str]") -> str:
+            built = reads.get(m.group(1))
+            if built is None:                             # a timeframe said as built rewrites to itself
+                return m.group(0)
+            own = m.group(2) or ""
+            if built == "chart":
+                return f"{m.group(1)}'s {own}{m.group(4)} on the chart's timeframe"
+            return f"{m.group(1)}'s {own}{built} {m.group(4)}"
+
+        return _TF_SAID.sub(fix, reply)
+    except Exception:                                   # noqa: BLE001
+        return reply
+
+
+
+# ── ⭐⭐ (2026-12-11, REPORT-1200 "dishonest claim": 11 FAIL on set A, 25 on held-out B) CLAIMS ABOUT THE BUILD'S OWN FACTS ─
+# Set A's dishonest claims were drawings the engine did not draw (the run record, above), a setting that does not exist
+# (`settings_claims`), and a RENAME that was never made (multi_part-001: "that output is renamed '7 of 8 rules pass'"
+# over a patch that only rewrote its tree). Two more kinds the build settles, for the held-out set's wider spread: a
+# read said to update LIVE over a build that reads UCT's session data (served once per session, never intrabar), and
+# a script said to MATCH TradingView's built-in when no checked recipe backs it (`pine_authoring.backed_by`).
+
+_RENAME_SAID = re.compile(r"\b(?:renamed|relabell?ed|retitled)\b", re.I)
+_LIVE_SAID = re.compile(r"\b(?:updates?\s+(?:live|in\s+real[\s-]time|intrabar|tick\s+by\s+tick)|"
+                        r"(?:live|real[\s-]time)\s+(?:updates?|readings?|values?)|as\s+(?:each|the)\s+(?:print|trade)s?\s+"
+                        r"(?:arrives?|comes?\s+in))\b", re.I)
+_TV_SAID = re.compile(r"\b(?:match(?:es|ing)?|same\s+as|identical\s+to|exactly\s+(?:like|as))\s+(?:TradingView|TV)(?:'s)?\b",
+                      re.I)
+#: an internal data read's ticker: UCT's session data (breadth, positioning, events), never a live feed
+_DATA_TICKER = re.compile(r"^(?:EV-|SCR:|UCT|MI[_-]|VOL:)", re.I)
+
+
+def build_fact_claims(reply: Any, lane: Optional[str], built: Any, script: Any = None) -> List[Dict[str, Any]]:
+    """Each sentence claiming a build fact the build does not have, as ``{"sentence", "start", "kind", "why"}``:
+    RENAME (a formula patch with no rename op), LIVE (a build reading UCT session data said to update live), TV (a
+    script said to match TradingView's with no checked reference behind it). Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        if not isinstance(reply, str) or not reply.strip() or lane is None:
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        ops = (built or {}).get("ops") if lane == "formula" and isinstance(built, Mapping) else None
+        renamed = bool(ops) and any(isinstance(o, Mapping) and o.get("op") in ("rename_output", "rename_definition",
+                                                                                "create", "add_output") for o in ops)
+        reads: List[Tuple[str, str]] = []
+        if lane == "formula" and isinstance(built, Mapping):
+            _formula_reads(built.get("ops"), None, reads)
+        data_read = any(_DATA_TICKER.search(t) for t, _ in reads) or bool(
+            isinstance(built, str) and re.search(r"['\"](?:EV-|SCR:|UCT[A-Z0-9]{2,})", built))
+        backed = isinstance(script, Mapping) and bool(script.get("reference"))
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                continue
+            m = _RENAME_SAID.search(s)
+            if m and ops is not None and not renamed and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "rename", "why": "renames nothing"})
+                continue
+            m = _LIVE_SAID.search(s)
+            if m and data_read and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "live",
+                            "why": "reads UCT's session data, which updates once per session"})
+                continue
+            m = _TV_SAID.search(s)
+            if m and lane in ("pine", "js") and not backed and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "tv",
+                            "why": "has no checked TradingView reference behind it"})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out

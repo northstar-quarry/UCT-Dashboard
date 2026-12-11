@@ -20,10 +20,10 @@
     },
     {
       "id": "DC-3",
-      "mutant": "the projection ignores the chart's history",
+      "mutant": "the projection drops its margin",
       "file": "api/services/door_self_verify.py",
-      "from": "    return alive * max(confirm_cap(tf), bars) / bars >= ssl.drawing_caps()[\"maxDrawings\"]",
-      "to": "    return alive >= ssl.drawing_caps()[\"maxDrawings\"]",
+      "from": "    return scaled * CAP_PROJECTION_MARGIN >= ssl.drawing_caps()[\"maxDrawings\"]",
+      "to": "    return scaled >= ssl.drawing_caps()[\"maxDrawings\"]",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py"
     },
     {
