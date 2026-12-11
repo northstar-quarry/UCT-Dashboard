@@ -422,9 +422,10 @@ export function createRegistry({
     /** The bounds this registry evicts by (lib/barBudget.js's ledger reads them). */
     limits() { return { barBudget, maxKeys, recentSymbols } },
     stats() {
-      let dwell = 0
-      for (const e of entries.values()) if (e.dwell) dwell++
-      return { keys: entries.size, bars: totalBars, dwell }
+      let dwell = 0, held = 0
+      for (const e of entries.values()) { if (e.dwell) dwell++; if (e.refs > 0 || e.subs.size) held += e.state.depth }
+      // `held`: bars of the entries no budget may drop (a pin or a chart on them); the rest are idle
+      return { keys: entries.size, bars: totalBars, dwell, held }
     },
   }
 }
