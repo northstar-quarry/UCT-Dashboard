@@ -1,0 +1,46 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "gallery classes: stage-scoped counters, stuck state, anchored from the latest (2026-12-11).",
+  "mutants": [
+    {
+      "id": "GC-1",
+      "mutant": "the stuck-state check is never run",
+      "file": "api/services/door_self_verify.py",
+      "from": " + check_states(meta, columns, intent))",
+      "to": ")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
+    },
+    {
+      "id": "GC-2",
+      "mutant": "a stuck state needs every coloured bar",
+      "file": "api/services/door_self_verify.py",
+      "from": "STATE_STUCK_SHARE = 0.9",
+      "to": "STATE_STUCK_SHARE = 1.0",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
+    },
+    {
+      "id": "GC-3",
+      "mutant": "the lint never reads the every-report read",
+      "file": "api/services/door_lints.py",
+      "from": "_EVERY_REPORT_READ = re.compile(r\"\\bEV-FRD-D0\\b|\\bUCT_EARNINGS_DAYS_SINCE\\b\")",
+      "to": "_EVERY_REPORT_READ = re.compile(r\"(?!x)x\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
+    },
+    {
+      "id": "GC-4",
+      "mutant": "a moving volume anchor in a tree is not found",
+      "file": "api/services/door_lints.py",
+      "from": "                    or (not isinstance(built, str) and _tree_moving_volume(built))):",
+      "to": "                    ):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
+    },
+    {
+      "id": "GC-5",
+      "mutant": "the gallery rules leave the block",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (STAGE_COUNTER_RULE, ANCHOR_LATEST_RULE)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
+    }
+  ]
+}
