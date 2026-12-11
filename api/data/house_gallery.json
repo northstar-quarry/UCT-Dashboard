@@ -174,7 +174,7 @@
       "title": "Market direction from SPY follow-through days",
       "summary": "A simple market state, in uptrend or under pressure, driven by follow-through days and distribution in SPY.",
       "category": "market",
-      "prompt": "Using SPY daily bars, build a market state background. After SPY makes a new 20 bar low, count rally days from the first up close; a follow-through day is day 4 or later of that rally where SPY closes up at least 1.2% on higher volume than the day before. Green means a confirmed uptrend: tint the background green from the follow-through day onward. Start counting distribution days (a close down at least 0.2% on higher volume than the day before) on the follow-through day, so only days since it count, and only the last 25 bars of those. Switch to red when SPY closes below the low that started the rally or when 5 or more of those distribution days pile up. Red clears only on the next follow-through day after a new rally starts. Leave the background uncoloured before the first follow-through day.",
+      "prompt": "Using SPY daily bars, build a market state background. After SPY makes a new 20 bar low, count rally days from the first up close; a follow-through day is day 4 or later where SPY closes up 1.2% or more on higher volume than the day before. Tint green (a confirmed uptrend) from the follow-through day on. Count distribution days (down 0.2% or more on higher volume) only from the follow-through day, within the last 25 bars. Turn red on a close below the rally's starting low or at 5 distribution days; red clears only at the next follow-through day.",
       "chart": {
         "sym": "AAPL",
         "tf": "D"

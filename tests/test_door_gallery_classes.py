@@ -83,8 +83,8 @@ def test_CONTROLS_the_latest_read_each_report_asked_and_a_running_value():
 def test_THE_GALLERY_PROMPTS_say_what_they_mean():
     entries = {e["id"]: e for e in json.loads((ROOT / "api/data/house_gallery.json").read_text(encoding="utf-8"))["entries"]}
     ftd = entries["market-direction-ftd"]["prompt"]
-    assert "Start counting distribution days" in ftd and "only days since it count" in ftd
-    assert "Red clears only on the next follow-through day" in ftd and "Green means a confirmed uptrend" in ftd
+    assert "only from the follow-through day" in ftd and "red clears only at the next follow-through day" in ftd
+    assert "a confirmed uptrend" in ftd and len(ftd) <= 600
     avwap = entries["anchored-vwap-earnings"]["prompt"]
     assert "one anchored VWAP line" in avwap and "does not restart at older reports" in avwap
     assert "anchor it once at the single largest-volume bar" in avwap

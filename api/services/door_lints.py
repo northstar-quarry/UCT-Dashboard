@@ -230,7 +230,9 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
             if latched:
                 out.append(Lint("first-event-latch", "it anchors on the FIRST event and never moves to a newer one, "
                                                      "though the latest one was asked", LATEST_EVENT_REPAIR))
-        if _ANCHORED.search(said) and _LATEST.search(said) and not _EACH.search(said):
+        # (a latched anchor does not move: that build is the first-event latch's finding, never both)
+        if (_ANCHORED.search(said) and _LATEST.search(said) and not _EACH.search(said)
+                and not any(x.code == "first-event-latch" for x in out)):
             text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
             if (_EVERY_REPORT_READ.search(text) or _MOVING_VOLUME_ANCHOR.search(text)
                     or (not isinstance(built, str) and _tree_moving_volume(built))):
