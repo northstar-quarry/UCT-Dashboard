@@ -1253,18 +1253,16 @@ def test_what_was_trimmed_makes_room(rbenv, monkeypatch):
 
 def test_a_trim_before_the_oldest_row_is_not_subtracted_twice(rbenv):
     sq, _v = rbenv
-    _log_rows(sq, [("pm-reheal", True, 20), ("pm-reheal", True, 20), ("reseal", True, 10), ("reseal", True, 1)])
+    _log_rows(sq, [("pm-reheal", True, 20), ("pm-reheal", True, 20), ("reseal", True, 10), ("reseal", True, 9),
+                   ("pm-reheal", True, 8), ("reseal", True, 1)])
+    rb.trim_reason("pm-reheal", time.time() - 8.5 * 86400)
+    assert _left(sq) == [2, 3, 4, 5] and rb.changes_held() == 4
     rb.trim_reason("pm-reheal", time.time() - 7 * 86400)
-    assert _left(sq) == [2, 3] and rb.changes_held() == 2
-    _log_rows(sq, [])
-    rb._log_changes("S", "5", {}, [7], "pm-reheal")
-    rb._log_changes("S", "5", {}, [8], "reseal")
-    sq._conn().execute("UPDATE reseal_changes SET at=0 WHERE ts=7")
-    sq._conn().commit()
-    rb.trim_reason("pm-reheal", time.time() - 7 * 86400)
-    assert _left(sq) == [2, 3, 8] and rb.changes_held() in (3, 4)       # (never under)
-    rb.trim_changes(time.time() - 5 * 86400)
-    assert _left(sq) == [3, 8] and rb.changes_held() in (2, 3)
+    assert _left(sq) == [2, 3, 5] and rb.changes_held() == 3
+    rb.trim_changes(time.time() - 9.5 * 86400)                        # the operator's own, of the oldest rows
+    assert _left(sq) == [3, 5] and rb.changes_held() == 2
+    rb.trim_changes(time.time() - 2 * 86400)
+    assert _left(sq) == [5] and rb.changes_held() == 1
 
 
 def test_the_newest_row_stays_so_no_id_comes_back(rbenv):
