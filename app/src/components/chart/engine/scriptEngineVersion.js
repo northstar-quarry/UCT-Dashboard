@@ -478,6 +478,12 @@
  *  holds at one offset 1970-2100: Asia/Tokyo, Asia/Kolkata); `syminfo.type` settles by the symbol's class from Q-RS4 rows
  *  (Stock -> "stock", ETF -> "fund"; any other class refused by name); `session.isfirstbar` is the `sessionfirst` column
  *  (Q-BI-SFB, SPY 5 extended and SPY 1D graded every bar). Scripts that refused these now translate. */
+/** NUMBER PENDING = (fix/ftd-other-symbol-window) A WINDOWED `ta.*` OVER ANOTHER SYMBOL'S REQUEST IS READ ON EVERY BAR on
+ *  the runtime lane: `l = request.security("SPY", …, low)` then `ta.lowest(l, 20)` was sent to the columnar route, whose
+ *  `sym` read has no other-symbol supply there, so it was `na` on every bar and every `var` state built on it never moved
+ *  (market-direction-ftd: the background never tinted, nothing said). `columnOf` now declines any subtree that reads
+ *  another symbol, and it is lowered per bar over the run's own request supply. Rail:
+ *  runtime/__tests__/otherSymbolWindowedTa.test.js (its CONTROL re-opens the defect with the decline off). */
 /** 105 = (feat/mk-look-markers; the MK-LOOK pin lands, design rule 7) A STRATEGY'S TRADE MARKERS ARE DRAWN AS TRADINGVIEW
  *  DRAWS THEM: one marker per filled order (a reversal one order, the summed size), entry buy #2962FF / entry sell #FF1744 /
  *  every exit #D500F9, the tip 11 px off the bar's low / high, a 5 px fill-price triangle, 10 x 15 px arrows and 12 px text,

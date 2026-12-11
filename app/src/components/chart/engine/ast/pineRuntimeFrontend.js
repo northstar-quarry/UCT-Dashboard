@@ -1673,6 +1673,10 @@ function strategyOrdersSkipped(built) {
  *  a call's arguments is followed only to an event read): the grade diff's "before" and its mutant's control. */
 let _namedRequestFollowOff = false
 export function __namedRequestFollowOffForTests(off) { _namedRequestFollowOff = !!off }
+// ⛔ FTD (2026-12-11) — the `columnOf` decline of a subtree that reads another symbol, OFF for the CONTROLS that must
+// still reproduce the supply-less `na` it closes (`otherSymbolWindowedTa.test.js`, `requestNamedFollow.test.js`)
+let _otherSymbolColumnDeclineOff = false
+export function __otherSymbolColumnDeclineOffForTests(off) { _otherSymbolColumnDeclineOff = !!off }
 
 export function buildRuntimeIr(source, opts = {}) {
   const holder = { link: null }
@@ -4725,6 +4729,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** A PURE parse subtree → a column index. ⭐ The one place the columnar lane
    *  is invoked, and the one place `interpret` runs, so the hybrid seam is a
    *  single function rather than a habit. */
+  /** Does a resolved tree read another symbol's bars (a `sym` node, at any depth)? */
+  const readsOtherSymbol = (t, depth = 0) => {
+    if (!t || typeof t !== 'object' || depth > 200) return false
+    if (Array.isArray(t)) return t.some((x) => readsOtherSymbol(x, depth + 1))
+    if (t.type === 'sym') return true
+    for (const k of Object.keys(t)) {
+      const v = t[k]
+      if (v && typeof v === 'object' && readsOtherSymbol(v, depth + 1)) return true
+    }
+    return false
+  }
+  const OTHER_SYMBOL_COLUMN = 'runtime:other-symbol-column'
   const columnOf = (node, at) => {
     let canonical
     try {
@@ -4734,6 +4750,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // `pine:builtin` as a runtime gap would send an engineer to the wrong
       // subsystem and lose the real next dependency.
       throw e
+    }
+    // ⛔⛔ FTD (2026-12-11) — A SUBTREE THAT READS ANOTHER SYMBOL IS NOT A COLUMN HERE. The columnar `sym` read takes the
+    // other symbol's bars only from `opts.symbols` (`interpret.js` case 'sym': "THE INTERPRETER DOES NOT FETCH"), which
+    // this lane never hands it, so `ta.lowest(request.security("SPY", …, low), 20)` came back `na` on EVERY bar while
+    // the bare request (the run's own REQUEST op, over the run's own supply and alignment) was SPY's low: every state
+    // built on it never moved, silently (market-direction-ftd, rig 107952f61c39). Declined here, so the node is lowered
+    // per bar over the run's request values (`runtime/__tests__/otherSymbolWindowedTa.test.js`).
+    if (!_otherSymbolColumnDeclineOff && readsOtherSymbol(canonical)) {
+      throw new RuntimeRefusal(OTHER_SYMBOL_COLUMN, 'a subtree that reads another symbol is lowered per bar, '
+        + 'over the run\'s own request supply', at)
     }
     if (statefulTree(canonical)) {
       if (owner !== null) functions[owner].rt5History = true
@@ -10282,7 +10308,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // (a packed integer) and compares it by name below (`case 'binary'`'s colour rule). Only
         // that refusal, and only where the subtree touches a colour (`touchesColour`).
         const colourHere = !atObjectDoor && e && e.guard === 'pine:colour-value' && touchesColour(node, scope)
-        if (!(laneHasNoText && touchesText(node, scope)) && !clockHere && !colourHere) throw e
+        // ⛔⛔ FTD — and a subtree reading another symbol (`columnOf` declines it: no `opts.symbols` on this lane)
+        const otherSymbolHere = e && e.guard === OTHER_SYMBOL_COLUMN
+        if (!(laneHasNoText && touchesText(node, scope)) && !clockHere && !colourHere && !otherSymbolHere) throw e
       }
     }
 
@@ -11890,11 +11918,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               // WS-C / R4: an every-bar column, so it is the call site's history.
               if (!objectsInRun && owner !== null) functions[owner].rt5Lex = true
               r4Guard(`\`${node.name}\``, at)
-              return column(columnOf({
-                ...node,
-                args: [{ name: null, value: given[0], tok: node.tok },
-                  { name: null, value: { type: 'number', value: len.value, tok: node.tok }, tok: node.tok }],
-              }, at))
+              // ⛔⛔ FTD — a source reading another symbol is declined by `columnOf` (no supply on this lane): it falls
+              // through to the per-bar window below, over the run's request values
+              try {
+                return column(columnOf({
+                  ...node,
+                  args: [{ name: null, value: given[0], tok: node.tok },
+                    { name: null, value: { type: 'number', value: len.value, tok: node.tok }, tok: node.tok }],
+                }, at))
+              } catch (e) {
+                if (!(e && e.guard === OTHER_SYMBOL_COLUMN)) throw e
+              }
             }
             // ⛔ and a length only known while the bar runs over that source says
             // so — never "a mutable GLOBAL" about a price series.
