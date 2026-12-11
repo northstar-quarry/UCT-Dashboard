@@ -24,12 +24,21 @@ def at(hhmm, day=TODAY):
 @pytest.mark.parametrize("saved, now, old", [
     (at("11:56"), at("16:29"), False), (at("11:56"), at("16:30"), True), (at("16:29"), at("16:30"), True),
     (at("16:30"), at("17:59"), False), (at("16:30"), at("18:00"), True), (at("17:59"), at("18:00"), True),   # again
-    (at("18:00"), at("23:59"), False), (at("18:00"), at("16:29", "2026-11-18"), False),
-    (at("18:00"), at("16:30", "2026-11-18"), True), (at("11:56", "2026-11-20"), at("12:00", "2026-11-21"), True),
-    (at("19:00", "2026-11-20"), at("09:00", "2026-11-23"), False),                          # over a weekend
+    (at("18:00"), at("18:59"), False), (at("21:59"), at("22:00"), True),                                     # and again
+    (at("22:00"), at("23:59"), False), (at("22:00"), at("16:29", "2026-11-18"), False),
+    (at("22:00"), at("16:30", "2026-11-18"), True), (at("11:56", "2026-11-20"), at("12:00", "2026-11-21"), True),
+    (at("22:00", "2026-11-20"), at("09:00", "2026-11-23"), False),                          # over a weekend
+    (at("18:00", "2026-11-27"), at("19:00", "2026-11-27"), True), (at("19:00", "2026-11-27"), at("23:00", "2026-11-27"), False),
     (at("13:29", "2026-11-27"), at("13:30", "2026-11-27"), True), (None, at("10:00"), True)])  # a half day; unknown
 def test_a_snapshot_of_an_unfinished_session_is_old_once_it_settles(tf, saved, now, old):
     assert index_bars._settled_since_saved(tf, saved, now) is old
+
+
+@pytest.mark.parametrize("hour", [19, 20, 21])
+def test_the_daily_is_read_again_each_hour_of_the_evening_and_the_others_are_not(hour):
+    saved, now = at(f"{hour - 1}:01"), at(f"{hour}:00")
+    assert [index_bars._settled_since_saved(tf, saved, now) for tf in "DWM"] == [True, False, False]
+    assert not index_bars._settled_since_saved("D", now, at(f"{hour}:59"))
 
 
 def test_an_intraday_copy_is_not_judged_by_it():
@@ -69,7 +78,8 @@ def test_the_warm_loop_reads_it_once_for_each(env, monkeypatch):
     monkeypatch.setattr(index_bars, "_WARM_PACE_S", 0)
     for sym in index_bars.INDEX_TICKERS:
         env.seed(sym, "D", DAILY + [SNAP], saved_at=NOON)
-    for now, n in ((at("16:29"), 0), (at("16:33"), 7), (at("16:38"), 7), (at("17:59"), 7), (at("18:02"), 14), (at("21:00"), 14)):
+    for now, n in ((at("16:29"), 0), (at("16:33"), 7), (at("16:38"), 7), (at("17:59"), 7), (at("18:02"), 14), (at("18:30"), 14),
+                   (at("19:03"), 21), (at("20:04"), 28), (at("21:05"), 35), (at("22:06"), 42), (at("23:30"), 42)):
         env.pin(now)
         index_bars.warm_indices(("D",))
         assert len(read) == n, now
@@ -288,7 +298,7 @@ def test_it_is_not_while_one_can_be(env):
 @pytest.mark.parametrize("now, saved, loaded, kept", [
     (at("13:04"), at("12:50"), 0, True), (at("13:04"), at("12:49"), 0, False), (at("13:04"), at("12:49"), at("13:04") - 29, True),
     (at("13:04"), at("12:49"), at("13:04") - 30, False), (at("09:20"), at("08:00"), 0, True), (at("16:31"), NOON, at("16:31") - 5, True),
-    (at("00:30", "2026-11-21"), at("19:00", "2026-11-20"), 0, True)])
+    (at("00:30", "2026-11-21"), at("22:00", "2026-11-20"), 0, True)])
 def test_a_follower_does_not_hold_an_older_daily_than_the_leaders(env, monkeypatch, now, saved, loaded, kept):
     monkeypatch.setattr(bars_api_roles, "is_follower", lambda: True)
     mem = {"saved_at": saved, "series": DAILY, "loaded_at": loaded}
@@ -392,10 +402,30 @@ def test_no_daily_no_change(env):
     assert period(env, "W", PREV, WEEK, days=[]) is None
 
 
-@pytest.mark.parametrize("read, stands", [("16:29", False), ("16:30", True)])
-def test_the_vendors_own_stands_once_it_was_read_after_the_session(env, read, stands):
+@pytest.mark.parametrize("tf, row", [("W", WEEK), ("M", {**WEEK, "t": key("2026-11-01")})])
+@pytest.mark.parametrize("read, stands", [("16:30", False), ("21:59", False), ("22:00", True)])
+def test_the_vendors_own_stands_once_it_was_read_at_the_end_of_the_evening(env, read, stands, tf, row):
     five(env, "15:55", at("16:40"))
-    assert (period(env, "W", PREV, WEEK, now=at("17:00"), read=at(read)) is None) is stands
+    before = {**PREV, "t": key("2026-10-01")} if tf == "M" else PREV
+    assert (period(env, tf, before, row, now=at("22:05"), read=at(read)) is None) is stands
+
+
+@pytest.mark.parametrize("side, over", [("h", {"h": 9999.0}), ("l", {"l": 0.01})])
+def test_the_vendors_wider_week_stays_wide(env, side, over):
+    five(env, "13:00", IN_SESSION - 60)
+    assert period(env, "W", PREV, {**WEEK, **over})[-1][side] == over[side]
+
+
+def test_a_copy_just_read_from_disk_is_not_read_again_at_once(env, monkeypatch):
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: True)
+    reads = []
+    monkeypatch.setattr(index_bars, "_load_disk", lambda sym, tf: reads.append(tf) or {"saved_at": NOON, "series": DAILY})
+    cache.set("idxbars_SPX_D", None, ttl=1)
+    env.pin(IN_SESSION)
+    for _ in range(3):
+        index_bars._peek_entry("SPX", "D", IN_SESSION)
+    assert reads == ["D"]
+    cache.set("idxbars_SPX_D", None, ttl=1)
 
 
 def test_it_is_what_the_router_serves(env, monkeypatch):

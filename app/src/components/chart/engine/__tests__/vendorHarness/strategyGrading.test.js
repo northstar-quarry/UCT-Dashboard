@@ -262,6 +262,22 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   // backtest deeper than the shared window, [B-START-DEEP] (docs/pine/capture-queue-2026-11-19-strategy-unit.md, A)
   'supertrend-strategy-deep-spy-1d-2026-11-19': 'Q-SU-7',
   'supertrend-strategy-deep-aapl-1d-2026-11-19': 'Q-SU-8',
+  // 2026-12-10 (MK-LOOK + Q-S1b general rule): the trade-marker captures (tv_capture.js provenance.markers) and the
+  // //@version=4 margin read-back across 11 declaration shapes (docs/pine/evidence/2026-12-10-*)
+  'w9-mk1-markers-rddt-1d-2026-12-10': 'W9-MK1',
+  'mk-look-markers-all-rddt-1d-2026-12-10': 'W9-MK1',
+  'mk-look-markers-all-pooc-rddt-1d-2026-12-10': 'W9-MK1',
+  's1b-v4-margin-g1-rddt-1d-2026-12-10': 'Q-S1b',
+  's1b-v4-margin-g2-rddt-1d-2026-12-10': 'Q-S1b',
+  's1b-v4-margin-g3-rddt-1d-2026-12-10': 'Q-S1b',
+  's1b-v4-margin-g4-rddt-1d-2026-12-10': 'Q-S1b',
+  's1b-v4-margin-g5-rddt-1d-2026-12-10': 'Q-S1b',
+  's1b-v4-margin-g6-rddt-1d-2026-12-10': 'Q-S1b',
+  's1b-v4-margin-g7-rddt-1d-2026-12-10': 'Q-S1b',
+  's1b-v4-margin-g8-rddt-1d-2026-12-10': 'Q-S1b',
+  'w9-q-s1b-v4-shape-c-rddt-1d-2026-12-10': 'Q-S1b',
+  'w9-q-s1b-v4-shape-d-rddt-1d-2026-12-10': 'Q-S1b',
+  'w9-q-s1b-v4-shape-e-rddt-1d-2026-12-10': 'Q-S1b',
 })
 
 function committedReportCaptures() {

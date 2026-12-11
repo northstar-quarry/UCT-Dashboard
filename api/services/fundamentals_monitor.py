@@ -33,9 +33,10 @@ import time
 from datetime import datetime, timezone
 
 from api.services.cache import cache
+from api.services import earnings_intel as _intel
+from api.services.earnings_record_table import get_table as get_earnings_table
 from api.services.earnings_table import (
-    get_earnings_table, _label_from_period_end, _next_q_label,
-    expected_latest_reported_label, reported_staleness, _KEY_TERM,
+    _label_from_period_end, _next_q_label, expected_latest_reported_label, reported_staleness,
 )
 from api.services.edgar import newest_reported_quarter as sec_newest_reported_quarter
 
@@ -409,7 +410,8 @@ def check_ticker(sym: str, now=None) -> dict:
     #     ticker never spends the round-trip. An unanswerable lookup (None) does
     #     NOT flag: unknown and current must stay distinguishable, or an SEC
     #     outage manufactures findings for the whole universe.
-    behind = reported_staleness(q, now=now)
+    # The record is labelled in the company's own fiscal quarters, so it says itself how far behind it is.
+    behind = data["stale_quarters"] if "stale_quarters" in data else reported_staleness(q, now=now)
     if behind >= _STALE_QUARTERS:
         ours = rep_labels[-1] if rep_labels else None
         # ⛔ A THIRD-PARTY HTTP CALL MUST NOT BE ABLE TO KILL A CYCLE. `run_cycle`
@@ -442,14 +444,11 @@ def _heal(sym: str, now=None) -> dict:
     stale cache; if it persists it is a genuine current-pipeline defect."""
     s = (sym or "").upper().strip()
     try:
-        # Clears memory AND the persistent disk snapshot — with the
-        # stale-while-revalidate serve path a memory-only invalidate would
-        # re-serve the same bad payload from disk and the re-check would lie.
-        from api.services.earnings_table import invalidate as _et_invalidate
-        _et_invalidate(s)
         # mb_year_earnings_{s}_ IS separator-anchored, so prefix delete is safe
         # and correct (it must span the per-year suffix).
         cache.delete_prefix(f"mb_year_earnings_{s}_")
+        # Built anew and kept in both layers; a build that fails leaves the copy we hold.
+        _intel.refresh_earnings(s)
     except Exception:  # pragma: no cover - cache never raises in practice
         pass
     return check_ticker(s, now=now)
@@ -483,15 +482,9 @@ def _sample_tickers(n: int) -> list[str]:
     # Warm entries currently in the fundamentals cache (free to re-check).
     try:
         warm = []
-        for k in cache.keys_with_prefix("earnings_table::"):
-            # ⛔⛔ D4 CP4' (F-D4-1) — REFUSE a key that doesn't carry the expected
-            # terminator, rather than upcasing whatever `split` happens to return.
-            # A malformed key here used to manufacture a garbled "ticker" and feed
-            # it into `check_ticker`, which reported the key format's own defect
-            # as a data defect.
-            if not k.endswith(_KEY_TERM):
-                continue
-            t = k[len("earnings_table::"):-len(_KEY_TERM)].upper()
+        head = f"{_intel._KIND}::"
+        for k in cache.keys_with_prefix(head):
+            t = k[len(head):].upper()
             if t and t not in have:
                 warm.append(t)
         random.shuffle(warm)
