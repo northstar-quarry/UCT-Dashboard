@@ -22,9 +22,9 @@ from typing import Any, Dict, List, Mapping, Optional
 
 #: the kinds a part may be (what the picture shows it as)
 KINDS = ("line", "band", "fill", "histogram", "marker", "label", "box", "segment", "table", "colour",
-         "zone", "channel", "profile")
+         "zone", "channel", "profile", "heatmap")
 #: ⭐⭐ (2026-12-10, round 3) the kinds no formula draws: a picture showing any of them goes straight to a script lane
-SCRIPT_KINDS = frozenset({"box", "segment", "label", "table", "zone", "channel", "profile"})
+SCRIPT_KINDS = frozenset({"box", "segment", "label", "table", "zone", "channel", "profile", "heatmap"})
 PARTS_MAX = 10
 PART_CHARS = 80
 #: a picture with more parts than this is built core first
@@ -66,7 +66,10 @@ PICTURE_FIDELITY_RULE = (
     "(e) A table keeps the picture's look: each cell's background and text colour as shown, written with one small "
     "cell helper so the table code stays short. (f) Build ONLY the parts "
     "the picture shows (and what the member asked for): never add signals, markers, labels or tables the picture does "
-    "not show")
+    "not show. (g) A heatmap or a volume profile is boxes binned by price (rows; and by bars for a heatmap): every "
+    "bin drawn, none left empty, each filled along a colour ramp from its lowest to its highest value. (h) A line "
+    "the picture shows as a smooth curve is computed on a smoothed source (an EMA or ALMA of it), never raw or "
+    "stepped")
 
 #: the shape rule both script lanes read in their system block (`door_build_rules.SHAPE_RULE`, one authority)
 from api.services.door_build_rules import SHAPE_RULE as SHAPE_RULES  # noqa: E402
@@ -88,6 +91,7 @@ _DRAWS = {
     "zone": (r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(|\bfill\s*\(|" + _T.format("fill|background")),
     "channel": r"\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(|\bplot\s*\(|" + _T.format("line|step"),
     "profile": r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(",
+    "heatmap": r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(",
     # (round 7) bar or background colouring: Pine `barcolor` / `bgcolor`, a JavaScript barColor line or a barcolor /
     # background / candles output
     "colour": (r"\bbarcolor\s*\(|\bbgcolor\s*\(|\bbarColor\s*:\s*true\b|"
@@ -275,7 +279,7 @@ def switch_findings(source: Any, plan: Any) -> List[str]:
     colour per bar: drawn in one colour. In plain words for the one repair."""
     parts = plan.get("parts") if isinstance(plan, Mapping) else None
     text = str(source or "")
-    switching = [p for p in parts or [] if isinstance(p, Mapping) and p.get("switches")]
+    switching = [p for p in parts or [] if isinstance(p, Mapping) and (p.get("switches") or p.get("colours"))]
     if not switching or not text or _CHOSEN_COLOUR.search(text):
         return []
     named = "; ".join(str(p.get("part")) for p in switching[:3])
@@ -347,7 +351,13 @@ SWITCHES_SAID = ("true when this part's colour changes along the chart with the 
                  "above, red when down / below; candles or background recoloured by state)")
 BREAKS_SAID = ("true when this part is a stepped level drawn as separate flat segments, with a gap (no vertical line) "
                "where its value changes")
-PLAN_FLAGS = ("switches", "breaks")
+PLAN_FLAGS = ("switches", "breaks", "smooth")
+#: ⭐⭐ (2026-12-12, picture round 8) how many distinct colours a part shows (a dot series white above and pink below
+#: is 2), read to be COUNTED against the build's own distinct colours per output (`picture_compare.colour_findings`),
+#: and whether a line is a smooth curve (`picture_compare.smooth_findings`: a raw, stepped or jagged series is not)
+COLOURS_SAID = "how many distinct colours this part shows along the chart (1 when it is one colour)"
+SMOOTH_SAID = "true when this part is a smooth curve (no corners or steps)"
+COLOURS_MAX = 6
 
 
 def plan_tool() -> Dict[str, Any]:
@@ -360,7 +370,10 @@ def plan_tool() -> Dict[str, Any]:
                                      "properties": {"part": {"type": "string", "maxLength": PART_CHARS},
                                                     "kind": {"type": "string", "enum": list(KINDS)},
                                                     "switches": {"type": "boolean", "description": SWITCHES_SAID},
-                                                    "breaks": {"type": "boolean", "description": BREAKS_SAID}}}},
+                                                    "breaks": {"type": "boolean", "description": BREAKS_SAID},
+                                                    "colours": {"type": "integer", "minimum": 1, "maximum": 6,
+                                                                "description": COLOURS_SAID},
+                                                    "smooth": {"type": "boolean", "description": SMOOTH_SAID}}}},
                                  "timeframes": {"type": "array", "maxItems": 3,
                                                 "items": {"type": "string", "maxLength": 12},
                                                 "description": "higher timeframes the picture's parts are read on "
@@ -376,13 +389,17 @@ PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, no
                "the chart), box (a rectangle between bars), zone (a shaded price range that starts and stops), channel "
                "(two sloping parallel lines), profile (horizontal volume bars by price), segment (a line between two "
                "points), table, colour (bar or background colouring). Ignore the candles and the chart's own axes. "
-               "NOT parts: the indicator's title or legend, the value tags on the price scale, a readout of the "
+               "List the SMALL parts too, each on its own: a key or info panel drawn on the chart (a table), a horizontal "
+               "reference or guide line (a line), small labels or dots on a line, a level's price tag drawn on the "
+               "chart at its right end (a label). A grid of shaded cells by price and time is a heatmap. "
+               "NOT parts: the indicator's title, the value tags on the price scale, a readout of the "
                "current value, the chart's watermark. A horizontal guide level at a fixed value (an oscillator's 70 / "
                "30 or zero line) is a `line`, not a segment; a label is text the indicator writes ON the chart at a "
                "bar, never a tag on the axis. In `timeframes` list any higher timeframe a part is drawn on (a legend or label "
                "naming W, D, 4h, 1h, 'MTF' or 'HTF'); [] when none is shown. Mark a part `switches` when its colour changes "
                "with the trend or a condition, and `breaks` when it is a stepped level drawn as separate flat segments "
-               "with gaps where it changes.")
+               "with gaps where it changes. Give `colours`: how many distinct colours the part shows; mark `smooth` "
+               "when a line is a smooth curve.")
 
 
 def plan_ask() -> str:
@@ -443,6 +460,9 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
             if isinstance(raw, Mapping):
                 key = re.sub(r"\s+", " ", str(raw.get("part") or "")).strip()[:PART_CHARS]
                 flagged[key] = {f: True for f in PLAN_FLAGS if raw.get(f) is True}
+                n = raw.get("colours")
+                if isinstance(n, int) and not isinstance(n, bool) and 2 <= n <= COLOURS_MAX:
+                    flagged[key]["colours"] = n          # (round 8) one colour is the default and never kept
         return {"parts": [{"part": p["part"], "kind": p["kind"], **flagged.get(p["part"], {})} for p in parts],
                 "not_held": not_held,
                 "timeframes": tfs}
@@ -462,9 +482,12 @@ def needs_script(plan: Any) -> bool:
 
 
 def _looks(part: Mapping[str, Any]) -> str:
-    """(round 7) a part's looks in the plan's words: its colour switches; it breaks into segments."""
-    return (", its colour switches per bar" if part.get("switches") else "") + (
-        ", separate flat segments with gaps where it changes" if part.get("breaks") else "")
+    """(round 7) a part's looks in the plan's words: its colour switches; it breaks into segments; (round 8) its
+    colours counted; a smooth curve."""
+    return ((", its colour switches per bar" if part.get("switches") else "")
+            + (f", {part['colours']} colours" if part.get("colours") else "")
+            + (", separate flat segments with gaps where it changes" if part.get("breaks") else "")
+            + (", a smooth curve" if part.get("smooth") else ""))
 
 
 def plan_text(plan: Any) -> str:

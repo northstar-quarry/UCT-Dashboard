@@ -17415,7 +17415,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         def look(built: Any) -> Any:
             """⭐⭐ (round 7) the build run on the chart's bars, read against the picture's looks (no model call)"""
             from api.services import picture_compare as _pc
-            return _pc.break_findings(built, chart, picture.get("plan"))
+            return _pc.look_findings(built, chart, picture.get("plan"))
 
         def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
             token = _PICTURE_FORMULA.set(True)

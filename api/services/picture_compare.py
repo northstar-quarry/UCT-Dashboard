@@ -317,6 +317,16 @@ def joined_levels(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[s
     return out
 
 
+def _joined_said(run: Mapping[str, Any]) -> List[str]:
+    """The joined-levels finding for one run, in plain words, or []."""
+    joined = joined_levels(run["meta"], run["columns"])
+    if not joined:
+        return []
+    return [f"`{joined[0]}` joins its levels with vertical lines where the level changes; the picture breaks it "
+            f"into separate flat segments: leave the bar where the level changes empty (null / na) so each level "
+            f"stands alone"]
+
+
 def break_findings(result: Any, chart: Any, plan: Any) -> List[str]:
     """⭐⭐ (round 7) a part the picture shows as separate flat segments (`breaks`) built as one held line joined by
     vertical lines where it changes: in plain words for the one repair. Runs the build only when the picture shows
@@ -326,14 +336,146 @@ def break_findings(result: Any, chart: Any, plan: Any) -> List[str]:
         if not any(isinstance(p, Mapping) and p.get("breaks") for p in parts or []):
             return []
         run = _run(result, chart)
-        joined = joined_levels(run["meta"], run["columns"]) if run else []
-        if not joined:
-            return []
-        return [f"`{joined[0]}` joins its levels with vertical lines where the level changes; the picture breaks it "
-                f"into separate flat segments: leave the bar where the level changes empty (null / na) so each level "
-                f"stands alone"]
+        return _joined_said(run) if run else []
     except Exception:                                  # noqa: BLE001 -- nothing said
         logger.warning("[converse:picture] the break check failed")
+        return []
+
+
+# ── round 8: the picture's colour count, smooth curves, heatmaps and profiles, read on the build's own run ──
+
+#: the output types whose colours can stand for a part of each kind (what a member would call that part)
+_COLOUR_TYPES = {"fill": ("fill", "background"), "band": ("fill", "background", "line", "step", "area"),
+                 "zone": ("fill", "background"), "line": ("line", "step", "area"), "histogram": ("histogram",),
+                 "marker": ("marker", "arrow"), "colour": ("barcolor", "candles", "background", "line", "histogram")}
+
+
+def output_colours(key: str, spec: Mapping[str, Any], columns: Mapping[str, Any]) -> int:
+    """The distinct colours one output draws over the run: its per-bar colour column (a fill, a barColor line, candles),
+    the packed colour a background / barcolor column holds, an arrow's up and down colours, else its one colour."""
+    t = spec.get("type", "line")
+    col = columns.get(key + "__color") if t not in ("background", "barcolor") else columns.get(key)
+    seen = {v for v in col or [] if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    if seen:
+        return len(seen)
+    if t == "arrow":
+        return 2
+    return 1
+
+
+def colour_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
+    """⭐⭐ (round 8) a part the picture shows in N colours (`colours`) whose closest outputs in the build draw fewer:
+    the count compared, part by part, against the build's distinct colours per output (markers of one part may be
+    several outputs, one per colour). JavaScript runs only (the door-verify bundle answers no colours)."""
+    if not run.get("colours"):
+        return []
+    outs = {k: v for k, v in ((run.get("meta") or {}).get("outputs") or {}).items() if isinstance(v, Mapping)}
+    out = []
+    for part in plan.get("parts") or [] if isinstance(plan, Mapping) else []:
+        want = part.get("colours") if isinstance(part, Mapping) else None
+        types = _COLOUR_TYPES.get(part.get("kind")) if isinstance(part, Mapping) else None
+        if not isinstance(want, int) or want < 2 or not types:
+            continue
+        mine = [(k, v) for k, v in outs.items() if v.get("type", "line") in types and not v.get("hidden")]
+        if not mine:
+            continue                                   # a part not drawn at all is `plan_missing_findings`' to say
+        if part.get("kind") == "marker":
+            have = len({str(v.get("color")) for _, v in mine})
+            have = max(have, max(output_colours(k, v, run["columns"]) for k, v in mine))
+        else:
+            have = max(output_colours(k, v, run["columns"]) for k, v in mine)
+        if have < min(want, 3):
+            out.append(f"the picture's {part.get('part')} shows {want} colours and the script draws it in {have}: "
+                       f"choose each bar's colour by its condition (e.g. one colour above, another below)")
+    return out[:2]
+
+
+#: (round 8) a smooth curve's neighbouring slopes rarely change sign; a raw or jagged series does on this share of bars
+JAGGED_SHARE = 0.35
+STEPPED_SHARE = 0.5
+
+
+def smooth_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
+    """⭐⭐ (round 8) a part the picture shows as a smooth curve (`smooth`) built as a raw, jagged or stepped series:
+    every visible line output's slope changes sign on more than `JAGGED_SHARE` of its bars, or holds still on more than
+    `STEPPED_SHARE` of them."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    smooth = [p for p in parts or [] if isinstance(p, Mapping) and p.get("smooth") and not p.get("breaks")]
+    if not smooth:
+        return []
+    rough = []
+    for key, spec in ((run.get("meta") or {}).get("outputs") or {}).items():
+        if not isinstance(spec, Mapping) or spec.get("type", "line") not in ("line", "area") or spec.get("hidden"):
+            continue
+        vals = [v for v in (run.get("columns") or {}).get(key) or []
+                if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        d = [b - a for a, b in zip(vals, vals[1:])]
+        if len(d) < 30:
+            continue
+        flips = sum(1 for a, b in zip(d, d[1:]) if a * b < 0) / (len(d) - 1)
+        still = sum(1 for x in d if abs(x) <= 1e-12) / len(d)
+        if flips > JAGGED_SHARE or still > STEPPED_SHARE:
+            rough.append(str(key))
+    if not rough:
+        return []
+    return [f"the picture's {smooth[0].get('part')} is a smooth curve and `{rough[0]}` is jagged or stepped: compute "
+            f"it on a smoothed source (an EMA or ALMA of it)"]
+
+
+#: (round 8) a heatmap or profile drawn as fewer boxes than this, or in fewer colours, is not one
+BINNED_MIN_BOXES = 8
+RAMP_MIN_COLOURS = 3
+#: the share of the price span the boxes must cover (no empty bin between the lowest and the highest)
+BINNED_COVER = 0.8
+
+
+def binned_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
+    """⭐⭐ (round 8) THE SELF-CHECK OF A HEATMAP OR VOLUME PROFILE (a picture part of kind `heatmap` / `profile`): its
+    boxes on the build's run, at least `BINNED_MIN_BOXES`, filled along a ramp of at least `RAMP_MIN_COLOURS` colours,
+    and covering the price span with no empty bin."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    binned = [p for p in parts or [] if isinstance(p, Mapping) and p.get("kind") in ("heatmap", "profile")]
+    if not binned:
+        return []
+    boxes = [d.get("props") or {} for d in run.get("drawings") or [] if isinstance(d, Mapping) and d.get("kind") == "box"]
+    boxes = [b for b in boxes if all(isinstance(b.get(f), (int, float)) for f in ("top", "bottom"))]
+    name = binned[0].get("part")
+    if len(boxes) < BINNED_MIN_BOXES:
+        return [f"the picture's {name} is a grid of binned boxes and the script draws {len(boxes)}: bin the price range "
+                f"into rows (and bars into columns for a heatmap) and draw every bin"]
+    out = []
+    lo, hi = min(min(b["top"], b["bottom"]) for b in boxes), max(max(b["top"], b["bottom"]) for b in boxes)
+    spans = sorted((min(b["top"], b["bottom"]), max(b["top"], b["bottom"])) for b in boxes)
+    covered, reach = 0.0, lo
+    for a, b in spans:
+        if b > reach:
+            covered += b - max(a, reach)
+            reach = b
+    if hi > lo and covered / (hi - lo) < BINNED_COVER:
+        out.append(f"the {name}'s bins leave empty rows between its lowest and highest price: draw every bin")
+    colours = {str(b.get("bgcolor")) for b in boxes if b.get("bgcolor") is not None}
+    if len(colours) < RAMP_MIN_COLOURS:
+        out.append(f"the {name}'s bins are drawn in {len(colours)} colour{'s' if len(colours) != 1 else ''}: fill each "
+                   f"bin along a colour ramp from its lowest to its highest value")
+    return out
+
+
+def look_findings(result: Any, chart: Any, plan: Any) -> List[str]:
+    """⭐⭐ (rounds 7-8) the picture's looks read on the build's own run, the run made ONCE and only when the picture
+    shows a look a run settles (levels it breaks, a colour count, a smooth curve, a heatmap or profile). Never
+    raises."""
+    try:
+        parts = [p for p in (plan.get("parts") if isinstance(plan, Mapping) else None) or [] if isinstance(p, Mapping)]
+        if not any(p.get("breaks") or p.get("colours") or p.get("smooth") or p.get("kind") in ("heatmap", "profile")
+                   for p in parts):
+            return []
+        run = _run(result, chart)
+        if not run:
+            return []
+        found = _joined_said(run) if any(p.get("breaks") for p in parts) else []
+        return found + colour_findings(run, plan) + smooth_findings(run, plan) + binned_findings(run, plan)
+    except Exception:                                  # noqa: BLE001 -- nothing said
+        logger.warning("[converse:picture] the looks check failed")
         return []
 
 

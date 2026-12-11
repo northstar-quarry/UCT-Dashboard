@@ -857,3 +857,94 @@ def test_a_pictures_formula_build_with_a_companion_script_is_checked_too(conv, c
     client.compares = [{"differences": ["the RSI pane is missing"], "score": 5}]
     r = ask(conv, image=PICTURE)
     assert r["ok"] is True and r["turn"] == "js", (r.get("gate"), r.get("turn"))
+
+
+# ── round 8: colours counted, smooth curves, heatmaps and profiles self-checked, small parts read ──
+
+def _js_run(outputs, columns, drawings=None):
+    return {"bars": sjs._probe_bars(60), "meta": {"pane": "price", "outputs": outputs}, "columns": columns,
+            "drawings": drawings, "colours": True}
+
+
+def test_a_parts_colour_count_is_compared_with_the_builds_distinct_colours():
+    plan = {"parts": [{"part": "SAR dots", "kind": "marker", "colours": 2},
+                      {"part": "trend band fill", "kind": "fill", "colours": 2}]}
+    one = _js_run({"dots": {"type": "marker", "color": "#ffffff"},
+                   "band": {"type": "fill", "between": ["a", "b"], "color": "#00ff0033"}},
+                  {"band__color": [11] * 60})
+    found = pc.colour_findings(one, plan)
+    assert len(found) == 2 and "SAR dots shows 2 colours" in found[0] and "draws it in 1" in found[0]
+    two = _js_run({"up": {"type": "marker", "color": "#ffffff"}, "dn": {"type": "marker", "color": "#ff69b4"},
+                   "band": {"type": "fill", "between": ["a", "b"]}}, {"band__color": [11, 22] * 30})
+    assert pc.colour_findings(two, plan) == []
+    assert pc.colour_findings({**one, "colours": False}, plan) == []          # a run with no colours says nothing
+    assert pc.colour_findings(one, {"parts": [{"part": "dots", "kind": "marker"}]}) == []
+
+
+def test_each_outputs_distinct_colours_are_counted_by_its_type():
+    assert pc.output_colours("bg", {"type": "background"}, {"bg": [1, 2, None, 3]}) == 3
+    assert pc.output_colours("l", {"type": "line", "barColor": True}, {"l__color": [5, 5, 6]}) == 2
+    assert pc.output_colours("a", {"type": "arrow"}, {}) == 2
+    assert pc.output_colours("x", {"type": "line"}, {"x": [1, 2]}) == 1
+
+
+def test_a_smooth_curve_built_jagged_or_stepped_is_a_finding():
+    import math
+    plan = {"parts": [{"part": "trend curve", "kind": "line", "smooth": True}]}
+    smooth = [100 + 5 * math.sin(i / 10) for i in range(80)]
+    jagged = [100 + (i % 2) * 2 + i * 0.1 for i in range(80)]
+    stepped = [100 + (i // 10) for i in range(80)]
+    assert pc.smooth_findings(_js_run({"c": {"type": "line"}}, {"c": smooth}), plan) == []
+    assert "is jagged or stepped" in pc.smooth_findings(_js_run({"c": {"type": "line"}}, {"c": jagged}), plan)[0]
+    assert pc.smooth_findings(_js_run({"c": {"type": "line"}}, {"c": stepped}), plan)
+    assert pc.smooth_findings(_js_run({"c": {"type": "line"}}, {"c": jagged}), {"parts": [{"part": "c", "kind": "line"}]}) == []
+
+
+def test_a_heatmap_or_profile_is_self_checked_for_bins_coverage_and_a_ramp():
+    plan = {"parts": [{"part": "volume profile", "kind": "profile"}]}
+    ramp = ["#0000ff55", "#00ff0055", "#ffff0055", "#ff000055"]
+    good = [{"kind": "box", "props": {"left": 0, "right": 5, "bottom": 100 + i, "top": 101 + i, "bgcolor": ramp[i % 4]}}
+            for i in range(12)]
+    assert pc.binned_findings(_js_run({}, {}, good), plan) == []
+    few = good[:3]
+    assert "draws 3" in pc.binned_findings(_js_run({}, {}, few), plan)[0]
+    gappy = [b for i, b in enumerate(good) if i not in (3, 4, 5, 6)]
+    assert any("empty rows" in f for f in pc.binned_findings(_js_run({}, {}, gappy), plan))
+    flat = [{**b, "props": {**b["props"], "bgcolor": "#ff000055"}} for b in good]
+    assert any("colour ramp" in f for f in pc.binned_findings(_js_run({}, {}, flat), plan))
+    assert pc.binned_findings(_js_run({}, {}, few), {"parts": [{"part": "zones", "kind": "zone"}]}) == []
+
+
+def test_the_looks_run_the_build_once_and_only_when_a_look_needs_a_run(monkeypatch):
+    ran = []
+    held = [100.0] * 10 + [105.0] * 10 + [103.0] * 10 + [108.0] * 10
+    monkeypatch.setattr(pc, "_run", lambda result, chart: (ran.append(1), _js_run(
+        {"stop": {"type": "line"}, "dots": {"type": "marker", "color": "#fff"}}, {"stop": held}))[1])
+    assert pc.look_findings({}, CHART, {"parts": [{"part": "a", "kind": "line", "switches": True}]}) == [] and ran == []
+    plan = {"parts": [{"part": "stop", "kind": "line", "breaks": True},
+                      {"part": "dots", "kind": "marker", "colours": 2}]}
+    got = pc.look_findings({}, CHART, plan)
+    assert ran == [1] and any("joins its levels" in f for f in got) and any("shows 2 colours" in f for f in got)
+
+
+def test_the_parts_read_counts_colours_and_marks_smooth_curves_and_small_parts_are_asked_for(conv, clean_env, model,
+                                                                                         vision_on):
+    plan = {"parts": [{"part": "SAR dots", "kind": "marker", "colours": 2},
+                      {"part": "trend curve", "kind": "line", "smooth": True},
+                      {"part": "single colour line", "kind": "line", "colours": 1},
+                      {"part": "liquidity heatmap", "kind": "heatmap"}], "not_held": []}
+    model([], plan=plan)
+    got = pp.read_parts(PICTURE, user_id="u1", cap_usd=5.0, calls=[], trace={})
+    assert got["parts"][0]["colours"] == 2 and got["parts"][1]["smooth"] is True
+    assert "colours" not in got["parts"][2] and got["parts"][3]["kind"] == "heatmap"
+    said = pp.plan_text(got)
+    assert "SAR dots (marker, 2 colours)" in said and "trend curve (line, a smooth curve)" in said
+    assert "SMALL parts" in pp.PLAN_SYSTEM and "reference or guide line" in pp.PLAN_SYSTEM
+    assert pp.needs_script({"parts": [{"part": "heat", "kind": "heatmap"}]})
+    assert "(g) A heatmap or a volume profile" in pp.PICTURE_FIDELITY_RULE and "(h) A line" in pp.PICTURE_FIDELITY_RULE
+
+
+def test_a_counted_colour_is_also_a_switch_the_source_must_choose():
+    plan = {"parts": [{"part": "SAR dots", "kind": "marker", "colours": 2}]}
+    assert pp.switch_findings("outputs: { d: { type: 'marker', color: '#ffffff' } }", plan)
+    assert pp.switch_findings("c = up ? '#ffffff' : '#ff69b4'", plan) == []
