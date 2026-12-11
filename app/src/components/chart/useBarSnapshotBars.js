@@ -491,6 +491,9 @@ export function useBarSnapshotBars({
   else if (barsOverridePending || _econId) chosen = null
   else if (_deviceRefused) chosen = null
   else if (_isCustomTf) chosen = _wmRefused ? null : _customBars
+  // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart
+  // (`all?.length`: that candle IS held. A key holding nothing at all is W / M's own case below, the held daily's weeks)
+  else if (all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true) chosen = null
   else if (all?.length) {
     if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _wmRefused || _cutShort) ? null : _wmShown === 'agg' && _aggBars?.length ? _aggBars : all
     // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
@@ -976,7 +979,7 @@ export function useBarSnapshotBars({
       // a row at its press, painted that row's page (468 of the 600 rows a 5m regular-hours view draws) and asked the
       // WHOLE depth here, awaited and never cancelled, for a row the member was passing through. A timeframe press and a
       // custom timeframe (its rows are a resample of the key's) ask the whole depth, as before.
-      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard) })?.catch?.(() => {})
+      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard), ahead: hidden })?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
   }, [_askDeepKey])
@@ -1048,11 +1051,14 @@ export function useBarSnapshotBars({
   // A revalidate is a KICK of the key's single slot (≤ 1 request per key). A payload handed in
   // (the frozen-chart watchdog's own full fetch) is NOT merged here: the store's next answer
   // is the one merge path (reducer), so the kick is what heals it.
-  const mutate = useLatestCallback(() => {
+  const _revalidate = (how) => {
     _setCutGaveUpKey(null)   // (#3034) a retry of a cut short waits its own CUT_SHORT_GIVE_UP_MS again
-    if (key) { try { store.network.kick(key) } catch { /* not subscribed yet */ } }
+    if (key) { try { if (how) store.network.kick(key, how); else store.network.kick(key) } catch { /* not subscribed yet */ } }
     return Promise.resolve(undefined)
-  })
+  }
+  const mutate = useLatestCallback(() => _revalidate())
+  // the member's Retry: a request out too long is not waited for again (network STALE_ASK_MS)
+  const retry = useLatestCallback(() => _revalidate({ again: true }))
   barsMutateRef.current = mutate
   const isValidating = key ? store.network.inflight(key) > 0 : false
   const _histMutateRef = useRef(null)
@@ -1324,7 +1330,7 @@ export function useBarSnapshotBars({
   }, [sym, _wmIdle, store])  // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
-    bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data, error, mutate, retry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,

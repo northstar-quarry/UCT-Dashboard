@@ -28,7 +28,7 @@ import { createLiveFeed } from './liveFeed'
 import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
-import { serverNow, serverStampNow } from '../../lib/serverClock'
+import { serverNow, serverStampNow, steadyNow } from '../../lib/serverClock'
 import { barBudget, registerBarHolder } from '../../lib/barBudget'
 
 export { keyOf, parseKey } from './types'
@@ -60,6 +60,8 @@ export function createBarStore(o = {}) {
   // (review of #4330) a write's stamp (`startedAt`, compared with the saved `savedAt`, barsMemCache): the server's RAW
   // estimate, never serverNow's never-backwards hold, which runs up to the member clock's error ahead in a page's first seconds
   const stamp = o.timers?.now ?? serverStampNow
+  // ...and an age or a wait is the steady clock's (2026-12-10): `now` stands still while a fast PC is being corrected
+  const steady = o.timers?.now ?? steadyNow
   const setTimer = o.timers?.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = o.timers?.clearTimer ?? ((h) => clearTimeout(h))
   // (the page budget's registry share and recent-symbol tier, lib/barBudget.js: the touch tier keeps less)
@@ -84,11 +86,11 @@ export function createBarStore(o = {}) {
     // a device copy that is the symbol's WHOLE series needs no deep history join (zero-network PR 3.2)
     wholeHistory: (key) => persist?.deviceWhole?.(key) === true,
     history,
-    registry, request: o.request, setTimer, clearTimer, now,
+    registry, request: o.request, setTimer, clearTimer, now, steady,
     ...(o.isHidden ? { isHidden: o.isHidden } : {}), ...(o.onVisible ? { onVisible: o.onVisible } : {}),
   })
   // `o.device`: the on-device bar store (deviceStore/source); omitted = the app's, off unless switched on
-  const persist = o.persist ?? createPersist({ registry, io: o.io, setTimer, clearTimer, now, stamp, ...(o.idle ? { idle: o.idle } : {}),
+  const persist = o.persist ?? createPersist({ registry, io: o.io, setTimer, clearTimer, now, stamp, steady, ...(o.idle ? { idle: o.idle } : {}),
     // a kill seen on this page re-asks the keys holding device rows now (network.kick: only a key a chart is on)
     onDeviceKill: (keys) => { for (const k of keys) network.kick(k) },
     // a device copy joining the lake's rows of a key a chart shows, its answer on the way, waits for idle (persist _joinWaits)
@@ -96,7 +98,8 @@ export function createBarStore(o = {}) {
     answerPending: (key) => (network.inflight?.(key) ?? 0) > 0,
     ...(o.device !== undefined ? { device: o.device } : {}) })
   const live = o.liveFeed ?? createLiveFeed({
-    registry, now, onReconnect: (key) => network.kick(key), onReanchor: (key) => network.kick(key),
+    // (`lost`: the connection was lost, not rebuilt for a press: it asks at its own moment, network RECONNECT_SPREAD_MS)
+    registry, now, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key),
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),
@@ -174,7 +177,9 @@ export function createBarStore(o = {}) {
       if (--a.n > 0) { _fitLive(key, a); return }
       for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
       active.delete(key)
-      registry.release(key)
+      // ⛔ (2026-12-10) at idle, never in this task: a chart that moves between layers leaves and comes back in one commit, and a
+      // page over its bar budget dropped the key in between (it came back holding one live candle)
+      registry.release(key, { soon: true })
       if (!active.size && statusTimer != null) { clearTimer(statusTimer); statusTimer = null }
     }
     /**

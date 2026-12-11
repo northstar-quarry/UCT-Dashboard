@@ -176,3 +176,45 @@ def test_CONTROL_at_the_door_a_backed_formula_reply_is_unchanged(conv, clean_env
 @pytest.mark.parametrize("reply", ["", None])
 def test_nothing_to_read_is_no_claim(reply):
     assert rc.formula_claims(reply, ratio_env("x")) == [] and rc.unbacked_claims(reply, PINE_RATIO) == []
+
+
+# ── STYLE (2026-12-10, house gallery d30b49-h: up-down-volume-ratio called its dashed level "dotted") ───────────────
+
+PINE_GUIDE = ('//@version=5\nindicator("x")\nr = ta.rsi(close, 14)\nplot(r, "RSI")\nhline(70, "Upper")\n')
+
+
+def test_THE_FINDING_a_dotted_line_the_formula_draws_dashed_is_unbacked():
+    got = whys(rc.formula_claims("In its own pane, with a dotted reference line at 1.0.", ratio_env("x")))
+    assert "draws no dotted line" in got
+    assert rc.formula_claims("In its own pane, with a dashed reference line at 1.0.", ratio_env("x")) == []
+
+
+def test_a_style_word_the_script_never_draws_is_unbacked_pine_and_js():
+    assert "draws no dotted line" in whys(rc.unbacked_claims("A dotted line marks 70.", PINE_GUIDE))
+    assert rc.unbacked_claims("A dashed line marks 70.", PINE_GUIDE) == []                 # hline: dashed by default
+    js = "export default { outputs: [{ key: 'm', type: 'line' }], compute(bar) { return { m: bar.close } } }"
+    assert "draws no dashed line" in whys(rc.unbacked_claims("The mid is a dashed line.", js))
+    assert rc.unbacked_claims("The mid is a dashed line.", js.replace("type: 'line'", "type: 'line', style: 'dashed'")) == []
+
+
+def test_CONTROL_a_dotted_style_drawn_as_circles_or_an_offer_is_backed():
+    assert rc.unbacked_claims("A dotted line marks the stop.",
+                              PINE_GUIDE.replace('plot(r, "RSI")', 'plot(r, "RSI", style=plot.style_circles)')) == []
+    assert rc.unbacked_claims("I can make the line dotted if you like.", PINE_GUIDE) == []
+
+
+def test_CONTROL_a_style_in_an_omission_an_offer_a_question_or_a_handed_on_part_is_not_read():
+    # each from a recorded reply where it would have been a false finding
+    for said in ("Not included: the coloured volume bars; the dotted horizontal guide at the current price.",
+                 "Say the word if you want a different look, dashed lines, or quarters instead.",
+                 "Shall I add a dotted level at 1?",
+                 "I've handed it on as a second indicator, with dashed levels at 0.5 and -0.5."):
+        assert rc.unbacked_claims(said, PINE_GUIDE.replace("hline(70, \"Upper\")", "")) == [], said
+
+
+def test_THE_FINDING_a_colour_word_covers_its_named_shades():
+    """(house gallery 1531d7, vcp-contraction-boxes graded 58) the reply said green over `color.lime` and UCT appended a
+    false correction. A plain colour word is a family: green is lime too, red is maroon, blue is navy."""
+    src = 'bgcolor(c ? color.lime : na)\nplot(x, color=color.maroon)\nplot(y, color=color.navy)\n'
+    assert rc.unbacked_claims("Boxes turn green when tighter; the line is red and the other blue.", src) == []
+    assert "no orange colour" in whys(rc.unbacked_claims("Boxes turn orange.", src))       # CONTROL

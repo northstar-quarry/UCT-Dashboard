@@ -353,6 +353,13 @@ describe('an older tab stamped the version after a delta that skipped chunked re
   })
   afterEach(() => { localStorage.removeItem(LAYOUT_STAMP_KEY); localStorage.removeItem(S_CFG.versionKey) })
 
+  it('a delta is applied joined only: never onto a copy across days neither holds', async () => {
+    version = '2026-12-02'
+    localStorage.setItem(S_CFG.versionKey, '2026-12-01')
+    await _run(S_CFG)
+    expect(idbApplyDelta.mock.calls[0][1]).toMatchObject({ joinOnly: true })
+  })
+
   it('this code stamps its own marker when it finishes a delta', async () => {
     version = '2026-12-02'
     localStorage.setItem(S_CFG.versionKey, '2026-12-01')
@@ -513,6 +520,18 @@ describe('one window at a time per pack (2026-11-10)', () => {
       expect(body, `${r} must be wrapped in _oneWindowAtATime(packLock(${pack}), ...)`).toContain(`_oneWindowAtATime(packLock(${pack}), () => ${r})`)
     }
     expect(body).toContain("_oneWindowAtATime('uct-barspack:hot', () => _ingestHotPack(PACK_DAILY))")
+  })
+})
+
+describe('the downloader of the packs is not in the first chunk of the page (2026-12-10)', () => {
+  it('nothing imports it statically; Layout loads it on demand and starts it', () => {
+    const root = path.resolve(globalThis.process.cwd(), 'src')
+    const files = fs.readdirSync(root, { recursive: true }).map(String).filter((f) => /\.jsx?$/.test(f) && !/\.test\.jsx?$/.test(f))
+    expect(files.length, 'NON-VACUITY').toBeGreaterThan(500)
+    const importers = files.filter((f) => /from\s+['"][^'"]*\/barsPackClient(?:\.js)?['"]/.test(fs.readFileSync(path.join(root, f), 'utf8')))
+    expect(importers).toEqual([])
+    const layout = fs.readFileSync(path.join(root, 'components/Layout.jsx'), 'utf8')
+    expect(layout).toContain("import('../lib/barsPackClient').then((m) => m.initBarsPack())")
   })
 })
 

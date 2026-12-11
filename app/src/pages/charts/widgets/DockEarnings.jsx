@@ -60,7 +60,7 @@ const GROWTHS = [
   { value: 'qoq', label: 'QoQ' },
 ]
 const DEFAULT_LIMIT = 8      // two years of quarters — the trend read
-const DEEP_LIMIT = 12        // as far as the model reaches
+const DEEP_LIMIT = 40        // as far as the record reaches
 
 const TONE = { gold: styles.etGold, up: styles.pos, down: styles.neg, none: styles.muted }
 
@@ -134,7 +134,8 @@ function Detail({ q, ccy, sym }) {
   const model = useMemo(() => expansionModel(q, ccy), [q, ccy])
   // Filings are fetched only when a row is actually opened, so the vast majority
   // of Earnings views cost nothing extra.
-  const { data: docs } = useSWR(sym ? `/api/filings/${encodeURIComponent(sym)}/primary` : null,
+  // ...and only for a result: no document exists yet for an estimate, and a whole year is several.
+  const { data: docs } = useSWR(sym && q?.reported === true ? `/api/filings/${encodeURIComponent(sym)}/primary` : null,
     jsonFetcher, { revalidateOnFocus: false, dedupingInterval: 6 * 3600000 })
   if (!model) return null
   const filings = (docs?.filings || []).filter(f => f.direct !== false)
@@ -157,6 +158,18 @@ function Detail({ q, ccy, sym }) {
               <span className={styles.etCompareCell}>
                 <span className={styles.etCompareK}>Estimate</span>
                 <span className={styles.etCompareV}>{g.estimate}</span>
+              </span>
+            )}
+            {g.range && (
+              <span className={styles.etCompareCell}>
+                <span className={styles.etCompareK}>Range</span>
+                <span className={styles.etCompareV}>{g.range}</span>
+              </span>
+            )}
+            {g.analysts && (
+              <span className={styles.etCompareCell}>
+                <span className={styles.etCompareK}>Analysts</span>
+                <span className={styles.etCompareV}>{g.analysts}</span>
               </span>
             )}
             {g.surprise && (

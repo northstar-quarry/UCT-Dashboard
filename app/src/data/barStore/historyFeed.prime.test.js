@@ -37,6 +37,14 @@ describe('historyFeed.prime', () => {
     expect(entries.map((e) => e.period)).toEqual(['2026Q2', '2026Q3', '2026Q4'])
   })
 
+  it('(review of #4672) a chart waiting on it: the newest pieces, a first frame\'s, are wanted', async () => {
+    const source = { loadIndex: vi.fn(async (sym) => index(sym)), warmPieces: vi.fn(async () => {}) }
+    const wanted = () => true
+    createHistoryFeed({ source }).prime(keyOf({ sym: 'AAA', tf: '5' }), { wanted })
+    await flush()
+    expect(source.warmPieces.mock.calls[0][3]).toEqual({ wanted, first: PRIME_PIECES })
+  })
+
   it('stops at the pieces that hold the depth asked, never fewer than PRIME_PIECES', async () => {
     const source = { loadIndex: vi.fn(async (sym) => index(sym)), warmPieces: vi.fn(async () => {}) }
     const feed = createHistoryFeed({ source })
@@ -169,11 +177,16 @@ describe('network.start primes the lake at the open', () => {
     const k = keyOf({ sym: 'AAA', tf: '5' })
     const stop1 = net.start(k); const stop2 = net.start(k)
     expect(prime).toHaveBeenCalledTimes(1)
-    expect(prime).toHaveBeenCalledWith(k)
+    expect(prime.mock.calls[0][0]).toBe(k)
+    const { signal } = prime.mock.calls[0][1]                          // (2026-12-10: it ends when the last chart leaves)
+    expect(signal.aborted).toBe(false)
     net.start(keyOf({ sym: 'AAA', tf: 'D' }))
     net.start(keyOf({ sym: 'AAA', tf: '5', window: { to: 1_700_000_000 } }))
     expect(prime).toHaveBeenCalledTimes(1)
-    stop1(); stop2()
+    stop1()
+    expect(signal.aborted).toBe(false)
+    stop2()
+    expect(signal.aborted).toBe(true)
     expect(() => make(null).start(k)).not.toThrow()
   })
 })

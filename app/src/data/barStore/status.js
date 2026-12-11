@@ -59,7 +59,7 @@ export function deriveStatus(s, ctx = {}) {
   if (isDateTf(s.tf)) {
     let behind = false
     if (s.tf === 'D') behind = unixToDateLabel(tailT) < expectedDailyTailForPaintET(nowMs)
-    if (!s.restSeen) return behind ? STATUS.PROVISIONAL : STATUS.CONTEXT
+    if (!s.restSeen) return behind || !s.bars.length ? STATUS.PROVISIONAL : STATUS.CONTEXT   // (no bar but the forming one: below)
     return behind ? STATUS.UPDATING : STATUS.CURRENT
   }
 
@@ -72,7 +72,9 @@ export function deriveStatus(s, ctx = {}) {
     pending: true,
   })
   const settled = c === CURRENTNESS.CURRENT || c === CURRENTNESS.NO_EXPECTATION
-  if (!s.restSeen) return settled || _deviceProves(s, ctx, nowMs) ? STATUS.CONTEXT : STATUS.PROVISIONAL
+  // ⛔ (2026-12-10) THE LIVE FEED'S CANDLE DOES NOT MAKE A SAVED COPY CURRENT: with bars missing between the copy's newest and
+  // it (`liveGapFrom`), or with no bar but it, the copy is behind, however new that candle is
+  if (!s.restSeen) return (settled && s.liveGapFrom == null && s.bars.length > 0) || _deviceProves(s, ctx, nowMs) ? STATUS.CONTEXT : STATUS.PROVISIONAL
   if (!settled) return STATUS.UPDATING
   // (Rows a TICK closed never downgrade this status — that flapped at every tick bucket roll. They
   // are the client's observation until the next poll replaces them: `tickClosedTail` below; the
