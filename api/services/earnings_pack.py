@@ -393,10 +393,22 @@ def run_night() -> dict:
     r = refresh_records(syms)
     _status["left"] = r["left"]
     bad: dict = {}
-    m = publish(build(collect(syms, bad)))
+    shown: dict = {}
+
+    def kept():
+        for sym, payload in collect(syms, bad):
+            shown[sym] = payload
+            yield sym, payload
+    m = publish(build(kept()))
     out = {**r, "companies": m["companies"], "version": m["version"], "flagged": len(bad),
            "flagged_sample": {s: w[:2] for s, w in list(bad.items())[:20]}}
     print(f"[earnings_pack] {out}", flush=True)   # the jobs process has no INFO log
+    try:
+        from api.services import earnings_coverage
+        c = earnings_coverage.report(syms, shown, bad)
+        print(f"[earnings_coverage] {c}", flush=True)
+    except Exception as e:  # noqa: BLE001 -- the report describes the pack; it never stops it
+        _log.warning("[earnings_coverage] %s", e)
     return out
 
 

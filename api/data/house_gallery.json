@@ -7,6 +7,10 @@
       "summary": "Shows whether a stock is in a healthy long-term uptrend by checking its price against the 50, 150 and 200 day averages.",
       "category": "trend",
       "prompt": "Build a trend template check on the price chart. Plot the 50, 150 and 200 day simple moving averages. Colour the background green on bars where all of these are true: close is above the 50, 150 and 200 SMA; the 50 is above the 150; the 150 is above the 200; the 200 SMA is higher than it was 21 bars ago; close is at least 30% above its 52-week low and within 25% of its 52-week high. Leave the background clear otherwise.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -15,6 +19,10 @@
       "summary": "The stock's price divided by SPY, drawn in its own pane, with a dot whenever that ratio makes a new 252-day high.",
       "category": "relative strength",
       "prompt": "Make a relative strength line in its own pane: the close divided by SPY's close. Mark a dot on the line on any bar where the ratio closes at its highest value of the last 252 bars, and make the dot stand out more when the ratio makes that new high before price itself does.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -23,6 +31,10 @@
       "summary": "Tints the chart by market stage, using the slope of the 30-week average and where price sits against it.",
       "category": "trend",
       "prompt": "Colour the price chart background by trend stage using a 150 day simple moving average (about 30 weeks). Stage 2 (advancing): close above the average and the average rising over the last 20 bars, tint green. Stage 4 (declining): close below the average and the average falling, tint red. Anything else is a basing or topping stage, tint grey. Keep the tints faint so the candles stay readable.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -31,6 +43,10 @@
       "summary": "Boxes successive pullbacks inside a base so you can see whether each one is shallower than the last.",
       "category": "pattern",
       "prompt": "Find volatility contractions in a base: look back over the last 60 bars for swing highs and the lows that follow them, measure each pullback as a percent from high to low, and draw a box over each pullback labelled with its depth. Highlight the boxes in a brighter colour when each pullback is smaller than the one before it, which is the tightening I'm looking for.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -39,6 +55,10 @@
       "summary": "Marks up days whose volume is bigger than any down day's volume over the prior ten sessions.",
       "category": "volume",
       "prompt": "Mark a pocket pivot below the bar on any up day (close above the prior close) whose volume is greater than the largest volume of any down day in the previous 10 bars. Only mark it when the close is above the 10 day moving average, so it fires on constructive action rather than in a downtrend.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -47,6 +67,10 @@
       "summary": "Average daily range as a percent of price, so you can size stops and compare how much stocks move.",
       "category": "volatility",
       "prompt": "Plot average daily range percent in its own pane: for each of the last 20 bars take high divided by low minus one, average them, and show it as a percent. Add a dashed reference line at 4% so I can see at a glance whether a name moves enough to be worth trading.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -55,6 +79,10 @@
       "summary": "A volume-weighted average price line that starts at the most recent earnings bar.",
       "category": "levels",
       "prompt": "Draw an anchored VWAP on the price chart that starts on the bar of the most recent earnings report and runs to the latest bar. If earnings dates are not available, anchor it at the largest-volume bar in the last 63 bars instead and say so in the label.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": false
     },
     {
@@ -63,6 +91,10 @@
       "summary": "Flags bars where a stock in an uptrend dips to its 21-day EMA and closes back above it.",
       "category": "trend",
       "prompt": "Plot the 21 day exponential moving average. Put a marker under any bar where the low touches or dips below the 21 EMA but the close finishes above it, and only when the 21 EMA is above the 50 day simple moving average, so it shows pullbacks in an uptrend and not breakdowns.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -71,6 +103,10 @@
       "summary": "Labels inside days and the narrowest-range day of the last seven, the quiet bars that often come before a move.",
       "category": "pattern",
       "prompt": "Mark inside days (high below the prior high and low above the prior low) with a small label 'ID', and mark NR7 days (the smallest high-minus-low range of the last 7 bars) with 'NR7'. When a bar is both, label it 'ID/NR7'.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -79,6 +115,10 @@
       "summary": "Boxes the gap left by a strong gap up on heavy volume, so you can see whether later pullbacks hold it.",
       "category": "volume",
       "prompt": "Find gap ups where the open is at least 3% above the prior close and volume is at least 1.5 times its 50 day average. For each one draw a box from the prior bar's high to the gap bar's low, extending to the right until a later close fills the gap back below the prior high. Show at most the last 5 gaps.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -87,6 +127,10 @@
       "summary": "How far price is below its 52-week high, as a percent, in its own pane.",
       "category": "levels",
       "prompt": "Plot, in its own pane, how far the close is below the highest high of the last 252 bars, as a negative percent (0 means at the high). Shade the area between 0 and -15% so names that are close to their highs are easy to spot.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": false
     },
     {
@@ -95,6 +139,10 @@
       "summary": "Volume on up days divided by volume on down days over the last 50 sessions, to show accumulation or distribution.",
       "category": "volume",
       "prompt": "Plot an up/down volume ratio in its own pane: over the last 50 bars, add up volume on bars that closed up and divide by the volume on bars that closed down. Draw a reference line at 1.0 and colour the line green above it and red below it.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -103,6 +151,10 @@
       "summary": "A stop line that trails price by a multiple of average true range and only ever moves up in an uptrend.",
       "category": "volatility",
       "prompt": "Draw an ATR trailing stop on the price chart: 14 bar ATR times 3 below the highest close since the trend started. The line can only rise while price stays above it; when a close falls below it, flip it to sit above price and trail down instead. Colour it green when below price and red when above, with settings for the ATR length and multiple.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -111,6 +163,10 @@
       "summary": "Shows when Bollinger Bands sit inside Keltner Channels, a sign of compressed volatility before an expansion.",
       "category": "volatility",
       "prompt": "In its own pane, show a row of dots: red when the 20 bar, 2 standard deviation Bollinger Bands are entirely inside the 20 bar, 1.5 ATR Keltner Channels (volatility is squeezed), green when they are not. Under the dots, plot a momentum histogram of the close minus its 20 bar average so I can see which way it fires.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -119,6 +175,10 @@
       "summary": "A simple market state, in uptrend or under pressure, driven by follow-through days and distribution in SPY.",
       "category": "market",
       "prompt": "Using SPY daily bars, build a market state background. After SPY makes a new 20 bar low, count rally days; a follow-through day is day 4 or later of that rally where SPY closes up at least 1.2% on higher volume than the day before. Tint the background green from a follow-through day onward, and switch it to red when SPY closes below the low that started the rally or when there have been 5 or more distribution days (down at least 0.2% on higher volume) in the last 25 bars.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": false
     },
     {
@@ -127,6 +187,10 @@
       "summary": "The MACD histogram coloured by whether momentum is building or fading on each side of zero.",
       "category": "momentum",
       "prompt": "Plot the 12, 26, 9 MACD histogram in its own pane. Use four colours: strong green when above zero and rising, pale green when above zero and falling, strong red when below zero and falling, pale red when below zero and rising.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -135,6 +199,10 @@
       "summary": "Marks where price makes a new swing high or low that the 14-period RSI does not confirm.",
       "category": "momentum",
       "prompt": "Plot the 14 bar RSI in its own pane with lines at 30 and 70. Find swing highs and lows using 5 bars on each side. Mark a bearish divergence when price makes a higher swing high but RSI makes a lower one, and a bullish divergence when price makes a lower swing low but RSI makes a higher one. Draw a line between the two RSI points for each divergence.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -143,6 +211,10 @@
       "summary": "The 10-week and 40-week moving averages drawn on a daily chart, stepping once per week.",
       "category": "trend",
       "prompt": "On a daily chart, draw the 10 week and 40 week simple moving averages calculated from weekly closes, so each line holds its value through the week and steps when a new week closes. Label them 10W and 40W.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     },
     {
@@ -151,6 +223,10 @@
       "summary": "Draws the high and low of the first 30 minutes and marks the first break of either side.",
       "category": "intraday",
       "prompt": "On an intraday chart, mark the high and low of the first 30 minutes of each regular session and extend both lines to the session close. Put a marker on the first bar of the session that closes above the opening range high or below the opening range low. Make the opening range length a setting, and do nothing on daily or longer timeframes.",
+      "chart": {
+        "sym": "SPY",
+        "tf": "5"
+      },
       "approved": true
     },
     {
@@ -159,6 +235,10 @@
       "summary": "Counts distribution days in the last 25 sessions: down days on higher volume than the day before.",
       "category": "market",
       "prompt": "Count distribution days in its own pane: a bar that closes down at least 0.2% on volume higher than the previous bar. Show the running count over the last 25 bars as a step line, with reference lines at 4 and 6, and mark each distribution day on the price chart with a small dot above the bar.",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
       "approved": true
     }
   ]

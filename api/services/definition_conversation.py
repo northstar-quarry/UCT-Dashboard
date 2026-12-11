@@ -16568,9 +16568,19 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
     return out, None
 
 
+#: ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) a COUNTED undo ("undo the last two changes", "go back 3 steps"): the
+#: browser goes back that many versions with no call (`workingScript.undoStepsOf`, the same words); here it is the same
+#: no-call answer, never the writer's "there's no undo step here"
+_UNDO_COUNTED = re.compile(
+    r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back)(?:\s+(?:the\s+)?(?:last|previous))?\s+"
+    r"(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:changes?|edits?|steps?|versions?)(?:\s+back)?"
+    r"\s*(?:please)?\s*[.!]?\s*$", re.I)
+
+
 def undo_ask(message: Any) -> bool:
-    """Does this follow-up only ask to go back a change?"""
-    return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
+    """Does this follow-up only ask to go back a change (or a counted number of them)?"""
+    return (isinstance(message, str) and len(message) <= 80
+            and bool(_UNDO_ASK.match(message) or _UNDO_COUNTED.match(message)))
 
 
 def undo_answer(revision: int, reply: str = UNDO_REPLY) -> Dict[str, Any]:
@@ -17591,7 +17601,20 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
-            return core_retry(handed_on(script()))
+            scripted = handed_on(script())
+            # ⭐⭐ (2026-12-11, house gallery market-direction-ftd) A PINE BUILD WHOSE PAINT THE CHART WITHHOLDS IS THE
+            # JAVASCRIPT LANE'S: a background coloured by a carried `var` state (a market-state machine) is not drawn by
+            # the chart's Pine lanes yet (`paint:colour`; the runtime lane draws no `bgcolor`), so the member saw no
+            # background under a reply describing one. The JavaScript lane holds that state (`bar.state`) and paints a
+            # background; its build stands, and when it does not build the Pine answer stands with its honest line.
+            if (js_open and scripted.get("ok")
+                    and door_self_verify.pine_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+                    and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
+                trace["withheld_to_js"] = True
+                written = js()
+                if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                    return written
+            return core_retry(scripted)
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
