@@ -297,6 +297,9 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'opt-fill-limits-3-rddt-1d-2026-12-10': 'W9-T6',
   'opt-v4-margin-long-only-rddt-1d-2026-12-10': 'Q-S1b',
   'opt-v4-margin-short-only-rddt-1d-2026-12-10': 'Q-S1b',
+  // MK-LOOK-3 (2026-12-11): buy-side levels, a stop and a limit at one level, limit entry vs limit exit, market vs
+  // limit exit (a fact capture, gradeMethod none; docs/pine/evidence/2026-12-11-mk3-fill-order/EVIDENCE.md)
+  'mk3-fill-order-rddt-1d-2026-12-11': 'Q-S1d',
 })
 
 function committedReportCaptures() {
