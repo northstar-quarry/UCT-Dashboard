@@ -37,6 +37,9 @@ _ET = ZoneInfo("America/New_York")
 FLAG_RANGE_MULT = 3.0
 FLAG_PRICE_PCT = 0.003
 HISTORY_DAYS = 30                          # trading days the one-off backfill reaches back
+#: Of the newest WHOLE_DAYS sessions, one marked repaired over fewer tickers than this share of those covered now is not.
+#: (2026-12-10: a deploy cut the settle; the pass that resumed it repaired the tickers still to go, and marked the day.)
+WHOLE_DAYS, WHOLE_SHARE = 3, 0.8
 _DDL = ("CREATE TABLE IF NOT EXISTS spike_repair_done ("
         "ymd INTEGER PRIMARY KEY, saved_at REAL NOT NULL, tickers INTEGER NOT NULL, flagged INTEGER NOT NULL, "
         "replaced INTEGER NOT NULL)")
@@ -218,10 +221,14 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
 
 
 def run_day(d: date, tickers: list[str], take: Callable[[], None], rederive: Optional[Callable] = None,
-            checked_at: Optional[float] = None) -> dict:
-    """`repair_day` for every ticker; counts flagged / replaced / failed."""
+            checked_at: Optional[float] = None, stop: Optional[Callable[[], bool]] = None) -> dict:
+    """`repair_day` for every ticker; counts flagged / replaced / failed. `stop()` true ends it, the day not marked."""
     counts = {"tickers": len(tickers), "flagged": 0, "replaced": 0, "failed": 0}
-    for sym in tickers:
+    for i, sym in enumerate(tickers):
+        if stop is not None and stop():
+            counts["stopped_after"] = i
+            _log.info("[spike-repair] %s stopped, to run again: %s", d, counts)
+            return counts
         try:
             got = repair_day(sym, d, take, checked_at=checked_at, rederive=rederive)
             counts["flagged"] += got["flagged"]
@@ -240,12 +247,18 @@ def run_day(d: date, tickers: list[str], take: Callable[[], None], rederive: Opt
 
 # ── the one-off backfill's per-day ledger (bars.db) ──────────────────────────────────────────────────────────────
 
-def done_days() -> set[int]:
+def _marks() -> dict:
+    """{day marked repaired: over how many tickers}."""
     from api.services import bars_sqlite
     try:
-        return {int(r[0]) for r in bars_sqlite._conn().execute("SELECT ymd FROM spike_repair_done").fetchall()}
+        return {int(r[0]): int(r[1]) for r in bars_sqlite._conn().execute(
+            "SELECT ymd, tickers FROM spike_repair_done").fetchall()}
     except Exception:  # noqa: BLE001 - no table yet
-        return set()
+        return {}
+
+
+def done_days() -> set[int]:
+    return set(_marks())
 
 
 def mark_done(d: date, counts: dict) -> None:
@@ -259,15 +272,17 @@ def mark_done(d: date, counts: dict) -> None:
         c.commit()
 
 
-def pending_days(today: date, days: int = HISTORY_DAYS) -> list[date]:
-    """The last `days` trading days before `today` not yet repaired, newest first."""
+def pending_days(today: date, days: int = HISTORY_DAYS, covered: int = 0) -> list[date]:
+    """The last `days` trading days before `today` not yet repaired, newest first; `covered` tickers are covered now
+    (WHOLE_SHARE)."""
     from api.services import session_calendar as _sc
-    done = done_days()
+    done = _marks()
     out, seen, d = [], 0, today - timedelta(days=1)
     while seen < days and d > today - timedelta(days=days * 2 + 14):
         if _sc.is_trading_day(d):
             seen += 1
-            if int(d.strftime("%Y%m%d")) not in done:
+            had = done.get(int(d.strftime("%Y%m%d")))
+            if had is None or (seen <= WHOLE_DAYS and had < WHOLE_SHARE * covered):
                 out.append(d)
         d -= timedelta(days=1)
     return out

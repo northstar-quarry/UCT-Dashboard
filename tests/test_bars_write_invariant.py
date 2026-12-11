@@ -188,12 +188,12 @@ class TestTheSnapshotMergeIsGatedToo:
             ("NQP", "D", 20030821, 0.0, 14.48, 14.37, 14.34, 3),     # sentinel
             ("RF", "D", 20260618, 29.08, 29.10, 28.49, None, 4),     # NaN -> NULL
         ])
-        self._db(local, [("GME", "D", 20260701, 20.0, 21.0, 19.0, 20.5, 9)])
+        self._db(local, [("GME", "D", 20260731, 20.0, 21.0, 19.0, 20.5, 9)])
         adopted = data_sync._merge_ohlcv_from(snap, local_db=local)
         con = sqlite3.connect(local)
         got = con.execute("SELECT ticker, ts FROM ohlcv ORDER BY ticker, ts").fetchall()
         con.close()
-        assert got == [("GME", 20260701), ("GME", 20260804)]
+        assert got == [("GME", 20260731), ("GME", 20260804)]
         assert adopted == 1
 
 
