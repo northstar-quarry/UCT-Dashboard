@@ -207,7 +207,11 @@ export function readStrategyDeclaration(call, version) {
   // ⭐⭐ D12b point 4 (2026-11-19, the strategy unit) — "one probe per distinct shape ... its Properties read-back settles
   // that shape": two more shapes are settled the same way, each by its own committed report capture reading back Margin
   // Long 0 and Margin Short 0 and grading MATCH at it (V4_MARGIN0_SHAPES). Any other v4 shape keeps D12's bind refusal.
-  cfg.v4MarginReadBack = v === 4 && v4Margin0ShapeOf(named) !== null
+  // ⭐⭐ RULING D12c (2026-12-11, owner-delegated; docs/pine/W9-DECISIONS-2026-11-07.md D12c) — "a Pine v4 strategy
+  // with no margin argument runs at margin 0": 16 of 16 v4 declaration shapes captured read back 0 / 0, whatever else
+  // they state (docs/pine/evidence/2026-12-10-q-s1b-v4-margin/EVIDENCE.md). `V4_MARGIN0_SHAPES` stays the record of
+  // D12b's first witnesses. ⛔ ONE margin stated alone is not captured (is the other 0 or 100?): D12's bind refusal.
+  cfg.v4MarginReadBack = v === 4 && !named.has('margin_long') && !named.has('margin_short')
   if (cfg.v4MarginReadBack) { cfg.marginLong = 0; cfg.marginShort = 0 }
   if (cfg.commission.value > 0 && cfg.commission.type === null) {
     throw new StrategyOptionError('`commission_type` is not one of strategy.commission.percent / cash_per_contract / '

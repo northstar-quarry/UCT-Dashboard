@@ -300,20 +300,17 @@ def test_rows_flipping_from_bar_to_bar_are_still_small_batches(tk, monkeypatch):
     assert right(t, "5") == [] and max(sizes) <= 50
 
 
-def test_the_night_ending_between_two_batches_stops_it_and_the_next_night_finishes(tk, small):
+def test_the_night_ending_stops_it_before_a_ticker_never_inside_one(tk, small):
     t, _v = tk
-    spoil(t, "5")
-    left = [3]
-
-    def stop():
-        left[0] -= 1
-        return left[0] < 0
+    for tf in ("D", "5"):
+        spoil(t, tf)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
     with pytest.raises(sa.OutOfTime):
-        sa.check("SMU", DAYS[-1], write=True, stop=stop)
-    some = right(t, "5")
-    assert 0 < len(some) < sum(1 for b in t["5"] if b["t"] < start_of(EX))
-    check()
-    assert right(t, "5") == []
+        sa.check("SMU", DAYS[-1], write=True, stop=lambda: True)
+    assert {tf: _rows("SMU", tf) for tf in ALL} == before
+    asked = []
+    sa.check("SMU", DAYS[-1], write=True, stop=lambda: len(asked) > 0 or bool(asked.append(1)))      # it ends as the first batch begins
+    assert right(t, "5") == [] and right(t, "D") == []
 
 
 def test_the_browser_is_told_the_history_changed(tk):
@@ -364,6 +361,301 @@ def test_it_runs_before_the_first_print_of_the_splits_day(tk):
     assert not res["refused"] and res["rows"]["60"] and res["rows"]["D"]
     want = {b["t"]: b["c"] for b in t["60"]}
     assert all(abs(r[4] / want[r[0]] - 1) < 1e-5 for r in _rows("SMU", "60"))
+
+
+def closes(v, monkeypatch, over):
+    """The vendor's adjusted daily closes, with `over` = [(factor, which days)] on top."""
+    real = sa._daily
+
+    def daily(sym, frm, to, adjusted=True):
+        out = real(sym, frm, to, adjusted)
+        for f, pick in over:
+            out = {k: c * f if pick(k) else c for k, c in out.items()}
+        return out
+    monkeypatch.setattr(sa, "_daily", daily)
+
+
+@pytest.mark.parametrize("ratio,jump,kept", [
+    (2.0, 1.92, False),                            # LAB: a 2-for-1 never made
+    (2.0, 1.43, False), (2.0, 1.25, True),         # a 43% day could be either; a 25% one cannot
+    (0.5, 1.997, False),                           # GCTK: adjusted for twice
+    (0.1, 0.47, True), (0.1, 0.37, False),         # GNS, down by half the day of its 1-for-10
+    (0.1, 3.9, True), (0.1, 4.1, False),
+])
+def test_the_price_must_run_on_across_the_split(tk, monkeypatch, ratio, jump, kept):
+    t, v = tk
+    monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), ratio)])
+    last = {b["t"]: b["c"] for b in t["D"]}
+    was, on = last[key(DAYS[44])], last[key(EX)]
+    closes(v, monkeypatch, [(jump * was / on, lambda k: k >= key(EX))])
+    for tf in ("D", "60"):
+        spoil(t, tf, f=ratio)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    res = check()
+    if kept:
+        assert not res["refused"] and res["rows"]["60"] and right(t, "60") == []
+    else:
+        assert list(res["refused"]) == ["split"] and EX.isoformat() in res["refused"]["split"] and res["rows"] == {}
+        assert {tf: _rows("SMU", tf) for tf in ALL} == before
+
+
+def test_every_split_of_the_window_must_have_been_made_and_none_before_it(tk, monkeypatch):
+    t, v = tk
+    closes(v, monkeypatch, [(1 / 3.0, lambda k: k < key(DAYS[20]))])                     # the first one was not
+    for tf in ("D", "60"):
+        spoil(t, tf)
+    ev = [(DAYS[20].isoformat(), 3.0), (EX.isoformat(), R)]
+    monkeypatch.setattr(sa, "_events", lambda sym, today: ev)
+    assert list(check()["refused"]) == ["split"]
+    assert sa.never_made("SMU", ev, DAYS[-1])[0] == DAYS[20].isoformat()
+    both = [(DAYS[10].isoformat(), 3.0), *ev]                                         # (nor is the newest alone asked)
+    assert sa.never_made("SMU", both, DAYS[-1])[0] == DAYS[20].isoformat()
+    assert sa.never_made("SMU", ev, DAYS[20] + timedelta(days=sa.WINDOW_DAYS + 1)) is None, "too old to be asked about"
+    assert sa.never_made("SMU", [(DAYS[0].isoformat(), 2.0)], DAYS[-1])[1].startswith("the vendor has no bar before")
+
+
+@pytest.mark.parametrize("write", [True, False])
+def test_a_split_not_traded_since_is_applied_and_what_was_written_stands_if_it_was_never_made(tk, monkeypatch, write):
+    """LAB at dawn, and that evening: refused, and the alert says what stands. It may have been right after all."""
+    t, v = tk
+    for tf in ("D", "60"):
+        spoil(t, tf)
+    before = _rows("SMU", "60")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k < key(EX)})
+    dawn = check(today=EX)
+    assert not dawn["refused"] and dawn["rows"]["60"] and _rows("SMU", "60") != before
+    n = sum(dawn["rows"].values())
+    sa._logged("OTHER", "D", 10 ** 13, 7)
+    sa._logged("SMU", "D", start_of(EX - timedelta(days=9)) * 1000, 50)               # a split before it, rightly applied
+    sa._logged("SMU", "W", start_of(EX) * 1000 + 5, 90)
+    bs._conn().execute("UPDATE split_auto_log SET undone=1 WHERE rows=90")           # (one a person took back)
+    bs._conn().commit()
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c / (R if k >= key(EX) else 1) for k, c in real(s, a, b, adj).items()})
+    was = {tf: _rows("SMU", tf) for tf in ALL}
+    res = check(write=write)
+    assert list(res["refused"]) == ["split"] and res["refused"]["split"].endswith(f"the {n} rows already rescaled for it stand (undo SMU)")
+    assert {tf: _rows("SMU", tf) for tf in ALL} == was and res["rows"] == {} and sa.left_alone() == set()
+
+
+def test_one_refused_and_nothing_stood_says_no_more(tk, monkeypatch):
+    _t, v = tk
+    closes(v, monkeypatch, [(6.0, lambda k: k >= key(EX))])
+    monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), 6.0)])
+    assert "stand" not in check()["refused"]["split"]
+
+
+# ---- all of a ticker or nothing ---------------------------------------------------------------------------------
+
+def unproven(t, tf):
+    """Store `tf` before the split so that nothing proves it."""
+    old = (lambda b: b["t"] < key(EX)) if tf in "DWM" else (lambda b: b["t"] < start_of(EX))
+    bs.put_bars("SMU", tf, [{**b, "h": b["h"] * 9, "c": b["c"] * 1.7} if old(b) else b for b in t[tf]])
+
+
+@pytest.mark.parametrize("tf", ALL)
+def test_one_timeframe_refused_and_nothing_of_the_ticker_is_written(tk, tf):
+    """Its chart would change scale from one timeframe to the next."""
+    t, v = tk
+    for x in ALL:
+        spoil(t, x)
+    if tf in "WM":
+        bs._conn().execute("DELETE FROM ohlcv WHERE tf=? AND ts<?", (tf, key(EX)))
+        bs._conn().commit()
+    unproven(t, tf)
+    before = {x: _rows("SMU", x) for x in ALL}
+    res = check()
+    assert tf in res["refused"] and res["rows"] == {}
+    assert {x: _rows("SMU", x) for x in ALL} == before
+    if tf == "D":
+        assert set(res["refused"]) == {"D", "W", "M"} and not [c for c in v["calls"] if c[0] != "D"], "no more reads for it"
+    if tf in ("1", "5", "15"):
+        assert list(res["refused"]) == [tf] and "D" in res["facts"], "what the others hold is still said"
+
+
+@pytest.mark.parametrize("nth", [1, 2, 4])
+def test_a_write_that_fails_puts_all_of_it_back(tk, small, monkeypatch, nth):
+    t, _v = tk
+    for tf in ("D", "60", "5"):
+        spoil(t, tf)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    real, n = bs.apply_split_basis, []
+
+    def cut(sym, plans):
+        n.append(1)
+        if len(n) < nth:
+            return real(sym, plans)
+        return {"rows": 0, "by_tf": {next(iter(plans)): {"status": "raced"}}}
+    monkeypatch.setattr(bs, "apply_split_basis", cut)
+    res = check()
+    assert list(res["refused"]) == ["write"] and "kept being written; put back" in res["refused"]["write"] and res["rows"] == {}
+    assert {tf: _rows("SMU", tf) for tf in ALL} == before and sa.left_alone() == set()
+    assert bs._conn().execute("SELECT COUNT(*) FROM split_auto_log WHERE undone IS NULL").fetchone()[0] == 0
+
+
+def test_a_daily_the_store_refuses_too(tk, monkeypatch):
+    t, _v = tk
+    for tf in ("D", "60"):
+        spoil(t, tf)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    monkeypatch.setattr(bsr, "repair_ticker", lambda *a, **k: {"written": 0, "skipped": "half-adjusted"})
+    res = check()
+    assert "D not written: half-adjusted; put back" == res["refused"]["write"]
+    assert {tf: _rows("SMU", tf) for tf in ALL} == before
+
+
+def test_an_error_puts_it_back_and_is_still_an_error(tk, small, monkeypatch):
+    t, _v = tk
+    for tf in ("D", "60"):
+        spoil(t, tf)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    monkeypatch.setattr(bs, "apply_split_basis", lambda *a: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        check()
+    assert {tf: _rows("SMU", tf) for tf in ALL} == before
+
+
+def test_what_could_not_be_put_back_is_said(tk, monkeypatch):
+    t, _v = tk
+    for tf in ("D", "60"):
+        spoil(t, tf)
+
+    def landed(*_a):
+        bs.put_bars("SMU", "D", [{**t["D"][0], "c": t["D"][0]["c"] * 1.001}])         # somebody wrote one of them since
+        return {"rows": 0, "by_tf": {"60": {"status": "raced"}}}
+    monkeypatch.setattr(bs, "apply_split_basis", landed)
+    assert "LEFT MIXED" in check()["refused"]["write"]
+
+
+# ---- the week and the month of the split, not over yet ------------------------------------------------------------
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_the_open_period_of_the_split_is_rebuilt_too(tk, tf):
+    """PRZO: its week opened at 0.32 and traded at 7.49. Not left so until Friday evening."""
+    t, _v = tk
+    seen = [b for b in t["D"] if b["t"] <= key(EX)]                                  # the evening of the split: a Wednesday
+    for x in ALL:
+        bs._conn().execute("DELETE FROM ohlcv WHERE tf=? AND ts>?", (x, key(EX) if x in "DWM" else start_of(EX + timedelta(days=1))))
+    bs._conn().execute("DELETE FROM ohlcv WHERE tf='W'")
+    bs._conn().commit()
+    iso = lambda rows: [{**b, "t": sa._iso(b["t"])} for b in rows]                     # noqa: E731
+    make = bars_fetch._resample_weekly_iso if tf == "W" else bars_fetch._resample_monthly_iso
+    as_int = lambda bars: [{**b, "t": int(b["t"].replace("-", ""))} for b in bars]     # noqa: E731
+    mixed = [old_scale(b) if b["t"] < key(EX) else b for b in seen]
+    bs._conn().execute("DELETE FROM ohlcv WHERE tf=?", (tf,))
+    bs._conn().commit()
+    bs.put_bars("SMU", tf, as_int(make(iso(mixed), "SMU")))
+    k = _rows("SMU", tf)[-1][0]
+    assert k == as_int(make(iso(seen), "SMU"))[-1]["t"]
+    want = as_int(make(iso(seen), "SMU"))[-1]
+    res = check(today=EX)
+    assert not res["refused"] and res["rows"][tf] >= 1
+    got = [r for r in _rows("SMU", tf) if r[0] == k][0]
+    assert [round(x, 3) for x in got[1:5]] == [round(want[x], 3) for x in "ohlc"]
+    assert check(today=EX)["rows"] == {}
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_an_open_period_the_daily_does_not_hold_whole_refuses_the_ticker(tk, tf):
+    t, _v = tk
+    for x in ALL:
+        bs._conn().execute("DELETE FROM ohlcv WHERE tf=? AND ts>?", (x, key(EX) if x in "DWM" else start_of(EX + timedelta(days=1))))
+    bs._conn().execute("DELETE FROM ohlcv WHERE tf='D' AND ts=?", (key(DAYS[44]),))        # the day before the split
+    bs._conn().commit()
+    bs.put_bars("SMU", "W", [b for b in t["W"] if b["t"] == key(date(2026, 11, 6))])
+    bs.put_bars("SMU", "M", [b for b in t["M"] if b["t"] == 20261101])
+    spoil(t, "60", keep=lambda b: b["t"] >= start_of(EX))
+    before = _rows("SMU", "60")
+    res = check(today=EX)
+    assert "does not hold all of it" in res["refused"][tf] and res["rows"] == {} and _rows("SMU", "60") == before
+
+
+# ---- a daily older than the vendor's -------------------------------------------------------------------------------
+
+def older(closes, after=(30.0, 1.0), events=((EX.isoformat(), R),), gap=1, at=date(2026, 6, 1)):
+    """`sa.older` of days on these closes (oldest first), one every `gap` days up to the day before `at`."""
+    n = len(closes)
+    rows = [((at - timedelta(days=gap * (n - i))).isoformat(), i, c) for i, c in enumerate(closes)]
+    return sa.older(rows, (at.isoformat(), *after), list(events))
+
+
+r_ = pytest.approx(R)
+
+
+@pytest.mark.parametrize("closes, after, want", [
+    ([5.0, 5.1, 4.9], (5.0, R), [r_] * 3),                          # all on the old scale, as the vendor's first day was
+    ([30.0, 31.0], (30.0, 1.0), [1.0, 1.0]),                        # all right already
+    ([5.0, 30.0, 5.2, 31.0], (5.0, R), [r_, 1.0, r_, 1.0]),         # some of each
+    ([9.0, 5.0], (5.0, R), [r_, r_]),                               # it fell 45% in a day: still no 1-for-6
+    ([5.0, 12.2, 5.0], (5.0, R), [r_, r_, r_]),                     # one that fits neither: the day after's...
+    ([5.0] + [12.2] * 4 + [5.0], (5.0, R), [r_] * 6),               # ...up to four in a row
+    ([5.0, 30.0] + [12.2] * 5 + [5.0], (5.0, R), [1.0] * 7 + [r_]),         # five: they and all before them are left
+    ([12.2] * 3 + [5.0] + [12.2] * 3 + [5.0], (5.0, R), [r_] * 8),          # (in a row)
+    ([22.0, 17.0, 13.0, 10.0, 7.7, 6.0, 5.0], (5.0, R), [r_] * 7),          # each by the day after it, not by the last
+])
+def test_days_the_vendor_does_not_hold_continue_the_day_after(closes, after, want):
+    assert older(closes, after) == want
+
+
+@pytest.mark.parametrize("gap, joined", [(45, True), (46, False)])
+def test_but_not_across_months_without_a_bar(gap, joined):
+    """SNDK before 2016 was another company."""
+    assert older([5.0, 5.0], (5.0, R), gap=gap) == ([r_, r_] if joined else [1.0, 1.0])
+
+
+def test_a_days_move_is_no_1_for_40():
+    """AIFC 2024-03-04: it fell by a third. The other scale is forty times off."""
+    ev = ((EX.isoformat(), 0.025),)
+    assert older([1.6] * 6, (2.5, 0.025), ev) == [0.025] * 6
+    assert older([1.6] * 6, (2.5, 0.5), ((EX.isoformat(), 0.5),)) != [0.5] * 6, "but it may be a 1-for-2"
+
+
+def test_a_day_that_fits_both_is_neither():
+    assert older([8.5] * 5, (7.5, 0.75), ((EX.isoformat(), 0.75),)) == [1.0] * 5
+
+
+def test_a_day_that_could_be_a_move_or_a_2_for_1_is_neither():
+    two = ((EX.isoformat(), 0.5),)
+    assert older([7.1] * 5, (5.0, 0.5), two) == [1.0] * 5
+    assert older([5.0, 4.0], (5.0, 0.5), two) == [0.5, 0.5] and older([10.0, 9.0], (5.0, 0.5), two) == [1.0, 1.0]
+
+
+@pytest.mark.parametrize("held_from, ok", [(0, True), (30, True), (45, False)])
+def test_a_daily_the_vendor_holds_the_end_of_is_put_right_whole(tk, monkeypatch, held_from, ok):
+    """VIVS: 3,724 days stored, the vendor has 407 under that ticker. None of them: nothing to prove it by."""
+    t, _v = tk
+    for tf in ("D", "60"):
+        spoil(t, tf, keep=lambda b: tf == "D" and b["t"] == key(DAYS[44]))             # (the last one is right already)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[held_from])})
+    res = check()
+    if not ok:
+        assert res["refused"] and {tf: _rows("SMU", tf) for tf in ALL} == before
+        return
+    assert not res["refused"] and right(t, "D") == [] and right(t, "60") == []
+    assert f"{45 - held_from} proven {held_from} inferred" in res["facts"]["D"]
+
+
+# ---- what it would change must be proven -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("sure, guessed, stray, refused", [
+    (10, 10, 0, False), (9, 10, 0, True), (0, 12, 0, True), (12, 0, 0, False), (10, 9, 1, False), (10, 10, 1, True)])
+def test_half_of_what_it_would_change_must_be_proven(sure, guessed, stray, refused):
+    """ROM's 15m: 500 rows the vendor proves right already, and every one to be changed a guess."""
+    ev = [("2026-11-04", R)]
+    rows = ([("2026-09-01", k, 30.0) for k in range(100)] + [("2026-10-01", 100 + k, 5.0) for k in range(sure)]
+            + [("2026-10-01", 200 + k, 5.0) for k in range(guessed)] + [("2026-10-01", 250, 12.2)] * stray
+            + [("2026-10-02", 300, 30.0)])
+    vendor = {k: 30.0 for k in [*range(100 + sure), 300]}
+    if not sure:                                                  # (one proven beside them, so that they can be guessed)
+        vendor[200] = 30.0
+    if refused:
+        with pytest.raises(ValueError, match="rows it would change are proven"):
+            sa.judge(rows, vendor, ev)
+    else:
+        f, _p, inferred = sa.judge(rows, vendor, ev)
+        assert inferred == guessed + stray and sum(1 for x in f if x != 1.0) == sure + guessed + stray
 
 
 def test_a_series_that_cannot_be_proven_is_refused_whole(tk):
@@ -439,13 +731,29 @@ def test_a_weekly_older_than_the_daily_is_repaired_by_the_weeks_beside_it(tk):
     assert "inferred" in res["facts"]["W"] and " 0 inferred" not in res["facts"]["W"]
 
 
-def test_a_weekly_far_older_than_the_daily_is_refused_by_name(tk):
+def test_a_weekly_far_older_than_the_daily_is_judged_on_the_weeks_the_daily_holds(tk):
+    """(review of #4743) as a daily older than the vendor's: the weeks before the daily take the factor that continues
+    the week after them. It was refused: 1 of 9 old weeks held."""
     t, _v = tk
     bs.put_bars("SMU", "W", [old_scale(b) if b["t"] < key(EX) else b for b in t["W"]])
     bs._conn().execute("DELETE FROM ohlcv WHERE ticker='SMU' AND tf='D' AND ts<?", (key(DAYS[40]),))
     bs._conn().commit()
-    before = _rows("SMU", "W")
-    assert "W" in check()["refused"] and _rows("SMU", "W") == before
+    res = check()
+    assert "W" not in res["refused"] and right(t, "W") == []
+    assert "inferred" in res["facts"]["W"] and " 0 inferred" not in res["facts"]["W"]
+
+
+def test_a_monthly_older_than_the_daily_is_judged_on_the_months_the_daily_holds(tk):
+    """SMU: four monthly rows of 2003-09..12, older than its daily, kept the whole ticker refused."""
+    t, _v = tk
+    first = t["M"][0]
+    extra = [{**first, "t": k} for k in (20260601, 20260701, 20260801)]
+    bs.put_bars("SMU", "M", [old_scale(b) for b in extra] + [old_scale(b) if b["t"] < key(EX) else b for b in t["M"]])
+    res = check()
+    assert "M" not in res["refused"]
+    got = {int(r[0]): float(r[4]) for r in _rows("SMU", "M")}
+    assert all(abs(got[k] / first["c"] - 1) < 1e-3 for k in (20260601, 20260701, 20260801))
+    assert all(abs(got[b["t"]] / b["c"] - 1) < 1e-3 for b in t["M"][:-1])
 
 
 def test_a_weekly_with_no_daily_at_all_is_refused_by_name(tk):
@@ -522,7 +830,11 @@ def test_the_days_row_cap(tk):
     spoil(t, "60")
     before = _rows("SMU", "60")
     res = sa.check("SMU", DAYS[-1], write=True, room=10)
-    assert "cap" in res["refused"]["60"] and _rows("SMU", "60") == before
+    assert "cap" in res["refused"]["all"] and _rows("SMU", "60") == before and res["rows"] == {}
+    spoil(t, "5")
+    n = sum(sa.check("SMU", DAYS[-1], write=False)["rows"].values())
+    assert sa.check("SMU", DAYS[-1], write=True, room=n - 1)["refused"] and _rows("SMU", "60") == before
+    assert not sa.check("SMU", DAYS[-1], write=True, room=n)["refused"] and right(t, "60") == []
 
 
 # ---- the day -----------------------------------------------------------------------------------------------------
@@ -830,3 +1142,17 @@ def test_the_nightly_build_waits_before_its_first_pass(monkeypatch):
     with pytest.raises(Done):
         ffseed.nightly(date(2026, 11, 24))
     assert order == ["wait", "pass"]
+
+
+def test_a_weekly_or_monthly_step_is_taken_only_under_the_wide_move_rule():
+    """(review of #4756) a month moves far more than a day: one real -50% month makes a wrong 2-for-1 fit."""
+    two = ((EX.isoformat(), 0.5),)
+    n = 3
+    at = date(2026, 6, 1)
+    rows = [((at - timedelta(days=30 * (n - i))).isoformat(), i, 5.0) for i in range(n)]
+    assert sa.older(rows, (at.isoformat(), 5.0, 0.5), list(two)) == [0.5] * 3          # a day's rule takes it
+    assert sa.older(rows, (at.isoformat(), 5.0, 0.5), list(two), wide_only=True) == [1.0] * 3
+    rows6 = [(s, k, 5.0) for s, k, _c in rows]
+    assert sa.older(rows6, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [r_] * 3   # 1-for-6: wide
+    mixed = [rows6[0], (rows6[1][0], 1, 12.2), rows6[2]]                                 # a month that fits neither...
+    assert sa.older(mixed, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [1.0, 1.0, r_]   # ...ends it

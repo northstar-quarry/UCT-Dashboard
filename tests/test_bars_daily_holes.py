@@ -1044,3 +1044,39 @@ def test_the_report_and_the_cli(env, capsys):
     assert "XLP added: 12 days, 2026-11-02" in capsys.readouterr().out
     assert dh._cli(["undo"]) == 2                                  # undo what? never everything by accident
     assert dh._cli(["undo", "XLP"]) == 0 and HOLE[0] not in stored(sq)
+
+
+# ── 2026-12-11: the first dry run read NOTHING ("20261210: a bar of 2026-12-11", every session) ──────────────────────
+#    The GROUPED answer stamps its rows at the session's END (past 00:00 UTC of the next day), the per-ticker daily bar
+#    at the day's start; read in UTC, every grouped row was the next day's. A row is dated by its stamp in New York.
+
+def _et_ms(d, hh, mm=0):
+    return int(datetime(*d, hh, mm, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1000)
+
+
+@pytest.mark.parametrize("hh", [0, 16, 20, 21, 23])     # the day's start, the close, the extended end, 21:00, late
+def test_a_grouped_row_stamped_at_its_sessions_end_is_that_sessions(client, monkeypatch, hh):
+    rows = [{"T": "XLP", "o": 80.0, "h": 81.0, "l": 79.0, "c": 80.5, "v": 1000.0, "t": _et_ms((2026, 12, 10), hh)},
+            {"T": "SRE", "o": 79.6, "h": 79.8, "l": 79.5, "c": 79.7, "v": 2000.0, "t": _et_ms((2026, 12, 10), hh)}]
+    client({"status": "OK", "adjusted": True, "resultsCount": 2, "results": rows})
+    monkeypatch.setattr(dh, "MARKET", 1)                 # (a fixture answer, not a whole market)
+    assert dh.read_session(20261210) == {"XLP": (80.0, 81.0, 79.0, 80.5, 1000), "SRE": (79.6, 79.8, 79.5, 79.7, 2000)}
+
+
+def test_the_production_stamp_reads_as_its_own_session_not_the_next_utc_day(client, monkeypatch):
+    t = _et_ms((2026, 12, 10), 20)                      # 01:00 UTC on 12-11: the "a bar of 2026-12-11" of the dry run
+    assert datetime.fromtimestamp(t / 1000, ZoneInfo("UTC")).date().isoformat() == "2026-12-11"
+    client({"status": "OK", "adjusted": True, "resultsCount": 1,
+            "results": [{"T": "XLP", "o": 1, "h": 2, "l": 1, "c": 1.5, "v": 10.0, "t": t}]})
+    monkeypatch.setattr(dh, "MARKET", 1)                 # (a fixture answer, not a whole market)
+    assert set(dh.read_session(20261210)) == {"XLP"}
+
+
+@pytest.mark.parametrize("d, hh", [((2026, 12, 9), 20), ((2026, 12, 11), 9)])
+def test_a_row_of_another_session_still_refuses_the_whole_answer(client, monkeypatch, d, hh):
+    rows = [{"T": "XLP", "o": 1, "h": 2, "l": 1, "c": 1.5, "v": 10.0, "t": _et_ms((2026, 12, 10), 20)},
+            {"T": "SRE", "o": 1, "h": 2, "l": 1, "c": 1.5, "v": 10.0, "t": _et_ms(d, hh)}]
+    client({"status": "OK", "adjusted": True, "resultsCount": 2, "results": rows})
+    monkeypatch.setattr(dh, "MARKET", 1)                 # (a fixture answer, not a whole market)
+    with pytest.raises(ValueError, match="a bar of"):
+        dh.read_session(20261210)

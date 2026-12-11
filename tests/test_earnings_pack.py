@@ -93,6 +93,7 @@ def test_a_good_record_has_no_defects():
     (dict(quarters=[q(2026, 2, 1, 5e9), q(2026, 3, 1, 6e9)]), "out of order"),
     (dict(quarters=[q(2026, 3, None, None)]), "no figures"),
     (dict(quarters=[q(2026, 3, 1.9, 6863e6), q(2026, 2, 2.63, 6863e6)]), "repeats"),     # MMC
+    (dict(quarters=[q(2026, 3, -0.03, 29e6), q(2026, 2, -0.03, 29e6)]), "repeats"),      # a quarter copied
     (dict(estimates=[{"fiscal_year": 2027, "fiscal_quarter": 1}] * 2), "estimate twice"),  # MU
     (dict(estimates=[{"fiscal_year": 2026, "fiscal_quarter": 3}]), "already reported"),
 ])
@@ -173,6 +174,18 @@ def test_what_is_due_and_in_what_order(disk, monkeypatch):
     assert built == ["NEW", "REPORTED", "REPORTS", "OLDER", "OLD"] and r["due"] == 5
 
 
+def test_a_record_with_retired_source_figures_is_rebuilt_early(disk, monkeypatch):
+    _age("CLEAN", 1, estimates=[{"label": "Q4 2026", "source": "fmp/finnhub-consensus"}])
+    _age("YEST", 1, estimates=[{"label": "Q4 2026", "source": "fmp/yfinance-consensus"}])
+    _age("YQTR", 1, quarters=[q(2026, 2, 1, 5e9, report_date="2026-08-01", source="yfinance-statement")])
+    _age("YMETA", 1, meta={"actuals_source": "yfinance-statement"})
+    _age("JUST", 0.2, estimates=[{"label": "Q4 2026", "source": "fmp/yfinance-consensus"}])
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    r = ep.refresh_records(["CLEAN", "YEST", "YQTR", "YMETA", "JUST"], today=TODAY, sleep=lambda s: None)
+    assert sorted(built) == ["YEST", "YMETA", "YQTR"] and r["due"] == 3
+
+
 def test_the_companies_people_look_at_come_first(disk, monkeypatch):
     monkeypatch.setattr(ep, "_first", lambda: {"ZED"})
     built = []
@@ -201,17 +214,36 @@ def test_the_leaders_lists_are_read():
 
 def test_an_unfinished_night_goes_straight_on_and_a_finished_one_is_marked(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    due, waits = [ep.PASS_MAX + 1, ep.PASS_MAX], []
-    monkeypatch.setattr(ep, "run_night", lambda: {"due": due.pop(0)})
+    # Already done today, of the old kind of record: not finished.
+    (tmp_path / ".earnings_pack_day").write_text(f"{ep.datetime.now(ep._ET).date().isoformat()} old")
+    left, waits = [1, 1, 0], []
+    monkeypatch.setattr(ep, "_check_sources", lambda: None)
+
+    def night():
+        ep._status["left"] = left.pop(0)
+        if len(left) == 1:
+            raise ep.EarningsPackError("too small")       # refused part-way through a rebuild: goes on
+        return {}
+    monkeypatch.setattr(ep, "run_night", night)
 
     def sleep(s):
         waits.append(s)
-        if len(waits) == 3:
+        if len(waits) == 5:
             raise SystemExit
     monkeypatch.setattr(ep.time, "sleep", sleep)
     with pytest.raises(SystemExit):
-        ep._loop()
-    assert waits[1] < 60 and waits[2] == ep._POLL_S and (tmp_path / ".earnings_pack_day").exists()
+        ep._loop()                                        # the fifth: marked, so not run again
+    assert waits[1:] == [5, 5, ep._POLL_S, ep._POLL_S]
+    assert (tmp_path / ".earnings_pack_day").read_text().endswith(ei._KIND)
+
+
+def test_a_pass_stops_when_its_time_is_up(disk, monkeypatch):
+    clock = iter(range(0, 9000, 200))
+    monkeypatch.setattr(ep.time, "monotonic", lambda: next(clock))
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    r = ep.refresh_records([f"N{i}" for i in range(9)], today=TODAY, sleep=lambda s: None)
+    assert len(built) == ep.PASS_S // 200 and r["left"] == 9 - len(built)
 
 
 def test_a_pass_stops_at_its_limit(disk, monkeypatch):
@@ -219,7 +251,7 @@ def test_a_pass_stops_at_its_limit(disk, monkeypatch):
     built = []
     monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
     r = ep.refresh_records([f"N{i}" for i in range(9)], today=TODAY, sleep=lambda s: None)
-    assert len(built) == 3 and r["due"] == 9
+    assert len(built) == 3 and r["due"] == 9 and r["left"] == 6
 
 
 def test_a_company_with_nothing_is_asked_again_tomorrow_then_less_often(disk, monkeypatch):
@@ -305,3 +337,53 @@ def test_the_browsers_fixture_is_what_this_code_packs():
     gz = built["shards"][f"earningspack/{built['manifest']['version']}/{ep.shard_of('AAA'):03d}.json.gz"]
     assert fx["shard"] == json.loads(gzip.decompress(gz))
     assert fx["decoded"] == _read(built, "AAA")
+
+
+def test_two_real_quarters_can_round_to_the_same_million():
+    """AGO, 2026-12-10: $199M in two quarters with different EPS held the whole company out of the pack."""
+    assert ep.defects(rec(quarters=[q(2025, 3, 2.42, 199e6), q(2025, 2, 1.01, 199e6)])) == []
+
+
+# ── the coverage report ─────────────────────────────────────────────────────
+def test_the_night_reports_coverage_of_what_it_published(disk, monkeypatch):
+    from api.services import earnings_coverage as ec
+    store.put(ei._KIND, "AAA", rec(), 1e6)
+    store.put(ei._KIND, "BBB", rec("BBB", quarters=[q(2026, 3, None, None)]), 1e6)
+    monkeypatch.setattr(ep, "universe", lambda: ["AAA", "BBB", "CCC"])
+    monkeypatch.setattr(ep, "refresh_records", lambda syms: {"built": 0, "left": 0})
+    monkeypatch.setattr(ep, "publish", lambda b: {"companies": b["companies"] if "companies" in b else 1, "version": "v"})
+    seen = {}
+    monkeypatch.setattr(ec, "report", lambda syms, shown, bad: seen.update(syms=syms, shown=set(shown), bad=set(bad)) or {})
+    ep.run_night()
+    assert seen == {"syms": ["AAA", "BBB", "CCC"], "shown": {"AAA"}, "bad": {"BBB"}}
+
+
+def test_a_failed_report_never_stops_the_pack(disk, monkeypatch):
+    from api.services import earnings_coverage as ec
+    monkeypatch.setattr(ep, "universe", lambda: [])
+    monkeypatch.setattr(ep, "refresh_records", lambda syms: {"built": 0, "left": 0})
+    monkeypatch.setattr(ep, "publish", lambda b: {"companies": 0, "version": "v"})
+    monkeypatch.setattr(ec, "report", lambda *a: 1 / 0)
+    assert ep.run_night()["version"] == "v"
+
+
+def test_the_coverage_report_is_for_admins(client):
+    from fastapi.testclient import TestClient
+    from api.middleware.auth_middleware import require_admin
+    app = client.app
+    assert client.get("/api/earningspack/coverage").status_code in (401, 403)
+    app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
+    r = TestClient(app).get("/api/earningspack/coverage")
+    assert r.status_code == 200 and r.json() == {"report": None, "history": []}
+
+
+def test_the_report_night_board_is_for_admins_and_reads_a_day(client):
+    from fastapi.testclient import TestClient
+    from api.middleware.auth_middleware import require_admin
+    app = client.app
+    assert client.get("/api/earningspack/tonight").status_code in (401, 403)
+    app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
+    c = TestClient(app)
+    assert c.get("/api/earningspack/tonight?day=2026-12-10").json()["day"] == "2026-12-10"
+    assert c.get("/api/earningspack/tonight?day=soon").status_code == 400
+    assert c.get("/api/earningspack/tonight").json()["reports"] == 0

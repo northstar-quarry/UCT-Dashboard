@@ -63,7 +63,7 @@ import sys
 import time
 from array import array
 from bisect import bisect_left
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional, Sequence
 from zoneinfo import ZoneInfo
 
@@ -203,17 +203,32 @@ def read_session(ymd: int) -> dict:
             or data.get("resultsCount") != len(rows) or len(rows) < MARKET:
         raise ValueError(f"{ymd}: not the whole market's answer ({len(rows)} rows)")
     out = {}
+    noon = int(datetime(int(str(ymd)[:4]), int(str(ymd)[4:6]), int(str(ymd)[6:]), 12, tzinfo=timezone.utc).timestamp()) * 1000
     for r in rows:
         sym = app_symbol(r.get("T"))
         if sym is None:
             continue
-        bar = bf._massive_raw_to_iso([r], sym)
-        if len(bar) != 1 or bar[0]["t"] != _iso(ymd):
-            if bar:
-                raise ValueError(f"{ymd}: a bar of {bar[0]['t']}")
+        # ⛔ (2026-12-11, the first dry run: every session refused as "a bar of" the next day) the GROUPED answer stamps
+        # its rows at the session's END (measured: past 00:00 UTC of the next day, i.e. 19:00 ET or later), unlike the
+        # per-ticker daily bar, stamped at the day's start (`massive.agg_bar_session_date`), which `_massive_raw_to_iso`
+        # reads in UTC. A grouped row's session is its stamp's NEW YORK date: the session's start, its close, its end
+        # and 21:00 ET all fall on it. A row of any other session still refuses the whole answer.
+        day = session_of_grouped_row(r)
+        if day != _iso(ymd):
+            raise ValueError(f"{ymd}: a bar of {day}")
+        bar = bf._massive_raw_to_iso([{**r, "t": noon}], sym)          # dated by the session it was proven to be
+        if len(bar) != 1:
             continue
         out[sym] = tuple(bar[0][k] for k in "ohlcv")
     return out
+
+
+def session_of_grouped_row(r: dict) -> Optional[str]:
+    """The New York date (YYYY-MM-DD) of a grouped-daily row's stamp `t` (unix ms), or None when it has none."""
+    try:
+        return datetime.fromtimestamp(int(r["t"]) / 1000, _ET).date().isoformat()
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return None
 
 
 # ---- one ticker -------------------------------------------------------------------------------------------------
@@ -797,6 +812,9 @@ def start(server: str = "bars-api", building: Optional[Callable[[], object]] = N
                 now = datetime.now(_ET)
                 if due(now):
                     run(now)
+                # (2026-12-11) late-reported volume, by the same shared read (bars_late_volume; off: nothing)
+                from api.services import bars_late_volume
+                bars_late_volume.tick(now)
             except Exception as e:  # noqa: BLE001
                 _status.update(running=False)
                 _log.warning("[daily-holes] loop error: %s", type(e).__name__)

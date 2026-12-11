@@ -6,6 +6,8 @@
 //   PI3 the build yields: a task between chunks of PRE_INGEST_CHUNK rows, and one before the fold and the sort
 //   PI4 rows built for one series are never used for another: a join on another key builds its own (same result)
 //   PI5 built rows are used once: a second dispatch of the same raw rows builds its own
+//   PI6 (2026-12-11) a saved copy's payload: rows built with its stamps (series_rev, adj_basis) are used by its dispatch,
+//       and rows built with other stamps (or none) are not: the dispatch builds its own (same entry either way)
 import { describe, it, expect } from 'vitest'
 import { reduce, initialState, preIngestLocal, __preIngestedFor, PRE_INGEST_CHUNK } from './reducer'
 import { keyOf, ACTION } from './types'
@@ -80,5 +82,29 @@ describe('a background join builds its rows before its dispatch (preIngestLocal)
     reads.n = 0
     join(s0, raw)
     expect(reads.n).toBeGreaterThanOrEqual(300)
+  })
+
+  it('PI6 a saved copy is built with the stamps of its own payload', async () => {
+    const payload = (bars) => ({ bars, series_rev: 7, adj_basis: 'b1', saved_at: 1, repair_from: null })
+    const hit = (state, bars) => reduce(state, { type: ACTION.IDB_HIT, key: state.key, gen: state.gen, payload: payload(bars) }, ctx)
+    const expected = hit(initialState(K, ctx), rawRows(300, { n: 0 }))
+    expect(expected.bars.length).toBeGreaterThan(200)
+
+    const reads = { n: 0 }
+    const raw = rawRows(300, reads)
+    const s0 = initialState(K, ctx)
+    await preIngestLocal(raw, s0, null, payload(raw))
+    reads.n = 0
+    const got = hit(s0, raw)
+    expect(reads.n).toBe(0)                                   // built with the same stamps: used
+    expect(plain(got.bars)).toEqual(plain(expected.bars))
+
+    const reads2 = { n: 0 }
+    const raw2 = rawRows(300, reads2)
+    await preIngestLocal(raw2, s0)                            // built as a lake load (no stamps)
+    reads2.n = 0
+    const got2 = hit(s0, raw2)
+    expect(reads2.n).toBeGreaterThanOrEqual(300)              // another stamp: built again in the dispatch
+    expect(plain(got2.bars)).toEqual(plain(expected.bars))
   })
 })

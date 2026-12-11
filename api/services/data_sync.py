@@ -1817,13 +1817,32 @@ _MERGE_ADD_SQL = (
     "WHERE s.ticker=? AND s.tf=? AND s.ts > ? AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL
 )
 
+# ⛔ MORE VOLUME IS NOT ALWAYS MORE COMPLETE (2026-12-10): a bad print brings its own. Two kinds of row stay ours.
+#   * The snapshot's has our open and close and only a longer wick (`bars_vendor_check.wrong`'s rule): as likely a bad
+#     print the vendor still holds. The settle, whose spike repair follows it, has the last word.
+#   ⚠️ INTRADAY ONLY, by where it runs (review of #4734): both statements that carry it run only for an `interior`
+#     merge, i.e. `tf in _MERGE_INTRADAY_TFS` (`_merge_pair`). A D row and the W / M period IN PROGRESS are never
+#     corrected by a merge: their wick grows all day and must not be kept by this rule. A COMPLETED W / M row is
+#     (#4763, `_MERGE_PERIOD_CORRECT_SQL`), with its own copy of this rule: safe there, a completed period's wick no
+#     longer grows.
+#   * The spike repair changed it, or a bar inside it. It took the print's volume out with the wick, so the snapshot's
+#     always has more, and each pull put the print back. (The hour is taken as 60 minutes; the 09:00 and 15:30 bars are
+#     half of one, so a repair in the half after them keeps them too.)
+# `temp._spike_keys` is `spike_repair`'s record where this store has one, else empty (`_ensure_spike_keys`).
+_MERGE_OURS_SQL = """
+  AND NOT COALESCE(ROUND(s.o,4) = ROUND(m.o,4) AND ROUND(s.c,4) = ROUND(m.c,4)
+                   AND (ROUND(s.h,4) > ROUND(m.h,4) OR ROUND(s.l,4) < ROUND(m.l,4)), 0)
+  AND NOT EXISTS (SELECT 1 FROM _spike_keys k WHERE k.ticker = s.ticker AND k.tf IN ('1','5','15')
+                  AND k.tf + 0 <= s.tf + 0 AND k.ts >= s.ts AND k.ts < s.ts + 60 * s.tf)
+"""
+
 #: Local rows above `floor` whose snapshot twin is MORE COMPLETE (more volume).
 _MERGE_CORRECT_SQL = (
     "INSERT OR REPLACE INTO main.ohlcv (ticker,tf,ts,o,h,l,c,v) "
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s "
     "JOIN main.ohlcv m ON m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts "
     "WHERE s.ticker=? AND s.tf=? AND s.ts > ? "
-    "AND COALESCE(s.v,0) > COALESCE(m.v,0) AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL
+    "AND COALESCE(s.v,0) > COALESCE(m.v,0) AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL + _MERGE_OURS_SQL
 )
 
 
@@ -1901,6 +1920,122 @@ def _ensure_old_grid_fn(conn) -> None:
                          deterministic=True)
 
 
+_MERGE_BEHIND_SQL = "SELECT COALESCE(MIN(ts), 0) FROM snap.ohlcv WHERE ticker=? AND tf=?"
+
+
+def _period_before(tf: str, key: int) -> int:
+    """The D / W / M key before `key`: the session, the week's Friday, the month's 1st (0: `key` is no date)."""
+    from api.services.date_bar_keys import key_ok
+    try:
+        d = _dt.date(int(key) // 10000, int(key) // 100 % 100, int(key) % 100)
+    except ValueError:
+        return 0
+    if tf == "W":
+        d -= _dt.timedelta(days=7)
+    elif tf == "M":
+        d = (d.replace(day=1) - _dt.timedelta(days=1)).replace(day=1)
+    else:
+        d -= _dt.timedelta(days=1)
+        for _ in range(10):
+            if key_ok("D", d.isoformat()):
+                break
+            d -= _dt.timedelta(days=1)
+    return int(d.strftime("%Y%m%d"))
+
+
+def _ensure_spike_keys(conn) -> None:
+    """`temp._spike_keys` (ticker, tf, ts): what the spike repair changed in this store. Once a connection."""
+    made = conn.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='spike_repaired_keys'").fetchone()
+    conn.execute("CREATE TEMP VIEW _spike_keys AS SELECT ticker, tf, ts FROM main.spike_repaired_keys" if made else
+                 "CREATE TEMP TABLE _spike_keys (ticker TEXT, tf TEXT, ts INTEGER, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
+
+
+# ⭐ A COMPLETED W/M PERIOD IS CORRECTED TOO (2026-12-11). Only the intraday tfs were ever `interior`, so a W/M row
+# that first arrived partial (RVTY's week of 11-27 stored as its 11-23 daily row: 970,620 of 3,344,077 shares) stayed
+# frozen on this pod for good, and every read rebuilt it from the daily or redrew it on revalidation. The snapshot's row
+# replaces ours only when ALL of these hold:
+#   * the period is COMPLETE: our store holds a later period (`ts < MAX`; the tail in progress keeps the forward rule);
+#   * it is one of the last `_MERGE_PERIOD_BACK` periods (the serve path's own reach, bars_fetch `_WM_BACK_PERIODS`);
+#   * theirs has MORE volume AND its range CONTAINS ours AND the same open (within `_MERGE_BASIS_TOL`): more of the same
+#     trading. ⛔ A row on another price basis never wins: a split moves every price by its ratio, so the opens differ
+#     and one of the bounds falls outside ours; and no declared split (cache only) may sit near the window at all;
+#   * not a longer wick on our open and close (`_MERGE_OURS_SQL`'s bad-print rule; its spike-repair half is intraday
+#     only), and a possible bar;
+#   * ⛔ (review of #4763) WHERE OUR STORED DAILY HOLDS EVERY SESSION OF THE PERIOD, theirs AGREES with the daily's
+#     rebuild of it (`_MERGE_PERIOD_DAILY_TOL`). "More volume" is not "more complete" for a name whose vendor W/M volume
+#     counts differently from our daily (an index-style name, a daily from another feed): every completed period would
+#     flip to the bigger number for good (the read path then reads it as AHEAD of the daily and keeps it), a volume
+#     step between the last completed bar and the developing one. Only where the daily cannot judge (a hole, no daily)
+#     does the plain rule above decide alone.
+_MERGE_PERIOD_TFS = ("W", "M")
+_MERGE_PERIOD_BACK = {"W": 8, "M": 3}
+_MERGE_PERIOD_CORRECT_SQL = (
+    "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s JOIN main.ohlcv m "
+    "ON m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts WHERE s.ticker=? AND s.tf=? AND s.ts >= ? AND s.ts < ? "
+    "AND COALESCE(s.v,0) > COALESCE(m.v,0) AND s.h >= m.h AND s.l <= m.l AND ABS(s.o - m.o) <= ? * m.o "
+    "AND NOT COALESCE(ROUND(s.o,4) = ROUND(m.o,4) AND ROUND(s.c,4) = ROUND(m.c,4) "
+    "AND (ROUND(s.h,4) > ROUND(m.h,4) OR ROUND(s.l,4) < ROUND(m.l,4)), 0) AND " + _MERGE_VALID_SQL
+)
+
+
+def _merge_period_candidates(conn, ticker: str, tf: str, mx: int) -> list:
+    """The snapshot rows that replace a COMPLETED W/M row of ours (rules above), as (ticker, tf, ts, o, h, l, c, v)."""
+    lo = int(mx)
+    for _ in range(_MERGE_PERIOD_BACK[tf]):
+        lo = _period_before(tf, lo)
+    if not lo:
+        return []
+    s = str(lo)
+    if _merge_split_near(ticker, int(_dt.datetime(int(s[:4]), int(s[4:6]), int(s[6:]), tzinfo=_ET).timestamp())):
+        return []
+    cand = conn.execute(_MERGE_PERIOD_CORRECT_SQL, (ticker, tf, lo, int(mx), _MERGE_BASIS_TOL)).fetchall()
+    return [r for r in cand if _merge_period_daily_agrees(conn, ticker, tf, r)]
+
+
+#: (review of #4763) how closely the snapshot's W/M row must match our stored daily's rebuild of the period, relative,
+#: per field: prices within 0.5%, volume within 2% (a vendor aggregate and the sum of its dailies differ by a few late
+#: prints; an index-style or other-feed volume differs by multiples)
+_MERGE_PERIOD_DAILY_TOL = {"price": 0.005, "v": 0.02}
+
+
+def _merge_period_daily(conn, ticker: str, tf: str, key: int):
+    """Our stored daily's rebuild (o, h, l, c, v) of the COMPLETED period `key`, or None when the daily does not hold
+    every NYSE session of it (a hole, a listing inside it, no daily): it cannot judge. One PK range seek."""
+    from api.services.date_bar_keys import key_ok
+    k = str(int(key))
+    if tf == "W":
+        end = _dt.date(int(k[:4]), int(k[4:6]), int(k[6:]))
+        start = end - _dt.timedelta(days=4)
+    else:
+        start = _dt.date(int(k[:4]), int(k[4:6]), 1)
+        end = (start.replace(day=28) + _dt.timedelta(days=4)).replace(day=1) - _dt.timedelta(days=1)
+    want, d = [], start
+    while d <= end:
+        if key_ok("D", d.isoformat()):
+            want.append(int(d.strftime("%Y%m%d")))
+        d += _dt.timedelta(days=1)
+    if not want:
+        return None
+    rows = conn.execute("SELECT ts, o, h, l, c, v FROM main.ohlcv WHERE ticker=? AND tf='D' AND ts >= ? AND ts <= ? "
+                        "ORDER BY ts", (ticker, want[0], want[-1])).fetchall()
+    if [int(r[0]) for r in rows] != want or any(x is None for r in rows for x in r[1:5]):
+        return None
+    return (float(rows[0][1]), max(float(r[2]) for r in rows), min(float(r[3]) for r in rows), float(rows[-1][4]),
+            sum(int(r[5] or 0) for r in rows))
+
+
+def _merge_period_daily_agrees(conn, ticker: str, tf: str, row) -> bool:
+    """The snapshot row (ticker, tf, ts, o, h, l, c, v) agrees with our daily's rebuild of its period, or the daily
+    cannot judge it (`_merge_period_daily` None)."""
+    daily = _merge_period_daily(conn, ticker, tf, int(row[2]))
+    if daily is None:
+        return True
+    near = lambda a, b, tol: abs(float(a) - float(b)) <= tol * abs(float(b))   # noqa: E731
+    pt = _MERGE_PERIOD_DAILY_TOL["price"]
+    return (all(near(a, b, pt) for a, b in zip(row[3:7], daily[:4]))
+            and near(int(row[7] or 0), daily[4], _MERGE_PERIOD_DAILY_TOL["v"]))
+
+
 def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     """Merge ONE (ticker, tf). Returns (rows added, rows corrected). Runs inside the
     caller's transaction; every statement is a primary-key range seek."""
@@ -1921,6 +2056,14 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     interior = (tf in _MERGE_INTRADAY_TFS
                 and not _merge_split_near(ticker, window_floor)
                 and _merge_basis_agrees(conn, ticker, tf, mx, window_floor))
+    if tf in _DATE_KEYED_TFS:
+        oldest = conn.execute(_MERGE_BEHIND_SQL, (ticker, tf)).fetchone()[0]
+        if oldest > mx and _period_before(tf, oldest) > mx:
+            # ⛔ A DELTA HOLDS THE LAST DAYS ONLY (`_delta_cutoffs`). Where a whole period lies between our newest row and
+            # its oldest, that period is in neither: adding its rows would leave a hole behind a series that then looks
+            # up to date (2026-12-10, see bars_fetch._delta_days). The day's base, or the next read's own delta, brings
+            # the series whole.
+            return 0, 0
     floor = window_floor if interior else mx
     # Bar contract `history_rev`: THE store rule (`bars_sqlite._history_keys`) judges the
     # rows this merge is about to write below the local tail (hole fills + corrections) —
@@ -1933,6 +2076,12 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
         cand = conn.execute(_MERGE_HISTORY_SQL,
                             (ticker, tf, floor, mx, ticker, tf, floor, mx)).fetchall()
         hk = _bs._history_keys(conn, tf, cand) if cand else {}
+        history = bool(hk)
+        changed_from = min(hk.values()) if hk else None
+    period_cand = _merge_period_candidates(conn, ticker, tf, mx) if tf in _MERGE_PERIOD_TFS else []
+    if period_cand:                                      # (W/M are never `interior`: no earlier change to join)
+        from api.services import bars_sqlite as _bs
+        hk = _bs._history_keys(conn, tf, period_cand)
         history = bool(hk)
         changed_from = min(hk.values()) if hk else None
     # D1: a history change this merge makes takes the WORKER's number when that RISES above what this pod
@@ -1949,6 +2098,11 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
         before = conn.total_changes
         conn.execute(_MERGE_CORRECT_SQL, (ticker, tf, floor))
         corrected = conn.total_changes - before
+    if period_cand:
+        before = conn.total_changes
+        conn.executemany("INSERT OR REPLACE INTO main.ohlcv (ticker,tf,ts,o,h,l,c,v) VALUES (?,?,?,?,?,?,?,?)",
+                         period_cand)
+        corrected += conn.total_changes - before
     if added or corrected:
         if shipped is not None:
             from api.services import bars_sqlite as _bs
@@ -1984,7 +2138,7 @@ _MERGE_HISTORY_SQL = (
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s JOIN main.ohlcv m "
     "ON m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts WHERE s.ticker=? AND s.tf=? "
     "AND s.ts > ? AND s.ts < ? AND COALESCE(s.v,0) > COALESCE(m.v,0) AND "
-    + _MERGE_VALID_SQL + _MERGE_GRID_SQL
+    + _MERGE_VALID_SQL + _MERGE_GRID_SQL + _MERGE_OURS_SQL
 )
 
 
@@ -2085,6 +2239,7 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
         conn.execute("PRAGMA busy_timeout=30000")
         conn.execute("ATTACH DATABASE ? AS snap", (src_db,))
         _ensure_old_grid_fn(conn)
+        _ensure_spike_keys(conn)
         try:
             # `pairs` narrows the merge to known-changed series; `deadline` (monotonic)
             # aborts between chunks -- both for a store adoption's locked pass.

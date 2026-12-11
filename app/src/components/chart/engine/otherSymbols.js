@@ -1695,7 +1695,10 @@ export function resolveFormulaSymbols(def, ctx = {}) {
  *  decided (and named) by `resolveOtherSymbols`; this only saves the request. */
 export function fetchableOtherSymbols(def) {
   // ⭐ P0 — a formula document reads our store's tickers: every one is fetched.
-  if (def && !isPineOriginDoc(def)) {
+  // ⭐⭐ (2026-12-10) a RUNTIME document (`meta.lane === 'runtime'`) is a Pine script too: its `meta.otherSymbols` is the
+  // host translation's spelling table, read below like a Pine host document's
+  const runtimeDoc = !!(def && def.meta && def.meta.lane === 'runtime')
+  if (def && !isPineOriginDoc(def) && !runtimeDoc) {
     const vouched = formulaDataReadsOf(def)
     if (!vouched.length) return formulaOtherSymbols(def)
     return [...new Set([...formulaOtherSymbols(def), ...fetchableOtherSymbols(vouchedDataDoc(def, vouched))])].sort()

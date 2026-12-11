@@ -23,6 +23,19 @@
 //      them, the next press flips and opens there; a pan or zoom with no date set never sets one
 //   W14 (lane C, PR 2.1) no list: the hidden layer's CHART is the front's symbol at the habitual next timeframe, and a
 //      press of that timeframe on the widget shows that very layer, its chart not rendered for it
+//   W19 (2026-12-11) with the workspace's replay doors: a flip outside a replay renders neither layer's chart (the two layers
+//      hold the same controls); while a replay runs only the front chart holds them, and they move with a flip at once;
+//      a replay that starts or ends mid-way moves them at once; a chart that is not linked holds them as before; a custom
+//      timeframe (2h, 4h) the same
+//   W16 (2026-12-11) a board of four linked charts gives each its own hidden layer (the workspace's chart count); without
+//      the count, or on a device reporting 4 GB of memory or less, two of them, as before
+//   W17 (review of #4747, M1) two kept boards of 4 and 2 charts, switched A, B, A: each holds its own count's hidden charts
+//   W18 (review of #4747, M2) a board that grows from 4 charts to 5 gives two back; shrunk to 4 again, it takes them again
+//   W20 (2026-12-11) THE DEVICE'S COPY JOINS THE ROW AHEAD WHILE IT IS HIDDEN (bar store: a hidden layer is seen by nobody,
+//      persist `_seen`), after the layer drew the row and redrew it once (a gap started): the layer draws the joined copy at
+//      the next quiet moment (`promptChange`), and the arrow that follows flips to it, on the store's bars
+//   W21 (2026-12-11) a typed ticker named before Enter (the typed lanes: its held copy paints) moves the hidden layer off the
+//      row ahead, and Enter on it flips to that very layer
 //   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
 //      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
@@ -53,7 +66,7 @@ vi.mock('../../../utils/prefetchBars', () => ({
 
 // Every identity-bearing child reports the symbol IT was given, so a mixed
 // state is directly observable rather than inferred.
-const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), reports: [] }))
+const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), reports: [], joined: new Set() }))
 // The chart: shows its symbol, and like StockChart REPORTS each committed pass to its layer (chart/layerPaint.js) with the
 // bars the store gives its key at that commit, and publishes a date-nav API (a frame at the right edge, default zoom)
 vi.mock('../../../components/StockChart', async () => {
@@ -72,14 +85,18 @@ vi.mock('../../../components/StockChart', async () => {
       // time while its layer is hidden (forwardWhileCurrent)
       const vis = useContext(BVC)
       const [, bump] = useReducer((x) => x + 1, 0)
+      // (as useBarSnapshot's `promptChange`) the store's copy of the row turned the device's since this chart drew it
+      const drawn = useRef(null)
       useEffect(() => {
-        const f = forwardWhileCurrent(vis, () => bump())
+        const barsNow = () => renders.storeBars[`${latest.current.sym}@${latest.current.tf}`] ?? renders.storeBars[latest.current.sym]
+        const f = forwardWhileCurrent(vis, () => bump(), undefined, { promptChange: () => renders.joined.has(latest.current.sym) && drawn.current !== barsNow() })
         renders.feed.add(f.cb)
         return () => { renders.feed.delete(f.cb); f.stop() }
       }, [vis])
       useLayoutEffect(() => {
         const bars = renders.storeBars[`${sym}@${tf}`] ?? renders.storeBars[sym]
         renders.reports.push({ sym, bars })
+        drawn.current = bars
         report?.({ sym, tf, ext: false, bars, cutoff: replayCutoff || null, anchor: anchorWidth ? `${anchorDate}|${anchorWidth}` : null })
       })
       useLayoutEffect(() => { renders.mounts += 1; return () => { renders.unmounts += 1 } }, [])
@@ -149,6 +166,7 @@ vi.mock('../../../components/chart/useDateWindowWarm', () => ({ useDateWindowWar
 
 
 import ChartWidget from './ChartWidget'
+import { BoardChartsContext } from '../boardCharts'
 import { beginGroupSwitch, chartGroupKey } from '../../../hooks/handoffGroups'
 import { createGroupSymsStore } from '../groupSymsStore'
 import * as nf from '../../../components/chart/neighborFrames'
@@ -161,8 +179,11 @@ import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
 let setGroup = null
+// the workspace's replay doors (ChartsWorkspace), one set for the file: ChartWidget builds its replay controls from them
+const DOORS = Object.freeze({ stepReplayTo: () => {}, setReplayPlayId: () => {}, setReplaySpeed: () => {}, exitReplay: () => {}, startReplayAt: () => {},
+  replayPlayId: null, replaySpeed: 1 })
 let wrapStore = null
-function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false }) {
+function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false, doors = false, tf = 'D', many = 0, counted = true, count = null }) {
   const [store] = useState(() => createGroupSymsStore({ A: initial, B: null, C: null, D: null }))
   wrapStore = store
   const [groupSyms, setGroupSyms] = useState({ A: initial, B: null, C: null, D: null })
@@ -176,17 +197,25 @@ function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff
     aiSearchBus: { subscribe: () => () => {}, request: () => false },
     activeChartRef: { current: null },
     replayCutoff: cutoff,
-  }), [scoped, store, groupSyms, cutoff])
+    ...(doors ? DOORS : {}),
+  }), [scoped, store, groupSyms, cutoff, doors])
   return (
     <MemoryRouter>
       <WorkspaceContext.Provider value={value}>
-        {board ? (
+        {board && many ? (
+          <BoardVisibilityContext.Provider value={board}>
+            <BoardChartsContext.Provider value={counted ? (count ?? many) : null}>
+              {Array.from({ length: many }, (_, i) => <ChartWidget key={i} color="A" opts={{ tf: 'D' }} />)}
+            </BoardChartsContext.Provider>
+          </BoardVisibilityContext.Provider>
+        ) : board ? (
           <BoardVisibilityContext.Provider value={board}>
             <Profiler id="widget" onRender={() => { log?.push('widget') }}>
-              <ChartWidget color="A" opts={{ tf: 'D' }} />
+              <ChartWidget color="A" opts={{ tf }} />
             </Profiler>
           </BoardVisibilityContext.Provider>
-        ) : (<><ChartWidget color="A" opts={{ tf: 'D' }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
+        ) : many ? (<BoardChartsContext.Provider value={counted ? (count ?? many) : null}>{Array.from({ length: many }, (_, i) => <ChartWidget key={i} color="A" opts={{ tf: 'D' }} />)}</BoardChartsContext.Provider>)
+          : (<><ChartWidget color="A" opts={{ tf }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
       </WorkspaceContext.Provider>
     </MemoryRouter>
   )
@@ -220,10 +249,113 @@ beforeEach(() => {
   for (const k of Object.keys(renders.props)) delete renders.props[k]
   renders.meta = null
   renders.reports.length = 0
+  renders.joined.clear()
 })
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
   dbm.__setDoubleBufferForTests(null); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferStoreForTests(null)
+})
+
+const latestProps = (sym) => (renders.props[sym] || []).at(-1) || null
+const ctlOf = (sym) => latestProps(sym)?.replayControls ?? null
+test('W19 a flip outside a replay renders neither chart: both layers hold the same replay controls', async () => {
+  render(<Wrap doors />)
+  await settle()
+  expect(symIn(layer('shadow'))).toBe('BBB')
+  expect(ctlOf('AAA'), 'NON-VACUITY: the workspace offers replay').not.toBe(null)
+  expect(ctlOf('BBB')).toBe(ctlOf('AAA'))
+  const before = { ...renders.bySym }
+  act(() => { setGroup('BBB') })
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips).toBe(1)
+  expect(renders.bySym.BBB, `the flip rendered the chart shown: ${changedProps('BBB')}`).toBe(before.BBB)
+  expect(renders.bySym.AAA, `the flip rendered the chart hidden: ${changedProps('AAA')}`).toBe(before.AAA)
+})
+
+test('W19b while a replay runs only the front chart holds the controls; they move with the flip, at once', async () => {
+  render(<Wrap doors cutoff="2006-03-15" />)
+  await settle()
+  expect(symIn(layer('shadow'))).toBe('BBB')
+  expect([ctlOf('AAA') !== null, ctlOf('BBB')]).toEqual([true, null])
+  act(() => { setGroup('BBB') })
+  expect(dbm.doubleBufferStats().flips).toBe(1)
+  expect([ctlOf('BBB') !== null, ctlOf('AAA')], 'in the flip itself').toEqual([true, null])
+})
+
+test('W19c a replay that starts, then ends, with a hidden layer set: the controls move at once', async () => {
+  const { rerender } = render(<Wrap doors />)
+  await settle()
+  expect(symIn(layer('shadow'))).toBe('BBB')
+  rerender(<Wrap doors cutoff="2006-03-15" />)
+  expect([ctlOf('AAA') !== null, ctlOf('BBB')], 'the replay started: the hidden one lets go').toEqual([true, null])
+  rerender(<Wrap doors />)
+  expect(ctlOf('AAA') !== null && ctlOf('BBB') === ctlOf('AAA'), 'the replay ended: both hold them').toBe(true)
+})
+
+test('W19d a chart that is not linked holds the controls, in a replay and out of one', async () => {
+  const { rerender } = render(<Wrap doors scoped={false} />)
+  await settle()
+  expect(document.querySelector('[data-double-buffer]')).toBe(null)
+  expect(ctlOf('AAA')).not.toBe(null)
+  rerender(<Wrap doors scoped={false} cutoff="2006-03-15" />)
+  expect(ctlOf('AAA')).not.toBe(null)
+})
+
+test('W19e a custom timeframe (2h, 4h): the two layers hold the same controls outside a replay, the front alone in one', async () => {
+  for (const tf of ['120', '240']) {
+    const { rerender, unmount } = render(<Wrap doors tf={tf} />)
+    await settle()
+    expect(String(latestProps('AAA')?.tf), 'NON-VACUITY: the chart is on the custom timeframe').toBe(tf)
+    expect(latestProps('BBB'), 'NON-VACUITY: a hidden layer').not.toBe(null)
+    expect(ctlOf('BBB')).toBe(ctlOf('AAA'))
+    rerender(<Wrap doors tf={tf} cutoff="2006-03-15" />)
+    expect([ctlOf('AAA') !== null, ctlOf('BBB')]).toEqual([true, null])
+    unmount()
+    for (const k of Object.keys(renders.props)) delete renders.props[k]
+  }
+})
+
+const shadowsShown = () => document.querySelectorAll('[data-db-layer="shadow"]').length
+test("W16 four linked charts: four hidden layers; without the board's count, or on a 4 GB device, two", async () => {
+  const one = async (props, expected, why) => {
+    const { unmount } = render(<Wrap many={4} {...props} />)
+    for (let k = 0; k < 10; k++) await settle(500)   // (each hidden layer is set to its row in a lane of its own, one after another)
+    expect(document.querySelectorAll('[data-db-layer="front"]').length, 'NON-VACUITY: four charts').toBe(4)
+    expect(dbm.shadowsHeld(wrapStore), why).toBe(expected)
+    expect(shadowsShown(), `${why} (hidden layers on the page)`).toBe(expected)
+    unmount()
+  }
+  await one({}, 4, 'a board of four charts: each its own hidden layer')
+  await one({ counted: false }, 2, 'CONTROL no count from the workspace: the old two')
+  vi.stubGlobal('navigator', { ...globalThis.navigator, deviceMemory: 4 })
+  try { await one({}, 2, 'a device reporting 4 GB: the old two') } finally { vi.unstubAllGlobals(); vi.stubGlobal('requestIdleCallback', undefined) }
+})
+
+const held = (board) => dbm.shadowsHeld(board)
+test('W17 (review of #4747, M1) boards of 4 and 2 charts switched A, B, A: each holds its own count, the return included', async () => {
+  const A = createBoardVisibility({ layer: true }), B = createBoardVisibility({ layer: true })
+  B.set('hidden')
+  render(<><Wrap board={A} many={4} /><Wrap board={B} many={2} initial="BBB" /></>)
+  await settle()
+  expect([held(A), held(B)]).toEqual([4, 0])
+  act(() => { A.set('hidden'); B.set('visible') })        // the switch, as the workspace makes it (in the click)
+  expect([held(A), held(B)]).toEqual([0, 2])
+  act(() => { B.set('hidden'); A.set('visible') })        // ...and back: A takes four again, never B's two
+  expect([held(A), held(B)]).toEqual([4, 0])
+  await settle()
+})
+
+test('W18 (review of #4747, M2) a board grown from 4 charts to 5 gives two back; shrunk to 4 again, takes them again', async () => {
+  const A = createBoardVisibility({ layer: true })
+  const { rerender } = render(<Wrap board={A} many={4} />)
+  await settle()
+  expect(held(A), 'NON-VACUITY: four held').toBe(4)
+  rerender(<Wrap board={A} many={5} />)
+  await settle()
+  expect(held(A), 'five charts: the old two').toBe(2)
+  rerender(<Wrap board={A} many={4} />)
+  await settle()
+  expect(held(A), 'four again: four').toBe(4)
 })
 
 test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead (hidden, inert); no scope, no slot', async () => {
@@ -363,6 +495,47 @@ test('W3b stale, its re-render waiting: the press runs nothing, refuses, and the
   expect(symIn(frontEl)).toBe('BBB')
   const lastBBB = [...renders.reports].reverse().find((r) => r.sym === 'BBB')
   expect(lastBBB?.bars, 'the front pane drew other bars than the store gives the row now').toBe(renders.storeBars.BBB)
+})
+
+test('W20 the device copy joins the hidden row ahead: the layer draws it at once and the arrow still flips', async () => {
+  render(<Wrap />)
+  await settle()
+  const shadowEl = layer('shadow')
+  expect(symIn(shadowEl), 'NON-VACUITY: the shadow holds the row ahead').toBe('BBB')
+  const lastBBB = () => [...renders.reports].reverse().find((r) => r.sym === 'BBB')?.bars ?? null
+  // a change it drew (the lake's rows, the hydrate's): that re-render started the gap
+  renders.storeBars.BBB = Object.freeze(['BBB', 2])
+  for (const cb of [...renders.feed]) cb()
+  await settle(50)
+  expect(lastBBB(), 'NON-VACUITY: the shadow redrew the change (a gap runs)').toBe(renders.storeBars.BBB)
+  // the device's copy joins the saved one
+  renders.storeBars.BBB = Object.freeze(['BBB', 'device'])
+  renders.joined.add('BBB')
+  for (const cb of [...renders.feed]) cb()
+  await settle(30)
+  expect(lastBBB(), 'the joined copy is drawn at the next quiet moment, not after the gap').toBe(renders.storeBars.BBB)
+  act(() => { beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB'); setGroup('BBB') })
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips, 'the arrow flipped').toBe(1)
+  expect(dbm.doubleBufferStats().why.stale ?? 0).toBe(0)
+  expect(layer('front')).toBe(shadowEl)
+  expect(symIn(shadowEl)).toBe('BBB')
+  expect(lastBBB(), "on the store's bars: the device's copy").toBe(renders.storeBars.BBB)
+})
+
+test('W21 a typed ticker named before Enter takes the hidden layer, and Enter flips to it', async () => {
+  render(<Wrap />)
+  await settle()
+  expect(symIn(layer('shadow')), 'NON-VACUITY: the shadow holds the row ahead').toBe('BBB')
+  act(() => { nf.publishTypedNext('AAA', 'CCC') })     // the typed lane names CCC (ChartPane: its held copy paints)
+  await settle()
+  const shadowEl = layer('shadow')
+  expect(symIn(shadowEl), 'the typed name did not take the hidden layer').toBe('CCC')
+  act(() => { beginGroupSwitch(wrapStore, chartGroupKey('A'), 'CCC'); setGroup('CCC') })
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips, 'Enter did not flip').toBe(1)
+  expect(layer('front')).toBe(shadowEl)
+  expect(symIn(layer('front'))).toBe('CCC')
 })
 
 test('W3c a stale shadow with no waiting re-render keeps the normal switch', async () => {

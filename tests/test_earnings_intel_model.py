@@ -64,6 +64,10 @@ def stub(monkeypatch):
     monkeypatch.setattr(et, "_forward_quarters", lambda sym, limit, *a, **kw: k.forward)
     import api.services.annual_financials as af
     monkeypatch.setattr(af, "get_annual_financials", lambda sym, **kw: k.annual)
+    # The fixture's untouched quarters carry a token $1 of sales, so a named quarter reads as a
+    # billionfold unit slip; that check has its own tests (test_earnings_sec.py).
+    import api.services.earnings_sec as es
+    monkeypatch.setattr(es, "slips", lambda *a, **kw: None)
     return k
 
 
@@ -504,7 +508,7 @@ class TestDegradation:
         out = ei._build("MU")
         assert out["meta"]["actuals_source"] == "fmp-statement"
         stub.statements["meta"]["source"] = "Yahoo Finance"
-        assert ei._build("MU")["meta"]["actuals_source"] == "yfinance-statement"
+        assert ei._build("MU")["meta"]["actuals_source"] is None      # Yahoo is never used (register T-73)
 
     def test_provider_failure_does_not_break_the_payload(self, stub, monkeypatch):
         import api.services.earnings_estimates as ee

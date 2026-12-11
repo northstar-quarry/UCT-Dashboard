@@ -1,0 +1,200 @@
+"""⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: a picture build is drawn and put next to the member's picture.
+
+Round 4 measured that rule text alone does not change what the model builds (fills that switch colour, parts the
+picture does not show, one side of a bull / bear pair). So the build is LOOKED AT: after it passes its own checks, it
+is run on the chart's own bars by the engine its own self-check uses (a JavaScript build in the sandbox,
+`script_server_lane.run`; a Pine build through the door-verify bundle, `door_verify_engine.run`), drawn
+(`picture_render.render_png`), and ONE vision call compares the member's picture with that render and lists the concrete visual differences. The list goes
+to the one repair (`definition_conversation.picture_review`); when the turn still has room, the repaired build is
+compared too and the better of the two (by the comparer's score) is kept.
+
+* FLAGGED (`PICTURE_RENDER_COMPARE`, on unless "0"), recorded in the trace (`picture_compare`), never said to the member.
+* BOUNDED: skipped when fewer than `MIN_LEFT_S` seconds remain in the turn; its own timeout is capped to the time left.
+* The picture is the member's (already through `picture_content`'s gates); the render lives in memory for this call
+  and is never stored or logged. Charged in the turn's ledger like every call.
+* What the self-check engines run here alone: a JavaScript build without other-symbol / timeframe / data reads, a Pine
+  build the chart door computes on its host lane and that draws no objects (that engine answers neither colours nor
+  where a box, line, label or table is: the comparer is told to leave colours out, and a drawing script is not compared).
+Never raises: None when it cannot compare."""
+from __future__ import annotations
+
+import base64
+import logging
+import os
+import re
+import time
+from typing import Any, Dict, List, Mapping, Optional
+
+logger = logging.getLogger(__name__)
+
+FLAG = "PICTURE_RENDER_COMPARE"
+MIN_LEFT_S = 25.0
+COMPARE_TIMEOUT_S = 25.0
+COMPARE_MAX_TOKENS = 600
+COMPARE_EFFORT = "low"
+TOOL_NAME = "list_visual_differences"
+DIFFS_MAX = 6
+DIFF_CHARS = 160
+
+
+def enabled() -> bool:
+    return os.environ.get(FLAG, "1").strip() != "0"
+
+
+def tool() -> Dict[str, Any]:
+    return {"name": TOOL_NAME,
+            "description": "The concrete visual differences between the member's indicator picture and UCT's render.",
+            "input_schema": {"type": "object", "additionalProperties": False, "required": ["differences", "score"],
+                             "properties": {
+                                 "differences": {"type": "array", "maxItems": DIFFS_MAX,
+                                                 "items": {"type": "string", "maxLength": DIFF_CHARS}},
+                                 "score": {"type": "integer", "minimum": 0, "maximum": 100,
+                                           "description": "how closely the render matches the picture's indicator, "
+                                                          "out of 100"}}}}
+
+
+SYSTEM = ("You compare two pictures of a trading indicator: FIRST the member's picture (the target), SECOND UCT's render "
+          "of its rebuild on other bars (other symbol, other dates, other prices: ignore the candles, prices and dates). "
+          "List the concrete visual differences in the INDICATOR, most important first, each one short sentence that "
+          "says what to change: a part missing, a part the target does not have, a wrong colour, a fill that should "
+          "switch colour (and when), one side of a bull / bear pair drawn without the other, labels or boxes in the "
+          "wrong place or of the wrong extent, a series in the wrong pane. Never name an author, a brand or a product. "
+          "Score how closely the render matches the target's indicator, out of 100; be strict.")
+
+
+#: a render whose engine does not answer with colours (the Pine lane's door-verify bundle): colours are not compared
+NO_COLOURS = " The render's colours are placeholders: list no colour difference."
+
+
+#: a Pine script that draws objects: the door-verify bundle answers how many, never where, so its render would show
+#: none of them and the comparer would call every one missing. Not compared.
+_PINE_DRAWS = re.compile(r"\b(?:box|line|label|table|polyline|linefill)\.new\s*\(")
+
+
+def _bars(chart: Any) -> tuple:
+    """``(bars, (sym, tf) or None)``: the chart's own bars, or the sandbox's probe bars when there is no chart."""
+    from api.services import door_self_verify as dsv
+    from api.services import script_js_conversation as sjs
+    where = dsv.chart_of(chart)
+    bars = dsv.read_bars(*where) if where else []
+    return (bars, where) if len(bars) >= 30 else (sjs._probe_bars(260), None)
+
+
+def _run(result: Mapping[str, Any], chart: Any) -> Optional[Dict[str, Any]]:
+    """The build run as its self-check runs it: ``{bars, meta, columns, drawings, colours}``, or None."""
+    from api.services import script_js_conversation as sjs
+    from api.services import script_server_lane as ssl
+    script = result.get("script") if isinstance(result, Mapping) else None
+    if not isinstance(script, Mapping):
+        return None
+    if result.get("turn") == "js":
+        source = script.get("source")
+        if not isinstance(source, str) or not ssl.available():
+            return None
+        if sjs.declared_data(source) or sjs.declared_symbols(source) or sjs.declared_timeframes(source):
+            return None
+        bars, _ = _bars(chart)
+        try:
+            run = ssl.run(source, bars, raw_drawings=True)
+        except ssl.ScriptRefused:
+            return None
+        return {"bars": bars, "meta": run.get("meta") or {}, "columns": run.get("columns") or {},
+                "drawings": run.get("drawings_raw"), "colours": True}
+    source = script.get("pine")
+    from api.services import door_verify_engine as dve
+    if not isinstance(source, str) or not source.strip() or _PINE_DRAWS.search(source) or not dve.available():
+        return None                                    # (the bundle answers a drawing's count, never where it is)
+    bars, where = _bars(chart)
+    if where is None:
+        return None                                    # the chart door computes on a chart's own bars only
+    answer = dve.run({"lane": "pine", "source": source, "bars": dve.chart_bars(bars), "sym": where[0],
+                      "tf": where[1], "cut": 0})
+    if not answer or not answer.get("ok"):
+        return None
+    meta = dict(answer.get("meta") or {})
+    if meta.get("pane") == "pane":
+        meta["pane"] = "own"                           # the bundle's word for a pane of its own
+    return {"bars": bars, "meta": meta, "columns": answer.get("columns") or {}, "drawings": None, "colours": False}
+
+
+def _render(result: Mapping[str, Any], chart: Any) -> Optional[tuple]:
+    """``(png, colours_known)`` for this build on the chart's bars, or None."""
+    from api.services import picture_render
+    run = _run(result, chart)
+    if run is None:
+        return None
+    png = picture_render.render_png(run["bars"], run["meta"], run["columns"], run["drawings"])
+    return (png, run["colours"]) if png else None
+
+
+def compare(picture: Mapping[str, str], result: Any, chart: Any, *, user_id: Any, cap_usd: float,
+            calls: List[Dict[str, Any]], trace: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """``{"differences": [str], "score": int}`` for this build against the member's picture, or None (off, no room,
+    not renderable, the cap, a failed call)."""
+    try:
+        if not enabled() or not isinstance(result, Mapping) or not isinstance(picture, Mapping):
+            return None
+        from api.services import definition_conversation as dconv
+        left = dconv.turn_seconds_left()
+        if left is not None and left < MIN_LEFT_S:
+            trace["picture_compare_skipped"] = "time"
+            return None
+        started = time.monotonic()
+        drawn = _render(result, chart)
+        if not drawn:
+            trace["picture_compare_skipped"] = "render"
+            return None
+        from api.services.catalyst import cost_guard
+        from api.services import definition_concierge as dc
+        market_date = dc._market_date()
+        if not cost_guard.may_member_spend(market_date) or dc.spend_for(user_id, market_date) >= cap_usd:
+            trace["picture_compare_skipped"] = "cap"
+            return None
+        from api.services.engine import _get_anthropic_client
+        left = dconv.turn_seconds_left()
+        timeout = COMPARE_TIMEOUT_S if left is None else max(3.0, min(COMPARE_TIMEOUT_S, left - dconv.TURN_MARGIN_S))
+        client = _get_anthropic_client().with_options(max_retries=0, timeout=timeout)
+        effort = {"output_config": {"effort": COMPARE_EFFORT}} if dc.door_effort_kwargs() else {}
+        png, colours = drawn
+        ask = "First: the target picture. Second: UCT's render. List the differences." + ("" if colours else NO_COLOURS)
+        content = dconv.picture_content(picture, ask)     # the member's picture first, as every picture call sends it
+        content.insert(1, {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                       "data": base64.b64encode(png).decode("ascii")}})
+        call_started = time.monotonic()
+        try:
+            msg = client.messages.create(model=dc.MODEL, max_tokens=COMPARE_MAX_TOKENS, system=SYSTEM, tools=[tool()],
+                                         tool_choice={"type": "tool", "name": TOOL_NAME},
+                                         messages=[{"role": "user", "content": content}], **effort)
+        finally:
+            dconv.note_call_seconds(time.monotonic() - call_started)
+        usage = getattr(msg, "usage", None)
+        ins = int(getattr(usage, "input_tokens", 0) or 0)
+        outs = int(getattr(usage, "output_tokens", 0) or 0)
+        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, ins, outs)
+        dc._record_spend(user_id, market_date, spent)
+        calls.append({"input_tokens": ins, "output_tokens": outs, "cache_read_tokens": 0, "cache_creation_tokens": 0,
+                      "usd": round(spent, 6), "picture_compare": True})
+        got = next((getattr(b, "input", None) for b in (getattr(msg, "content", None) or [])
+                    if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == TOOL_NAME), None)
+        if not isinstance(got, Mapping):
+            trace["picture_compare_skipped"] = "unread"
+            return None
+        diffs = [re.sub(r"\s+", " ", str(d)).strip()[:DIFF_CHARS] for d in got.get("differences") or []
+                 if isinstance(d, str) and d.strip()][:DIFFS_MAX]
+        score = got.get("score")
+        score = int(score) if isinstance(score, (int, float)) and 0 <= score <= 100 else None
+        trace.setdefault("picture_compare", []).append(
+            {"differences": len(diffs), "score": score, "seconds": round(time.monotonic() - started, 2)})
+        return {"differences": diffs, "score": score}
+    except Exception as exc:                           # noqa: BLE001 -- the build stands as it was
+        logger.warning("[converse:picture] compare failed: %s", type(exc).__name__)
+        trace["picture_compare_skipped"] = "failed"
+        return None
+
+
+def findings(diff: Optional[Mapping[str, Any]]) -> List[str]:
+    """The differences as repair findings ("" never)."""
+    if not isinstance(diff, Mapping):
+        return []
+    items = [d for d in diff.get("differences") or [] if isinstance(d, str) and d]
+    return ["side by side with the member's picture, UCT's render of it differs: " + "; ".join(items)] if items else []

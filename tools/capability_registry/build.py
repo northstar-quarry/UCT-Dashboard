@@ -199,7 +199,8 @@ def drawing_topics() -> List[Dict[str, Any]]:
          "js": _cell(YES if h["polyline"] else LIMITED, "no polyline primitive: chained bar.line segments draw one"),
          "pine": _cell(YES if "obj:polyline" in adm else NO, "polyline.new is not admitted on this runtime")},
         {"id": "fills", "feature": "a fill between two series",
-         "words": r"\bfills?\b|\bshade\s+between\b|\bclouds?\b",
+         "words": r"(?<!\byour\s)\bfills?\b(?!['’]?\s+(?:prices?|of\s+(?:your|the)\s+(?:orders?|trades?)))"
+                  r"|\bshade\s+between\b|\bclouds?\b",   # (2026-12-11) a trader's fills ("your fills' prices") are not a fill
          "formula": _cell(YES if "set_fill" in f["ops"] else NO,
                           "set_fill between two outputs" + (", two colours by which side is above"
                                                             if f["conditional_fill"] else "")
