@@ -145,7 +145,8 @@ only when the origin marked the answer `immutable` with a positive max-age, 200,
 otherwise), for at most a day (date-keyed packs) or 30 days (the content-keyed earnings pack). ⛔ The member's miss
 answer is the origin's, streamed UNTOUCHED (never teed or read: a tee buffered a whole decoded shard, est. 6-9 MB, per
 miss); the copy is filled AFTER it (`waitUntil`) from a second origin read piped straight into the Cache API, ONE fill per
-key per isolate (`X-Pack-Edge: miss-fill`, `miss-filling` while one runs). The copy is decoded content served without
+key per isolate (`X-Pack-Edge: miss-fill`, `miss-filling` while one runs), read with that member's own session (never the
+edge cookie or service header) and aborted after 10 s (`FILL_TIMEOUT_MS`), so its key is always released. The copy is decoded content served without
 Content-Encoding (Cloudflare compresses JSON for the browser); a hit's browser gets the origin's own Cache-Control. A
 Range read or a percent-escaped shard path is not a shard: the origin's, untouched, never kept. Anything else (anonymous, lapsed or forged token, non-GET) goes to the origin uncached (`X-Pack-Edge:
 origin`): its own gate answers. Manifests, `changed` and the admin boards pass through untouched. The earnings pack is
