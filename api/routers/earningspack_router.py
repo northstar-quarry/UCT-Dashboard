@@ -3,6 +3,7 @@
   GET /api/earningspack/manifest          which version and shards exist ({"available": false}
                                           until the worker has published one). Short cache.
   GET /api/earningspack/changed           companies whose numbers moved since the pack was built.
+  GET /api/earningspack/coverage          ADMIN: tonight's coverage report and its history.
   GET /api/earningspack/{version}/{idx}   one gzipped shard. IMMUTABLE: the version is a hash of
                                           what is in it, so a browser never asks twice.
 
@@ -16,7 +17,8 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from api.bars_auth import require_bars_access
-from api.services import data_sync, earnings_flash, earnings_live, earnings_pack
+from api.middleware.auth_middleware import require_admin
+from api.services import data_sync, earnings_coverage, earnings_flash, earnings_live, earnings_pack
 
 router = APIRouter(prefix="/api/earningspack", tags=["earningspack"])
 
@@ -50,6 +52,12 @@ def manifest(_access: dict = Depends(require_bars_access)):
         with _lock:
             _manifest.update(at=time.monotonic(), body=body)
     return Response(content=body, media_type="application/json", headers=_MANIFEST_HEADERS)
+
+
+@router.get("/coverage")
+def coverage(_admin: dict = Depends(require_admin)):
+    """Every company complete, noted or missing with its reason; the totals day by day."""
+    return Response(json.dumps(earnings_coverage.current()), media_type="application/json", headers=_NO_CACHE)
 
 
 @router.get("/changed")
