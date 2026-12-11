@@ -31,7 +31,8 @@ import useDeviceAdmission, { devicePaintsWhole } from './useDeviceAdmission'
 import { parseLayoutId, LAYOUTS } from './gridLayouts'
 import { createSpike, SPIKE_SYMS } from './gridSpike'
 import { makePeerFiller } from './peerFill'
-import { makeGridWarmer } from './gridWarm'
+import { makeGridWarmer, GRID_WARM_REST_MS } from './gridWarm'
+import useWorkedCellWarm from './useWorkedCellWarm'
 import { prefetchGridWarm } from '../../../utils/barsWarm'
 import { fetchPeers, fetchGroupTop, fetchGroups } from './groupsApi'
 import { switchGroup } from './gridGroupActions'
@@ -348,6 +349,10 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     }
   }, [mountedIds, cells, release])
 
+  // ⭐ (2026-12-10) the cell being worked in: its other timeframes are read before one is pressed (useWorkedCellWarm)
+  const viewExtRef = useRef(true)   // the extended-hours setting the cells draw with (all of them: the main chart's)
+  useWorkedCellWarm({ cell: cells[activeIdx], shownRef, extRef: viewExtRef, enabled: hydrated && !spikeActive })
+
   // Spike instrumentation: stamp mountAt when the queue actually admits a
   // cell's chart (post-commit, so the cell's DOM node exists for the
   // first-canvas MutationObserver).
@@ -406,7 +411,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const firstPaintSettled = cells.every(c => !c.sym || mountedIds.has(`${c.id}::${c.sym}`))
   useEffect(() => {
     if (!gridWarmEnabled) return undefined
-    gridWarmer.maybeWarm(gridSyms, hydrated && firstPaintSettled)
+    // ⭐ (2026-12-10) ...once the grid rests: a press's own cell reads its timeframes first (useWorkedCellWarm)
+    const rest = setTimeout(() => gridWarmer.maybeWarm(gridSyms, hydrated && firstPaintSettled), GRID_WARM_REST_MS)
     // Re-warm periodically so a board left open past IDB's ~26h intraday-eviction
     // window (e.g. Fri close → Mon open) re-warms evicted TFs. reset() drops the
     // content-key so the same sym set warms again; the interval closure holds the
@@ -417,7 +423,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
       gridWarmer.reset()
       gridWarmer.maybeWarm(gridSyms, hydrated && firstPaintSettled)
     }, 2 * 60 * 60 * 1000)
-    return () => clearInterval(id)
+    return () => { clearTimeout(rest); clearInterval(id) }
   }, [gridWarmer, gridWarmEnabled, gridSyms, hydrated, firstPaintSettled])
 
   // ── Group meta (Groups mode): the current group's display name + universe
@@ -563,6 +569,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
                 chartApiById={spikeActive ? null : chartApiById}
                 onAgentChange={onAgentChangeFns[i]}
                 groupsActive={groupsActive}
+                viewExtRef={viewExtRef}
                 deepWarm={gridWarmEnabled && maxId === cell.id}
               />
             </div>

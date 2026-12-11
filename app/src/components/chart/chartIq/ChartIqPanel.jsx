@@ -8,11 +8,14 @@
 // trade plan, lenses, thesis, card table, watches, base checklist, engine switch and market lines are gone (BUILD-PLAN §4).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
-import { AREAS, STYLE, SENS_LEVELS, conceptKinds, levelOf, offKinds, saveAreas, readLine, visibleIds } from './chartIqPlan'
+import { AREAS, STYLE, SENS_DEFAULT, SENS_LEVELS, conceptKinds, levelOf, offKinds, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
 import ChartIqContextStrip, { contextItems } from './ChartIqContextStrip'
 import ChartIqFactsRow, { factItems } from './ChartIqFactsRow'
 import ChartIqTonight from './ChartIqTonight'
+import ChoiceMenu from '../ChoiceMenu'
+import css from './ChartIqSwitches.module.css'
+import Switch from '../../ui/Switch'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
 import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
 import { modalLayerOpen } from '../../../lib/topLayer'
@@ -20,7 +23,7 @@ import { modalLayerOpen } from '../../../lib/topLayer'
 // The endpoint keeps its votes (api/services/chart_iq/feedback.py VOTES); the words a member sees are Yes / Partly / No.
 export const VOTES = [['useful', 'Yes'], ['partly', 'Partly'], ['noise', 'No']]
 
-const gold = 'var(--gold, #e3b341)'
+const gold = 'var(--ut-gold, #c9a84c)'
 const sub = { color: 'var(--text-muted, #8b949e)', fontSize: 11 }
 const srOnly = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0,0,0,0)', whiteSpace: 'nowrap', border: 0 }
 
@@ -136,8 +139,8 @@ export function AreaGlyph({ id }) {
     candle: <><path d="M 6 4 L 3 10 L 9 10 Z" fill={STYLE.candle_mark.bull} /><path d="M 16 8 L 13 2 L 19 2 Z" fill={STYLE.candle_mark.bear} /></>,
     cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ma.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.bull} fill="none" strokeWidth="1" /></>,
     gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.untagged.fill} fillOpacity="0.35" /></>,
-    // r19 B3: a pink anchored VWAP curve over a long-dashed weekly level
-    // r19 B7: an amber diamond (a named setup / signal at its bar)
+    // r19 B3: an anchored VWAP curve over a long-dashed weekly level
+    // r19 B7: a diamond (a named setup / signal at its bar)
     concepts: <><path d="M 11 2 L 16 7 L 11 12 L 6 7 Z" fill={STYLE.concepts.bull} /></>,
     ref: <><path d="M 1 10 C 6 9 9 4 13 4 S 19 3 21 2" fill="none" stroke={STYLE.ref.avwap_event} strokeWidth="1.3" /><line x1="1" y1="11" x2="21" y2="11" stroke={STYLE.sr.support} strokeWidth="1.1" strokeDasharray="4 2" /></>,
   }[id]
@@ -146,8 +149,8 @@ export function AreaGlyph({ id }) {
 
 export const KEY = [
   'R / S tag: a price that turned the stock at least twice. Red above, green below.',
-  'Blue line: a trendline touched at least 3 times. Two parallel lines: a channel. Dashed: just broken.',
-  'Violet outline: the current pattern. Gold dashed: its pivot (the breakout price). Gold triangle: a setup.',
+  'Grey line: a trendline touched at least 3 times. Two parallel lines: a channel. Dashed: just broken.',
+  'Light grey outline: the current pattern (red when it is bearish). Gold dashed: its pivot (the breakout price). Gold triangle: a setup.',
   'Green triangle under a bar: a bullish candle. Red over a bar: a bearish one. White outline: the latest candle.',
   'Grey lines: the 10 and 20 EMAs. Arrows: the turns in the cycle.',
   'Grey band: an unfilled gap. It shrinks as price fills it.',
@@ -167,13 +170,13 @@ export const KEY = [
   "Far over 200-day: the first close 70%+ over the 200-day in the current run, with its peak. Late-stage base: the 3rd base or later of the advance; the count restarts when a base undercuts the prior base's low or after a 15%+ market drop.",
   'Level 3 shows at most one of these (the strongest recent one, also said in the fact row); levels 4-5 show the rest. Pivot card "Life": forming, actionable (within 5% under the pivot), triggered, working, extended, failed or expired, each with its date. S/R cards: how many times a level was tested and when it was last touched.',
   // r19 B3 (v6.20): reference lines, their own switch "AVWAP & weekly levels"
-  'Pink curve: the anchored VWAP from the latest PEG / ER Gapper / HVE day (the volume-weighted average price of every session since). Teal curve: the anchored VWAP from the 52-week high while price is 8%+ under it, else from the base low (or the undercut low when that low took out an earlier one and price came back). The card says the anchor and its date.',
+  'Blue curve: the anchored VWAP from the latest PEG / ER Gapper / HVE day (the volume-weighted average price of every session since). Grey curve: the anchored VWAP from the 52-week high while price is 8%+ under it, else from the base low (or the undercut low when that low took out an earlier one and price came back). The card says the anchor and its date.',
   'AVWAP reclaim: when price lost an AVWAP in the last 10 sessions and sits just under it, a close back over it is the call (the chart’s levels card names it). Long-dashed red / green line tagged "W R" / "W S": a weekly swing high / low no weekly close has gone through, anchored on the day that made it.',
   'An S/R tag ending in "· W" is also a weekly swing level; "· POC" is the most traded price of the last year and "· VP" another high-volume shelf (volume by price, as the chart volume profile reads it). Level 1-2 show the AVWAPs, 3 adds one weekly level, 4 the other.',
   // r19 B6 + B7 (v6.22): level 5 sees everything; the named setups and signals switch
   'Patterns at level 5: every shape the engine found, not only the current one and the runner-up (older and weaker shapes included).',
-  'Amber diamond (Setups & signals): a setup the traders name, on its bar. MA pullback (a tag of the 8 / 21 EMA or 50-day in an uptrend that closes back over it), Launch pad (price sitting on the 8, 21 and 50, bunched and turning up), MA reclaim (the first close over the 50- or 200-day after 10+ closes under, on volume), Higher low d1 / d2, Go signal, Volume dry-up, Stage 1 base.',
-  'IBD / Market School signals in the same switch: Power trend (the low over the 21 EMA 10 sessions and the 21 EMA over a rising 50-day; it ends when the 21 crosses under the 50), Shakeout +3, DR buyback (a downside reversal bought back over its high), Stalling (coral, near the high: up under 0.5% on higher volume, closing low). Each has its own tick box: untick to hide it.',
+  'Green diamond (Setups & signals): a setup the traders name, on its bar (red: a warning signal). MA pullback (a tag of the 8 / 21 EMA or 50-day in an uptrend that closes back over it), Launch pad (price sitting on the 8, 21 and 50, bunched and turning up), MA reclaim (the first close over the 50- or 200-day after 10+ closes under, on volume), Higher low d1 / d2, Go signal, Volume dry-up, Stage 1 base.',
+  'IBD / Market School signals in the same switch: Power trend (the low over the 21 EMA 10 sessions and the 21 EMA over a rising 50-day; it ends when the 21 crosses under the 50), Shakeout +3, DR buyback (a downside reversal bought back over its high), Stalling (red diamond, near the high: up under 0.5% on higher volume, closing low). Each has its own tick box: untick to hide it.',
   // r19 B4 (v6.21): context chips from the platform's own sources
   "Blue dot in the context line: the RS line (the close over SPY's close) made a 52-week high, dated when it was not today; 'before price' when price had not reached its own high. 'Price high, RS line 4.1% under': price closed at a 52-week high while the RS line stayed under its own.",
   "Group chip: the industry's rank among all industries (GRPS) and its change over 4 weeks; its hover gives the members over their 50- and 200-day. 'Leaders setting up': members with an RS rating of 80+ just under a Chart IQ trigger tonight.",
@@ -182,38 +185,25 @@ export const KEY = [
 
 const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }
 
-/** The words on the level control: Off, then 1 (only the strongest marks) to 5 (everything the engine finds). */
+/** The words on an area's level (Fine-tune): Off, then 1 (only the strongest marks) to 5 (everything the engine finds). */
 export const LEVEL_WORDS = ['Off', ...Array.from({ length: SENS_LEVELS }, (_, i) => String(i + 1))]
+export const LEVEL_OPTIONS = LEVEL_WORDS.map((w, v) => ({ value: v, label: v ? `Level ${w}` : 'Off' }))
 
-/** One area's level: a segmented Off | 1 | 2 | 3 | 4 | 5 radio group (44 px targets in the phone sheet). Arrow keys
- * step the level. */
-export function SensControl({ id, label, level, onPick, sheet = false, labelId }) {
-  const h = sheet ? 44 : 24
-  const step = (e) => {
-    const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0
-    if (!d) return
-    e.preventDefault()
-    const v = Math.max(0, Math.min(SENS_LEVELS, level + d))
-    if (v !== level) onPick(v)
-  }
-  return (
-    <div role="radiogroup" aria-labelledby={labelId} data-area={id} data-level={level} onKeyDown={step}
-      style={{ display: 'flex', gap: 2, width: '100%', boxSizing: 'border-box' }}>
-      {LEVEL_WORDS.map((w, v) => {
-        const on = v === level
-        return (
-          <button key={w} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-level={v}
-            aria-label={v ? `${label}, level ${v}` : `${label}, off`} onClick={() => onPick(v)}
-            style={{ flex: v ? '1 1 0' : '1.4 1 0', minWidth: sheet ? 44 : 0, minHeight: h, padding: 0, fontSize: sheet ? 13 : 11,
-              cursor: 'pointer', borderRadius: 4, fontWeight: on ? 700 : 400,
-              border: `1px solid ${on ? gold : 'var(--border, #2a2f36)'}`,
-              background: on ? 'rgba(227, 179, 65, 0.18)' : 'none', color: on ? gold : 'inherit' }}>
-            {w}
-          </button>
-        )
-      })}
-    </div>
-  )
+/** The simple control (owner 12/10: "clean and simple ... friendly UI for customisation"): one word for how much Chart IQ
+ * draws, applied to every area that is on. Each word is a level of Fine-tune. */
+export const DETAIL = Object.freeze([['Clean', 1], ['Standard', 3], ['Detailed', 4], ['Everything', 5]])
+
+/** The Detail word the areas are on: the shared level of every area that is on, when it is one of DETAIL's; else null
+ * (the member fine-tuned the areas apart: "Custom"). */
+export function detailOf(layers) {
+  const lv = [...new Set(AREAS.map((a) => levelOf(layers, a.id)).filter((v) => v > 0))]
+  if (lv.length !== 1) return null
+  return DETAIL.some(([, v]) => v === lv[0]) ? lv[0] : null
+}
+
+/** UCT Signature on/off: the soft square, drawn left of its label; the whole row is the control. */
+export function SoftSquare({ on }) {
+  return <span aria-hidden="true" className={`${css.square}${on ? ' ' + css.squareOn : ''}`}>{on ? '\u2713' : ''}</span>
 }
 
 // r19 B1 (owner: "the Chart IQ panel overlaps the plan card when open"): the switches popover hangs from the read line and
@@ -256,82 +246,118 @@ export function ConceptToggles({ data, layers, onLayer, sheet = false }) {
     saveAreas({ ...(layers || {}), off: next })
   }
   return (
-    <div data-testid="chart-iq-concepts" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', padding: '2px 0 0 4px' }}>
+    <div data-testid="chart-iq-concepts" className={css.squareGrid}>
       {kinds.map((k) => (
-        <label key={k.kind} style={{ ...sub, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer',
-          minHeight: sheet ? 44 : 22 }}>
-          <input type="checkbox" checked={k.on} onChange={() => flip(k.kind)} data-kind={k.kind} />
-          {k.label}
+        <label key={k.kind} className={`${css.squareRow}${sheet ? ' ' + css.tall : ''}`}>
+          <input type="checkbox" className={css.srInput} checked={k.on} onChange={() => flip(k.kind)} data-kind={k.kind} />
+          <SoftSquare on={k.on} />
+          <span>{k.label}</span>
         </label>
       ))}
     </div>
   )
 }
 
-export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null }) {
+// The popover hangs from the strip on the side the strip is anchored to (owner 12/10 screenshot: anchored right while the
+// strip sat at the left, it ran off the chart's left edge and cut every row's first letters).
+export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null, alignRight = false }) {
   const [key, setKey] = useState(false)
+  const [tune, setTune] = useState(false)
   const uid = useId()
   const pick = (id, level) => {
     onLayer?.(id, level)
     saveAreas({ ...(layers || {}), [id]: level })
   }
+  // the Detail control: every area that is on (all of them when none is) moves to one level, saved once
+  const setAll = (level) => {
+    const anyOn = AREAS.some((a) => levelOf(layers, a.id) > 0)
+    const next = { ...(layers || {}) }
+    for (const a of AREAS) {
+      if (anyOn && levelOf(layers, a.id) === 0) continue
+      next[a.id] = level
+      onLayer?.(a.id, level)
+    }
+    saveAreas(next)
+  }
   const ids = data && data.areas ? visibleIds(data, layers, { weekly }) : []
   const popRef = useRef(null)
   const popMax = useSwitchesRoom(popRef, !sheet)
+  const cur = detailOf(layers)
+  const detailOptions = [...DETAIL.map(([w, v]) => ({ value: v, label: w })),
+    ...(cur == null ? [{ value: 'custom', label: 'Custom', disabled: true }] : [])]
   const body = (
     <>
-      <ChartIqViewToggle layers={layers} onLayer={onLayer} sheet={sheet} />
-      <div style={{ ...sub, padding: '2px 4px 4px' }} data-testid="chart-iq-levels-hint">Level 1 shows only the strongest marks; 5 shows everything Chart IQ finds.</div>
-      {AREAS.map((a) => {
-        const level = levelOf(layers, a.id)
-        return (
-          <div key={a.id} data-testid="chart-iq-area" style={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%',
-            padding: '3px 4px', boxSizing: 'border-box' }}>
-            <div id={`${uid}-${a.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
-              <AreaGlyph id={a.id} />
-              <span>{a.label}</span>
-            </div>
-            <SensControl id={a.id} label={a.label} level={level} sheet={sheet} labelId={`${uid}-${a.id}`}
-              onPick={(v) => pick(a.id, v)} />
-            {a.id === 'concepts' && level ? <ConceptToggles data={data} layers={layers} onLayer={onLayer} sheet={sheet} /> : null}
+      <div className={css.card}>
+        <div className={`${css.row}${sheet ? ' ' + css.tall : ''}`} data-testid="chart-iq-detail">
+          <div className={css.rowText}>
+            <span>Detail</span>
+            <span className={css.hint}>How much Chart IQ draws</span>
           </div>
-        )
-      })}
-      <div style={{ borderTop: '1px solid var(--border, #2a2f36)', margin: '4px 0', paddingTop: 4 }}>
-        <button type="button" aria-expanded={key} onClick={() => setKey((v) => !v)}
-          style={{ background: 'none', border: 0, padding: '2px 4px', minHeight: 24, color: 'inherit', cursor: 'pointer', fontSize: 11 }}>
-          ? What the marks mean
-        </button>
-        {key ? <ul data-testid="chart-iq-key" style={{ ...sub, margin: '2px 0 4px', paddingLeft: 16 }}>{KEY.map((k) => <li key={k}>{k}</li>)}</ul> : null}
+          <ChoiceMenu value={cur == null ? 'custom' : cur} options={detailOptions} ariaLabel="Detail"
+            onChange={(v) => setAll(Number(v))} />
+        </div>
+        <ChartIqViewToggle layers={layers} onLayer={onLayer} sheet={sheet} />
       </div>
+      <div className={css.label}>Show on the chart</div>
+      <div className={css.card} data-testid="chart-iq-area-list">
+        {AREAS.map((a) => {
+          const on = levelOf(layers, a.id) > 0
+          return (
+            <Switch key={a.id} knob={false} checked={on} aria-label={a.label} data-testid="chart-iq-area-switch" data-area={a.id}
+              className={`${css.row} ${css.toggleRow}${on ? '' : ' ' + css.rowOff}${sheet ? ' ' + css.tall : ''}`}
+              onClick={() => pick(a.id, on ? 0 : (cur || SENS_DEFAULT))}>
+              <SoftSquare on={on} />
+              <span className={css.rowName}>{a.label}</span>
+              <AreaGlyph id={a.id} />
+            </Switch>
+          )
+        })}
+      </div>
+      <button type="button" aria-expanded={tune} data-testid="chart-iq-finetune" onClick={() => setTune((v) => !v)}
+        className={`${css.fold}${sheet ? ' ' + css.tall : ''}`}>
+        <span className={css.chev} aria-hidden="true">{tune ? '\u2304' : '\u203A'}</span> Fine-tune each area
+      </button>
+      {tune ? (
+        <>
+          <div className={css.hintBlock} data-testid="chart-iq-levels-hint">Level 1 shows only the strongest marks; 5 shows everything Chart IQ finds.</div>
+          <div className={css.card}>
+            {AREAS.map((a) => {
+              const level = levelOf(layers, a.id)
+              return (
+                <div key={a.id} data-testid="chart-iq-area" data-area={a.id} data-level={level}>
+                  <div className={`${css.row}${sheet ? ' ' + css.tall : ''}`}>
+                    <span className={css.rowName} id={`${uid}-${a.id}`}>{a.label}</span>
+                    <ChoiceMenu value={level} options={LEVEL_OPTIONS} ariaLabel={a.label} onChange={(v) => pick(a.id, Number(v))} />
+                  </div>
+                  {a.id === 'concepts' && level ? <ConceptToggles data={data} layers={layers} onLayer={onLayer} sheet={sheet} /> : null}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      ) : null}
+      <button type="button" aria-expanded={key} onClick={() => setKey((v) => !v)} className={`${css.fold}${sheet ? ' ' + css.tall : ''}`}>
+        <span className={css.chev} aria-hidden="true">{key ? '\u2304' : '\u203A'}</span> What the marks mean
+      </button>
+      {key ? <ul data-testid="chart-iq-key" className={css.key}>{KEY.map((k) => <li key={k}>{k}</li>)}</ul> : null}
       {/* ROADMAP 6 + 7: what changed overnight on the member's names, and the names at a trigger (fetched only when opened) */}
       {data && data.areas ? <ChartIqTonight onPickSymbol={onPickSymbol} /> : null}
-      {data && data.ticker ? <div style={{ padding: '0 4px' }}><ChartIqFeedback data={data} markIds={ids} /></div> : null}
-      <div style={{ ...sub, padding: '4px 4px 0' }}>Education only, not advice.</div>
-      {sheet && onDone ? (
-        <button type="button" onClick={onDone} style={{ marginTop: 8, width: '100%', minHeight: 44, borderRadius: 6, cursor: 'pointer',
-          border: '1px solid var(--border, #2a2f36)', background: 'none', color: 'inherit', fontSize: 13 }}>Done</button>
-      ) : null}
+      {data && data.ticker ? <div className={css.foot}><ChartIqFeedback data={data} markIds={ids} /></div> : null}
+      <div className={css.hintBlock}>Education only, not advice.</div>
+      {sheet && onDone ? <button type="button" onClick={onDone} className={css.done}>Done</button> : null}
     </>
   )
   if (sheet) {
     return (
       <div role="dialog" aria-label="Chart IQ switches" data-testid="chart-iq-switches" data-sheet=""
-        onPointerDown={(e) => e.stopPropagation()}
-        style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1000, maxHeight: '80vh', overflowY: 'auto',
-          padding: '10px 12px calc(10px + env(safe-area-inset-bottom, 0px))', background: 'var(--bg-elevated, #161a1f)',
-          borderTop: '1px solid var(--border, #2a2f36)', borderRadius: '10px 10px 0 0', color: 'var(--text, #c9d1d9)',
-          boxShadow: '0 -6px 24px rgba(0,0,0,0.45)' }}>
+        onPointerDown={(e) => e.stopPropagation()} className={`${css.panel} ${css.sheet}`}>
         {body}
       </div>
     )
   }
   return (
-    <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches"
-      style={{ position: 'absolute', top: '100%', right: 0, marginTop: 4, width: 240, boxSizing: 'border-box', padding: 6, zIndex: 7,
-        ...(popMax != null ? { maxHeight: popMax, overflowY: 'auto', overscrollBehavior: 'contain' } : null),
-        background: 'var(--bg-elevated, #161a1f)', border: '1px solid var(--border, #2a2f36)', borderRadius: 6,
-        color: 'var(--text, #c9d1d9)', boxShadow: '0 4px 16px rgba(0,0,0,0.35)' }}>
+    <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches" className={`${css.panel} ${css.pop}${alignRight ? ' ' + css.popRight : ''}`}
+      style={popMax != null ? { maxHeight: popMax, overflowY: 'auto', overscrollBehavior: 'contain' } : undefined}>
       {body}
     </div>
   )
@@ -390,8 +416,8 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
           <span data-testid="chart-iq-not-daily">reads daily charts</span></span>
         {onShowDaily ? (
           <button type="button" onClick={onShowDaily}
-            style={{ background: 'none', border: `1px solid ${gold}`, color: gold, borderRadius: 4, cursor: 'pointer', fontSize: 11,
-              fontWeight: 700, padding: '1px 8px', minHeight: 24 }}>Show daily</button>
+            style={{ background: 'rgba(248,247,243,0.06)', border: 0, color: '#ededed', borderRadius: 7, cursor: 'pointer', fontSize: 12,
+              fontWeight: 600, padding: '0 10px', minHeight: 24 }}>Show daily</button>
         ) : null}
         {closeBtn}
       </div>
@@ -430,7 +456,7 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
           <ChartIqFactsRow data={data} style={UNDER_ROW} />
         </div>
       ) : null}
-      {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)}
+      {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} alignRight={legendTop == null} onDone={() => setOpen(false)}
         onPickSymbol={onPickSymbol ? (s) => { setOpen(false); onPickSymbol(s) } : null} /> : null}
     </div>
   )

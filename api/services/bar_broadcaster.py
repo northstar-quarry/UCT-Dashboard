@@ -188,14 +188,28 @@ def _default_tape_probe(sym: str, at_ms: int) -> bool:
     return bars_fetch.tape_reaches(sym, at_ms)
 
 
-def _default_seed_fetcher(sym: str) -> list[dict]:
-    """Today's (ET) stored/REST 1-min bars as {t(ms), o, h, l, c, v}."""
+def seed_days(now_s: float) -> tuple[str, str]:
+    """The vendor date range a seed asks for at unix second `now_s`: today's New York date through the trading day the
+    instant belongs to.
+    ⛔ (2026-12-10, 200 names live at night) THE VENDOR FILES AN OVERNIGHT MINUTE UNDER THE TRADING DAY IT ENDS IN: from
+    20:00 ET tonight's minutes are under TOMORROW's date. Asked for today alone, a seed between 20:00 and midnight held
+    none of them, coverage then marked those minutes known-empty, and every overnight candle forming when a chart opened
+    was built from the minutes after it opened (SPY 45m showed one minute of its bucket)."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
+    from api.services import overnight_session
+    today = datetime.fromtimestamp(int(now_s), ZoneInfo("America/New_York")).date()
+    last = max(today, overnight_session.trade_date(now_s))
+    return today.isoformat(), last.isoformat()
+
+
+def _default_seed_fetcher(sym: str) -> list[dict]:
+    """Today's (ET) stored/REST 1-min bars as {t(ms), o, h, l, c, v}, tonight's overnight minutes included."""
+    import time as _t
     from api.services import bars_fetch
-    day = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    first, last = seed_days(_t.time())
     # raise_errors: a vendor ERROR must not read as "no bars today" (coverage retries an error)
-    bars = bars_fetch._fetch_intraday_range(sym, "1", day, day, raise_errors=True)
+    bars = bars_fetch._fetch_intraday_range(sym, "1", first, last, raise_errors=True)
     out = []
     for b in bars or []:
         t = int(b["t"])

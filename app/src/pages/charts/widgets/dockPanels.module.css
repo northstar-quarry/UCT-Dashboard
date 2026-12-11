@@ -774,11 +774,11 @@
 .etTop { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 14px; padding: 8px 12px 6px; }
 .etFactsLine {
   flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 2px 12px;
-  font-size: 11.5px; line-height: 1.45; color: var(--t-secondary, #a9a59b);
+  font-size: 11.5px; line-height: 1.45; color: var(--text-muted);
 }
 .etFactsLine b { font-weight: 600; color: var(--text, #ededed); font-variant-numeric: tabular-nums; }
 .etBarsBox { flex: 0 0 auto; display: none; text-align: right; }
-.etBarsTitle { display: block; font-size: 10.5px; margin-bottom: 3px; color: var(--t-secondary, #93939a); }
+.etBarsTitle { display: block; font-size: 10.5px; margin-bottom: 3px; color: var(--text-muted); }
 .etBars { display: flex; align-items: flex-end; gap: 2px; height: 28px; }
 .etBars > span { width: 7px; min-height: 2px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--text) 28%, transparent); }
 .etBars > .etBarNow { background: var(--ut-gold); }
@@ -810,7 +810,7 @@
   flex: 0 0 auto;
   padding: 5px var(--et-pad) 6px;
   font-size: 11px; font-weight: 500;
-  color: var(--t-secondary, #93939a);
+  color: var(--text-muted);
   border-bottom: 1px solid var(--divider, color-mix(in srgb, var(--text) 8%, transparent));
 }
 .etHeadR { text-align: right; white-space: nowrap; }
@@ -852,7 +852,7 @@
   font-size: 12px; font-weight: 600; color: var(--text-bright, #f8f7f3);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.etOn { display: none; font-size: 11px; font-weight: 400; color: var(--t-secondary, #93939a); }
+.etOn { display: none; font-size: 11px; font-weight: 400; color: var(--text-muted); }
 /* Both period forms ship; the container query below picks one. */
 .etPeriodShort { display: none; }
 
@@ -861,7 +861,13 @@
 .etEst {
   flex: 0 0 auto; font-size: 8.5px; font-weight: 500;
   padding: 0 3px; border-radius: 3px;
-  color: var(--t-secondary, #93939a); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+  color: var(--text-muted); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+/* A result the newswire has and the record does not yet. Shown at every width: the figure is provisional. */
+.etNew {
+  flex: 0 0 auto; font-size: 8.5px; font-weight: 600; padding: 0 3px; border-radius: 3px;
+  color: var(--ut-gold); border: 1px solid color-mix(in srgb, var(--ut-gold) 45%, transparent);
 }
 
 /* LEVELS — real reported financials, kept at the panel's primary value tier.
@@ -894,10 +900,9 @@
    source order — the same specificity trap .mVal.pos solves in Overview. */
 .etGrowth.pos { color: var(--dock-up-text, #3fc885); }
 .etGrowth.neg { color: var(--dock-down-text, #f1696e); }
-.etGrowth.muted { color: var(--t-secondary, #93939a); }
+.etGrowth.muted { color: var(--text-muted); }
 .etGrowth.pos, .etGrowth.neg { font-weight: 500; }
 .etGrowth.etStrong { font-weight: 700; }
-.etGrowth.pos.etStrong { color: color-mix(in srgb, var(--dock-up-text, #3fbf9a) 78%, #b8ffe4); }
 .etRowEst .etVal, .etRowEst .etPeriod { font-weight: 500; }
 
 /* ── sections ────────────────────────────────────────────────────────────── */
@@ -908,12 +913,12 @@
 .etSectionTitle {
   flex: 1 1 auto;
   font-size: 11.5px; font-weight: 600;
-  color: var(--t-secondary, #c9c6be);
+  color: var(--text-muted);
 }
 .etSectionMeta { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
 .etSectionMetaK {
   font-size: 11px; font-weight: 400;
-  color: var(--t-secondary, #93939a);
+  color: var(--text-muted);
 }
 .etSectionMetaV {
   font-size: 10.5px; font-weight: 700; color: var(--text-bright, #f8f7f3);
@@ -1160,7 +1165,7 @@
 .owHead {
   padding: 5px var(--et-pad) 6px;
   font-size: 11px; font-weight: 500;
-  color: var(--t-secondary, #93939a);
+  color: var(--text-muted);
   border-bottom: 1px solid var(--divider, color-mix(in srgb, var(--text) 8%, transparent));
 }
 .owR { text-align: right; }

@@ -727,7 +727,7 @@ def script_picture_note() -> str:
     from api.services import definition_conversation as _dconv
     return (SCRIPT_PICTURE_NOTE.replace("{clean_room}", _dconv.PICTURE_CLEAN_ROOM)
             + " " + _dconv.VOLUME_PROFILE_FACT + ": draw its rows as boxes. "
-            + picture_parts.PICTURE_CORE_RULE + ".")
+            + picture_parts.PICTURE_CORE_RULE + ". " + picture_parts.PICTURE_FIDELITY_RULE + ".")
 
 
 def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:
@@ -737,7 +737,8 @@ def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:
     if not picture:
         return content
     from api.services import definition_conversation as _dconv
-    return _dconv.picture_content(picture, content + script_picture_note())
+    return _dconv.picture_content(picture, content + script_picture_note()
+                                  + picture_parts.plan_text(picture.get("plan")))   # (round 3) the parts read first
 
 
 def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any],
@@ -1083,6 +1084,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # ⭐⭐ (2026-12-06, rulings 1 and 2) a claim the code does not back is corrected in UCT's words, and loops likely to
         # meet the chart's step limit are said in one plain sentence (`reply_claims`)
         from api.services import reply_claims
+        if not prior:                                      # (2026-12-10, drawing_set-018) nothing built before
+            said = reply_claims.cut_carryover(said)
         unbacked = reply_claims.unbacked_claims(reply, pine)
         if unbacked:
             trace["script"]["unbacked_claims"] = len(unbacked)
@@ -1399,4 +1402,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             ]
         else:
             messages = messages + [{"role": "user", "content": f"[script:shape] {problem}. Use the emit_script tool."}]
+    if fallback is None:
+        # ⭐ (2026-12-10, drawing_set-018) a refusal names its cause: the recorded one kept none, and 5 of 5 reruns built
+        logger.warning("[converse:script] script:shape refused: %s", trace["script"].get("shape"))
     return ship(*fallback) if fallback is not None else _refused(SHAPE_GATE, **extra())

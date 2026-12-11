@@ -504,7 +504,7 @@ class TestDegradation:
         out = ei._build("MU")
         assert out["meta"]["actuals_source"] == "fmp-statement"
         stub.statements["meta"]["source"] = "Yahoo Finance"
-        assert ei._build("MU")["meta"]["actuals_source"] == "yfinance-statement"
+        assert ei._build("MU")["meta"]["actuals_source"] is None      # Yahoo is never used (register T-73)
 
     def test_provider_failure_does_not_break_the_payload(self, stub, monkeypatch):
         import api.services.earnings_estimates as ee
@@ -514,9 +514,10 @@ class TestDegradation:
         assert isinstance(out["quarters"], list)     # statements still carried it
         assert out["meta"]["estimates_available"] is False
 
-    def test_history_is_capped_but_yoy_can_still_reach_past_the_cap(self, stub):
+    def test_history_is_capped_but_yoy_can_still_reach_past_the_cap(self, stub, monkeypatch):
         """The YoY partner for the oldest returned quarter lives outside the 12
         we serve, so the index must span the full merge."""
+        monkeypatch.setattr(ei, "_QUARTERS_BACK", 12)
         ends = ["2026-05-28", "2026-02-26", "2025-11-27", "2025-08-28",
                 "2025-05-29", "2025-02-27", "2024-11-28", "2024-08-29",
                 "2024-05-30", "2024-02-29", "2023-11-30", "2023-08-31",

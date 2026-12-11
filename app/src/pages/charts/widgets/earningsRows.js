@@ -189,6 +189,24 @@ function accelerating(q, t) {
   return g.every(v => v != null) && g[0] > g[1] && g[1] > g[2]
 }
 
+/** Is there a spread of estimates behind this consensus, not one analyst's number? */
+const hasRange = q => q.eps_analysts > 1 || q.revenue_analysts > 1 || q.guide_eps != null || q.guide_revenue != null
+
+const SHARES_TIERS = [{ at: 1e9, suffix: 'B', decimals: 2 }, { at: 1e6, suffix: 'M', decimals: 1 }]
+
+/** What the filing for a period says beyond EPS and sales. */
+function profitFacts(q, ccy) {
+  const out = []
+  if (q.eps_gaap != null && q.eps_gaap !== q.eps && q.eps_gaap !== q.eps_actual) out.push({ k: 'GAAP EPS', v: epsIn(q.eps_gaap, ccy) })
+  for (const [k, field] of [['Gross margin', 'gross_margin_pct'], ['Operating margin', 'operating_margin_pct'],
+    ['Net margin', 'net_margin_pct'], ['Return on equity', 'roe_pct']]) {
+    if (q[field] != null) out.push({ k, v: `${Number(q[field]).toFixed(1)}%` })
+  }
+  if (q.free_cash_flow != null) out.push({ k: 'Free cash flow', v: salesIn(q.free_cash_flow, ccy) })
+  if (q.shares_diluted >= 1e6) out.push({ k: 'Diluted shares', v: formatCompact(q.shares_diluted, { tiers: SHARES_TIERS }) })
+  return out
+}
+
 // ── row + section model ─────────────────────────────────────────────────────
 function quarterRow(q, { estimate, ccy, growth, t, moves }) {
   const eps = epsOf(q, estimate)
@@ -200,6 +218,7 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     key: `${estimate ? 'e' : 'q'}-${q.fiscal_year}-${q.fiscal_quarter}`,
     label: q.label || '—',
     estimate,
+    preliminary: !!q.preliminary,
     eps: epsIn(eps, ccy),
     epsNegative: typeof eps === 'number' && eps < 0,
     epsGrowth,
@@ -209,9 +228,9 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
     reaction: estimate ? null : moveCell(moves.get(q.label)),
-    accelerating: !estimate && growth !== 'qoq' && accelerating(q, t),
-    // Only a reported quarter has an actual-vs-estimate story to expand into.
-    expandable: !estimate,
+    accelerating: !estimate && !q.preliminary && growth !== 'qoq' && accelerating(q, t),
+    // A result opens into actual against estimate; an estimate into who expects what.
+    expandable: !estimate || hasRange(q),
     source: q,
     ccy,
   }
@@ -233,8 +252,9 @@ function annualRow(a, ccy) {
     // says its GROWTH has no measured figure underneath it either, which the
     // section note and the cell tooltip both spell out.
     projectedGrowth: a.yoy_basis === 'vs_estimate',
-    expandable: false,
+    expandable: a.estimate ? hasRange(a) : profitFacts(a, ccy).length > 0,
     source: a,
+    ccy,
   }
 }
 
@@ -290,12 +310,15 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
     return rows
   }
 
-  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b))
+  const { flash } = intel
+  // The newswire's quarter is the latest result until the record has it, so it is no longer expected.
+  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b)).filter(q => !flash || at(q) !== at(flash))
   const rep = intel.quarters || []
   const ctx = {
     ccy: quartersCurrency(intel), growth, t: timeline(intel),
     moves: new Map((intel.reaction?.events || []).filter(Boolean).map(e => [e.quarter, e.reaction_pct])),
   }
+  if (flash) rows.push(quarterRow(flash, { ...ctx, estimate: false }))
   rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: false })))
   if (est.length) {
     rows.push(section('Estimates'))
@@ -381,6 +404,11 @@ export function qualityFacts(intel) {
   if (e) out.push(e)
   if (r) out.push(r)
 
+  for (const [n, what] of [[s.eps_25_quarters, 'EPS'], [s.rev_25_quarters, 'Sales']]) {
+    if (n >= 2) out.push({ key: `25-${what}`, label: `${what} up 25% or more`, value: `${n} straight`, tone: 'up',
+      hint: `Latest quarters in a row in which ${what === 'EPS' ? 'EPS' : 'sales'} grew at least 25% on the year before.` })
+  }
+
   if (s.eps_beats_of >= MIN_BEAT_SAMPLE) {
     out.push({
       key: 'epsbeat', label: 'EPS beat rate',
@@ -424,6 +452,20 @@ export function qualityFacts(intel) {
       hint: 'Change in net margin against the same fiscal quarter one year earlier, in percentage points.',
     })
   }
+  if (s.roe_pct != null) {
+    out.push({ key: 'roe', label: 'Return on equity', value: `${Number(s.roe_pct).toFixed(1)}%`,
+      tone: s.roe_pct >= 17 ? 'up' : s.roe_pct < 0 ? 'down' : 'none',
+      hint: 'Net income in the latest fiscal year over the average shareholder equity. 17% or more is the mark of a leader.' })
+  }
+  for (const [label, three, five] of [['EPS growth', s.eps_cagr_3y_pct, s.eps_cagr_5y_pct],
+    ['Sales growth', s.sales_cagr_3y_pct, s.sales_cagr_5y_pct]]) {
+    const n = five != null ? 5 : 3
+    const v = five ?? three
+    if (v == null) continue
+    const { text, tone } = moveCell(v)
+    out.push({ key: `cagr-${label}`, label: `${label}, ${n} years`, value: `${text} a year`, tone,
+      hint: `Compound yearly growth over the last ${n} reported fiscal years.` })
+  }
   // One fact under its own heading is chrome, not research.
   return out.length >= 2 ? out : []
 }
@@ -443,6 +485,32 @@ export function expansionModel(q, ccy = null) {
   const noConsensus = q.eps_surprise_note === 'no_comparable_estimate'
 
   const groups = []
+  const spread = (key, title, low, high, n, fmt) => {
+    if (n > 1 && low != null && high != null) {
+      groups.push({ key, title, range: `${fmt(low, ccy)} to ${fmt(high, ccy)}`, analysts: String(n) })
+    }
+  }
+  if (q.reported === false || q.estimate === true) {
+    spread('eps', 'EPS', q.eps_low, q.eps_high, q.eps_analysts, epsIn)
+    spread('rev', 'Revenue', q.revenue_low, q.revenue_high, q.revenue_analysts, salesIn)
+    const ends = fmtDateLong(q.period_end)
+    const facts = ends ? [{ k: 'Period ends', v: ends }] : []
+    const span = (g, fmt) => g[0] === g[1] ? fmt(g[0], ccy) : `${fmt(g[0], ccy)} to ${fmt(g[1], ccy)}`
+    for (const [k, g, was, fmt] of [['Company guides EPS', q.guide_eps, q.guide_eps_was, epsIn],
+      ['Company guides revenue', q.guide_revenue, q.guide_revenue_was, salesIn]]) {
+      if (!Array.isArray(g)) continue
+      const moved = Array.isArray(was) ? ` (${(g[0] + g[1]) > (was[0] + was[1]) ? 'raised' : 'lowered'} from ${span(was, fmt)})` : ''
+      facts.push({ k, v: span(g, fmt) + moved })
+    }
+    if (q.ebitda_estimate != null) facts.push({ k: 'EBITDA estimate', v: salesIn(q.ebitda_estimate, ccy) })
+    if (q.net_income_estimate != null) facts.push({ k: 'Net income estimate', v: salesIn(q.net_income_estimate, ccy) })
+    for (const [k, was] of [['EPS estimate 30 days ago', q.eps_30d], ['EPS estimate 90 days ago', q.eps_90d]]) {
+      if (was == null) continue
+      const pct = was ? (q.eps_estimate - was) / Math.abs(was) * 100 : null
+      facts.push({ k, v: `${epsIn(was, ccy)}${pct == null ? '' : ` (${Math.abs(pct) < 0.5 ? 'unchanged' : `${moveCell(pct).text} since`})`}` })
+    }
+    return { groups, facts, notes: [] }
+  }
   if (q.eps_actual != null || q.eps_estimate != null) {
     groups.push({
       key: 'eps',
@@ -462,16 +530,17 @@ export function expansionModel(q, ccy = null) {
     })
   }
 
-  const facts = []
-  if (q.net_margin_pct != null) {
-    facts.push({ k: 'Net margin', v: `${Number(q.net_margin_pct).toFixed(1)}%` })
-  }
+  const facts = profitFacts(q, ccy)
   const ended = fmtDateLong(q.period_end)
   if (ended) facts.push({ k: 'Period ended', v: ended })
   const reported = fmtDateLong(q.report_date)
   if (reported) facts.push({ k: 'Reported', v: reported })
+  if (q.sales_checked === 'sec') facts.push({ k: 'Sales', v: 'Match the SEC filing' })
 
   const notes = []
+  if (q.preliminary) {
+    notes.push('Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
+  }
   if (q.eps_yoy_note === 'basis_differs') {
     notes.push('The year-ago EPS is on a different basis (GAAP against adjusted), so no growth rate is shown.')
   }

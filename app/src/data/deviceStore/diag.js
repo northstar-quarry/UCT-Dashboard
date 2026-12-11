@@ -30,6 +30,10 @@
 //              (HANDOFF_HANG_MS, 4 s) commits while the prepare waits: this names the await it sat on
 //     ops      (2026-12-09) what the worker still owed the page (client.pendingOps): {sent: [{op, sym, tf, ms, pos}], sentN,
 //              waiting, mine}; `pos` 0 is the oldest message sent, `mine` the position of this switch's own read (null: none)
+//     join     (2026-12-10) what became of the device copies just offered to this chart's key (persist.deviceTrailOf): a list,
+//              oldest first, of {ago, why, vouched, through, last, tail, dev}; null: none in the last 5 s
+//     bars     (2026-12-10) the bars the page's store held at the commit: {held (a chart or a pin on them: no budget may drop
+//              them), idle, keys, budget} (barStore/prefetch barsNow): `held` past `budget` drops every idle copy at once
 //     hold     (2026-12-10) of a 'hang' or 'chain' on the 'prepare' route: what kept its rows off the screen (useSymbolHandoff
 //              holdReason): 'unreported' (see `wait`) | 'short:<rows>/<need>' | 'behind:<rule>' (prefetch.newestBarWhy:
 //              no-proof | proof-short | open | gap | active | printing | reread | unanswered). null otherwise

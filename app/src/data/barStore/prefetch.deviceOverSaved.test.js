@@ -21,6 +21,8 @@
 //   V3b a key a chart already shows: no read; and one a chart subscribes to while the read is out: never joined
 //   V3c the member's ask that does not say the copy is behind, and a warm read: no read at all
 //   V3e a device copy that is not fresh: never joined
+//   V6 (diagnostics) a tester's page says what became of each device copy offered (persist.deviceTrailOf): joined, or why
+//      not; any other page keeps nothing
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -154,6 +156,27 @@ describe('a saved answer behind the clock and a fresh device copy (Fri 11:01:30 
     expect(asks.mock.calls).toEqual([[key, { urgent: true }]])
     again.ctl.abort()
     store.dispose()
+  })
+
+  it('V6 a tester sees what became of the device copy: joined, or the rule that refused it; any other page keeps nothing', async () => {
+    vi.setSystemTime(NOW)
+    const trailOf = async (through, tester) => {
+      memClear()
+      if (tester) localStorage.setItem('uct.deviceStore.diag', '1'); else localStorage.setItem('uct.deviceStore.diag', '0')
+      const { store, pf, key } = boot(fakeDevice(DEV, { through }))
+      saved(store, key, SAVED, et(FRI, 10, 0) * 1000)
+      const run = prepare(pf)
+      await vi.advanceTimersByTimeAsync(40)
+      const out = pf.deviceTrailOf('NEWB', '5', { showExtended: false })
+      run.ctl.abort()
+      store.dispose()
+      return out
+    }
+    try {
+      expect((await trailOf(THROUGH, true)).at(-1)).toMatchObject({ why: 'joined', vouched: true, through: THROUGH, tail: et(FRI, 9, 55) })
+      expect((await trailOf(THROUGH - 600, true)).at(-1)).toMatchObject({ why: 'stamped', through: THROUGH - 600 })
+      expect(await trailOf(THROUGH, false)).toBe(null)
+    } finally { localStorage.removeItem('uct.deviceStore.diag') }
   })
 
   it('V3a on another price basis (a split since the save): never joined, the saved copy stays as it was', async () => {
@@ -411,5 +434,53 @@ describe('an answered copy of another day (savedHold)', () => {
     expect(Math.max(s.bars.at(-1).t, s.developing?.t ?? 0), 'NON-VACUITY: today is held').toBe(t)
     expect(hold(kept), 'kept going').toBe(null)
     kept.store.dispose()
+  })
+})
+
+// ⭐ (2026-12-11, the typed-ticker render probe: 31 of 198 typed Enters found the hidden layers on another row, 22 a ticker
+// whose chart held a copy saved this session) WHAT THE STORE HOLDS AND THE SWITCH PAINTS AT ONCE (prefetch.heldPaints): the
+// typed text names such a ticker to the hidden layers before Enter. Never a copy the flip's own rules hold back.
+//   HP1 a saved copy current on the clock: paints
+//   HP2 the same copy once the clock crosses into the next bucket (named early, then Enter): no longer paints, and the
+//       flip's own rule (savedHold) holds it back: Enter takes the normal switch, never a stale copy
+//   HP3 nothing held, yesterday's copy, D: does not
+//   HP4 a server answer of today paints; one in error does not
+describe('heldPaints: what the switch paints at once', () => {
+  const NOW = Date.UTC(2026, 10, 20, 16, 1, 30)                // Fri 11:01:30 ET: the newest closed bucket is 10:55
+  const boots = (bars, savedAt = NOW - 60_000) => {
+    vi.setSystemTime(NOW)
+    const w = boot(null)
+    if (bars) saved(w.store, w.key, bars, savedAt)
+    return w
+  }
+  it('HP1 + HP2 a current saved copy paints; past the next bucket’s close it does not, and the flip holds it back', () => {
+    const w = boots([...rth(THU), ...rth(FRI, 18)])
+    expect(w.store.peek(w.key)?.source, 'NON-VACUITY: a saved copy').toBe('idb')
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(true)
+    expect(w.pf.savedHold('NEWB', '5'), 'CONTROL: not held back').toBe(null)
+    vi.setSystemTime(NOW + 5 * 60_000)                         // 11:06:30: 11:00 has closed and the copy lacks it
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
+    expect(w.pf.savedHold('NEWB', '5'), 'the flip at Enter').toBe('behind')
+    w.store.dispose()
+  })
+  it('HP3 nothing held, yesterday’s copy, and D: does not paint', () => {
+    const none = boots(null)
+    expect(none.pf.heldPaints('NEWB', '5')).toBe(false)
+    none.store.dispose()
+    const w = boots(rth(THU))
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
+    expect(w.pf.heldPaints('NEWB', 'D')).toBe(false)
+    w.store.dispose()
+  })
+  it('HP4 a server answer of today paints; one in error does not', () => {
+    const w = boots(null)
+    const bars = [...rth(THU), ...rth(FRI, 18)]
+    w.store.registry.dispatch(w.key, { type: 'rest-full', key: w.key, gen: w.store.registry.getSnapshot(w.key).gen, payload: { ticker: 'NEWB', tf: '5', bars } })
+    expect(w.store.peek(w.key).restSeen, 'NON-VACUITY: answered').toBe(true)
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(true)
+    w.store.registry.dispatch(w.key, { type: ACTION.REST_ERROR, key: w.key, payload: { error: 'boom' } })
+    expect(w.store.peek(w.key).error, 'NON-VACUITY: in error').toBeTruthy()
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
+    w.store.dispose()
   })
 })

@@ -207,11 +207,16 @@ def pending_days(today: date, days: int = HISTORY_DAYS) -> list[date]:
 
 
 def run_day(d: date, tickers: list[str], take: Callable[[], None], checked_at: Optional[float] = None,
-            rederive: Optional[Callable] = None) -> dict:
+            rederive: Optional[Callable] = None, stop: Optional[Callable[[], bool]] = None) -> dict:
     """Rebuild `d` for every ticker; mark the day done unless more than max(5, 1%) of the reads failed (then the whole
-    day is retried next time: add-only writes and material re-derives make a repeat harmless)."""
+    day is retried next time: add-only writes and material re-derives make a repeat harmless). `stop()` true (checked
+    before each ticker) ends it, the day not marked."""
     counts = {"tickers": len(tickers), "rows": 0, "failed": 0}
-    for sym in tickers:
+    for i, sym in enumerate(tickers):
+        if stop is not None and stop():
+            counts["stopped_after"] = i
+            _log.info("[halfday-gap] %s stopped, to run again: %s", d, counts)
+            return counts
         try:
             got = rebuild(sym, d, take, checked_at=checked_at, rederive=rederive)
             counts["rows"] += sum((got.get("written") or {}).values())
