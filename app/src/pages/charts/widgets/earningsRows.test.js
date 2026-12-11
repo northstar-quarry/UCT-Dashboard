@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest'
 import {
   fmtEps, fmtSales, fmtPct, shortLabel,
   growthCell, surpriseCell,
-  barsModel, buildRows, headline, hiddenCount, nextReportNote, qualityFacts, expansionModel,
+  barsModel, buildRows, headline, hiddenCount, nextReportNote, qualityFacts, expansionModel, tableExport,
 } from './earningsRows'
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -651,5 +651,53 @@ describe('a result only the newswire has', () => {
   it('says it is preliminary when opened', () => {
     expect(expansionModel(flash).notes[0]).toMatch(/^Preliminary/)
     expect(expansionModel(quarter(2026, 4)).notes.join()).not.toMatch(/Preliminary/)
+  })
+})
+
+
+describe('the table as text', () => {
+  const many = intel({ quarters: Array.from({ length: 14 }, (_, i) =>
+    quarter(2026 - Math.floor(i / 4), 4 - i % 4, { eps_yoy_pct: 40.123 + i })) })
+
+  it('copies what the table shows, every period on record, estimates marked', () => {
+    const lines = tableExport(many).tsv.split('\n')
+    expect(lines[0].split('\t')).toEqual(['Quarter', 'Type', 'Reported', 'EPS', 'EPS YoY', 'Sales',
+      'Sales YoY', 'EPS surprise', 'Sales surprise', 'Reaction'])
+    expect(lines).toHaveLength(1 + 14 + 2)
+    const first = lines[1].split('\t')
+    expect(first.slice(0, 5)).toEqual(['FY2026 Q4', 'Reported', '2026-06-25', '$2.50', '+40%'])
+    expect(lines.filter(l => l.includes('\tEstimate\t'))).toHaveLength(2)
+  })
+
+  it('downloads plain numbers, unrounded', () => {
+    const lines = tableExport(many).csv.split('\n')
+    expect(lines[0].endsWith(',Currency')).toBe(true)
+    const first = lines[1].split(',')
+    expect(first.slice(0, 9)).toEqual(['FY2026 Q4', 'Reported', '2026-06-25', '2.5', '40.12', '10000000000', '30', '8.7', '5.3'])
+    const est = lines.find(l => l.includes(',Estimate,')).split(',')
+    expect(est[3]).toBe('3.1')                       // the estimate, not an actual
+    expect(est[7]).toBe('')                          // no surprise on a forecast
+    const odd = tableExport(intel({ estimates: [estimate(2027, 1, { eps_surprise_pct: 9 })] })).csv
+    expect(odd.split('\n').find(l => l.includes(',Estimate,')).split(',')[7]).toBe('')
+  })
+
+  it('writes a state as words, and quotes a cell with a comma', () => {
+    const csv = tableExport(intel({ quarters: [quarter(2026, 3, {
+      label: 'FY2026, Q3', eps_yoy_pct: null, eps_yoy_note: 'turned_profitable' })] })).csv
+    const row = csv.split('\n')[1]
+    expect(row.startsWith('"FY2026, Q3",Reported')).toBe(true)
+    expect(row).toContain(',Profitable,')
+  })
+
+  it('follows the QoQ choice and the annual view', () => {
+    expect(tableExport(many, 'quarterly', 'qoq').tsv.split('\n')[0]).toContain('EPS QoQ')
+    const yearly = tableExport(intel({ annual: { reported: [{ fiscal_year: 2025, label: 'FY2025', eps: 9.5,
+      revenue: 4e10, eps_yoy_pct: 12 }], estimates: [] } }), 'annual')
+    expect(yearly.csv.split('\n')[1].split(',').slice(0, 6)).toEqual(['FY2025', 'Reported', '9.5', '12', '40000000000', ''])
+  })
+
+  it('never claims a currency it was not given', () => {
+    expect(tableExport(many).csv.split('\n')[1].endsWith(',')).toBe(true)
+    expect(tableExport({ ...many, quarters_currency: 'EUR' }).csv.split('\n')[1].endsWith(',EUR')).toBe(true)
   })
 })

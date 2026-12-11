@@ -394,3 +394,42 @@ describe('degradation', () => {
     expect(screen.getByText('No symbol.')).toBeInTheDocument()
   })
 })
+
+
+describe('copy and download', () => {
+  beforeEach(() => mockApi())
+
+  it('Copy puts every period on the clipboard as a table and says so', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await screen.findByRole('button', { name: 'Copied' })
+    const text = writeText.mock.calls[0][0]
+    expect(text.split('\n')[0].startsWith('Quarter\tType')).toBe(true)
+    expect(text.split('\n')).toHaveLength(1 + 3 + 2)
+  })
+
+  it('a clipboard that refuses reads as a failure, never as copied', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) }, configurable: true })
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await screen.findByRole('button', { name: 'Copy failed' })
+  })
+
+  it('CSV downloads a file named for the symbol', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      expect(this.download).toBe('MU-earnings-quarterly.csv')
+    })
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'CSV' }))
+    expect(click).toHaveBeenCalledTimes(1)
+    const blob = URL.createObjectURL.mock.calls[0][0]
+    expect((await blob.text()).split('\n')[0].endsWith(',Currency')).toBe(true)
+  })
+})

@@ -36,7 +36,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
-  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel,
+  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport,
 } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -289,6 +289,7 @@ export default function DockEarnings({ sym }) {
   const [limit, setLimit] = useState(DEFAULT_LIMIT)
   const [openKey, setOpenKey] = useState(null)
   const [methodOpen, setMethodOpen] = useState(false)
+  const [copied, setCopied] = useState(null)
   const bodyRef = useRef(null)
   const moreRef = useRef(null)
 
@@ -300,11 +301,31 @@ export default function DockEarnings({ sym }) {
   // no handler to hang the reset on — the legitimate effect case.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOpenKey(null); setLimit(DEFAULT_LIMIT); setMethodOpen(false)
+    setOpenKey(null); setLimit(DEFAULT_LIMIT); setMethodOpen(false); setCopied(null)
   }, [sym])
+
+  // Every period on record, not only the rows on screen.
+  const copyTable = useCallback(() => {
+    const { tsv } = tableExport(intel, mode, growth)
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(tsv))
+      .then(() => setCopied('ok'), () => setCopied('fail'))
+  }, [intel, mode, growth])
+  const downloadCsv = useCallback(() => {
+    const { csv } = tableExport(intel, mode, growth)
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${sym}-earnings-${mode}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }, [intel, mode, growth, sym])
 
   const selectMode = useCallback((key) => {
     setMode(key)
+    setCopied(null)
     setOpenKey(null)
     setLimit(DEFAULT_LIMIT)
   }, [])
@@ -386,6 +407,16 @@ export default function DockEarnings({ sym }) {
         {!annual && (
           <ChoiceMenu value={growth} options={GROWTHS} onChange={setGrowth} ariaLabel="Growth"
             btnClassName={styles.etPick} />
+        )}
+        {intel && rows.length > 0 && (
+          <span className={styles.etExport}>
+            <button type="button" className={styles.etExportBtn} onClick={copyTable}
+              title="Copy every period as a table, to paste into a spreadsheet or a note.">
+              {copied === 'ok' ? 'Copied' : copied === 'fail' ? 'Copy failed' : 'Copy'}
+            </button>
+            <button type="button" className={styles.etExportBtn} onClick={downloadCsv}
+              title="Download every period as a CSV file, with plain numbers.">CSV</button>
+          </span>
         )}
       </div>
 
