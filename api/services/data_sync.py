@@ -2377,7 +2377,24 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
         conn.close()
 
 
+#: set while a base snapshot is being folded into this store (minutes of reading and writing)
+_folding = threading.Event()
+
+
+def folding() -> bool:
+    return _folding.is_set()
+
+
 def merge_snapshot(ts: str) -> bool:
+    """`_merge_snapshot`, with `folding()` true meanwhile."""
+    _folding.set()
+    try:
+        return _merge_snapshot(ts)
+    finally:
+        _folding.clear()
+
+
+def _merge_snapshot(ts: str) -> bool:
     """Download snapshot <ts> and MERGE it into the local bars.db with
     newer-wins semantics. Never replaces the local DB, so it cannot
     regress fresher local writes. Falls back to a full install only when
