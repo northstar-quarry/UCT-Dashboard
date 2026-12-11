@@ -2506,9 +2506,17 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     due = onemin.pass_due(now)
     if due is not None:
         try:
-            onemin.run_pass(due)
+            onemin.run_pass(due, now=now)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] 1m pass failed (the build's own pass retries it)")
+        return None
+    # (2026-12-11) the post-market the 1m pass stored before it read past the regular close: once, after the night's work
+    catchup = onemin.catchup_due(now)
+    if catchup is not None:
+        try:
+            onemin.eth_catchup(catchup)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] 1m post-market catch-up failed (the next tick resumes it)")
     return None
 
 

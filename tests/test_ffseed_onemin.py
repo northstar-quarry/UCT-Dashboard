@@ -254,6 +254,7 @@ def seq(monkeypatch, tmp_path):
     log = []
     monkeypatch.setattr(onemin, "backfill", lambda asof, **kw: log.append(("backfill", asof)) or {"not_reached": 0})
     monkeypatch.setattr(onemin, "retention", lambda asof: log.append(("retention", asof)))
+    monkeypatch.setattr(onemin, "catchup_due", lambda now=None: None)   # the one-time post-market catch-up: its own tests
     # the intraday completion pass (ffseed_intraday) runs between the 1m pass and the build: it is the
     # provider's here, so it is stubbed out; tests/test_ffseed_intraday.py pins its place in the sequence
     from api.services import ffseed_intraday
@@ -292,7 +293,7 @@ SAT = datetime(2026, 11, 21, 10, 0, tzinfo=ET)
 
 def test_forced_rebuild_of_the_newest_session_runs_once(seq, monkeypatch):
     ffseed._write_marker(20261120)                       # Friday already published
-    onemin._write_pass_marker("2026-11-20")              # and its 1m pass done
+    onemin._write_pass_marker("2026-11-20/eth")          # and its 1m pass done, the post-market included
     assert ffseed.tick(SAT) is None and seq == []        # nothing due
     monkeypatch.setenv("FFSEED_FORCE_ASOF", "2026-11-20")
     assert ffseed.tick(SAT)["asof"] == "2026-11-20"
@@ -303,7 +304,7 @@ def test_forced_rebuild_of_the_newest_session_runs_once(seq, monkeypatch):
 
 def test_a_session_is_forced_once_more_by_a_new_suffix_and_only_once(seq, monkeypatch):
     ffseed._write_marker(20261120)
-    onemin._write_pass_marker("2026-11-20")
+    onemin._write_pass_marker("2026-11-20/eth")
     monkeypatch.setenv("FFSEED_FORCE_ASOF", "2026-11-20")
     assert ffseed.tick(SAT)["asof"] == "2026-11-20"
     seq.clear()
@@ -320,7 +321,7 @@ def test_a_session_is_forced_once_more_by_a_new_suffix_and_only_once(seq, monkey
 @pytest.mark.parametrize("value", ["2026-11-19", "2026-11-23", "11/20/2026"])
 def test_forced_rebuild_is_refused_for_anything_but_the_newest_closed_session(seq, monkeypatch, value):
     ffseed._write_marker(20261120)
-    onemin._write_pass_marker("2026-11-20")
+    onemin._write_pass_marker("2026-11-20/eth")
     monkeypatch.setenv("FFSEED_FORCE_ASOF", value)
     assert ffseed.forced_rebuild_due(SAT) is None
     assert ffseed.tick(SAT) is None and seq == []
@@ -334,6 +335,14 @@ def test_forced_rebuild_is_refused_for_anything_but_the_newest_closed_session(se
     (datetime(2026, 11, 20, 16, 25, tzinfo=ET), "2026-11-19", FRI),  # Friday's pass is due
     (datetime(2026, 11, 20, 19, 5, tzinfo=ET), "2026-11-20", None),  # a boot after it ran: nothing
     (datetime(2026, 11, 21, 10, 0, tzinfo=ET), "2026-11-19", FRI),   # a Saturday boot catches Friday up
+    # (2026-12-11) once the extended session has closed (20:00 + 10 min), the post-market pass is due once
+    (datetime(2026, 11, 20, 20, 5, tzinfo=ET), "2026-11-20", None),  # 20:00 closed, not yet settled
+    (datetime(2026, 11, 20, 20, 10, tzinfo=ET), "2026-11-20", FRI),
+    (datetime(2026, 11, 20, 20, 40, tzinfo=ET), "2026-11-20/eth", None),
+    (datetime(2026, 11, 21, 10, 0, tzinfo=ET), "2026-11-20", FRI),   # a Saturday boot: Friday's post-market
+    (datetime(2026, 11, 21, 10, 0, tzinfo=ET), "2026-11-20/eth", None),
+    (datetime(2026, 11, 27, 17, 10, tzinfo=ET), "2026-11-27", date(2026, 11, 27)),   # a half day: 17:00 + 10
+    (datetime(2026, 11, 27, 17, 5, tzinfo=ET), "2026-11-27", None),
 ])
 def test_pass_due(monkeypatch, tmp_path, now, marker, want):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
@@ -346,12 +355,19 @@ def test_pass_due(monkeypatch, tmp_path, now, marker, want):
 
 def test_run_pass_records_only_a_complete_pass(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    at_1630 = datetime(2026, 11, 20, 16, 30, tzinfo=ET)
     monkeypatch.setattr(onemin, "backfill", lambda asof, **kw: {"not_reached": 3})
-    onemin.run_pass(FRI)
+    onemin.run_pass(FRI, now=at_1630)
     assert onemin.read_pass_marker() == ""                      # cut short by its deadline: not done
-    monkeypatch.setattr(onemin, "backfill", lambda asof, **kw: {"not_reached": 0})
-    onemin.run_pass(FRI)
-    assert onemin.read_pass_marker() == "2026-11-20"
+    asked = []
+    monkeypatch.setattr(onemin, "backfill", lambda asof, **kw: asked.append(kw["eth"]) or {"not_reached": 0})
+    onemin.run_pass(FRI, now=at_1630)
+    assert onemin.read_pass_marker() == "2026-11-20" and asked == [False]
+    onemin.run_pass(FRI, now=datetime(2026, 11, 20, 20, 15, tzinfo=ET))     # the extended session has closed
+    assert onemin.read_pass_marker() == "2026-11-20/eth" and asked == [False, True]
+    monkeypatch.setenv("FFSEED_1M_ETH", "0")                    # off: the regular close's pass, as before
+    onemin.run_pass(FRI, now=datetime(2026, 11, 20, 20, 15, tzinfo=ET))
+    assert onemin.read_pass_marker() == "2026-11-20" and asked == [False, True, False]
 
 
 def test_a_boot_after_the_close_runs_the_pass_before_the_build_is_due(seq):
@@ -426,3 +442,166 @@ def test_the_proof_holds_until_the_series_is_written_again_and_only_when_no_5m_b
         raise RuntimeError("store down")
     assert not onemin.known_complete(FRI, rev=broken, ledger=led, day_tail=lambda s, tf, d: 1,
                                      bucket_vol=lambda s, t5: (1.0, 1.0))("THIN")
+
+
+# ---- the post-market (2026-12-11) ----------------------------------------------------------------
+# On 12-08 and 12-09 the long-tail symbols' 1m in this store stopped at 16:29-16:33 for good (RIVN, S, U, VTI, SNOW,
+# KO...): the 16:20 pass read them then, and a session that reaches the last regular minute counted as done. Web's
+# local store (the edge's fallback) and the packs read this store; the vendor and bars-api held every minute.
+
+def _rows(ts):
+    return [{"t": t, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for t in ts]
+
+
+def test_the_extended_session_ends_four_hours_after_the_regular_close(monkeypatch):
+    half = date(2026, 11, 27)
+    assert onemin.eth_close_ts(FRI) == et(FRI, 20, 0) and onemin.last_eth_minute_ts(FRI) == et(FRI, 19, 59)
+    assert onemin.eth_close_ts(half) == et(half, 17, 0) and onemin.last_eth_minute_ts(half) == et(half, 16, 59)
+    assert onemin.eth_due_ts(FRI) == et(FRI, 20, 10)
+    monkeypatch.setenv("FFSEED_1M_ETH_SETTLE_MIN", "25")
+    assert onemin.eth_due_ts(FRI) == et(FRI, 20, 25)
+
+
+def test_after_the_extended_close_a_session_held_to_the_regular_close_is_read_again_from_the_close():
+    stored = {
+        "CUT": et(FRI, 16, 33),       # read by the 16:20 pass: its post-market cut where the pass read it
+        "RTHEND": et(FRI, 15, 59),    # no trade after the close when it was read
+        "WHOLE": et(FRI, 19, 59),     # holds the last extended minute: nothing after it
+        "PROVED": et(FRI, 17, 0),     # read again after the extended close already
+        "THIN": et(FRI, 15, 30),      # its regular session is not held whole: planned as without `eth`
+        "NONE": None,
+    }
+    rth = {s: et(FRI, 15, 59) for s in ("CUT", "RTHEND", "WHOLE", "PROVED")}
+    close = et(FRI, 16, 0)
+    assert dict(onemin.plan(FRI, list(stored), stored.get, rth.get)) == {"THIN": FRI, "NONE": MON}
+    got = dict(onemin.plan(FRI, list(stored), stored.get, rth.get, eth=True, eth_proven=lambda s: s == "PROVED"))
+    assert got == {"CUT": close, "RTHEND": close, "THIN": FRI, "NONE": MON}
+    # proven for its regular session (a thin symbol whose last regular trade was 15:30): read from the close too
+    assert dict(onemin.plan(FRI, ["THIN"], stored.get, rth.get, lambda s: True, eth=True)) == {"THIN": close}
+    # a half day: the regular close is 13:00 and the last extended minute 16:59
+    half = date(2026, 11, 27)
+    held = {"A": et(half, 13, 40), "B": et(half, 16, 59)}
+    assert dict(onemin.plan(half, ["A", "B"], held.get, lambda s: et(half, 12, 59), eth=True)) == {"A": et(half, 13, 0)}
+
+
+def test_the_post_market_pass_writes_the_minutes_after_the_cut_and_proves_even_an_empty_answer(monkeypatch):
+    have = {"CUT": set(range(et(FRI, 4, 0), et(FRI, 16, 34), 60)), "QUIET": set(range(et(FRI, 9, 30), et(FRI, 16, 0), 60))}
+    vendor = {"CUT": list(range(et(FRI, 4, 0), et(FRI, 20, 0), 60)), "QUIET": sorted(have["QUIET"])}
+    revs = {"CUT": 1, "QUIET": 1}
+    asked = []
+
+    def fetch(sym, frm, to):
+        asked.append((sym, frm, to))
+        lo = frm if isinstance(frm, int) else et(frm, 0, 0)
+        return _rows(t for t in vendor[sym] if t >= lo)
+
+    def store(sym, rows, checked):
+        have[sym].update(b["t"] for b in rows)
+        revs[sym] += 1
+        return len(rows)
+
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 20, 15)))
+    st = onemin.backfill(FRI, ["CUT", "QUIET"], fetch=fetch, store=store, last_ts=lambda s: max(have[s]),
+                         rth_tail=lambda s: et(FRI, 15, 59), proven=lambda s: False, eth_proven=lambda s: False,
+                         n_workers=1, rev=revs.get, eth=True)
+    assert asked == [("CUT", et(FRI, 16, 0), FRI), ("QUIET", et(FRI, 16, 0), FRI)]   # the post-market only
+    assert sorted(have["CUT"]) == vendor["CUT"]                                       # 16:34..19:59 now held
+    assert (st["eth"], st["post_only"], st["rows"], st["empty"]) == (True, 2, 240, 1)
+    assert onemin.load_complete(FRI)["symbols"] == {"CUT": [2, float(et(FRI, 20, 15))], "QUIET": [1, float(et(FRI, 20, 15))]}
+    # the build's own pass right after it asks neither again
+    eth_ok = onemin.known_complete(FRI, rev=revs.get, day_tail=lambda s, tf, d: et(FRI, 15, 59),
+                                   bucket_vol=lambda s, t5: (1.0, 1.0), after=onemin.eth_due_ts(FRI))
+    assert onemin.plan(FRI, ["CUT", "QUIET"], lambda s: max(have[s]), lambda s: et(FRI, 15, 59), eth=True,
+                       eth_proven=eth_ok) == []
+
+
+def test_a_post_market_proof_needs_a_read_after_the_extended_close():
+    led = {"v": 1, "asof": FRI.isoformat(), "symbols": {"EARLY": [4, float(et(FRI, 16, 30))],
+                                                         "LATE": [4, float(et(FRI, 20, 15))]}}
+    kw = dict(rev=lambda s: 4, ledger=led, day_tail=lambda s, tf, d: et(FRI, 15, 59), bucket_vol=lambda s, t5: (1.0, 1.0))
+    assert onemin.known_complete(FRI, **kw)("EARLY") and onemin.known_complete(FRI, **kw)("LATE")
+    ok = onemin.known_complete(FRI, after=onemin.eth_due_ts(FRI), **kw)
+    assert ok("LATE") and not ok("EARLY")
+
+
+def test_the_post_market_read_asks_the_provider_from_the_close_in_ms(monkeypatch):
+    from api.services import bars_fetch
+    got = []
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range",
+                        lambda sym, tf, frm, to, raise_errors=False: got.append((sym, tf, frm, to, raise_errors)) or [])
+    onemin._fetch("A", et(FRI, 16, 0), FRI)
+    onemin._fetch("A", THU, FRI)
+    assert got == [("A", "1", str(et(FRI, 16, 0) * 1000), "2026-11-20", True), ("A", "1", "2026-11-19", "2026-11-20", True)]
+
+
+def test_the_tick_after_the_extended_close_runs_the_post_market_pass_before_the_build(seq, monkeypatch):
+    ffseed._write_marker(20261119)
+    onemin._write_pass_marker("2026-11-20")              # the 16:20 pass is done
+    kws = []
+    monkeypatch.setattr(onemin, "backfill", lambda asof, **kw: kws.append((asof, kw.get("eth"))) or {"not_reached": 0})
+    assert ffseed.tick(datetime(2026, 11, 20, 20, 5, tzinfo=ET)) is None and kws == []      # not settled yet
+    assert ffseed.tick(datetime(2026, 11, 20, 20, 11, tzinfo=ET)) is None
+    assert kws == [(FRI, True)] and onemin.read_pass_marker() == "2026-11-20/eth"
+    assert ffseed.tick(datetime(2026, 11, 20, 20, 13, tzinfo=ET)) is None and len(kws) == 1  # once
+
+
+# ---- the catch-up: the post-market already stored short, once ---------------------------------------
+
+def test_post_market_rows_keep_each_sessions_post_market_and_nothing_else():
+    half, sat = date(2026, 11, 27), date(2026, 11, 21)
+    ts = [et(THU, 15, 59), et(THU, 16, 0), et(THU, 19, 59), et(THU, 20, 0), et(FRI, 3, 0),
+          et(half, 12, 59), et(half, 13, 0), et(half, 16, 59), et(half, 17, 0), et(sat, 17, 0)]
+    assert [b["t"] for b in onemin.post_market_rows(_rows(ts))] == [et(THU, 16, 0), et(THU, 19, 59),
+                                                                     et(half, 13, 0), et(half, 16, 59)]
+
+
+def test_the_catch_up_reads_each_symbol_once_writes_only_its_post_market_and_resumes():
+    now = {"t": 0.0}
+    calls, written = [], {}
+
+    def fetch(sym, frm, to):
+        calls.append((sym, frm, to))
+        if sym == "A":
+            now["t"] = 100.0                              # the deadline passes during A
+        if sym == "BAD":
+            raise RuntimeError("provider")
+        return _rows([et(MON, 15, 0), et(MON, 17, 0), et(FRI, 16, 30), et(FRI, 20, 30)])
+
+    def store(sym, rows, checked):
+        written.setdefault(sym, []).extend(b["t"] for b in rows)
+        return len(rows)
+
+    syms = ["A", "B", "BAD", "C"]
+    st = onemin.eth_catchup(FRI, syms, fetch=fetch, store=store, n_workers=1, deadline=50, clock=lambda: now["t"])
+    assert calls == [("A", MON, FRI)] and written == {"A": [et(MON, 17, 0), et(FRI, 16, 30)]}
+    assert (st["fetched"], st["not_reached"], st["complete"]) == (1, 3, False)
+    assert onemin.load_catchup()["done"] == ["A"]
+    st = onemin.eth_catchup(FRI, syms, fetch=fetch, store=store, n_workers=1, deadline=50, clock=lambda: now["t"])
+    assert [c[0] for c in calls] == ["A", "B", "BAD", "C"]                    # A is not asked again
+    assert (st["fetched"], st["failed"], st["complete"]) == (2, 1, True)
+    assert onemin.load_catchup()["done"] == ["A", "B", "C"] and set(written) == {"A", "B", "C"}
+
+
+def test_the_catch_up_is_due_once_after_the_nights_post_market_pass_outside_the_builders_hours(monkeypatch):
+    night, sat = datetime(2026, 11, 20, 22, 0, tzinfo=ET), datetime(2026, 11, 21, 1, 0, tzinfo=ET)
+    onemin._write_pass_marker("2026-11-20")
+    assert onemin.catchup_due(night) is None                   # the night's own post-market pass comes first
+    onemin._write_pass_marker("2026-11-20/eth")
+    assert onemin.catchup_due(night) == FRI and onemin.catchup_due(sat) == FRI
+    assert onemin.catchup_due(datetime(2026, 11, 23, 3, 0, tzinfo=ET)) == FRI    # Monday before 04:00
+    assert onemin.catchup_due(datetime(2026, 11, 20, 19, 0, tzinfo=ET)) is None  # before the build: the loop's hours
+    onemin.save_catchup({"v": 1, "asof": "2026-11-19", "done": ["A"], "complete": False})
+    assert onemin.catchup_due(night) == THU                    # a window once started is finished as it was
+    monkeypatch.setenv("FFSEED_1M_ETH_CATCHUP", "0")
+    assert onemin.catchup_due(night) is None
+    monkeypatch.delenv("FFSEED_1M_ETH_CATCHUP")
+    onemin.save_catchup({"v": 1, "asof": "2026-11-19", "done": [], "complete": True})
+    assert onemin.catchup_due(night) is None and onemin.catchup_due(sat) is None
+
+
+def test_the_builder_tick_runs_the_catch_up_when_nothing_else_is_due(seq, monkeypatch):
+    ffseed._write_marker(20261120)
+    onemin._write_pass_marker("2026-11-20/eth")
+    monkeypatch.setattr(onemin, "catchup_due", lambda now=None: FRI)
+    monkeypatch.setattr(onemin, "eth_catchup", lambda asof: seq.append(("catchup", asof)))
+    assert ffseed.tick(SAT) is None and seq == [("catchup", FRI)]
