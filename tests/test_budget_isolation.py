@@ -410,6 +410,9 @@ def test_G2_every_ledger_writer_is_classified_as_audited():
         "api/services/script_js_conversation.py": 'f"concierge:{user_id}"',
         # the one cheap reply call for a built script with an empty reply (c24dd91777): the script turn's lane
         "api/services/script_reply.py": 'f"concierge:{user_id}"',
+        # the picture door's parts read (2026-12-10) and render compare (round 5): the picture turn's own lane
+        "api/services/picture_parts.py": 'f"concierge:{user_id}"',
+        "api/services/picture_compare.py": 'f"concierge:{user_id}"',
     }
     # vision writes its row as a RESERVATION before the model runs (cost_guard.reserve_member_call)
     vision = (ROOT / "api/services/indicator_from_image.py").read_text("utf-8")
