@@ -124,12 +124,11 @@ def plain_code_words(text: Any, message: Any = "") -> Any:
     return out
 
 
-_WINDOW_CALLS = {"sma": "average length", "ema": "average length", "wma": "average length", "rma": "average length",
-                 "rsi": "RSI length", "atr": "ATR length", "atrPine": "ATR length", "stdev": "deviation length",
-                 "highest": "lookback", "lowest": "lookback", "roc": "change length", "sum": "window",
-                 "ulcer": "length", "adx": "ADX length", "cci": "CCI length", "mfi": "MFI length", "obv": "length",
-                 "stoch": "stochastic length", "percentrank": "rank window", "linreg": "regression length",
-                 "vwma": "average length", "hma": "average length", "zscore": "window", "median": "window"}
+def _call_words(name: str) -> str:
+    """A call as a setting is named: an acronym upper-cased ("EMA"), a word as words ("percent rank")."""
+    if len(name) <= 4:
+        return name.upper()
+    return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()
 
 
 def _formula_settings(ops: Any) -> List[str]:
@@ -138,10 +137,10 @@ def _formula_settings(ops: Any) -> List[str]:
 
     def walk(n: Any) -> None:
         if isinstance(n, dict):
-            if n.get("type") == "call" and n.get("name") in _WINDOW_CALLS:
+            if n.get("type") == "call" and isinstance(n.get("name"), str):
                 nums = [a.get("value") for a in n.get("args") or [] if isinstance(a, dict) and a.get("type") == "num"]
-                if nums and isinstance(nums[0], (int, float)):
-                    found.append(f"{_WINDOW_CALLS[n['name']]} {nums[0]:g}")
+                if nums and isinstance(nums[0], (int, float)) and not isinstance(nums[0], bool) and nums[0] > 1:
+                    found.append(f"{_call_words(n['name'])} length {nums[0]:g}")
             for v in n.values():
                 walk(v)
         elif isinstance(n, list):

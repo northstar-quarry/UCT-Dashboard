@@ -168,8 +168,8 @@
       "id": "RS-9",
       "mutant": "the shape rule never reaches the prompts",
       "file": "api/services/reply_voice.py",
-      "from": "SCRIPT_REPLY_RULES = SCRIPT_REPLY_RULES + \" \" + REPLY_SHAPE_RULE",
-      "to": "SCRIPT_REPLY_RULES = SCRIPT_REPLY_RULES",
+      "from": "SCRIPT_REPLY_RULES = \" \".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE, REPLY_SHAPE_RULE))",
+      "to": "SCRIPT_REPLY_RULES = \" \".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE))",
       "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_RULE\"",
       "expectRed": "test_THE_RULE"
     },

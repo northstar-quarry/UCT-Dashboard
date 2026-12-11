@@ -23,7 +23,7 @@ VR017 = ("Built UCT's Ulcer Index over 14 bars as a blue line in its own pane, m
 
 def test_THE_FINDING_a_first_build_that_names_no_setting_names_them_before_uct_s_lines():
     out = sh.shaped(VR017, "Ulcer index with a 14 period and regime threshold line", lane="formula", built=ULCER, first=True)
-    assert ("drawdowns. You can change these in the indicator's settings: length 14, level 5. Want the line coloured"
+    assert ("drawdowns. You can change these in the indicator's settings: ulcer length 14, level 5. Want the line coloured"
             in out)
     assert "level 0" not in out
 
@@ -89,7 +89,7 @@ def test_THE_RULE_every_lane_is_asked_for_the_shape():
 def test_at_the_door_s_last_step_a_first_formula_build_names_its_settings():
     result = {"ok": True, "turn": "patch", "reply": VR017, "envelope": {**ULCER, "reply": VR017}}
     out = rvt.truthful(result, "Ulcer index with a 14 period and regime threshold line", view={"empty": True})
-    assert "You can change these in the indicator's settings: length 14, level 5." in out["reply"]
+    assert "You can change these in the indicator's settings: ulcer length 14, level 5." in out["reply"]
     assert out["envelope"]["reply"] == out["reply"]
 
 

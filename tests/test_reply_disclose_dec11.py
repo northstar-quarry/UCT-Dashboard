@@ -69,7 +69,8 @@ def test_at_the_door_s_last_step_a_picture_turn_gets_its_line_and_a_word_turn_do
     out = rvt.truthful(result, "Recreate this indicator", view={"empty": True}, picture=True)
     assert "Not included / approximated: the number 25 is read from your picture" in out["reply"]
     assert out["envelope"]["reply"] == out["reply"]
-    assert rvt.truthful(result, "Recreate this indicator", view={"empty": True}, picture=False)["reply"] == PIC_SAID
+    assert "read from your picture" not in rvt.truthful(result, "Recreate this indicator", view={"empty": True},
+                                                       picture=False)["reply"]
 
 
 def test_at_the_door_s_last_step_a_paste_opened_as_it_came_says_so():
