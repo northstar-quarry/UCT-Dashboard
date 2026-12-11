@@ -375,7 +375,7 @@ def test_a_kind_the_picture_does_not_show_is_an_extra(source, words, kinds, extr
 
 def test_an_added_part_costs_the_one_repair(conv, clean_env, model, vision_on, lane):
     band = {"parts": [{"part": "trend ribbon", "kind": "band"}], "not_held": [], "timeframes": ["D"]}
-    added = ("indicator({ name: 'Ribbon', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: ['D'], outputs: {"
+    added = ("indicator({ name: 'Ribbon', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [], outputs: {"
              " a: { type: 'line' }, b: { type: 'line' }, buy: { type: 'marker', position: 'below' } },"
              " compute(bar) { return { a: bar.ta.ema(bar.close, 8), b: bar.ta.ema(bar.close, 21), buy: false } } })")
     client = model([js_writes(added, [{"part": "trend ribbon", "kind": "band", "drawn": True}]),
@@ -390,3 +390,30 @@ def test_a_timeframe_read_must_be_declared():
     assert "timeframe M" in sjs.reads_problem(src)
     assert sjs.reads_problem(src.replace("['W']", "['W', 'M']")) is None
     assert "timeframe W" in sjs.reads_problem("indicator({ timeframes: [], symbols: ['SPY'] }); bar.symbol(s, 'close', 'W')")
+
+
+@pytest.mark.parametrize("tf,declared,problem", [
+    ("D", "['60', '240', 'D']", True), ("D", "['W', 'M']", False), ("60", "['240', 'D']", False),
+    ("60", "['60']", True), ("D", "[]", False), (None, "['60']", False),
+])
+def test_a_timeframe_not_above_the_charts_own_is_sent_back(tf, declared, problem):
+    src = f"indicator({{ symbols: [], timeframes: {declared} }})"
+    chart = {"sym": "AAPL", "tf": tf} if tf else None
+    got = sjs.timeframe_problem(src, chart)
+    assert bool(got) is problem
+    if problem:
+        assert "not above this chart's own timeframe" in got
+
+
+def test_the_fidelity_rule_keeps_tables_short_and_timeframes_readable():
+    assert "cell helper" in pp.PICTURE_FIDELITY_RULE and "not above THIS chart's own" in pp.PICTURE_FIDELITY_RULE
+
+
+def test_a_build_reading_a_timeframe_below_the_chart_is_sent_back_before_it_ships(conv, clean_env, model, vision_on,
+                                                                                 lane):
+    low = ("indicator({ name: 'Grid', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: ['60'], outputs: {"
+           " a: { type: 'line' } }, compute(bar) { return { a: bar.tf('60', 'close') } } })")
+    client = model([js_writes(low, [GAP]), js_writes(ENDED, [GAP])], plan=ZONES)
+    r = ask(conv, image=PICTURE)
+    assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
+    assert "not above this chart's own timeframe" in str(client.calls[1]["messages"])

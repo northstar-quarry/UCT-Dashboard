@@ -292,6 +292,10 @@ REGISTER: dict[tuple, tuple] = {
                      "store's one basis) WRITES the vendor's adjusted daily bars into the store, digest-gated and "
                      "vendor-proven; the rows then carry that basis unlabelled, the same label debt as bars_fetch. "
                      "CP7's label."),
+    ("api/services/bars_daily_holes.py", VENDOR_ADJUSTED): (
+        OUTSTANDING, "the daily-hole repair WRITES the vendor's adjusted daily bars of the sessions the store lacks, only "
+                     "where our closes and the vendor's agree on both sides of the hole (one basis), any other ticker refused "
+                     "by name; the rows then carry that basis unlabelled, the same label debt as bars_fetch. CP7's label."),
     ("api/services/reseal_cleanup.py", VENDOR_ADJUSTED): (
         OUTSIDE, "a one-off cleanup that reads the vendor's adjusted 5m and "
                  "writes only aligned adjusted vendor bars, the same basis as "

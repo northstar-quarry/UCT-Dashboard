@@ -132,13 +132,19 @@ export function applySessionCandle(rthBars, { curTime, extAgg, extPrice, session
   return rthBars
 }
 
+/** The word on the orange extended-price tag: 'Overnight', 'Post' or 'Pre'. */
+export function extTagWord({ session, overnight = false }) {
+  if (session !== 'post') return 'Pre'            // the overnight session ends where pre-market begins (04:00 ET)
+  return overnight ? 'Overnight' : 'Post'
+}
+
 /**
  * Build the two right-axis price-line tags. Returns descriptors consumed by the
  * StockChart price-line applier (createPriceLine). `rthBars` MUST be the
  * regular-session bars (not the session-applied ones) so the green tag stays
  * locked at the true RTH close.
  */
-export function computeSessionTagLines({ rthBars, session, extPrice, upColor, downColor, extColor }) {
+export function computeSessionTagLines({ rthBars, session, extTitle = extTagWord({ session }), extPrice, upColor, downColor, extColor }) {
   const lines = []
   if (!Array.isArray(rthBars) || !rthBars.length) return lines
   const last = rthBars[rthBars.length - 1]
@@ -165,7 +171,7 @@ export function computeSessionTagLines({ rthBars, session, extPrice, upColor, do
       lineStyle: 0,
       axisLabelVisible: true,
       lineVisible: false,    // chip only — no line drawn across the plot
-      title: session === 'post' ? 'Post' : 'Pre',
+      title: extTitle,
       _sessionTag: 'ext',
     })
   }

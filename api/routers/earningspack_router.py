@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from api.bars_auth import require_bars_access
-from api.services import data_sync, earnings_live, earnings_pack
+from api.services import data_sync, earnings_flash, earnings_live, earnings_pack
 
 router = APIRouter(prefix="/api/earningspack", tags=["earningspack"])
 
@@ -55,8 +55,9 @@ def manifest(_access: dict = Depends(require_bars_access)):
 @router.get("/changed")
 def changed(since: float = 0, _access: dict = Depends(require_bars_access)):
     """{symbol: when its record was rebuilt} for every company that has reported since `since`.
-    A page asks every half minute; from memory, and almost always empty."""
-    return Response(content=json.dumps({"changed": earnings_live.changed(since)}),
+    And {symbol: preliminary quarter} for each whose result only the newswire has so far.
+    Asked several times a minute; from memory, and almost always empty."""
+    return Response(content=json.dumps({"changed": earnings_live.changed(since), "flash": earnings_flash.current()}),
                     media_type="application/json", headers=_NO_CACHE)
 
 

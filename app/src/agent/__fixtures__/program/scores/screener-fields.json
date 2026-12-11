@@ -2029,6 +2029,46 @@
    "agent_omit": true
   },
   {
+   "key": "sales_surprise_last",
+   "label": "Sales Surprise, Last Report",
+   "type": "range",
+   "unit": "%",
+   "category": "beats_insiders_funds",
+   "agent_omit": true
+  },
+  {
+   "key": "sales_beat_streak",
+   "label": "Sales Beat Streak (quarters)",
+   "type": "range",
+   "unit": null,
+   "category": "beats_insiders_funds",
+   "agent_omit": true
+  },
+  {
+   "key": "eps_growth_next_q",
+   "label": "EPS Growth Expected, Next Quarter",
+   "type": "range",
+   "unit": "%",
+   "category": "beats_insiders_funds",
+   "agent_omit": true
+  },
+  {
+   "key": "sales_growth_next_q",
+   "label": "Sales Growth Expected, Next Quarter",
+   "type": "range",
+   "unit": "%",
+   "category": "beats_insiders_funds",
+   "agent_omit": true
+  },
+  {
+   "key": "guide_eps_vs_est",
+   "label": "Company EPS Guidance vs Consensus",
+   "type": "range",
+   "unit": "%",
+   "category": "beats_insiders_funds",
+   "agent_omit": true
+  },
+  {
    "key": "insider_buys_30d",
    "label": "Insider Buy Filings, Last 30 Days",
    "type": "range",
