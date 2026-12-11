@@ -125,12 +125,14 @@ def test_every_statement_stays_a_seek(recorded):
             assert any("spike_repaired_keys" in p or re.match(r"SEARCH (k|spike)", p) for p in plan), plan
 
 
+
 @pytest.mark.parametrize("tf, keys", [("D", (20261201, 20261202, 20261203, 20261204, 20261207)),
                                       ("W", (20261109, 20261116, 20261123, 20261130, 20261207)),
                                       ("M", (20260801, 20260901, 20261001, 20261101, 20261201))])
-def test_the_wick_rule_is_intraday_only_a_daily_weekly_or_monthly_bar_with_more_volume_is_taken(tmp_path, tf, keys):
-    """(review of #4734) A D / W / M bar's high grows with the day: the worker's, with more volume and a higher high on the
-    same open and close, is the more complete one, never a bad print to keep out."""
+def test_the_wick_rule_never_reaches_a_daily_weekly_or_monthly_bar(tmp_path, tf, keys):
+    """(review of #4734) the rule is intraday: a D / W / M row is never corrected by a merge (only an `interior`,
+    intraday, merge runs the correction), so a longer wick there is neither kept nor taken by it. Pinned: were the
+    correction ever widened to D / W / M, this fails and the rule must be limited in the SQL."""
     local, snap = tmp_path / "bars.db", tmp_path / "delta.db"
     for path, last in ((local, OURS), (snap, THEIRS)):
         c = sqlite3.connect(path)
@@ -144,4 +146,5 @@ def test_the_wick_rule_is_intraday_only_a_daily_weekly_or_monthly_bar_with_more_
     c = sqlite3.connect(local)
     got = tuple(c.execute("SELECT o, h, l, c, v FROM ohlcv WHERE tf=? AND ts=?", (tf, keys[-1])).fetchone())
     c.close()
-    assert got == THEIRS
+    assert got == OURS
+    assert tf not in data_sync._MERGE_INTRADAY_TFS

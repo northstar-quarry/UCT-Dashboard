@@ -1819,15 +1819,16 @@ _MERGE_ADD_SQL = (
 
 # ⛔ MORE VOLUME IS NOT ALWAYS MORE COMPLETE (2026-12-10): a bad print brings its own. Two kinds of row stay ours.
 #   * The snapshot's has our open and close and only a longer wick (`bars_vendor_check.wrong`'s rule): as likely a bad
-#     print the vendor still holds. The settle, whose spike repair follows it, has the last word. INTRADAY only
-#     (review of #4734): a D / W / M bar's wick grows all day, and its own repairs (the daily reconcile) are not this rule.
+#     print the vendor still holds. The settle, whose spike repair follows it, has the last word.
+#   ⚠️ INTRADAY ONLY, by where it runs (review of #4734): both statements that carry it run only for an `interior`
+#     merge, i.e. `tf in _MERGE_INTRADAY_TFS` (`_merge_pair`); a D / W / M row is never corrected by a merge at all.
+#     Were that ever widened, a D / W / M bar's wick grows all day and must not be kept by this rule.
 #   * The spike repair changed it, or a bar inside it. It took the print's volume out with the wick, so the snapshot's
 #     always has more, and each pull put the print back. (The hour is taken as 60 minutes; the 09:00 and 15:30 bars are
 #     half of one, so a repair in the half after them keeps them too.)
 # `temp._spike_keys` is `spike_repair`'s record where this store has one, else empty (`_ensure_spike_keys`).
 _MERGE_OURS_SQL = """
-  AND NOT COALESCE(s.tf NOT IN ('D','W','M')
-                   AND ROUND(s.o,4) = ROUND(m.o,4) AND ROUND(s.c,4) = ROUND(m.c,4)
+  AND NOT COALESCE(ROUND(s.o,4) = ROUND(m.o,4) AND ROUND(s.c,4) = ROUND(m.c,4)
                    AND (ROUND(s.h,4) > ROUND(m.h,4) OR ROUND(s.l,4) < ROUND(m.l,4)), 0)
   AND NOT EXISTS (SELECT 1 FROM _spike_keys k WHERE k.ticker = s.ticker AND k.tf IN ('1','5','15')
                   AND k.tf + 0 <= s.tf + 0 AND k.ts >= s.ts AND k.ts < s.ts + 60 * s.tf)
