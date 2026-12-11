@@ -448,6 +448,14 @@ def test_nothing_is_written_before_the_other_lists_are_the_same_days(env, monkey
     assert go(v)["ended"] == "done" and HOLE[0] in stored(sq) and not dh.due(NOW)
 
 
+def test_a_failure_is_not_called_waiting(env):
+    sq, v = env
+    del v["r2"]["daily-holes/list-worker.json"]
+    seed(sq)
+    v["fail"].add(HOLE[0])
+    assert go(v)["ended"] == "reads failed"
+
+
 def test_dry_waits_for_nobody(env, monkeypatch):
     sq, v = env
     monkeypatch.setenv("BARS_DAILY_HOLES", "dry")
@@ -571,6 +579,7 @@ HALVES = [20241129, 20241224, 20250703, 20251128, 20251224, 20261127]
 @pytest.mark.parametrize("n_full, n_half, usual, dropped", [
     ((100,) * 6, (71,), 0, 0), ((100,) * 6, (69,), 0, 1),         # one half day: against the full days, more loosely
     ((100,) * 6, (60,) * 6, 0, 0), ((100,) * 6, (60,) * 5 + (53,), 0, 1),         # several: against each other
+    ((100,) * 5 + (80,), (60,) * 6, 0, 1),                         # the half days are no part of what is usual
     ((100,) * 5 + (89,), (71,), 0, 1), ((), (70,), 100, 0), ((), (69,), 100, 1),
 ])
 def test_a_half_day_is_judged_by_half_days(n_full, n_half, usual, dropped):
@@ -810,6 +819,7 @@ def test_undo_finds_what_a_pass_cut_short_rewrote(env, monkeypatch):
     r = _revs(sq)
     assert dh.undo()["tickers"] == ["XLP"]
     assert {tf: stored(sq, tf=tf) for tf in "DM"} == before and _revs(sq)["M"] > r["M"]
+    assert sq._conn().execute("SELECT COUNT(*) FROM daily_holes_log WHERE tf='*' AND undone IS NULL").fetchone()[0] == 0
 
 
 def test_an_undo_while_a_pass_runs_is_kept(env, monkeypatch):
