@@ -25,6 +25,12 @@ and the row published (the largest volume changes logged, every one in `settle_s
 plus PROBES (`SETTLE_SHARE_PROBE`, default KO 60m 2026-12-01 13:30 ET): the stored bar beside the sum of the stored 5m
 (and 15m) of its span, so bars-api's self-consistency is on record. The worker: per bar it would change, its held row
 and the new one (`settle_share_dry_<ymd>.json`).
+REVIEW OF #4806. (1) In one pass the settle share runs BEFORE the spike share (`ffseed.share_steps`), and on a bar the
+spike repair changed here the worker keeps its own high / low (a settled row is the vendor's wick, written with its own
+check instant, past the late-wick rule). (2) An index (`INDEX_KEY`, a digest a day): the worker reads it once a pass and
+a day only when its digest moved; the pre-images stay in bars-api's dry JSON, never in the object. (3) The publish logs
+rows, raw and gzipped bytes and build ms; KEEP_DAYS 14, for the record and both sides' dry JSON. (4) A (ticker,
+timeframe) the worker read again after the settle's read keeps its own rows (`last_read`).
 """
 from __future__ import annotations
 
@@ -33,6 +39,7 @@ import hashlib
 import json
 import logging
 import os
+import time
 from datetime import date, datetime
 from typing import Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
@@ -40,13 +47,15 @@ from zoneinfo import ZoneInfo
 log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 KEY = "settle-replaced/{ymd}.json.gz"
+#: {ymd: digest} of every published day: the worker reads it once a pass, and a day only when its digest moved
+INDEX_KEY = "settle-replaced/index.json"
 VERSION = 1
 BASE_TFS = ("1", "5")
 DERIVED_TFS = ("15", "30", "60")
 #: the largest volume changes a dry pass logs line by line (every one is in its JSON file)
 LOG_BARS = 50
 #: days of the record bars-api keeps
-KEEP_DAYS = 40
+KEEP_DAYS = 14
 IN_CHUNK = 500
 DEFAULT_PROBE = "KO@60@2026-12-01T13:30"
 _DDL = ("CREATE TABLE IF NOT EXISTS settle_replaced (ymd INTEGER NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
@@ -194,7 +203,21 @@ def _changes(before: Dict[str, list], rows: Dict[str, list]) -> List[dict]:
     return out
 
 
-def publish_day(d: date, *, put: Optional[Callable[[str, bytes, str], bool]] = None) -> Optional[dict]:
+def load_index(*, get: Optional[Callable[[str], Optional[bytes]]] = None) -> Optional[Dict[str, str]]:
+    """{ymd: digest} of the published days, or None (not there yet, unreadable). Never raises."""
+    try:
+        if get is None:
+            from api.services import data_sync
+            get = data_sync.get_bytes
+        raw = get(INDEX_KEY)
+        got = json.loads(raw) if raw else None
+        return {str(k): str(v) for k, v in got.items()} if isinstance(got, dict) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def publish_day(d: date, *, put: Optional[Callable[[str, bytes, str], bool]] = None,
+                get: Optional[Callable[[str], Optional[bytes]]] = None) -> Optional[dict]:
     """bars-api's leader, when the settle marks day `d` done (`bars_live_store._settle_pass`), in `dry` or `1`: day
     `d`'s object to R2, the dry log, the probes. Stats, or None when off, not the leader, or R2 not configured. Never
     raises."""
@@ -208,15 +231,27 @@ def publish_day(d: date, *, put: Optional[Callable[[str, bytes, str], bool]] = N
             if not data_sync.credentials_ok():
                 return None
             put = data_sync.put_bytes
+        get = get or data_sync.get_bytes
         ymd = int(d.strftime("%Y%m%d"))
+        t0 = time.monotonic()
         obj = day_object(ymd)
-        body = gzip.compress(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("ascii"), 6, mtime=0)
-        ok = bool(put(KEY.format(ymd=ymd), body, "application/gzip"))
         changes = [{"sym": s, **ch} for s, e in obj["tickers"].items() for ch in _changes(e["before"], e["rows"])]
         changes.sort(key=lambda x: -abs(x["dv"] or 0))
+        # (review of #4806) the pre-images are the dry log's, kept HERE; the object carries what the worker needs
+        shipped = dict(obj, tickers={s: {k: v for k, v in e.items() if k != "before"} for s, e in obj["tickers"].items()})
+        raw = json.dumps(shipped, sort_keys=True, separators=(",", ":")).encode("ascii")
+        body = gzip.compress(raw, 6, mtime=0)
+        build_ms = round((time.monotonic() - t0) * 1000.0, 1)
+        ok = bool(put(KEY.format(ymd=ymd), body, "application/gzip"))
+        if ok:
+            idx = load_index(get=get) or {}
+            idx[str(ymd)] = obj["digest"]
+            ok = bool(put(INDEX_KEY, json.dumps(dict(sorted(idx.items())[-KEEP_DAYS:]), sort_keys=True).encode("ascii"),
+                          "application/json"))
         pr = probes()
-        st = {"ymd": ymd, "mode": mode(), "tickers": len(obj["tickers"]), "bars": len(changes), "bytes": len(body),
-              "uploaded": ok, "probes": pr}
+        rows = sum(len(rs) for e in obj["tickers"].values() for rs in e["rows"].values())
+        st = {"ymd": ymd, "mode": mode(), "tickers": len(obj["tickers"]), "bars": len(changes), "rows": rows,
+              "bytes_raw": len(raw), "bytes_gz": len(body), "build_ms": build_ms, "uploaded": ok, "probes": pr}
         _write_json(f"settle_share_publish_{ymd}.json", {"stats": st, "changes": changes})
         log.warning("[settle-share] published %s", json.dumps(st, sort_keys=True))
         for ch in changes[:LOG_BARS]:
@@ -224,6 +259,7 @@ def publish_day(d: date, *, put: Optional[Callable[[str, bytes, str], bool]] = N
                         datetime.fromtimestamp(ch["t"], _ET).strftime("%m-%d %H:%M"), ch["old"], ch["new"],
                         ch["dv"] or 0)
         _prune(ymd)
+        _prune_files(ymd)
         return st
     except Exception as e:  # noqa: BLE001 - the settle stands; only its share is late
         log.warning("[settle-share] publish of %s failed: %s", d, type(e).__name__)
@@ -239,6 +275,24 @@ def _prune(ymd: int) -> None:
             c = bars_sqlite._conn()
             c.execute("DELETE FROM settle_replaced WHERE ymd < ?", (cut,))
             c.commit()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _prune_files(ymd: int) -> None:
+    """The dry JSON files (both sides) of days more than KEEP_DAYS before `ymd`."""
+    d = date(ymd // 10000, ymd // 100 % 100, ymd % 100)
+    cut = int(date.fromordinal(d.toordinal() - KEEP_DAYS).strftime("%Y%m%d"))
+    try:
+        base = os.environ.get("DATA_DIR", "/data")
+        for name in os.listdir(base):
+            for pre in ("settle_share_publish_", "settle_share_dry_"):
+                if name.startswith(pre) and name.endswith(".json"):
+                    try:
+                        if int(name[len(pre):-5]) < cut:
+                            os.remove(os.path.join(base, name))
+                    except ValueError:
+                        pass
     except Exception:  # noqa: BLE001
         pass
 
@@ -263,19 +317,52 @@ def load_day(ymd: int, *, get: Optional[Callable[[str], Optional[bytes]]] = None
     return None
 
 
+def last_read(sym: str, tf: str, ymd: int) -> Optional[float]:
+    """The check instant of THIS store's own newest read of `sym`'s `tf` that covered session `ymd`, as the night's
+    intraday pass recorded it (`ffseed_intraday`'s ledger: [revision, first day asked, check instant], for its as-of
+    session), or None when unknown (the 1m, or a session that pass's read did not cover). READ ONLY."""
+    try:
+        from api.services import ffseed_intraday
+        with open(ffseed_intraday._ledger_path(), encoding="ascii") as f:
+            led = json.load(f)
+        e = ((led.get("tfs") or {}).get(str(tf)) or {}).get(sym.upper())
+        asof = int(str(led.get("asof") or "").replace("-", "") or 0)
+        if isinstance(e, list) and len(e) > 2 and int(str(e[1]).replace("-", "")) <= int(ymd) <= asof:
+            return float(e[2])
+    except Exception:  # noqa: BLE001 - unknown: the write's own check instant still loses to a newer seal
+        pass
+    return None
+
+
+def _spike_repaired(sym: str, tf: str, t: int) -> bool:
+    """THIS store holds the spike repair of the bar at `t`, or of a shorter bar inside it (`spike_repair.repaired_keys`,
+    the late-wick rule's own test)."""
+    from api.services import spike_repair
+    step = int(tf) * 60
+    return any(spike_repair.repaired_keys(sym, src, t, t + step) for src in ("1", "5", "15") if int(src) <= int(tf))
+
+
 def apply_day(obj: dict, *, write: bool) -> dict:
     """One day's object over THIS store: each published bar this store holds, whose open and close equal ours within
-    `spike_share.BASIS_TOL`, and that differs, is written (`write`) or only listed (dry). {"rows", "unchanged",
-    "skipped" (not held), "basis", "changes": [{sym, tf, t, held, new, dv}]}."""
+    `spike_share.BASIS_TOL`, and that differs, is written (`write`) or only listed (dry). Two more guards (review of
+    #4806): on a bar the spike repair changed here the high and low stay OURS (a settled row is the vendor's wick); and
+    a (ticker, timeframe) this store read again AFTER the settle's read (`last_read`) is left as it is (`newer_read`).
+    {"rows", "unchanged", "skipped" (not held), "basis", "newer_read", "kept_hl", "changes": [{sym, tf, t, held, new,
+    dv}]}."""
     from api.services import bars_sqlite, spike_share
     ymd = int(obj.get("ymd") or 0)
-    st = {"ymd": ymd, "write": bool(write), "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "changes": []}
+    st = {"ymd": ymd, "write": bool(write), "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "newer_read": 0,
+          "kept_hl": 0, "changes": []}
     for sym, e in (obj.get("tickers") or {}).items():
         sym = str(sym).upper()
         at = float(e.get("at") or 0.0)
         for tf, rows in (e.get("rows") or {}).items():
             ts = [int(r[0]) for r in rows]
             if not ts:
+                continue
+            mine_read = last_read(sym, tf, ymd)
+            if mine_read is not None and mine_read > at:
+                st["newer_read"] += len(rows)               # our own read of that session is the newer one
                 continue
             held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
             mine = []
@@ -289,6 +376,10 @@ def apply_day(obj: dict, *, write: bool) -> dict:
                     continue
                 new = [float(x) for x in r[1:5]] + [int(r[5])]
                 old = [float(x) for x in h0[1:5]] + [int(h0[5] or 0)]
+                if _spike_repaired(sym, tf, int(r[0])):
+                    new[1] = max(old[1], new[0], new[3])    # the repaired high / low stay ours
+                    new[2] = min(old[2], new[0], new[3])
+                    st["kept_hl"] += 1
                 if [round(x, 4) for x in new[:4]] + new[4:] == [round(x, 4) for x in old[:4]] + old[4:]:
                     st["unchanged"] += 1
                     continue
@@ -310,9 +401,9 @@ def _applied() -> Dict[str, str]:
 
 
 def run_due(now: Optional[datetime] = None, *, get=None) -> Optional[dict]:
-    """The worker, from the seed loop: in `spike_share.due`'s window, every day of the last DAYS_BACK sessions whose
-    object is new or changed (its digest, per mode) is applied (`1`) or dry-listed (`dry`). Off: nothing is read.
-    Never raises."""
+    """The worker, from the seed loop (`ffseed.share_steps`, BEFORE the spike share): in `spike_share.due`'s window, the
+    index once (`INDEX_KEY`), then every day of the last DAYS_BACK sessions whose digest there is new or changed (per
+    mode) is read and applied (`1`) or dry-listed (`dry`). Off: nothing is read. Never raises."""
     try:
         m = mode()
         if m == "0":
@@ -326,10 +417,14 @@ def run_due(now: Optional[datetime] = None, *, get=None) -> Optional[dict]:
             days.append(int(d.strftime("%Y%m%d")))
             d = ffseed_onemin.prev_session(d)
         applied = _applied()
+        idx = load_index(get=get) or {}
         out = {"asof": asof.isoformat(), "mode": m, "days": []}
         for ymd in sorted(days):
+            want = idx.get(str(ymd))
+            if want is None or applied.get(f"{m}:{ymd}") == want:
+                continue                                   # not published, or applied as it is: not read
             obj = load_day(ymd, get=get)
-            if obj is None or applied.get(f"{m}:{ymd}") == obj.get("digest"):
+            if obj is None:
                 continue
             st = apply_day(obj, write=(m == "1"))
             applied[f"{m}:{ymd}"] = str(obj.get("digest"))
@@ -342,10 +437,10 @@ def run_due(now: Optional[datetime] = None, *, get=None) -> Optional[dict]:
                     log.warning("[settle-share] worker dry %s %s tf=%s t=%s %s -> %s (volume %+d)", ymd, ch["sym"],
                                 ch["tf"], datetime.fromtimestamp(ch["t"], _ET).strftime("%m-%d %H:%M"), ch["held"],
                                 ch["new"], ch["dv"])
+                _prune_files(ymd)
             log.warning("[settle-share] worker %s %s", m, json.dumps(st, sort_keys=True))
             out["days"].append(st)
         return out
     except Exception:  # noqa: BLE001 - the next tick tries again
         log.exception("[settle-share] apply failed")
         return None
-

@@ -59,7 +59,7 @@ def test_off_by_default_nothing_is_recorded_or_published(env, r2, monkeypatch):
 
 
 @pytest.mark.parametrize("m", ["dry", "1"])
-def test_the_settle_publishes_its_replaced_rows_and_the_buckets_holding_them(env, r2, monkeypatch, m, caplog):
+def test_the_settle_publishes_its_replaced_rows_and_the_buckets_holding_them(env, r2, monkeypatch, m, caplog, tmp_path):
     sq, vendor = env
     monkeypatch.setenv("SETTLE_SHARE", m)
     monkeypatch.setenv("SETTLE_SHARE_PROBE", "")
@@ -72,7 +72,10 @@ def test_the_settle_publishes_its_replaced_rows_and_the_buckets_holding_them(env
     spy = obj["tickers"]["SPY"]
     assert list(obj["tickers"]) == ["SPY"] and obj["ymd"] == YMD and len(obj["digest"]) == 64
     assert [r[0] for r in spy["rows"]["5"]] == [T] and spy["rows"]["5"][0][5] == new["v"]
-    assert spy["before"]["5"] == [[T, old["o"], old["h"], old["l"], old["c"], old["v"]]]
+    assert "before" not in spy, "(review of #4806) the pre-images stay in bars-api's own dry JSON"
+    kept = json.loads((tmp_path / f"settle_share_publish_{YMD}.json").read_text())["changes"]
+    assert [(c["tf"], c["t"], c["old"][4], c["new"][4]) for c in kept] == [("5", T, old["v"], new["v"])]
+    assert json.loads(r2[settle_share.INDEX_KEY]) == {str(YMD): obj["digest"]}
     for tf in ("15", "30", "60"):                      # the settle re-derived them from the corrected 5m
         b = bars_fetch._derived_bucket_start(tf, T)
         got = spy["rows"][tf]
@@ -177,3 +180,95 @@ def test_the_worker_runs_in_the_spike_share_window_by_mode_once_per_digest(env, 
     assert [d["write"] for d in out["days"]] == [True] and _row(sq, "SPY", "5", T)[5] > 1_000_000
     monkeypatch.setattr(spike_share, "due", lambda now=None: None)
     assert settle_share.run_due(get=get) is None, "outside the window: nothing"
+
+
+# ── review of #4806 ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_worker_reads_the_index_and_a_day_only_when_its_digest_moved(env, r2, monkeypatch, tmp_path):
+    sq, obj = _published(env, r2, monkeypatch, tmp_path)
+    from api.services import spike_share
+    monkeypatch.setattr(spike_share, "due", lambda now=None: DAY)
+    asked = []
+    get = lambda k: asked.append(k) or r2.get(k)                                       # noqa: E731
+    assert [d["ymd"] for d in settle_share.run_due(get=get)["days"]] == [YMD]
+    asked.clear()
+    assert settle_share.run_due(get=get)["days"] == [] and asked == [settle_share.INDEX_KEY], "one read a pass"
+
+
+def _spike_object(sq, high, at):
+    """bars-api's spike repair of the 15:45 5m bar, in the spike share's own object (#4768): after its settle (`at`)."""
+    r = _row(sq, "SPY", "5", T)
+    return {"v": 2, "ymd": YMD, "digest": "spike1", "tickers": {"SPY": {
+        "at": at, "keys": {"5": [T]}, "rows": {"5": [[T, r[1], high, r[3], r[4], r[5]]]}}}}
+
+
+def _vendor_wick(sq, obj, wick):
+    """The settle's row of the 15:45 bar: the vendor's, with the print's longer wick and the late block."""
+    row = next(r for r in obj["tickers"]["SPY"]["rows"]["5"] if r[0] == T)
+    row[2] = wick
+    return obj
+
+
+def test_on_a_spike_repaired_bar_the_worker_keeps_its_own_high_and_low(env, r2, monkeypatch, tmp_path):
+    sq, obj = _published(env, r2, monkeypatch, tmp_path)
+    from api.services import spike_repair
+    r = _row(sq, "SPY", "5", T)
+    spike_repair.record_keys("SPY", "5", [T], 1.0)                                     # repaired here, as r[2]
+    st = settle_share.apply_day(_vendor_wick(sq, obj, r[2] + 0.5), write=True)
+    assert st["kept_hl"] >= 1
+    got = _row(sq, "SPY", "5", T)
+    assert got[2] == r[2] and got[5] == r[5] + 1_000_000, "the repaired high stays, the settled volume lands"
+
+
+def test_the_settle_share_runs_before_the_spike_share_in_a_pass(monkeypatch):
+    from api.services import ffseed, spike_share
+    order = []
+    monkeypatch.setattr(settle_share, "run_due", lambda *a, **k: order.append("settle"))
+    monkeypatch.setattr(spike_share, "run_due", lambda *a, **k: order.append("spike"))
+    ffseed.share_steps()
+    assert order == ["settle", "spike"]
+
+
+def test_same_key_both_shares_in_one_pass_the_repaired_high_survives(env, r2, monkeypatch, tmp_path):
+    """The settle's row (the vendor's wick, the late block) and the spike repair's high for ONE bar, in one pass."""
+    sq, obj = _published(env, r2, monkeypatch, tmp_path)
+    from api.services import ffseed, spike_share
+    monkeypatch.setenv("SETTLE_SHARE", "1")
+    monkeypatch.setenv("SPIKE_SHARE", "1")
+    monkeypatch.setattr(spike_share, "due", lambda now=None: DAY)
+    r = _row(sq, "SPY", "5", T)
+    repaired = r[2] - 0.02
+    sq.put_bars("SPY", "5", [{"t": T, "o": r[1], "h": r[2] + 0.5, "l": r[3], "c": r[4], "v": r[5]}])   # the print here
+    r2[settle_share.KEY.format(ymd=YMD)] = gzip.compress(json.dumps(_vendor_wick(sq, obj, r[2] + 0.5)).encode())
+    r2[settle_share.INDEX_KEY] = json.dumps({str(YMD): "another"}).encode()
+    r2[f"spike-repaired/{YMD}.json.gz"] = gzip.compress(json.dumps(_spike_object(sq, repaired, obj["tickers"]["SPY"]["at"] + 10)).encode())
+    ffseed.share_steps()
+    got = _row(sq, "SPY", "5", T)
+    assert round(got[2], 4) == round(repaired, 4) and got[5] == r[5] + 1_000_000
+
+
+def test_a_session_the_worker_read_again_after_the_settle_keeps_its_own_rows(env, r2, monkeypatch, tmp_path):
+    sq, obj = _published(env, r2, monkeypatch, tmp_path)
+    at = obj["tickers"]["SPY"]["at"]
+    (tmp_path / "ffseed_intraday_complete.json").write_text(json.dumps(
+        {"v": 1, "asof": "2026-11-12", "tfs": {"5": {"SPY": [1, "2026-11-11", at + 100]}}}))
+    old5 = _row(sq, "SPY", "5", T)
+    st = settle_share.apply_day(obj, write=True)
+    assert st["newer_read"] == 1 and _row(sq, "SPY", "5", T) == old5
+    assert st["rows"] == 3, "the 15m / 30m / 60m this store did not read again still take the settled rows"
+
+
+def test_the_publish_reports_its_size_and_keeps_14_days_of_dry_files(env, r2, monkeypatch, tmp_path):
+    sq, vendor = env
+    monkeypatch.setenv("SETTLE_SHARE", "dry")
+    monkeypatch.setenv("SETTLE_SHARE_PROBE", "")
+    for name in ("settle_share_publish_20261001.json", "settle_share_dry_20261001.json",
+                 "settle_share_publish_20261110.json"):
+        (tmp_path / name).write_text("{}")
+    _late(vendor, _stream_day(sq))
+    bls.settle_pass(_AFTER)
+    st = json.loads((tmp_path / f"settle_share_publish_{YMD}.json").read_text())["stats"]
+    assert st["rows"] == 4 and st["bytes_gz"] < st["bytes_raw"] and st["build_ms"] >= 0
+    assert not (tmp_path / "settle_share_publish_20261001.json").exists()
+    assert not (tmp_path / "settle_share_dry_20261001.json").exists()
+    assert (tmp_path / "settle_share_publish_20261110.json").exists() and settle_share.KEEP_DAYS == 14

@@ -2553,11 +2553,18 @@ def _loop() -> None:
         _loop_once()
         from api.services import ffseed_eth
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
-        from api.services import spike_share
-        spike_share.run_due()       # (2026-12-11) bars-api's spike repairs, once both packs are out (never raises)
-        from api.services import settle_share
-        settle_share.run_due()      # (2026-12-11) bars-api's settled rows, the same window (SETTLE_SHARE; never raises)
+        share_steps()
         time.sleep(_SLEEP_SECONDS)
+
+
+def share_steps() -> None:
+    """(2026-12-11) bars-api's rows, once both packs are out (each never raises). ⛔ THE SETTLE'S FIRST, THE SPIKE
+    REPAIR'S LAST (review of #4806): a settled row is the vendor's bar, wick and all, written with its own check instant
+    (no late-wick rule), so in one pass it must never land AFTER the spike repair's high / low (settle_share also keeps
+    the worker's high / low on a repaired key)."""
+    from api.services import settle_share, spike_share
+    settle_share.run_due()      # bars-api's settled rows (SETTLE_SHARE)
+    spike_share.run_due()       # bars-api's spike repairs (SPIKE_SHARE)
 
 
 def _loop_once() -> None:
