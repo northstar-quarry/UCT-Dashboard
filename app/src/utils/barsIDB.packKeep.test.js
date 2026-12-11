@@ -48,6 +48,9 @@ describe('_keepLocalOverPack', () => {
       expect(keep(run(-25, 22))).toBe(true)
       expect(keep(run(-25, 20, [-3, -4, -5]))).toBe(true)
     })
+    it('a record with no rows of its own is not whole, and says so without throwing', () => {
+      expect(_keepLocalOverPack({ v: V, depth: 400, lastT: day(20) }, pack)).toBe(false)
+    })
     it('neither rule is for the Breadth Pack, nor for an intraday copy', () => {
       const rows = run(-25, 20, [9])
       expect(_keepLocalOverPack({ v: V, bars: rows, lastT: day(20), sha: 'a' }, { ...pack, sha: 'a' }, true)).toBe(true)

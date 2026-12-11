@@ -15,6 +15,8 @@ import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { prefetchAllTimeframes, prefetchBar } from '../utils/prefetchBars'
+import { prefetchBarsToIDB } from '../utils/barsWarm'
+import { packsSkipped } from '../lib/lightPacks'
 import JournalBacklinks from './JournalBacklinks'
 import useAppFocus from '../hooks/useAppFocus'
 import useFocusTrap, { focusableWithin, inertBeneath } from './mobile/useFocusTrap'
@@ -509,7 +511,13 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           // reliable signal that a popup is coming.
           import('./chart/pane/ChartPane')
         }}
-        {...tickerActions.longPressProps(sym)}
+        // (2026-12-10, lib/lightPacks.js) a finger RESTS on a ticker of a browser without the bar packs: its sheet's chart and the
+        // newest page of its daily bars (that alone, never its history) are asked now, not when the tap ends. `own`: for what the
+        // finger is on, so its device read is not a warm's, held until the input has been quiet (prefetch `_warmFromEdge`).
+        {...tickerActions.longPressProps(sym, packsSkipped() ? () => {
+          prefetchBarsToIDB([sym], 'D', { edge: 'tail', own: true, warmers: false })
+          import('./chart/pane/ChartPane')
+        } : null)}
         {...(focusable ? { tabIndex: 0 } : null)}
         role="button"
         aria-label={`View chart for ${sym}`}
