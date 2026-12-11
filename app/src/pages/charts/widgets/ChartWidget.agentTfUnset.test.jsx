@@ -81,3 +81,10 @@ test('an added chart tab reports only the widget\'s watermarkPos, and never drop
   expect(api.opts.tf).toBe('W')
   expect(api.opts.settings).toEqual({ logScale: true })
 })
+
+test('an added chart tab over a main tab that stores nothing still reports only watermarkPos (the main tab\'s keys are not its own)', () => {
+  render(<Wrap initialOpts={{ chartTabs: [{ id: 't1', name: null, tf: 'D', color: 'B', settings: {} }], activeChartTab: 1 }} />)
+  const r = adapter().read()
+  expect(r.tabId).toBe('t1')
+  expect(r.absent).toEqual(['watermarkPos'])
+})
