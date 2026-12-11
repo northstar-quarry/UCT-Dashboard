@@ -5,6 +5,7 @@
 //   G2 a gate cancelled (the text moved on): nothing asked, ever, and the warm says 'held'
 //   G3 CONTROL: no gate: asked at once, as before
 //   G4 an intraday warm waiting on ANOTHER text's gate (typed through and back) is replaced by this text's
+//   G5 (review of #4848, L1) the companions a superseded slot deferred are never told when its gate opens
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -107,5 +108,22 @@ describe('the typed warm asks the origin once its text held', () => {
     expect(barsOf(w, 'AA', '30').length).toBe(1)
     expect(await r1).toBe('superseded')
     void r2
+  })
+
+  it("G5 a superseded slot's deferred companions are never told: only the slot that replaced it tells", async () => {
+    const w = await boot()
+    w.mem.memPut('AA', 'D', HELD)
+    const g1 = gate()
+    w.pf.warmTypedSymbol('aa', '30', { originGate: g1.promise })   // CRW's gate: companions deferred
+    await tick(100)
+    const g2 = gate()
+    w.pf.warmTypedSymbol('aa', '30', { originGate: g2.promise })   // the arrow's own gate replaces the slot
+    await tick(50)
+    g1.open()                                                        // the old text held anyway
+    await tick(50)
+    expect(w.told, "the superseded slot's companions").toEqual([])
+    g2.open()
+    await tick(50)
+    expect(w.told.filter((t) => t[0] === 'AA' && t[1] === '30'), 'told once, by the live slot').toHaveLength(1)
   })
 })

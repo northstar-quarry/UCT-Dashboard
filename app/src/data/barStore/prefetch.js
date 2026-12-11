@@ -550,6 +550,7 @@ export function createPrefetch(o = {}) {
     return at != null && steady() - at < SHORT_FULL_TTL_MS ? 0 : full
   }
   let typed = null   // { key, ctl, kept }
+  let typedGen = 0   // (review of #4848, L1) bumped by every new typed slot: a deferred tell scheduled under an older one is superseded
 
   // The session of a call: the PANE's own extended setting when the caller passes it
   // (`showExtended`, the handoff of one chart widget); else the view-global fallback (list
@@ -3377,7 +3378,14 @@ export function createPrefetch(o = {}) {
    *  left alone). Never for a prefix: only where this warm itself tells its own timeframe. */
   function _tellTyped(T, tf, alsoTfs, originGate = null) {
     // (2026-12-11) the companions are origin asks: they wait for the text to hold (`originGate`, below)
-    if (originGate) { Promise.resolve(originGate).then((ok) => { if (ok === true) _tellTyped(T, tf, alsoTfs) }, () => {}); return }
+    // ⛔ (review of #4848, L1) ...and only while the typed slot that scheduled them is still the live one: a newer warm (an
+    // arrow-highlighted row told under its own open gate) supersedes it, and its own tell is the one that goes
+    if (originGate) {
+      // (a slot that FINISHED, its answer from the cache, has not been superseded: only a newer slot's start counts)
+      const gen = typedGen
+      Promise.resolve(originGate).then((ok) => { if (ok === true && typedGen === gen) _tellTyped(T, tf, alsoTfs) }, () => {})
+      return
+    }
     // `typed`: a companion queue drops an earlier typed text's asks (lib/symbolResourceWarm.js, F6)
     tellSymbolWarmers([T], tf, { priority: true, typed: true })
     const own = String(tf)
@@ -3532,6 +3540,7 @@ export function createPrefetch(o = {}) {
     const ctl = new AbortController()
     const mine = { key, ctl, kept: false, gate: originGate, passed: !originGate }
     typed = mine
+    typedGen++
     return (async () => {
       // ⛔ NEVER WAIT ON THE CACHE HERE (production 2026-11-17, a profile ingesting the daily pack, its
       // IndexedDB busy): the daily and intraday reads outlasted the member's pause, the warm never
@@ -3619,6 +3628,7 @@ export function createPrefetch(o = {}) {
     const ctl = new AbortController()
     const mine = { key, ctl, kept: false }
     typed = mine
+    typedGen++
     try { S().primeLake?.(key) } catch { /* a warm only */ }
     const linkedWindows = () => {
       for (const t2 of alsoTfs || []) {
@@ -3674,6 +3684,7 @@ export function createPrefetch(o = {}) {
     const ctl = new AbortController()
     const mine = { key, ctl, kept: false, gate: originGate, passed: !originGate }
     typed = mine
+    typedGen++
     return (async () => {
       const s0 = await _hydrate(key)
       if (typed !== mine) return 'superseded'
