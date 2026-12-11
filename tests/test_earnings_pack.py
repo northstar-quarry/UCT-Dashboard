@@ -93,6 +93,7 @@ def test_a_good_record_has_no_defects():
     (dict(quarters=[q(2026, 2, 1, 5e9), q(2026, 3, 1, 6e9)]), "out of order"),
     (dict(quarters=[q(2026, 3, None, None)]), "no figures"),
     (dict(quarters=[q(2026, 3, 1.9, 6863e6), q(2026, 2, 2.63, 6863e6)]), "repeats"),     # MMC
+    (dict(quarters=[q(2026, 3, -0.03, 29e6), q(2026, 2, -0.03, 29e6)]), "repeats"),      # a quarter copied
     (dict(estimates=[{"fiscal_year": 2027, "fiscal_quarter": 1}] * 2), "estimate twice"),  # MU
     (dict(estimates=[{"fiscal_year": 2026, "fiscal_quarter": 3}]), "already reported"),
 ])
@@ -324,3 +325,8 @@ def test_the_browsers_fixture_is_what_this_code_packs():
     gz = built["shards"][f"earningspack/{built['manifest']['version']}/{ep.shard_of('AAA'):03d}.json.gz"]
     assert fx["shard"] == json.loads(gzip.decompress(gz))
     assert fx["decoded"] == _read(built, "AAA")
+
+
+def test_two_real_quarters_can_round_to_the_same_million():
+    """AGO, 2026-12-10: $199M in two quarters with different EPS held the whole company out of the pack."""
+    assert ep.defects(rec(quarters=[q(2025, 3, 2.42, 199e6), q(2025, 2, 1.01, 199e6)])) == []
