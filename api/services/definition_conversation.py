@@ -19468,6 +19468,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                   max_chars=MAX_MESSAGE_CHARS,
                                   defaulted=term_defaults) if envelope.get("disposition") == "change" else []
         own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
+        door_self_verify.trace_skip(trace, own_run)       # (2026-12-10) a skip is counted and traced, never silent
         result = {
             **({"flips": flips} if flips else {}),
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),

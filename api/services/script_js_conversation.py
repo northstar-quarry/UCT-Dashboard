@@ -1398,6 +1398,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if source not in verdicts:
                 verdicts[source] = door_self_verify.verify_js(source, message, chart)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
+                door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
 
         def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
