@@ -110,8 +110,15 @@ export function markersWithheldWith(result) {
 /** ⭐ MK-LOOK — an order kind TradingView's markers were not captured for (`strategy.order`, a margin call). */
 export const MARKER_UNWITNESSED_GUARD = 'runtime:strategy-markers-unwitnessed'
 export const MARKER_UNWITNESSED_SENTENCE = 'Trade markers are not drawn: at least one fill here comes from an order '
-  + 'kind whose marker has not been measured on TradingView yet (a strategy.order fill, or a margin call). '
+  + 'kind whose marker has not been measured on TradingView yet (a plain order command, or a margin call). '
   + "The script's plots are not affected."
+/** ⭐ MK-LOOK — two or more orders filled on ONE bar, on one side, at ONE price: the order TradingView lists (and
+ *  stacks) them in is not settled. mk-look-markers-all fills `XA` then `XB` in the order they were placed; w9-x2-partial
+ *  fills `P2` before `P1`, placed after it (both captures 2026-11/12, same bar, same price). Which one sits nearest the
+ *  bar is a guess either way, so the set refuses whole by name until a capture settles the rule (capture row MK-LOOK-2). */
+export const MARKER_TIE_GUARD = 'runtime:strategy-markers-tie-order'
+export const MARKER_TIE_SENTENCE = 'Trade markers are not drawn: at least two orders filled on the same bar at the same '
+  + 'price, and the order TradingView stacks such markers in has not been measured yet. The script\'s plots are not affected.'
 /** The order kinds whose markers the MK-LOOK captures witness, and the role each is filed under. */
 const MARKER_ROLE_OF = Object.freeze({ entry: 'entry', exit: 'exit', close: 'exit', close_all: 'exit' })
 
@@ -211,6 +218,13 @@ export function tradeMarkersOf(record, opts = {}) {
   if (bad.length) return refusal(MARKER_RECORD_GUARD, MARKER_RECORD_SENTENCE, { errors: bad }, asOfBar)
   if (unwitnessed.length) return refusal(MARKER_UNWITNESSED_GUARD, MARKER_UNWITNESSED_SENTENCE, { fills: unwitnessed }, asOfBar)
   if (unlabelled.length) return refusal(MARKER_UNLABELLED_GUARD, MARKER_UNLABELLED_SENTENCE, { fills: unlabelled }, asOfBar)
+  const ties = new Map()
+  for (const m of markers) {
+    const k = `${m.time}|${m.side}|${m.price}`
+    ties.set(k, (ties.get(k) || 0) + 1)
+  }
+  const tied = [...ties.entries()].filter(([, n]) => n > 1).map(([k]) => k)
+  if (tied.length) return refusal(MARKER_TIE_GUARD, MARKER_TIE_SENTENCE, { ties: tied }, asOfBar)
   const stack = stackOffsets(markers)
   const out = markers.map((m, i) => Object.freeze({ ...m, n: i + 1, stackPx: stack[i], trades: Object.freeze(m.trades) }))
   return Object.freeze({ schema: TRADE_MARKERS_SCHEMA, status: 'ok', asOfBar, stamp: markerStampOf(asOfBar),

@@ -36374,11 +36374,9 @@ function resolvePaint(p, ctx) {
     // (`memberPaneDefinition::runtimeReadPaints`). NON-ENUMERABLE, so the translation
     // every other reader sees (and serialises) is byte-identical; the record stays
     // WITHHELD here, and only a door that can read it exactly lifts it.
-    // ⛔ `barcolor`, and (BG-STATE) a `bgcolor` that states no `transp` and takes no v4 default transparency
-    // (Pine v5 / v6 has no `transp` on `bgcolor`: the colour, alpha included, is the whole answer, so the run's packed
-    // colour is exact). A `bgcolor`'s `transp` / v4 default is not read from a run here: it stays withheld by name.
-    const runnable = p.kind === 'barcolor' || (p.kind === 'bgcolor' && !named.has('transp') && !v4DefaultTransp)
-    if (runnable && p.tok && Number.isInteger(p.tok.line) && Number.isInteger(p.tok.column)) {
+    // ⛔ `barcolor` only: it has no style transparency, so the run's packed colour is
+    // the whole answer. A `bgcolor`'s `transp` / v4 default is not read from a run here.
+    if (p.kind === 'barcolor' && p.tok && Number.isInteger(p.tok.line) && Number.isInteger(p.tok.column)) {
       try {
         Object.defineProperty(out, PAINT_RUNTIME_COLOUR, {
           value: Object.freeze({ line: p.tok.line, column: p.tok.column, node: runtimeSpecNode(colour) }),

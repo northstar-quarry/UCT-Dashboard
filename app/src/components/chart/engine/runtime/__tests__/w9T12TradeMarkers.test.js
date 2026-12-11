@@ -14,7 +14,7 @@ import { describe, it, expect } from 'vitest'
 import {
   tradeMarkersOf, tradeMarkerObjects, memberTradeMarkers, drawsTradeMarkers, markerText,
   MARKER_RULE, MARKER_CAPTURE, MARKER_RECORD_GUARD, MARKER_UNRECORDED_GUARD, MARKER_LOOK, markerLabelOf,
-  MARKER_UNWITNESSED_GUARD, MARKER_UNWITNESSED_SENTENCE,
+  MARKER_UNWITNESSED_GUARD, MARKER_UNWITNESSED_SENTENCE, MARKER_TIE_GUARD, MARKER_TIE_SENTENCE,
   MARKER_UNPINNED_SENTENCE, MARKER_UNRECORDED_SENTENCE, MARKER_RECORD_SENTENCE,
   publishTradeMarkers, tradeMarkersFor, onTradeMarkersChange, resetTradeMarkers,
   markersWithheldWith, joinMarkersToState, MARKER_WITHHELD_GUARD, MARKER_UNLABELLED_GUARD, MARKER_UNLABELLED_SENTENCE,
@@ -30,6 +30,8 @@ const T0 = 1714000000
 const TIMES = Array.from({ length: 20 }, (_, i) => T0 + i * DAY)
 const at = (i) => TIMES[i]
 const PIN = { isPinned: (id) => id === MARKER_RULE }
+/** the look NOT pinned (the committed ledger pins it since engine 105): a refusal to test the published outcome with */
+const UNPIN = { isPinned: () => false }
 
 /** A broker trade (`broker.js::tradeRecord` shape). */
 const tr = (id, dir, qty, ei, ep, xi, xp) => ({
@@ -223,14 +225,23 @@ describe('W9-T12 3 — the pinned look on hand-made records (one marker per fill
 
   it('⭐ two orders on one bar and side STACK, each pushed out by the heights before it (61 px for an exit)', () => {
     // two longs closed on bar 6 by two exits of different ids (the capture's XA / XB): sells above the bar
-    const out = ok(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 3, 11, 6, 13)], ['XA', 'XB'],
+    const out = ok(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 3, 11, 6, 13.5)], ['XA', 'XB'],
       [ord('A', 2), ord('B', 3), ord('XA', 6), ord('XB', 6)]))
     const ex = out.markers.filter((m) => m.role === 'exit')
     expect(ex.map((m) => [m.label, m.pos, m.stackPx])).toEqual([['XA', 'upper', 0], ['XB', 'upper', -61]])
     // two entries on one bar below it: an entry has no base bar, so 59
-    const en = ok(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 2, 10, 7, 13)], ['XA', 'XB'],
+    const en = ok(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 2, 10.5, 7, 13)], ['XA', 'XB'],
       [ord('A', 2), ord('B', 2), ord('XA', 6), ord('XB', 7)])).markers.filter((m) => m.role === 'entry')
     expect(en.map((m) => [m.label, m.stackPx])).toEqual([['A', 0], ['B', 59]])
+  })
+
+  it('⛔ two orders on one bar, one side, ONE price: the stacking order is not settled, refused whole by name', () => {
+    const out = tradeMarkersOf(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 3, 11, 6, 13)], ['XA', 'XB'],
+      [ord('A', 2), ord('B', 3), ord('XA', 6), ord('XB', 6)]), PIN)
+    expect(out.guard).toBe(MARKER_TIE_GUARD)
+    expect(out.ties).toEqual([`${at(6)}|sell|13`])
+    expect(tradeMarkerObjects(out)).toEqual([])
+    expect(MARKER_TIE_SENTENCE).not.toMatch(/\b[a-z][A-Za-z]*\.[a-z][A-Za-z_]*\b/)
   })
 
   it('an open trade has its entry marker and no exit marker', () => {
@@ -296,7 +307,7 @@ describe('W9-T12 5 the published outcome (review F2, F3)', () => {
   it('is scoped by binder: one instance id in two scopes holds two outcomes; clearing one keeps the other', () => {
     resetTradeMarkers()
     const a = tradeMarkersOf(rec(), PIN)
-    const b = tradeMarkersOf(rec())
+    const b = tradeMarkersOf(rec(), UNPIN)
     publishTradeMarkers('i1', a, 'A')
     publishTradeMarkers('i1', b, 'B')
     expect(tradeMarkersFor('i1', 'A').status).toBe('ok')
@@ -317,7 +328,7 @@ describe('W9-T12 5 the published outcome (review F2, F3)', () => {
     publishTradeMarkers('i1', tradeMarkersOf(rec(), PIN), 'A')
     expect(seen).toEqual(['A:i1'])
     // CONTROL: a different outcome emits, and so does a clear; a second clear does not
-    publishTradeMarkers('i1', tradeMarkersOf(rec()), 'A')
+    publishTradeMarkers('i1', tradeMarkersOf(rec(), UNPIN), 'A')
     publishTradeMarkers('i1', null, 'A')
     publishTradeMarkers('i1', null, 'A')
     expect(seen).toEqual(['A:i1', 'A:i1', 'A:i1'])
@@ -334,7 +345,7 @@ describe('W9-T12 r2 helpers', () => {
     expect(w.status).toBe('refused')
     expect(w.guard).toBe(MARKER_WITHHELD_GUARD)
     expect(w.asOfBar).toBe(ok.asOfBar)
-    const refused = tradeMarkersOf(rec())
+    const refused = tradeMarkersOf(rec(), UNPIN)
     expect(markersWithheldWith(refused)).toBe(refused)
     expect(markersWithheldWith(null)).toBe(null)
   })
@@ -385,12 +396,11 @@ describe('W9-T7-F1 — a fill is labelled from the ORDER LOG, or the set refuses
     const rec = close(null)
     const x = rec.orders.find((o) => o.kind === 'close')
     expect(markerLabelOf({ ...x, kind: 'close_all' })).toBe('Close position order')
-    x.kind = 'order'
-    const out = tradeMarkersOf(rec, PIN)
-    expect(out.guard).toBe(MARKER_UNWITNESSED_GUARD)
-    expect(out.sentence).toBe(MARKER_UNWITNESSED_SENTENCE)
-    expect(out.fills).toEqual(['order 2 (order)'])
-    expect(tradeMarkerObjects(out)).toEqual([])
+    // a kind no MK-LOOK capture drew has no label of ours, and the set's guard names it (the record's own shape
+    // check refuses such a hand-edited log first, so the guard is asked of the label table here)
+    for (const kind of ['order', 'margin_call']) expect(markerLabelOf({ ...x, kind, comment: null }), kind).toBe(null)
+    expect(MARKER_UNWITNESSED_GUARD).toBe('runtime:strategy-markers-unwitnessed')
+    expect(MARKER_UNWITNESSED_SENTENCE).not.toMatch(/\b[a-z][A-Za-z]*\.[a-z][A-Za-z_]*\b/)
   })
 
   it('⛔ a comment the script computes (not recorded) is never guessed: refused whole, by name', () => {

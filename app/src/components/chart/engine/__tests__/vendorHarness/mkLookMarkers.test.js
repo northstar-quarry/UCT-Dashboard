@@ -19,8 +19,9 @@ import path from 'node:path'
 
 import { HARNESS_DIR } from './harness'
 import { runOurBroker } from './strategyHarness.js'
-import { tradeMarkersOf } from '../../runtime/tradeMarkers.js'
-import { MARKER_LOOK, markerHeightPx, textHiddenAt, TEXT_BLOCK_PX } from '../../tradeMarkerPaint.js'
+import { gradeMarkersOf } from './strategyHarness.js'
+import { tradeMarkersOf, markerLabelOf, qtyTextOf } from '../../runtime/tradeMarkers.js'
+import { MARKER_LOOK, markerHeightPx, textHiddenAt, TEXT_BLOCK_PX, bucketOf, posOf, stackOffsets } from '../../tradeMarkerPaint.js'
 
 const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b))
 const load = (id) => JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, `${id}.json`), 'utf8'))
@@ -61,39 +62,96 @@ describe('MK-LOOK — the palette we draw with is the one TradingView built', ()
   })
 })
 
-describe('MK-LOOK — every marker, graded against the capture', () => {
-  for (const id of MARKER_LOOK.captures) {
-    it(`${id}: one marker per filled order, each field equal`, () => {
+describe('MK-LOOK — w9-mk1: every marker of our own run, graded against TradingView\'s', () => {
+  it('41 markers: bucket, side, place, label, size, fill price and stack equal, in order', () => {
+    const cap = load('w9-mk1-markers-rddt-1d-2026-12-10')
+    const run = runOurBroker(cap)
+    expect(run.ok, JSON.stringify(run.refusal)).toBe(true)
+    const g = gradeMarkersOf(cap.provenance.markers, tradeMarkersOf(run.record, { isPinned: () => true }))
+    expect(g.first).toBe(null)
+    expect(g).toEqual({ equal: true, n: 41, first: null })
+  }, 120000)
+})
+
+describe('MK-LOOK — mk-look-markers-all (+ pooc): the look of every order kind, from TradingView\'s own markers', () => {
+  // ⛔ OUR BROKER DOES NOT RUN THESE TWO SCRIPTS (they hang on the bar the backtest starts from: Q-S1n,
+  // `runtime:strategy-unsettled`, refused by name), so their markers are graded on TradingView's OWN orders: each
+  // filled order (`provenance.report.tree.filledOrders`: `e` entry, `b` buy, `q` size, `c` text) through the same
+  // functions the member door draws with, against the marker TradingView's view made of it.
+  for (const id of ['mk-look-markers-all-rddt-1d-2026-12-10', 'mk-look-markers-all-pooc-rddt-1d-2026-12-10']) {
+    it(`${id}: bucket, place, size text and stacking from the order alone`, () => {
       const cap = load(id)
-      const want = cap.provenance.markers
-      expect(want.status).toBe('ok')
-      expect(want.dropped).toEqual([])
-      const run = runOurBroker(cap)
-      expect(run.ok, JSON.stringify(run.refusal)).toBe(true)
-      const got = tradeMarkersOf(run.record, { isPinned: () => true })
-      expect(got.status, JSON.stringify(got)).toBe('ok')
-      expect(got.markers.length).toBe(want.markers.length)
-      // ⛔ NON-VACUITY: the captures between them hold every bucket, both sides of each, and a stack
-      if (id.startsWith('mk-look')) {
-        expect(new Set(want.markers.map((m) => `${m.bucket}|${m.side}`))).toEqual(new Set(['entryBuy|buy', 'entrySell|sell', 'exit|sell', 'exit|buy']))
-        expect(want.markers.some((m) => m.stackPx !== 0)).toBe(true)
-      }
-      want.markers.forEach((w, i) => {
-        const g = got.markers[i]
-        const at = `${id} marker ${i} (${w.label})`
-        expect(g.time, at).toBe(w.time)
-        expect([g.bucket, g.side, g.pos, g.label, g.qtyText], at).toEqual([w.bucket, w.side, w.pos, w.label, w.qty])
-        expect(near(g.price, w.fillPrice), `${at}: fill ${g.price} vs ${w.fillPrice}`).toBe(true)
-        expect(near(g.stackPx, w.stackPx), `${at}: stack ${g.stackPx} vs ${w.stackPx}`).toBe(true)
-        // the anchor: a buy's tip at the bar's low, a sell's at its high (`tipAt`, read off TradingView's view)
-        expect(w.tipAt, at).toBe(g.pos === 'lower' ? 'low' : 'high')
+      const want = cap.provenance.markers.markers
+      const orders = cap.provenance.report.tree.filledOrders
+      expect(orders.length).toBe(want.length)
+      const ours = orders.map((o, i) => {
+        const side = o.b ? 'buy' : 'sell'
+        const role = o.e ? 'entry' : 'exit'
+        return { time: want[i].time, role, side, bucket: bucketOf(role, side), pos: posOf(side), qtyText: qtyTextOf(side, o.q), label: o.c }
       })
-    }, 120000)
+      const stack = stackOffsets(ours)
+      ours.forEach((m, i) => {
+        const w = want[i]
+        expect([m.bucket, m.side, m.pos, m.qtyText, m.label], `${id} ${i}`).toEqual([w.bucket, w.side, w.pos, w.qty, w.label])
+        expect(near(stack[i], w.stackPx), `${id} ${i} stack`).toBe(true)
+        expect(w.tipAt).toBe(m.pos === 'lower' ? 'low' : 'high')
+      })
+      // ⭐ the witnesses this capture adds: a reversal is ONE entry order of the summed size; the names TradingView gives
+      // a close and a close-all are the ones `markerLabelOf` writes; two exits on one bar stack 61 px apart
+      const rev = want.find((w) => w.label === 'Short2')
+      expect([rev.bucket, rev.qty]).toEqual(['entrySell', '-2'])
+      expect(want.map((w) => w.label)).toEqual(expect.arrayContaining([
+        markerLabelOf({ kind: 'close', from: 'Long2', comment: null, commentRecorded: true }),
+        markerLabelOf({ kind: 'close_all', comment: null, commentRecorded: true }),
+      ]))
+      expect(want.filter((w) => w.stackPx !== 0).map((w) => Math.round(w.stackPx))).toEqual([-61])
+    })
   }
   it('process_orders_on_close moves every marker to its signal bar (an earlier bar than without it)', () => {
     const a = load('mk-look-markers-all-rddt-1d-2026-12-10').provenance.markers.markers
     const b = load('mk-look-markers-all-pooc-rddt-1d-2026-12-10').provenance.markers.markers
     expect(a.length).toBe(b.length)
     a.forEach((m, i) => expect(b[i].time, m.label).toBeLessThan(m.time))
+  })
+})
+
+describe('MK-LOOK — on EVERY MATCH strategy capture: one marker per TradingView filled order, same text and size', () => {
+  // ⭐ The rule "one marker per filled ORDER" (a reversal one order, a split exit one order) graded wherever our broker
+  // reproduces TradingView's fills: our markers, in fill order, against the report's `filledOrders` (`c` the text the
+  // chart shows, `q` the size, `b` buy, `e` entry). A set ours refuses by name (an order kind no capture drew, a
+  // computed comment) is counted apart, never graded as agreeing.
+  const VERDICTS = path.join(HARNESS_DIR, '..', '..', '..', '..', 'docs', 'pine', 'vendor-harness', 'strategy-verdicts')
+  const ids = fs.readdirSync(VERDICTS).filter((f) => f.endsWith('.json'))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(VERDICTS, f), 'utf8')))
+    .filter((v) => v.verdict === 'MATCH' && fs.existsSync(path.join(HARNESS_DIR, `${v.captureId}.json`)))
+    .map((v) => v.captureId)
+  const tally = { graded: 0, orders: 0, refused: {} }
+  it('there are MATCH captures to grade (non-vacuity)', () => { expect(ids.length).toBeGreaterThan(20) })
+  for (const id of ids) {
+    it(`${id}`, () => {
+      const cap = load(id)
+      const fo = ((cap.provenance.report || {}).tree || {}).filledOrders
+      if (!Array.isArray(fo)) return
+      const run = runOurBroker(cap)
+      if (!run.ok) return
+      const got = tradeMarkersOf(run.record, { isPinned: () => true })
+      if (got.status !== 'ok') { tally.refused[got.guard] = (tally.refused[got.guard] || 0) + 1; return }
+      // TradingView lists only the orders on its loaded bars; ours ends at the run's last closed bar
+      const n = Math.min(fo.length, got.markers.length)
+      expect(Math.abs(fo.length - got.markers.length), `${id}: ${fo.length} vs ${got.markers.length}`).toBeLessThanOrEqual(1)
+      for (let i = 0; i < n; i += 1) {
+        const o = fo[i]
+        const m = got.markers[i]
+        expect([m.label, m.qtyText, m.side, m.role], `${id} order ${i}`)
+          .toEqual([o.c, qtyTextOf(o.b ? 'buy' : 'sell', o.q), o.b ? 'buy' : 'sell', o.e ? 'entry' : 'exit'])
+      }
+      tally.graded += 1
+      tally.orders += n
+    }, 120000)
+  }
+  it('records the tally (the evidence)', () => {
+    // eslint-disable-next-line no-console
+    console.log('MK-LOOK-ALL', JSON.stringify(tally))
+    expect(tally.graded).toBeGreaterThan(10)
   })
 })

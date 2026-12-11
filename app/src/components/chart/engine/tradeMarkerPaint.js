@@ -73,7 +73,7 @@ export function stackOffsets(markers) {
     const k = `${m.time}|${m.pos}`
     const before = used.get(k) || 0
     used.set(k, before + markerHeightPx(m.role))
-    return m.pos === 'upper' ? -before : before
+    return m.pos === 'upper' && before !== 0 ? -before : before
   })
 }
 
