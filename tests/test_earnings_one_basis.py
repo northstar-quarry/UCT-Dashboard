@@ -1,0 +1,113 @@
+"""A year, its estimate and its growth on one basis; and the facts beside them."""
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from api.services import earnings_intel as ei
+from api.services import fundamentals_snapshot_store as store
+
+
+def qs(fy, eps, rev=10.0, basis="consensus_comparable"):
+    return [{"fiscal_year": fy, "fiscal_quarter": i + 1, "eps_actual": e, "revenue_actual": rev, "eps_basis": basis}
+            for i, e in enumerate(eps)]
+
+
+def year(fy, eps, est=False, rev=40.0):
+    return {"fiscal_year": fy, "label": f"FY{fy}", "estimate": est, "eps": eps, "revenue": rev,
+            "eps_yoy_pct": 205.0, "eps_yoy_note": None, "rev_yoy_pct": None, "rev_yoy_note": None, "yoy_basis": "vs_actual"}
+
+
+def test_an_estimate_grows_on_the_adjusted_year_not_the_filed_one():
+    """AMD, 2026-12-10: 2.65 filed, 4.17 adjusted, 8.08 expected, shown as +205%."""
+    a = {"reported": [year(2025, 2.65), year(2024, 1.00)], "estimates": [year(2026, 8.08, True)]}
+    ei._one_basis(a, qs(2025, [.96, .48, 1.2, 1.53]) + qs(2024, [.62, .69, .92, 1.09]))
+    assert a["reported"][0]["eps"] == 4.17 and a["reported"][0]["eps_gaap"] == 2.65
+    assert round(a["estimates"][0]["eps_yoy_pct"]) == 94
+    assert round(a["reported"][0]["eps_yoy_pct"]) == 26
+
+
+@pytest.mark.parametrize("quarters", [
+    qs(2025, [1, 1, 1]),                                             # one is missing
+    qs(2025, [1, 1, 1, None]),
+    qs(2025, [1, 1, 1, 1], basis="gaap_diluted"),
+    qs(2025, [1, 1, 1]) + qs(2025, [1], basis="gaap_diluted"),
+])
+def test_a_year_we_cannot_add_up_keeps_the_filed_figure_and_claims_no_growth(quarters):
+    a = {"reported": [year(2025, 2.65)], "estimates": [year(2026, 8.08, True)]}
+    ei._one_basis(a, quarters)
+    assert a["reported"][0]["eps"] == 2.65 and "eps_gaap" not in a["reported"][0]
+    # Nothing says what the estimate's basis is against a GAAP year.
+    assert a["estimates"][0]["eps_yoy_pct"] is None and a["estimates"][0]["eps_yoy_note"] == "basis_differs"
+
+
+def test_a_year_that_has_been_reported_is_not_an_estimate():
+    a = {"reported": [year(2025, 4.0)], "estimates": [year(2027, 9.0, True), year(2026, 8.0, True)]}
+    ei._one_basis(a, qs(2026, [2, 2, 2, 2.5], rev=11.0))
+    assert [r["fiscal_year"] for r in a["reported"]] == [2026, 2025]
+    assert a["reported"][0]["eps"] == 8.5 and a["reported"][0]["revenue"] == 44 and not a["reported"][0]["estimate"]
+    assert [r["fiscal_year"] for r in a["estimates"]] == [2027]
+
+
+def test_a_held_year_is_not_taken_for_the_filed_one():
+    held = {**year(2025, 4.17), "eps_gaap": 2.65}
+    a = {"reported": [held], "estimates": []}
+    ei._one_basis(a, qs(2025, [.96, .48, 1.2, 1.53]))
+    assert held["eps"] == 4.17 and held["eps_gaap"] == 2.65
+
+
+def test_a_growth_rate_never_crosses_from_one_basis_to_the_other():
+    r = [{**year(2025, 8.0), "eps_basis": "consensus_comparable"}, {**year(2022, 1.0), "eps_basis": "gaap"}]
+    assert ei._growth_rates(r)["eps_cagr_3y_pct"] is None
+    r[1]["eps_basis"] = "consensus_comparable"
+    assert ei._growth_rates(r)["eps_cagr_3y_pct"] == 100.0            # control
+
+
+def test_strong_quarters_are_counted_until_one_is_not():
+    q = lambda p, n=None: {"reported": True, "eps_yoy_pct": p, "eps_yoy_note": n, "rev_yoy_pct": 5}
+    assert ei._summarize([q(30), q(25), q(24), q(90)], [])["eps_25_quarters"] == 2
+    assert ei._summarize([q(30), q(60, "loss_narrowing"), q(90)], [])["eps_25_quarters"] == 1
+    assert ei._summarize([q(30)], [])["rev_25_quarters"] is None
+
+
+@pytest.fixture
+def disk(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUNDAMENTALS_TABLES_DB_PATH", str(tmp_path / "f.db"))
+    monkeypatch.delenv("ESTIMATE_HISTORY_ENABLED", raising=False)
+
+
+def est(v, **kw):
+    return {"fiscal_year": 2027, "fiscal_quarter": 1, "period_end": "2027-01-31", "eps_estimate": v, **kw}
+
+
+def test_an_estimate_remembers_where_it_was(disk):
+    ei._add_revisions("AAA", [est(1.0)], date(2026, 9, 10))
+    ei._add_revisions("AAA", [est(1.5)], date(2026, 11, 10))
+    e = est(2.0)
+    ei._add_revisions("AAA", [e], date(2026, 12, 10))
+    assert e["eps_30d"] == 1.5 and e["eps_90d"] == 1.0
+    e = est(2.0)
+    ei._add_revisions("BBB", [e], date(2026, 12, 10))
+    assert "eps_30d" not in e                                        # never read before: nothing is claimed
+    e = est(2.5)
+    ei._add_revisions("BBB", [e], date(2026, 12, 20))
+    assert "eps_30d" not in e                                        # ten days ago is not thirty
+
+
+def test_a_converted_estimate_leaves_no_trail(disk):
+    ei._add_revisions("TSM", [est(1.0, converted=True)], date(2026, 11, 10))
+    assert store.get(ei._TRAIL, "TSM") is None
+
+
+def test_return_on_equity_is_on_the_years_average():
+    from api.services.fiscal_calendar import FiscalCalendar
+    cal = FiscalCalendar(["2024-12-31", "2025-12-31"])
+    inc = [{"period": "2025-12-31", "values": {"revenue": 100.0, "net_income": 30.0}}]
+    bal = lambda a, b: [{"period": "2025-12-31", "values": {"equity": a}}, {"period": "2024-12-31", "values": {"equity": b}}]
+    r = [{"fiscal_year": 2025}]
+    ei._annual_detail(r, {"income": {"annual": inc}, "balance": {"annual": bal(200.0, 100.0)}}, cal)
+    assert r[0]["roe_pct"] == 20.0
+    r = [{"fiscal_year": 2025}]
+    ei._annual_detail(r, {"income": {"annual": inc}, "balance": {"annual": bal(200.0, -5.0)}}, cal)
+    assert "roe_pct" not in r[0]

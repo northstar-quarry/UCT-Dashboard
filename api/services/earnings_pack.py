@@ -5,9 +5,9 @@ WHAT IT CARRIES. The exact `/api/earnings-intel/{sym}` payload (`earnings_intel.
 (`encode`) and unpacked to the same payload on the device. Nothing here computes an earnings
 number: one builder, one answer, two ways to receive it.
 
-WHERE IT RUNS. The worker builds and uploads to R2 (`earningspack/latest.json` +
-`earningspack/<version>/<NNN>.json.gz`); the web pod only serves. Dark until
-EARNINGS_PACK_ENABLED=1.
+WHERE IT RUNS. web's jobs process (`jobs_split`), beside the store the tables themselves read, so
+the pack and the server are one answer. It uploads to R2 (`earningspack/latest.json` +
+`earningspack/<version>/<NNN>.json.gz`). EARNINGS_PACK_ENABLED=0 stops it.
 
 ⛔ A BAD NIGHT NEVER REPLACES GOOD DATA. A record that fails `defects` is not published: the
 company keeps its last good one. A pack that lost more than a tenth of its companies is refused
@@ -15,7 +15,8 @@ whole. `latest.json` is written last, so no reader is pointed at a shard that is
 
 ⛔ VENDOR BANDWIDTH. FMP cut this account off once (150 GB in 30 days, 2026-11-13), so a night
 never rebuilds every company: only the missing, the ones around a report, and the oldest few
-(`_due`), at a fixed pace, at most NIGHT_MAX.
+(`_due`), at a fixed pace. It works in passes of PASS_MAX and publishes after each, so a web
+restart loses one pass at most and the first companies are on devices within minutes.
 """
 from __future__ import annotations
 
@@ -55,9 +56,10 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
-NIGHT_MAX = _int_env("EARNINGS_PACK_NIGHT_MAX", 1800)
+PASS_MAX = _int_env("EARNINGS_PACK_PASS_MAX", 300)
 PACE_S = _int_env("EARNINGS_PACK_PACE_MS", 1200) / 1000.0
-MIN_COMPANIES = _int_env("EARNINGS_PACK_MIN", 1500)
+SHED_WAIT_S = 15
+MIN_COMPANIES = _int_env("EARNINGS_PACK_MIN", 200)
 SHRINK_FLOOR = 0.9
 _START_MIN = 18 * 60                 # 18:00 ET: after the close and the evening's reports
 _POLL_S = 900
@@ -286,14 +288,43 @@ def _due(sym: str, today: date):
     return 2 + 1 / (1 + days) if days >= _REFRESH_DAYS else None
 
 
+def _first() -> set:
+    """The companies people look at most: built before the rest."""
+    out = set()
+    here = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
+    try:
+        with open(os.path.join(here, "leader_universe.json"), encoding="utf-8") as f:
+            out |= set(json.load(f)["tickers"])
+        with open(os.path.join(here, "prebuilt_lists.json"), encoding="utf-8") as f:
+            for row in json.load(f):
+                if row.get("name") in ("S&P 500", "Nasdaq 100"):
+                    out |= set(row["tickers"])
+    except Exception:  # noqa: BLE001 -- an order, never a condition
+        pass
+    try:
+        from api.services import priority_tickers
+        out |= set(priority_tickers.resolve())
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
 def refresh_records(syms: list[str], *, today: date | None = None, sleep=time.sleep) -> dict:
     """Rebuild what is due, nearest report first, at a fixed pace."""
     from api.services import earnings_intel as ei
+    from api.services.finnhub_client import fh_budget_denied_total
     today = today or datetime.now(_ET).date()
-    due = sorted((p, s) for s in syms for p in [_due(s, today)] if p is not None)
+    first = _first()
+    due = sorted((p, s not in first, s) for s in syms for p in [_due(s, today)] if p is not None)
     done = empty = 0
-    for _, sym in due[:NIGHT_MAX]:
-        if ei.refresh_earnings(sym) is None:
+    for *_, sym in due[:PASS_MAX]:
+        shed = fh_budget_denied_total()
+        fresh = ei.refresh_earnings(sym)
+        if fh_budget_denied_total() > shed:
+            # Finnhub's minute was spent (members come first): wait for it and build this one whole.
+            sleep(SHED_WAIT_S)
+            fresh = ei.refresh_earnings(sym) or fresh
+        if fresh is None:
             empty += 1
             n = ((snap_store.get(_NONE, sym) or ({}, 0, 0))[0] or {}).get("n", 0) + 1
             snap_store.put(_NONE, sym, {"n": n}, min(2 ** (n - 1), _NONE_DAYS_MAX) * 86400)
@@ -314,7 +345,9 @@ def collect(syms: list[str], bad: dict):
         payload = held[0]
         wrong = defects(payload)
         if not wrong:
-            snap_store.put(_GOOD, sym, payload, ei._STALE_MAX)
+            good = snap_store.get(_GOOD, sym)
+            if good is None or good[0] != payload:
+                snap_store.put(_GOOD, sym, payload, ei._STALE_MAX)
             yield sym, payload
             continue
         bad[sym] = wrong
@@ -327,7 +360,7 @@ _status: dict = {"last": None, "error": None, "running": False}
 
 
 def status() -> dict:
-    return {"enabled": os.environ.get("EARNINGS_PACK_ENABLED", "0") == "1", **_status}
+    return {"enabled": os.environ.get("EARNINGS_PACK_ENABLED", "1") != "0", **_status}
 
 
 def run_night() -> dict:
@@ -346,8 +379,9 @@ def _marker() -> str:
 
 
 def _loop() -> None:
-    time.sleep(180)
+    time.sleep(120)
     while True:
+        wait = _POLL_S
         try:
             now = datetime.now(_ET)
             try:
@@ -360,8 +394,10 @@ def _loop() -> None:
                 _status["running"] = True
                 _status["last"] = run_night()
                 _status["error"] = None
-                # While companies are still missing the marker stays off, and the next pass goes on.
-                if _status["last"]["due"] <= NIGHT_MAX:
+                # While companies are still due the marker stays off, and the next pass starts at once.
+                if _status["last"]["due"] > PASS_MAX:
+                    wait = 5
+                else:
                     with open(_marker(), "w", encoding="utf-8") as f:
                         f.write(now.date().isoformat())
         except EarningsPackError as e:
@@ -372,12 +408,13 @@ def _loop() -> None:
             _log.exception("[earnings_pack] night failed")
         finally:
             _status["running"] = False
-        time.sleep(_POLL_S)
+        time.sleep(wait)
 
 
-def start_earnings_pack() -> None:
-    """On the worker. No-op unless EARNINGS_PACK_ENABLED=1."""
-    if os.environ.get("EARNINGS_PACK_ENABLED", "0") != "1":
+def start_in_jobs() -> None:
+    """In web's jobs process. EARNINGS_PACK_ENABLED=0 keeps it off."""
+    if os.environ.get("EARNINGS_PACK_ENABLED", "1") == "0":
         return
-    threading.Thread(target=_loop, daemon=True, name="earnings-pack").start()
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="earnings-pack").start()
     _log.info("[earnings_pack] started")

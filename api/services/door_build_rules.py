@@ -111,6 +111,20 @@ STOP_RESTART_RULE = (
     "tighter one, nearer price), min keeps the lower one (for a long stop the wider one). Never call a max \"the wider "
     "of\" for a long stop.")
 
+#: ⭐⭐ (2026-12-10, owner principle: lift the class) AN ORDERED SEQUENCE IS A STATE MACHINE. The 60-idea slice's weakest
+#: categories were state_machine and drawing_set: state_machine-028 was built four times as independent conditions (a
+#: "Bounce" on any up bar, with no "Oversold" before it); vcp-contraction-boxes (each pullback tighter than the one
+#: before) is the same class over swings.
+SEQUENCE_RULE = (
+    "AN ORDERED SEQUENCE IS A STATE MACHINE. When the member names stages that happen in order (first X, then Y, then Z; "
+    "a setup, its trigger and its exit; a pattern of successive swings such as pullbacks that each contract), keep the "
+    "current stage in a value carried from bar to bar (accum with self in a formula, a `var` in Pine, bar.state in "
+    "JavaScript), move to a stage only from the stage before it, and go back to the start when the sequence fails or "
+    "completes. A stage's own condition is never the signal on its own: a bounce counts only after the oversold stage "
+    "it follows. For successive swings, keep each finished swing stored (its high, low and depth) and compare the new "
+    "one with the one before it, not with a fixed window. In the reply, name the stages and what sends the sequence "
+    "back to the start.")
+
 #: (round 6, sealed run, generic) a state the member asks to leave uncoloured stays uncoloured
 UNCOLOURED_STATE_RULE = (
     "A STATE THE MEMBER ASKS TO LEAVE UNCOLOURED STAYS UNCOLOURED. \"Leave X uncoloured\", \"no colour when ...\", "
@@ -310,6 +324,8 @@ RULES = tuple(r for r in (
     SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE,
     ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,
     SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
+RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
+
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}

@@ -760,11 +760,65 @@ jobs:
           echo "bars rails: $(echo "$files" | wc -w) files"
           python -m pytest $files -q -p no:cacheprovider
 
+  # ⭐ (2026-12-10) THE DOOR RAILS, run only when the commit changes a door path. The Create Indicator door's tests ran in
+  # no required rail (only the report-only full suite), and two intended guards (d7df78986f, c6be783966) left door
+  # tests red on master unnoticed. tools/door_gate_rails.py names the triggers and the list; with no door path
+  # changed the job passes doing nothing. Mirrored in the merge queue as gate-rails-queue.yml `door`.
+  door-rails:
+    name: Door rails (when a door module changed)
+    runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Did this commit change a door path? (tools/door_gate_rails.py)
+        id: door
+        run: |
+          set -euo pipefail
+          # HEAD^1 is the commit this one lands on: master's previous head on a push, the queue's base on a merge
+          # group. A range that cannot be read fails the job (never a silent "nothing changed").
+          git diff --name-only HEAD^1 HEAD > door-changed.txt
+          files="$(python3 tools/door_gate_rails.py --changed door-changed.txt)"
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          if [ -z "$files" ]; then echo "no door path changed: the door rails are not needed for this commit"; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.door.outputs.files != ''
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        if: steps.door.outputs.files != ''
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install the door rails' dependencies
+        if: steps.door.outputs.files != ''
+        run: |
+          sudo mkdir -p /data && sudo chown "$(id -u):$(id -g)" /data
+          python -m pip install --quiet -r requirements.txt
+          (cd app && npm ci --no-audit --no-fund)
+
+      - name: Door rails (tools/door_gate_rails.py)
+        if: steps.door.outputs.files != ''
+        env:
+          FILES: ${{ steps.door.outputs.files }}
+        run: |
+          set -euo pipefail
+          echo "door rails: $(echo "$FILES" | wc -w) files"
+          python -m pytest $FILES -q -p no:cacheprovider
+
   # One named verdict for the whole gate. Runs even when a dependency failed or was
   # cancelled, and passes ONLY if every job above succeeded.
   verdict:
     name: master deploy gate verdict
-    needs: [gate, agent-browser, agent-browser-union, pine-runtime, whole-app-engine-rails, bars-rails]
+    needs: [gate, agent-browser, agent-browser-union, pine-runtime, whole-app-engine-rails, bars-rails, door-rails]
     if: always()
     runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -774,8 +828,8 @@ jobs:
     steps:
       - name: Every gate job succeeded
         run: |
-          echo "gate=${{ needs.gate.result }} agent-browser=${{ needs.agent-browser.result }} union=${{ needs.agent-browser-union.result }} pine-runtime=${{ needs.pine-runtime.result }} whole-app-engine-rails=${{ needs.whole-app-engine-rails.result }} bars-rails=${{ needs.bars-rails.result }}"
-          if [ "${{ needs.gate.result }}" = success ] && [ "${{ needs.agent-browser.result }}" = success ] && [ "${{ needs.agent-browser-union.result }}" = success ] && [ "${{ needs.pine-runtime.result }}" = success ] && [ "${{ needs.whole-app-engine-rails.result }}" = success ] && [ "${{ needs.bars-rails.result }}" = success ]; then
+          echo "gate=${{ needs.gate.result }} agent-browser=${{ needs.agent-browser.result }} union=${{ needs.agent-browser-union.result }} pine-runtime=${{ needs.pine-runtime.result }} whole-app-engine-rails=${{ needs.whole-app-engine-rails.result }} bars-rails=${{ needs.bars-rails.result }} door-rails=${{ needs.door-rails.result }}"
+          if [ "${{ needs.gate.result }}" = success ] && [ "${{ needs.agent-browser.result }}" = success ] && [ "${{ needs.agent-browser-union.result }}" = success ] && [ "${{ needs.pine-runtime.result }}" = success ] && [ "${{ needs.whole-app-engine-rails.result }}" = success ] && [ "${{ needs.bars-rails.result }}" = success ] && [ "${{ needs.door-rails.result }}" = success ]; then
             echo "master deploy gate: ALL JOBS GREEN"; exit 0
           fi
           exit 1
@@ -808,6 +862,7 @@ jobs:
           echo "  (cd app && npm ci && npx vitest run $AGENT_VITEST_PATHS)  # CI runs this as 10 runtime-balanced shards + an equivalence rail"
           echo "  (cd app && npx vitest run \$(python ../tools/ci_whole_app_rails.py --print-list))  # the engine's whole-app rails"
           echo "  python -m pytest $(python tools/bars_gate_rails.py) -q -p no:cacheprovider   # the bars-rails job (remote: python tools/remote_tests.py --pytest $(python tools/bars_gate_rails.py))"
+          echo "  python -m pytest $(python tools/door_gate_rails.py) -q -p no:cacheprovider   # the door-rails job (runs only when a door path changed)"
 
       # ⭐ THE EVENT-DRIVEN BACKUP DOOR (2026-11-29). On 11-29 eight green gates produced NO workflow_run promotion and
       # the cron backup barely fired, so production sat six hours behind. After a GREEN verdict on a master push, this

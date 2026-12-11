@@ -941,14 +941,6 @@ async def _worker_lifespan(app):
         logging.getLogger("uvicorn.error").warning("[worker] consumer stop failed: %s", e)
 
 
-def _earnings_pack_health() -> dict:
-    try:
-        from api.services import earnings_pack
-        return earnings_pack.status()
-    except Exception as e:
-        return {"error": str(e)}
-
-
 def _chart_monitor_health():
     try:
         from api.services.chart_monitor import runner as _cm
@@ -1021,8 +1013,6 @@ def _build_app() -> FastAPI:
             "pine_financial_sweep_warm": _pine_financial_warm_health(),
             # Chart-data synthetic monitor (P0a): last cycle, open alerts, age.
             "chart_monitor": _chart_monitor_health(),
-            # The nightly earnings pack: last night's counts and which companies it flagged.
-            "earnings_pack": _earnings_pack_health(),
         }
 
     # /api/health is exposed so the worker satisfies the shared
@@ -1390,13 +1380,6 @@ def main():
         start_barspack_builder()
     except Exception as e:
         log.warning(f"barspack builder failed to start (non-fatal): {e}")
-
-    # Every company's earnings record, nightly, for the browser to hold. Dark until EARNINGS_PACK_ENABLED=1.
-    try:
-        from api.services.earnings_pack import start_earnings_pack
-        start_earnings_pack()
-    except Exception as e:
-        log.warning(f"earnings pack failed to start (non-fatal): {e}")
 
     # Intraday Bars Pack builder (Phase 4) — packs PRIOR CLOSED 5m/60m sessions for
     # the universe so intraday scroll-back is instant too; today's session rides the

@@ -291,7 +291,7 @@ def test_a_session_that_was_not_read_leaves_the_hole_for_later(env, where):
     seed(sq)
     v["fail"].add(HOLE[5] if where == "in the hole" else CAL[CAL.index(HOLE[-1]) + 1])
     out = go(v)
-    assert out["ended"] == "reads failed" and HOLE[0] not in stored(sq)
+    assert out["ended"] == "reads failed" and HOLE[0] not in stored(sq) and out["failed"] == 0
     assert dh._load()["done"] is False and "XLP" not in dh._load()["tickers"]
     v["fail"].clear()
     go(v)
@@ -579,6 +579,7 @@ HALVES = [20241129, 20241224, 20250703, 20251128, 20251224, 20261127]
 @pytest.mark.parametrize("n_full, n_half, usual, dropped", [
     ((100,) * 6, (71,), 0, 0), ((100,) * 6, (69,), 0, 1),         # one half day: against the full days, more loosely
     ((100,) * 6, (60,) * 6, 0, 0), ((100,) * 6, (60,) * 5 + (53,), 0, 1),         # several: against each other
+    ((100,) * 5, (), 200, 0), ((100,) * 5 + (80,), (), 85, 1),     # enough were read: the last pass says nothing
     ((100,) * 5 + (80,), (60,) * 6, 0, 1),                         # the half days are no part of what is usual
     ((100,) * 5 + (89,), (71,), 0, 1), ((), (70,), 100, 0), ((), (69,), 100, 1),
 ])
@@ -680,6 +681,9 @@ def test_one_an_unfinished_day_is_in_is_left_alone(env, what):
     moved = {tf: {k for k, r in stored(sq, tf=tf).items() if before[tf].get(k) != r} for tf in "WM"}
     assert moved == {"W": {20261106, 20261113} | ({20261120} if what == "whole" else set()),
                      "M": {20261101} if what == "whole" else set()}
+    listed = {tf: {int(x.replace("-", "")) for x in (*p["new"], *(o[0] for o in p["over"]))}
+              for tf, p in dh._load()["tickers"]["XLP"]["periods"].items()}
+    assert listed == {tf: ks for tf, ks in moved.items() if ks}, "and the list says the same"
 
 
 def test_no_other_week_is_touched_nor_the_one_in_progress(env):
@@ -841,6 +845,16 @@ def test_an_undo_while_a_pass_runs_is_kept(env, monkeypatch):
     assert HOLE[0] not in stored(sq)
 
 
+def test_an_undo_that_is_cut_short_has_already_stopped_the_pass(env, monkeypatch):
+    sq, v = env
+    seed(sq)
+    go(v)
+    monkeypatch.setattr(bf, "wm_undo", lambda *a, **k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        dh.undo(["XLP"])
+    assert dh._left() == {"XLP"}
+
+
 def test_undo_of_nothing(env):
     assert dh.undo()["removed"] == 0
 
@@ -966,6 +980,12 @@ def test_once_a_night_and_again_when_it_did_not_finish(env, monkeypatch):
     assert not dh.due(tomorrow)
     monkeypatch.setenv("BARS_DAILY_HOLES", "0")
     assert not dh.due(datetime(2026, 12, 12, 1, 0, tzinfo=ET))
+
+
+def test_it_does_not_start_when_it_is_not_quiet(env, monkeypatch):
+    assert dh.due(NOW)
+    monkeypatch.setattr(dh, "quiet", lambda now: False)
+    assert not dh.due(NOW)
 
 
 def test_it_stops_when_it_is_no_longer_quiet(env, monkeypatch):

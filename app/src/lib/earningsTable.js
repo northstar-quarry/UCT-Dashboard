@@ -27,6 +27,7 @@ export function earningsTable(intel, now = Date.now()) {
   return {
     ticker: intel.ticker,
     currency: intel.currency ?? null,
+    quarters_currency: intel.quarters_currency ?? intel.currency ?? null,
     reported_through: last ? label(last) : null,
     stale_quarters: quartersBehind(last, now),
     quarterly: [

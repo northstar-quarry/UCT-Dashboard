@@ -59,6 +59,7 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "breadth_live_tip",                  # (2026-12-08) the tip + minute sample, reads on the volume
                                "company_news_fmp",                  # (2026-12-08) company_news.db only
                                "earnings_live",                     # (2026-12-10) fundamentals_tables.db only
+                               "earnings_pack",                     # (2026-12-10) fundamentals_tables.db + R2 only
                                "j2_excursion_catchup"}              # (2026-12-09) j2_trade_excursions rows only
 
 

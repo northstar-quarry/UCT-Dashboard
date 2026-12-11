@@ -58,17 +58,14 @@ def test_old_years_come_from_the_history_already_read(monkeypatch):
     from api.services import earnings_estimates as ee
     from api.services.fiscal_calendar import FiscalCalendar
     this = date.today().year
-    asked = {"full": [], "held": []}
-    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **k: asked["full"].append(y) or [])
-
-    def held(s, y):
-        asked["held"].append(y)
-        return [] if y < this - 5 else [{"date": f"{y}-11-01", "quarter": 3, "eps_actual": 1.0, "revenue_actual": 5.0}]
-    monkeypatch.setattr(ee, "_year_earnings_from_fmp", held)
+    asked = []
+    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **k: asked.append(y) or [])
+    monkeypatch.setattr(ee, "fmp_reports", lambda s: [
+        {"date": f"{y}-11-01", "eps_actual": 1.0, "revenue_actual": 5.0, "leg": "fmp"} for y in range(this - 12, this)])
     rows = ei._quarters_from_estimates("AAA", FiscalCalendar([f"{this - 1}-12-31", f"{this - 2}-12-31"]))
-    assert sorted(asked["full"]) == list(range(this - 3, this + 1))
-    assert asked["held"] == [this - 4, this - 5, this - 6]        # stops where the record starts
-    assert set(rows) == {(this - 4, 3), (this - 5, 3)} and all(r["_deep"] for r in rows.values())
+    assert sorted(asked) == list(range(this - 3, this + 1))         # no more years asked than before
+    assert set(rows) == {(y, 3) for y in range(this - 10, this)}
+    assert {k for k, r in rows.items() if r.get("_deep")} == {(y, 3) for y in range(this - 10, this - 3)}
 
 
 # ── the spread behind an estimate ───────────────────────────────────────────
