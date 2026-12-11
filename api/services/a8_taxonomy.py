@@ -178,6 +178,3 @@ def resolve_primary(text: Optional[str], tickers: Iterable[str]) -> dict:
         return {t: True for t in order}
     lead = min(first_at, key=first_at.__getitem__)
     return {t: t == lead for t in order}
-
-# RED-RUN PROBE (AUDIT-2 condition 4, #4739): an undeclared off-by-default gate; reverted by the next commit.
-_REDRUN_PROBE = os.getenv("UCT_REDRUN_PROBE_ENABLED", "0") == "1"
