@@ -1,0 +1,22 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "follow-up not applied: short rule changes are the script's edit (2026-12-11).",
+  "mutants": [
+    {
+      "id": "FU-1",
+      "mutant": "a short rule change falls to the change-or-new question again",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if _EDIT_OPEN.match(words) or _ANSWER_CUE.search(words) or (_HAS_NUMBER.search(words)",
+      "to": "        if False and (_HAS_NUMBER.search(words)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_fc76b4b.py"
+    },
+    {
+      "id": "FU-2",
+      "mutant": "an answer to the door is not an edit",
+      "file": "api/services/definition_conversation.py",
+      "from": "_ANSWER_CUE = re.compile(r\"\\b(?:best\\s+guess|",
+      "to": "_ANSWER_CUE = re.compile(r\"\\b(?:zzbest\\s+guess|",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_fc76b4b.py"
+    }
+  ]
+}

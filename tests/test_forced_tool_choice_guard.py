@@ -50,7 +50,11 @@ ASSISTANT_CALLS = {("api/services/definition_concierge.py", "_call_model"),
                    ("api/services/script_js_conversation.py", "_call_model"),
                    ("api/services/indicator_from_image.py", "candidates_from_image")}
 #: named, its model read by the startup check, NOT refused before the call here (its sentence is its feature's)
-OTHER_FORCED_CALLS = {("api/services/screener/nl_compile.py", "_call")}
+OTHER_FORCED_CALLS = {("api/services/screener/nl_compile.py", "_call"),
+                      # the picture door's cheap reads (2026-12-10): the parts read, and (round 5) the render compare
+                      ("api/services/picture_parts.py", "read_parts"), ("api/services/picture_compare.py", "compare"),
+                      # the door's intent spec (house cost, on the concierge model the startup check reads)
+                      ("api/services/door_spec.py", "compute")}
 
 
 def _tree(rel):

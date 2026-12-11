@@ -34,6 +34,8 @@
 //   W20 (2026-12-11) THE DEVICE'S COPY JOINS THE ROW AHEAD WHILE IT IS HIDDEN (bar store: a hidden layer is seen by nobody,
 //      persist `_seen`), after the layer drew the row and redrew it once (a gap started): the layer draws the joined copy at
 //      the next quiet moment (`promptChange`), and the arrow that follows flips to it, on the store's bars
+//   W21 (2026-12-11) a typed ticker named before Enter (the typed lanes: its held copy paints) moves the hidden layer off the
+//      row ahead, and Enter on it flips to that very layer
 //   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
 //      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
@@ -519,6 +521,21 @@ test('W20 the device copy joins the hidden row ahead: the layer draws it at once
   expect(layer('front')).toBe(shadowEl)
   expect(symIn(shadowEl)).toBe('BBB')
   expect(lastBBB(), "on the store's bars: the device's copy").toBe(renders.storeBars.BBB)
+})
+
+test('W21 a typed ticker named before Enter takes the hidden layer, and Enter flips to it', async () => {
+  render(<Wrap />)
+  await settle()
+  expect(symIn(layer('shadow')), 'NON-VACUITY: the shadow holds the row ahead').toBe('BBB')
+  act(() => { nf.publishTypedNext('AAA', 'CCC') })     // the typed lane names CCC (ChartPane: its held copy paints)
+  await settle()
+  const shadowEl = layer('shadow')
+  expect(symIn(shadowEl), 'the typed name did not take the hidden layer').toBe('CCC')
+  act(() => { beginGroupSwitch(wrapStore, chartGroupKey('A'), 'CCC'); setGroup('CCC') })
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips, 'Enter did not flip').toBe(1)
+  expect(layer('front')).toBe(shadowEl)
+  expect(symIn(layer('front'))).toBe('CCC')
 })
 
 test('W3c a stale shadow with no waiting re-render keeps the normal switch', async () => {

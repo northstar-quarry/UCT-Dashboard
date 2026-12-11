@@ -4,9 +4,12 @@ EDGAR's XBRL "frames" answer one line item for one period for EVERY company at o
 market is checked with a few dozen public-domain reads (licensing register T-83), none of them
 metered. Read in web's jobs process, ahead of the earnings pack; `earnings_intel` reads what is held.
 
-⛔ It confirms; it does not correct. A bank's or an insurer's headline sales are not its XBRL
-"revenues", and a spin-off's history is refiled, so a figure that differs is not thereby wrong. A
-quarter is marked only where the two agree.
+⛔ It confirms; it does not correct, with TWO exceptions (`repair`, `slips`). A bank's or an insurer's headline
+sales are not its XBRL "revenues", and a spin-off's history is refiled, so a figure that differs is not
+thereby wrong. A quarter is marked only where the two agree. The exception is a figure the feed
+placed twice: two neighbouring quarters with the same sales to the dollar are one quarter's figure
+copied (MMC, XOM), so at least one of them is wrong whatever the definitions. The other is a
+quarter tenfold off both its neighbours: definitions differ by percents, a unit slip by thousands.
 """
 from __future__ import annotations
 
@@ -114,6 +117,76 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
             n += 1
     snap_store.put(_DONE, "*", {"whole": today.isoformat() if whole else done[0].get("whole", "")}, KEEP_DAYS * 86400)
     return {"companies": len(by_cik), "kept": True, "changed": n, "whole": whole}
+
+
+def _filed(ends: dict, end: str) -> list:
+    return [v for e, vals in ends.items() if abs(_days(e, end)) <= _NEAR_DAYS for v in vals if v]
+
+
+def repair(sym: str, quarters: list) -> None:
+    """A quarter whose sales repeat its neighbour's to the dollar takes the figure it filed, in place.
+
+    Only where the filing says which of the two is the copy: the SEC's figure for one disagrees with
+    the repeat and the other's does not (it agrees, or there is none). Either both or neither
+    disagreeing leaves both as they are. The filed figure taken is the one nearest the repeat (a
+    company files more than one revenue line), within half or double of it."""
+    held = snap_store.get(_KIND, sym)
+    ends = held[0] if held and isinstance(held[0], dict) else {}
+    if not ends:
+        return
+    for a, b in zip(quarters, quarters[1:]):
+        rev = a.get("revenue_actual")
+        if not rev or abs(rev) < 1e6 or rev != b.get("revenue_actual"):
+            continue
+        off = []
+        for q in (a, b):
+            end = str(q.get("period_end") or "")[:10]
+            vals = _filed(ends, end) if len(end) == 10 else []
+            if vals and not any(abs(rev / v - 1) <= AGREE for v in vals):
+                near = [v for v in vals if 0.5 <= v / rev <= 2.0]
+                if near:
+                    off.append((q, min(near, key=lambda v: abs(v / rev - 1))))
+        if len(off) == 1:
+            q, v = off[0]
+            q["revenue_actual"] = v
+            q["revenue_source"] = "sec"
+
+
+SLIP = 10                            # a business does not jump tenfold for one quarter and back
+_IMPOSSIBLE, _IMPOSSIBLE_FLOOR = 100, 1e9
+
+
+def slips(sym: str, quarters: list, filed: bool = True) -> None:
+    """A quarter whose sales jump `SLIP`-fold or more from BOTH neighbouring quarters and back is a
+    unit or currency slip in the feed (MTRI's $2.06B between two $1.3M quarters), not a quarter.
+
+    Definitions differ by percents, never tenfold, so where the company filed the quarter and every
+    figure it filed is in line with the neighbours (within 3x) and none with the feed's, the filed
+    figure is taken. With no filing, a jump UP of a hundredfold to a billion or more is blanked: it
+    cannot be read in either direction, and a biotech's milestone quarter (BBIO $211M between $2M
+    quarters) stays below both lines. A drop is never blanked: the quarters around it may be the
+    slip (ENIC's pesos). Neighbours that disagree with each other leave everything as it is.
+    `filed=False` (figures converted into dollars) reads no filing."""
+    held = snap_store.get(_KIND, sym) if filed else None
+    ends = held[0] if held and isinstance(held[0], dict) else {}
+    for i in range(1, len(quarters) - 1):
+        q = quarters[i]
+        rev = q.get("revenue_actual")
+        a, b = quarters[i - 1].get("revenue_actual"), quarters[i + 1].get("revenue_actual")
+        if not rev or not a or not b or rev < 0 or a < 0 or b < 0 or max(a, b) > 3 * min(a, b):
+            continue
+        up = rev >= SLIP * max(a, b)
+        if not up and rev * SLIP > min(a, b):
+            continue
+        end = str(q.get("period_end") or "")[:10]
+        vals = [v for v in (_filed(ends, end) if ends and len(end) == 10 else []) if v > 0]
+        if vals:
+            if all(min(a, b) / 3 <= v <= 3 * max(a, b) for v in vals):
+                q["revenue_actual"] = min(vals, key=lambda v: abs(v / ((a + b) / 2) - 1))
+                q["revenue_source"] = "sec"
+        elif rev >= _IMPOSSIBLE * max(a, b) and rev >= _IMPOSSIBLE_FLOOR:
+            q["revenue_actual"] = None
+            q["revenue_note"] = "feed_unit_slip"
 
 
 def mark(sym: str, quarters: list) -> None:

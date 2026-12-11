@@ -636,14 +636,6 @@
    "turns": [
     {
      "words": "show bullish divergence",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "On closing prices",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -659,7 +651,7 @@
            "args": [
             {
              "type": "series",
-             "name": "close"
+             "name": "low"
             },
             {
              "type": "offset",
@@ -671,7 +663,7 @@
                "args": [
                 {
                  "type": "series",
-                 "name": "close"
+                 "name": "low"
                 },
                 {
                  "type": "num",
@@ -737,7 +729,10 @@
         }
        }
       ],
-      "max_model_calls": 1
+      "max_model_calls": 1,
+      "says": [
+       "UCT's standard"
+      ]
      }
     }
    ]

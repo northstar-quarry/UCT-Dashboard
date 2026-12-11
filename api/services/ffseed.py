@@ -2518,6 +2518,16 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
             onemin.eth_catchup(catchup)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] 1m post-market catch-up failed (the next tick resumes it)")
+        return None
+    # (2026-12-11) the extended packs' 5m / 15m (30m / 60m) post-market over the packs' own window: once, after the
+    # session's extended packs are out (ffseed_intraday THE EXTENDED PACKS' POST-MARKET CATCH-UP)
+    from api.services import ffseed_intraday as intraday
+    eth_catchup = intraday.eth_catchup_due(now)
+    if eth_catchup is not None:
+        try:
+            intraday.eth_catchup(eth_catchup)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] extended packs' post-market catch-up failed (the next tick resumes it)")
     return None
 
 

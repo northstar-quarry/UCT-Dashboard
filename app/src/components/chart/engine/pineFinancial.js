@@ -72,6 +72,8 @@ const LAG_FORM = /^([QT])B([1-8])$|^(Y)B([1-3])$|^(D)B([1-7])$/
 const LAG_MONTHS = Object.freeze({ Q: 3, T: 3, Y: 12 })
 /** ⭐⭐ E107 — what a field's `derive` computes on the chart's own DAILY bars (`deriveReportField`, `deriveDaysSince`). */
 export const FINANCIAL_DERIVES = Object.freeze(['daysSince', 'gap'])
+/** The catalogue's period source of a LATEST-ONLY field (one point, the latest report): `placeFinancial`'s `latestOnly`. */
+export const LATEST_ONLY_SERIES = 'latest_report_day'
 /** The id codes of an id UCT does not know, and of an id not written as a constant string. */
 const UNKNOWN_ID = 'ZZ'
 const UNREAD_ID = 'XX'
@@ -480,7 +482,12 @@ export function deriveDaysSince(series) {
   return series
 }
 
-export function placeFinancial(gaps, field, bars, tfCode) {
+/** ⭐⭐ (2026-12-11, gallery anchored-vwap-earnings) — `opts.latestOnly`: a LATEST-ONLY read (the catalogue's
+ *  `latest_report_day`, `UCT_LATEST_EARNINGS_DAYS_SINCE`) holds ONE point by definition: the field has no value on any bar
+ *  before it, so those bars are KNOWN `na` (a series that starts late, as TradingView reads one), never withheld as
+ *  unknown. Withheld, `na(x)` was never true before the report and `x[1]` ate the first known bar as warm-up, so the
+ *  catalogue's own anchor (`not na(x) and na(x[1])`) could never fire: 0 values on all 1,499 AAPL bars. */
+export function placeFinancial(gaps, field, bars, tfCode, opts = {}) {
   const sessions = financialBarSessions(bars, tfCode)
   if (!sessions) return { why: 'a chart bar\'s date cannot be read' }
   const n = sessions.length
@@ -503,6 +510,8 @@ export function placeFinancial(gaps, field, bars, tfCode) {
     const known = !!p && typeof p.v === 'number' && Number.isFinite(p.v)
     let why = null
     // before the first figure, a filing could have stepped on any bar with a value UCT does not hold
+    // ⭐⭐ … unless the read is latest-only: before its one point the field holds no value, known (`opts.latestOnly`)
+    if (!p && opts.latestOnly === true) { vals[i] = NaN; continue }
     if (!p) why = 'before'
     // ⭐ gaps_on reads a figure on its own step bar only (`na` on every other, whatever is in force), so what is
     // unknown there is a GAP's own step bar; gaps_off carries, so a gap or a stale figure is unknown on every bar

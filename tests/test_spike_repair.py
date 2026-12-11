@@ -374,6 +374,76 @@ def test_F3_a_key_carries_its_ET_day_and_legacy_days_are_a_snapshot(env):
     sr.mark_done(NEW, {"tickers": 1, "flagged": 1, "replaced": 1})        # repaired WITH keys: never legacy
     assert sr.unrecorded_repair_days() == {int(OLD.strftime("%Y%m%d"))}
 
+# ---- the overnight session (2026-12-07 on) -----------------------------------------------------------------------
+
+def _overnight(d, step=5, px=60.0):
+    """Quiet bars of `d`'s calendar day outside 04:00-20:00 ET."""
+    out = []
+    for lo, hi in (((0, 0), (4, 0)), ((21, 0), (23, 55))):
+        t = _ts(d, *lo)
+        while t < _ts(d, *hi):
+            out.append({"t": t, "o": px, "h": px + 0.005, "l": px - 0.005, "c": px, "v": 10})
+            t += step * 60
+    return out
+
+
+@pytest.mark.parametrize("tf,step", [("5", 5), ("15", 15)])
+def test_quiet_overnight_bars_flag_no_more_daytime_wicks(env, tf, step):
+    """An ordinary $0.28 wick: over 0.3% of the price, under three times the day's range, and over three times a range
+    the overnight bars have shrunk."""
+    sq, trades, pages = env
+    day = _day(NEW, step)
+    spike = day[10]
+    spike["h"] = max(spike["o"], spike["c"]) + 0.28
+    night = _overnight(NEW, step)
+    sq.put_bars("SPY", tf, day + night)
+    assert sr.flag([(b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in day + night]), "the day as it was counted"
+    assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 0, "replaced": 0}
+    assert trades["calls"] == []
+
+
+def test_an_overnight_bar_is_not_judged(env):
+    sq, trades, pages = env
+    night = _overnight(NEW)
+    night[5]["h"] = night[-5]["h"] = 66.0
+    sq.put_bars("SPY", "5", _day(NEW, 5) + night)
+    trades["rows"] = [_trade(NEW, 0, 26, 0, 60.0), _trade(NEW, 23, 31, 0, 60.0)]
+    assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 0, "replaced": 0}
+    assert trades["calls"] == [] and _row(sq, "SPY", "5", night[5]["t"])[2] == 66.0
+
+
+def test_a_day_whose_only_5m_is_overnight_is_repaired_from_its_15m(env):
+    sq, trades, pages = env
+    day = _day(NEW, 15)
+    day[10]["h"] = 66.0
+    sq.put_bars("SPY", "5", _overnight(NEW))
+    sq.put_bars("SPY", "15", day)
+    # (a bar's trades reach its own body: #4744's `overlaps_body`) the trade at the bar's open
+    trades["rows"] = [_trade(NEW, 12, 1, 0, day[10]["o"])]
+    assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 1, "replaced": 1}
+    assert trades["calls"] == [("SPY", _ts(NEW, 12, 0), _ts(NEW, 12, 15))]
+
+
+@pytest.mark.parametrize("t", [(4, 0), (9, 15), (16, 5), (19, 55)])
+def test_the_whole_extended_session_is_still_judged(env, t):
+    sq, trades, pages = env
+    day = _day(NEW, 5, start=(4, 0), end=(20, 0))
+    spike = next(b for b in day if b["t"] == _ts(NEW, *t))
+    spike["h"] = 66.0
+    sq.put_bars("SPY", "5", day + _overnight(NEW))
+    trades["rows"] = [_trade(NEW, t[0], t[1] + 1, 0, spike["o"])]          # (at the bar's open: its body, #4744)
+    assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 1, "replaced": 1}
+    assert _row(sq, "SPY", "5", spike["t"])[2] < 61
+
+
+def test_a_name_that_trades_round_the_clock_is_judged_at_every_hour(env):
+    sq, trades, pages = env
+    night = _overnight(NEW)
+    night[5]["h"] = 66.0
+    sq.put_bars("BTC-USD", "5", night)
+    trades["rows"] = [_trade(NEW, 0, 26, 0, 60.0)]
+    assert sr.repair_day("BTC-USD", NEW, lambda: None, trade_pages=pages) == {"flagged": 1, "replaced": 1}
+
 
 # ---- review of #4744: a past day's repairs stop by day; trades on another scale; a resume point ----------------------
 
@@ -461,3 +531,19 @@ def test_a_cut_backfill_resumes_where_it_stopped_not_from_A(night):
     got = bls.spike_backfill_step(AFTER)                      # the next night: the rest only
     assert [s for s, _d in night] == NAMES[4:] and got["resumed_skipped"] == 4
     assert NEW not in sr.pending_days(AFTER.date(), covered=10) and sr.progress(NEW) == set(), "marked, point cleared"
+
+
+def test_a_doji_under_five_cents_is_not_off_scale_from_rounding_alone():
+    """(review of #4754) stored to 4 decimals: 0.00996 is stored 0.0100."""
+    assert sr.overlaps_body((0.00996, 0.00996), 0.0100, 0.0100)
+    assert sr.overlaps_body((0.01004, 0.01004), 0.0100, 0.0100)
+    assert not sr.overlaps_body((0.0200, 0.0199), 0.0100, 0.0100)                       # a 2-for-1, however small
+
+
+def test_marking_a_day_clears_resume_points_older_than_the_backfill_reaches(env):
+    from datetime import timedelta as _td
+    far, near = NEW - _td(days=sr.HISTORY_DAYS * 2 + 15), date(2026, 11, 10)
+    sr._progress_add(far, ["A"])
+    sr._progress_add(near, ["B"])
+    sr.run_day(NEW, [], lambda: None)
+    assert sr.progress(far) == set() and sr.progress(near) == {"B"}

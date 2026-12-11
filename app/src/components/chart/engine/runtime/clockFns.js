@@ -145,6 +145,34 @@ const partsIn = (ms, zone) => {
   return null
 }
 
+/** ⭐ ENGINE NUMBER PENDING (time-zone) — THE ONE OFFSET AN IANA ZONE KEEPS, or null.
+ *  The IANA database (`Intl`) is asked the zone's offset on the 1st and the 15th of every
+ *  month from 1970 to 2100; a zone that answers ONE offset on all of them (Asia/Tokyo +540,
+ *  Asia/Kolkata +330) is that fixed offset over every bar a chart can hold, and the fixed-offset
+ *  arithmetic is the one measured on "GMT-4" / "GMT-5". A zone that keeps daylight saving, or
+ *  changed its offset since 1970 (Asia/Manila, 1978), answers null: its offset is a per-bar
+ *  question. A name the database does not hold answers null. */
+const CONSTANT_OFFSET = new Map()
+export function constantZoneOffsetMin(name) {
+  const s = typeof name === 'string' ? name.trim() : ''
+  if (CONSTANT_OFFSET.has(s)) return CONSTANT_OFFSET.get(s)
+  let out = null
+  if (ianaFormatter(s) !== null) {
+    out = ianaOffsetMin(Date.UTC(1970, 0, 1), s)
+    for (let y = 1970; y <= 2100 && out !== null; y += 1) {
+      for (let m = 0; m < 12 && out !== null; m += 1) {
+        for (const d of [1, 15]) {
+          const o = ianaOffsetMin(Date.UTC(y, m, d), s)
+          if (!Number.isFinite(o) || o !== out) { out = null; break }
+        }
+      }
+    }
+    if (!Number.isFinite(out)) out = null
+  }
+  if (CONSTANT_OFFSET.size < 64) CONSTANT_OFFSET.set(s, out)
+  return out
+}
+
 /** The wall clock `y-mo-d h:mi:s`, NORMALISED (a lenient calendar: day 32 is the
  *  1st of the next month), read as UTC milliseconds. `Date.UTC` maps years 0–99
  *  onto 1900–1999, so the year is set separately. */

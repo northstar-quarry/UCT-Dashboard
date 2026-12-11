@@ -26,7 +26,8 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     continues the day after; where that breaks (a gap of more than GAP_DAYS, or ODD_RUN days in a row that fit none)
     that day and all before it are left as stored.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
-W and M are judged by the repaired daily; what cannot be repaired is refused BY NAME, never skipped in silence.
+W and M are judged by the repaired daily (periods older than it as a daily older than the vendor's: `older`); what
+cannot be repaired is refused BY NAME, never skipped in silence.
 
 WHEN. 20:00 to 04:00 ET only, in two passes: the EVENING (from 20:00; the worker's packs wait for it, `finish_first`) and
 the MORNING (from 00:05: the splits of the new day). Every RETRY_S until every ticker is read. A finished one is checked
@@ -279,9 +280,14 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
     return out, proven, len(old) - proven
 
 
-def older(rows: Sequence, after: tuple, events: Sequence) -> list:
+def older(rows: Sequence, after: tuple, events: Sequence, wide_only: bool = False) -> list:
     """[the factor of each row] of the `rows` [(session iso, key, close)] (oldest first) older than the vendor's first, the
-    row `after` them being (session iso, close, factor): see "A DAILY OLDER THAN THE VENDOR'S". 1.0 = left as stored."""
+    row `after` them being (session iso, close, factor): see "A DAILY OLDER THAN THE VENDOR'S". 1.0 = left as stored.
+
+    `wide_only` (W and M, review of #4756): a step is taken only under the wide-move rule (the best factor within WILD
+    and the next at least WILD further), and the first row that is not ends the chain, it and all before it left as
+    stored (no stray row takes the period after's factor). A month moves far more than a day: one real -50% month makes
+    a wrong 2-for-1 fit as well as the right 1.0 does."""
     from api.services import split_heal_rows as shr
     out = [1.0] * len(rows)
     day, ref, last = date.fromisoformat(after[0]), after[1] / after[2], after[2]
@@ -293,10 +299,13 @@ def older(rows: Sequence, after: tuple, events: Sequence) -> list:
         day = date.fromisoformat(s)
         d = sorted((abs(math.log(c / f / ref)), f) for f in {float(f"{f:.10g}") for f in shr.candidates(s, events)})
         apart = d[1][0] - d[0][0]                          # (always two: these days are before a split)
-        if d[0][0] <= NEAR and apart >= CLEAR or d[0][0] <= WILD <= apart:
+        wide = d[0][0] <= WILD <= apart
+        if wide or (not wide_only and d[0][0] <= NEAR and apart >= CLEAR):
             out[i] = last = d[0][1]
             ref, odd = c / last, 0
             continue
+        if wide_only:
+            break
         odd += 1
         if odd >= ODD_RUN:
             out[i:i + odd] = [1.0] * odd                   # this one and the odd ones after it
@@ -470,7 +479,14 @@ def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
     if old:
         close = {bars_fetch._wm_key_of(tf, int(b["t"])): float(b["c"]) for b in days}
         rows = [(_iso(ended[int(b["t"])]), int(b["t"]), float(b["c"])) for b in old]
-        f, proven, inferred = judge(rows, close, events)
+        # (review of #4743) periods OLDER than the daily, as a daily older than the vendor's: judged on the periods the
+        # daily holds, the ones before take the factor that continues them (`older`). SMU's 4 monthly rows of
+        # 2003-09..12 kept the whole ticker refused.
+        n = next((i for i, r in enumerate(rows) if r[1] in close), 0)
+        f, proven, inferred = judge(rows[n:], close, events)
+        if n:
+            f = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events, wide_only=True) + list(f)
+            inferred += n
         facts.add(rows, f, proven, inferred)
         out = _scaled(old, f)
     short = None
