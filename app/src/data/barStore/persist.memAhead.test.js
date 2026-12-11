@@ -145,5 +145,9 @@ describe('a hydrate no chart paints from builds its mem and device rows first', 
     while (gates.length) { gates.shift()(); await flush() }
     await Promise.all([bg, fg])
     expect(log.filter((a) => a.type === ACTION.MEM_HIT && a.n > 0).length, 'the record was applied twice').toBe(1)
+    // (review of #4777, MEDIUM) the ledger of applied records holds their identity only, never a record or its rows
+    const held = persist.__memAppliedForTests()
+    expect(held.length).toBe(1)
+    for (const a of held) for (const v of Object.values(a)) expect(typeof v === 'object' && v !== null, 'a record is kept alive').toBe(false)
   })
 })

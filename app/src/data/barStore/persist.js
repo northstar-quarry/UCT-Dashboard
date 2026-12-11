@@ -995,10 +995,14 @@ export function createPersist({
   }
 
   // ── the two halves of a hydrate (the public `hydrateMem` / `hydrate` below wrap them: the quiet gate's doors) ──
-  /** key -> { m: the mem record a hydrate last dispatched with its rows, n: how many times } (a background build skips a record
-   *  applied meanwhile; bounded, oldest out). A Map by KEY, never one keyed by rows (persist.reuse R1). */
+  /** key -> { tok: the IDENTITY of the mem record a hydrate last dispatched with its rows (`_memTok`), n: how many times } (a
+   *  background build skips a record applied meanwhile; bounded, oldest out). A Map by KEY, never one keyed by rows
+   *  (persist.reuse R1), and ⛔ NEVER THE RECORD ITSELF (review of #4777, MEDIUM): an evicted or replaced record of thousands
+   *  of rows would stay alive here, past the mem cache's own budget. */
   const _memApplied = new Map()
-  const _memAppliedOf = (key, m) => { const a = _memApplied.get(key); return a && a.m === m ? a.n : 0 }
+  /** A mem record's identity without its rows: when it was saved, how many rows, its newest row's time. */
+  const _memTok = (m) => `${m?.savedAt ?? ''}|${m?.bars?.length ?? 0}|${m?.bars?.length ? m.bars[m.bars.length - 1]?.t : ''}`
+  const _memAppliedOf = (key, m) => { const a = _memApplied.get(key); return a && a.tok === _memTok(m) ? a.n : 0 }
   /** `ahead` (`_hydrateMemAhead`): the mem record and its decoded payload, and the device hit, read before their rows were
    *  built; used only while they are still the ones to apply (the same record object, the same device columns). */
   function _hydrateMem(key, ahead = null, read = undefined) {
@@ -1026,7 +1030,7 @@ export function createPersist({
           registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
           const n = _memAppliedOf(key, m) + 1
           _memApplied.delete(key)
-          _memApplied.set(key, { m, n })
+          _memApplied.set(key, { tok: _memTok(m), n })
           if (_memApplied.size > 1000) _memApplied.delete(_memApplied.keys().next().value)
         }
       }
@@ -1180,6 +1184,8 @@ export function createPersist({
   }
 
   return {
+    /** Tests: what the applied-record ledger holds (identity tokens and counts, never a record). */
+    __memAppliedForTests() { return [..._memApplied.values()].map((a) => ({ ...a })) },
     /** Start persisting `key` (refcounted). Returns its detach function. */
     attach(key) {
       const p = parseKey(key)
