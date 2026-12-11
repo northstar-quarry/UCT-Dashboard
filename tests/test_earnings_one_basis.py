@@ -111,3 +111,108 @@ def test_return_on_equity_is_on_the_years_average():
     r = [{"fiscal_year": 2025}]
     ei._annual_detail(r, {"income": {"annual": inc}, "balance": {"annual": bal(200.0, -5.0)}}, cal)
     assert "roe_pct" not in r[0]
+
+
+def test_no_figure_from_yahoo_reaches_the_record(monkeypatch):
+    """Register T-73: Yahoo's data carries no licence, so it is never a fallback in the earnings record."""
+    from api.services import annual_financials as af
+    from api.services import earnings_estimates as ee
+    from api.services import earnings_table as et
+    from api.services import financial_statements as fs
+    asked = {}
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: asked.update(annual=kw) or [])
+    ei._annual("AAA")
+    monkeypatch.setattr(et, "_forward_quarters", lambda s, n, *a, **kw: asked.update(forward=kw) or [])
+    ei._forward_quarters("AAA", None, {})
+    assert asked == {"annual": {"yahoo": False}, "forward": {"yahoo": False}}
+    leg = {"date": "2026-11-05", "date_kind": "report", "quarter": 3, "year": 2026, "eps_actual": 1.0,
+           "revenue_actual": 9e8, "eps_estimate": None, "revenue_estimate": None}
+    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **kw: [{**leg, "leg": "yfinance"}] if y == 2026 else [])
+    from api.services.fiscal_calendar import FiscalCalendar
+    assert ei._quarters_from_estimates("AAA", FiscalCalendar(["2024-12-31", "2025-12-31"])) == {}
+    monkeypatch.setattr(fs, "get_statements", lambda s: {"income": {"quarterly": [{"period": "2026-09-30",
+                        "values": {"revenue": 9e8, "eps_diluted": 1.0}}], "annual": []}, "meta": {"source": "Yahoo Finance"}})
+    monkeypatch.setattr(ei, "_held", lambda s: None)
+    monkeypatch.setattr(ei, "_reporting_currency", lambda s: None)
+    out = ei._build("AAA")
+    assert out["quarters"] == [] and out["meta"]["actuals_source"] is None
+
+
+def test_annual_figures_ask_yahoo_only_when_allowed(monkeypatch):
+    from api.services import annual_financials as af
+    monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
+    monkeypatch.setattr(af, "_annual_actuals_from_edgar", lambda t: {})
+    monkeypatch.setattr(af, "_forward_estimates_fmp", lambda *a: [])
+    yahoo = []
+    monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: yahoo.append("actuals") or {})
+    monkeypatch.setattr(af, "_forward_estimates_yf", lambda *a: yahoo.append("estimates") or [])
+    monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, ys: {})
+    af.get_annual_financials("AAA", yahoo=False)
+    assert yahoo == []
+    af.get_annual_financials("AAA")
+    assert yahoo == ["actuals", "estimates"]
+
+
+def test_the_forward_quarters_leave_yahoo_out_when_asked(monkeypatch):
+    from api.services import earnings_table as et
+    monkeypatch.setattr(et, "_fmp_forward_quarters", lambda *a, **kw: [])
+    monkeypatch.setattr(et, "_next_earnings", lambda t: None)
+    asked = []
+    monkeypatch.setattr(et, "_yf_forward_quarters", lambda t, n: asked.append(t) or [{"eps_estimate": 1.0}])
+    monkeypatch.setattr(et, "_stamp_next_report_date", lambda t, rows, now=None: rows)
+    assert et._forward_quarters("AAA", 4, yahoo=False) == [] and asked == []
+    assert et._forward_quarters("AAA", 4) and asked == ["AAA"]
+
+
+def test_a_half_year_cut_in_two_is_not_two_quarters():
+    """ABLV, 2026-12-10: the statements feed gave Q3 and Q4 the same EPS and sales, the half year halved."""
+    row = lambda fq, eps, rev, basis="gaap_diluted": {"fiscal_year": 2025, "fiscal_quarter": fq, "eps_actual": eps,  # noqa: E731
+                                                      "revenue_actual": rev, "eps_basis": basis}
+    m = {(2025, 4): row(4, -0.03, 29e6), (2025, 3): row(3, -0.03, 29e6), (2025, 2): row(2, -0.01, 23e6),
+         (2025, 1): row(1, -0.01, 24e6)}
+    ei._drop_halves(m)
+    assert set(m) == {(2025, 2), (2025, 1)}
+    same = {(2025, 2): row(2, 1.0, 5e8, "consensus_comparable"), (2025, 1): row(1, 1.0, 5e8)}
+    ei._drop_halves(same)                       # a consensus quarter is a report, whatever it repeats
+    assert len(same) == 2
+    other = {(2025, 2): row(2, 1.0, 5e8), (2025, 1): row(1, 1.0, 5e8, "consensus_comparable")}
+    ei._drop_halves(other)
+    assert len(other) == 2
+    kept = {(2025, 3): row(3, 1.0, 5e8), (2025, 2): row(2, 1.0, 5e8), (2025, 4): row(4, 2.0, 5e8),
+            (2025, 1): row(1, 0.5, 5e8)}
+    ei._drop_halves(kept)                       # Q3 and Q2 are two halves' quarters, not one half; sales alone repeat
+    assert len(kept) == 4
+
+
+def test_estimates_from_before_a_split_are_put_on_the_actuals_basis():
+    """AMCR, 2026-12-10: after its 1-for-5 the old quarters read $0.80 against $0.16, a "+400%" beat."""
+    def q(a, e, ra=100.0, re_=100.0):
+        return {"eps_basis": "consensus_comparable", "eps_actual": a, "eps_estimate": e, "eps_low": e,
+                "revenue_actual": ra, "revenue_estimate": re_}
+    qs = [q(0.95, 0.96), q(1.23, 1.19), q(0.96, 0.957), q(0.86, 0.83), q(0.8, 0.16), q(0.8, 0.1637), q(1.05, 0.2047)]
+    ei._split_basis(qs)
+    assert [x["eps_estimate"] for x in qs[:4]] == [0.96, 1.19, 0.957, 0.83]
+    assert [round(x["eps_estimate"], 3) for x in qs[4:]] == [0.8, 0.819, 1.023]
+    assert qs[4]["eps_low"] == qs[4]["eps_estimate"] and qs[4]["estimate_split_adjusted"] == 5
+
+
+@pytest.mark.parametrize("old", [
+    [(0.8, 0.16), (0.8, 0.1637)],                           # two quarters are not a run
+    [(0.8, 0.16), (0.8, 0.30), (1.05, 0.2047)],             # not one ratio
+    [(0.8, 0.16, 100.0, 300.0), (0.8, 0.1637), (1.05, 0.2047)],   # sales a third of the estimate: not a split
+    "all",                                                  # every quarter at one ratio: nothing to tell it from
+    "one",                                                  # one newer quarter is too little to tell it from
+])
+def test_no_split_is_read_where_the_record_does_not_show_one(old):
+    def q(a, e, ra=100.0, re_=100.0):
+        return {"eps_basis": "consensus_comparable", "eps_actual": a, "eps_estimate": e,
+                "revenue_actual": ra, "revenue_estimate": re_}
+    if old == "one":
+        qs = [q(0.95, 0.96), q(0.8, 0.16), q(0.8, 0.1637), q(1.05, 0.2047)]
+    elif old == "all":
+        qs = [q(0.8, 0.16), q(0.85, 0.17), q(0.9, 0.18), q(0.8, 0.16), q(1.0, 0.2)]
+    else:
+        qs = [q(0.95, 0.96), q(1.23, 1.19), q(0.96, 0.957)] + [q(*o) for o in old]
+    before = [x["eps_estimate"] for x in qs]
+    ei._split_basis(qs)
+    assert [x["eps_estimate"] for x in qs] == before

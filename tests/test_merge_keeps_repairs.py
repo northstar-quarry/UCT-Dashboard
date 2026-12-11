@@ -120,7 +120,7 @@ def test_every_statement_stays_a_seek(recorded):
     data_sync._ensure_spike_keys(c)
     for sql in (data_sync._MERGE_CORRECT_SQL, data_sync._MERGE_HISTORY_SQL):
         plan = [r[3] for r in c.execute("EXPLAIN QUERY PLAN " + sql, (0,) * sql.count("?"))]
-        assert not any(re.match(r"SCAN", p) for p in plan), plan
+        assert not any(re.match(r"SCAN\b", p) for p in plan), plan
         if recorded:
             assert any("spike_repaired_keys" in p or re.match(r"SEARCH (k|spike)", p) for p in plan), plan
 

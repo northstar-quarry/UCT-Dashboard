@@ -185,6 +185,7 @@ _ANCHOR_YEARS = 4
 _ANCHOR_QUARTERS = 5
 _SOURCE_FMP = "FMP"                    # financial_statements.SOURCE_LICENSED
 _SOURCE_EDGAR = "SEC EDGAR"            # financial_statements.SOURCE_EDGAR
+_SOURCE_YAHOO = "Yahoo Finance"        # financial_statements.SOURCE_FALLBACK: never in the record (T-73)
 
 
 def _statement_source(statements: dict) -> str:
@@ -344,7 +345,9 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
             if kind != "report":
                 rd = None                     # not an announcement: no reaction, no date shown
             leg = r.get("leg")
-            statement_leg = leg in ("fmp-income", "yfinance")
+            if leg == "yfinance":
+                continue                      # no licence for Yahoo's figures (register T-73)
+            statement_leg = leg == "fmp-income"
             fy, fq = placed.get("fiscal_year"), placed.get("fiscal_quarter")
             if not fy or not fq:
                 continue
@@ -471,7 +474,7 @@ def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> l
     out = []
     try:
         from api.services import earnings_table as et
-        raw = et._forward_quarters(sym, _FORWARD_ASK) or []
+        raw = et._forward_quarters(sym, _FORWARD_ASK, yahoo=False) or []
     except Exception as e:  # noqa: BLE001
         _log.debug("forward quarters failed for %s: %s", sym, e)
         return out
@@ -511,7 +514,7 @@ def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> l
             "eps_estimate": eps_e,
             "revenue_estimate": rev_e,
             "eps_actual": None, "revenue_actual": None,
-            "source": "fmp/yfinance-consensus",
+            "source": "fmp/finnhub-consensus",
         })
     out.sort(key=lambda r: (r["fiscal_year"], r["fiscal_quarter"]))
     return out[:_FORWARD_QUARTERS]
@@ -700,7 +703,7 @@ def _annual(sym: str) -> dict:
     blank = {"reported": [], "estimates": []}
     try:
         from api.services.annual_financials import get_annual_financials
-        rows = get_annual_financials(sym) or []
+        rows = get_annual_financials(sym, yahoo=False) or []
     except Exception as e:  # noqa: BLE001
         _log.debug("annual financials failed for %s: %s", sym, e)
         return blank
@@ -905,6 +908,53 @@ def _hold_estimates(estimates: list, held: dict | None, reported: dict) -> list:
     return out[:_FORWARD_QUARTERS]
 
 
+def _drop_halves(merged: dict) -> None:
+    """A company that reports every six months is given, by the statements feed, two quarters with the same EPS and
+    the same sales: the half year cut in two (ABLV, 2026-12-10). Neither is a quarter it reported, so both go."""
+    for (fy, fq), row in list(merged.items()):
+        if fq not in (2, 4) or row.get("eps_basis") == "consensus_comparable":
+            continue
+        pair = merged.get((fy, fq - 1))
+        if not pair or pair.get("eps_basis") == "consensus_comparable":
+            continue
+        # The other half beside it is another figure; a series that never moves is no half year.
+        near = [merged.get(k) for k in ((fy, fq + 1) if fq == 2 else (fy + 1, 1), (fy, fq - 2) if fq == 4 else (fy - 1, 4))]
+        if all(row.get(k) is not None and row.get(k) == pair.get(k) for k in ("eps_actual", "revenue_actual")) \
+                and any(n and n.get("revenue_actual") not in (None, row["revenue_actual"]) for n in near):
+            del merged[(fy, fq)], merged[(fy, fq - 1)]
+
+
+_SPLITS = (2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 100)
+
+
+def _split_basis(quarters: list) -> None:
+    """Put the older estimates on the basis of the actuals, in place, after a split the estimates were not adjusted
+    for (AMCR's 1-for-5: $0.80 reported against $0.16, a "+400%" beat). Read from the record alone: the oldest
+    quarters run at one split's ratio, actual to estimate, with their sales in line, and the newer ones do not."""
+    run = []
+    for q in quarters[:16]:
+        a, e, ra, re_ = (q.get(k) for k in ("eps_actual", "eps_estimate", "revenue_actual", "revenue_estimate"))
+        ok = (q.get("eps_basis") == "consensus_comparable" and a is not None and e is not None and abs(e) >= 0.02
+              and a * e > 0 and not (ra and re_ and abs(ra / re_ - 1) > 0.15))
+        run.append(a / e if ok else None)
+    for k in (*_SPLITS, *(1 / s for s in _SPLITS)):
+        for i in range(1, len(run)):
+            tail = [x for x in run[i:] if x is not None]
+            if run[i] is None or len(tail) < 3 or not all(abs(x / k - 1) <= 0.12 for x in tail):
+                continue
+            head = [x for x in run[:i] if x is not None]
+            if len(head) >= 2 and all(abs(x / k - 1) > 0.4 for x in head) \
+                    and sum(abs(x - 1) < 0.3 for x in head) >= 0.6 * len(head):
+                for q, x in zip(quarters[i:], run[i:]):
+                    if x is not None:
+                        for f in ("eps_estimate", "eps_low", "eps_high"):
+                            if q.get(f) is not None:
+                                q[f] = q[f] * k
+                        q["estimate_split_adjusted"] = k
+                return
+            break
+
+
 def _build(sym: str) -> dict:
     held = _held(sym)
     # Read alongside the statements rather than after them: one cached FMP call
@@ -916,6 +966,9 @@ def _build(sym: str) -> dict:
     try:
         from api.services.financial_statements import get_statements
         statements = get_statements(sym) or {}
+        # Yahoo's statements carry no licence (register T-73): the record is built as if there were none.
+        if (statements.get("meta") or {}).get("source") == _SOURCE_YAHOO:
+            statements = {}
     except Exception as e:  # noqa: BLE001
         _log.debug("statements failed for %s: %s", sym, e)
         statements = {}
@@ -979,6 +1032,7 @@ def _build(sym: str) -> dict:
                 combined[k] = base.get(k)
         merged[key] = combined
 
+    _drop_halves(merged)
     ordered = sorted(merged.values(),
                      key=lambda q: (q["fiscal_year"], q["fiscal_quarter"]), reverse=True)
     used = ("fmp/finnhub" if tier1 else _statement_source(statements) if tier2 else None)
@@ -988,6 +1042,7 @@ def _build(sym: str) -> dict:
             ordered = ordered[:n + 1]
             break
     quarters = ordered[:_QUARTERS_BACK]
+    _split_basis(quarters)
     for q in quarters:
         q["label"] = fiscal_label(q.get("fiscal_year"), q.get("fiscal_quarter"))
 

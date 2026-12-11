@@ -1804,14 +1804,23 @@ def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last):
     The completed weeks and months behind it were then served as stored, some of them frozen as their first day's bar,
     and redrawn a moment later by the revalidation (a sweep: 2026-11 closing 63.94 against 66.20).
     The same periods, the same guards and the same logged background write as the overlay's own (`_wm_back_periods`,
-    `_wm_write`). The tail is not touched and the answer is still not fresh: it revalidates as before."""
+    `_wm_write`). The tail is not touched and the answer is still not fresh: it revalidates as before.
+    ⛔⛔ (2026-12-11, RVTY/AZO W 2026-11-27, DIVA M 2026-11) NO LIVE-DAILY GATE HERE: `_wm_daily_source` (the daily is
+    live-covered, or stored through the last session with the poll settled) guards the period IN PROGRESS, whose daily
+    still moves. A COMPLETED period's daily does not: it needs only every session of it in the daily
+    (`_wm_period_rows_complete`), a held row not ahead of it and one price basis (`_wm_back_periods`). Gated, every W/M
+    read of a name the live store did not cover (in session outside the snapshot, after the close until the poll
+    settled, a name whose daily is a session behind) served the frozen first-day row and redrew it on revalidation.
+    In its place: only a period that ENDED before the daily's own tail's period (the daily ran past it), so a daily that
+    stopped mid-period never stands in for a period it only partly holds."""
     try:
-        if not d_last or _wm_daily_source(ticker_up, d_last) is None:
+        if not d_last:
             return None
+        before = _wm_key_of(tf, int(d_last))
         by = {int(r[0]): tuple(r) for r in stored_rows}
         todo, pre = [], []
         for k, (row, p) in _wm_back_periods(ticker_up, tf, int(d_last), int(stored_rows[-1][0]), by).items():
-            if _wm_differs(by.get(k), p):
+            if k < before and _wm_differs(by.get(k), p):
                 pre.append(by[k])
                 todo.append(p)
                 by[k] = row

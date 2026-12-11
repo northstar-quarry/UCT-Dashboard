@@ -186,7 +186,7 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
     day_hi = int((datetime(d.year, d.month, d.day, tzinfo=_ET) + timedelta(days=1)).timestamp())
     held = {tf: _day_rows(sym, tf, day_lo, day_hi) for tf in ("1", "5", "15")}
     tfs = [tf for tf in ("1", "5") if held[tf]] if held["5"] else (["15"] if held["15"] else [])
-    flagged = replaced = 0
+    flagged = replaced = skipped = 0
     plan: dict[str, list] = {}
     # One read per bucket: on a day holding 5m a spike flags its 1m AND its 5m bar, so both are judged from ONE read of
     # the 5m bucket (its per-minute extremes; #2825 review). A 15m-only day reads the 15m bucket.
@@ -204,6 +204,9 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
             if hl is None:
                 continue
             o, h, l, c, v = (float(r[1]), float(r[2]), float(r[3]), float(r[4]), r[5])
+            if not overlaps_body(hl, o, c):
+                skipped += 1                              # the trades are on another scale (a split since): never written
+                continue
             # only the FLAGGED side moves: the other extreme stays the vendor's
             nh = max(hl[0], o, c) if up else h
             nl = min(hl[1], o, c) if dn else l
@@ -217,15 +220,49 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
         replaced += len(rows)
     if plan and rederive is not None:
         rederive(sym, day_lo, day_hi, at)
-    return {"flagged": flagged, "replaced": replaced}
+    out = {"flagged": flagged, "replaced": replaced}
+    if skipped:
+        out["off_scale"] = skipped
+        _log.info("[spike-repair] %s %s: %d flagged bar(s) whose trades do not overlap the body, left as stored",
+                  sym, d, skipped)
+    return out
+
+
+#: (review of #4744) relative slack of `overlaps_body`: rounding of the stored prices, never a scale
+BODY_OVERLAP_TOL = 0.001
+
+
+def overlaps_body(hl: tuple, o: float, c: float) -> bool:
+    """The bar's re-aggregated trades (high, low) overlap its stored body [min(o, c), max(o, c)].
+
+    WHY (review of #4744). The repair compares a STORED bar with the vendor's RAW trades. Once a split has rescaled the
+    stored day, the trades are on the old scale: a forward split's trades lie far ABOVE the body (a huge false high),
+    a reverse split's far BELOW it (real wicks cut to the body). A bar's open and close are among its own trades, so
+    real trades always reach its body; trades that do not are on another scale, and the bar is left as stored. Chosen
+    over "skip names with a split since that day": it needs no split list (which can lag, or miss one), costs nothing,
+    and covers any rescaling of the stored rows; a ratio near 1 (a small stock dividend) that still overlaps moves a
+    wick by that ratio at most, against a flag threshold of 3 x the day's median range."""
+    hi, lo = float(hl[0]), float(hl[1])
+    blo, bhi = min(o, c), max(o, c)
+    return hi >= blo * (1 - BODY_OVERLAP_TOL) and lo <= bhi * (1 + BODY_OVERLAP_TOL)
 
 
 def run_day(d: date, tickers: list[str], take: Callable[[], None], rederive: Optional[Callable] = None,
             checked_at: Optional[float] = None, stop: Optional[Callable[[], bool]] = None) -> dict:
     """`repair_day` for every ticker; counts flagged / replaced / failed. `stop()` true ends it, the day not marked."""
     counts = {"tickers": len(tickers), "flagged": 0, "replaced": 0, "failed": 0}
+    # (review of #4744, LOW) A RESUME POINT: the names a cut run of this day already repaired are not asked again, so a
+    # night of deploys no longer starts every run from A and leaves the end of the alphabet out. Kept in bars.db
+    # (`spike_repair_progress`), flushed every PROGRESS_FLUSH names and when the run ends; cleared once the day is marked.
+    done = progress(d)
+    if done:
+        counts["resumed_skipped"] = sum(1 for s_ in tickers if str(s_).upper() in done)
+    buf: list = []
     for i, sym in enumerate(tickers):
+        if str(sym).upper() in done:
+            continue
         if stop is not None and stop():
+            _progress_add(d, buf)
             counts["stopped_after"] = i
             _log.info("[spike-repair] %s stopped, to run again: %s", d, counts)
             return counts
@@ -233,14 +270,20 @@ def run_day(d: date, tickers: list[str], take: Callable[[], None], rederive: Opt
             got = repair_day(sym, d, take, checked_at=checked_at, rederive=rederive)
             counts["flagged"] += got["flagged"]
             counts["replaced"] += got["replaced"]
+            buf.append(str(sym).upper())
+            if len(buf) >= PROGRESS_FLUSH:
+                _progress_add(d, buf)
+                buf = []
         except Exception as e:  # noqa: BLE001 - one ticker's failure leaves its rows as they are
             counts["failed"] += 1
             from api.services.log_redaction import redact
             _log.debug("[spike-repair] %s %s failed: %s", sym, d, redact(str(e)))
+    _progress_add(d, buf)
     # the day counts as repaired (the backfill never re-reads it) unless more than max(5, 1%) of the reads failed;
     # the settle's same-day run marks today so (#2825 review), as the backfill marks a past day
     if counts["failed"] <= max(5, len(tickers) // 100):
         mark_done(d, counts)
+        _progress_clear(d)
     _log.info("[spike-repair] %s: %s", d, counts)
     return counts
 
@@ -259,6 +302,49 @@ def _marks() -> dict:
 
 def done_days() -> set[int]:
     return set(_marks())
+
+
+PROGRESS_FLUSH = 25
+_PROGRESS_DDL = ("CREATE TABLE IF NOT EXISTS spike_repair_progress (ymd INTEGER NOT NULL, ticker TEXT NOT NULL, "
+                 "PRIMARY KEY (ymd, ticker)) WITHOUT ROWID")
+
+
+def progress(d: date) -> set:
+    """The names a cut run of day `d` already repaired (`run_day`'s resume point); empty when none or unreadable."""
+    from api.services import bars_sqlite
+    try:
+        return {str(r[0]) for r in bars_sqlite._conn().execute(
+            "SELECT ticker FROM spike_repair_progress WHERE ymd=?", (int(d.strftime("%Y%m%d")),)).fetchall()}
+    except Exception:  # noqa: BLE001 - no table yet
+        return set()
+
+
+def _progress_add(d: date, syms: list) -> None:
+    if not syms:
+        return
+    from api.services import bars_sqlite
+    try:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            c.execute(_PROGRESS_DDL)
+            ymd = int(d.strftime("%Y%m%d"))
+            c.executemany("INSERT OR IGNORE INTO spike_repair_progress(ymd, ticker) VALUES (?, ?)",
+                          [(ymd, s_) for s_ in syms])
+            c.commit()
+    except Exception as e:  # noqa: BLE001 - a lost resume point only costs a re-read
+        _log.debug("[spike-repair] progress not saved: %s", e)
+
+
+def _progress_clear(d: date) -> None:
+    from api.services import bars_sqlite
+    try:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            c.execute(_PROGRESS_DDL)
+            c.execute("DELETE FROM spike_repair_progress WHERE ymd=?", (int(d.strftime("%Y%m%d")),))
+            c.commit()
+    except Exception as e:  # noqa: BLE001
+        _log.debug("[spike-repair] progress not cleared: %s", e)
 
 
 def mark_done(d: date, counts: dict) -> None:

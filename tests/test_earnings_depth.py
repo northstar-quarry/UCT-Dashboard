@@ -109,7 +109,7 @@ def test_yearly_estimates_carry_their_range(monkeypatch):
         {"date": "2027-12-31", "epsAvg": 2.0, "revenueAvg": 9.0, "epsLow": 1.0, "epsHigh": 3.0, "numAnalystsEps": 4}])
     got = af._forward_estimates_fmp("AAA", 1.79e9, 2026)
     assert got == [{"fiscal_year": 2027, "eps": 2.0, "sales": 9.0, "eps_low": 1.0, "eps_high": 3.0, "eps_analysts": 4}]
-    monkeypatch.setattr(af, "get_annual_financials", lambda s: [{"year": 2027, "estimate": True, "eps": 2.0, "sales": 9.0, "eps_low": 1.0}])
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: [{"year": 2027, "estimate": True, "eps": 2.0, "sales": 9.0, "eps_low": 1.0}])
     assert ei._annual("AAA")["estimates"][0]["eps_low"] == 1.0
 
 
@@ -132,6 +132,8 @@ def test_the_record_carries_all_of_it(monkeypatch):
     y = date.today().year
     ends = [f"{yr}-{md}" for yr in range(y - 1, y - 6, -1) for md in ("12-31", "09-30", "06-30", "03-31")]
     monkeypatch.setattr(ei, "_held", lambda s: None)
+    split = []
+    monkeypatch.setattr(ei, "_split_basis", lambda qs: split.append(len(qs)))
     from api.services import earnings_sec
     monkeypatch.setattr(earnings_sec, "mark", lambda s, qs: qs[0].update(sales_checked="sec"))
     monkeypatch.setattr(financial_statements, "get_statements", lambda s: {
@@ -152,7 +154,7 @@ def test_the_record_carries_all_of_it(monkeypatch):
     monkeypatch.setattr(fmp_client, "body_or_none", lambda *a, **k: [{"date": f"{y}-03-31", "epsLow": 2.5, "numAnalystsEps": 8, "ebitdaAvg": 44.0}])
     monkeypatch.setattr(ei, "_reporting_currency", lambda s: "USD")
     monkeypatch.setattr(annual_financials, "get_annual_financials",
-                        lambda s: [{"year": yr, "eps": 1.0 + yr - y, "sales": 400.0} for yr in range(y - 5, y)])
+                        lambda s, **kw: [{"year": yr, "eps": 1.0 + yr - y, "sales": 400.0} for yr in range(y - 5, y)])
     seen = []
     monkeypatch.setattr(earnings_reaction, "reaction_for", lambda s, qs: seen.append(len(qs)))
     monkeypatch.setattr(earnings_table, "_next_report_date", lambda s: None)
@@ -167,3 +169,4 @@ def test_the_record_carries_all_of_it(monkeypatch):
     assert out["summary"]["sales_cagr_3y_pct"] == 0.0
     assert out["quarters"][0]["sales_checked"] == "sec" and out["meta"]["sales_checked"] == 1
     assert out["estimates"][0]["ebitda_estimate"] == 44.0
+    assert split == [20]

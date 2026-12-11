@@ -111,7 +111,9 @@ export function setupPanel({ tickerEcho = false, tickers = [], firstVisit = fals
     const d = decorate || ((s) => s)
     const h = {
       ...board.host,
-      charts: { ...base, list: () => base.list().map(d), read: (ref) => d(base.read(ref)), canManageIndicators: () => true, canCreateIndicator: () => true, previewHost: () => null, selected: () => st.selected },
+      charts: { ...base, list: () => base.list().map(d), read: (ref) => d(base.read(ref)), canManageIndicators: () => true, canCreateIndicator: () => true, previewHost: () => null, selected: () => st.selected,
+        // st.grid: a test's own Multi Chart grid handle ({ lastChanged }), read only when a test sets it
+        ...(st.grid ? { grid: () => st.grid } : {}) },
       persist: async (...a) => (st.persist ? st.persist(...a) : { ok: true }),   // st.persist: a test's own save
     }
     render(<AuthContext.Provider value={{ user: { id: 1, role: admin ? 'admin' : 'member' } }}><AgentPanel host={h} surface={surface} onClose={() => {}} /></AuthContext.Provider>)
