@@ -244,6 +244,14 @@ export function createBarStore(o = {}) {
   }
 
   const api = {
+    /** The registry's bars by what holds them (registry.ledger): a chart SEEN or only a hidden layer's (`a.shown`, the
+     *  seen subscribers), the habit keep ('keep'), the neighbor's live watch ('live'). Numbers only (the page budget's ledger). */
+    ledger() {
+      return registry.ledger({
+        seen: (key) => (active.get(key)?.shown ?? 1) > 0,
+        holds: (key) => (kept.has(key) ? 'keep' : watched.has(key) ? 'live' : null),
+      })
+    },
     registry, network, persist, live,
     // `opts.wake` ('all' | 'base'): the registry's split notify — a 'base' subscriber is not
     // woken by a developing-bar-only change (read it with getBaseSnapshot).
@@ -463,7 +471,9 @@ export function getBarStore() {
       const r = _default?.registry
       if (!r) return null
       const st = r.stats()
-      return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols() }
+      // `held`: the bars no budget may drop (a chart or a pin on them); `ledger`: every bar by what holds it (registry.ledger)
+      return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols(), held: st.held,
+        ledger: _default?.ledger?.() ?? null }
     })
   }
   return _default

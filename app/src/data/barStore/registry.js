@@ -421,6 +421,34 @@ export function createRegistry({
     recentSymbols() { return recent.slice() },
     /** The bounds this registry evicts by (lib/barBudget.js's ledger reads them). */
     limits() { return { barBudget, maxKeys, recentSymbols } },
+    /**
+     * ⭐ (2026-12-11, the heap measurement: ~480 MB live after a GC on a 4-chart board, the store's rows 214 MB against a
+     * registry share of 800,000 bars, ~96 MB) WHAT THE BARS ARE HELD FOR, each entry counted ONCE, in the first class it is
+     * in: `shown` a chart the member SEES subscribes (`seen(key)`, index.js: not only a hidden layer's), `hidden` only a hidden
+     * layer's (the double buffer's shadow), `handoff` a switch target's hold until its chart subscribes (holdUntilShown),
+     * the caller's own named holds (`holds(key)`, index.js: 'keep' the habit keep, 'live' the neighbor's live watch),
+     * `pinned` every other pin (a prepare's display pin, the neighbor hold's rows and kept rows, an ensure, a read), then the
+     * idle entries no budget protects less: `recent` a recently shown symbol's, `dwell` the dwell's of a symbol no chart
+     * shows, `idle` the rest. Bars, never bytes (lib/barBudget BYTES_PER_BAR prices them). Numbers only.
+     */
+    ledger({ seen = null, holds = null } = {}) {
+      const out = { shown: 0, hidden: 0, handoff: 0, keep: 0, live: 0, pinned: 0, recent: 0, dwell: 0, idle: 0 }
+      const held = new Set()
+      for (const h of handoffs) if (!h.done) held.add(h.key)
+      for (const [key, e] of entries) {
+        let c
+        if (e.subs.size) c = seen && seen(key) === false ? 'hidden' : 'shown'
+        else if (e.refs > 0) {
+          let own = null
+          if (!held.has(key) && holds) { try { own = holds(key) } catch { own = null } }
+          c = held.has(key) ? 'handoff' : (own && own in out ? own : 'pinned')
+        } else if (e.dwell) c = 'dwell'
+        else if (e.shown && recent.includes(parseKey(key)?.sym)) c = 'recent'
+        else c = 'idle'
+        out[c] += e.state.depth
+      }
+      return out
+    },
     stats() {
       let dwell = 0, held = 0
       for (const e of entries.values()) { if (e.dwell) dwell++; if (e.refs > 0 || e.subs.size) held += e.state.depth }
