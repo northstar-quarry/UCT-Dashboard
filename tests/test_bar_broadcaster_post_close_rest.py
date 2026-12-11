@@ -5,7 +5,7 @@ The vendor's minute bars carry, for a while after the close, late prints at the 
 (META 60m 16:00: 286,780 on the seed's read, 119,202 in the store and in the vendor's own bars by 22:15 ET). The server
 cannot tell the chart that painted that bucket from the store (repaint) from the chart that missed it (a reconnect's gap
 fill), so it marks the frame and the client decides (app/src/data/barStore/reducer.js `_wins`). Off unless armed
-(BARS_REST_POST_CLOSE_MARK): an older feed reader refuses an unknown field."""
+(BARS_REST_POST_CLOSE_MARK_ENABLED): an older feed reader refuses an unknown field."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -67,10 +67,10 @@ def test_off_it_is_exactly_as_before():
 
 
 def test_the_mark_is_read_from_the_environment(monkeypatch):
-    monkeypatch.delenv("BARS_REST_POST_CLOSE_MARK", raising=False)
+    monkeypatch.delenv("BARS_REST_POST_CLOSE_MARK_ENABLED", raising=False)
     assert bbm.rest_post_close_mark_from_env() is False
     for v, want in (("1", True), (" 1 ", True), ("0", False), ("true", False), ("", False)):
-        monkeypatch.setenv("BARS_REST_POST_CLOSE_MARK", v)
+        monkeypatch.setenv("BARS_REST_POST_CLOSE_MARK_ENABLED", v)
         assert bbm.rest_post_close_mark_from_env() is want
 
 

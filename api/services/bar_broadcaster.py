@@ -190,10 +190,10 @@ def _default_tape_probe(sym: str, at_ms: int) -> bool:
 
 
 def rest_post_close_mark_from_env() -> bool:
-    """BARS_REST_POST_CLOSE_MARK == '1' (read when a BarBroadcaster is built). ⛔ ARM ONLY ONCE EVERY READER OF THE INGEST
-    FEED (web, stream-edge) RUNS A BUILD WHOSE `feed_protocol._bar` KNOWS THE FIELD: the decode is strict, and an older
+    """BARS_REST_POST_CLOSE_MARK_ENABLED == '1' (read when a BarBroadcaster is built). ⛔ ARM ONLY ONCE EVERY READER OF THE
+    INGEST FEED (web, stream-edge) RUNS A BUILD WHOSE BAR DECODE KNOWS THE FIELD: the decode is strict, and an older
     reader refuses a batch carrying it."""
-    return (os.environ.get("BARS_REST_POST_CLOSE_MARK") or "").strip() == "1"
+    return os.environ.get("BARS_REST_POST_CLOSE_MARK_ENABLED", "0").strip() == "1"
 
 
 def _post_close(start_ms: int) -> bool:
@@ -292,7 +292,7 @@ class BarBroadcaster:
         self._last_sent: dict[tuple[str, str], dict[int, dict]] = {}
         self._emit_throttle_ms: int = emit_throttle_ms_from_env()
         # `rest_post_close` on the frames it applies to (see `_rest_post_close_ended`); off until every reader of the
-        # ingest feed decodes the field (BARS_REST_POST_CLOSE_MARK=1 on the service holding the broadcaster)
+        # ingest feed decodes the field (BARS_REST_POST_CLOSE_MARK_ENABLED=1 on the service holding the broadcaster)
         self._mark_rpc: bool = (mark_rest_post_close if mark_rest_post_close is not None
                                 else rest_post_close_mark_from_env())
         # (sym, key) -> newest contract `rev` dispatched (HLC ms; see `_dispatch`).
