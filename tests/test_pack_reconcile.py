@@ -233,9 +233,9 @@ def test_the_one_minute_pack_is_counted_never_published(sq, r2, monkeypatch):
     monkeypatch.setenv("PACK_RECONCILE", "dry")
     old, new = _worlds()
     _load(sq, new)
-    t = DIA_T
-    sq.put_bars("DIA", "1", [{"t": t, "o": 40, "h": 40.1, "l": 39.9, "c": 40, "v": 900}])
-    _publish_packs(old, r2, one_min={"DIA": [{"t": t, "o": 40, "h": 40.1, "l": 39.9, "c": 40, "v": 800}]})
+    ones = [{"t": DIA_T + 60 * i, "o": 40, "h": 40.1, "l": 39.9, "c": 40, "v": 800} for i in range(4)]
+    sq.put_bars("DIA", "1", [dict(ones[0], v=900)] + ones[1:])            # one of four differs: under the breaker
+    _publish_packs(old, r2, one_min={"DIA": ones})
     get, put = _io(r2)
     st = pr.run(get=get, put=put)
     obj = json.loads(gzip.decompress(r2[json.loads(r2[pr.INDEX_KEY])["key"]]))
