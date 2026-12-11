@@ -75,7 +75,8 @@ CASES = {
         ["Mark 20 day breakouts", "mark new 52-week highs", "new all-time highs", "flag when it breaks out of its base",
          "breakout from a squeeze", "mark when price breaks out above the 50 day EMA", "opening range breakout",
          "Add a 50 day EMA"]),
-    # ⭐ 2026-12-07: four more forks. Two asked with their choices (no house default)...
+    # ⭐ 2026-12-07: four more forks. The anchor is asked with its choices (no house default); the divergence basis has one
+    # since 2026-12-11...
     "divergence_basis": (
         ["show bullish divergence", "mark divergences between price and momentum"],
         ["show bullish divergence on closing prices", "mark divergence using highs and lows", "Add RSI 14"]),
@@ -133,7 +134,10 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
 
 #: ⭐⭐ OWNER RULING 2026-11-29 ("the target is 100%", full approval): a question whose registry entry names a STANDARD
 #: choice is never asked; the door builds with it and says so. Only the two-meaning acronyms without one are still asked.
-STILL_ASKED = ["acronym_adl", "acronym_ad", "divergence_basis", "anchor_point",
+#: (2026-12-11, 1,200-idea eval class #14: "Money flow index with 80/20 and divergence markers" and "1-hour RSI divergences"
+#: stopped at a local question in 0.01 s) a divergence has a standard: swings on price's highs and lows, the reading
+#: every lane's build rule already states (`door_build_rules.FORMULA_DIVERGENCE_RULE`, the Pine lane's DIVERGENCE_RULE)
+STILL_ASKED = ["acronym_adl", "acronym_ad", "anchor_point",
                "entry_price"]   # (2026-12-07) a member's own price has no standard
 STANDARD = [q for q in CASES if q not in STILL_ASKED]
 
@@ -304,10 +308,10 @@ def test_a_remembered_choice_keeps_its_preview(conv):
                         "preview": conv.clarify_registry()["average_kind"]["previews"]["Exponential (EMA)"]}
 
 
-@pytest.mark.parametrize("words", ["show bullish divergence"])
+@pytest.mark.parametrize("words", ["draw an anchored average"])
 def test_the_door_sends_its_cards_with_the_question(conv, clean_env, model, words):
     model([])
     r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART)
-    assert r["asked"] == "divergence_basis"
-    assert [c["label"] for c in r["choice_cards"]] == ["On closing prices", "On highs and lows (wicks)"]
+    assert r["asked"] == "anchor_point"          # (2026-12-11) a divergence's basis has a standard now; the anchor is asked
+    assert [c["label"] for c in r["choice_cards"]] == conv.clarify_registry()["anchor_point"]["choices"]
     assert all(c["preview"] for c in r["choice_cards"])

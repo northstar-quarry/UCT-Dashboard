@@ -153,3 +153,14 @@ def test_generic_MUTANT_the_ship_path_uses_the_description(monkeypatch):
     assert "said = reply or described_script(" in src     # the fixed constant back in `ship` turns this red
     monkeypatch.setattr(sc, "_PINE_CALL_TITLE", re.compile(r"(?!x)x"))
     assert "EMA" not in sc.described_script(PINE)          # the reader is what puts the outputs in
+
+
+def test_EACH_and_EVERY_point_at_the_scripts_own_parts():
+    """(2026-12-11, 1,200-idea eval class #15, drawing_set-012) "extend each box to session close" after an opening-range
+    box script was asked "a change, or a new indicator?"; "each" / "every" / "both" point at the script's parts."""
+    from api.services import definition_conversation as dc
+    prior = {"lane": "pine", "name": "Opening Range Boxes",
+             "source": '//@version=5\nindicator("Opening Range Boxes", overlay=true)\nvar box b = na\nplot(close)\n'}
+    assert dc.carried_intent("extend each box to session close", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_EDIT
+    assert dc.carried_intent("make every label bigger", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_EDIT
+    assert dc.carried_intent("show bollinger bands", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_NEW   # CONTROL

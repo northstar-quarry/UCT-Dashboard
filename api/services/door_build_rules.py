@@ -153,9 +153,12 @@ LABEL_ABOVE_RULE = (
     "or at the high with style label_down; JavaScript bar.label at bar.high with style 'down' (bar.low with 'up'); "
     "never centred on the high.")
 
-#: ⭐⭐ (2026-12-11, state_machine-028: "Oversold, Bounce, Exit" built as three conditions read on their own, the reply
-#: admitting it) NAMED STATES OF ONE THING ARE ITS STAGES: the sequence rule above applies even when the member never
-#: says "then" or "after".
+#: ⭐⭐ (2026-12-11, slice 9e23a7 stats_table-023, failed twice) a "hit rate of touches that held" was 100 on every bar: the
+#: hold test read the touch bar's own close, so a touch could never fail
+OUTCOME_AFTER_EVENT_RULE = (
+    "AN OUTCOME IS READ AFTER ITS EVENT: a hit rate, a hold, a follow-through or a return after a signal is decided on "
+    "the bars AFTER the event (the next N bars, the next close), never on the event bar itself, and each event counts "
+    "once its outcome window has closed. A rate that is 0 or 100 on every bar means the test cannot fail: rewrite it.")
 #: ⭐⭐ (2026-12-11, gallery market-direction-ftd graded 42) ORDER OF OPERATIONS IN A STATE MACHINE: a new 20-bar low reset
 #: the rally's low BEFORE the failure test "close below the low that started the rally" ran, so on any bar that made a new
 #: low the failure could never fire (the close is never below the bar's own low).
@@ -164,6 +167,9 @@ STAGE_ORDER_RULE = (
     "before (the rally's low, the entry price, the current stage), and only THEN updates anchors or starts a new "
     "sequence: a reset that runs first (a new low replacing the rally low) erases what the failure test compares with, "
     "so the failure can never fire on the bar that should trigger it.")
+#: ⭐⭐ (2026-12-11, state_machine-028: "Oversold, Bounce, Exit" built as three conditions read on their own, the reply
+#: admitting it) NAMED STATES OF ONE THING ARE ITS STAGES: the sequence rule above applies even when the member never
+#: says "then" or "after".
 NAMED_STATES_RULE = (
     "NAMED STATES OF ONE THING ARE ITS STAGES, IN THE ORDER NAMED (Oversold, Bounce, Exit; Base, Breakout, Extended; "
     "Setup, Trigger, Failed), even without \"then\" or \"after\", unless the member says they are separate signals: "
@@ -419,6 +425,7 @@ RULES = tuple(r for r in (
     SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
 RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
 RULES += (SWING_EXTREME_RULE, LEVEL_GRID_RULE, ZONE_BASE_RULE, LABEL_ABOVE_RULE)   # (2026-12-10) class-d57c5d-h
+RULES += (OUTCOME_AFTER_EVENT_RULE,)   # (2026-12-11) slice stats_table-023: an outcome is read after its event
 RULES += (STAGE_ORDER_RULE,)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
 RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,
           SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)   # (2026-12-11) state_machine-028 + slice 9e23a7 classes
