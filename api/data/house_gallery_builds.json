@@ -118,47 +118,6 @@
     "ran": true
    }
   },
-  "atr-trailing-stop": {
-   "prompt": "Draw an ATR trailing stop on the price chart: 14 bar ATR times 3 below the highest close since the trend started. The line can only rise while price stays above it; when a close falls below it, flip it to sit above price and trail down instead. Colour it green when below price and red when above, with settings for the ATR length and multiple.",
-   "lane": "pine",
-   "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
-   "graded": {
-    "run": "gallery-d30b49-h",
-    "score_out_of_100": 91
-   },
-   "chart": {
-    "sym": "AAPL",
-    "tf": "D"
-   },
-   "answer": {
-    "ok": true,
-    "disposition": "answer",
-    "turn": "script",
-    "reply": "The single stepped line is the ATR trailing stop: green while it sits below price (uptrend) and red while it sits above (downtrend). In an uptrend it is the highest close since the trend began minus the ATR multiple and it can only ratchet up; the moment a bar closes below it, the trend flips, the line jumps above price at the lowest close since the flip plus the ATR multiple, and from there it can only ratchet down until a close back above it flips it again. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it.",
-    "script": {
-     "name": "ATR Trailing Stop",
-     "pine": "//@version=5\nindicator(\"ATR Trailing Stop\", overlay=true)\nlen = input.int(14, \"ATR length\", minval=1)\nm = input.float(3.0, \"ATR multiple\", minval=0.1, step=0.1)\na = ta.atr(len)\nvar float stp = na\nvar int dir = 1\nvar float ext = na\nif na(stp)\n    if not na(a)\n        dir := 1\n        ext := close\n        stp := close - m * a\nelse\n    if dir == 1\n        ext := math.max(ext, close)\n        stp := math.max(stp, ext - m * a)\n        if close < stp\n            dir := -1\n            ext := close\n            stp := close + m * a\n    else\n        ext := math.min(ext, close)\n        stp := math.min(stp, ext + m * a)\n        if close > stp\n            dir := 1\n            ext := close\n            stp := close - m * a\nplot(stp, \"ATR trailing stop\", color = dir == 1 ? color.green : color.red, linewidth=2, style=plot.style_stepline)",
-     "round": 0,
-     "reference": null,
-     "waits_for_the_bar": false
-    },
-    "envelope": {
-     "contract": "uct.authoring.patch/1",
-     "baseRevision": 0,
-     "ops": [],
-     "disposition": "answer",
-     "reply": "The single stepped line is the ATR trailing stop: green while it sits below price (uptrend) and red while it sits above (downtrend). In an uptrend it is the highest close since the trend began minus the ATR multiple and it can only ratchet up; the moment a bar closes below it, the trend flips, the line jumps above price at the lowest close since the flip plus the ATR multiple, and from there it can only ratchet down until a close back above it flips it again. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it."
-    },
-    "answered_by": "assistant",
-    "not_understood": [],
-    "unavailable": []
-   },
-   "self_verify_baseline": [],
-   "self_verify_at": {
-    "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
-    "ran": false
-   }
-  },
   "distribution-day-counter": {
    "prompt": "Count distribution days in its own pane: a bar that closes down at least 0.2% on volume higher than the previous bar. Show the running count over the last 25 bars as a step line, with reference lines at 4 and 6, and mark each distribution day on the price chart with a small dot above the bar.",
    "lane": "formula",
@@ -418,137 +377,6 @@
    "self_verify_at": {
     "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
     "ran": false
-   }
-  },
-  "high-52w-proximity": {
-   "prompt": "Plot, in its own pane, how far the close is below the highest high of the last 252 bars, as a negative percent (0 means at the high). Shade the area between 0 and -15% so names that are close to their highs are easy to spot.",
-   "lane": "formula",
-   "sha": "e72dadd28bd32c35c26fe0c9a53508b69c856bc0",
-   "graded": {
-    "run": "gallery-e72dad",
-    "score_out_of_100": 85
-   },
-   "chart": {
-    "sym": "AAPL",
-    "tf": "D"
-   },
-   "answer": {
-    "ok": true,
-    "disposition": "change",
-    "reply": "In its own pane it plots the close against the highest high of the last 252 bars as a negative percent, so 0 means right at that high and -20 means 20% below it. The band from 0 down to -15% is shaded soft green, so names hugging their highs sit inside the shading. The 252 is adjustable in the settings. Want an alert when it crosses back above -15%? Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead.",
-    "turn": "patch",
-    "envelope": {
-     "contract": "uct.authoring.patch/1",
-     "baseRevision": 0,
-     "disposition": "change",
-     "ops": [
-      {
-       "op": "create",
-       "name": "Distance from 252-bar high",
-       "placement": "pane",
-       "primary": "dist",
-       "outputs": [
-        {
-         "key": "dist",
-         "label": "% below 252-bar high",
-         "tree": {
-          "type": "op",
-          "name": "*",
-          "args": [
-           {
-            "type": "op",
-            "name": "-",
-            "args": [
-             {
-              "type": "op",
-              "name": "/",
-              "args": [
-               {
-                "type": "series",
-                "name": "close"
-               },
-               {
-                "type": "call",
-                "name": "highest",
-                "args": [
-                 {
-                  "type": "series",
-                  "name": "high"
-                 },
-                 {
-                  "type": "num",
-                  "value": 252
-                 }
-                ]
-               }
-              ]
-             },
-             {
-              "type": "num",
-              "value": 1
-             }
-            ]
-           },
-           {
-            "type": "num",
-            "value": 100
-           }
-          ]
-         }
-        },
-        {
-         "key": "zTop",
-         "label": "0%",
-         "tree": {
-          "type": "num",
-          "value": 0
-         },
-         "hidden": true
-        },
-        {
-         "key": "zBot",
-         "label": "-15%",
-         "tree": {
-          "type": "op",
-          "name": "u-",
-          "args": [
-           {
-            "type": "num",
-            "value": 15
-           }
-          ]
-         },
-         "hidden": true
-        }
-       ]
-      },
-      {
-       "op": "set_fill",
-       "output": "zTop",
-       "with": "zBot",
-       "color": "#089981",
-       "opacity": 0.15
-      }
-     ],
-     "assumptions": [
-      {
-       "text": "The lookback is not counting the current bar, UCT's standard. Say otherwise to change it.",
-       "by": "uct"
-      },
-      {
-       "slot": "dist#0.0.1.1",
-       "text": "The window is the last 252 bars including this one, so a bar that sets the high reads 0."
-      }
-     ],
-     "reply": "In its own pane it plots the close against the highest high of the last 252 bars as a negative percent, so 0 means right at that high and -20 means 20% below it. The band from 0 down to -15% is shaded soft green, so names hugging their highs sit inside the shading. The 252 is adjustable in the settings. Want an alert when it crosses back above -15%? Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead."
-    },
-    "not_understood": [],
-    "unavailable": []
-   },
-   "self_verify_baseline": [],
-   "self_verify_at": {
-    "sha": "e72dadd28bd32c35c26fe0c9a53508b69c856bc0",
-    "ran": true
    }
   },
   "inside-day-nr7": {
@@ -1109,6 +937,47 @@
      "ops": [],
      "disposition": "answer",
      "reply": "Shades the chart background faint green when the close is above the 150-bar simple moving average and that average is higher than it was 20 bars ago, faint red when the close is below it and the average is lower than 20 bars ago, and faint grey on every other bar; the average and the 20-bar slope lookback are both settings, as is the tint opacity. Rising/falling is read as the average's value now versus 20 bars back (not a bar-by-bar monotone rise) — say the word and I'll switch it to strictly rising every bar. The 150-bar average is plotted invisibly because a script here must plot at least o Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: 150-bar SMA line is hidden, not drawn."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "weekly-ma-on-daily": {
+   "prompt": "On a daily chart, draw the 10 week and 40 week simple moving averages calculated from weekly closes, so each line holds its value through the week and steps when a new week closes. Label them 10W and 40W.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 85
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Both lines read weekly simple moving averages of weekly closes with look-ahead on and a one-bar offset, so on every daily bar they show the last CLOSED week's value and step only when a new week closes (no repainting inside the week). \"Label them 10W and 40W\" is done as the two plot titles in the legend; say the word and I'll add price labels at the right edge of each line instead. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: Price labels drawn on the chart beside each line (the names are shown as plot titles in the legend).",
+    "script": {
+     "name": "10W / 40W weekly SMAs",
+     "pine": "//@version=5\nindicator(\"10W / 40W weekly SMAs\", overlay=true)\nl1 = input.int(10, \"Weeks (fast)\", minval=1)\nl2 = input.int(40, \"Weeks (slow)\", minval=1)\nma1 = request.security(syminfo.tickerid, \"W\", ta.sma(close, l1)[1], lookahead = barmerge.lookahead_on)\nma2 = request.security(syminfo.tickerid, \"W\", ta.sma(close, l2)[1], lookahead = barmerge.lookahead_on)\nplot(ma1, \"10W\", color=color.blue, linewidth=2)\nplot(ma2, \"40W\", color=color.red, linewidth=2)",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": true
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Both lines read weekly simple moving averages of weekly closes with look-ahead on and a one-bar offset, so on every daily bar they show the last CLOSED week's value and step only when a new week closes (no repainting inside the week). \"Label them 10W and 40W\" is done as the two plot titles in the legend; say the word and I'll add price labels at the right edge of each line instead. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: Price labels drawn on the chart beside each line (the names are shown as plot titles in the legend)."
     },
     "answered_by": "assistant",
     "not_understood": [],
@@ -1840,6 +1709,47 @@
     "ran": true
    }
   },
+  "atr-trailing-stop": {
+   "prompt": "Draw an ATR trailing stop on the price chart: 14 bar ATR times 3 below the highest close since the trend started. The line can only rise while price stays above it; when a close falls below it, flip it to sit above price and trail down instead. Colour it green when below price and red when above, with settings for the ATR length and multiple.",
+   "lane": "pine",
+   "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
+   "graded": {
+    "run": "gallery-d30b49-h",
+    "score_out_of_100": 91
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "The single stepped line is the ATR trailing stop: green while it sits below price (uptrend) and red while it sits above (downtrend). In an uptrend it is the highest close since the trend began minus the ATR multiple and it can only ratchet up; the moment a bar closes below it, the trend flips, the line jumps above price at the lowest close since the flip plus the ATR multiple, and from there it can only ratchet down until a close back above it flips it again. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it.",
+    "script": {
+     "name": "ATR Trailing Stop",
+     "pine": "//@version=5\nindicator(\"ATR Trailing Stop\", overlay=true)\nlen = input.int(14, \"ATR length\", minval=1)\nm = input.float(3.0, \"ATR multiple\", minval=0.1, step=0.1)\na = ta.atr(len)\nvar float stp = na\nvar int dir = 1\nvar float ext = na\nif na(stp)\n    if not na(a)\n        dir := 1\n        ext := close\n        stp := close - m * a\nelse\n    if dir == 1\n        ext := math.max(ext, close)\n        stp := math.max(stp, ext - m * a)\n        if close < stp\n            dir := -1\n            ext := close\n            stp := close + m * a\n    else\n        ext := math.min(ext, close)\n        stp := math.min(stp, ext + m * a)\n        if close > stp\n            dir := 1\n            ext := close\n            stp := close - m * a\nplot(stp, \"ATR trailing stop\", color = dir == 1 ? color.green : color.red, linewidth=2, style=plot.style_stepline)",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "The single stepped line is the ATR trailing stop: green while it sits below price (uptrend) and red while it sits above (downtrend). In an uptrend it is the highest close since the trend began minus the ATR multiple and it can only ratchet up; the moment a bar closes below it, the trend flips, the line jumps above price at the lowest close since the flip plus the ATR multiple, and from there it can only ratchet down until a close back above it flips it again. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
+    "ran": false
+   }
+  },
   "vcp-contraction-boxes": {
    "prompt": "Find volatility contractions in a base: look back over the last 60 bars for swing highs and the lows that follow them, measure each pullback as a percent from high to low, and draw a box over each pullback labelled with its depth. Highlight the boxes in a brighter colour when each pullback is smaller than the one before it, which is the tightening I'm looking for.",
    "lane": "pine",
@@ -1881,12 +1791,12 @@
     "ran": false
    }
   },
-  "weekly-ma-on-daily": {
-   "prompt": "On a daily chart, draw the 10 week and 40 week simple moving averages calculated from weekly closes, so each line holds its value through the week and steps when a new week closes. Label them 10W and 40W.",
-   "lane": "pine",
-   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+  "high-52w-proximity": {
+   "prompt": "Plot, in its own pane, how far the close is below the highest high of the last 252 bars, as a negative percent (0 means at the high). Shade the area between 0 and -15% so names that are close to their highs are easy to spot.",
+   "lane": "formula",
+   "sha": "e72dadd28bd32c35c26fe0c9a53508b69c856bc0",
    "graded": {
-    "run": "gallery-b62f8e-h",
+    "run": "gallery-e72dad",
     "score_out_of_100": 85
    },
    "chart": {
@@ -1895,30 +1805,120 @@
    },
    "answer": {
     "ok": true,
-    "disposition": "answer",
-    "turn": "script",
-    "reply": "Both lines read weekly simple moving averages of weekly closes with look-ahead on and a one-bar offset, so on every daily bar they show the last CLOSED week's value and step only when a new week closes (no repainting inside the week). \"Label them 10W and 40W\" is done as the two plot titles in the legend; say the word and I'll add price labels at the right edge of each line instead. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: Price labels drawn on the chart beside each line (the names are shown as plot titles in the legend).",
-    "script": {
-     "name": "10W / 40W weekly SMAs",
-     "pine": "//@version=5\nindicator(\"10W / 40W weekly SMAs\", overlay=true)\nl1 = input.int(10, \"Weeks (fast)\", minval=1)\nl2 = input.int(40, \"Weeks (slow)\", minval=1)\nma1 = request.security(syminfo.tickerid, \"W\", ta.sma(close, l1)[1], lookahead = barmerge.lookahead_on)\nma2 = request.security(syminfo.tickerid, \"W\", ta.sma(close, l2)[1], lookahead = barmerge.lookahead_on)\nplot(ma1, \"10W\", color=color.blue, linewidth=2)\nplot(ma2, \"40W\", color=color.red, linewidth=2)",
-     "round": 0,
-     "reference": null,
-     "waits_for_the_bar": true
-    },
+    "disposition": "change",
+    "reply": "In its own pane it plots the close against the highest high of the last 252 bars as a negative percent, so 0 means right at that high and -20 means 20% below it. The band from 0 down to -15% is shaded soft green, so names hugging their highs sit inside the shading. The 252 is adjustable in the settings. Want an alert when it crosses back above -15%? Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead.",
+    "turn": "patch",
     "envelope": {
      "contract": "uct.authoring.patch/1",
      "baseRevision": 0,
-     "ops": [],
-     "disposition": "answer",
-     "reply": "Both lines read weekly simple moving averages of weekly closes with look-ahead on and a one-bar offset, so on every daily bar they show the last CLOSED week's value and step only when a new week closes (no repainting inside the week). \"Label them 10W and 40W\" is done as the two plot titles in the legend; say the word and I'll add price labels at the right edge of each line instead. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: Price labels drawn on the chart beside each line (the names are shown as plot titles in the legend)."
+     "disposition": "change",
+     "ops": [
+      {
+       "op": "create",
+       "name": "Distance from 252-bar high",
+       "placement": "pane",
+       "primary": "dist",
+       "outputs": [
+        {
+         "key": "dist",
+         "label": "% below 252-bar high",
+         "tree": {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "call",
+                "name": "highest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "num",
+                  "value": 252
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         }
+        },
+        {
+         "key": "zTop",
+         "label": "0%",
+         "tree": {
+          "type": "num",
+          "value": 0
+         },
+         "hidden": true
+        },
+        {
+         "key": "zBot",
+         "label": "-15%",
+         "tree": {
+          "type": "op",
+          "name": "u-",
+          "args": [
+           {
+            "type": "num",
+            "value": 15
+           }
+          ]
+         },
+         "hidden": true
+        }
+       ]
+      },
+      {
+       "op": "set_fill",
+       "output": "zTop",
+       "with": "zBot",
+       "color": "#089981",
+       "opacity": 0.15
+      }
+     ],
+     "assumptions": [
+      {
+       "text": "The lookback is not counting the current bar, UCT's standard. Say otherwise to change it.",
+       "by": "uct"
+      },
+      {
+       "slot": "dist#0.0.1.1",
+       "text": "The window is the last 252 bars including this one, so a bar that sets the high reads 0."
+      }
+     ],
+     "reply": "In its own pane it plots the close against the highest high of the last 252 bars as a negative percent, so 0 means right at that high and -20 means 20% below it. The band from 0 down to -15% is shaded soft green, so names hugging their highs sit inside the shading. The 252 is adjustable in the settings. Want an alert when it crosses back above -15%? Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead."
     },
-    "answered_by": "assistant",
     "not_understood": [],
     "unavailable": []
    },
    "self_verify_baseline": [],
    "self_verify_at": {
-    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "sha": "e72dadd28bd32c35c26fe0c9a53508b69c856bc0",
     "ran": true
    }
   }
