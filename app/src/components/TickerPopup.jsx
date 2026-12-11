@@ -512,9 +512,10 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           import('./chart/pane/ChartPane')
         }}
         // (2026-12-10, lib/lightPacks.js) a finger RESTS on a ticker of a browser without the bar packs: its sheet's chart and the
-        // newest page of its daily bars (that alone, never its history) are asked now, not when the tap ends.
+        // newest page of its daily bars (that alone, never its history) are asked now, not when the tap ends. `own`: for what the
+        // finger is on, so its device read is not a warm's, held until the input has been quiet (prefetch `_warmFromEdge`).
         {...tickerActions.longPressProps(sym, packsSkipped() ? () => {
-          prefetchBarsToIDB([sym], 'D', { edge: 'tail', warmers: false })
+          prefetchBarsToIDB([sym], 'D', { edge: 'tail', own: true, warmers: false })
           import('./chart/pane/ChartPane')
         } : null)}
         {...(focusable ? { tabIndex: 0 } : null)}

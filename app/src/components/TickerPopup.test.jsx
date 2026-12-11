@@ -106,7 +106,7 @@ describe('a finger on a ticker', () => {
     vi.advanceTimersByTime(FINGER_REST_MS - 1)
     expect(ask).not.toHaveBeenCalled()
     vi.advanceTimersByTime(FINGER_REST_MS * 10)
-    expect(ask.mock.calls).toEqual([[['NVDA'], 'D', { edge: 'tail', warmers: false }]])
+    expect(ask.mock.calls).toEqual([[['NVDA'], 'D', { edge: 'tail', own: true, warmers: false }]])
   })
   test('that starts a scroll asks nothing: it moved, or the browser took it', () => {
     const el = finger()
