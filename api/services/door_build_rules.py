@@ -548,7 +548,13 @@ ANCHOR_LATEST_RULE = (
     "the LATEST event (UCT_LATEST_EARNINGS_DAYS_SINCE, EV-FRL-D0: empty until the latest report), the fallback fires only "
     "when the symbol has NO report at all, decided on the LAST bar (the read is still empty there), never by a bar "
     "count or before the report arrives: the bars before the report hold no value.")
-RULES += (STAGE_COUNTER_RULE, ANCHOR_LATEST_RULE)   # (2026-12-11) gallery classes, FTD and AVWAP
+#: (2026-12-11, gallery best-of-5 bo5b AVWAP grades) one sample folded a hidden extra bar into the VWAP sum, another
+#: turned missing prices into 0 inside a fallback's back-fill
+RUNNING_SUM_RULE = (
+    "A RUNNING SUM (a VWAP, a cumulative volume or total) ADDS ONLY THE BARS IT DRAWS, from its anchor bar on: never a "
+    "bar before the anchor or a bar the line does not plot, never one bar twice. A missing price or volume stays "
+    "missing: skip that bar, never add it as 0.")
+RULES += (STAGE_COUNTER_RULE, ANCHOR_LATEST_RULE, RUNNING_SUM_RULE)   # (2026-12-11) gallery classes, FTD and AVWAP
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #12 "build every requested part", 19 FAIL items) two shapes of a part
 #: left out that the every-part rule did not reach: a follow-up adding one more of a kind got only one of its siblings'

@@ -134,3 +134,10 @@ def test_CONTROLS_a_fallback_decided_on_the_last_bar_and_no_fallback():
     last = LATEST_JS + "if (!s.earn && bar.isLast && bar.index >= 62) { s.fallback = true }"
     assert "fallback-early" not in [x.code for x in door_lints.lints("js", last, AVWAP_WORDS)]
     assert "fallback-early" not in [x.code for x in door_lints.lints("formula", _vwap(LATEST), AVWAP_WORDS)]
+
+
+def test_THE_RULE_a_running_sum_adds_only_the_bars_it_draws():
+    """(gallery bo5b AVWAP grades) a hidden extra bar folded into the sum; missing prices back-filled as 0"""
+    r = rules.RUNNING_SUM_RULE
+    assert "ADDS ONLY THE BARS IT DRAWS" in r and "never one bar twice" in r and "never add it as 0" in r
+    assert all(r in rules.text(lane) for lane in LANES)

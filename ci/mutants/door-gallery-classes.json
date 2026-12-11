@@ -38,7 +38,7 @@
       "id": "GC-5",
       "mutant": "the gallery rules leave the block",
       "file": "api/services/door_build_rules.py",
-      "from": "RULES += (STAGE_COUNTER_RULE, ANCHOR_LATEST_RULE)",
+      "from": "RULES += (STAGE_COUNTER_RULE, ANCHOR_LATEST_RULE, RUNNING_SUM_RULE)",
       "to": "RULES += ()",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
     },
