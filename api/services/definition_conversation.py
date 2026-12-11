@@ -9066,11 +9066,11 @@ def compacted_views(view: Any) -> List[Tuple[str, Dict[str, Any]]]:
 
 
 def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
-              state: Mapping[str, Any], snippets: List[Mapping[str, str]]) -> str:
+              state: Mapping[str, Any], snippets: List[Mapping[str, str]], cookbook_blocks: bool = True) -> str:
     """The ONE place request data enters the conversation."""
     from api.services import cookbook
     # ⭐ (2026-12-07) the cookbook blocks the request names, in the formula lane's terms (UCT's text, never the member's)
-    blocks = cookbook.text(cookbook.blocks_for(message), "formula")
+    blocks = cookbook.text(cookbook.blocks_for(message), "formula") if cookbook_blocks else ""
     return "\n\n".join([
         DATA_PREAMBLE,
         _block(REQUEST_BLOCK, message),
@@ -19081,6 +19081,21 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             content = user_turn(request_text, {**notes, **view_compact_note(step)}, smaller, state, turns)
             if len(content) <= MAX_INPUT_CHARS:
                 trace["view_compacted"] = compacted = step
+                break
+    if len(content) > MAX_INPUT_CHARS:
+        # ⭐⭐ (2026-12-11, slice session_seasonal-005: "include only up-trend days" after a weekday table was refused
+        # "the turn as a whole is too large", 0.1 s, nothing changed) A FOLLOW-UP SHEDS BEFORE IT IS REFUSED: on the
+        # smallest view, the older recent turns go (the last two stay), then the cookbook blocks; only a turn still too
+        # large is refused.
+        steps = compacted_views(view)
+        last_step, smallest = steps[-1] if steps else (None, view)
+        shed_notes = {**notes, **view_compact_note(last_step)} if last_step else notes
+        for kept, with_blocks in ((turns[-2:], True), (turns[-2:], False), ([], False)):
+            content = user_turn(request_text, shed_notes, smallest, state, kept, cookbook_blocks=with_blocks)
+            if len(content) <= MAX_INPUT_CHARS:
+                trace["turn_shed"] = {"turns_kept": len(kept), "cookbook": with_blocks}
+                if last_step:
+                    trace["view_compacted"] = compacted = last_step
                 break
     if len(content) > MAX_INPUT_CHARS:
         return _refusal("converse:too-large", f"turn {len(content)} > {MAX_INPUT_CHARS}",
