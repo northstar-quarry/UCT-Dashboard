@@ -1760,8 +1760,8 @@ def _settled_partial_withheld(series: list, tf: str, saved_at, now: float) -> li
 
 
 def _settled_since_saved(tf: str, saved_at, now: float) -> bool:
-    """True when a D / W / M copy was read before a session settled (`SETTLED_AFTER_CLOSE_S` after its close, and again
-    `SETTLED_AGAIN_S` after it: the vendor may be late) that has settled since: its newest bar may be a snapshot of an
+    """True when a D / W / M copy was read before a session settled (`SETTLED_AFTER_CLOSE_S` after its close, and again at
+    each of `SETTLED_AGAIN_S`: the vendor may be late) that has settled since: its newest bar may be a snapshot of an
     unfinished session, whatever its TTL says. The warm loop then reads it again, once for each.
     ⚰️ 2026-12-10: SPX's daily, read at 11:56 ET, was "fresh" until 17:56. The 5m bars it is corrected from had become
     SPY's, so an hour after the close it showed 7108.02 for a close of 7046.57."""
@@ -1774,7 +1774,7 @@ def _settled_since_saved(tf: str, saved_at, now: float) -> bool:
         day = datetime.fromtimestamp(float(now), ZoneInfo(_ET)).date()
         for back in range(10):
             close = close_time(day - timedelta(days=back))
-            for after in (SETTLED_AGAIN_S, SETTLED_AFTER_CLOSE_S) if close is not None else ():
+            for after in (*SETTLED_AGAIN_S[tf][::-1], SETTLED_AFTER_CLOSE_S) if close is not None else ():
                 if close.timestamp() + after <= now:
                     return float(saved_at or 0) < close.timestamp() + after
     except Exception:  # noqa: BLE001 - no calendar: the TTL alone
@@ -2039,8 +2039,10 @@ SETTLED_AFTER_CLOSE_S = 30 * 60
 #: While today's bar cannot be built, the vendor's own daily is read again this often; and a daily row read this much
 #: after the bars it would be built from is newer than they are (the vendor's is a few minutes behind), so it stands.
 DAILY_REREAD_S = 15 * 60
-#: The daily is read once more this long after the close: the first read may be of a vendor not yet done.
-SETTLED_AGAIN_S = 2 * 3600
+#: The newest bar is read again this long after the close, for a vendor not done the first time: the daily hourly from two
+#: hours to six after it, W and M (made from the daily until the last of theirs, `with_this_period`) twice.
+#: ⚰️ 2026-12-10: SPX's daily read at 18:01 ET said 7,048.43 and 2.6 B for a close of 7,046.57 and 3.28 B.
+SETTLED_AGAIN_S = {"D": tuple(h * 3600 for h in range(2, 7)), "W": (2 * 3600, 6 * 3600), "M": (2 * 3600, 6 * 3600)}
 #: A vendor's daily row read in session cannot be today's when the index's own bars closed past its high or its low by
 #: more than this share, and this many points: a day's high and low only widen, so it was made before them.
 NARROWER, NARROWER_POINTS = 0.0002, 0.02
@@ -2239,8 +2241,8 @@ def _narrower(row: dict, closes: tuple) -> bool:
 def with_this_period(ticker: str, tf: str, bars: list, now: Optional[float] = None) -> Optional[list]:
     """The served W or M `bars` with the week or month in progress made from the index's own daily, or None to leave them
     as they are. Nothing rebuilt that bar: kept a day (`_TTL`), it served the last session's close until the next read
-    (2026-12-10). No vendor call. The vendor's own stands once it was read after the daily's newest session settled; and
-    never across a gap. (A bar the vendor has keeps its volume: the two vendors count differently.)"""
+    (2026-12-10). No vendor call. The vendor's own stands once it was read at the last of the evening's reads
+    (`SETTLED_AGAIN_S`) after the daily's newest session; and never across a gap. (A bar the vendor has keeps its volume: the two vendors count differently.)"""
     import datetime as _dt
     sym = (ticker or "").upper().strip()
     if sym not in INDEX_MAP or tf not in ("W", "M") or not isinstance(bars, list) or not bars:
@@ -2253,7 +2255,7 @@ def with_this_period(ticker: str, tf: str, bars: list, now: Optional[float] = No
     if not days or not isinstance(tail_t, (int, float)) or isinstance(tail_t, bool):
         return None
     close = _session_close_ts(days[-1]["t"] + 18 * 3600)          # (a daily key is its session's UTC midnight)
-    if close is None or float((_peek_entry(sym, tf, now) or {}).get("saved_at") or 0) >= close + SETTLED_AFTER_CLOSE_S:
+    if close is None or float((_peek_entry(sym, tf, now) or {}).get("saved_at") or 0) >= close + SETTLED_AGAIN_S[tf][-1]:
         return None
 
     def start(d):

@@ -128,10 +128,21 @@ ${RT}plot(acc * (time >= startDate ? 1 : 0))
   // ⚰️ RULING-0927 r1 (2026-11-07): the kNN shape's own spelling, `'… GMT+10'`, was SERVED here
   // as UTC+10. No capture holds that zone grammar (`timestampOfDateString` says NEEDS CAPTURE),
   // and `Etc/GMT+10` means the opposite sign, so it is refused by name until one does.
+  // ⭐ RULING-0927 r3 (2026-12-10): `'01 Jan 2000 00:00:00 GMT+10'` IS captured now (Q-D2, UTC+10, the natural sign:
+  // 946648800000), so it serves; the uncaptured spelling railed here is a named zone with no offset
+  it('r3 — a name bound to the CAPTURED `GMT+10` spelling serves as UTC+10', () => {
+    const { specs } = runtimeInputSpecsOf(`//@version=5
+indicator("t2")
+int sd = timestamp('01 Jan 2000 00:00:00 GMT+10')
+startDate = input.time(sd, "Start")
+plot(close)
+`)
+    expect(specs.find((x) => x.key === 'startDate').default).toBe(946648800000)
+  })
   it('⛔ RULING-0927 r1 — a name bound to an UNCAPTURED date string is refused by name', () => {
     const { specs, skipped } = runtimeInputSpecsOf(`//@version=5
 indicator("t2")
-int sd = timestamp('01 Jan 2000 00:00:00 GMT+10')
+int sd = timestamp('2000-01-01 00:00')
 startDate = input.time(sd, "Start")
 plot(close)
 `)
@@ -198,7 +209,8 @@ s = input.time(timestamp(${args}), "S")
 plot(close)
 `)
       expect(specs).toEqual([])
-      expect(skipped.find((x) => x.key === 's').reason).toMatch(/timestamp\(timezone, year.*RULING-0927 r1/)
+      // ⭐ r3: TradingView does not compile it (the tzarg witness)
+      expect(skipped.find((x) => x.key === 's').reason).toMatch(/timestamp\(timezone, year.*does not compile.*RULING-0927 r3/)
     })
 
   it.each([

@@ -144,6 +144,9 @@ export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
 /** '0' here: this page does not ask for the minute feed at open, only after paint and idle (see the header). */
 export const FEED_AT_OPEN_KEY = 'uct.deviceStore.feedAtOpen'
+/** (2026-12-10) `'1'`: today's bars are kept across a page reload (lib/minuteFrames/dayKeep.js), instead of the whole day so
+ *  far being read again. OFF until it has been swept. */
+export const KEEP_TODAY_KEY = 'uct.deviceStore.keepToday'
 /** ⭐ THE PC'S FREE DISK RIDES ON THE INGEST ASK, WHERE THE HOST CAN TELL (2026-12-08, engine.js M5b). A web page cannot
  *  see the disk; the desktop app can (its bridge's 'disk-space': lib/desktopBridge.getDesktopDiskSpace). There, each
  *  ingest ask (the first, and every 30-minute re-check) first asks the shell, then sends `disk: {free, total}`, and the
@@ -199,6 +202,7 @@ const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_K
 
 const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '0' } catch { return true } }
 
+const _keepToday = () => { try { return localStorage.getItem(KEEP_TODAY_KEY) === '1' } catch { return false } }
 const _feedAtOpen = () => { try { return localStorage.getItem(FEED_AT_OPEN_KEY) !== '0' } catch { return true } }
 
 /** The page's navigation start, wall ms (the leader times its feed from it: workerCore liveTiming), or null. */
@@ -237,7 +241,7 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
-  ethPacks = ethPacksWanted,
+  ethPacks = ethPacksWanted, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
   ethFirst = ethFirstWait,
   ethHeld = noteEthHeld,
@@ -263,6 +267,8 @@ export function createDeviceClient({
   /** `ext: false` on a message when this browser switched the ext packs off (read once, above); else nothing. */
   const NO_EXT = extOff ? Object.freeze({ ext: false }) : Object.freeze({})
   /** `eth: true` on an ask while this device keeps the extended-hours packs (extHours.js); else nothing. */
+  /** `keepToday: true` on an ask while this device keeps today's frames across a reload; else nothing. */
+  const _keep = () => { try { return keepToday() === true ? { keepToday: true } : null } catch { return null } }
   const _eth = () => { try { return ethPacks() === true ? { eth: true } : null } catch { return null } }
   let ethOpen = false            // this page may ask for the extended-hours packs (the header: the first download's turn)
   let ethTimer = null            // ...or waits for it
@@ -599,7 +605,7 @@ export function createDeviceClient({
   const _report = () => {
     let t0 = null
     try { t0 = openedAt() } catch { t0 = null }
-    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ..._eth(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ..._eth(), ..._keep(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
   }
 
   /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
@@ -695,7 +701,7 @@ export function createDeviceClient({
         if (atOpen) {
           let t0 = null
           try { t0 = openedAt() } catch { t0 = null }
-          _call({ op: 'live', visible: true, atOpen: true, sentAt: now(), ..._eth(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+          _call({ op: 'live', visible: true, atOpen: true, sentAt: now(), ..._eth(), ..._keep(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
         }
         afterPaint(() => idle(() => {
           if (dead) return

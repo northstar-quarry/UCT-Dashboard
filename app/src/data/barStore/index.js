@@ -98,7 +98,8 @@ export function createBarStore(o = {}) {
     answerPending: (key) => (network.inflight?.(key) ?? 0) > 0,
     ...(o.device !== undefined ? { device: o.device } : {}) })
   const live = o.liveFeed ?? createLiveFeed({
-    registry, now, onReconnect: (key) => network.kick(key), onReanchor: (key) => network.kick(key),
+    // (`lost`: the connection was lost, not rebuilt for a press: it asks at its own moment, network RECONNECT_SPREAD_MS)
+    registry, now, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key),
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),
@@ -176,7 +177,9 @@ export function createBarStore(o = {}) {
       if (--a.n > 0) { _fitLive(key, a); return }
       for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
       active.delete(key)
-      registry.release(key)
+      // ⛔ (2026-12-10) at idle, never in this task: a chart that moves between layers leaves and comes back in one commit, and a
+      // page over its bar budget dropped the key in between (it came back holding one live candle)
+      registry.release(key, { soon: true })
       if (!active.size && statusTimer != null) { clearTimer(statusTimer); statusTimer = null }
     }
     /**
