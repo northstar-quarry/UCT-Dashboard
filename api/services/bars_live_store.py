@@ -73,7 +73,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 _log = logging.getLogger(__name__)
@@ -2689,11 +2689,11 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
     return _settle_pass_gated(now)
 
 
-def _settle_pass_gated(now: Optional[datetime]) -> dict:
-    """settle_pass with the gate ALREADY HELD by the caller; releases it."""
+def _settle_pass_gated(now: Optional[datetime], repair_stop: Optional[Callable[[], bool]] = None) -> dict:
+    """settle_pass with the gate ALREADY HELD by the caller; releases it. `repair_stop`: see `_settle_pass`."""
     try:
         try:
-            return _settle_pass(now)
+            return _settle_pass(now, **({"repair_stop": repair_stop} if repair_stop is not None else {}))
         finally:
             if _settle.get("running"):
                 _settle.update(running=False, finished_at=time.time(), ended="error")
@@ -2737,8 +2737,10 @@ def settle_run_day(day: str, now: Optional[datetime] = None) -> tuple[int, dict]
     # session and half-day calendar are all read from this instant's ET date.
     at = cur if want == cur.date() else datetime(want.year, want.month, want.day, 23, 59, tzinfo=_ET)
     resume = len(_progress_load(ymd))
+    # (review of #4744) a PAST day's repairs stop from 04:00 to 20:00 ET (`past_day_repair_stop`)
+    stop = past_day_repair_stop if want < cur.date() else None
     try:
-        threading.Thread(target=_cpu_pin.bg(lambda: _settle_pass_gated(at)), daemon=True,
+        threading.Thread(target=_cpu_pin.bg(lambda: _settle_pass_gated(at, repair_stop=stop)), daemon=True,
                          name=f"bars-live-settle-{ymd}").start()
     except Exception:
         _settle_gate.release()
@@ -2747,7 +2749,27 @@ def settle_run_day(day: str, now: Optional[datetime] = None) -> tuple[int, dict]
     return 202, {"started": True, "day": ymd, "resumes_after": resume}
 
 
-def _settle_pass(now: Optional[datetime] = None) -> dict:
+def _wall_et() -> datetime:
+    return datetime.now(_ET)
+
+
+#: ET minutes in which a PAST day's repairs never run (review of #4744): from the morning re-heals (04:30, 06:00, 09:00)
+#: and the session to the extended close. 09:25-16:05 is the run route's own refusal; this covers the hours around it.
+PAST_REPAIR_STOP = (4 * 60, 20 * 60)
+
+
+def past_day_repair_stop() -> bool:
+    """True while a past day's spike repair and half-day rebuild must not run (PAST_REPAIR_STOP, wall clock ET)."""
+    n = _wall_et()
+    m = n.hour * 60 + n.minute
+    return PAST_REPAIR_STOP[0] <= m < PAST_REPAIR_STOP[1]
+
+
+def _settle_pass(now: Optional[datetime] = None, repair_stop: Optional[Callable[[], bool]] = None) -> dict:
+    """`repair_stop` (a past day, `settle_run_day`): checked before each name of the spike repair and the half-day
+    rebuild; true ends them, the day left unmarked (`spike_backfill_step` / `halfday_backfill_step` finish it later).
+    (2026-12-11: a past day cut by a restart and resumed at 08:30 repaired every name with no time check, holding up
+    the morning re-heals and running toward the open.)"""
     from api.services import bars_fetch
     d = (now or datetime.now(_ET)).astimezone(_ET)
     ymd = int(d.strftime("%Y%m%d"))
@@ -2882,7 +2904,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
             from api.services import halfday_gap
             if halfday_gap.gap_window(d.date()) is not None and ymd not in halfday_gap.done_days():
                 counts["halfday"] = halfday_gap.run_day(d.date(), names, _settle_take,
-                                                        rederive=_settle_rederive)
+                                                        rederive=_settle_rederive, stop=repair_stop)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] half-day gap %s failed: %s", ymd, e)
     # ⭐ THE TARGETED SPIKE REPAIR (`spike_repair` module doc): today's flagged stored bars, re-aggregated from trades
@@ -2891,7 +2913,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
         try:
             from api.services import spike_repair
             counts["spike"] = spike_repair.run_day(d.date(), names, _settle_take,
-                                                   rederive=_settle_rederive)
+                                                   rederive=_settle_rederive, stop=repair_stop)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] spike repair %s failed: %s", ymd, e)
     # The marker only moves FORWARD: a past day run by the route after a later day settled must not pull it back
@@ -2917,8 +2939,10 @@ def _halfday_backfill_due(now: datetime) -> bool:
     return m < 4 * 60 or m >= bars_fetch._ext_close_minutes(int(d.strftime("%Y%m%d"))) + SETTLE_AFTER_CLOSE_MIN
 
 
-def halfday_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
-    """Rebuild the newest half day still pending (one per call), for every 5m-covered ticker. None when none is."""
+def halfday_backfill_step(now: Optional[datetime] = None, clock=None) -> Optional[dict]:
+    """Rebuild the newest half day still pending (one per call), for every 5m-covered ticker. None when none is. With
+    `clock` it stops, the day still pending, where it may no longer run (`_halfday_backfill_due`), as the spike
+    backfill does."""
     from api.services import halfday_gap
     d = (now or datetime.now(_ET)).astimezone(_ET)
     days = halfday_gap.pending_days(d.date())
@@ -2928,7 +2952,8 @@ def halfday_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
         tickers = sorted(_covered5 | _covered1)
     if not tickers:
         return None
-    counts = halfday_gap.run_day(days[0], tickers, _settle_take, rederive=_settle_rederive)
+    counts = halfday_gap.run_day(days[0], tickers, _settle_take, rederive=_settle_rederive,
+                                 stop=None if clock is None else lambda: not _halfday_backfill_due(clock()))
     _settle["halfday_backfill"] = dict(counts, day=days[0].isoformat(), at=time.time())
     return counts
 
@@ -3372,7 +3397,7 @@ def _settle_loop() -> None:
             elif not _settle.get("running") and resume_cut_pass(now) is not None:
                 pass                                  # a cut past-day pass was (re)started, or is waiting its turn
             elif _halfday_backfill_due(now):
-                if halfday_backfill_step(now) is None:
+                if halfday_backfill_step(now, clock=lambda: datetime.now(_ET)) is None:
                     spike_backfill_step(now, clock=lambda: datetime.now(_ET))
             # the settled night's fill of the bars every ticker lacks (off unless BARS_NIGHT_FILL is set)
             from api.services import bars_night_fill as _night
