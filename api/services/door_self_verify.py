@@ -389,6 +389,23 @@ def _family_words(families: Sequence[str]) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
+#: ⭐⭐ (2026-12-11, house gallery market-direction-ftd) a part the chart door says it does NOT draw (its own disclosure,
+#: "`bgcolor` (line 34) is not drawn: `bgcolor`'s colour is an expression this door cannot carry yet"): the member sees
+#: less than the reply describes. Said, never repaired in Pine (no rewrite of a state the chart cannot paint helps);
+#: the door hands such a build to the JavaScript lane (`definition_conversation.withheld_to_js`).
+PAINT_WITHHELD = "paint-withheld"
+
+
+def check_withheld(drawings: Any) -> List[Finding]:
+    """The chart door's own "is not drawn" disclosures for a Pine script, as ONE finding. Never raises."""
+    said = drawings.get("withheld") if isinstance(drawings, Mapping) else None
+    said = [s for s in (said or []) if isinstance(s, str) and s.strip()]
+    if not said:
+        return []
+    head = said[0].split(": ", 1)[-1] if said[0].startswith("`") and ": " in said[0] else said[0]
+    return [Finding(PAINT_WITHHELD, "", f"the chart does not draw part of it ({head.strip().rstrip('.')})")]
+
+
 def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
     """The engine's drawing facts for a Pine script (``doorVerifyDrawings.js::drawingsOf``): its own drawing-loss note
     (`drawingLossOf`, the question the dock's paste check asks), or a drawing program that leaves nothing on these bars.
@@ -641,7 +658,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         prefix = answer.get("prefix") if isinstance(answer.get("prefix"), Mapping) else None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
         if lane == "pine":
-            v.findings += check_drawings(answer.get("drawings"), families)
+            v.findings += check_drawings(answer.get("drawings"), families) + check_withheld(answer.get("drawings"))
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.ran = True

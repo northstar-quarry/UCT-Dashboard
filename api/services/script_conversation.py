@@ -993,6 +993,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                                           runtime_permitted=_rd.pane_permitted(None, user_id))
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
             door_self_verify.trace_skip(trace["script"], verdicts[pine])
+        # (2026-12-11) the newest checked script's findings, by code, for the door's lane choice (`withheld_to_js`)
+        trace["script"]["verify_findings"] = [f.code for f in verdicts[pine].findings]
         return verdicts[pine]
     if prior:
         trace["script"]["edit"] = True
@@ -1378,7 +1380,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if (problem is None and not verify_repaired and fallback is None and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
             verdict = verified(pine)
-            if verdict.findings:
+            # ⭐ (2026-12-11) a part the chart withholds is no rewrite's to fix in Pine: said, and handed on by the door
+            if verdict.findings and any(f.code != door_self_verify.PAINT_WITHHELD for f in verdict.findings):
                 verify_repaired = True
                 fallback = (answer, reply, pine)
                 trace["script"]["verify_repaired"] = [f.code for f in verdict.findings]

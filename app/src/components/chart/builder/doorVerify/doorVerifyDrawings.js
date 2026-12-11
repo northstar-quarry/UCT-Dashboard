@@ -63,6 +63,19 @@ function liveOf(def, bars, { sym, tf }) {
   }
 }
 
+/** ⭐⭐ (2026-12-11, house gallery market-direction-ftd) the parts of the script the chart door says it does NOT draw
+ *  (its own disclosures, "`bgcolor` (line 34) is not drawn: ..."), as the member's chart says them. A background whose
+ *  colour reads a carried `var` state was withheld while the reply described it. */
+function withheldOf(def) {
+  const said = def && def.meta && Array.isArray(def.meta.disclosures) ? def.meta.disclosures : []
+  const out = []
+  for (const d of said) {
+    const text = typeof d === 'string' ? d : (d && typeof d.text === 'string' ? d.text : '')
+    if (/\bis not drawn\b/.test(text)) out.push(text.slice(0, 240))
+  }
+  return out.slice(0, 4)
+}
+
 /** The drawing facts of a Pine script the chart door draws on the host lane, or null. Never throws. */
 export function drawingsOf(source, bars, where = {}) {
   try {
@@ -75,6 +88,7 @@ export function drawingsOf(source, bars, where = {}) {
       causes: causesOf(pane),
       ops,
       live: ops > 0 ? liveOf(def, bars, where) : null,
+      withheld: withheldOf(def),
     }
   } catch {
     return null
