@@ -11,14 +11,6 @@
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_thin_undo.py"
     },
     {
-      "id": "TU-2",
-      "mutant": "silence counted on a warm-up's tail",
-      "file": "api/services/door_self_verify.py",
-      "from": "    if total == 0 and most >= MIN_RANGE_VALUES:",
-      "to": "    if total == 0:",
-      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_thin_undo.py"
-    },
-    {
       "id": "TU-3",
       "mutant": "a chart refusal stays a silent skip",
       "file": "api/services/door_self_verify.py",

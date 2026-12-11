@@ -21,7 +21,8 @@ LONG = _bars(1500)
 
 def _stub(monkeypatch, empty_on_long):
     monkeypatch.setattr(dve, "available", lambda: True)
-    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf, cap=None: list(LONG[-(cap or 260):]))
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(LONG[-260:]))
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: list(LONG[-cap:]))
 
     def run(req, **k):
         n = len(req["bars"])

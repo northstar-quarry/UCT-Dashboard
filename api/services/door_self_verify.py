@@ -51,6 +51,8 @@ CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: (2026-12-11, data-fed) at most this many other symbols are read for one check (the chart's own fetch budget is
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
 SUPPLY_MAX_KEYS = 8
+#: the skips a lint still speaks on: the build was not run only because of a read this check cannot supply
+LINT_ON_SKIPS = ("declares-reads", "supply-missing")
 SUPPLY_LEAD = 60
 CONFIRM_INTRADAY_CAP = 1500
 #: the look-ahead check re-runs on the bars minus this many of the newest
@@ -191,6 +193,8 @@ def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
     data read is not run here, and the earnings anchor is exactly such a build): a lint is a finding like any other, so
     the lane's one repair carries it and the honest line says it. Never raises."""
     try:
+        if not v.ran and v.skipped not in LINT_ON_SKIPS:
+            return v                                   # not checked here at all (no chart, no bars): nothing said
         from api.services import door_lints
         found = door_lints.lints(lane, built, message)
         if not found:
@@ -268,8 +272,8 @@ def _sparse(col: Any) -> bool:
     at = [i for i, v in enumerate(col) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
     if len(col) < SPARSE_MIN_BARS or not at or len(at) >= SPARSE_SHARE * len(col):
         return False
-    if at[0] >= len(col) - SPARSE_MIN_VALUES:
-        return False                               # (2026-12-11) a last-bar readout (a POC, a table's value), on purpose
+    if len(at) == 1 and at[0] == len(col) - 1:
+        return False                               # (2026-12-11) ONE last-bar readout (a POC, a table's value), on purpose
     warmup = at[-1] == len(col) - 1 and at[-1] - at[0] + 1 == len(at)
     return not (warmup and len(at) >= SPARSE_MIN_VALUES)
 
@@ -298,17 +302,15 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         return []
     out: List[Finding] = []
     total = 0
-    most = 0
     for key, spec in events.items():
         col = columns.get(key) or []
         fired = _fired(col)
         total += len(fired)
         defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
-        most = max(most, defined)
         if defined >= EVERY_BAR_MIN and len(fired) >= EVERY_BAR_SHARE * defined:
             out.append(Finding("fires-every-bar", key,
                                f"`{_label(key, spec)}` fires on {len(fired)} of {defined} bars, nearly every bar"))
-    if total == 0 and most >= MIN_RANGE_VALUES:
+    if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
         names = ", ".join(f"`{_label(k, s)}`" for k, s in events.items())
         out.append(Finding("never-fires", next(iter(events)), f"{names} never fired"))
     return out
@@ -589,9 +591,15 @@ def chart_of(chart: Any) -> Optional[tuple]:
     return sym.strip().upper(), tf
 
 
-def read_bars(sym: str, tf: str, cap: Optional[int] = None) -> List[Dict[str, Any]]:
+def read_bars(sym: str, tf: str) -> List[Dict[str, Any]]:
+    """The chart's own bars for a check (`bar_cap`)."""
+    return read_history(sym, tf, bar_cap(tf))
+
+
+def read_history(sym: str, tf: str, cap: int) -> List[Dict[str, Any]]:
+    """(2026-12-11) ``cap`` bars of a symbol from the store: the longer history a silence is confirmed on, and another
+    symbol's supply (`SUPPLY_LEAD` more than the chart's). [] when the store holds none."""
     from api.services import local_bars
-    cap = cap or bar_cap(tf)
     try:
         rows = local_bars.read_bars(sym, tf, cap) or []
     except Exception:                                  # noqa: BLE001 -- no bars: nothing checked, nothing said
@@ -708,7 +716,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.record = run_record(meta, cols, full.get("drawings"))
         if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
-            longer = read_bars(sym, tf, confirm_cap(tf))
+            longer = read_history(sym, tf, confirm_cap(tf))
             again = None
             if len(longer) > len(rows):
                 try:
@@ -772,7 +780,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
             other = {}
             for key in needs:
-                got = read_bars(str(key), tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
+                got = read_history(str(key), tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
             if len(other) == len(needs):
@@ -794,12 +802,12 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.record = run_record(meta, cols, answer.get("drawings"))
         if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
-            longer = read_bars(sym, tf, confirm_cap(tf))
+            longer = read_history(sym, tf, confirm_cap(tf))
             again = None
             if len(longer) > len(rows):
                 extra = {}
                 if supplied_keys:
-                    extra["otherBars"] = {k: dve.chart_bars(read_bars(k, tf, len(longer) + SUPPLY_LEAD))
+                    extra["otherBars"] = {k: dve.chart_bars(read_history(k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
                                 "rerunMs": 0, **extra})

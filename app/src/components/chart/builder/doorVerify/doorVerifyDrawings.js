@@ -72,7 +72,7 @@ function withheldOf(def) {
   const out = []
   for (const d of said) {
     const text = typeof d === 'string' ? d : (d && typeof d.text === 'string' ? d.text : '')
-    if (/\bis not drawn\b/.test(text)) out.push(text.slice(0, 240))
+    if (/\b(?:is|are) not drawn\b|\bdoes not draw\b/.test(text)) out.push(text.slice(0, 240))
   }
   return out.slice(0, 4)
 }
@@ -141,7 +141,8 @@ export function runtimeAnswer(req) {
       const p = runtimeColumnsOf(def, bars.slice(0, bars.length - cut), where)
       prefix = p.skip ? null : p.columns
     }
-    return { ok: true, lane: 'runtime', meta: metaOf(def), columns: full.columns, prefix, ms }
+    return { ok: true, lane: 'runtime', meta: metaOf(def), columns: full.columns, prefix, ms,
+      drawings: { withheld: withheldOf(def) } }
   } catch (err) {
     return { ok: false, skip: 'runtime-threw', why: String((err && err.message) || err).slice(0, 200) }
   }

@@ -29,13 +29,6 @@ def test_THE_RULE_a_level_is_not_judged_on_a_warm_ups_tail():
     assert [f.code for f in dsv.check_levels(_meta(-15), {"dd": whole}, BARS)] == ["level-off-range"]
 
 
-def test_THE_RULE_silence_is_not_counted_on_a_warm_ups_tail():
-    meta = {"pane": "price", "outputs": {"m": {"type": "marker", "label": "m"}}}
-    assert dsv.check_events(meta, {"m": [None] * 252 + [0] * 8}, dsv.Intent()) == []
-    found = dsv.check_events(meta, {"m": [0] * 260}, dsv.Intent())                   # CONTROL: a whole series
-    assert [f.code for f in found] == ["never-fires"]
-
-
 def test_THE_FINDING_a_repairable_chart_refusal_is_a_finding_with_its_hint(stub):
     stub["answer"] = {"ok": False, "skip": "pine-refused", "guard": "budget:lookback",
                       "why": "its plot `HVE` needs 5000 bars of history behind every bar, and one plot may reach back "

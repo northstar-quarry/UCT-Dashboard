@@ -87,7 +87,7 @@ def inert_settings(lane: str, source: Any) -> List[str]:
             rest = code.replace(block, "")
             # `bar.input.x`, `bar.input['x']`, an alias (`const inp = bar.input` ... `inp.x`) or a destructuring
             # (`const { x, y } = bar.input`) all read it
-            owners = ["input"] + re.findall(r"\b(?:const|let|var)\s+(\w+)\s*=\s*bar\s*\.\s*input\b(?!\s*\.)", rest)
+            owners = ["input"] + re.findall(r"\bcompute\s*\(\s*\w+\s*,\s*(\w+)", rest) + re.findall(r"\b(?:const|let|var)\s+(\w+)\s*=\s*bar\s*\.\s*input\b(?!\s*\.)", rest)
             unpacked = set()
             for m in re.finditer(r"\{([^{}]*)\}\s*=\s*bar\s*\.\s*input\b", rest):
                 unpacked |= set(re.findall(r"\b(\w+)\b", m.group(1)))
