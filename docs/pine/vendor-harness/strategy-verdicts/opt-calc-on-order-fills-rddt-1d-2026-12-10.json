@@ -1,0 +1,135 @@
+{
+ "schema": "uct.strategy-verdict/v1",
+ "captureId": "opt-calc-on-order-fills-rddt-1d-2026-12-10",
+ "captureSha256": "6c07e287c35fa2a0756b05c367f35f3931fb3e80da525b1e6dbae8a2bcdc47b5",
+ "receipt": 3153301069,
+ "sourceSha256": "5c9056c856c0702473f0a660e9eef119817aa1bb438f31c041f3b12f16cfa203",
+ "queueTargetId": "W9-P2",
+ "symbol": "NYSE:RDDT",
+ "timeframe": "1D",
+ "gradeMethod": "a",
+ "verdict": "DIVERGE",
+ "step": 4,
+ "reason": "exitPrice differs at 1791811800",
+ "first": {
+  "time": 1791811800,
+  "rule": "unattributed"
+ },
+ "graded": {
+  "trades": true,
+  "fills": false,
+  "slots": 0,
+  "values": 0,
+  "texts": 0
+ },
+ "referenceTrades": 21,
+ "rulesExercised": [
+  "B-CLOSE",
+  "B-DEFAULTS",
+  "B-DIR",
+  "B-EXIT-BIND",
+  "B-EXIT-LIFE",
+  "B-FIFO",
+  "B-FILL",
+  "B-FILLS",
+  "B-GAP",
+  "B-MARGIN",
+  "B-MARKET",
+  "B-PATH",
+  "B-QTY",
+  "B-SIG",
+  "B-TXT-NO-COMMENT",
+  "B-VAL"
+ ],
+ "ungradedSlots": [],
+ "ungradedTexts": [],
+ "firstDifference": {
+  "bar": 1791811800,
+  "step": 5
+ },
+ "prefixExact": true,
+ "culprit": [],
+ "afterDifference": [],
+ "provenance": {
+  "strategySettings": {
+   "properties": [
+    {
+     "name": "Default entry/order Qty Type",
+     "value": "fixed"
+    },
+    {
+     "name": "Default entry/order Qty Value",
+     "value": 1
+    },
+    {
+     "name": "Calculate Strategy on Order's Fill(s)",
+     "value": true
+    },
+    {
+     "name": "pyramiding",
+     "value": 1
+    },
+    {
+     "name": "Calculate Strategy on every Tick(s)",
+     "value": false
+    },
+    {
+     "name": "Backtesting Limit Order(s) fill assumption",
+     "value": 0
+    },
+    {
+     "name": "Initial Capital",
+     "value": 100000
+    },
+    {
+     "name": "Base Currency",
+     "value": "NONE"
+    },
+    {
+     "name": "Backtesting slippage for market orders",
+     "value": 0
+    },
+    {
+     "name": "Commission Type",
+     "value": "percent"
+    },
+    {
+     "name": "Commission Value",
+     "value": 0
+    },
+    {
+     "name": "Process orders on bar Close",
+     "value": false
+    },
+    {
+     "name": "Close entries rule",
+     "value": "FIFO"
+    },
+    {
+     "name": "Margin Long",
+     "value": 100
+    },
+    {
+     "name": "Margin Short",
+     "value": 100
+    },
+    {
+     "name": "Risk free rate",
+     "value": 2
+    },
+    {
+     "name": "Use Bar Magnifier",
+     "value": false
+    },
+    {
+     "name": "Fill orders using standard OHLC",
+     "value": false
+    },
+    {
+     "name": "Calculate Strategy on every History Tick",
+     "value": false
+    }
+   ]
+  }
+ }
+}
