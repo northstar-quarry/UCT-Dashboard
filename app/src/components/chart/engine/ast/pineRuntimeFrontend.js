@@ -2465,6 +2465,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             ? 'the count of this call is not read here' : `none of them takes ${argc} arguments`}`, locate(tok))
       }
       if (!tyHasNumber(sig)) return { fn: overloadFnName(name, sig) }
+      // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-pick-int-spy-1d-2026-12-11`, #4836): overloads `pick(array<float>)` and
+      // `pick(array<string>)` called on an `array<int>` compile and run the `array<float>` one (U08 = 1). So a number-
+      // holding declaration that is the ONLY one of its shape (`overloadRefusal` already refuses two this lane's one
+      // number type cannot tell apart, e.g. `array<int>` beside `array<float>`) is the one Pine picks for either number
+      // receiver. ⛔ One told apart from a sibling by argument count keeps the refusal (not captured).
+      if (!sameTyByArity(name, tyKey(sig))) return { fn: overloadFnName(name, sig) }
       if (quiet) return { fn: null, refused: true }
       return numberOverloadRefusal(name, sig, tok)
     }
@@ -2658,7 +2664,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // binding on a slot receiver with ONE declaration is kept as master served it; every
         // shape this task adds (an overload, a receiver that is not a slot) refuses by name.
         const added = r.fn !== method || !(recv.type === 'name' && lookupReadable(recv.name, scope) !== null)
-        if (added && builtinTakesCall(recvTy, method, 1 + rest.length)) {
+        // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-get-{float,int}-spy-1d-2026-12-11`, #4836): a script's `get` declared on
+        // `array<float>` beats the built-in `array.get` on an `array<float>` AND on an `array<int>` receiver (U03 / U04
+        // = 99, the user method). So where the receiver's type is KNOWN and the script's declaration fits it, the
+        // script's method runs. ⛔ A receiver whose type is not known here keeps the refusal: whether the declaration
+        // fits it (and so whether Pine runs it or the built-in) is not decided.
+        const userWins = !!recvTy && tyComplete(recvTy) && methodSigsOf(method).some((t) => t && tyCompatible(t, recvTy))
+        if (added && !userWins && builtinTakesCall(recvTy, method, 1 + rest.length)) {
           note('runtime:udt-method')
           throw new RuntimeRefusal('runtime:udt-method', `\`${method}\` is this script's method AND ${recvTy
             ? `a built-in member of a \`${tyKey(recvTy)}\` that takes this call`
@@ -11539,7 +11551,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               const want = writtenTyOf(d.word, d.typeArgs)
               let got = null
               try { got = exprType(args[k], scope) } catch { got = null }
-              if (collectionNumWordsConflict(want, got)) {
+              // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-get-int` U04, `vw-w6-receivers-pick-int` U08, #4836): a METHOD
+              // declared on `array<float>` compiles and runs on an `array<int>` RECEIVER. Served for exactly that: the
+              // receiver (argument 0) of a method, an `int` collection where `float` is declared. Any other pairing
+              // (a plain function's parameter, `float` where `int` is declared) keeps the refusal (Q-HS5).
+              const intToFloatRecv = k === 0 && methodDecls.has(node.name)
+                && numWordsIn(want).replace(/float/g, 'int') === numWordsIn(got) && /float/.test(numWordsIn(want))
+              if (!intToFloatRecv && collectionNumWordsConflict(want, got)) {
                 const g = methodDecls.has(node.name) ? 'runtime:udt-method' : 'runtime:function'
                 note(g)
                 throw new RuntimeRefusal(g, `\`${node.name}\` declares \`${p}\` as a collection of `
@@ -15804,19 +15822,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // source is not stated), a function's parameter (`owner`), or a bound that calls the script's own
           // function (re-reading it runs that call again each pass: its side effects and `var` state are not
           // pinned per pass): those keep the refusal.
-          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)
+          // ⭐⭐ Q-A1 CAPTURED (`vw-v6-for-bound-spy-1d-2026-12-11`, #4836): the `to` bound is re-read before every
+          // pass with or without a `by` (L02-L05: the re-read answers, L04 with `by 2`), and the `by` STEP IS NOT
+          // re-read (L06 = 10 passes, the read-once answer) — which is how this lane already reads it (`lowerIr.js`,
+          // `stepS` fixed at entry). So a body that moves the step is served, and a `by` no longer keeps the refusal.
+          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)
             && forBoundMovedBy([toIr], body)
           if (toMoved) {
             retestTo = true
           }
-          const moved = retestTo ? null : forBoundMovedBy([toIr, stepIr], body)
+          const moved = retestTo ? null : forBoundMovedBy([toIr], body)
           if (moved && atObjectDoor) {
             objectDoorRefuses(`Pine 6 re-reads a \`for\` loop's \`to\` bound before every pass, and ${moved} (Q-A1)`, locate(first))
           }
           if (moved) {
             note('runtime:loop')
             throw new RuntimeRefusal('runtime:loop',
-              `Pine 6 re-reads a \`for\` loop's \`to\` bound (and, uncaptured, its \`by\` step) `
+              `Pine 6 re-reads a \`for\` loop's \`to\` bound `
               + `before every pass, and ${moved}, so the pass count can change while it runs — not yet captured`,
               locate(first))
           }
