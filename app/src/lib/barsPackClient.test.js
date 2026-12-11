@@ -12,7 +12,7 @@ vi.mock('./tickerUniverse', () => ({ cachedUniverseSample: (n) => sample.syms.sl
 let light = false
 vi.mock('./lightPacks', () => ({ packsSkipped: () => light }))
 
-import { _presenceSample, decodeShardPayload, _shardIdx, _ingestHotPack, _ingestFull, _packDataPresent, _oneWindowAtATime, _run, packLock, LAYOUT_STAMP_KEY, afterFirstChartPaint, markFirstChartPaint, __resetFirstChartPaint, FIRST_CHART_PAINT_EVENT, DELTA_PROGRESS_KEY, DELTA_PROGRESS_LAYOUT } from './barsPackClient'
+import { _presenceSample, __packConfigsForTests, decodeShardPayload, _shardIdx, _ingestHotPack, _ingestFull, _packDataPresent, _oneWindowAtATime, _run, packLock, LAYOUT_STAMP_KEY, afterFirstChartPaint, markFirstChartPaint, __resetFirstChartPaint, FIRST_CHART_PAINT_EVENT, DELTA_PROGRESS_KEY, DELTA_PROGRESS_LAYOUT } from './barsPackClient'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -547,6 +547,49 @@ describe('_packDataPresent — verify the pre-seed before trusting the stamp (as
     expect(await _packDataPresent({ presenceSuffix: '_D' }, { ticker_count: 13000 })).toBe(false)
     // a manifest without a sample: unverified, so present
     expect(await _packDataPresent(BREADTH, { ticker_count: 300 })).toBe(true)
+  })
+
+  // (review of #4854) a browser that never opened the symbol search holds no universe: the daily and intraday packs ask for
+  // the names their MANIFEST gives, so an evicted store is still found missing and re-ingested
+  it('a dashboard-only browser (no universe) with an evicted DAILY store re-ingests: the manifest names the keys', async () => {
+    const { PACK_DAILY, PACK_INTRADAY } = __packConfigsForTests()
+    sample.syms = []                                               // never opened the search
+    idbCountPresent.mockImplementation(async () => 0)              // evicted
+    const names = Array.from({ length: 64 }, (_, i) => `S${String(i).padStart(2, '0')}`)
+    expect(await _packDataPresent(PACK_DAILY, { ticker_count: 13000, sample: names })).toBe(false)
+    expect(idbCountPresent.mock.calls.at(-1)[0]).toEqual(names.map((n) => `${n}_D`))
+    expect(await _packDataPresent(PACK_INTRADAY, { ticker_count: 13000, sample: names })).toBe(false)
+    expect(idbCountPresent.mock.calls.at(-1)[0]).toEqual(names.map((n) => `${n}_5`))
+    // ...and through the pack's own run: stamped current, evicted, so every shard is downloaded again
+    const version = '2026-12-11'
+    localStorage.setItem(PACK_DAILY.versionKey, version); localStorage.setItem(PACK_DAILY.seedKey, 'seed1')
+    localStorage.setItem(LAYOUT_STAMP_KEY, JSON.stringify({ [PACK_DAILY.versionKey]: version }))
+    idbImportPack.mockReset(); idbImportPack.mockResolvedValue({ written: 1, skipped: 0, aborted: false })
+    const manifest = { version, seed: 'seed1', ticker_count: 13000, sample: names, shards: [{ idx: 0 }, { idx: 1 }], delta: { name: 'd' } }
+    globalThis.fetch = vi.fn(async (url) => (String(url).endsWith('/manifest') ? { ok: true, json: async () => manifest } : { ok: true, json: async () => okShard }))
+    try {
+      await _run(PACK_DAILY)
+      const asked = globalThis.fetch.mock.calls.map((c) => String(c[0]))
+      expect(asked.filter((u) => /\/api\/barspack\/2026-12-11\/[01]$/.test(u)), 'the evicted pack downloaded again').toHaveLength(2)
+      // CONTROL: the same browser with the store whole skips
+      idbCountPresent.mockImplementation(async (keys) => keys.length)
+      globalThis.fetch.mockClear()
+      await _run(PACK_DAILY)
+      expect(globalThis.fetch.mock.calls.map((c) => String(c[0]))).toEqual(['/api/barspack/manifest'])
+    } finally { for (const k of [PACK_DAILY.versionKey, PACK_DAILY.seedKey, LAYOUT_STAMP_KEY]) localStorage.removeItem(k) }
+  })
+
+  it('the asked keys are upper-cased as the store writes them; an older server without a sample falls back (daily) or is unverified (breadth)', async () => {
+    const { PACK_DAILY, PACK_BREADTH } = __packConfigsForTests()
+    idbCountPresent.mockImplementation(async (keys) => keys.length)
+    await _packDataPresent(PACK_DAILY, { ticker_count: 13000, sample: ['brk.b', 'aapl'] })
+    expect(idbCountPresent.mock.calls.at(-1)[0]).toEqual(['BRK.B_D', 'AAPL_D'])
+    sample.syms = ['QQQ', 'SPY']
+    await _packDataPresent(PACK_DAILY, { ticker_count: 13000 })
+    expect(idbCountPresent.mock.calls.at(-1)[0], 'no sample: the universe').toEqual(['QQQ_D', 'SPY_D'])
+    idbCountPresent.mockClear()
+    expect(await _packDataPresent(PACK_BREADTH, { ticker_count: 300 })).toBe(true)
+    expect(idbCountPresent, 'breadth: never the stock universe').not.toHaveBeenCalled()
   })
 
   it('unverified is present (never a needless re-download): no ticker_count, no universe, a failed read', async () => {

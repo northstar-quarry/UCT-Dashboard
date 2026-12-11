@@ -70,6 +70,9 @@ const PACK_DAILY = {
   hotVersionKey: 'barspack.hotVersion',
   ingestBatchSize: 60, ingestYield: true,
   presenceSuffix: '_D',   // one `${sym}_D` key per universe ticker — see _packDataPresent
+  // (review of #4854) the manifest's own `sample` (the server names built D series); an older server's manifest has none:
+  // then this browser's copy of the universe
+  presenceFrom: 'manifest', presenceFallback: 'universe',
 }
 // ⭐ (2026-12-10) ...AND WHAT A LIGHT BROWSER (lib/lightPacks.js) TAKES OF IT: the nightly delta, never a shard. The delta
 // keeps the tickers its member opened current; they are all it holds, so nothing is ever "missing".
@@ -100,6 +103,7 @@ const PACK_INTRADAY = {
   base: '/api/intradaypack', versionKey: 'intradaypack.version', seedKey: 'intradaypack.seed',
   ingestBatchSize: 30, ingestYield: true,
   presenceSuffix: '_5',   // the intraday pack seeds 5m + 60m; count the 5m key per ticker
+  presenceFrom: 'manifest', presenceFallback: 'universe',
 }
 
 // A stamped pack whose stored key count is below this fraction of the manifest's
@@ -213,15 +217,20 @@ function _connectionTooCostly() {
 // ⭐ (2026-12-12) ASKED BY NAME: PRESENCE_SAMPLE names the pack must hold, their `${sym}${cfg.presenceSuffix}` keys counted
 // in one readonly transaction (barsIDB.idbCountPresent). Fewer than half of them present means the pre-seed is gone; half
 // or more, present. (It walked the whole store before: ~30 s of IndexedDB on a profile holding the history lake.)
-//   * the daily and intraday packs: the universe's busiest tickers, from what this browser already holds
-//     (cachedUniverseSample: never a fetch here);
-//   * a pack whose config says `presenceFrom: 'manifest'` (breadth): its own series, the manifest's `sample`.
+//   * every pack: its manifest's `sample` (the server names PRESENCE_SAMPLE series it built, sorted);
+//   * an older server's manifest without one: the daily and intraday packs ask for the universe's busiest tickers from
+//     what this browser already holds (cachedUniverseSample: never a fetch here); breadth asks nothing.
 // Nothing to ask by (no copy of the universe, a manifest without a sample): unverified, so present.
 export const PRESENCE_SAMPLE = 64
+/** (tests) the three packs' configs, as initBarsPack runs them */
+export function __packConfigsForTests() { return { PACK_DAILY, PACK_INTRADAY, PACK_BREADTH } }
 export function _presenceSample(cfg, manifest) {
   if (cfg.presenceFrom === 'manifest') {
-    const m = manifest && Array.isArray(manifest.sample) ? manifest.sample : []
-    return m.filter((x) => typeof x === 'string' && x).slice(0, PRESENCE_SAMPLE)
+    const m = manifest && Array.isArray(manifest.sample) ? manifest.sample.filter((x) => typeof x === 'string' && x) : []
+    if (m.length) return m.slice(0, PRESENCE_SAMPLE)
+    // (review of #4854) an older server names no sample: the daily and intraday packs fall back to the universe this browser
+    // holds; breadth (no fallback) is unverified, so present
+    if (cfg.presenceFallback !== 'universe') return []
   }
   return cachedUniverseSample(PRESENCE_SAMPLE)
 }
@@ -231,7 +240,8 @@ export async function _packDataPresent(cfg, manifest) {
   try {
     const syms = _presenceSample(cfg, manifest)
     if (!syms.length) return true
-    const have = await idbCountPresent(syms.map((s) => `${s}${cfg.presenceSuffix}`))
+    // (review of #4854) upper-cased as barsIDB `_key` writes them
+    const have = await idbCountPresent(syms.map((s) => `${String(s).toUpperCase()}${cfg.presenceSuffix}`))
     return have >= syms.length * PACK_PRESENCE_MIN_FRACTION
   } catch { return true }
 }
