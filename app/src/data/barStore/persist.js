@@ -995,11 +995,22 @@ export function createPersist({
   }
 
   // ── the two halves of a hydrate (the public `hydrateMem` / `hydrate` below wrap them: the quiet gate's doors) ──
-  function _hydrateMem(key) {
+  /** key -> { tok: the IDENTITY of the mem record a hydrate last dispatched with its rows (`_memTok`), n: how many times } (a
+   *  background build skips a record applied meanwhile; bounded, oldest out). A Map by KEY, never one keyed by rows
+   *  (persist.reuse R1), and ⛔ NEVER THE RECORD ITSELF (review of #4777, MEDIUM): an evicted or replaced record of thousands
+   *  of rows would stay alive here, past the mem cache's own budget. */
+  const _memApplied = new Map()
+  /** A mem record's identity without its rows: when it was saved, how many rows, its newest row's time. */
+  const _memTok = (m) => `${m?.savedAt ?? ''}|${m?.bars?.length ?? 0}|${m?.bars?.length ? m.bars[m.bars.length - 1]?.t : ''}`
+  const _memAppliedOf = (key, m) => { const a = _memApplied.get(key); return a && a.tok === _memTok(m) ? a.n : 0 }
+  /** `ahead` (`_hydrateMemAhead`): the mem record and its decoded payload, and the device hit, read before their rows were
+   *  built; used only while they are still the ones to apply (the same record object, the same device columns). */
+  function _hydrateMem(key, ahead = null, read = undefined) {
     const p = parseKey(key)
     if (!p || p.window) return null
     const gen = registry.getSnapshot(key).gen
-    const m = IO.memPeekEntry(p.sym, p.cacheTf)
+    // (`read`: the record `_hydrateMemAhead` read in this same task: the record is read once a hydrate, persist.warmQuiet R5)
+    const m = read !== undefined ? read : IO.memPeekEntry(p.sym, p.cacheTf)
     if (m?.bars?.length) {
       // ⭐ (2026-11-25, next-row key task) A COPY THAT PROVABLY CHANGES NOTHING IS NOT DECODED. A chart's switch onto a
       // row the list warmed (the entry holds the server's answer) re-reads this record in the switch's own task
@@ -1012,20 +1023,67 @@ export function createPersist({
         registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { bars: [] } })
       } else {
         const repair = isIntradayTf(p.tf) ? _intradayGapStart(m.bars, p.cacheTf) : null
-        registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decodeEntry(key, m), saved_at: m.savedAt ?? null, repair_from: repair } })
+        // (review of #4777) a background build whose record a chart's own hydrate applied meanwhile (it took the build over,
+        // reducer ingestRows): applied once, not again
+        if (!(ahead?.m === m && _memAppliedOf(key, m) > (ahead.applied0 || 0))) {
+          const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
+          registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
+          const n = _memAppliedOf(key, m) + 1
+          _memApplied.delete(key)
+          _memApplied.set(key, { tok: _memTok(m), n })
+          if (_memApplied.size > 1000) _memApplied.delete(_memApplied.keys().next().value)
+        }
       }
       _noteSaved(key, m.savedAt)
     }
     // (after a mem record too: one that makes no claim, the pack's rows promoted from IndexedDB, is joined)
     if (_devKey(p) && _deviceMay(registry.peek(key))) {
-      try { _deviceHit(key, p, gen, DEV.peek(p.sym, _devTf(p, key))) } catch { /* a device copy is optional */ }
+      try {
+        let got = DEV.peek(p.sym, _devTf(p, key))
+        // the hit peeked before the rows were built (`_hydrateMemAhead`), while the cache still holds the same columns
+        const pk = ahead?.dev
+        if (got && pk && pk.of != null && pk.of === got.of && pk.eth === got.eth) got = pk
+        _deviceHit(key, p, gen, got)
+      } catch { /* a device copy is optional */ }
     }
     // (2026-12-06) nothing held after both: a symbol the build proved has no intraday bars says so now (_deviceAbsent)
     try { _deviceAbsent(key, p, gen) } catch { /* the server's answer says it */ }
     return m?.bars?.length ? m : null
   }
+  /**
+   * ⛔ (review of #4777) ONLY A BACKGROUND HYDRATE (`hydrate`'s held warm read: no chart shows the key, and its reads wait
+   * for input quiet anyway). Every other caller, a prepare's ensure, peekDisplayable, peekBars, holdsBars, noDataNow, reads the
+   * entry in the same call or waits on it: theirs stays synchronous, exactly as before.
+   * ⚡ (2026-12-11, the heap rig with per-source counters: ~48k rows a press were still built INSIDE a local copy's dispatch
+   * after #4772, 23.5k of them a mem record's and 20.7k a device copy's, through this path; the heap profile put most of the
+   * mem share in the warms' and the prepare's hydrates, not the chart's own subscribe) `_hydrateMem` FOR A HYDRATE NO CHART
+   * PAINTS FROM IN ITS OWN TASK (not `urgent`: a warm, a prepare's ensure): the mem record's rows and the device copy's are
+   * built first, a chunk a task (`_buildAhead`), then the same dispatches run in one task, finding them built. A chart's own
+   * subscribe (`urgent`) reads the entry in the task it subscribes in, so it stays synchronous: no task before its paint.
+   * ⛔ SYNCHRONOUS WHEN THERE IS NOTHING TO BUILD (a copy of one chunk or less, none, or one that adds nothing): it returns
+   * `_hydrateMem`'s own answer, not a promise, so the reads after it still leave in the task that asked (a read a display
+   * waits on is never held: persist.warmQuiet A1). Only a copy worth building ahead returns a promise.
+   */
+  function _hydrateMemAhead(key) {
+    const p = parseKey(key)
+    if (!p || p.window) return _hydrateMem(key)
+    const cur = registry.peek(key)
+    // (a record that cannot be read throws, as `_hydrateMem`'s own read did: the hydrate fails, persist.warmQuiet R9)
+    const m = IO.memPeekEntry(p.sym, p.cacheTf)
+    const payload = m?.bars?.length && !localCopyAddsNothing(cur, m.bars) ? decodeEntry(key, m) : null
+    let dev = null
+    if (_devKey(p) && _deviceMay(cur)) {
+      try { dev = DEV.peek(p.sym, _devTf(p, key)) } catch { dev = null }
+      if (dev && (!((dev.n ?? 0) > PRE_INGEST_CHUNK) || deviceStoreKillSeen() || _deviceCopyHeld(key, cur, dev))) dev = null
+    }
+    if ((payload?.bars?.length ?? 0) + (dev ? dev.n : 0) <= PRE_INGEST_CHUNK) return _hydrateMem(key, null, m)
+    const applied0 = m ? _memAppliedOf(key, m) : 0
+    return _buildAhead(key, [payload, dev ? { bars: dev.rows } : null]).then((ahead) => {
+      try { return _hydrateMem(key, { m, payload, dev, applied0 }) } finally { for (const raw of ahead) dropPreIngested(raw) }
+    })
+  }
   /** `hydrate`'s reads. `holdable`: a warm read no chart shows (its IndexedDB reads wait for input quiet). */
-  async function _hydrate(key, { urgent = false, holdable = false, onRead = null } = {}) {
+  async function _hydrate(key, { urgent = false, holdable = false, onRead = null, background = false } = {}) {
     const p = parseKey(key)
     if (!p || p.window) { _told(onRead); return registry.getSnapshot(key) }
     const gen = registry.getSnapshot(key).gen
@@ -1034,7 +1092,10 @@ export function createPersist({
     const held = holdable ? gate.hold(key) : null
     if (!held) _told(onRead)
     let m
-    try { m = _hydrateMem(key) } catch (err) {
+    try {
+      m = background ? _hydrateMemAhead(key) : _hydrateMem(key)
+      if (m && typeof m.then === 'function') m = await m   // (only a copy worth building ahead: see _hydrateMemAhead)
+    } catch (err) {
       // (review of #3721) the wait just queued has no consumer now: hand its ticket straight back when it is released,
       // or the work held behind it would wait out the give-up bound
       if (held) held.then((t) => t.done())
@@ -1123,6 +1184,8 @@ export function createPersist({
   }
 
   return {
+    /** Tests: what the applied-record ledger holds (identity tokens and counts, never a record). */
+    __memAppliedForTests() { return [..._memApplied.values()].map((a) => ({ ...a })) },
     /** Start persisting `key` (refcounted). Returns its detach function. */
     attach(key) {
       const p = parseKey(key)
@@ -1298,7 +1361,8 @@ export function createPersist({
       let shown = false
       try { shown = onScreen?.(key) === true } catch { shown = false }
       const holdable = warm === true && !shown
-      const run = _hydrate(key, { urgent, holdable, onRead })
+      // (review of #4777) the mem and device rows are built ahead only for a held warm read: nothing waits on it in its call
+      const run = _hydrate(key, { urgent, holdable, onRead, background: holdable })
       if (!holdable) {
         let set = awaitedReads.get(key)
         if (!set) { set = new Set(); awaitedReads.set(key, set) }

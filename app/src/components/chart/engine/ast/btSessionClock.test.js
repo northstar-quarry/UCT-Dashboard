@@ -293,7 +293,8 @@ describe('a fixed zone in UTC notation (the manual) is the measured GMT arithmet
     expect(formulaOf('UTC+05:30')).toMatch(/floor\(time \/ 60\) \+ 330/)
   })
   it('a spelling the manual does not show, or an offset past 14 hours, refuses by name', () => {
-    for (const zone of ['UTC+530', 'UTC+15', 'GMT+14:30', 'UTC']) {
+    // (bare "UTC" now reads as the zero offset: timeSessionZone.test.js)
+    for (const zone of ['UTC+530', 'UTC+15', 'GMT+14:30']) {
       expect(refusalOf(`${V6}plot(na(time(timeframe.period, "0930-1000:1234567", "${zone}")) ? 0 : 1)`).message,
         zone).toMatch(/is not one this engine reads/)
     }

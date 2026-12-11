@@ -122,8 +122,92 @@ SEQUENCE_RULE = (
     "JavaScript), move to a stage only from the stage before it, and go back to the start when the sequence fails or "
     "completes. A stage's own condition is never the signal on its own: a bounce counts only after the oversold stage "
     "it follows. For successive swings, keep each finished swing stored (its high, low and depth) and compare the new "
-    "one with the one before it, not with a fixed window. In the reply, name the stages and what sends the sequence "
-    "back to the start.")
+    "one with the one before it, not with a fixed window. Every stage transition the member names gets its own marker "
+    "on the bar it happens (a shape or a label), an exit or fail stage is reachable only from the stages the member "
+    "said lead to it, one bar never passes two stages, and a stage is entered only when ALL of its named conditions "
+    "hold (a flag needs its pullback, not drying volume alone). In the reply, name the stages, their markers and what "
+    "sends the sequence back to the start.")
+
+#: ⭐⭐ (2026-12-10, blind grade class-d57c5d-h) four drawing rules, each a class: the zigzag (drawing_set-002) and the
+#: VCP pullbacks kept the FIRST pivot and missed a later, more extreme one; the round-number ladder (drawing_set-020) was
+#: a per-bar staircase; supply/demand zones (drawing_set-016) spanned the impulse wick; "above the bar" labels
+#: (drawing_set-019) were centred on the high.
+SWING_EXTREME_RULE = (
+    "A SWING'S HIGH (or low) IS ITS MOST EXTREME BAR until the opposite swing confirms. When a later pivot in the same "
+    "direction goes beyond the current swing's extreme before the opposite pivot confirms, MOVE the swing to it (the "
+    "stored price and bar, the last leg's endpoint and its label); never keep the first pivot and skip the later, "
+    "more extreme one. A pullback is measured from the swing high to the LOWEST low before the next swing high, not "
+    "to the first pivot low after it.")
+LEVEL_GRID_RULE = (
+    "LEVELS AROUND THE CURRENT PRICE (N round-number levels, a price ladder, levels near price) are FIXED horizontal "
+    "lines anchored at the LAST bar's price and drawn across the chart (Pine: lines made on barstate.islast; "
+    "JavaScript: bar.line on bar.isLast), never a per-bar floor(close / step) that moves with every close. A lane that "
+    "cannot read the last bar's price says so and offers the script. One setting holds the step and every level "
+    "reads it; each level's name is in plain words (\"+$10\", \"Base\"), never the formula.")
+ZONE_BASE_RULE = (
+    "A SUPPLY OR DEMAND ZONE spans the BASE the move left from: the candle or candles just before the impulse (their "
+    "full range, or their bodies when the member says so), not the impulse candle's own wick. A zone mitigated and "
+    "kept (turned grey) does not count against the cap of live zones.")
+LABEL_ABOVE_RULE = (
+    "A LABEL \"ABOVE THE BAR\" (or below it) sits clear of the bar: Pine label.new with yloc=yloc.abovebar (yloc.belowbar), "
+    "or at the high with style label_down; JavaScript bar.label at bar.high with style 'down' (bar.low with 'up'); "
+    "never centred on the high.")
+
+#: ⭐⭐ (2026-12-11, state_machine-028: "Oversold, Bounce, Exit" built as three conditions read on their own, the reply
+#: admitting it) NAMED STATES OF ONE THING ARE ITS STAGES: the sequence rule above applies even when the member never
+#: says "then" or "after".
+#: ⭐⭐ (2026-12-11, gallery market-direction-ftd graded 42) ORDER OF OPERATIONS IN A STATE MACHINE: a new 20-bar low reset
+#: the rally's low BEFORE the failure test "close below the low that started the rally" ran, so on any bar that made a new
+#: low the failure could never fire (the close is never below the bar's own low).
+STAGE_ORDER_RULE = (
+    "IN A STATE MACHINE, EACH BAR TESTS EXITS AND FAILURES FIRST, against the state and anchors as they stood on the bar "
+    "before (the rally's low, the entry price, the current stage), and only THEN updates anchors or starts a new "
+    "sequence: a reset that runs first (a new low replacing the rally low) erases what the failure test compares with, "
+    "so the failure can never fire on the bar that should trigger it.")
+NAMED_STATES_RULE = (
+    "NAMED STATES OF ONE THING ARE ITS STAGES, IN THE ORDER NAMED (Oversold, Bounce, Exit; Base, Breakout, Extended; "
+    "Setup, Trigger, Failed), even without \"then\" or \"after\", unless the member says they are separate signals: "
+    "keep ONE value that holds the current stage (Pine: a var int; JavaScript: bar.state; a formula: a held stage "
+    "value), enter each stage only from the one named before it, and mark each entry. Never test each named state on "
+    "its own, so that two hold on one bar or a later one fires with no earlier one before it.")
+
+#: ⭐⭐ (2026-12-11, slice 9e23a7: relative_strength-007, alerts-014) a question asked where a trader's default exists
+#: built nothing; relative_strength-009 / lane_specific-016 built one named part and offered the rest
+DEFAULT_FIRST_RULE = (
+    "BUILD WITH THE DEFAULT, THEN OFFER THE OTHER CHOICE, never a question, when an unstated choice has one a trader "
+    "assumes: the index is SPY; a high or low with no length is the 52-week one; a breakout day is the most recent close "
+    "above the prior 20-day high; a pullback from a high is measured from the 52-week high. Make the default a setting, "
+    "name it in the reply, and offer the other choice in one sentence. Ask only when no default exists and any build "
+    "would be wrong.")
+EVERY_PART_RULE = (
+    "EVERY PART THE MEMBER NAMES IS BUILT IN THIS TURN (a ratio AND its 50-day average; a line AND its markers AND its "
+    "table; a Pine and a JavaScript version when both are asked): never build one part and offer another as a next "
+    "step. A part this lane truly cannot draw is named in the reply with why.")
+#: (multi_timeframe-022: `cond and not cond[1]` on a weekly value missed every second breakout week, 25 marks of 45)
+EACH_EVENT_RULE = (
+    "\"EACH\", \"EVERY\" OR \"THE FIRST BAR AFTER\" AN EVENT MEANS EVERY OCCURRENCE: an event of a higher timeframe "
+    "shown on lower bars is marked on the first lower bar of EACH new higher period that follows an event, also when "
+    "events fall in back-to-back periods. Detect the new period (the higher timeframe's bar changed), never "
+    "`cond and not cond[1]` on the held higher-timeframe value: that skips the second of two events in a row.")
+#: (volume-012: "highest volume ever" built as highest(volume, 5000), which the chart refuses, `budget:lookback`)
+ALL_HISTORY_RULE = (
+    "\"EVER\", \"ALL-TIME\" OR \"SINCE LISTING\" IS A RUNNING VALUE kept from the first bar the chart holds (Pine: "
+    "var float m = na then m := na(m) ? x : math.max(m, x); JavaScript: bar.state), never a fixed lookback such as "
+    "highest(x, 5000). A LOOKBACK LONGER THAN THE CHART ALLOWS is clamped to the longest it allows, kept as a setting, "
+    "and said in the reply (\"limited to N bars, the most this chart reads back\"): never built so that it refuses.")
+#: (session_seasonal-003: session windows written as session.ismarket and 570/960 minutes, only on/off editable)
+SESSION_SETTING_RULE = (
+    "A TIME WINDOW THE BUILD USES (the open, the close, a lunch hour, the first N minutes, a named session) is a SETTING "
+    "the member can change (Pine: input.session(\"0930-1600\", ...) read with time(timeframe.period, sess); JavaScript "
+    "and formula: start and end inputs), never minutes or a session written into the code.")
+#: (breadth-013: valuewhen occurrence 1 of an S&P 20-day high, compared on a breadth series that started 1,300 bars
+#: after price on the 9e23a7 rig: 19 finite values of 1,499, no marker ever fired, and the reply described arrows)
+VALUE_AT_EVENT_RULE = (
+    "A VALUE READ AT AN EARLIER EVENT (valuewhen, the value at the previous pivot or the previous new high) is empty "
+    "until the event has happened inside the bars where EVERY series it reads has values (occurrence k needs k+1 "
+    "events), and a series UCT publishes (breadth, sentiment) can start years after price. Read the latest occurrence "
+    "the rule needs, never an older one; and when a series it reads is shorter than the chart, say in the reply from "
+    "when the signal can fire.")
 
 #: (round 6, sealed run, generic) a state the member asks to leave uncoloured stays uncoloured
 UNCOLOURED_STATE_RULE = (
@@ -285,6 +369,15 @@ def regular_session_rule(lane: str = "script") -> str:
     return REGULAR_SESSION_RULE.format(start=start, inside=inside, never=never)
 
 
+#: ⭐⭐ (2026-12-10, house gallery atr-trailing-stop, graded 15) A RUNNING VALUE SEEDED FROM A WARM-UP SERIES. The
+#: stop was seeded on bar 0 from the ATR, which is na until it has its bars, and max(na, x) kept it na for good.
+FORMULA_SEED_RULE = (
+    "A RUNNING VALUE SEEDED FROM A SERIES THAT IS BLANK WHILE IT WARMS UP (atr, ema, sma, rsi: na until they have "
+    "their bars) starts on the first bar that series has a value: read the previous value as nz(self, D) inside the "
+    "update (accum(D, max(nz(self, D), D), 300) with D = close - 3 * atr(high, low, close, 14)), never self alone: "
+    "max or min with a blank value is blank, and the line would never draw.")
+
+
 #: ⭐⭐ (2026-12-10, house gallery round 2) THE GALLERY'S READINGS IN THE FORMULA LANE'S OWN TERMS (the Pine lane has them as
 #: `pine_authoring.LATEST_EVENT_RULE` and siblings, #4592; the JavaScript contract as its rules 17-21). On the 1531d7 rig
 #: high-52w-proximity was built here with `highest(high, 252)[1]` and its guides were legend rows named "0 times Close".
@@ -325,10 +418,16 @@ RULES = tuple(r for r in (
     ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,
     SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
 RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
+RULES += (SWING_EXTREME_RULE, LEVEL_GRID_RULE, ZONE_BASE_RULE, LABEL_ABOVE_RULE)   # (2026-12-10) class-d57c5d-h
+RULES += (STAGE_ORDER_RULE,)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
+RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,
+          SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)   # (2026-12-11) state_machine-028 + slice 9e23a7 classes
 
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
+#: (2026-12-10, house gallery atr-trailing-stop) a running value seeded from a warm-up series, formula terms
+ONLY_IN["formula"] += (FORMULA_SEED_RULE,)
 #: (2026-12-10, house gallery round 2) the gallery's readings, in the formula lane's terms; the reply-names-every-condition
 #: rule is here for the formula lane only (the JavaScript contract states it as rule 21, the Pine lane in rule 3)
 ONLY_IN["formula"] += (FORMULA_LATEST_EVENT_RULE, FORMULA_FROM_HIGH_RULE, FORMULA_GUIDE_LINE_RULE,

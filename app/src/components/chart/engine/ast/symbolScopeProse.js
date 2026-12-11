@@ -31,6 +31,7 @@
 export const KEEP = Object.freeze([
   'classification',
   'confirmed',
+  'instrument_type',
   'listing_fields',
   'min_contract',
   'pending_measurement',

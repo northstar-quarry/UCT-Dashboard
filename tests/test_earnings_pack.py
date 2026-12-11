@@ -342,3 +342,48 @@ def test_the_browsers_fixture_is_what_this_code_packs():
 def test_two_real_quarters_can_round_to_the_same_million():
     """AGO, 2026-12-10: $199M in two quarters with different EPS held the whole company out of the pack."""
     assert ep.defects(rec(quarters=[q(2025, 3, 2.42, 199e6), q(2025, 2, 1.01, 199e6)])) == []
+
+
+# ── the coverage report ─────────────────────────────────────────────────────
+def test_the_night_reports_coverage_of_what_it_published(disk, monkeypatch):
+    from api.services import earnings_coverage as ec
+    store.put(ei._KIND, "AAA", rec(), 1e6)
+    store.put(ei._KIND, "BBB", rec("BBB", quarters=[q(2026, 3, None, None)]), 1e6)
+    monkeypatch.setattr(ep, "universe", lambda: ["AAA", "BBB", "CCC"])
+    monkeypatch.setattr(ep, "refresh_records", lambda syms: {"built": 0, "left": 0})
+    monkeypatch.setattr(ep, "publish", lambda b: {"companies": b["companies"] if "companies" in b else 1, "version": "v"})
+    seen = {}
+    monkeypatch.setattr(ec, "report", lambda syms, shown, bad: seen.update(syms=syms, shown=set(shown), bad=set(bad)) or {})
+    ep.run_night()
+    assert seen == {"syms": ["AAA", "BBB", "CCC"], "shown": {"AAA"}, "bad": {"BBB"}}
+
+
+def test_a_failed_report_never_stops_the_pack(disk, monkeypatch):
+    from api.services import earnings_coverage as ec
+    monkeypatch.setattr(ep, "universe", lambda: [])
+    monkeypatch.setattr(ep, "refresh_records", lambda syms: {"built": 0, "left": 0})
+    monkeypatch.setattr(ep, "publish", lambda b: {"companies": 0, "version": "v"})
+    monkeypatch.setattr(ec, "report", lambda *a: 1 / 0)
+    assert ep.run_night()["version"] == "v"
+
+
+def test_the_coverage_report_is_for_admins(client):
+    from fastapi.testclient import TestClient
+    from api.middleware.auth_middleware import require_admin
+    app = client.app
+    assert client.get("/api/earningspack/coverage").status_code in (401, 403)
+    app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
+    r = TestClient(app).get("/api/earningspack/coverage")
+    assert r.status_code == 200 and r.json() == {"report": None, "history": []}
+
+
+def test_the_report_night_board_is_for_admins_and_reads_a_day(client):
+    from fastapi.testclient import TestClient
+    from api.middleware.auth_middleware import require_admin
+    app = client.app
+    assert client.get("/api/earningspack/tonight").status_code in (401, 403)
+    app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
+    c = TestClient(app)
+    assert c.get("/api/earningspack/tonight?day=2026-12-10").json()["day"] == "2026-12-10"
+    assert c.get("/api/earningspack/tonight?day=soon").status_code == 400
+    assert c.get("/api/earningspack/tonight").json()["reports"] == 0

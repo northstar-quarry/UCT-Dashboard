@@ -60,6 +60,9 @@ export const quartersCurrency = intel => intel?.quarters_currency ?? intel?.curr
 // symbol on EPS: EPS sources do not all state a currency, so a "$" would be a guess.
 export const epsIn = (v, ccy) => isForeignCurrency(ccy) ? fmtEps(v).replace('$', '') : fmtEps(v)
 export const salesIn = (v, ccy) => relabelDollarText(fmtSales(v), ccy)
+/** Sales to the hundredth of a million, where a rounded figure would hide the difference (a revision). */
+export const exactSalesIn = (v, ccy) => relabelDollarText(
+  `${v < 0 ? '−' : ''}$${(Math.abs(v) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`, ccy)
 
 /** A growth percentage. Four figures and up compress to "+1.4K%" so the column
  *  never has to widen for a hypergrowth quarter. */
@@ -364,6 +367,61 @@ export function barsModel(intel, field) {
   return bars.map(b => ({ ...b, h: (b.v || 0) / top }))
 }
 
+// ── export ──────────────────────────────────────────────────────────────────
+const cellText = c => (c ? c.text : '')
+const asNumber = text => {
+  if (!text) return ''
+  const n = Number(String(text).replace('\u2212', '-').replace('%', '').replace('+', ''))
+  return Number.isFinite(n) ? n : ''
+}
+const round = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? Number(v.toFixed(d)) : '')
+
+/**
+ * The whole table as text, every period on record (not only the rows on screen).
+ *
+ * `tsv`: what the table shows, cell for cell, tab-separated, so it pastes into a spreadsheet as a
+ * table. `csv`: the same rows as plain numbers (EPS and sales unrounded, growth and surprises in
+ * percent), for working with; a growth that is a state rather than a rate (turned profitable) is
+ * its words. Estimates are marked in their own column; nothing is left for the reader to infer.
+ */
+export function tableExport(intel, mode = 'quarterly', growth = 'yoy') {
+  const annual = mode === 'annual'
+  const rows = buildRows(intel, mode, 1000, growth).filter(r => r.kind === 'row')
+  const g = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
+  const head = annual
+    ? ['Year', 'Type', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`]
+    : ['Quarter', 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`, 'EPS surprise', 'Sales surprise', 'Reaction']
+  const type = r => (r.estimate ? 'Estimate' : r.preliminary ? 'Preliminary' : 'Reported')
+  const shown = rows.map(r => annual
+    ? [r.label, type(r), r.eps, cellText(r.epsGrowth), r.sales, cellText(r.salesGrowth)]
+    : [r.label, type(r), r.source?.report_date || '', r.eps, cellText(r.epsGrowth), r.sales,
+       cellText(r.salesGrowth), cellText(r.epsSurprise), cellText(r.salesSurprise), cellText(r.reaction)])
+  const growthNum = c => (c && c.semantic ? c.text : asNumber(cellText(c)))
+  const raw = rows.map(r => {
+    const q = r.source || {}
+    const eps = annual ? q.eps : r.estimate ? q.eps_estimate : q.eps_actual
+    const sales = annual ? q.revenue : r.estimate ? q.revenue_estimate : q.revenue_actual
+    // Growth from the record itself where the view is year over year (unrounded), else the cell.
+    const yoy = !annual && g === 'YoY'
+    const eg = yoy ? (q.eps_yoy_pct != null ? round(q.eps_yoy_pct, 2) : growthNum(r.epsGrowth)) : growthNum(r.epsGrowth)
+    const sg = yoy ? (q.rev_yoy_pct != null ? round(q.rev_yoy_pct, 2) : growthNum(r.salesGrowth)) : growthNum(r.salesGrowth)
+    return annual
+      ? [r.label, type(r), eps ?? '', eg, sales ?? '', sg]
+      : [r.label, type(r), q.report_date || '', eps ?? '', eg, sales ?? '', sg,
+         r.estimate ? '' : round(q.eps_surprise_pct, 2), r.estimate ? '' : round(q.rev_surprise_pct, 2),
+         asNumber(cellText(r.reaction))]
+  })
+  const csvCell = v => {
+    const t = String(v ?? '')
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+  }
+  const currency = (annual ? intel?.currency : quartersCurrency(intel)) || ''
+  return {
+    tsv: [head, ...shown].map(r => r.map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n'),
+    csv: [[...head, 'Currency'], ...raw.map(r => [...r, currency])].map(r => r.map(csvCell).join(',')).join('\n'),
+  }
+}
+
 /** How many reported quarters exist beyond the current limit. Quarterly only —
  *  the annual history is never truncated. */
 export function hiddenCount(intel, mode, limit) {
@@ -536,8 +594,24 @@ export function expansionModel(q, ccy = null) {
   const reported = fmtDateLong(q.report_date)
   if (reported) facts.push({ k: 'Reported', v: reported })
   if (q.sales_checked === 'sec') facts.push({ k: 'Sales', v: 'Match the SEC filing' })
+  if (q.sales_checked === 'press_release') facts.push({ k: 'Sales', v: "Match the company's press release" })
+  if (q.eps_checked === 'press_release') facts.push({ k: 'EPS', v: "Matches the company's press release" })
+  else if (q.eps_gaap_checked === 'press_release') facts.push({ k: 'GAAP EPS', v: "Matches the company's press release" })
 
   const notes = []
+  const rv = q.revised
+  if (rv && typeof rv === 'object') {
+    const on = fmtDateLong(rv.on)
+    const was = [
+      rv.eps != null && `EPS ${epsIn(rv.eps, ccy)}`,
+      rv.eps_gaap != null && `GAAP EPS ${epsIn(rv.eps_gaap, ccy)}`,
+      rv.rev != null && `sales ${exactSalesIn(rv.rev, ccy)}`,
+    ].filter(Boolean)
+    if (was.length) {
+      notes.push(`Revised since it was first shown here${on ? ` on ${on}` : ''}: it was ${was.join(', ')}. `
+        + 'A company restating, the data feed correcting itself, or a check against the filing can each do this.')
+    }
+  }
   if (q.preliminary) {
     notes.push('Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
   }
@@ -553,8 +627,21 @@ export function expansionModel(q, ccy = null) {
   if (q.eps_surprise_note === 'near_zero_estimate') {
     notes.push('The EPS consensus was close to zero, so the surprise is shown as an absolute amount — a percentage would overstate a few cents.')
   }
+  if (q.revenue_note === 'feed_unit_slip') {
+    notes.push('The data feed gave sales a hundred times the quarters on either side, a unit error, so no sales figure is shown.')
+  }
   if (q.eps_yoy_note === 'loss_narrowing' || q.eps_yoy_note === 'loss_widening') {
     notes.push('EPS was negative in both this quarter and the year-ago quarter, so the change compares the size of the losses.')
   }
   return { groups, facts, notes }
+}
+
+// ── the chart ───────────────────────────────────────────────────────────────
+const REACTION_DAYS = 30           // the view's right edge after a report: the lead-up and the move after it
+
+/** Where "Show on chart" puts the view's right edge for a report on `day`: a month on, or today. */
+export function reportViewEnd(day, now = Date.now()) {
+  const t = Date.parse(`${String(day || '').slice(0, 10)}T12:00:00Z`)
+  if (!Number.isFinite(t)) return null
+  return Math.min(t + REACTION_DAYS * 86400000, now)
 }

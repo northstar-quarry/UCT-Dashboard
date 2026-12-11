@@ -600,6 +600,8 @@ GATE_READ_PATHS = (
     "api/services/presentation_schema.py",
     "api/services/runtime_definitions.py",
     "api/services/user_definitions.py",
+    # syminfo-type: ast/symbolInstrumentType.test.js grades the instrument_type rows against the Q-RS4 witnesses
+    "docs/pine/evidence/2026-11-15-q-rs4/witnesses.json",
     "docs/pine/evidence/2026-11-15-w3n-d1/evidence.json",
     "docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json",
     "docs/pine/rs-rating",

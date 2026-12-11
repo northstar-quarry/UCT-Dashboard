@@ -7,8 +7,8 @@
 // r19 B4 (engine v6.21): the RS line chip (its blue dot when the RS line made a 52-week high), the group chip (rank, its
 // change, leaders setting up) and the market chip (follow-through day, distribution days). An item's `title` is its
 // hover sentence; `dot` draws the blue dot. A held read the engine found old already says "(as of 12/4)" in its text.
-const muted = 'var(--text-muted, #8b949e)'
-export const BLUE_DOT = 'var(--blue, #4c8dff)'
+const muted = '#a9a59b'                         // UCT Signature dim text
+export const BLUE_DOT = '#6ba3be'               // Signature steel-blue
 
 export function contextItems(data) {
   const items = data && data.context && Array.isArray(data.context.items) ? data.context.items : []

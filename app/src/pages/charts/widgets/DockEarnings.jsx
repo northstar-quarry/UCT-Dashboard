@@ -36,7 +36,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
-  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel,
+  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
 } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -88,7 +88,7 @@ function Move({ cell, at }) {
   )
 }
 
-function Row({ row, open, onToggle, sym, annual }) {
+function Row({ row, open, onToggle, sym, annual, onGoToDate }) {
   const expandable = row.expandable
   return (
     <>
@@ -126,13 +126,13 @@ function Row({ row, open, onToggle, sym, annual }) {
           <Move cell={row.reaction} at={styles.etMid} />
         </>)}
       </div>
-      {open && <Detail q={row.source} ccy={row.ccy} sym={sym} />}
+      {open && <Detail q={row.source} ccy={row.ccy} sym={sym} onGoToDate={annual ? null : onGoToDate} />}
     </>
   )
 }
 
 // ── row expansion ───────────────────────────────────────────────────────────
-function Detail({ q, ccy, sym }) {
+function Detail({ q, ccy, sym, onGoToDate }) {
   const model = useMemo(() => expansionModel(q, ccy), [q, ccy])
   // Filings are fetched only when a row is actually opened, so the vast majority
   // of Earnings views cost nothing extra.
@@ -143,6 +143,9 @@ function Detail({ q, ccy, sym }) {
   const filings = (docs?.filings || []).filter(f => f.direct !== false)
   const release = filings.find(f => (f.form || '').startsWith('8-K'))
   const others = filings.filter(f => f !== release)
+  // This quarter's own results release, found by its report date (earnings_press.py).
+  const own = typeof q?.press_release_url === 'string' && q.press_release_url.startsWith('https://www.sec.gov/')
+    ? q.press_release_url : null
 
   return (
     <div className={styles.etDetail}>
@@ -196,9 +199,20 @@ function Detail({ q, ccy, sym }) {
 
       {model.notes.map((n, i) => <p key={i} className={styles.etNote}>{n}</p>)}
 
+      {onGoToDate && q?.reported === true && reportViewEnd(q.report_date) != null && (
+        <button type="button" className={`${styles.etPrimaryDoc} ${styles.etGoChart}`}
+          onClick={() => onGoToDate(reportViewEnd(q.report_date))}>
+          Show this report on the chart
+        </button>
+      )}
+      {own && (
+        <a className={styles.etPrimaryDoc} href={own} target="_blank" rel="noreferrer">
+          Open this quarter&apos;s press release →
+        </a>
+      )}
       {filings.length > 0 && (
         <>
-          {release && (
+          {release && !own && (
             <a className={styles.etPrimaryDoc} href={release.url} target="_blank" rel="noreferrer">
               Open earnings report →
             </a>
@@ -283,12 +297,13 @@ function Quality({ facts }) {
 }
 
 // ── panel ───────────────────────────────────────────────────────────────────
-export default function DockEarnings({ sym }) {
+export default function DockEarnings({ sym, onGoToDate = null }) {
   const [mode, setMode] = useState('quarterly')
   const [growth, setGrowth] = useState('yoy')
   const [limit, setLimit] = useState(DEFAULT_LIMIT)
   const [openKey, setOpenKey] = useState(null)
   const [methodOpen, setMethodOpen] = useState(false)
+  const [copied, setCopied] = useState(null)
   const bodyRef = useRef(null)
   const moreRef = useRef(null)
 
@@ -300,11 +315,31 @@ export default function DockEarnings({ sym }) {
   // no handler to hang the reset on — the legitimate effect case.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOpenKey(null); setLimit(DEFAULT_LIMIT); setMethodOpen(false)
+    setOpenKey(null); setLimit(DEFAULT_LIMIT); setMethodOpen(false); setCopied(null)
   }, [sym])
+
+  // Every period on record, not only the rows on screen.
+  const copyTable = useCallback(() => {
+    const { tsv } = tableExport(intel, mode, growth)
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(tsv))
+      .then(() => setCopied('ok'), () => setCopied('fail'))
+  }, [intel, mode, growth])
+  const downloadCsv = useCallback(() => {
+    const { csv } = tableExport(intel, mode, growth)
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${sym}-earnings-${mode}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }, [intel, mode, growth, sym])
 
   const selectMode = useCallback((key) => {
     setMode(key)
+    setCopied(null)
     setOpenKey(null)
     setLimit(DEFAULT_LIMIT)
   }, [])
@@ -363,7 +398,7 @@ export default function DockEarnings({ sym }) {
     : 'Change against the same fiscal period one year earlier.'
   const row = r => r.kind === 'section'
     ? <SectionHead key={r.key} row={r} />
-    : <Row key={r.key} row={r} sym={sym} annual={annual}
+    : <Row key={r.key} row={r} sym={sym} annual={annual} onGoToDate={onGoToDate}
         open={openKey === r.key}
         onToggle={() => setOpenKey(openKey === r.key ? null : r.key)} />
 
@@ -386,6 +421,16 @@ export default function DockEarnings({ sym }) {
         {!annual && (
           <ChoiceMenu value={growth} options={GROWTHS} onChange={setGrowth} ariaLabel="Growth"
             btnClassName={styles.etPick} />
+        )}
+        {intel && rows.length > 0 && (
+          <span className={styles.etExport}>
+            <button type="button" className={styles.etExportBtn} onClick={copyTable}
+              title="Copy every period as a table, to paste into a spreadsheet or a note.">
+              {copied === 'ok' ? 'Copied' : copied === 'fail' ? 'Copy failed' : 'Copy'}
+            </button>
+            <button type="button" className={styles.etExportBtn} onClick={downloadCsv}
+              title="Download every period as a CSV file, with plain numbers.">CSV</button>
+          </span>
         )}
       </div>
 
@@ -457,6 +502,12 @@ export default function DockEarnings({ sym }) {
                         ? 'Available — surprise calculated where the accounting basis matches'
                         : 'Not available for this security, so no surprise is shown'}
                     </span>
+                    {meta.eps_checked > 0 && <>
+                      <span className={styles.finProvK}>Releases</span>
+                      <span className={styles.finProvV}>
+                        {`EPS matches the company's own press release in ${meta.eps_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
                     {meta.sales_checked > 0 && <>
                       <span className={styles.finProvK}>Checked</span>
                       <span className={styles.finProvV}>

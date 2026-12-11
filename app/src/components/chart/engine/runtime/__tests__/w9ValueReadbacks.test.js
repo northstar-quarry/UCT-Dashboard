@@ -439,40 +439,27 @@ describe('(W9-K1..K3) an open trade\'s paid entry fee: off strategy.netprofit at
   })
 })
 
-describe('ruling D12: a Pine v4 strategy that states no margin stops at bind, by name (the v4 default is not settled)', () => {
+describe('rulings D12 / D12b / D12c: the Pine v4 margin default', () => {
   const V4 = (decl) => `//@version=4\nstrategy("t"${decl})\nstrategy.entry("L", true, when = bar_index == 1)\nplot(strategy.position_size)\n`
 
-  it('no margin stated: runtime:strategy-unsettled naming the v4 default and Q-S1b, before any rule is asked', () => {
-    const r = attempt(V4(''))
-    expect(r.err && r.err.guard).toBe('runtime:strategy-unsettled')
-    expect(r.err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
-    expect(r.err.message).toMatch(/Pine v4 strategy states no `margin_long` \/ `margin_short`/)
-    expect(r.err.message).toContain('Q-S1b')
-    // it is a refusal about a SETTING, raised before the first rule: nothing pinned or unpinned changes it
-    const none = attempt(V4(''), { pins: () => false })
-    expect(none.err.guard).toBe('runtime:strategy-unsettled')
-    expect(none.err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
-  })
-
-  // ⭐⭐ RULING D12b (2026-11-17): EXACTLY the declaration shape both v4 captures have (a title and `overlay`, nothing
-  // else) runs at the margin TradingView read back for it, 0, behind B-V4-MARGIN0. Every other shape still stops.
-  it('D12b: `strategy("t", overlay = true)` (the witnessed shape, title by position) runs at margin 0 under B-V4-MARGIN0', () => {
+  // ⭐⭐ RULING D12c (2026-12-11, owner-delegated; docs/pine/W9-DECISIONS-2026-11-07.md D12c): "a Pine v4 strategy with
+  // no margin argument runs at margin 0" — 16 of 16 v4 declaration shapes captured read back 0 / 0. ⚰️ D12 stopped every
+  // such run at bind, and D12b served only the shapes in `V4_MARGIN0_SHAPES` (now the record of its first witnesses).
+  it('D12c: no margin stated runs at margin 0 under B-V4-MARGIN0, whatever else the declaration states', () => {
     const V4OV = (decl) => `//@version=4\nstrategy("t", overlay = true${decl})\nstrategy.entry("L", true, when = bar_index == 1)\nplot(strategy.position_size)\n`
-    const ok = served(V4OV(''))
-    expect(ok.cols[0][2]).toBe(1)
-    expect(ok.rec.rulesUsed).toContain('B-V4-MARGIN0')
+    for (const extra of ['', ', pyramiding = 1', ', initial_capital = 100000', ', shorttitle = "s", pyramiding = 1']) {
+      const ok = served(V4OV(extra))
+      expect(ok.cols[0][2], extra).toBe(1)
+      expect(ok.rec.rulesUsed, extra).toContain('B-V4-MARGIN0')
+    }
+    const bare = served(V4(''))
+    expect(bare.rec.rulesUsed).toContain('B-V4-MARGIN0')
+    // the rule is asked: unpinned, the run stops naming it
     const un = attempt(V4OV(''), { pins: (id) => id !== 'B-V4-MARGIN0' })
     expect(un.err && un.err.rule).toBe('B-V4-MARGIN0')
-    // one more argument is another shape: D12's bind refusal, unchanged (a `shorttitle` alone is the shape
-    // w9-q-s1b-v4-shape-a settles since 2026-11-19, below)
-    for (const extra of [', pyramiding = 1', ', initial_capital = 100000', ', shorttitle = "s", pyramiding = 1']) {
-      expect(attempt(V4OV(extra)).err.setting, extra).toBe(V4_MARGIN_DEFAULT_SETTING)
-    }
   })
 
-  // ⭐⭐ D12b point 4 (2026-11-19, the strategy unit): two more shapes, each settled by its own committed report capture
-  // reading back Margin Long 0 and Margin Short 0 and grading MATCH at it (`ast/strategyBroker.js` V4_MARGIN0_SHAPES)
-  it('D12b point 4: the shapes of w9-q-s1b-v4-shape-a (+ shorttitle) and -b (+ commission, size, capital) run at margin 0', () => {
+  it('D12b\'s witnessed shapes still run at margin 0 (shape a: + shorttitle; shape b: + commission, size, capital)', () => {
     const SH = (decl) => `//@version=4\nstrategy(${decl})\nstrategy.entry("L", true, when = bar_index == 1)\nplot(strategy.position_size)\n`
     for (const decl of ['title = "t", overlay = false, shorttitle = "s"', '"t", "s", overlay = true',
       'title = "t", overlay = false, commission_type = strategy.commission.cash_per_contract, commission_value = 0.00003, '
@@ -481,9 +468,6 @@ describe('ruling D12: a Pine v4 strategy that states no margin stops at bind, by
       expect(ok.rec.rulesUsed, decl).toContain('B-V4-MARGIN0')
       expect(ok.cols[0][2], decl).toBeGreaterThan(0)
     }
-    // the shape is the ARGUMENT SET: shape b without its capital is no witnessed shape
-    expect(attempt(SH('title = "t", overlay = false, commission_type = strategy.commission.cash_per_contract, '
-      + 'commission_value = 0.00003, default_qty_value = 2')).err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
   })
 
   it('RAIL: every witnessed v4 shape names captures `brokerPins.json` lists for B-V4-MARGIN0, and the ledger pins it', () => {
@@ -496,9 +480,14 @@ describe('ruling D12: a Pine v4 strategy that states no margin stops at bind, by
     expect(pinned('B-V4-MARGIN0')).toBe(true)
   })
 
-  it('ONE margin stated is still not both: it stops the same way', () => {
-    expect(attempt(V4(', margin_long = 100')).err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
-    expect(attempt(V4(', margin_short = 0')).err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
+  it('⛔ ONE margin stated alone stops at bind on the SETTING (D12c: not captured), naming Q-S1b', () => {
+    for (const d of [', margin_long = 100', ', margin_short = 0']) {
+      const r = attempt(V4(d))
+      expect(r.err && r.err.guard, d).toBe('runtime:strategy-unsettled')
+      expect(r.err.setting, d).toBe(V4_MARGIN_DEFAULT_SETTING)
+      expect(r.err.message, d).toMatch(/states only one of `margin_long` \/ `margin_short`/)
+      expect(r.err.message, d).toContain('Q-S1b')
+    }
   })
 
   it('CONTROL: both stated (100 / 100, or 0 / 0) runs; v5 and v6 with none stated are untouched', () => {

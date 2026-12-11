@@ -21,6 +21,11 @@ THE_REQUEST = ("In a pane below, plot Bollinger %B (20, 2) as a histogram, green
                "with dashed lines at 0 and 1.")
 CUSTOMISED = [THE_REQUEST, "Plot ATR Bands in orange with dashed lines", "Bollinger %B with horizontal lines at 0.2 and 0.8",
               "Add Historical Volatility as a histogram"]
+PERCENT_B = ("//@version=5\nindicator(\"Bollinger %B\", overlay=false)\n"
+             "basis = ta.sma(close, 20)\ndev = 2 * ta.stdev(close, 20)\n"
+             "pb = (close - (basis - dev)) / (2 * dev)\n"
+             "plot(pb, \"%B\", style=plot.style_histogram, color=pb > 1 ? color.green : pb < 0 ? color.red : color.gray)\n"
+             "hline(0, \"Zero\", linestyle=hline.style_dashed)\nhline(1, \"One\", linestyle=hline.style_dashed)\n")
 BARE = ["Bollinger %B", "Add Bollinger %B", "Show Bollinger %B in a pane below", "Bollinger %B 20 2", "Add ATR Bands",
         "Add Historical Volatility"]
 
@@ -40,7 +45,10 @@ def test_CONTROL_the_bare_name_is_still_offered(conv, words):
 
 
 def test_the_request_found_live_is_built_by_the_script_turn_and_says_it_is_unchecked(conv, clean_env, model, lane):
-    client = model([writes(reply="This plots Bollinger %B as a coloured histogram with dashed lines at 0 and 1.")])
+    # (2026-12-11) the script draws what the reply says: since #4690 a "dashed line" the code does not draw earns a
+    # correction line after the unchecked line, so the fixture script draws the dashed levels its reply names
+    client = model([writes(PERCENT_B, name="Bollinger %B",
+                           reply="This plots Bollinger %B as a coloured histogram with dashed lines at 0 and 1.")])
     r = ask(conv, THE_REQUEST, addable=["bbPercentB"])           # the browser COULD add the built-in: still built
     assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME]
     assert r["ok"] is True and r["turn"] == "script" and "offer" not in r
