@@ -23,6 +23,8 @@ _KIND = "earnings_guidance"          # symbol -> {"2026-4": {...}, "2027-0": {..
 _CURSOR = "earnings_guidance_read"   # "*" -> the last headline read
 KEEP_S = 3 * 365 * 86400
 _REPORT_DAYS = 3
+_BATCH = 3000                        # what `_headlines` returns at most: a full one means more are waiting
+_behind = {"now": True}
 
 _ORDER = {"first": 1, "second": 2, "third": 3, "fourth": 4}
 _PERIOD = re.compile(
@@ -252,14 +254,15 @@ def loop() -> None:
     time.sleep(150)
     while True:
         now = datetime.now(_ET)
-        if now.weekday() < 5 and 4 <= now.hour <= 20 or not snap_store.get(_CURSOR, "*"):
+        # Catching up on the headlines kept runs at any hour, a batch every few seconds, until it is level.
+        if _behind["now"] or now.weekday() < 5 and 4 <= now.hour <= 20:
             try:
                 n = tick()
                 if n:
                     print(f"[earnings_guidance] {n} companies", flush=True)
             except Exception as e:  # noqa: BLE001
                 _log.warning("[earnings_guidance] %s", e)
-        time.sleep(60)
+        time.sleep(3 if _behind["now"] else 60)
 
 
 def tick(now: float | None = None) -> int:
@@ -268,6 +271,7 @@ def tick(now: float | None = None) -> int:
     got = snap_store.get(_CURSOR, "*")
     after = (got[0] or {}).get("seq", 0) if got else 0
     rows, n = _headlines(after, now), 0
+    _behind["now"] = len(rows) >= _BATCH
     for h in rows:
         if h["source"] in ("TX-Filings", "TX-PressRelease") or not _AHEAD.search(h["content"]):
             continue
