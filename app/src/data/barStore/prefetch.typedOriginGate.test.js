@@ -5,6 +5,7 @@
 //   G2 a gate cancelled (the text moved on): nothing asked, ever, and the warm says 'held'
 //   G3 CONTROL: no gate: asked at once, as before
 //   G4 an intraday warm waiting on ANOTHER text's gate (typed through and back) is replaced by this text's
+//   G6 (2026-12-12) the typed key's lake frame is joined BEFORE the gate opens (an edge read), never after it only
 //   G5 (review of #4848, L1) the companions a superseded slot deferred are never told when its gate opens
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -39,7 +40,7 @@ async function boot() {
   const mem = await import('../../utils/barsMemCache')
   const told = []
   legacy.registerSymbolWarmer((syms, tf) => told.push([syms.join(), String(tf)]))
-  return { pf, mem, told, srv }
+  return { pf, mem, told, srv, store }
 }
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
 const HELD = [
@@ -125,5 +126,45 @@ describe('the typed warm asks the origin once its text held', () => {
     g2.open()
     await tick(50)
     expect(w.told.filter((t) => t[0] === 'AA' && t[1] === '30'), 'told once, by the live slot').toHaveLength(1)
+  })
+
+  it('G6 the lake frame of the typed key joins before the gate opens: the edge read never waits for the text to hold', async () => {
+    const w = await boot()
+    w.mem.memPut('AA', 'D', HELD)
+    const seeded = []
+    w.store.lakeCarries = () => true
+    w.store.lakePending = () => true
+    const sigs = []
+    w.store.lakeSeed = (key, opts) => { seeded.push(key); sigs.push(opts && opts.signal); return Promise.resolve(true) }
+    const g = gate()
+    w.pf.warmTypedSymbol('aa', '30', { originGate: g.promise })
+    await tick(200)
+    expect(barsOf(w, 'AA', '30'), 'NON-VACUITY: the gate still holds the origin').toEqual([])
+    const i = seeded.findIndex((k) => /^AA_30/.test(k))
+    expect(i, 'the lake frame joined before the gate opened').toBeGreaterThanOrEqual(0)
+    // (review of #4891) under the typed warm's own signal: the gate cancelled (the text moved on) aborts it
+    const sig = sigs[i]
+    expect(sig && typeof sig.aborted === 'boolean', 'the seed carries a signal').toBe(true)
+    expect(sig.aborted).toBe(false)
+    g.cancel()
+    await tick(50)
+    expect(sig.aborted, 'the cancelled gate aborts the join').toBe(true)
+  })
+
+  it("G7 a newer text aborts the typed key's early lake join", async () => {
+    const w = await boot()
+    w.mem.memPut('AA', 'D', HELD)
+    w.mem.memPut('BB', 'D', HELD)
+    const sigs = {}
+    w.store.lakeCarries = () => true
+    w.store.lakePending = () => true
+    w.store.lakeSeed = (key, opts) => { if (!sigs[key]) sigs[key] = opts && opts.signal; return Promise.resolve(true) }
+    w.pf.warmTypedSymbol('aa', '30', { originGate: gate().promise })
+    await tick(200)
+    const k = Object.keys(sigs).find((x) => /^AA_30/.test(x))
+    expect(k, 'NON-VACUITY: AA joined').toBeTruthy()
+    w.pf.warmTypedSymbol('bb', '30', { originGate: gate().promise })   // the next text
+    await tick(50)
+    expect(sigs[k].aborted, "the newer text aborted AA's join").toBe(true)
   })
 })
