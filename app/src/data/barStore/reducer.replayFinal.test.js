@@ -27,10 +27,11 @@ const row = (m, v) => ({ t: t(m), o: 10, h: 11, l: 9, c: 10.5, v })
 /** a REST answer through 09:55 (09:30 ... 09:55 closed), the 10:00 bucket forming */
 function answered() {
   const bars = [570, 575, 580, 585, 590, 595].map((m) => row(m, 1000 + m))
-  return reduce(initialState(K, ctx), { type: ACTION.REST_FULL, key: K, payload: { bars: [...bars, row(600, 5)] } }, ctx)
+  // (a contract answer whose `complete_through` is null: the live store seals nothing of today until the nightly settle)
+  return reduce(initialState(K, ctx), { type: ACTION.REST_FULL, key: K, payload: { bars, developing: row(600, 5), complete_through: null } }, ctx)
 }
 const final = (m, v, since) => ({ type: ACTION.PUSH_FINAL, key: K, ...(since != null ? { since } : {}),
-  event: { sym: 'RPLY', tf: '5', bar: { t: t(m) * 1000, o: 10, h: 11, l: 9, c: 10.5, v, final: true }, rev: t(NOW_MIN) * 1000 + 7 } })
+  event: { sym: 'RPLY', tf: '5', t_s: t(m), bar: { t: t(m) * 1000, o: 10, h: 11, l: 9, c: 10.5, v, final: true }, rev: t(NOW_MIN) * 1000 + 7 } })
 const vAt = (s, m) => s.bars.find((b) => b.t === t(m))?.v
 const srcAt = (s, m) => s.bars.find((b) => b.t === t(m))?.src
 
@@ -55,7 +56,7 @@ describe('a replayed final never replaces a server row', () => {
     const late = (t(NOW_MIN) + 600) * 1000
     // a missing row (09:45 absent from the answer)
     const bars = [570, 575, 580, 590, 595].map((m) => row(m, 1000 + m))
-    const sGap = reduce(initialState(K, ctx), { type: ACTION.REST_FULL, key: K, payload: { bars: [...bars, row(600, 5)] } }, ctx)
+    const sGap = reduce(initialState(K, ctx), { type: ACTION.REST_FULL, key: K, payload: { bars: [...bars, row(600, 5)], complete_through: null } }, ctx)
     expect(vAt(sGap, 585)).toBeUndefined()
     expect(vAt(reduce(sGap, final(585, 4242, late), ctx), 585)).toBe(4242)
     // a local copy only (a saved copy, no server answer)
@@ -66,8 +67,11 @@ describe('a replayed final never replaces a server row', () => {
 
   it('RF4 the forming bucket’s final is applied as before', () => {
     const s0 = answered()
-    const late = (t(NOW_MIN) + 600) * 1000
-    const s1 = reduce(s0, final(600, 321, late), { ...ctx, nowMs: (t(NOW_MIN) + 400) * 1000 })
+    expect(s0.developing?.t).toBe(t(600))
+    // stamped as a replay (the subscription began 50 s after the bucket ended): the server called it forming, so its final
+    // closes it, as before
+    const late = (t(NOW_MIN) + 300 + 50) * 1000
+    const s1 = reduce(s0, final(600, 321, late), { ...ctx, nowMs: late })
     const b = s1.bars.find((x) => x.t === t(600)) ?? s1.developing
     expect(b?.v).toBe(321)
   })
