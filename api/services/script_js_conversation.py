@@ -261,7 +261,10 @@ def without_false_drawing_limit(reply: Any, source: Any) -> Any:
 # PROGRAM, never the model: a length test against a number beside a removal (bar.remove / shift / splice) is a cap of
 # that many drawings, and the reply says it (`DRAWING_CAP_NOTE`) unless it already names that number.
 _CAP_TEST = re.compile(r"\b(\w*)\s*\.\s*length\s*>=?\s*(\d{1,5})\b")
-_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(|\.\s*shift\s*\(\s*\)|\.\s*splice\s*\(")
+#: ⭐ (2026-12-11, gallery market-direction-ftd graded 60) a REMOVAL OF A DRAWING is `bar.remove(...)`: a rolling window of
+#: numbers (`if (s.dist.length > bar.input.distWin) s.dist.shift()`, 25 distribution flags) removes no drawing, and the
+#: reply was told "it keeps only the newest 25 drawings (setting: distWin)" of a script that draws none
+_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(")
 DRAWING_CAP_NOTE = ("It keeps only the newest {n} {noun} on the chart: older ones are removed as new ones are drawn, so "
                     "history further back is not marked.")
 
