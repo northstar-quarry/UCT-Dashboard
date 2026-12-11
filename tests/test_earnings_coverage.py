@@ -105,7 +105,7 @@ def test_reasons_are_counted_without_their_particulars(reason, kind):
 def test_the_report_counts_lists_and_keeps_a_history():
     shown = {"A": rec(), "B": rec(estimates=()),
              "C": rec([q(30, sales_checked="sec")] + [q(121 + 91 * i) for i in range(11)])}
-    t = ec.report(["A", "B", "C", "D"], shown, {"D": ["one quarter twice"]}, TODAY)
+    t = ec.report(["A", "B", "C", "D"], shown, {"D": ["one quarter twice"]}, TODAY, tickers={})
     assert (t["companies"], t["complete"], t["noted"], t["missing"]) == (4, 2, 1, 1)
     assert t["shown_pct"] == 75.0 and t["latest_checked"] == 1
     assert t["reasons"] == {"no analyst estimates": 1, "held out": 1}
@@ -113,7 +113,62 @@ def test_the_report_counts_lists_and_keeps_a_history():
     assert cur["report"]["companies_listed"] == {
         "B": {"state": "noted", "why": ["no analyst estimates"]},
         "D": {"state": "missing", "why": ["held out: one quarter twice"]}}
-    ec.report(["A"], shown, {}, TODAY)                          # the same night again replaces it
-    ec.report(["A"], shown, {}, TODAY + timedelta(days=1))
+    ec.report(["A"], shown, {}, TODAY, tickers={})               # the same night again replaces it
+    ec.report(["A"], shown, {}, TODAY + timedelta(days=1), tickers={})
     assert [d["day"] for d in ec.current()["history"]] == ["2026-12-11", "2026-12-12"]
     assert ec.current()["history"][0]["companies"] == 1 and "reasons" not in ec.current()["history"][0]
+
+
+# ── what a late company filed since ─────────────────────────────────────────
+@pytest.mark.parametrize("filings, state, says", [
+    ([("10-Q", "2026-05-14"), ("10-Q", "2026-08-14")], "missing", "a 10-Q filed 2026-08-14 is not in the record"),
+    ([("10-Q", "2026-05-14"), ("NT 10-Q", "2026-11-16")], "noted", "the company is late: NT 10-Q filed 2026-11-16"),
+    ([("10-K/A", "2026-07-29")], "noted", "nothing filed since 2026-05-13"),          # an amendment adds no period
+    ([("20-F", "2025-04-29"), ("6-K", "2026-09-01")], "missing", "foreign filer: its interim results (6-K) are not carried"),
+    ([("6-K", "2026-09-01"), ("20-F", "2026-11-06")], "missing", "a 20-F filed 2026-11-06 is not in the record"),
+    ([("8-K", "2026-09-01")], "noted", "nothing filed since 2026-05-13"),
+    ([], "noted", "nothing filed since 2026-05-13"),
+])
+def test_what_was_filed_since_names_the_reason(filings, state, says):
+    assert ec.since(filings, "2026-05-13") == (state, says)
+
+
+def test_a_filing_before_the_last_report_says_nothing_about_since():
+    assert ec.since([("10-Q", "2026-02-14")], "2026-05-13") == ("noted", "nothing filed since 2026-05-13")
+    assert ec.since([("NT 10-Q", "2026-02-14")], "2026-05-13") == ("noted", "nothing filed since 2026-05-13")
+    assert ec.since([("20-F", "2025-04-29")], "2026-05-13") == ("noted", "nothing filed since 2026-05-13")
+
+
+def test_the_latest_late_notice_is_named():
+    assert ec.since([("NT 10-Q", "2026-08-14"), ("NT 10-Q", "2026-11-16")], "2026-05-13") \
+        == ("noted", "the company is late: NT 10-Q filed 2026-11-16")
+
+
+def _late(days=200):
+    return rec([q(days + 91 * i) for i in range(12)])
+
+
+def test_the_report_asks_the_sec_only_about_late_companies_and_names_the_reason():
+    asked = []
+
+    def lookup(cik):
+        asked.append(cik)
+        return [("NT 10-Q", "2026-11-16")] if cik == 1 else [("10-Q", "2026-10-01")]
+    shown = {"OK": rec(), "LATE": _late(), "HOLE": _late(), "FOREIGN": _late(), "NOSEC": _late()}
+    t = ec.report(sorted(shown), shown, {}, TODAY, lookup=lookup,
+                  tickers={"OK": 9, "LATE": 1, "HOLE": 2, "FOREIGN": 3})
+    assert sorted(asked) == [1, 2, 3]
+    listed = ec.current()["report"]["companies_listed"]
+    assert listed["LATE"]["state"] == "noted" and "the company is late" in listed["LATE"]["why"][0]
+    assert listed["HOLE"]["state"] == "missing" and "a 10-Q filed 2026-10-01 is not in the record" in listed["HOLE"]["why"][0]
+    assert listed["NOSEC"]["why"][0].endswith("; not an SEC filer")
+    assert (t["complete"], t["noted"], t["missing"]) == (1, 1, 3)
+    assert t["reasons"]["no report since: the company is late"] == 1
+    assert t["reasons"]["no report since: a filing the record does not carry"] == 2
+
+
+def test_without_the_sec_the_reasons_stay_as_judged():
+    def down(cik):
+        raise OSError("down")
+    t = ec.report(["LATE"], {"LATE": _late()}, {}, TODAY, lookup=down, tickers={"LATE": 1})
+    assert t["missing"] == 1 and ec.current()["report"]["companies_listed"]["LATE"]["why"][0].startswith("no report since ")
