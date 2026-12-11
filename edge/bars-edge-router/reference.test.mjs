@@ -512,3 +512,146 @@ test("stale: a refresh the origin will not let us keep leaves the stale copy to 
   assert.equal(o.calls, 3, "the failed refresh released its key");
   assert.equal(await (await handleReference(new Request(URL_META), opts)).text(), '{"v":3}');
 });
+
+// ── review of #4850 (2026-12-11): encoded symbols, the passthrough, a bounded refresh ──────────────────────────────
+const { symbolOf, REFRESH_TIMEOUT_MS } = await import("./reference.js");
+
+test("M1: an encoded symbol is a reference read, decoded; a segment that is not one symbol still is not", () => {
+  const meta = referenceRouteOf("/api/ticker-meta/NVDA");
+  for (const [p, sym] of [["/api/ticker-meta/NASDAQ%3ABGIN", "NASDAQ:BGIN"], ["/api/ticker-meta/%5EVIX", "^VIX"],
+                          ["/api/ticker-meta/ES%3DF", "ES=F"], ["/api/ticker-meta/%5evix", "^vix"],
+                          ["/api/ticker-meta/NASDAQ:BGIN", "NASDAQ:BGIN"], ["/api/ticker-meta/BRK.B", "BRK.B"]]) {
+    assert.equal(referenceRouteOf(p), meta, p);
+    assert.equal(symbolOf(p, meta), sym, p);
+  }
+  for (const p of ["/api/ticker-meta/A%2FB", "/api/ticker-meta/%E0%A4%A", "/api/ticker-meta/" + "A".repeat(25),
+                   "/api/ticker-meta/%62atch", "/api/delisted/%6Cist"]) assert.equal(referenceRouteOf(p), null, p);
+});
+
+test("M1: ONE key per symbol however it was encoded (ungated and gated)", async () => {
+  const b = bg();
+  for (const [enc, raw, gated] of [["/api/ticker-meta/%5EVIX", "/api/ticker-meta/^VIX", false],
+                                   ["/api/ticker-meta/NASDAQ%3ABGIN", "/api/ticker-meta/NASDAQ:BGIN", false],
+                                   ["/api/delisted/%5EVIX", "/api/delisted/%5evix".replace("%5evix", "^VIX"), true]]) {
+    const cache = memCache();
+    const o = liveOrigin({ cc: "private, max-age=300" });
+    const who = gated ? PAID : ENTITLED;
+    const r1 = await handleReference(new Request(`https://uctintelligence.com${enc}`), { ...who, cache, fetchImpl: o.fetchImpl, waitUntil: b.waitUntil });
+    assert.equal(r1.headers.get("x-ref-edge"), "miss-stored", enc);
+    await b.settle();
+    const r2 = await handleReference(new Request(`https://uctintelligence.com${raw}`), { ...who, cache, fetchImpl: o.fetchImpl, waitUntil: b.waitUntil });
+    assert.equal(r2.headers.get("x-ref-edge"), "hit", raw);
+    assert.equal(cache.m.size, 1, enc);
+    const key = [...cache.m.keys()][0];
+    assert.ok(key.endsWith(enc), key);                                         // the canonical spelling is the chart's
+    assert.equal(key.includes("/__ref-gate/paid/"), gated, key);
+    assert.equal(o.calls, 1, enc);
+  }
+});
+
+test("L3: a refresh whose fetch THROWS releases its key: the copy is still served stale and the next stale read refreshes", async () => {
+  const c = clock();
+  const cache = memCache();
+  const b = bg();
+  let mode = "ok";
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (mode === "throw") throw new TypeError("network connection lost");
+    return new Response('{"v":1}', { status: 200, headers: { "content-type": "application/json",
+                                                              "cache-control": "private, max-age=300, stale-while-revalidate=300" } });
+  };
+  const opts = { ...ENTITLED, cache, fetchImpl, now: c.now, waitUntil: b.waitUntil };
+  await handleReference(new Request(URL_META), opts);
+  await b.settle();
+  c.advance(301);
+  mode = "throw";
+  assert.equal((await handleReference(new Request(URL_META), opts)).headers.get("x-ref-edge"), "stale");
+  await b.settle();                                                       // never rejects: the failure is the refresh's
+  assert.equal((await handleReference(new Request(URL_META), opts)).headers.get("x-ref-edge"), "stale");
+  await b.settle();
+  assert.equal(calls, 3, "the thrown refresh released its key, so the next stale read tried again");
+});
+
+test("L3: a refresh that never answers is aborted at its timeout and releases its key", { timeout: 3000 }, async () => {
+  assert.equal(REFRESH_TIMEOUT_MS, 10_000);
+  const c = clock();
+  const cache = memCache();
+  const b = bg();
+  let hang = false;
+  let aborted = 0;
+  let calls = 0;
+  const fetchImpl = (req) => {
+    calls += 1;
+    if (!hang) return Promise.resolve(new Response('{"v":1}', { status: 200, headers: {
+      "content-type": "application/json", "cache-control": "private, max-age=300, stale-while-revalidate=300" } }));
+    req.signal?.addEventListener("abort", () => { aborted += 1; });
+    return new Promise(() => {});                                         // a socket that never answers
+  };
+  const opts = { ...ENTITLED, cache, fetchImpl, now: c.now, waitUntil: b.waitUntil, refreshTimeoutMs: 20 };
+  await handleReference(new Request(URL_META), opts);
+  await b.settle();
+  c.advance(301);
+  hang = true;
+  assert.equal((await handleReference(new Request(URL_META), opts)).headers.get("x-ref-edge"), "stale");
+  await b.settle();                                                       // settles at the 20 ms timeout
+  assert.equal(aborted, 1, "the hung fetch was aborted");
+  assert.equal((await handleReference(new Request(URL_META), opts)).headers.get("x-ref-edge"), "stale");
+  assert.equal(calls, 3, "the key was released: the next stale read refreshed again");
+  await b.settle();
+});
+
+test("⛔ M1 through the routed Worker: encoded symbols are cached for the entitled only; gated ones for the paid class only; the passthrough never carries the directive",
+     { skip: worker ? false : `worker.js does not load under plain node here (${workerWhy})` }, async () => {
+  const member = await mint();
+  const paid = await mint({ g: "paid" });
+  const service = await mint({ ent: "service" });
+  const realFetch = globalThis.fetch;
+  const realCaches = globalThis.caches;
+  let originCalls = 0;
+  globalThis.caches = { default: memCache() };
+  globalThis.fetch = async (input, init) => {
+    originCalls += 1;
+    const req = input instanceof Request ? input : new Request(input, init);
+    const signedIn = (req.headers.get("cookie") || "").includes("uct_session");
+    return signedIn
+      ? new Response('{"paid":true}', { status: 200, headers: { "content-type": "application/json",
+                                                                "cache-control": "private, max-age=300, stale-while-revalidate=300" } })
+      : new Response('{"detail":"Not authenticated"}', { status: 401, headers: { "cache-control": "no-store" } });
+  };
+  const jobs = [];
+  try {
+    const env = { CHART_EDGE_SECRET: SECRET };
+    const ctx = { waitUntil: (p) => jobs.push(p) };
+    const get = (path, headers) => worker.fetch(new Request(`https://uctintelligence.com${path}`, { headers }), env, ctx);
+    for (const p of ["/api/ticker-meta/NASDAQ%3ABGIN", "/api/ticker-meta/%5EVIX"]) {
+      const fill = await get(p, { cookie: `uct_session=s; uct_chart_edge=${member}` });
+      assert.equal(fill.headers.get("x-ref-edge"), "miss-stored", p);
+      assert.equal(fill.headers.get("cache-control"), "private, max-age=300", p);      // never the directive
+      await Promise.all(jobs.splice(0));
+      assert.equal((await get(p, { cookie: `uct_chart_edge=${member}` })).headers.get("x-ref-edge"), "hit", p);
+      const anon = await get(p, {});
+      assert.equal(anon.headers.get("x-ref-edge"), "origin", p);
+      assert.equal(anon.status, 401, p);
+    }
+    const del = "/api/delisted/%5EVIX";
+    assert.equal((await get(del, { cookie: `uct_session=s; uct_chart_edge=${paid}` })).headers.get("x-ref-edge"), "miss-stored");
+    await Promise.all(jobs.splice(0));
+    assert.equal((await get(del, { cookie: `uct_chart_edge=${paid}` })).headers.get("x-ref-edge"), "hit");
+    for (const h of [{ cookie: `uct_chart_edge=${member}` }, { "x-chart-edge-token": service }, {}]) {
+      const r = await get(del, h);
+      assert.equal(r.headers.get("x-ref-edge"), "origin", JSON.stringify(Object.keys(h)));
+      assert.notEqual(await r.text(), '{"paid":true}');
+    }
+    // not a reference read, but under a reference prefix: untouched, less the edge-only directive
+    for (const p of ["/api/ticker-meta/" + "A".repeat(30), "/api/ticker-meta/batch", "/api/delisted/list"]) {
+      const r = await get(p, { cookie: "uct_session=s" });
+      assert.equal(r.headers.get("x-ref-edge"), null, p);
+      assert.equal(r.headers.get("cache-control"), "private, max-age=300", p);
+    }
+    assert.ok(originCalls > 0);
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.caches = realCaches;
+  }
+});

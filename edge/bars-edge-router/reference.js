@@ -72,11 +72,26 @@ export function referenceRouteOf(pathname) {
   if (typeof pathname !== "string") return null;
   for (const r of REFERENCE_ROUTES) {
     if (!pathname.startsWith(r.prefix)) continue;
-    const seg = pathname.slice(r.prefix.length);
-    if (!SYMBOL_SEGMENT_RE.test(seg) || NEVER.has(seg.toLowerCase())) return null;
-    return r;
+    return symbolOf(pathname, r) === null ? null : r;
   }
   return null;
+}
+
+/**
+ * The symbol a reference path names, DECODED (review of #4850, M1): the chart asks `encodeURIComponent(sym)`, so
+ * `NASDAQ:BGIN`, `^VIX` and `ES=F` arrive as `NASDAQ%3ABGIN`, `%5EVIX`, `ES%3DF`. Tested raw they failed the symbol
+ * test and were never a reference read at all. null when the segment is not one symbol (or not decodable).
+ */
+export function symbolOf(pathname, route) {
+  if (typeof pathname !== "string" || !route || !pathname.startsWith(route.prefix)) return null;
+  let seg;
+  try { seg = decodeURIComponent(pathname.slice(route.prefix.length)); } catch (_e) { return null; }
+  return SYMBOL_SEGMENT_RE.test(seg) && !NEVER.has(seg.toLowerCase()) ? seg : null;
+}
+
+/** Is `pathname` under a reference prefix at all (the Worker has the route), whether or not it is a reference read? */
+export function underReferencePrefix(pathname) {
+  return typeof pathname === "string" && REFERENCE_ROUTES.some((r) => pathname.startsWith(r.prefix));
 }
 
 /** The origin's keepable lifetime (s) from its Cache-Control, or 0 when it did not mark the answer keepable. */
@@ -107,9 +122,27 @@ export function forBrowser(cacheControl) {
  * can never be read under another (and never under the bare URL).
  */
 export function cacheKeyOf(url, route, gate) {
-  if (!route || !route.gate) return new Request(url.toString(), { method: "GET" });
-  return new Request(`${url.origin}/__ref-gate/${encodeURIComponent(String(gate))}${url.pathname}${url.search}`,
+  // ONE key per symbol however the request spelled it: the path rebuilt as `encodeURIComponent(symbol)` (a plain
+  // symbol's path is unchanged by this, so the keys stored before it stay readable)
+  const sym = symbolOf(url.pathname, route);
+  const path = sym === null ? url.pathname : `${route.prefix}${encodeURIComponent(sym)}`;
+  if (!route || !route.gate) return new Request(`${url.origin}${path}${url.search}`, { method: "GET" });
+  return new Request(`${url.origin}/__ref-gate/${encodeURIComponent(String(gate))}${path}${url.search}`,
                      { method: "GET" });
+}
+
+/**
+ * Anything else under a reference prefix (`/api/ticker-meta/batch`, a segment that is not one symbol): the origin's
+ * answer, untouched, except that the edge-only `stale-while-revalidate` never reaches a browser (defence in depth,
+ * review of #4850 M1: the routes' own handlers are the only ones that set it).
+ */
+export async function referencePassThrough(request, fetchImpl = fetch) {
+  const r = await fetchImpl(request);
+  const cc = r.headers.get("cache-control");
+  if (!cc || !/stale-while-revalidate/i.test(cc)) return r;
+  const res = new Response(r.body, r);
+  res.headers.set("Cache-Control", forBrowser(cc));
+  return res;
 }
 
 /**
@@ -125,6 +158,8 @@ export function browserCacheControl(originCC, ageS) {
 
 /** The background refreshes running in THIS isolate, by cache key: at most one per key. */
 const REFRESHING = new Set();
+/** (review of #4850, L3) A refresh gives up after this long (its fetch aborted), so its key is always released. */
+export const REFRESH_TIMEOUT_MS = 10_000;
 
 /** One origin read for this entitled request; stores the answer when the origin marked it keepable. */
 async function fillFrom(out, { key, route, cache, fetchImpl, now, waitUntil }) {
@@ -160,7 +195,8 @@ function readClass(c) {
  *   cache              the Cache API store (caches.default); a parameter so the rails can see it
  *   waitUntil(p)       ctx.waitUntil, so the store finishes after the answer is sent
  */
-export async function handleReference(request, { classify, strip, cache, waitUntil, fetchImpl = fetch, now = Date.now } = {}) {
+export async function handleReference(request, { classify, strip, cache, waitUntil, fetchImpl = fetch, now = Date.now,
+                                                 refreshTimeoutMs = REFRESH_TIMEOUT_MS } = {}) {
   const url = new URL(request.url);
   const route = referenceRouteOf(url.pathname);
   if (!ZONE_HOST_RE.test(url.hostname) || !route) {
@@ -217,8 +253,15 @@ export async function handleReference(request, { classify, strip, cache, waitUnt
       res.headers.set("X-Ref-Edge", "stale");
       if (!REFRESHING.has(key.url)) {
         REFRESHING.add(key.url);
-        const refresh = fillFrom(new Request(out), { ...fill, waitUntil: null })
-          .catch(() => {}).finally(() => REFRESHING.delete(key.url));
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        let timer = null;
+        const refresh = Promise.race([
+          fillFrom(new Request(out, ctl ? { signal: ctl.signal } : undefined), { ...fill, waitUntil: null }),
+          new Promise((_ok, fail) => {
+            timer = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (_e) { /* nothing to abort */ }
+                                       fail(new Error("refresh timed out")); }, refreshTimeoutMs);
+          }),
+        ]).catch(() => {}).finally(() => { clearTimeout(timer); REFRESHING.delete(key.url); });
         if (waitUntil) waitUntil(refresh);
       }
       return res;

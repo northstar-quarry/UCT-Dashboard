@@ -224,3 +224,23 @@ def test_with_the_flag_on_every_route_asks_for_its_own_window(monkeypatch):
     r = Response()
     delisted_router.delisted_one("NVDA", response=r, _user={"id": 1})
     assert _cc(r) == want(rc.DELISTED_S, rc.DELISTED_EDGE_STALE_S)
+
+
+def test_with_the_flag_on_the_two_follower_answers_ask_for_their_window_and_off_they_are_unchanged(monkeypatch):
+    """(review of #4850, L2) The followers answer these routes too (route_lanes.serve_split): same header as the leader."""
+    final = {"symbol": "NVDA", "list_date": "1999-01-22", "first_trade_date": "1999-01-22", "first_trade_final": True,
+             "history_from_first_trade": True}
+    monkeypatch.setattr(meta_router._ticker_ipo, "peek", lambda t: final)
+    monkeypatch.setattr(ssetf_router.ss, "_enabled", lambda: True)
+    monkeypatch.setattr(ssetf_router.ss, "read_family", lambda s: {"symbol": s, "long": ["NVDL"]})
+    for flag, ipo_cc, etf_cc in (
+            ("1", "private, max-age=%d, stale-while-revalidate=%d" % (rc.TICKER_IPO_FINAL_S, rc.TICKER_IPO_EDGE_STALE_S),
+             "private, max-age=%d, stale-while-revalidate=%d" % (rc.SINGLE_STOCK_ETFS_S, rc.SINGLE_STOCK_ETFS_EDGE_STALE_S)),
+            ("0", "private, max-age=%d" % rc.TICKER_IPO_FINAL_S, "private, max-age=%d" % rc.SINGLE_STOCK_ETFS_S)):
+        monkeypatch.setenv(rc.EDGE_SWR_SWITCH, flag)
+        r = Response()
+        assert meta_router.ticker_ipo_follower("NVDA", response=r) == final
+        assert _cc(r) == ipo_cc, flag
+        r = Response()
+        assert ssetf_router.ssetf_follower("NVDA", response=r, user={})["long"] == ["NVDL"]
+        assert _cc(r) == etf_cc, flag

@@ -133,7 +133,10 @@ Past F, inside F + S: served at once (`X-Ref-Edge: stale`) with `Cache-Control: 
 gets a positive browser lifetime), while ONE background refresh per key per isolate (`waitUntil`) asks the origin with
 this entitled member's session and stores the new copy. Past F + S: a miss. Only a read that may meet the fresh copy
 (same entitlement, same gate class, same `/__ref-gate/paid/` key) may meet the stale one, and only it starts a refresh.
-The directive is for this edge only: it is removed from every answer the Worker hands a browser. A copy stored before
+The directive is for this edge only: it is removed from every answer the Worker hands a browser, including anything
+else under a reference prefix that is not a reference read (`referencePassThrough`). An encoded symbol
+(`NASDAQ%3ABGIN`, `%5EVIX`) is decoded before the route test and keyed ONCE, as `encodeURIComponent(symbol)` (review of
+#4850 M1). A refresh is aborted after 10 s (`REFRESH_TIMEOUT_MS`), so its key is always released (L3). A copy stored before
 this change (no `x-ref-fresh-s`) is a hit until the Cache API drops it, as before.
 
 | Route | Origin stale window (reference_cache `*_EDGE_STALE_S`) | Worker `staleCapS` |
@@ -153,8 +156,12 @@ a member's `/api/ticker-meta/NVDA` still `hit`/`miss-stored`, `cache-control: pr
 `/api/ticker-meta/NVDA` more than 300 s after its last fill shows `X-Ref-Edge: stale` and `cache-control: private,
 max-age=0`; no browser-facing answer carries `stale-while-revalidate`. ⛔ Never set the flag while the Worker before this
 change is live: it passes the origin's Cache-Control through on a miss, so browsers would see the directive.
-**Undo:** set `REFERENCE_EDGE_SWR=0` (or unset) on web; the Worker may stay (no opt-in = no window). Full undo: then
-`npx wrangler@4.166.0 rollback <previous version id>`.
+**Undo (the real one, review of #4850 L1):** (1) set `REFERENCE_EDGE_SWR=0` (or unset) on web: new copies get no
+window, and the new Worker serves any copy still inside its window correctly (stale = `max-age=0`, refreshed). That alone
+is a complete undo; the Worker may stay. (2) Only if the Worker must ALSO go back: first wait out the longest window
+already stored, max(F + S) = 86400 + 604800 s (8 days, the IPO route) or purge those copies, THEN
+`npx wrangler@4.166.0 rollback <previous version id>`. Rolled back sooner, the previous Worker would keep serving a
+windowed copy as a plain `hit` (stale, never refreshed) until the Cache API drops it.
 
 **Rails:** `reference.test.mjs` (node --test; the routed-Worker case needs worker.js to load, which on a box
 without Vite-style extensionless resolution it skips and says so), `tests/test_edge_reference_reads.py`,
