@@ -313,7 +313,7 @@ def apply_day(obj: dict) -> dict:
     """Write one day's object into THIS store (see THE SHARE): the repaired high / low over the worker's own bar, where
     the two agree on open and close; then this store's keys of the day made the object's (a key only where its bar was
     taken or already held the repair). {"tickers", "rows", "unchanged", "skipped" (not held), "basis", "keys_removed"}."""
-    from api.services import bars_sqlite
+    from api.services import bars_corrections, bars_sqlite
     ymd = int(obj.get("ymd") or 0)
     st = {"ymd": ymd, "tickers": 0, "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "keys_removed": 0}
     keys: Dict[tuple, float] = {}
@@ -326,7 +326,10 @@ def apply_day(obj: dict) -> dict:
             ts = [int(r[0]) for r in rows]
             if not ts:
                 continue
-            held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
+            # (read-modify-write: our open, close and volume are written back) the rows AS STORED, never a correction
+            # the store's read door would lay over them (tests/test_bars_store_door.py RAW_REQUIRED)
+            with bars_corrections.raw_reads():
+                held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
             for r in rows:
                 h0 = held.get(int(r[0]))
                 if h0 is None or None in h0[1:5]:
