@@ -2835,6 +2835,12 @@ export const STRATEGY_VERDICTS = Object.freeze(['MATCH', 'DIVERGE', 'INCONCLUSIV
 const inSpan = (t, span) => !span || ((span.from === undefined || t >= span.from) && (span.to === undefined || t < span.to))
 const sameTick = (a, b, tick) => Math.abs(a - b) < tick / 2
 const sameCurrency = (a, b) => Math.abs(a - b) <= REL_TOL * Math.abs(b) || Math.abs(a - b) <= ABS_FLOOR_UNKNOWN_SCALE
+/** ⭐ W9-K1 (2026-12-11, owner-delegated ruling; docs/pine/evidence/2026-12-10-s1q-remainders-and-options/EVIDENCE.md
+ *  finding 1) — TradingView's report STORES A TRADE'S PROFIT AS A float32: s1q-w9-k1-comm-reverse lists 331.0237 for
+ *  332.40 - 1.37628 = 331.02372 (= `float32(331.02372)` printed shortest) and 144.12907 for 144.12908. So a trade's
+ *  profit agrees when it is the same number, or the same float32 (`Math.fround` both sides); every other currency
+ *  value keeps `sameCurrency`. */
+const sameTradeProfit = (a, b) => sameCurrency(a, b) || (Number.isFinite(a) && Number.isFinite(b) && Math.fround(a) === Math.fround(b))
 
 function barsDiffer(refBars, ourBars, span, tick) {
   if (!Array.isArray(refBars) || !Array.isArray(ourBars)) return 'bars are missing on a side'
@@ -2904,7 +2910,7 @@ function compareTrades(refTrades, ourTrades, tick) {
         !sameTick(o.entryPrice, r.entryPrice, tick) && 'entryPrice',
         !sameTick(o.exitPrice, r.exitPrice, tick) && 'exitPrice',
         o.qty !== r.qty && 'qty',
-        !sameCurrency(o.profit, r.profit) && 'profit',
+        !sameTradeProfit(o.profit, r.profit) && 'profit',
       ].find(Boolean)
       if (bad) return { verdict: 'DIVERGE', reason: `${bad} differs at ${r.entryTime}`, first: { time: r.entryTime, rule: ruleOf(r) } }
     }

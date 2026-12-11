@@ -125,12 +125,10 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, saved
     return () => clearInterval(iv)
   }, [ticketId, load])
 
-  useEffect(() => {
-    if (!ticketId) return undefined
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [ticketId, onClose])
+  // Escape closes the drawer. It is handled on the drawer itself (which takes focus when it opens), so it
+  // needs no page-wide listener and cannot close it while focus is somewhere else on the page.
+  const drawerRef = useRef(null)
+  useEffect(() => { if (ticketId) drawerRef.current?.focus() }, [ticketId])
 
   async function setField(patch) {
     const t = thread.ticket
@@ -179,7 +177,8 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, saved
   return (
     <>
       <div className={s.backdrop} onClick={onClose} />
-      <aside className={`uct-sig ${s.drawer}`} role="dialog" aria-modal="true" aria-label="Conversation">
+      <aside ref={drawerRef} tabIndex={-1} className={`uct-sig ${s.drawer}`} role="dialog" aria-modal="true" aria-label="Conversation"
+        onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
         <div className={s.drawerHead}>
           <span className={s.drawerKicker}>Conversation</span>
           <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Close"><UIcon name="x" size={14} gold={false} /></button>

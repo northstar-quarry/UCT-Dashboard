@@ -61,6 +61,9 @@ export function tickerChartCapture(sym, nowMs = Date.now()) {
   return { symbol: sym, tf: TICKER_CAPTURE_TF, to: Math.floor(nowMs / 1000) }
 }
 
+/** How long a finger stays on a ticker before it reads as a press and not a scroll (`longPressProps` onRest). */
+export const FINGER_REST_MS = 80
+
 export function useTickerActions() {
   const [menu, setMenu] = useState(null) // { sym, x, y }
   const [alertForm, setAlertForm] = useState(null) // { sym }
@@ -72,7 +75,11 @@ export function useTickerActions() {
   const lpTimer = useRef(null)
   const lpStart = useRef({ x: 0, y: 0 })
   const lpFiredAt = useRef(0)
-  const clearLp = () => { if (lpTimer.current) { clearTimeout(lpTimer.current); lpTimer.current = null } }
+  const restTimer = useRef(null)   // (longPressProps `onRest`; it ends wherever the long press does)
+  const clearLp = () => {
+    if (restTimer.current) { clearTimeout(restTimer.current); restTimer.current = null }
+    if (lpTimer.current) { clearTimeout(lpTimer.current); lpTimer.current = null }
+  }
 
   function openMenu(e, sym) {
     e.preventDefault?.()
@@ -86,13 +93,15 @@ export function useTickerActions() {
 
   // Spread onto any ticker element to get touch long-press + desktop right-click.
   //   <span {...longPressProps(sym)} onContextMenu={e => openMenu(e, sym)}>…
-  function longPressProps(sym) {
+  // `onRest`: called once a finger has stayed put for FINGER_REST_MS (a tap under way, not the start of a scroll).
+  function longPressProps(sym, onRest = null) {
     return {
       onContextMenu: (e) => openMenu(e, sym),
       onPointerDown: (e) => {
         if (e.pointerType === 'mouse') return
         lpStart.current = { x: e.clientX, y: e.clientY }
         clearLp()
+        if (onRest) restTimer.current = setTimeout(() => { restTimer.current = null; onRest() }, FINGER_REST_MS)
         lpTimer.current = setTimeout(() => {
           try { navigator.vibrate?.(10) } catch { /* noop */ }
           lpFiredAt.current = e.timeStamp || performance.now()

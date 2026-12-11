@@ -57,11 +57,14 @@ PICTURE_FIDELITY_RULE = (
     "colour changes with which line is on top (or with the trend), compute that colour per bar, and a ribbon of several "
     "lines fills each gap between neighbours in its own colour. (b) A series the picture labels with a higher timeframe "
     "(a weekly, a 4h, 'MTF', 'HTF') is READ on that timeframe (JavaScript `bar.tf` / `bar.symbol(t, src, tf)` with the "
-    "code in `timeframes`; Pine `request.security`), never recomputed on the chart's own bars. (c) A divergence is a "
+    "code in `timeframes`; Pine `request.security`), never recomputed on the chart's own bars; a timeframe the "
+    "picture names that is not above THIS chart's own is read from the chart's own bars (or the nearest higher one) "
+    "and the reply says which. (c) A divergence is a "
     "segment from one pivot to the next on the oscillator (and, when the picture shows it, on price), drawn where "
     "price and the oscillator disagree, with its small label at the second pivot's bar. (d) Every label and box text "
     "sits at the bar it describes (a pivot's bar; a box's text at its middle bar), never at a fixed or first bar. "
-    "(e) A table keeps the picture's look: each cell's background and text colour as shown. (f) Build ONLY the parts "
+    "(e) A table keeps the picture's look: each cell's background and text colour as shown, written with one small "
+    "cell helper so the table code stays short. (f) Build ONLY the parts "
     "the picture shows (and what the member asked for): never add signals, markers, labels or tables the picture does "
     "not show")
 
@@ -183,6 +186,44 @@ def extra_findings(source: Any, words: Any, plan: Any) -> List[str]:
         if rx.search(text):
             out.append(f"it draws {kind}s the picture does not show: remove them")
     return out
+
+
+#: ⭐⭐ (2026-12-10, picture round 5) BOTH SIDES OF A PAIR. Graded builds drew bearish divergences only, or one zone
+#: colour. A CHECK, not a rule (round 4 measured that rule text alone does not change builds): a build with a branch for
+#: one side of these pairs, or a picture whose parts name both sides, must have both sides' branches in its source
+_SIDES = ((r"\bbull", r"\bbear", "bullish", "bearish"), (r"\bdemand", r"\bsupply", "demand", "supply"),
+          (r"\bbuy", r"\bsell", "buy", "sell"))
+#: the member asked for one side only ("only the bullish ones", "just bearish divergences")
+_ONE_SIDE_ASKED = re.compile(r"\b(?:only|just)\s+(?:the\s+)?(?:bull|bear|buy|sell|demand|supply|long|short)", re.I)
+
+
+def symmetry_findings(source: Any, words: Any = "", plan: Any = None) -> List[str]:
+    """One side of a bull / bear (demand / supply, buy / sell) pair built without the other, when the build has one
+    side's branch or the picture's parts (`read_parts`) name both; never when the member asked for one side only."""
+    text = str(source or "")
+    if not text or _ONE_SIDE_ASKED.search(str(words or "")):
+        return []
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    shown = " ".join(str(p.get("part") or "") for p in parts or [] if isinstance(p, Mapping))
+    out = []
+    for a, b, an, bn in _SIDES:
+        has_a, has_b = bool(re.search(a, text, re.I)), bool(re.search(b, text, re.I))
+        both_shown = bool(re.search(a, shown, re.I)) and bool(re.search(b, shown, re.I))
+        if has_a == has_b and not (both_shown and not has_a):
+            continue
+        if has_a or has_b:
+            there, missing = (an, bn) if has_a else (bn, an)
+            out.append(f"it builds the {there} side but never the {missing} side: draw both, each in its own colour")
+        elif bool(_UP.search(text)) != bool(_DOWN.search(text)):
+            # the picture names both and the script names neither: its own up / down words must still come in pairs
+            out.append(f"the picture shows both {an} and {bn} sides and the script builds only one direction: draw "
+                       f"both, each in its own colour")
+    return out
+
+
+#: a script's own words for the two directions, read when it names neither side of a pair the picture shows
+_UP = re.compile(r"\b(?:up|long|pos)", re.I)
+_DOWN = re.compile(r"\b(?:down|dn|short|neg)", re.I)
 
 
 def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
@@ -367,6 +408,26 @@ def with_not_held(result: Any, plan: Any) -> Any:
         if line in said:
             return result
         said = f"{said} {line}".strip()
+        env = result.get("envelope")
+        return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001
+        return result
+
+
+#: ⭐⭐ (2026-12-11) GRACEFUL DEGRADATION: a picture the door cannot read (the vision reader is off, or the picture fails
+#: the reader's own gates) never refuses the turn. The turn is built from the member's words, and the reply says so.
+PICTURE_UNREAD_LINE = "UCT could not read the picture, so this is built from your words alone."
+
+
+def with_picture_unread(result: Any) -> Any:
+    """The turn's answer with `PICTURE_UNREAD_LINE` added to its reply (and its envelope's), once. Never raises."""
+    try:
+        if not isinstance(result, Mapping):
+            return result
+        said = str(result.get("reply") or "")
+        if PICTURE_UNREAD_LINE in said:
+            return result
+        said = f"{said} {PICTURE_UNREAD_LINE}".strip()
         env = result.get("envelope")
         return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
     except Exception:                              # noqa: BLE001

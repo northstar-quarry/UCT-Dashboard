@@ -445,6 +445,17 @@
  *  statement popped a value no one pushed ("the program left -1 value(s) on the stack", census, equal-highs-and-lows).
  *  A call that reads the result refuses by name; `l.copy()` keeps its value. Rail:
  *  runtime/__tests__/voidDrawingMethodEnd.test.js. */
+/** NUMBER PENDING = (fix/line-new-chart-point) `line.new(first_point, second_point, xloc, …)` OVER TWO `chart.point`s
+ *  DRAWS: the runtime lane lowers it to the coordinate overload over the points' `index` (`time` under `xloc.bar_time`)
+ *  and `price`, named or positional. The points reached `x1` as records and the run stopped on its last bar
+ *  ("`line.new`: `x1` takes a number"), nothing drawn (census, triangle-pattern-breakout). A point written as an
+ *  expression, a point paired with a number, and an `xloc` not spelled as a constant refuse by name at build.
+ *  Rail: runtime/__tests__/lineNewChartPoint.test.js. */
+/** NUMBER PENDING = (fix/array-new-na-size) `array.new<T>(na)` IS AN EMPTY ARRAY: witnessed by
+ *  `candlestick-patterns-on-backtest-rddt-1d-2026-11-15` (an `na`-sized string array pushed into and drawn from table
+ *  column 0, no leading `na` cell). It stopped the run ("a size is a whole number of elements, got NaN"). An `na` size
+ *  with an initial value, negative / fractional sizes and `matrix.new`'s `na` counts still stop by name.
+ *  Rail: runtime/__tests__/arrayNewNaSize.test.js. */
 /** NUMBER PENDING = (RULING-0927 r3; feat/ruling-0927-time-defaults) `input.time` DEFAULTS IN EVERY WITNESSED FORM SERVE:
  *  `"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"` (no zone = GMT+0, not the exchange's),
  *  `"D MMM YYYY hh:mm[:ss] +hhmm"` / `+hmm`, `"… GMT±h"` (natural sign), and a literal ms count (the 2026-12-10 captures,
@@ -452,7 +463,38 @@
  *  ⛔ `timestamp(timezone, y, m, d, …)` (engine 84's `"UTC"`/`"GMT"` carve-out included) is REFUSED now: TradingView does
  *  not compile it as a default (the tzarg witness). `confirm = true` stays refused. Rail:
  *  vendorHarness/vendorHarness.ruling0927r3TimeDefaults.test.js. */
-export const SCRIPT_ENGINE_VERSION = 104
+/** NUMBER PENDING = (fix/runtime-state-other-symbol) ANOTHER SYMBOL ON A RUNTIME DOCUMENT'S OWN PANE: the runtime document
+ *  carries the host translation's spelling table (`meta.otherSymbols`), the chart fetches by it, and the run reads it by
+ *  the host's rules; it was declined `runtime:request` ("not handed yet"). And `s[k]` / `(s * 2)[k]` of a name bound to
+ *  another symbol's request is the run's committed series: it took the columnar path and read `na` on every bar, drawn,
+ *  nothing said. Rail: builder/memberPane/runtimeOtherSymbolState.test.js. */
+/** NUMBER PENDING = (RULING-0927 spellings; feat/ruling-0927-spellings) MORE `input.time` DEFAULT SPELLINGS SERVE, each
+ *  read as TradingView read it (`docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`, 12 captures): a WEST
+ *  numeric offset (`"D MMM YYYY hh:mm[:ss] -0400"`, `-400`, `-0530`), ISO with a space or `T` and no zone (GMT+0, seconds
+ *  kept) and ISO `T` with a `±hh:mm` offset. An ISO `Z` suffix is a TradingView compile error and refuses with that
+ *  witness. Rail: vendorHarness/vendorHarness.ruling0927Spellings.test.js. */
+/** NUMBER PENDING = (feat/bgcolor-state) A `bgcolor` WHOSE COLOUR READS `var` / `:=` STATE IS READ FROM THE PER-BAR RUN on a
+ *  host document too (DIV-4's barcolor route, `memberPaneDefinition.js::runtimeReadPaints`): a Pine v5 / v6 bgcolor with
+ *  no `transp` (its colour, alpha included, is the whole answer); one with `transp` or a v4 default transparency stays
+ *  withheld by name. Graded on TradingView, vw-bgcolor-state RDDT / SPY 1D (#4803: B1 var flag red from bar 0, B2
+ *  computed transparency alpha 82/61/41/20 on bars 0-3, B3 := latch), every bar of the runtime document a member gets.
+ *  Rails: vendorHarness/vendorHarness.bgStatePaints.test.js, ast/bgStateRunColour.test.js. */
+/** NUMBER PENDING = (feat/time-session-iana-zone) THREE SYMBOL / CLOCK NAMES NOW READ FROM WITNESSES:
+ *  `time(tf, session, zone)` takes a zone that keeps ONE offset (bare "UTC"/"GMT"/"Etc/UTC", and an IANA zone the database
+ *  holds at one offset 1970-2100: Asia/Tokyo, Asia/Kolkata); `syminfo.type` settles by the symbol's class from Q-RS4 rows
+ *  (Stock -> "stock", ETF -> "fund"; any other class refused by name); `session.isfirstbar` is the `sessionfirst` column
+ *  (Q-BI-SFB, SPY 5 extended and SPY 1D graded every bar). Scripts that refused these now translate. */
+/** 105 = (feat/mk-look-markers; the MK-LOOK pin lands, design rule 7) A STRATEGY'S TRADE MARKERS ARE DRAWN AS TRADINGVIEW
+ *  DRAWS THEM: one marker per filled order (a reversal one order, the summed size), entry buy #2962FF / entry sell #FF1744 /
+ *  every exit #D500F9, the tip 11 px off the bar's low / high, a 5 px fill-price triangle, 10 x 15 px arrows and 12 px text,
+ *  an exit's 2 px base bar, orders on one bar and side stacked (61 px for an exit), the size line on top above the bar,
+ *  the text hidden when crowded (bar spacing < 10 and 20 px per marker > the pane); `strategy.close` / `close_all` read
+ *  `Close entry(s) order <id>` / `Close position order`. Pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers graded
+ *  equal; `brokerPins.json` MK-LOOK, lock entry 105); the look is `tradeMarkerPaint.js`, its rails
+ *  `vendorHarness/mkLookMarkers.test.js`. RULING D12c: a Pine v4 strategy that states neither margin runs at margin 0
+ *  (16 of 16 shapes read back 0 / 0; s1b-v4-margin-g1/g3/g4/g5 and w9-q-s1b-v4-shape-d now MATCH); one margin stated alone
+ *  stays refused. W9-K1: a trade's report profit is compared at float32 precision (TradingView stores it so). */
+export const SCRIPT_ENGINE_VERSION = 105
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

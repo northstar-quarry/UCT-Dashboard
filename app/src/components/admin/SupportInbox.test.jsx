@@ -77,6 +77,13 @@ describe('a conversation', () => {
     expect(within(d).getByText('1 other conversation')).toBeInTheDocument()
   })
 
+  it('the drawer takes focus when it opens and Escape closes it', async () => {
+    const d = await openIt()
+    await waitFor(() => expect(document.activeElement).toBe(d))
+    fireEvent.keyDown(within(d).getByText('Chart froze', { selector: 'h2, h3, div' }), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Conversation' })).toBeNull())
+  })
+
   it('an internal note posts as a note; a saved reply fills in the first name; send and resolve', async () => {
     const d = await openIt()
     await within(d).findByText('Try now')

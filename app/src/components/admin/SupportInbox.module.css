@@ -94,6 +94,7 @@
 
 /* drawer */
 .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); z-index: 499; }
+.drawer:focus { outline: none; }
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: 560px; max-width: 100vw; z-index: 500; display: flex; flex-direction: column;
   background: var(--set-panel); border-left: 1px solid var(--set-edge); box-shadow: var(--set-shadow-window);

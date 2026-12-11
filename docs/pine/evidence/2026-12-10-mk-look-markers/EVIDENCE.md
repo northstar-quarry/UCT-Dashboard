@@ -78,3 +78,6 @@ The rules, from the numbers and the view's own code:
 | MK-H-SIZE `small` | fixed pixels: 10 x 15 px arrow, 12 px text | **contradicted** (no label size) |
 
 Not covered: the label colour on a dark background; limit and stop entries; sizes over 1500.
+
+Today's grade: `w9-mk1-markers-rddt-1d-2026-12-10` MATCH step 8 (as the 2026-11-16 capture); the two `mk-look`
+captures are fact captures (gradeMethod none: INCONCLUSIVE by design, they exist for `provenance.markers`).

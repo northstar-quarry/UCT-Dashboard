@@ -224,7 +224,7 @@ def test_a_lost_feed_changes_nothing_in_the_record_itself(monkeypatch):
     monkeypatch.setattr(ei, "_quarters_from_estimates", lambda s, c: {})
     monkeypatch.setattr(ei, "_forward_quarters", lambda *a: [])
     monkeypatch.setattr(ei, "_reporting_currency", lambda s: "USD")
-    monkeypatch.setattr(annual_financials, "get_annual_financials", lambda s: [])
+    monkeypatch.setattr(annual_financials, "get_annual_financials", lambda s, **kw: [])
     monkeypatch.setattr(earnings_reaction, "reaction_for", lambda *a: None)
     monkeypatch.setattr(earnings_table, "_next_report_date", lambda s: None)
     good = {**COST, "fiscal_quarter": 3, "report_date": "2026-10-24", "period_end": "2026-09-30"}
@@ -233,7 +233,7 @@ def test_a_lost_feed_changes_nothing_in_the_record_itself(monkeypatch):
     top = out["quarters"][0]
     assert (top["fiscal_year"], top["fiscal_quarter"]) == (2026, 3)
     assert (top["eps_actual"], top["revenue_actual"], top["eps_basis"]) == (6.6, 95723e6, "consensus_comparable")
-    assert out["annual"]["reported"] == [{"fiscal_year": 2025}]
+    assert [r["fiscal_year"] for r in out["annual"]["reported"]] == [2025]
     assert out["meta"]["quarters_held"] == 1
 
 
@@ -309,5 +309,75 @@ def test_the_route_answers_only_what_is_newer():
     at = time.time()
     el._mark("AAA", at)
     c = TestClient(app)
-    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}}
-    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}}
+    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}, "flash": {}}
+    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}, "flash": {}}
+
+
+# ── how fresh ───────────────────────────────────────────────────────────────
+def _fresh_day():
+    return el._days(AT)[0].isoformat()
+
+
+def test_the_time_from_the_vendor_to_the_record_is_kept(night, monkeypatch):
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(el.time, "time", lambda: clock["t"])
+    night["next"] = None                                    # the first rebuild does not catch it
+    snap.put(ei._KIND, "AAA", record(q(2026, 2, "2026-01-01", 1.0)), 900)
+    el.tick(AT)
+    f = el.freshness(_fresh_day())
+    assert (f["reports"], f["not_caught"], f["over_5m"]) == (1, 1, 0) and "median_s" not in f
+    clock["t"] = 1420.0                                     # seven minutes on, the vendor's feed lands
+    night["next"] = record(q(2026, 3, TODAY, 1.5, revenue_actual=200.0), at=1420.0)
+    el._tries["AAA"]["next"] = 0
+    el.tick(AT)
+    f = el.freshness(_fresh_day())
+    assert (f["reports"], f["not_caught"], f["over_5m"], f["median_s"], f["max_s"]) == (1, 0, 1, 420, 420)
+    clock["t"] = 9999.0                                     # a later tick moves neither time
+    el.tick(AT)
+    assert el.freshness(_fresh_day())["max_s"] == 420
+
+
+def test_a_report_the_record_already_shows_counts_as_caught_at_once(night):
+    snap.put(ei._KIND, "AAA", record(q(2026, 3, TODAY, 1.5, revenue_actual=200.0)), 900)
+    el.tick(AT)
+    f = el.freshness(_fresh_day())
+    assert (f["reports"], f["not_caught"], f["median_s"]) == (1, 0, 0) and not night["built"]
+
+
+def test_a_company_we_do_not_cover_is_not_counted(night):
+    night["rows"] = [{**ROW, "symbol": "7203.T"}]
+    el.tick(AT)
+    assert el.freshness(_fresh_day())["reports"] == 0
+
+
+def test_past_the_tick_bound_the_rest_are_still_counted(night, monkeypatch):
+    from api.services import earnings_pack
+    syms = [f"S{i}" for i in range(30)]
+    monkeypatch.setattr(earnings_pack, "universe", lambda: syms)
+    night["rows"] = [{**ROW, "symbol": s} for s in syms]
+    night["next"] = None                                    # the rebuilt stay behind
+    for s in syms[25:]:                                     # the last five already show the report
+        snap.put(ei._KIND, s, record(q(2026, 3, TODAY, 1.5, revenue_actual=200.0)), 900)
+    el.tick(AT)
+    f = el.freshness(_fresh_day())
+    assert (f["reports"], f["not_caught"]) == (30, 25)
+# ── the report-night board ──────────────────────────────────────────────────
+def test_the_board_joins_the_newswire_the_vendor_and_the_table():
+    from api.services import earnings_flash as ef
+    day = "2026-12-10"
+    t0 = datetime(2026, 12, 10, 16, 5, tzinfo=el._ET).timestamp()
+    snap.put(el._FRESH, day, {"AAA": [t0, t0 + 60], "BBB": [t0 + 120, t0 + 520], "CCC": [t0 + 30, None]}, 900)
+    snap.put(ef._KIND, ef._KEY, {"AAA": {"at": t0 - 600, "q": {}}, "DDD": {"at": t0 - 60, "q": {}},
+                                 "OLD": {"at": t0 - 86400, "q": {}}}, 900)
+    b = el.board(day)
+    assert b["reports"] == 4 and set(b["late"]) == {"BBB", "CCC"}
+    rows = {r["symbol"]: r for r in b["rows"]}
+    assert rows["AAA"] == {"symbol": "AAA", "newswire": "15:55:00", "vendor": "16:05:00", "table": "16:06:00",
+                           "lag_s": 60, "late": False}
+    assert rows["BBB"]["lag_s"] == 400 and rows["CCC"]["table"] is None
+    assert rows["DDD"] == {"symbol": "DDD", "newswire": "16:04:00", "vendor": None, "table": None, "lag_s": None, "late": False}
+    assert [r["symbol"] for r in b["rows"]][:2] == ["BBB", "CCC"]          # latest vendor time first
+
+
+def test_an_empty_night_is_an_empty_board():
+    assert el.board("2026-12-10") == {"day": "2026-12-10", "reports": 0, "late": [], "rows": []}

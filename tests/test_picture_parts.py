@@ -375,7 +375,7 @@ def test_a_kind_the_picture_does_not_show_is_an_extra(source, words, kinds, extr
 
 def test_an_added_part_costs_the_one_repair(conv, clean_env, model, vision_on, lane):
     band = {"parts": [{"part": "trend ribbon", "kind": "band"}], "not_held": [], "timeframes": ["D"]}
-    added = ("indicator({ name: 'Ribbon', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: ['D'], outputs: {"
+    added = ("indicator({ name: 'Ribbon', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [], outputs: {"
              " a: { type: 'line' }, b: { type: 'line' }, buy: { type: 'marker', position: 'below' } },"
              " compute(bar) { return { a: bar.ta.ema(bar.close, 8), b: bar.ta.ema(bar.close, 21), buy: false } } })")
     client = model([js_writes(added, [{"part": "trend ribbon", "kind": "band", "drawn": True}]),
@@ -390,3 +390,218 @@ def test_a_timeframe_read_must_be_declared():
     assert "timeframe M" in sjs.reads_problem(src)
     assert sjs.reads_problem(src.replace("['W']", "['W', 'M']")) is None
     assert "timeframe W" in sjs.reads_problem("indicator({ timeframes: [], symbols: ['SPY'] }); bar.symbol(s, 'close', 'W')")
+
+
+@pytest.mark.parametrize("tf,declared,problem", [
+    ("D", "['60', '240', 'D']", True), ("D", "['W', 'M']", False), ("60", "['240', 'D']", False),
+    ("60", "['60']", True), ("D", "[]", False), (None, "['60']", False),
+])
+def test_a_timeframe_not_above_the_charts_own_is_sent_back(tf, declared, problem):
+    src = f"indicator({{ symbols: [], timeframes: {declared} }})"
+    chart = {"sym": "AAPL", "tf": tf} if tf else None
+    got = sjs.timeframe_problem(src, chart)
+    assert bool(got) is problem
+    if problem:
+        assert "not above this chart's own timeframe" in got
+
+
+def test_the_fidelity_rule_keeps_tables_short_and_timeframes_readable():
+    assert "cell helper" in pp.PICTURE_FIDELITY_RULE and "not above THIS chart's own" in pp.PICTURE_FIDELITY_RULE
+
+
+def test_a_build_reading_a_timeframe_below_the_chart_is_sent_back_before_it_ships(conv, clean_env, model, vision_on,
+                                                                                 lane):
+    low = ("indicator({ name: 'Grid', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: ['60'], outputs: {"
+           " a: { type: 'line' } }, compute(bar) { return { a: bar.tf('60', 'close') } } })")
+    client = model([js_writes(low, [GAP]), js_writes(ENDED, [GAP])], plan=ZONES)
+    r = ask(conv, image=PICTURE)
+    assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
+    assert "not above this chart's own timeframe" in str(client.calls[1]["messages"])
+
+
+# ── round 5: render and compare; both sides of a pair ──
+
+from api.services import picture_compare as pc  # noqa: E402
+from api.services import picture_render as prender  # noqa: E402
+
+
+@pytest.mark.parametrize("source,words,found", [
+    ("const bullColor = '#0f0'; if (bullish) bar.box(...)", "recreate", True),
+    ("const bullColor = '#0f0'; const bearColor = '#f00'", "recreate", False),
+    ("const bullColor = '#0f0'", "only the bullish ones", False),
+    ("const bullColor = '#0f0'", "just recreate this", True),
+    ("const bearColor = '#f00'", "recreate", True),
+    ("outputs: { buy: { type: 'marker' } }", "recreate", True),
+    ("outputs: { buy: { type: 'marker' }, sell: { type: 'marker' } }", "recreate", False),
+    ("plot(ta.ema(close, 20))", "recreate", False),
+])
+def test_one_side_of_a_pair_is_a_finding(source, words, found):
+    assert bool(pp.symmetry_findings(source, words)) is found
+
+
+def test_a_run_is_drawn_as_a_png():
+    bars = sjs._probe_bars(200)
+    meta = {"pane": "price", "outputs": {
+        "a": {"type": "line", "color": "#2962ff"}, "b": {"type": "line", "color": "#ff9800"},
+        "band": {"type": "fill", "between": ["a", "b"], "color": "#26a69a33"},
+        "up": {"type": "marker", "position": "below", "shape": "triangleUp", "color": "#00ff00"}}}
+    cols = {"a": [b["c"] * 1.01 for b in bars], "b": [b["c"] * 0.99 for b in bars], "band": [b["c"] for b in bars],
+            "band__color": [3422552319] * len(bars), "up": [i % 9 == 0 for i in range(len(bars))]}
+    drawings = [{"kind": "box", "props": {"left": 150, "right": 160, "top": 1100, "bottom": 1050, "bgcolor": "#FF000033"}},
+                {"kind": "label", "props": {"x": 170, "y": 1100, "text": "HH", "color": "#FF0000"}},
+                {"kind": "table", "props": {"position": "top_right"},
+                 "cells": [{"row": 0, "col": 0, "props": {"text": "x", "bgcolor": "#123456"}}]}]
+    png = prender.render_png(bars, meta, cols, drawings)
+    assert png and png[:4] == b"\x89PNG"
+    assert prender.render_png([], meta, cols, drawings) is None
+    assert prender._hex(3422552319)[:3] == (1.0, 0.0, 0.0) and abs(prender._hex(3422552319)[3] - 0x33 / 255) < 1e-9
+
+
+def test_the_compare_is_flagged_bounded_and_says_its_differences(conv, clean_env, model, monkeypatch):
+    client = model([])
+    client.compares = [{"differences": ["the fill should turn red when the fast line is below"], "score": 40}]
+    monkeypatch.setattr(pc, "_render", lambda result, chart: (b"\x89PNG fake", True))
+    trace = {}
+    got = pc.compare(PICTURE, {"turn": "js"}, CHART, user_id="u1", cap_usd=5.0, calls=[], trace=trace)
+    assert got == {"differences": ["the fill should turn red when the fast line is below"], "score": 40}
+    sent = client.compare_calls[0]["messages"][0]["content"]
+    assert [c["type"] for c in sent] == ["image", "image", "text"] and sent[1]["source"]["media_type"] == "image/png"
+    assert sent[0]["source"]["data"] == PICTURE["data"] and pc.NO_COLOURS not in sent[2]["text"]
+    assert trace["picture_compare"][0]["score"] == 40
+    assert "fill should turn red" in pc.findings(got)[0] and pc.findings(None) == []
+    monkeypatch.setenv(pc.FLAG, "0")
+    assert pc.compare(PICTURE, {"turn": "js"}, CHART, user_id="u1", cap_usd=5.0, calls=[], trace={}) is None
+    monkeypatch.setenv(pc.FLAG, "1")
+    monkeypatch.setattr(dc, "turn_seconds_left", lambda: pc.MIN_LEFT_S - 1)
+    t2 = {}
+    assert pc.compare(PICTURE, {"turn": "js"}, CHART, user_id="u1", cap_usd=5.0, calls=[], trace=t2) is None
+    assert t2["picture_compare_skipped"] == "time" and len(client.compare_calls) == 1
+
+
+def _review(monkeypatch, scores):
+    seq = list(scores)
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    first = {"ok": True, "turn": "js", "script": {"source": ENDED, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
+    second = {"ok": True, "turn": "js", "script": {"source": ENDED + " // v2", "name": "Gaps"}, "parts": [GAP],
+              "reply": "Gaps v2."}
+    notes, trace = [], {}
+    out = dc.picture_review(first, "recreate this", lambda note, prior: (notes.append(note), second)[1], trace=trace,
+                            compare=lambda built: seq.pop(0) if seq else None)
+    return out, notes, trace
+
+
+def test_the_differences_go_to_the_one_repair_and_the_better_build_is_kept(monkeypatch):
+    out, notes, trace = _review(monkeypatch, [{"differences": ["labels sit at the first bar"], "score": 40},
+                                              {"differences": [], "score": 70}])
+    assert "labels sit at the first bar" in notes[0] and out["reply"].startswith("Gaps v2")
+    assert trace["picture_repair"]["kept"] is True and trace["picture_repair"]["compared"] is True
+    out, notes, trace = _review(monkeypatch, [{"differences": ["labels sit at the first bar"], "score": 60},
+                                              {"differences": ["worse"], "score": 30}])
+    assert out["reply"].startswith("Gaps.") and trace["picture_repair"]["kept"] is False
+    out, notes, trace = _review(monkeypatch, [])
+    assert notes == [] and "picture_repair" not in trace
+
+
+def test_a_picture_showing_both_sides_checks_the_scripts_own_direction_words():
+    both = {"parts": [{"part": "bullish divergence lines", "kind": "segment"},
+                      {"part": "bearish divergence lines", "kind": "segment"}]}
+    assert "only one direction" in pp.symmetry_findings("const upCol = '#0f0'", "recreate", both)[0]
+    assert pp.symmetry_findings("const upCol = '#0f0', dnCol = '#f00'", "recreate", both) == []
+    assert pp.symmetry_findings("const upCol = '#0f0'", "recreate") == []          # nothing shown, nothing named
+    assert pp.symmetry_findings("const upCol = '#0f0'", "only the bullish ones", both) == []
+
+
+def test_the_one_repair_carries_the_missing_side(monkeypatch):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    one = ENDED.replace("'#26a69a'", "bullColor")
+    first = {"ok": True, "turn": "js", "script": {"source": one, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
+    notes, trace = [], {}
+    dc.picture_review(first, "recreate this", lambda note, prior: (notes.append(note), first)[1], trace=trace)
+    assert "never the bearish side" in notes[0] and trace["picture_repair"]["sides"] == 1
+
+
+def test_no_compare_is_made_when_its_repair_would_not_fit(monkeypatch):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    made = []
+    first = {"ok": True, "turn": "js", "script": {"source": ENDED, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
+    dc.picture_review(first, "recreate this", lambda note, prior: first, trace={},
+                      compare=lambda built: made.append(built))
+    assert made == []
+
+
+def test_a_pine_build_is_rendered_through_the_door_verify_engine(monkeypatch):
+    from api.services import door_self_verify as dsv
+    from api.services import door_verify_engine as dve
+    bars = sjs._probe_bars(120)
+    asked = []
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: bars)
+    monkeypatch.setattr(dve, "available", lambda: True)
+    monkeypatch.setattr(dve, "run", lambda req: (asked.append(req), {
+        "ok": True, "meta": {"pane": "pane", "outputs": {"rsi": {"type": "line"}, "ob#0": {"type": "hline", "price": 70}}},
+        "columns": {"rsi": [50.0] * len(bars)}})[1])
+    built = {"turn": "script", "script": {"pine": "//@version=6\nindicator('x')\nplot(ta.rsi(close, 14))"}}
+    run = pc._run(built, CHART)
+    assert asked[0]["lane"] == "pine" and asked[0]["source"].startswith("//@version") and asked[0]["cut"] == 0
+    assert run["meta"]["pane"] == "own" and run["colours"] is False and run["drawings"] is None
+    png, colours = pc._render(built, CHART)
+    assert png[:4] == b"\x89PNG" and colours is False
+    assert pc._run(built, None) is None                                         # no chart: the chart door has no bars
+    boxes = {"turn": "script", "script": {"pine": built["script"]["pine"] + "\nbox.new(bar_index, high, bar_index, low)"}}
+    assert pc._run(boxes, CHART) is None and len(asked) == 2                    # drawings it cannot place: not drawn
+    monkeypatch.setattr(dve, "run", lambda req: {"ok": False, "skip": "runtime-lane"})
+    assert pc._render(built, CHART) is None
+
+
+def test_a_pine_render_tells_the_comparer_its_colours_are_placeholders(conv, clean_env, model, monkeypatch):
+    client = model([])
+    monkeypatch.setattr(pc, "_render", lambda result, chart: (b"\x89PNG fake", False))
+    pc.compare(PICTURE, {"turn": "script"}, CHART, user_id="u1", cap_usd=5.0, calls=[], trace={})
+    assert pc.NO_COLOURS in client.compare_calls[0]["messages"][0]["content"][2]["text"]
+
+
+def test_a_javascript_build_is_run_in_the_sandbox_with_its_drawings():
+    src = ("indicator({ name: 'Z', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [], outputs: {"
+           " a: { type: 'line', color: '#2962ff' } }, compute(bar) { bar.box('z', Math.max(0, bar.index - 3), bar.high,"
+           " bar.index, bar.low, { bgcolor: '#26a69a33' }); return { a: bar.close } } })")
+    run = pc._run({"turn": "js", "script": {"source": src}}, None)
+    assert run["colours"] is True and run["drawings"] and run["drawings"][0]["kind"] == "box"
+    assert len(run["columns"]["a"]) == len(run["bars"])
+    assert pc._run({"turn": "js", "script": {"source": src.replace("symbols: []", "symbols: ['SPY']")}}, None) is None
+
+
+# ── round 5: a program that runs but draws nothing, or whose output the browser refuses, is repaired first ──
+
+_OK = ("indicator({ name: 'S', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [], outputs: {"
+       " sig: { type: 'line' } }, compute(bar) { return { sig: bar.close } } })")
+
+
+@pytest.mark.parametrize("source,said", [
+    (_OK, None),
+    (_OK.replace("{ sig: bar.close }", "{ sig: { value: bar.close } }"), "returned an object"),
+    (_OK.replace("{ sig: bar.close }", "{ sig: NaN }"), "`sig` has no number"),
+    (_OK.replace("{ sig: bar.close }", "{ sig: undefined }"), "`sig` has no number"),
+    (_OK.replace("outputs: { sig: { type: 'line' } }", "outputs: {}").replace("{ sig: bar.close }", "{}"),
+     "draws nothing"),
+    (_OK.replace("outputs: { sig: { type: 'line' } }", "outputs: {}").replace(
+        "return { sig: bar.close }", "bar.label('l', bar.index, bar.high, 'x'); return {}"), None),
+    (_OK.replace("sig: { type: 'line' }", "sig: { type: 'marker' }").replace("{ sig: bar.close }", "{ sig: false }"),
+     None),
+])
+def test_an_output_the_browser_would_refuse_or_that_draws_nothing_is_a_problem(source, said):
+    problem, _ = sjs.program_check(source)
+    assert (problem is None) if said is None else (said in problem), problem
+
+
+def test_a_line_that_appears_once_a_setting_is_typed_is_not_a_problem():
+    typed = _OK.replace("inputs: {}", "inputs: { cost: { type: 'float', default: 0, label: 'Your cost' } }").replace(
+        "{ sig: bar.close }", "{ sig: bar.input.cost > 0 ? bar.input.cost : null }")
+    assert sjs.program_check(typed)[0] is None
+    assert "`sig` has no number" in sjs.program_check(typed.replace("bar.input.cost > 0", "bar.input.cost < 0"))[0]
+
+
+def test_an_object_output_is_repaired_before_it_ships(conv, clean_env, model, lane):
+    bad = _OK.replace("{ sig: bar.close }", "{ sig: { value: bar.close } }")
+    client = model([js_writes(bad), js_writes(_OK)])
+    r = ask(conv, "draw the close as a line in javascript")
+    assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
+    assert "returned an object" in str(client.calls[1]["messages"])

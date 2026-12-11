@@ -1059,11 +1059,32 @@ export async function idbPutHistory(sym, tf, bars, { meta = null, returnRows = t
 // the three packs ran one per load, and IndexedDB work queues behind it. A chart's idbGet then outlasted
 // StockChart's 600 ms first-paint wait, which abandons a full local cache for a server fetch. Each piece
 // is short and a macrotask runs between pieces, so a chart read gets through. The packs share one walk.
-const KEY_WALK_PIECE = 1000
+// ⛔ (2026-12-11, a CPU-profiled pan on production 7d62dc2b9a: two long frames during a 5m pan, 220 ms inside one piece's
+// IDBRequest.onsuccess and 178 ms in `keys.filter(endsWith)` over EVERY key of the store, the walk's last step) ...AND NO
+// TASK HOLDS THE WHOLE KEY SPACE. A piece is KEY_WALK_PIECE keys, each counted as it lands (by its trailing `_` segment,
+// and the total), and a page turn (a macrotask) runs between pieces: no array of every key is ever built, and no pass over
+// all of them runs in one task. Every caller that arrives while the walk runs reads the same counts.
+export const KEY_WALK_PIECE = 250
+/** The walk in progress, shared by EVERY caller that arrives while it runs (review of #4778: the packs ask spread by their
+ *  manifests' network latency, and a walk is ~190 transactions): it counts every key by its trailing `_` segment. */
 let _keyWalk = null
 
-async function _readAllKeys(db) {
-  const all = []
+// ⛔ (2026-12-11, a pan profiled with heap sampling on production 2c5814b652: 229 ms and 178 ms frames billed to this walk's
+// onsuccess, 185 ms self in `_countOf` and 664 MB of garbage in ONE pan) ONLY PRESENCE-SHAPED SEGMENTS ARE COUNTED. The lake's
+// history keys (`RAMP_1@hist#000058332.mxfkhz…`) have a trailing segment unique per piece, so the Map held one entry per
+// history piece and every caller's `_countOf` looped over all of them, a Map-iterator entry each. A presence segment is
+// `_` and 1-8 letters or digits (`_D`, `_5`, `_60`, `_xD`); any other key counts toward the total only, and is never
+// sliced. Each suffix's total is computed once per walk and shared by every caller (`memo`).
+const PRESENCE_SEG = /^_[A-Za-z0-9]{1,8}$/
+let _countOfComputes = 0
+let _lastWalkSegments = null
+/** (tests) the segments the last walk counted, and how many suffix totals were computed since the module loaded */
+export function __keyWalkForTests() { return { segments: _lastWalkSegments ? [..._lastWalkSegments.keys()] : null, computes: _countOfComputes } }
+
+/** The key counts of one walk: '' -> every key, '_<segment>' -> the keys whose last `_` segment it is (presence-shaped only). */
+async function _walkKeyCounts(db) {
+  const counts = new Map()
+  let total = 0
   let after
   for (;;) {
     const range = after === undefined ? undefined : IDBKeyRange.lowerBound(after, true)
@@ -1072,21 +1093,46 @@ async function _readAllKeys(db) {
       req.onsuccess = () => resolve(req.result || [])
       req.onerror = () => reject(req.error)
     })
-    for (const k of piece) all.push(k)
-    if (piece.length < KEY_WALK_PIECE) return all
+    for (const k of piece) {
+      total++
+      const s = String(k)
+      const i = s.lastIndexOf('_')
+      const len = s.length - i
+      if (i < 0 || len < 2 || len > 9) continue   // no segment, or too long to be a presence one: never sliced
+      const seg = s.slice(i)
+      if (PRESENCE_SEG.test(seg)) counts.set(seg, (counts.get(seg) || 0) + 1)
+    }
+    if (piece.length < KEY_WALK_PIECE) { counts.set('', total); _lastWalkSegments = counts; return { counts, memo: new Map() } }
     after = piece[piece.length - 1]
     await new Promise((r) => setTimeout(r, 0))
   }
 }
 
+/** The keys ending in `suffix`, from a walk's counts: every trailing segment that ends in it (exact for a suffix with no `_`
+ *  past its first character, every presence suffix: '_D', '_5'). */
+function _countOf(walk, suffix) {
+  const { counts, memo } = walk
+  if (!suffix) return counts.get('') || 0
+  if (suffix.indexOf('_', 1) >= 0) return null
+  if (memo.has(suffix)) return memo.get(suffix)
+  _countOfComputes++
+  let n = 0
+  for (const [seg, c] of counts) if (seg && seg.endsWith(suffix)) n += c
+  memo.set(suffix, n)
+  return n
+}
+
 export async function idbCountKeys(suffix = '') {
   let db
   try { db = await _open() } catch { return 0 }
-  if (!_keyWalk) _keyWalk = _readAllKeys(db).finally(() => { _keyWalk = null })
+  if (!_keyWalk) _keyWalk = _walkKeyCounts(db).finally(() => { _keyWalk = null })
   // A failed walk REJECTS instead of counting 0. "Could not read" is not "empty": a 0 here told every
   // pack sharing the walk to re-download the universe. _packDataPresent's catch reads it as unverified.
-  const keys = await _keyWalk
-  return suffix ? keys.filter((k) => String(k).endsWith(suffix)).length : keys.length
+  const walk = await _keyWalk
+  const n = _countOf(walk, suffix)
+  // (a suffix with a `_` inside it: no trailing segment holds it whole. No caller asks one: fail like an unread walk)
+  if (n == null) throw new Error(`idbCountKeys: suffix ${suffix} has a '_' past its start`)
+  return n
 }
 
 export async function idbImportPack(entries, { batchSize = 250, yieldBetween = false, replaceIfNewer = false } = {}) {
@@ -1154,6 +1200,9 @@ export function _keepLocalOverPack(cur, e, replaceIfNewer = false) {
 
 // How many newest bars the pack's nightly delta carries (api/services/barspack.py _DELTA_TAIL).
 const PACK_DELTA_BARS = 7
+// How many rows newer than the pack's last one a stored copy may hold before the rows read of it fall short of the pack's
+// first (`_importBatch`): the pack is built nightly, so a day or two, more over a build that failed.
+const PACK_NEWER_ROWS = 10
 /**
  * ⛔ (2026-12-10) Is the D / W / M copy `cur` one the pack's nightly delta can keep current, with none of the pack's bars
  * missing? Not when it ENDS BEFORE the delta starts (a member away more than a week): no delta ever joins it again, and
@@ -1167,7 +1216,8 @@ function _wholeThrough(cur, bars) {
   const last = bars[bars.length - 1].t
   let want = 0, have = 0
   for (const b of bars) if (b.t <= end) want++
-  for (let i = cur.bars.length - 1; i >= 0 && cur.bars[i].t >= bars[0].t; i--) if (cur.bars[i].t <= last) have++
+  // (`cur.bars?.length`: this runs inside an IndexedDB callback, where a throw drops the whole import)
+  for (let i = (cur.bars?.length ?? 0) - 1; i >= 0 && cur.bars[i].t >= bars[0].t; i--) if (cur.bars[i].t <= last) have++
   return have >= want
 }
 
@@ -1211,8 +1261,8 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           // last two can hold one row each. The rows used to be laid out in an array of `cur.n` slots, the search walked
           // past them into an empty one and threw inside this callback, which ABORTS THE IMPORT: the pack it was seeding
           // was dropped and fetched again on every page load.
-          // (a D / W / M copy: as many rows as the pack holds, `_wholeThrough`)
-          const rows = typeof bars[0].t === 'string' ? Math.max(RECENT_BARS, bars.length) : RECENT_BARS
+          // (a D / W / M copy: as many rows as the pack holds, `_wholeThrough`, and a few more for days newer than the pack's)
+          const rows = typeof bars[0].t === 'string' ? bars.length + PACK_NEWER_ROWS : RECENT_BARS
           const tail = []
           for (let k = cur.chunks.length - 1, held = 0; k >= 0 && held < rows; k--) { tail.unshift(cur.chunks[k]); held += cur.chunks[k].n }
           const parts = []

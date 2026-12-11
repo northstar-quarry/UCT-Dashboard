@@ -54,6 +54,7 @@ import { BREADTH_WIDGET_DEFAULTS, mergeBreadthWidgetSettings, breadthDefaultsFor
 import { BASIC_WIDGET_DEFAULTS, mergeBasicWidgetSettings, basicDefaultsForTheme } from './widgets/basicWidgetSettings'
 import { mergeChartSettings, CHART_DEFAULTS, chartDefaultsForTheme } from '../../components/chart/chartDefaults'
 import { applyAppearanceToOtherCharts, countOtherCharts } from './chartAppearanceAll'
+import { BoardChartsContext, boardChartCount } from './boardCharts'
 import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, themeWithAppSurface, tagAppTheme, resolveGlobalPrefSettings } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
@@ -5263,6 +5264,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     }
     const isStandalone = (w) => merged && (() => { const f = freeEdgesFor(w); return f.n && f.e && f.s && f.w })()
     return (
+    <BoardChartsContext.Provider value={boardChartCount(widgets)}>
     <GridComp
       className={`layout${resizingId ? ' charts-resizing' : ''}`}
       {...widthProps}
@@ -5396,6 +5398,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         )
       })}
     </GridComp>
+    </BoardChartsContext.Provider>
     )
   }
 

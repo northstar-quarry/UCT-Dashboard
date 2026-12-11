@@ -341,6 +341,7 @@ def test_H4_merge_history_probe_is_a_seek():
         c.execute(f"CREATE TABLE {db}.ohlcv (ticker TEXT NOT NULL, tf TEXT NOT NULL, "
                   "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, "
                   "PRIMARY KEY (ticker, tf, ts))")
+    data_sync._ensure_spike_keys(c)
     sql = data_sync._MERGE_HISTORY_SQL
     plan = [r[3] for r in c.execute("EXPLAIN QUERY PLAN " + sql, ("A", "5", 0, 1) * 2)]
     assert not any(re.match(r"SCAN\b", p) for p in plan), plan
