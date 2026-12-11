@@ -222,7 +222,7 @@ export function anchorTick(st, { dayVol, day, def, heldV }) {
  * @param {object} [o.stream]  barsStreamManager-shaped ({subscribe, getStatus})
  * @param {object} [o.candle]  realtimeCandle-shaped ({subscribe, getLastTrade})
  * @param {object} [o.prices]  priceStreamManager-shaped ({subscribe, getSnapshot})
- * @param {(key:string, lastBarT:number|null) => void} [o.onReconnect]  gap-backfill hook (network.kick)
+ * @param {(key:string, lastBarT:number|null, lost?:boolean) => void} [o.onReconnect]  gap-backfill hook (network.kick)
  * @param {(key:string) => void} [o.onReanchor]  a D/W/M fold re-anchored into the regular session
  *   (network.kick: one read of the period bar)
  * @param {() => boolean} [o.pushEnabled]  the push feed build gate (lib/realtimeBarsGate, the
@@ -333,7 +333,7 @@ export function createLiveFeed({
           const frame = foldMinute(a.fold, { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }, p.tf, data.rev)
           if (frame) registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: p.sym, ...frame } })
         },
-        onReconnect: (lastBarT) => { try { onReconnect?.(key, lastBarT) } catch { /* never break the pool */ } },
+        onReconnect: (lastBarT, lost) => { try { onReconnect?.(key, lastBarT, lost) } catch { /* never break the pool */ } },
       }))
     }
 

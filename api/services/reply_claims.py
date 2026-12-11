@@ -20,8 +20,9 @@ writes (a number, or a setting's default), never run. The chart still names a li
 """
 from __future__ import annotations
 
+import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 #: The runtime's per-bar step limit (`app/src/components/chart/engine/runtime/limits.js`, INSTRUCTIONS_PER_BAR).
 STEP_LIMIT = 25_000_000
@@ -58,6 +59,11 @@ _STATS = {
 }
 
 
+#: a plain colour word names its family: the reply says "green" over `color.lime` (vcp-contraction-boxes, gallery 1531d7)
+_COLOUR_FAMILY = {"gray": {"grey", "gray", "silver"}, "grey": {"grey", "gray", "silver"}, "green": {"lime"},
+                  "red": {"maroon"}, "blue": {"navy"}, "purple": {"fuchsia", "violet"}}
+
+
 def _sentences(text: str) -> List[str]:
     return [s for s in re.split(r"(?<=[.!?])(?<!\d\.)\s+|(?<=\d\.)\s+(?!\d)|\n+", text) if s.strip()]
 
@@ -78,6 +84,8 @@ def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
     colours_readable = not _UNREADABLE_COLOUR.search(code)
     for sentence in _sentences(reply):
         whys: List[str] = []
+        if sentence.rstrip().endswith("?"):                 # (2026-12-10, drawing_set-019) an offer, never a claim
+            continue
         for way, rx in _ARROW.items():
             m = rx.search(sentence)
             if m and _said(sentence, m.start()) and not _ARROW_CODE[way].search(code):
@@ -85,7 +93,7 @@ def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
         if colours_readable:
             for m in _COLOUR_CLAIM.finditer(sentence):
                 word = (m.group(1) or m.group(2) or "").lower()
-                names = {word, "gray", "grey"} if word in ("gray", "grey") else {word}
+                names = {word} | _COLOUR_FAMILY.get(word, set())
                 if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
                     whys.append(f"sets no {word} colour")
         for m in _START.finditer(sentence):
@@ -192,8 +200,37 @@ def _count_whys(sentence: str, most: int) -> List[str]:
     return whys
 
 
-def _rule_whys(sentence: str, code: str) -> List[str]:
-    return _boundary_whys(sentence, _code_boundaries(code)) + _count_whys(sentence, _most_conditions(code))
+#: STYLE (2026-12-10, house gallery d30b49-h: a dashed level called "dotted"): a line style the reply names for a line
+#: the build draws in no such style anywhere. A guide line with no style of its own (a formula level, a Pine or JS
+#: `hline`) is dashed; circles or crosses may be called dotted. "Solid" is every lane's default and is not judged.
+_STYLE_SAID = re.compile(r"\b(dotted|dashed)\s+(?:\w+\s+){0,2}?(?:lines?|levels?|guides?|borders?|outlines?|"
+                         r"boxes|box|trendlines?|stops?)\b", re.I)
+_STYLE_DRAWN = {"dotted": re.compile(r"dot|circle|cross", re.I), "dashed": re.compile(r"dash|hline", re.I)}
+
+
+#: a style named in an offer, a list of what was left out, a question or the picture's own look is not a claim about
+#: the build (recorded replies: "Not included: ... the dotted horizontal guide", "or add a dotted level at 1")
+_STYLE_NOT_CLAIMED = re.compile(r"\b(?:not\s+(?:included|drawn|built|added|shown)|left\s+out|say\s+the\s+word|"
+                                r"if\s+you(?:'d|\s+would)?\s+(?:like|want|rather|prefer)|would\s+you|tell\s+me\s+if|"
+                                r"or\s+add|i\s+can\s+add|rather\s+than|instead\s+of|picture|screenshot|image|handed\s+(?:it\s+)?on)\b", re.I)
+
+
+def _style_whys(sentence: str, drawn: str) -> List[str]:
+    whys: List[str] = []
+    if sentence.rstrip().endswith("?"):
+        return whys
+    for m in _STYLE_SAID.finditer(sentence):
+        word = m.group(1).lower()
+        if _STYLE_NOT_CLAIMED.search(sentence[:m.end()]):
+            continue
+        if _said(sentence, m.start()) and not _STYLE_DRAWN[word].search(drawn):
+            whys.append(f"draws no {word} line")
+    return whys
+
+
+def _rule_whys(sentence: str, code: str, drawn: Optional[str] = None) -> List[str]:
+    return (_boundary_whys(sentence, _code_boundaries(code)) + _count_whys(sentence, _most_conditions(code))
+            + _style_whys(sentence, code if drawn is None else drawn))
 
 
 def tree_text(node: Any) -> str:
@@ -220,20 +257,56 @@ def tree_text(node: Any) -> str:
     return "\n".join(t for t in (tree_text(v) for v in node.values() if isinstance(v, (dict, list))) if t)
 
 
-def formula_claims(reply: Any, envelope: Any) -> List[Dict[str, str]]:
-    """The BOUNDARY and COUNT claims of a formula reply that its envelope's trees do not back ([] for none). The
+def formula_claims(reply: Any, envelope: Any, view: Any = None) -> List[Dict[str, str]]:
+    """The BOUNDARY, COUNT and STYLE claims of a formula reply that its envelope's trees do not back ([] for none). The
     arrow, colour and start claims stay with the script lanes: a formula's colours and markers are not text."""
     if not isinstance(reply, str) or not isinstance(envelope, dict) or not reply.strip():
         return []
-    code = tree_text(envelope.get("ops") or [])
+    ops = envelope.get("ops") or []
+    code = tree_text(ops)
     if not code.strip():
         return []
+    # the styles a formula build draws: its own set_style values, and a level is the app's dashed guide
+    drawn = json.dumps(ops) + (" hline" if any(isinstance(o, dict) and o.get("op") == "set_levels" for o in ops) else "")
+    # (2026-12-10, drawing_set-020) an EDIT's patch holds only what changed: the styles already built are in the view
+    if isinstance(view, Mapping) and view.get("definition"):
+        drawn += " " + json.dumps(view.get("definition"), default=str)
     out: List[Dict[str, str]] = []
     for sentence in _sentences(reply):
-        whys = _rule_whys(sentence, code)
+        if sentence.rstrip().endswith("?"):                 # an offer, never a claim
+            continue
+        whys = _rule_whys(sentence, code, drawn)
         if whys:
             out.append({"sentence": sentence.strip(), "why": "; ".join(dict.fromkeys(whys))})
     return out
+
+
+#: (2026-12-10, drawing_set-018) words that carry something over from an earlier build: "stay as they were", "everything
+#: else is unchanged", "as before". On a turn with NO earlier build the member never saw that thing.
+_CARRYOVER = re.compile(r"\b(?:stays?|remains?|is|are|left)\s+(?:just\s+)?as\s+(?:it|they)\s+(?:was|were)\b|"
+                        r"\b(?:everything|all)\s+else\s+(?:is|stays|remains)\b|"
+                        r"\bthe\s+rest\s+(?:is|stays|remains)\s+(?:unchanged|the\s+same|as)\b|"
+                        r"\bsame\s+(?:\w+\s+){0,2}as\s+before\b|\bas\s+before\s*[,.;:]", re.I)
+
+
+def cut_carryover(text: Any) -> Any:
+    """``text`` without the sentences, or the clauses of a sentence, that carry something over from an earlier build:
+    for a turn that had none (a follow-up after a refused first turn). Text with none is returned as it came."""
+    if not isinstance(text, str) or not _CARRYOVER.search(text):
+        return text
+    kept: List[str] = []
+    for sentence in _sentences(text):
+        if not _CARRYOVER.search(sentence):
+            kept.append(sentence.strip())
+            continue
+        parts = re.split(r"(;\s+|:\s+|,\s+(?:and\s+)?)", sentence.strip())
+        pieces = [("", parts[0])] + [(parts[k], parts[k + 1]) for k in range(1, len(parts) - 1, 2)]
+        rest = [(sep, x) for sep, x in pieces if x.strip() and not _CARRYOVER.search(x)]
+        if rest:
+            first = rest[0][1].strip()
+            joined = first[0].upper() + first[1:] + "".join(sep + x for sep, x in rest[1:])
+            kept.append(joined if joined.endswith((".", "!", "?")) else joined + ".")
+    return " ".join(kept)
 
 
 def repair_note(claims: List[Dict[str, str]]) -> str:

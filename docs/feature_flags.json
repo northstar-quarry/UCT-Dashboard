@@ -740,6 +740,13 @@
       ],
       "note": ""
     },
+    "EARNINGS_LIVE_ENABLED": {
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "note": "Report night (api/services/earnings_live.py): rebuilds a company's record when its result lands. On unless set to 0."
+    },
     "EARNINGS_PACK_ENABLED": {
       "status": "dark",
       "where": [
