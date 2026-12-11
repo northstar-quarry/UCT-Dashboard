@@ -147,10 +147,14 @@ export const LOWER_TF_WITNESS = Object.freeze({
 /** ⭐ C41 — THE CAPTURE ROW THAT SHOWS EACH CODE READ BELOW A CHART, or null. A
  *  code the store could build but no capture shows is `lower-tf:unwitnessed`. */
 export const LOWER_TF_CODE_WITNESS = Object.freeze({
-  1: null,
+  // ⭐ (feat/lower-tf-1-30) vw-lower-tf-1-30-spy-1d-2026-10-02 M04/M05: the day's last RTH 1m bar, on every day the
+  // 1m capture holds (vw-bar-counters-spy-1-2026-10-02); railed in vendorHarness.lowerTf130.test.js
+  1: 'vw-lower-tf-1-30-spy-1d-2026-10-02 M04 (vw-bar-counters-spy-1-2026-10-02)',
   5: 'vw-lower-tf-rddt-1d-2026-09-30 L06 (vw-bar-counters-rddt-5-2026-09-30)',
   15: 'vw-lower-tf-rddt-1d-2026-09-30 L05 (vw-bar-counters-rddt-15-2026-09-30)',
-  30: null,
+  // ⭐ (feat/lower-tf-1-30) the same capture's M02/M03: the day's last RTH 30m bar (15:30 ET) on every day the 30m
+  // capture holds (vw-bar-counters-spy-30-2026-10-02)
+  30: 'vw-lower-tf-1-30-spy-1d-2026-10-02 M02 (vw-bar-counters-spy-30-2026-10-02)',
   60: 'vw-lower-tf-spy-1d-2026-09-30 L02 (vw-bool-cast-spy-60-2026-09-28)',
   240: 'vw-lower-tf-rddt-1d-2026-09-30 L15/L16 (vw-bar-counters-rddt-240-2026-09-30)',
 })

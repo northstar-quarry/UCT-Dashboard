@@ -490,6 +490,19 @@
  *  holds no value"), never withheld: `not na(x) and na(x[1])` now anchors on the report's session (gallery
  *  anchored-vwap-earnings had 0 values on 1,499 AAPL bars). Every other financial read keeps 'before'. Rail:
  *  latestOnlyFinancial.test.js. */
+/** NUMBER PENDING = (feat/lower-tf-1-30) TWO CAPTURED WALLS WIRED. (1) LOWER-TF "1" AND "30" BELOW A DAILY CHART ARE
+ *  WITNESSED (vw-lower-tf-1-30-spy-1d-2026-10-02; `LOWER_TF_CODE_WITNESS`): M02/M03 641 bars compared, M04/M05 23, every
+ *  bar equal, the rest withheld by name. Where the store's window is unmeasured the read still refuses as
+ *  `lower-tf:store-unmeasured` (that data ruling stays OFF). (2) W6-E1 — AN `na` ENUM VALUE ON THE RUNTIME LANE
+ *  (vw-w6-enum-spy-1d-2026-11-16): `E m = na` keeps its written enum type, `na(m)` and `m == E.a` read it, and
+ *  `str.tostring(m)` is the field's title, else its name ("" for na), every bar. Rails: vendorHarness.lowerTf130.test.js,
+ *  vendorHarness.w6EnumE1.test.js. */
+/** NUMBER PENDING = (fix/ftd-other-symbol-window) A WINDOWED `ta.*` OVER ANOTHER SYMBOL'S REQUEST IS READ ON EVERY BAR on
+ *  the runtime lane: `l = request.security("SPY", …, low)` then `ta.lowest(l, 20)` was sent to the columnar route, whose
+ *  `sym` read has no other-symbol supply there, so it was `na` on every bar and every `var` state built on it never moved
+ *  (market-direction-ftd: the background never tinted, nothing said). `columnOf` now declines any subtree that reads
+ *  another symbol, and it is lowered per bar over the run's own request supply. Rail:
+ *  runtime/__tests__/otherSymbolWindowedTa.test.js (its CONTROL re-opens the defect with the decline off). */
 /** 105 = (feat/mk-look-markers; the MK-LOOK pin lands, design rule 7) A STRATEGY'S TRADE MARKERS ARE DRAWN AS TRADINGVIEW
  *  DRAWS THEM: one marker per filled order (a reversal one order, the summed size), entry buy #2962FF / entry sell #FF1744 /
  *  every exit #D500F9, the tip 11 px off the bar's low / high, a 5 px fill-price triangle, 10 x 15 px arrows and 12 px text,
