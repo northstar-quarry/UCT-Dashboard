@@ -1,0 +1,102 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Self-verify, honest and wider (2026-12-11): a silence confirmed on the chart's history, lints on every lane, a build the Pine lanes cannot draw goes to JavaScript, data-fed runs (JS reads, other symbols), gallery charts.",
+  "mutants": [
+    {
+      "id": "HW-1",
+      "mutant": "a silence is said unconfirmed",
+      "file": "api/services/door_self_verify.py",
+      "from": "    return [f for f in findings if f.code not in SILENCE_CODES or (f.code, f.key) in seen]",
+      "to": "    return list(findings)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-2",
+      "mutant": "a last-bar readout is sparse",
+      "file": "api/services/door_self_verify.py",
+      "from": "    if at[0] >= len(col) - SPARSE_MIN_VALUES:\n        return False",
+      "to": "    if False:\n        return False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-3",
+      "mutant": "the lints never reach the check",
+      "file": "api/services/door_self_verify.py",
+      "from": "        found = door_lints.lints(lane, built, message)\n",
+      "to": "        found = []\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-4",
+      "mutant": "a lagged window high passes",
+      "file": "api/services/door_lints.py",
+      "from": "            if lagged:\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-5",
+      "mutant": "a first-event latch passes",
+      "file": "api/services/door_lints.py",
+      "from": "            if latched:\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-6",
+      "mutant": "an inert setting passes",
+      "file": "api/services/door_lints.py",
+      "from": "        if inert:\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-7",
+      "mutant": "a withheld Pine build stays on Pine",
+      "file": "api/services/definition_conversation.py",
+      "from": "                trace[\"withheld_to_js\"] = True\n                written = js()\n",
+      "to": "                trace[\"withheld_to_js\"] = True\n                written = {}\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-8",
+      "mutant": "the withheld disclosure is never a finding",
+      "file": "api/services/door_self_verify.py",
+      "from": "    said = [s for s in (said or []) if isinstance(s, str) and s.strip()]\n",
+      "to": "    said = []\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-9",
+      "mutant": "a gallery chart is not served",
+      "file": "api/services/house_gallery.py",
+      "from": "             **({\"chart\": dict(e[\"chart\"])} if \"chart\" in e else {})}",
+      "to": "             }",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-10",
+      "mutant": "a JS script's declared reads are not supplied",
+      "file": "api/services/door_self_verify.py",
+      "from": "            out[\"data_columns\"] = aus._script_data_supply(data_fns, list(rows), tf, sym)",
+      "to": "            pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-11",
+      "mutant": "another symbol's bars are never supplied",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if len(other) == len(needs):\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    },
+    {
+      "id": "HW-12",
+      "mutant": "the bundle never names what it needs",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "    if (!req.otherBars || typeof req.otherBars !== 'object') return { ...out, needs: keys }",
+      "to": "    if (!req.otherBars || typeof req.otherBars !== 'object') return null",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
+    }
+  ]
+}
