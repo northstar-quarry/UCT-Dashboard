@@ -1,0 +1,26 @@
+//@version=6
+// vw-bgcolor-state (BG-STATE): a bgcolor whose colour reads `var` / `:=` state, the shape the host lane withholds
+// (`paint:colour`) and the runtime lane would read per bar. Probe written by UCT for the TradingView capture rig.
+// Each row asks one question; the plots expose the state so a mismatch can be located.
+indicator("vw-bgcolor-state", overlay = true)
+// B1: a var trend flag flipped by a close above / below a 20-bar SMA, coloured by a ternary of two literals
+var bool up = false
+float m = ta.sma(close, 20)
+if close > m
+    up := true
+else if close < m
+    up := false
+bgcolor(up ? color.new(color.green, 85) : color.new(color.red, 85), title = "B1_trend")
+// B2: a var counter of bars since the last 20-bar high, faded by color.new with a computed transparency
+var int since = 0
+since := high >= ta.highest(high, 20) ? 0 : since + 1
+bgcolor(since < 5 ? color.new(color.blue, 60 + since * 8) : na, title = "B2_fade")
+// B3: a := latch to na and back (na paints nothing)
+var color latch = na
+if ta.crossover(close, m)
+    latch := color.new(color.orange, 70)
+if ta.crossunder(close, m)
+    latch := na
+bgcolor(latch, title = "B3_latch")
+plot(up ? 1 : 0, "S_up")
+plot(since, "S_since")
