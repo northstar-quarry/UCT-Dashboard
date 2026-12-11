@@ -26,7 +26,8 @@ export function tailStart(prev, rows) {
   // bar store off, uct.barStore) are not, and an unfrozen row edited in place would make a reused prefix stale. The oldest
   // row and the newest reused one are checked (rows of one source are frozen alike)
   if (!Object.isFrozen(rows[0]) || (s > 0 && !Object.isFrozen(rows[s - 1]))) return -1
-  for (let i = 0; i < s; i++) if (rows[i] !== prev[i]) return -1
+  // (review of #4888) every reused row frozen, checked in the same pass as its identity
+  for (let i = 0; i < s; i++) if (rows[i] !== prev[i] || !Object.isFrozen(rows[i])) return -1
   return s
 }
 
