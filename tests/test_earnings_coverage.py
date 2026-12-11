@@ -183,3 +183,39 @@ def test_the_report_carries_the_last_whole_days_freshness(monkeypatch):
     assert ec.current()["history"][-1]["fresh"]["reports"] == 3
     monkeypatch.setattr(earnings_live, "freshness", lambda d: 1 / 0)
     assert ec.report([], {}, {}, date(2026, 12, 15), tickers={})["fresh"] is None
+
+
+# ── a company that reports yearly ───────────────────────────────────────────
+def _yearly(fy=2025):
+    return {**rec([q(400 + 182 * i) for i in range(4)]), "annual": {"reported": [{"fiscal_year": fy}, {"fiscal_year": fy - 1}]}}
+
+
+def test_the_latest_results_filing_is_named():
+    assert ec.since([("20-F", "2024-04-30"), ("20-F", "2025-04-29"), ("20-F", "2026-04-28")], "2023-09-26") \
+        == ("missing", "a 20-F filed 2026-04-28 is not in the record")
+
+
+@pytest.mark.parametrize("form, filed, fy, held", [
+    ("20-F", "2026-04-28", 2025, 2025),        # filed in 2026: the year that ended in 2025
+    ("20-F", "2026-07-31", 2026, 2026),        # a year that ended early in 2026
+    ("20-F", "2026-04-28", 2024, None),        # the record stops a year short
+    ("40-F", "2026-03-10", 2025, 2025),
+    ("10-K", "2026-03-10", 2025, None),        # a 10-K filer reports quarters too
+])
+def test_an_annual_report_the_record_holds(form, filed, fy, held):
+    assert ec.annual_held(_yearly(fy), form, filed) == held
+
+
+def test_estimate_years_do_not_count_as_held():
+    p = {"annual": {"reported": [{"fiscal_year": 2026, "estimate": True}, {"fiscal_year": 2023}]}}
+    assert ec.annual_held(p, "20-F", "2026-04-28") is None
+    assert ec.annual_held(None, "20-F", "2026-04-28") is None
+
+
+def test_a_yearly_reporter_whose_year_is_shown_is_noted_not_missing():
+    shown = {"Y": _yearly(2025), "H": _yearly(2023)}
+    t = ec.report(["Y", "H"], shown, {}, TODAY, lookup=lambda cik: [("20-F", "2026-04-28")], tickers={"Y": 1, "H": 2})
+    listed = ec.current()["report"]["companies_listed"]
+    assert listed["Y"]["state"] == "noted" and "reports yearly: its 20-F filed 2026-04-28 is in the record as FY2025" in listed["Y"]["why"][0]
+    assert listed["H"]["state"] == "missing" and "is not in the record" in listed["H"]["why"][0]
+    assert t["reasons"]["no report since: reports yearly, year shown"] == 1
