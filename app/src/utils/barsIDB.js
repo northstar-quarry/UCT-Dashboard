@@ -1059,11 +1059,18 @@ export async function idbPutHistory(sym, tf, bars, { meta = null, returnRows = t
 // the three packs ran one per load, and IndexedDB work queues behind it. A chart's idbGet then outlasted
 // StockChart's 600 ms first-paint wait, which abandons a full local cache for a server fetch. Each piece
 // is short and a macrotask runs between pieces, so a chart read gets through. The packs share one walk.
-const KEY_WALK_PIECE = 1000
+// ⛔ (2026-12-11, a CPU-profiled pan on production 7d62dc2b9a: two long frames during a 5m pan, 220 ms inside one piece's
+// IDBRequest.onsuccess and 178 ms in `keys.filter(endsWith)` over EVERY key of the store, the walk's last step) ...AND NO
+// TASK HOLDS THE WHOLE KEY SPACE. A piece is KEY_WALK_PIECE keys, each counted as it lands (the suffixes the walk was asked
+// for, and the total), and a page turn (a macrotask) runs between pieces: no array of every key is ever built, and no
+// pass over all of them runs in one task.
+export const KEY_WALK_PIECE = 250
+/** The walk in progress, shared: { suffixes (counted: a caller joins while it has not read its first piece), started, promise } */
 let _keyWalk = null
 
-async function _readAllKeys(db) {
-  const all = []
+async function _walkKeyCounts(db, walk) {
+  const counts = new Map()
+  let total = 0
   let after
   for (;;) {
     const range = after === undefined ? undefined : IDBKeyRange.lowerBound(after, true)
@@ -1072,8 +1079,13 @@ async function _readAllKeys(db) {
       req.onsuccess = () => resolve(req.result || [])
       req.onerror = () => reject(req.error)
     })
-    for (const k of piece) all.push(k)
-    if (piece.length < KEY_WALK_PIECE) return all
+    walk.started = true
+    for (const k of piece) {
+      total++
+      const s = String(k)
+      for (const suf of walk.suffixes) if (suf && s.endsWith(suf)) counts.set(suf, (counts.get(suf) || 0) + 1)
+    }
+    if (piece.length < KEY_WALK_PIECE) { counts.set('', total); return counts }
     after = piece[piece.length - 1]
     await new Promise((r) => setTimeout(r, 0))
   }
@@ -1082,11 +1094,21 @@ async function _readAllKeys(db) {
 export async function idbCountKeys(suffix = '') {
   let db
   try { db = await _open() } catch { return 0 }
-  if (!_keyWalk) _keyWalk = _readAllKeys(db).finally(() => { _keyWalk = null })
+  // join the walk in progress if it counts this suffix (or has not read yet: it counts it then); else a walk of its own
+  let walk = _keyWalk
+  if (walk && !walk.suffixes.has(suffix)) {
+    if (!walk.started) walk.suffixes.add(suffix)
+    else walk = null
+  }
+  if (!walk) {
+    walk = { suffixes: new Set([suffix]), started: false, promise: null }
+    walk.promise = _walkKeyCounts(db, walk).finally(() => { if (_keyWalk === walk) _keyWalk = null })
+    if (!_keyWalk) _keyWalk = walk
+  }
   // A failed walk REJECTS instead of counting 0. "Could not read" is not "empty": a 0 here told every
   // pack sharing the walk to re-download the universe. _packDataPresent's catch reads it as unverified.
-  const keys = await _keyWalk
-  return suffix ? keys.filter((k) => String(k).endsWith(suffix)).length : keys.length
+  const counts = await walk.promise
+  return counts.get(suffix) || 0
 }
 
 export async function idbImportPack(entries, { batchSize = 250, yieldBetween = false, replaceIfNewer = false } = {}) {
