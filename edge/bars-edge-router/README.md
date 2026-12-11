@@ -145,12 +145,16 @@ this change (no `x-ref-fresh-s`) is a hit until the Cache API drops it, as befor
 | `/api/delisted/` | 86400 | 86400 |
 | `/api/ticker-ipo/` | 604800 | 604800 |
 
-**Turn-on order (owner): WORKER FIRST.** (1) `npx wrangler@4.166.0 deploy` from here: with no origin opt-in every window is
-0, so nothing changes. (2) Deploy web (the origin starts asking for the windows). ⛔ Not the other way round: the previous
-Worker passes the origin's Cache-Control through on a miss, so browsers would see `stale-while-revalidate` too. Verify: a
-member's read of `/api/ticker-meta/NVDA` more than 300 s after the last one shows `X-Ref-Edge: stale` and
-`cache-control: private, max-age=0`, the next shows `hit`. **Undo, in this order:** revert web (or set
-`REFERENCE_CACHE_ENABLED=0`, which drops every reference header), then `npx wrangler@4.166.0 rollback <previous version id>`.
+**Turn-on (owner), order-independent:** the origin's opt-in rides only with `REFERENCE_EDGE_SWR=1` on web (default OFF:
+every header byte-identical to before), so merging changes nothing a browser sees whenever web promotes. (1) Merge.
+(2) `npx wrangler@4.166.0 deploy` from here, from master (no opt-in yet = every window 0 = nothing changes). (3) Verify:
+a member's `/api/ticker-meta/NVDA` still `hit`/`miss-stored`, `cache-control: private, max-age=<=300`. (4) Set
+`REFERENCE_EDGE_SWR=1` on web (Railway; applies on its next restart). (5) Verify: a member's read of
+`/api/ticker-meta/NVDA` more than 300 s after its last fill shows `X-Ref-Edge: stale` and `cache-control: private,
+max-age=0`; no browser-facing answer carries `stale-while-revalidate`. ⛔ Never set the flag while the Worker before this
+change is live: it passes the origin's Cache-Control through on a miss, so browsers would see the directive.
+**Undo:** set `REFERENCE_EDGE_SWR=0` (or unset) on web; the Worker may stay (no opt-in = no window). Full undo: then
+`npx wrangler@4.166.0 rollback <previous version id>`.
 
 **Rails:** `reference.test.mjs` (node --test; the routed-Worker case needs worker.js to load, which on a box
 without Vite-style extensionless resolution it skips and says so), `tests/test_edge_reference_reads.py`,

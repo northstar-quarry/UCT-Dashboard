@@ -56,7 +56,7 @@ def test_a_complete_snapshot_is_keepable(monkeypatch):
     body, cc = _snapshot(monkeypatch, {"sym": "ACME", "name": "Acme Corp", "sector": "Tech", "composite": 80,
                                        "metrics": {"market_cap": 1e9}})
     from api.services import reference_cache
-    assert cc == "private, max-age=%d, stale-while-revalidate=%d" % (reference_cache.RESEARCH_SNAPSHOT_S, reference_cache.RESEARCH_SNAPSHOT_EDGE_STALE_S)
+    assert cc == "private, max-age=%d" % reference_cache.RESEARCH_SNAPSHOT_S
 
 
 def test_an_empty_snapshot_is_never_kept(monkeypatch):
@@ -141,7 +141,7 @@ def test_the_delisted_answer_is_keepable_and_takes_no_member_input(monkeypatch):
         for user in ({"id": "a", "plan": "pro"}, {"id": "b", "role": "admin", "plan": "free"}):
             r = Response()
             bodies.append(delisted.delisted_one(sym, response=r, _user=user))
-            assert r.headers.get("cache-control") == "private, max-age=%d, stale-while-revalidate=%d" % (reference_cache.DELISTED_S, reference_cache.DELISTED_EDGE_STALE_S)
+            assert r.headers.get("cache-control") == "private, max-age=%d" % reference_cache.DELISTED_S
         assert bodies[0] == bodies[1]                         # the same answer whoever asks
 
 
@@ -154,12 +154,12 @@ def test_the_etf_family_answer_is_keepable_and_takes_no_member_input(monkeypatch
     monkeypatch.setattr(ssr.ss, "lookup", lambda symbol, *a, **k: calls.append((symbol, a, k)) or {"symbol": symbol})
     r = Response()
     ssr.ssetf_lookup("TSLA", response=r, user={"id": "anyone", "plan": "pro"})
-    assert r.headers.get("cache-control") == "private, max-age=%d, stale-while-revalidate=%d" % (reference_cache.SINGLE_STOCK_ETFS_S, reference_cache.SINGLE_STOCK_ETFS_EDGE_STALE_S)
+    assert r.headers.get("cache-control") == "private, max-age=%d" % reference_cache.SINGLE_STOCK_ETFS_S
     assert calls == [("TSLA", (), {})]                       # the member is never passed to the lookup
 
 
 
-# ── the stale window (2026-12-11): the origin asks, the Worker caps ─────────────────────────────────────────────────
+# ── the stale window (2026-12-11): the origin asks (behind REFERENCE_EDGE_SWR), the Worker caps ───────────────────────
 
 def _worker_stale_caps() -> dict:
     src = REFERENCE_JS.read_text(encoding="utf-8")
@@ -179,8 +179,12 @@ def test_every_route_s_stale_window_is_within_the_worker_s_cap_and_short_where_i
     assert asked["/api/ticker-meta/"] <= 600 and asked["/api/research/snapshot/"] <= 600   # market cap moves intraday
 
 
-def test_a_complete_snapshot_asks_the_edge_for_its_short_stale_window(monkeypatch):
+def test_a_complete_snapshot_asks_for_its_short_window_only_with_the_flag_on(monkeypatch):
     monkeypatch.delenv("REFERENCE_CACHE_ENABLED", raising=False)
     from api.services import reference_cache as rc
-    _body, cc = _snapshot(monkeypatch, {"sym": "ACME", "name": "Acme Corp", "composite": 80, "metrics": {}})
-    assert cc.endswith("stale-while-revalidate=%d" % rc.RESEARCH_SNAPSHOT_EDGE_STALE_S)
+    snap = {"sym": "ACME", "name": "Acme Corp", "composite": 80, "metrics": {}}
+    monkeypatch.delenv(rc.EDGE_SWR_SWITCH, raising=False)
+    assert _snapshot(monkeypatch, snap)[1] == "private, max-age=%d" % rc.RESEARCH_SNAPSHOT_S
+    monkeypatch.setenv(rc.EDGE_SWR_SWITCH, "1")
+    assert _snapshot(monkeypatch, snap)[1] == "private, max-age=%d, stale-while-revalidate=%d" % (
+        rc.RESEARCH_SNAPSHOT_S, rc.RESEARCH_SNAPSHOT_EDGE_STALE_S)
