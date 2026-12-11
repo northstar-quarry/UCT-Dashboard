@@ -78,7 +78,7 @@
       "title": "Anchored VWAP from last earnings",
       "summary": "A volume-weighted average price line that starts at the most recent earnings bar.",
       "category": "levels",
-      "prompt": "Draw an anchored VWAP on the price chart that starts on the bar of the most recent earnings report and runs to the latest bar. If earnings dates are not available, anchor it at the largest-volume bar in the last 63 bars instead and say so in the label.",
+      "prompt": "Draw one anchored VWAP line on the price chart that starts on the bar of the most recent earnings report and runs to the latest bar; nothing is drawn before that bar, and it does not restart at older reports. If the stock has no earnings dates, anchor it once at the single largest-volume bar of the last 63 bars instead, and say which anchor it used in the label.",
       "chart": {
         "sym": "AAPL",
         "tf": "D"
@@ -174,7 +174,7 @@
       "title": "Market direction from SPY follow-through days",
       "summary": "A simple market state, in uptrend or under pressure, driven by follow-through days and distribution in SPY.",
       "category": "market",
-      "prompt": "Using SPY daily bars, build a market state background. After SPY makes a new 20 bar low, count rally days; a follow-through day is day 4 or later of that rally where SPY closes up at least 1.2% on higher volume than the day before. Tint the background green from a follow-through day onward, and switch it to red when SPY closes below the low that started the rally or when there have been 5 or more distribution days (down at least 0.2% on higher volume) in the last 25 bars.",
+      "prompt": "Using SPY daily bars, build a market state background. After SPY makes a new 20 bar low, count rally days from the first up close; a follow-through day is day 4 or later of that rally where SPY closes up at least 1.2% on higher volume than the day before. Green means a confirmed uptrend: tint the background green from the follow-through day onward. Start counting distribution days (a close down at least 0.2% on higher volume than the day before) on the follow-through day, so only days since it count, and only the last 25 bars of those. Switch to red when SPY closes below the low that started the rally or when 5 or more of those distribution days pile up. Red clears only on the next follow-through day after a new rally starts. Leave the background uncoloured before the first follow-through day.",
       "chart": {
         "sym": "AAPL",
         "tf": "D"

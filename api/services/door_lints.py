@@ -43,6 +43,20 @@ _JS_LATCH = re.compile(r"if\s*\(([^)]*?)&&\s*!\s*(?:bar\.)?(?:state|s)\.(\w+)\s*
 #: Pine: `var bool <flag> = false` ... `if <cond> and not <flag>` ... `<flag> := true`
 _PINE_VAR_FLAG = re.compile(r"(?m)^\s*var\s+bool\s+(\w+)\s*=\s*false\b")
 
+#: ⭐⭐ (2026-12-11, gallery anchored-vwap-earnings graded 45) "an anchored VWAP from the most recent earnings report":
+#: an ANCHORED line (not a running value, `data_catalogue.LATEST_REPORT_RULE`) read from the EVERY-report read re-anchors
+#: at each report; its fallback `volume >= highest(volume, 63)` re-anchored at every new 63-bar volume high
+_ANCHORED = re.compile(r"\b(?:anchor(?:ed|s)?|a?vwap)\b", re.I)
+_EACH = re.compile(r"\b(?:each|every|all)\s+(?:\w+\s+){0,2}(?:earnings|reports?|events?)\b", re.I)
+_EVERY_REPORT_READ = re.compile(r"\bEV-FRD-D0\b|\bUCT_EARNINGS_DAYS_SINCE\b")
+_MOVING_VOLUME_ANCHOR = re.compile(r"volume\s*(?:>=|==)\s*(?:highest|ta\.highest|bar\.ta\.highest)\s*\(\s*['\"]?"
+                                   r"(?:bar\.)?volume\b", re.I)
+ANCHOR_LATEST_REPAIR = (
+    "An anchored line from the LATEST event is ONE line from that one anchor: read the latest-only read (EV-FRL-D0, "
+    "UCT_LATEST_EARNINGS_DAYS_SINCE), never the every-report one, so it never restarts at older reports; a fallback anchor "
+    "is the ONE largest-volume bar of the window, fixed once (never `volume >= highest(volume, N)`, which moves to every "
+    "new high), and the reply says when the fallback is used.")
+
 FROM_HIGH_REPAIR = (
     "A distance from the N-bar high (or low) includes THIS bar unless the member said \"prior\" or \"before today\": "
     "read the window high on this bar (highest(high, N), never highest(high, N)[1]), so a bar that makes the high reads "
@@ -145,6 +159,27 @@ class Lint:
     repair: str
 
 
+def _tree_moving_volume(envelope: Any) -> bool:
+    """A formula patch compares the bar's volume with its own window high (`volume >= highest(volume, N)`): an anchor
+    on it moves to every new volume high."""
+    def is_vol(n: Any) -> bool:
+        return isinstance(n, Mapping) and n.get("type") == "series" and n.get("name") == "volume"
+
+    def walk(n: Any) -> bool:
+        if isinstance(n, list):
+            return any(walk(x) for x in n)
+        if not isinstance(n, Mapping):
+            return False
+        args = n.get("args") or []
+        if n.get("type") == "op" and n.get("name") in (">=", "==") and len(args) == 2 and is_vol(args[0]):
+            h = args[1]
+            if (isinstance(h, Mapping) and h.get("type") == "call" and h.get("name") == "highest"
+                    and (h.get("args") or [None])[0] is not None and is_vol((h.get("args") or [None])[0])):
+                return True
+        return any(walk(v) for v in n.values() if isinstance(v, (list, Mapping)))
+    return walk((envelope or {}).get("ops") if isinstance(envelope, Mapping) else None)
+
+
 def _formula_lagged_window(envelope: Any) -> bool:
     """A formula patch reads a window high or low one bar back (`offset 1` over `highest`/`lowest`)."""
     found = False
@@ -195,6 +230,12 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
             if latched:
                 out.append(Lint("first-event-latch", "it anchors on the FIRST event and never moves to a newer one, "
                                                      "though the latest one was asked", LATEST_EVENT_REPAIR))
+        if _ANCHORED.search(said) and _LATEST.search(said) and not _EACH.search(said):
+            text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
+            if (_EVERY_REPORT_READ.search(text) or _MOVING_VOLUME_ANCHOR.search(text)
+                    or (not isinstance(built, str) and _tree_moving_volume(built))):
+                out.append(Lint("anchor-moves", "its anchor moves to every event (or every new volume high), though one "
+                                                "line from the latest was asked", ANCHOR_LATEST_REPAIR))
         inert = inert_settings(lane, built) if lane in ("js", "pine") else []
         if inert:
             out.append(Lint("inert-setting", "its setting" + ("s " if len(inert) > 1 else " ")
