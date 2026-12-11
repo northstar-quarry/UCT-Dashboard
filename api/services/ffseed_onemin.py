@@ -31,8 +31,12 @@ long tail. The reads are paced at FFSEED_1M_ETH_PER_MIN (default 150/min: bars-a
 20:30). WHO RUNS IT: the build's own pass (from 20:15), which never holds the build past FFSEED_1M_BUILD_BY_MIN
 (21:00 ET) and reads the post-market once an evening (`_eth_tried`); what it leaves, `pass_due` runs after the packs
 are out, until the next session's 04:00, never inside a session (the marker says which: `<asof>` or `<asof>/eth`).
-Off: `FFSEED_1M_ETH=0` (the pass then stops at the regular close, as before); the snapshot alone:
-`FFSEED_1M_ETH_SNAPSHOT=0`.
+A pass with a failed read records no `<asof>/eth` (asked again, at most FFSEED_1M_ETH_MAX_TRIES times a symbol, until
+04:00), and the next night starts a symbol from the next session only when the post-market ledger
+(ffseed_1m_eth_done.json) says its session's post-market is held whole: anything else heals the next night. When the
+build's regular-session pass is not done (the worker down from 16:20), that part runs first with its own deadline
+and only the post-market is cut at 21:00. Off: `FFSEED_1M_ETH=0` (the pass then stops at the regular close, as
+before); the snapshot alone: `FFSEED_1M_ETH_SNAPSHOT=0`.
 
 THE CATCH-UP (`eth_catchup`, once). The sessions already stored before this: for every universe symbol, ONE read
 of the newest REACH_SESSIONS sessions, of which only the post-market minutes are written. Resumable (the symbols
@@ -403,11 +407,12 @@ def known_complete(asof: date, *, rev: Callable[[str], int] = None, ledger: Opti
 
 
 def snapshot_newest(snap: dict, meta: Optional[dict], asof: date) -> Optional[dict]:
-    """{app symbol: its newest trade or minute bar start, unix s} from one whole-market snapshot
-    (`massive.get_full_market_snapshot`), or None when it cannot be trusted: no answer, or its newest observation older
-    than a minute before `asof`'s extended close (a delayed or stale snapshot would hide the last minutes' trades).
-    `lastTrade` and the minute bar both count: the provider pins some names' `lastTrade` to the 16:00 print while the
-    minute bar carries their after-hours trades (`massive._ext_price_for`, screener/premarket.py)."""
+    """{app symbol: (newest trade or minute bar start, the minute bar's start or None, its close, its volume), unix s}
+    from one whole-market snapshot (`massive.get_full_market_snapshot`), or None when it cannot be trusted: no answer,
+    or its newest observation older than a minute before `asof`'s extended close (a delayed or stale snapshot would
+    hide the last minutes' trades). `lastTrade` and the minute bar both count: the provider pins some names'
+    `lastTrade` to the 16:00 print while the minute bar carries their after-hours trades (`massive._ext_price_for`,
+    screener/premarket.py). Two vendor tickers of one app symbol: the newer entry stands."""
     from api.services.vendor_symbols import app_symbol
     newest = (meta or {}).get("data_at_newest")
     if not snap or newest is None or float(newest) < eth_close_ts(asof) - 60:
@@ -420,22 +425,55 @@ def snapshot_newest(snap: dict, meta: Optional[dict], asof: date) -> Optional[di
         ts = []
         if isinstance(q.get("last_trade_ns"), int):
             ts.append(q["last_trade_ns"] / 1e9)
-        if isinstance(q.get("min_t_ms"), int):
-            ts.append(q["min_t_ms"] / 1000.0)
-        if ts:
-            out[sym.upper()] = max(ts)
+        mt = q["min_t_ms"] / 1000.0 if isinstance(q.get("min_t_ms"), int) else None
+        if mt is not None:
+            ts.append(mt)
+        if not ts:
+            continue
+        e = (max(ts), mt, q.get("min_close"), q.get("min_v"))
+        k = sym.upper()
+        if k not in out or e[0] > out[k][0]:
+            out[k] = e
     return out
 
 
-def quiet_from(newest: Optional[dict]) -> Optional[Callable[[str, Optional[int]], bool]]:
-    """`(symbol, its newest stored minute) -> bool`: the snapshot shows no trade after that minute. A symbol it does not
-    name, or a minute unknown, is never quiet."""
+def _stored_row(sym: str, ts: int) -> Optional[tuple]:
+    """(close, volume) of the stored 1m row AT `ts`, or None."""
+    from api.services import bars_sqlite
+    rows = bars_sqlite.get_bars_before(sym, "1", 1, int(ts))
+    if rows and int(rows[-1][0]) == int(ts):
+        return float(rows[-1][4]), float(rows[-1][5])
+    return None
+
+
+def quiet_from(newest: Optional[dict], asof: Optional[date] = None,
+               row: Callable[[str, int], Optional[tuple]] = None) -> Optional[Callable[[str, Optional[int]], bool]]:
+    """`(symbol, its newest stored minute) -> bool`: the snapshot shows no trade after that minute. Never quiet: a
+    symbol it does not name, a minute unknown; a minute at or past `asof`'s last regular minute when the snapshot has
+    no minute bar for the symbol (only `lastTrade`, which may be pinned to the close); and a minute bar that IS the
+    stored minute but differs from the stored row in close or volume (a minute stored while it was forming)."""
     if newest is None:
         return None
+    row = row or _stored_row
+    rth_last = last_rth_minute_ts(asof) if asof is not None else None
 
     def quiet(sym: str, lt: Optional[int]) -> bool:
-        t = newest.get(str(sym).upper())
-        return t is not None and lt is not None and t < int(lt) + 60
+        e = newest.get(str(sym).upper())
+        if e is None or lt is None:
+            return False
+        t, mt, mc, mv = e
+        if t >= int(lt) + 60:
+            return False
+        if mt is None:
+            return rth_last is None or int(lt) < rth_last
+        if int(mt) == int(lt):
+            r = row(str(sym).upper(), int(lt))
+            try:
+                if r is None or round(float(mc), 4) != round(float(r[0]), 4) or int(round(float(mv))) != int(round(float(r[1]))):
+                    return False
+            except (TypeError, ValueError):
+                return False
+        return True
     return quiet
 
 
@@ -448,7 +486,7 @@ def snapshot_quiet(asof: date) -> Optional[Callable[[str, Optional[int]], bool]]
         from api.services.massive import _get_client
         c = _get_client()
         snap = c.get_full_market_snapshot() or {}
-        q = quiet_from(snapshot_newest(snap, getattr(c, "last_full_snapshot_meta", None), asof))
+        q = quiet_from(snapshot_newest(snap, getattr(c, "last_full_snapshot_meta", None), asof), asof)
         log.info("[ffseed-1m] post-market snapshot: %d tickers, %s", len(snap), "used" if q else "NOT used")
         return q
     except Exception as e:  # noqa: BLE001 - no snapshot: read every candidate
@@ -456,12 +494,68 @@ def snapshot_quiet(asof: date) -> Optional[Callable[[str, Optional[int]], bool]]
         return None
 
 
+# --------------------------------------------------------------------------------------------
+# the post-market ledger: per session, the symbols whose post-market this store holds whole (review of #4752)
+# --------------------------------------------------------------------------------------------
+# A symbol lands here for a session only when the post-market pass PROVED it (read after the extended close), found
+# it already holding the last extended minute, or the snapshot confirmed it quiet. `plan` starts a symbol held to its
+# session's regular close from the NEXT session only when it is here; every other one is read again from its own
+# session, so a failed or wrongly skipped read heals the next night. Failures are counted per symbol and session: a
+# symbol is asked at most FFSEED_1M_ETH_MAX_TRIES times (default 3) by the post-market pass.
+
+_ETH_LEDGER_FILE = "ffseed_1m_eth_done.json"
+ETH_LEDGER_KEEP = 8
+
+
+def eth_max_tries() -> int:
+    return max(1, _int_env("FFSEED_1M_ETH_MAX_TRIES", 3))
+
+
+def _eth_ledger_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _ETH_LEDGER_FILE)
+
+
+def load_eth_ledger() -> dict:
+    """{"v": 1, "sessions": {iso: {"done": [symbols], "failed": {symbol: n}}}}; empty when missing or unreadable."""
+    try:
+        with open(_eth_ledger_path(), encoding="ascii") as f:
+            led = json.load(f)
+        if isinstance(led, dict) and led.get("v") == 1 and isinstance(led.get("sessions"), dict):
+            return led
+    except Exception:  # noqa: BLE001
+        pass
+    return {"v": 1, "sessions": {}}
+
+
+def save_eth_ledger(led: dict) -> None:
+    try:
+        keep = sorted(led["sessions"])[-ETH_LEDGER_KEEP:]
+        led["sessions"] = {k: led["sessions"][k] for k in keep}
+        tmp = _eth_ledger_path() + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            json.dump(led, f, sort_keys=True, separators=(",", ":"))
+        os.replace(tmp, _eth_ledger_path())
+    except Exception:  # noqa: BLE001
+        log.warning("[ffseed-1m] could not write the post-market ledger")
+
+
+def post_done_from(led: dict) -> Callable[[date, str], bool]:
+    """`(session, symbol) -> bool`: the symbol's post-market of that session is held whole (the ledger above)."""
+    sets = {k: set(v.get("done") or []) for k, v in led["sessions"].items()}
+
+    def done(d: date, sym: str) -> bool:
+        return str(sym).upper() in sets.get(d.isoformat(), ())
+    return done
+
+
 def plan(asof: date, symbols: Iterable[str],
          last_ts: Callable[[str], Optional[int]] = _stored_last_ts,
          rth_tail: Optional[Callable[[str], Optional[int]]] = None,
          proven: Optional[Callable[[str], bool]] = None, *, eth: bool = False,
          eth_proven: Optional[Callable[[str], bool]] = None,
-         quiet: Optional[Callable[[str, Optional[int]], bool]] = None) -> List[Tuple[str, object]]:
+         quiet: Optional[Callable[[str, Optional[int]], bool]] = None,
+         post_done: Optional[Callable[[date, str], bool]] = None, settled: Optional[set] = None,
+         exhausted: Optional[Callable[[str], bool]] = None) -> List[Tuple[str, object]]:
     """(symbol, first day to fetch) for every symbol whose stored 1m does not reach `asof`'s last
     regular minute: from the session of its newest stored minute, that one included, and no further back than
     REACH_SESSIONS (a symbol with none: from there).
@@ -473,7 +567,10 @@ def plan(asof: date, symbols: Iterable[str],
     whole-market snapshot, `snapshot_quiet`). Every other symbol is planned exactly as without `eth`.
 
     A symbol whose newest stored minute reaches its own session's last regular minute is fetched from the NEXT session
-    (review of #4724: that session is held to its close; its post-market is the post-market pass's and the catch-up's).
+    (review of #4724) only when `post_done` says that session's post-market is held whole too (the post-market ledger);
+    otherwise from that session again, so a post-market read that failed or was wrongly skipped heals the next night.
+    `settled` (eth): collects the symbols found whole through the post-market; `exhausted` (eth): a symbol asked
+    FFSEED_1M_ETH_MAX_TRIES times for `asof` already is not asked again by this pass.
 
     ⚰️ (2026-12-10) It was "from `asof` when the store reaches into the session before it, else from that session". A
     session the store held only the START of (a member's read at 11:00) counted as held, and a symbol the pass missed two
@@ -498,20 +595,24 @@ def plan(asof: date, symbols: Iterable[str],
         if rth_whole:
             if not eth:
                 continue
-            if lt is not None and int(lt) >= need_eth:
-                continue                                  # it holds the last extended minute: nothing after it
-            if eth_proven is not None and eth_proven(sym):
+            if ((lt is not None and int(lt) >= need_eth)  # it holds the last extended minute: nothing after it
+                    or (eth_proven is not None and eth_proven(sym))
+                    or (quiet is not None and quiet(sym, lt))):   # no trade after its newest stored minute
+                if settled is not None:
+                    settled.add(str(sym).upper())
                 continue
-            if quiet is not None and quiet(sym, lt):
-                continue                                  # no trade after its newest stored minute
+            if exhausted is not None and exhausted(sym):
+                continue
             out.append((sym, close))                      # the post-market only
+            continue
+        if eth and exhausted is not None and exhausted(sym):
             continue
         if lt is None:
             day = floor
         else:
             day = datetime.fromtimestamp(int(lt), ffseed.ET).date()
-            if int(lt) >= last_rth_minute_ts(day):
-                day = ffseed.next_session(day)            # that session is held to its close: from the next one
+            if int(lt) >= last_rth_minute_ts(day) and post_done is not None and post_done(day, sym):
+                day = ffseed.next_session(day)            # that session is held whole, post-market too: the next one
         out.append((sym, min(asof, max(floor, day))))
     return out
 
@@ -551,8 +652,15 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
         if q:
             n_quiet[0] += 1
         return q
+    eled = load_eth_ledger()                          # the post-market ledger (review of #4752)
+    sess = eled["sessions"].get(asof.isoformat()) or {}
+    tries = {str(k).upper(): int(v) for k, v in (sess.get("failed") or {}).items()}
+    whole: set = set()                                # eth: symbols whose post-market of `asof` is held whole
+    failed_now: dict = {}
     todo = plan(asof, syms, last_ts, rth_tail, proven, eth=eth, eth_proven=eth_proven,
-                quiet=counted_quiet if quiet is not None else None)
+                quiet=counted_quiet if quiet is not None else None, post_done=post_done_from(eled),
+                settled=whole if eth else None,
+                exhausted=(lambda s_: tries.get(str(s_).upper(), 0) >= eth_max_tries()) if eth else None)
     pace = Pacer(eth_per_min() if (per_min is None and eth) else (per_min or 0))
     stop_at = t0 + (deadline if deadline is not None else deadline_s())
     stats = {"asof": asof.isoformat(), "symbols": len(syms), "current": len(syms) - len(todo),
@@ -589,6 +697,9 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
             # the proof (see THE PROOF): asked after the regular close had settled, the answer holds the as-of day.
             # A post-market read asked after the extended close proves the session whole with no rows at all: an
             # empty answer there is "no trade after the close", and the regular session was held whole before it.
+            if eth and checked >= eth_due_ts(asof) and (n or not rows):
+                with lock:
+                    whole.add(str(sym).upper())       # read whole after the extended close, the post-market included
             if post and checked >= eth_due_ts(asof) and (n or not rows):
                 try:
                     r = int(rev(sym))
@@ -607,6 +718,8 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
             log.info("[ffseed-1m] %s failed: %s", sym, type(e).__name__)
             with lock:
                 stats["failed"] += 1
+                if eth:
+                    failed_now[str(sym).upper()] = failed_now.get(str(sym).upper(), 0) + 1
 
     with ThreadPoolExecutor(max_workers=n_workers or workers(), thread_name_prefix="ffseed-1m") as ex:
         list(ex.map(one, todo))
@@ -615,6 +728,15 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
         done["symbols"].update(proved)
         save_complete(done)
     stats["proved"] = len(proved)
+    if eth and (whole or failed_now):
+        eled = load_eth_ledger()
+        e = eled["sessions"].setdefault(asof.isoformat(), {"done": [], "failed": {}})
+        e["done"] = sorted(set(e.get("done") or []) | whole)
+        f = e.setdefault("failed", {})
+        for k, v in failed_now.items():
+            f[k] = int(f.get(k, 0)) + v
+        save_eth_ledger(eled)
+    stats["post_whole"] = len(whole)
     led = load_ledger()
     note_filled(led, fills)
     act = protected_symbols()
@@ -721,29 +843,48 @@ def pass_due(now: Optional[datetime] = None) -> Optional[date]:
     return target
 
 
+def _record(asof: date, eth: bool, st: dict) -> None:
+    """The pass marker after one `backfill`: nothing while any symbol was not reached; a post-market pass only when
+    no read failed either (each failure is asked again until 04:00, at most FFSEED_1M_ETH_MAX_TRIES times a symbol:
+    `plan`'s `exhausted`); never undoing a complete post-market pass."""
+    if st.get("not_reached"):
+        return
+    if eth:
+        if not st.get("failed"):
+            _write_pass_marker(eth_marker(asof))
+    elif read_pass_marker() != eth_marker(asof):
+        _write_pass_marker(asof.isoformat())
+
+
 def run_pass(asof: date, now: Optional[datetime] = None, build: bool = False, **kw) -> dict:
-    """`backfill(asof)`, recorded as done for `asof` only when it reached every symbol it planned (a pass cut short by
-    its deadline is finished by the next one).
+    """`backfill(asof)`, recorded by `_record`.
 
     Through the post-market (`eth`) when `eth_phase` and either this is the build's own pass or the session's packs
     are out. The BUILD's pass (`build`) never holds the build past FFSEED_1M_BUILD_BY_MIN (21:00 ET) on the as-of
-    evening: its deadline ends there, and when a post-market pass for `asof` already ran (`_eth_tried`: cut short), it
-    is the regular-session pass only; what is left follows the build (`pass_due`, until 04:00)."""
+    evening, but only the post-market is cut for it: when the regular-session pass for `asof` is not done (the worker
+    was down from 16:20, a deploy, a crash), that part runs first with its own deadline, and the post-market gets what
+    is left before 21:00. A post-market pass already tried for `asof` (`_eth_tried`: cut short) is not repeated by the
+    build; what is left follows the build (`pass_due`, until 04:00)."""
     now = now or datetime.now(ffseed.ET)
     eth = eth_phase(asof, now) and (build or _published(asof))
     if build and eth and _eth_tried() == asof.isoformat():
         eth = False
-    if build and now.date() == asof and "deadline" not in kw:
+    capped = build and now.date() == asof and "deadline" not in kw
+    if capped:
         by = datetime(asof.year, asof.month, asof.day, tzinfo=ffseed.ET).timestamp() + build_by_min() * 60
-        kw["deadline"] = max(0.0, min(float(deadline_s()), by - now.timestamp()))
+        left = by - now.timestamp()
+        if read_pass_marker() not in (asof.isoformat(), eth_marker(asof)):
+            t0 = time.monotonic()
+            st = backfill(asof, eth=False, **kw)          # the regular session first, uncapped
+            _record(asof, False, st)
+            left -= time.monotonic() - t0
+            if not eth or st.get("not_reached") or left <= 0:
+                return st                                 # the post-market follows the build
+        kw["deadline"] = max(0.0, min(float(deadline_s()), left))
     if eth:
         _note_eth_tried(asof)
     st = backfill(asof, eth=eth, **kw)
-    if not st.get("not_reached"):
-        if eth:
-            _write_pass_marker(eth_marker(asof))
-        elif read_pass_marker() != eth_marker(asof):     # never undo a complete post-market pass
-            _write_pass_marker(asof.isoformat())
+    _record(asof, eth, st)
     return st
 
 
