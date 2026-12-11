@@ -206,7 +206,10 @@ describe('the closed table declares scalars, and both lanes read the same one', 
     //                                days to lockup, this month's seasonality, the post-earnings drift,
     //                                factor loadings, up / down capture), NULL until the first build after
     //                                they land (R8). Python pin: (149, 178) -> (149, 190).
-    expect(Object.keys(excluded).length).toBe(190)
+    //   excluded 190 + 5 = 195      #4750's earnings-record columns (`sales_surprise_last`, `sales_beat_streak`,
+    //                                `eps_growth_next_q`, `sales_growth_next_q`, `guide_eps_vs_est`), NULL until the first
+    //                                build after they land (R8). Python pin: (149, 190) -> (149, 195).
+    expect(Object.keys(excluded).length).toBe(195)
     for (const [column, why] of Object.entries(excluded)) {
       expect(names, `${column} is in BOTH halves of the partition`).not.toContain(column)
       expect(String(why).length).toBeGreaterThan(20)

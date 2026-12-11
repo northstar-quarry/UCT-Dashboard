@@ -15795,6 +15795,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
 
             # ⭐⭐ (2026-12-10) the picture is refused by the reader's own gates before ANY lane is tried (said, no call)
             picture, carried_picture = picture_of(image)
+            # ⭐⭐ (2026-12-11) A PICTURE THE DOOR CANNOT READ NEVER REFUSES THE TURN: the reader off, or the picture failing
+            # its gates, and the turn is built from the words alone and says so (`picture_parts.with_picture_unread`)
+            unread = carried_picture.get("gate") if isinstance(carried_picture, Mapping) else None
+            if unread is not None:
+                trace["picture_unread"] = unread
+                image, carried_picture = None, None
             if carried_picture is None and image is not None and _view_is_empty(view):
                 # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
                 # it in silence; said, with no call, unless the words ask for a new indicator
@@ -15819,6 +15825,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
+            if unread is not None:
+                from api.services import picture_parts as _pp_unread
+                result = _pp_unread.with_picture_unread(result)
             # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
             # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
             plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
@@ -16568,9 +16577,19 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
     return out, None
 
 
+#: ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) a COUNTED undo ("undo the last two changes", "go back 3 steps"): the
+#: browser goes back that many versions with no call (`workingScript.undoStepsOf`, the same words); here it is the same
+#: no-call answer, never the writer's "there's no undo step here"
+_UNDO_COUNTED = re.compile(
+    r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back)(?:\s+(?:the\s+)?(?:last|previous))?\s+"
+    r"(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:changes?|edits?|steps?|versions?)(?:\s+back)?"
+    r"\s*(?:please)?\s*[.!]?\s*$", re.I)
+
+
 def undo_ask(message: Any) -> bool:
-    """Does this follow-up only ask to go back a change?"""
-    return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
+    """Does this follow-up only ask to go back a change (or a counted number of them)?"""
+    return (isinstance(message, str) and len(message) <= 80
+            and bool(_UNDO_ASK.match(message) or _UNDO_COUNTED.match(message)))
 
 
 def undo_answer(revision: int, reply: str = UNDO_REPLY) -> Dict[str, Any]:
@@ -17591,7 +17610,20 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
-            return core_retry(handed_on(script()))
+            scripted = handed_on(script())
+            # ⭐⭐ (2026-12-11, house gallery market-direction-ftd) A PINE BUILD WHOSE PAINT THE CHART WITHHOLDS IS THE
+            # JAVASCRIPT LANE'S: a background coloured by a carried `var` state (a market-state machine) is not drawn by
+            # the chart's Pine lanes yet (`paint:colour`; the runtime lane draws no `bgcolor`), so the member saw no
+            # background under a reply describing one. The JavaScript lane holds that state (`bar.state`) and paints a
+            # background; its build stands, and when it does not build the Pine answer stands with its honest line.
+            if (js_open and scripted.get("ok")
+                    and door_self_verify.pine_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+                    and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
+                trace["withheld_to_js"] = True
+                written = js()
+                if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                    return written
+            return core_retry(scripted)
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
@@ -18821,9 +18853,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     except _Refused as refused:
         return {"ok": False, "gate": refused.gate, "reason": refused.reason}
     revision = view["revision"]
-    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: refused by the picture reader's own gates
+    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: the picture reader's own gates
     if picture_refused is not None:
-        return picture_refused
+        # ⭐⭐ (2026-12-11) never a refusal: the words alone are built (`converse` says the picture was not read)
+        trace["picture_unread"] = picture_refused.get("gate")
+        picture = None
     if picture:
         trace["picture"] = True
 
