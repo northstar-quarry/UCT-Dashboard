@@ -517,16 +517,28 @@ function ingestRows(raw, state, extra) {
     if (pre.sig === _ingestSig(state, extra)) { _ingestCount.aheadUsed += pre.rows.length; return pre.rows }
     _ingestCount.aheadMissed += 1
   }
+  // ...or still being built (preIngestLocal, between two of its tasks): this dispatch takes the build over, keeps the rows
+  // built so far and builds only the rest (a chart's own hydrate landing on a background one's build, review of #4777)
+  const job = _building.get(raw)
+  let from = 0
+  let rows = []
+  if (job && job.sig === _ingestSig(state, extra)) {
+    job.taken = true
+    _building.delete(raw)
+    from = job.next
+    rows = job.rows
+    _ingestCount.aheadTaken = (_ingestCount.aheadTaken || 0) + 1
+  }
+  const n = raw.length - from
   if (extra?.src === 'local') {
-    _ingestCount.dispatchLocal += raw.length
+    _ingestCount.dispatchLocal += n
     // (2026-12-11) by source, with the biggest single build and the builds over one chunk: "no big copy in a press"
     const src = _ingestSource || 'other'
-    _ingestCount[`local:${src}`] = (_ingestCount[`local:${src}`] || 0) + raw.length
-    if (raw.length > (_ingestCount[`localMax:${src}`] || 0)) _ingestCount[`localMax:${src}`] = raw.length
-    if (raw.length > PRE_INGEST_CHUNK) _ingestCount[`localBig:${src}`] = (_ingestCount[`localBig:${src}`] || 0) + 1
-  } else _ingestCount.dispatchOther += raw.length
-  const rows = []
-  _toBars(raw, 0, raw.length, state.tf, extra, rows)
+    _ingestCount[`local:${src}`] = (_ingestCount[`local:${src}`] || 0) + n
+    if (n > (_ingestCount[`localMax:${src}`] || 0)) _ingestCount[`localMax:${src}`] = n
+    if (n > PRE_INGEST_CHUNK) _ingestCount[`localBig:${src}`] = (_ingestCount[`localBig:${src}`] || 0) + 1
+  } else _ingestCount.dispatchOther += n
+  _toBars(raw, from, raw.length, state.tf, extra, rows)
   return _finishRows(rows, state)
 }
 function _toBars(raw, from, to, tf, extra, rows) {
@@ -584,16 +596,27 @@ export async function preIngestLocal(raw, state, yieldTask = null, payload = nul
   if (!Array.isArray(raw) || raw.length === 0 || !state) return false
   const { working, extra } = _localIngest(state, payload)
   const sig = _ingestSig(working, extra)
-  const rows = []
-  for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
-    if (i > 0 && yieldTask) await yieldTask()
-    _toBars(raw, i, Math.min(raw.length, i + PRE_INGEST_CHUNK), working.tf, extra, rows)
-  }
-  if (yieldTask) await yieldTask()
-  _preIngested.set(raw, { sig, rows: _finishRows(rows, working) })
-  _ingestCount.ahead += raw.length
-  return true
+  // (2026-12-11, review of #4777) the build in progress, where a dispatch of the same rows can TAKE IT OVER (ingestRows):
+  // the rows built so far are kept, only the rest is built there, and this loop stops
+  const job = { sig, rows: [], next: 0, taken: false }
+  _building.set(raw, job)
+  try {
+    for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
+      if (i > 0 && yieldTask) await yieldTask()
+      if (job.taken) return false
+      const to = Math.min(raw.length, i + PRE_INGEST_CHUNK)
+      _toBars(raw, i, to, working.tf, extra, job.rows)
+      job.next = to
+      _ingestCount.ahead += to - i
+    }
+    if (yieldTask) await yieldTask()
+    if (job.taken) return false
+    _preIngested.set(raw, { sig, rows: _finishRows(job.rows, working) })
+    return true
+  } finally { if (_building.get(raw) === job) _building.delete(raw) }
 }
+/** raw rows -> the build of them in progress ({ sig, rows, next, taken }): preIngestLocal's, taken over by a dispatch */
+const _building = new WeakMap()
 /** Forget rows built ahead for `raw` (a copy whose dispatch was refused before it ingested: nothing holds them then). */
 export function dropPreIngested(raw) { if (raw && typeof raw === 'object') _preIngested.delete(raw) }
 /**

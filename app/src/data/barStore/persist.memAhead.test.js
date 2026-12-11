@@ -1,13 +1,17 @@
-// A HYDRATE NO CHART PAINTS FROM IN ITS OWN TASK BUILDS THE MEM AND DEVICE ROWS FIRST (2026-12-11, persist
+// A BACKGROUND HYDRATE (a held warm read) BUILDS THE MEM AND DEVICE ROWS FIRST (2026-12-11, persist
 // `_hydrateMemAhead`). Synthetic symbols and prices only. After #4772 the heap rig still counted ~48k rows a press built
 // INSIDE a local copy's dispatch, 23.5k of them a mem record's and 20.7k a device copy's (the warms' and the prepare's
 // hydrates, through `_hydrateMem`).
-//   MA1 a hydrate that is not urgent, a 30k-row mem record: its MEM_HIT dispatch reads no raw price, the page counter of
+//   MA1 a background hydrate (warm, no chart shows the key), a 30k-row mem record: its MEM_HIT dispatch reads no raw price, the page counter of
 //       mem rows built in a dispatch does not move, and the entry is the one a building dispatch makes
 //   MA2 ...and a 30k-row device copy peeked there: its DEVICE_HIT dispatch reads no raw price
 //   MA3 the control: a chart's own hydrate (`urgent`) dispatches the mem record IN THE CALL (no task before its paint),
 //       building it there; the counters say so (`local:mem`, `localMax:mem`, `localBig:mem`), and `ingestCounts(true)`
 //       zeroes the maxima
+//   MA4 (review of #4777) every hydrate that is not a background one applies a 30k-row mem record IN THE CALL: no lane (a
+//       prepare's ensure, peekDisplayable, peekBars, holdsBars, noDataNow), and a warm one of a key a chart shows
+//   MA5 (review of #4777) a chart's own hydrate landing on a background build TAKES IT OVER: it builds only the rows not
+//       built yet, and the background hydrate does not apply the record again
 import { describe, it, expect, vi, beforeAll } from 'vitest'
 import { createRegistry } from './registry'
 import { createPersist } from './persist'
@@ -41,7 +45,7 @@ function rawRows(n, reads) {
 }
 const plain = (bars) => bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))
 
-function rig({ mem = null, device = null, reads }) {
+function rig({ mem = null, device = null, reads, yieldTask = () => Promise.resolve(), onScreen = null }) {
   const registry = createRegistry()
   const log = []
   const dispatch = registry.dispatch.bind(registry)
@@ -53,7 +57,7 @@ function rig({ mem = null, device = null, reads }) {
   }
   const io = { memPeekEntry: () => mem, memPutMonotonic: () => {}, idbGet: async () => null, idbGetHistoryEntry: async () => null,
     idbPutMonotonic: async () => null, idbPutHistory: async () => null }
-  const persist = createPersist({ registry, io, device, idle: (fn) => fn(), lastInput: () => 0, yieldTask: () => Promise.resolve() })
+  const persist = createPersist({ registry, io, device, idle: (fn) => fn(), lastInput: () => 0, yieldTask, onScreen })
   return { registry, persist, log }
 }
 
@@ -64,7 +68,7 @@ describe('a hydrate no chart paints from builds its mem and device rows first', 
     const bars = rawRows(N, reads)
     const { registry, persist, log } = rig({ reads, mem: { bars, savedAt: 1, meta: null } })
     const c0 = ingestCounts()
-    await persist.hydrate(K)
+    await persist.hydrate(K, { warm: true })
     const hits = log.filter((a) => a.type === ACTION.MEM_HIT)
     expect(hits.map((h) => [h.n, h.reads])).toEqual([[N, 0]])
     expect(ingestCounts()['local:mem'] ?? 0).toBe(c0['local:mem'] ?? 0)
@@ -83,7 +87,7 @@ describe('a hydrate no chart paints from builds its mem and device rows first', 
     const peek = () => { let rows = null; return { n: N, get rows() { return rows || (rows = rawRows(N, reads)) }, through: null, savedAt: 1, formingT: null, wholeFrom: null, of: cols } }
     const device = { peek, read: async () => null }
     const { registry, persist, log } = rig({ reads, device })
-    await persist.hydrate(K)
+    await persist.hydrate(K, { warm: true })
     const dh = log.filter((a) => a.type === ACTION.DEVICE_HIT)
     expect(dh.map((h) => [h.n, h.reads])).toEqual([[N, 0]])
     expect(registry.peek(K).source).toBe('device')
@@ -105,5 +109,41 @@ describe('a hydrate no chart paints from builds its mem and device rows first', 
     expect(c1['localBig:mem'] - (c0['localBig:mem'] ?? 0)).toBe(1)
     expect(N).toBeGreaterThan(PRE_INGEST_CHUNK)
     expect(ingestCounts()['localMax:mem'], 'the maxima were not zeroed').toBe(0)
+  })
+
+  it('MA4 every hydrate that is not a background one applies the record in the call', async () => {
+    for (const [label, opts, onScreen] of [['no lane', undefined, null], ['an empty lane', {}, null], ['warm, a key a chart shows', { warm: true }, () => true]]) {
+      const K = keyOf({ sym: 'MASYNC', tf: '5' })
+      const reads = { n: 0 }
+      const { persist, log, registry } = rig({ reads, mem: { bars: rawRows(N, reads), savedAt: 1, meta: null }, onScreen })
+      const run = persist.hydrate(K, opts)
+      expect(log.filter((a) => a.type === ACTION.MEM_HIT).map((h) => h.n), label).toEqual([N])
+      expect(registry.peek(K).bars.length, label).toBeGreaterThan(N * 0.9)
+      await run
+    }
+  })
+
+  it('MA5 a chart hydrate landing on a background build takes it over', async () => {
+    const K = keyOf({ sym: 'MATAKE', tf: '5' })
+    const reads = { n: 0 }
+    const gates = []
+    const yieldTask = () => new Promise((r) => { gates.push(r) })
+    const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
+    const step = async () => { await flush(); expect(gates.length).toBeGreaterThan(0); gates.shift()(); await flush() }
+    const bars = rawRows(N, reads)
+    const { persist, log } = rig({ reads, mem: { bars, savedAt: 1, meta: null }, yieldTask })
+    const bg = persist.hydrate(K, { warm: true })
+    await step()   // the turn before the build
+    await step()   // the first chunk built, the second
+    const built = reads.n
+    expect(built).toBe(2 * PRE_INGEST_CHUNK)
+    const c0 = ingestCounts()
+    const fg = persist.hydrate(K, { urgent: true })
+    const hits = log.filter((a) => a.type === ACTION.MEM_HIT && a.n > 0)
+    expect(hits.map((h) => h.reads), 'the chart rebuilt the rows built already').toEqual([N - built])
+    expect((ingestCounts().aheadTaken || 0) - (c0.aheadTaken || 0)).toBe(1)
+    while (gates.length) { gates.shift()(); await flush() }
+    await Promise.all([bg, fg])
+    expect(log.filter((a) => a.type === ACTION.MEM_HIT && a.n > 0).length, 'the record was applied twice').toBe(1)
   })
 })
