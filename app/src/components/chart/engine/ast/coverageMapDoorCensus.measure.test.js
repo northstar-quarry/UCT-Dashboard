@@ -49,6 +49,7 @@ import { translatePine } from './pine'
 import { causeOf, dropCausesOf } from './censusCause'
 import { functionReachability } from './doorCoverage'
 import { probeRuntimeProgram, runtimeColumnsFor } from '../runtime/runtimeColumns'
+import { runtimePickDefaultsOf } from '../runtime/runtimeInputs'
 import { runHalfOf, RUNTIME_OBJECTS_KEY, drawsRuntimeObjects, drawsRunObjectsOn } from '../runtime/runtimeObjects'
 import { valueBuildDefersToDrawing } from '../../builder/memberPane/runtimeObjectsDoor'
 import { runtimePaneEnabled, __permitRuntimePaneForTests, __resetRuntimePanePermission } from '../runtimePaneGate'
@@ -206,6 +207,8 @@ export function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
   const hostProgramNotCarried = !!(d.ok && t.objects && (t.objects.ops || []).length && !(d.definition && d.definition.objects))
   // step 0 only (`bound`): the run's drawings, bound on the reference bars as the binder binds them
   const runObjects = bound && runOwnsDrawings ? runObjectsBoundOf(d, hostLossVerdict) : null
+  // step 0 only (`bound`): a `confirm = true` input's two readings (`pickReadingOf`)
+  const pick = bound && d.ok && d.lane === 'runtime' ? pickReadingOf(d) : null
   const diag = t.objectDiagnostics || {}
   let installed = null
   let installError = null
@@ -246,6 +249,7 @@ export function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
     hostLossVerdict,
     runOwnsDrawings,
     ...(runObjects ? { runObjects } : {}),
+    ...(pick ? { pick } : {}),
     droppedOps: diag.droppedOps || 0,
     attemptedOps: diag.attemptedOps || 0,
     dropReasons: diag.dropReasons || {},
@@ -478,6 +482,33 @@ export function runObjectsBoundOf(d, hostVerdict, bars = referenceBars(), ctx = 
     return { state: 'stopped', guard: `threw:${short((err && err.message) || err, 80)}`, verdict: 'withheld' }
   } finally {
     registry.registerRuntimeLane(null)
+  }
+}
+
+/** ⭐⭐ PICK ON THE CHART (2026-12-10) — a runtime document with a `confirm = true` input (`pick`). TradingView creates
+ *  no study until the member picks (capture Q-D5), and the member's run WAITS (`runtime:awaiting-pick`), so the door's
+ *  clean answer (its compile check stands the author's default in) is not a picture anyone saw. The document is bound
+ *  on the reference bars TWICE: with no value (`awaiting`: it waits, as a member's chart does) and with the AUTHOR's
+ *  defaults as the picked values (`cleanOnPick`: the run computes, no refusal). `coverage_map.py::pick_withheld` credits
+ *  such a script only when `cleanOnPick` AND a rail proves the member's pick path exists. ⛔ What TradingView hands the
+ *  script for a pick is uncaptured (Q-D5b): the author's default stands in for the member's pick here. */
+export function pickReadingOf(d, bars = referenceBars(), ctx = BOUND_CTX) {
+  const def = d && d.ok ? d.definition : null
+  const picks = def && Array.isArray(def.inputs) ? def.inputs.filter((i) => i && (i.pick === 'time' || i.pick === 'price')) : []
+  if (!picks.length) return null
+  const guardOf = (values) => {
+    try { runtimeColumnsFor(def, bars, values, ctx); return null } catch (err) { return (err && err.guard) || 'runtime' }
+  }
+  const waitGuard = guardOf({})
+  const defaults = runtimePickDefaultsOf(def.compute && def.compute.source)
+  const missing = picks.filter((i) => !Object.prototype.hasOwnProperty.call(defaults, i.key)).map((i) => i.key)
+  const pickGuard = missing.length ? 'pick:no-author-default' : guardOf(defaults)
+  return {
+    awaiting: waitGuard === 'runtime:awaiting-pick',
+    inputs: picks.map((i) => `${i.key}:${i.pick}`),
+    cleanOnPick: pickGuard === null,
+    ...(pickGuard ? { guard: pickGuard } : {}),
+    ...(missing.length ? { missing } : {}),
   }
 }
 
@@ -1126,5 +1157,42 @@ describe('⭐⭐ run-owned drawings: the loss verdict is the bound run\'s', () =
     expect(r.runOwnsDrawings).toBe(false)
     expect(r.runObjects).toBeUndefined()
     expect(r.lossVerdict).toBe(r.hostLossVerdict)
+  })
+})
+
+// ─── ⭐⭐ PICK ON THE CHART (2026-12-10): A `confirm = true` INPUT IS READ TWICE ON THE REFERENCE BARS ────────────
+// The door's compile check stands the author's default in, so the door's clean answer is not what a member sees: a
+// member's run WAITS for the pick. Step 0 records `pick` (`pickReadingOf`): it waits (`awaiting`), and with the
+// author's defaults as the picked values it computes (`cleanOnPick`). `coverage_map.py::pick_withheld` credits it.
+describe('⭐⭐ pick on the chart: the census reads a confirm input twice', () => {
+  const H = '//@version=6\nindicator("pick", overlay = true)\n'
+  // a running `var` total keeps it off the host lane
+  const PICKS = `${H}t = input.time(timestamp("18 May 2022 00:00 +0000"), "Start", confirm = true)\n`
+    + 'p = input.price(100.5, "Level", confirm = true)\nvar float acc = 0\nacc += close\nplot(time >= t ? acc : p)\n'
+  const on = () => {
+    vi.stubEnv(flagOf(GATE('src/components/chart/engine/objectsOnlyPaneGate.js')), '1')
+    vi.stubEnv(flagOf(GATE('src/components/chart/engine/runtimePaneGate.js')), '1')
+    __permitRuntimePaneForTests()
+    __allowEveryRuntimeScriptForTests()
+  }
+  const step0 = (source) => { on(); return oneDoor(source, { runtimeDetail: true, bound: true }) }
+
+  it('waits with no value, and is clean on the author\'s defaults as the picks', () => {
+    const r = step0(PICKS)
+    expect(r.lane).toBe('runtime')
+    expect(r.pick).toEqual({ awaiting: true, inputs: ['t:time', 'p:price'], cleanOnPick: true })
+  })
+
+  it('a time default no reader can read exactly is named, never stood in', () => {
+    const src = PICKS.replace('timestamp("18 May 2022 00:00 +0000")', 'timestamp(2022, 5, 18)')
+    const r = step0(src)
+    expect(r.lane).toBe('runtime')
+    expect(r.pick).toMatchObject({ awaiting: true, cleanOnPick: false, guard: 'pick:no-author-default', missing: ['t'] })
+  })
+
+  it('CONTROL: a runtime document with no confirm input carries no pick reading; a peel step none either', () => {
+    expect(step0(`${H}var float acc = 0\nacc += close\nplot(acc)\n`).pick).toBeUndefined()
+    on()
+    expect(oneDoor(PICKS, { runtimeDetail: true, bound: false }).pick).toBeUndefined()
   })
 })

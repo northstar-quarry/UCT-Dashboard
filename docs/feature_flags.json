@@ -112,6 +112,16 @@
       "default": "unset (off)",
       "note": "Planner v2 only (UCT_AGENT_PLANNER=v2). When '1', the v2 tool loop offers the model an `ask_member` tool (strict, in the cached fixed prefix) and one prompt sentence: a call ALONE in its response ends the turn as a `clarify` envelope {question: {text, choices}} (choices cleaned, at most 12 of 80 chars; v1's claim rule turn._honest_question when no change ran); an ask beside other steps is a tool error and the steps run. The browser (steps.js finish) shows it as a question with choices and keeps the member's words with it (askedFor/askedAt), as v1's model clarify does; the v2 store row keeps the question's text for the next turn's history. No wording rule: a prose question stays an answer. Unset or any other value: no tool, no sentence, every v2 request byte for byte as before; v1 is never affected. PENDING: built for a later v2 arm (free oracle measured; a real-AI v2 eval before arming). Rails: tests/test_uct_agent_v2_ask.py, app/src/agent/agentV2Ask.test.jsx. ARM: set UCT_AGENT_V2_ASK_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
     },
+    "UCT_AGENT_V2_LAYOUT_REFS_ENABLED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/turn_v2.py::layout_refs_enabled (exactly '1' AND turn_v2.target_check_mode() set, i.e. UCT_AGENT_V2_TARGET_CHECK_ENABLED exactly '1'); the layout prompt rule and anchor schema also need an ADMIN caller (turn_v2._start layout_admin, passed by the router as role == 'admin')",
+      "kind": "config",
+      "status": "pending",
+      "where": [],
+      "since": "2026-12-10",
+      "default": "unset (off)",
+      "note": "Planner v2 only (UCT_AGENT_PLANNER=v2), ADMINS only. DARK: arming needs a paid NL check (the owner's call). The v2 target check is REQUIRED (#4549 B1): only with this flag exactly '1' AND UCT_AGENT_V2_TARGET_CHECK_ENABLED exactly '1' does /api/agent/config carry `v2_layout_refs: true`, and only for an admin; with the target check off the key is ABSENT, the prompt and tools are master's bytes (a crafted grid/neighbors context included) and the browser sends master's bodies. that browser sends each chart's grid {row, col, rows, cols, rowSpan, colSpan} and neighbors (lists of refs, or null), plus conversation_memory.last_change_charts (fresh only); a request whose context carries that layout gets ONE prompt line and an `anchor` field on the chart-kind tools (an anchor that is not a context ref is a tool error). The browser (serverV2LayoutRefs() AND the target check on) VERIFIES the model's chart ids (useAgent layoutVerdictRef): HARD when the words name no chart or the step writes none of the charts the words positively identify (ticker shown on one chart, a full label, a full position word); a CARD naming each target by ticker and position for every write the words do not confirm and every step that declares an anchor; F5's plural then goes to that card. Unset or any other value, the target check off, or a non-admin caller: the key is ABSENT (non-admin: no layout prompt or anchor schema) and every v2 request and step body is the merge-base's byte for byte (GOLDEN manifest, tools included); v1 is never affected. Rails: tests/test_uct_agent_v2_layout_refs.py, app/src/agent/agentV2LayoutRefs.test.jsx. ARM: set UCT_AGENT_V2_LAYOUT_REFS_ENABLED=1 on the web service with the deploy CLI (the owner's step, after the paid NL check), with UCT_AGENT_V2_TARGET_CHECK_ENABLED=1 kept on for as long as this flag is on. OFF: delete the variable, then redeploy and confirm from the pod."
+    },
     "UCT_AGENT_RAIL_REPAIR_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn.py::rail_repair_enabled ('1' after strip is on)",
@@ -740,6 +750,13 @@
       ],
       "note": ""
     },
+    "EARNINGS_FLASH_ENABLED": {
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "note": "Report night's first minutes (api/services/earnings_flash.py): a preliminary quarter read from the Trade Exchange newswire until the vendor's lands. Never enters the record. On unless set to 0."
+    },
     "EARNINGS_LIVE_ENABLED": {
       "status": "armed",
       "where": [
@@ -748,11 +765,11 @@
       "note": "Report night (api/services/earnings_live.py): rebuilds a company's record when its result lands. On unless set to 0."
     },
     "EARNINGS_PACK_ENABLED": {
-      "status": "dark",
+      "status": "armed",
       "where": [
-        "worker"
+        "web"
       ],
-      "note": "The nightly earnings pack (api/services/earnings_pack.py). Off until its first night is watched."
+      "note": "The earnings pack (api/services/earnings_pack.py), built in web's jobs process. On unless set to 0."
     },
     "BARS_BYDATE_INDEX_BUILD_ENABLED": {
       "status": "dark",

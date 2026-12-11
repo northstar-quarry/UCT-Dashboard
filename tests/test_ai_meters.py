@@ -166,7 +166,7 @@ def test_the_compass_chat_meter_is_per_account_and_reads_the_doors_count(store):
     assert _row(out, "compass_chat:a1")["used"] == 2           # assistant turns are not counted
     assert _row(out, "compass_chat:a2")["used"] == 1
     assert not any(r["key"] == "compass_chat:zz" for r in out["meters"])
-    assert _row(out, "compass_chat:a1")["resets"] == "midnight UTC"
+    assert _row(out, "compass_chat:a1")["resets"] == "midnight ET"
     assert _row(out, "compass_chat:a1")["label"] == "Compass chat messages (Swing)"   # two accounts: named
 
 
