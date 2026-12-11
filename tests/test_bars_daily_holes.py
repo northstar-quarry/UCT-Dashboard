@@ -56,6 +56,8 @@ def env(tmp_path, monkeypatch):
     r2 = {}
     monkeypatch.setattr(data_sync, "get_bytes", lambda k: r2.get(k))
     monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, t: bool(r2.update({k: b})) or True)
+    for name in ("bars-api", "worker"):                           # both have listed today, and refused nothing
+        r2[f"daily-holes/list-{name}.json"] = listed(refused=[])
     monkeypatch.setattr(dh, "quiet", lambda now: True)
     monkeypatch.setattr(bf, "_fmt_sqlite_bars", lambda rows, tf, ticker=None, _f=bf._fmt_sqlite_bars: _f(rows, tf, None))
     monkeypatch.setattr(bars_rebuild, "active", lambda s: False)
@@ -71,6 +73,10 @@ def env(tmp_path, monkeypatch):
     yield sq, v
     bls._reset_for_tests()
     sq.bump_db_epoch()
+
+
+def listed(day="2026-12-10", refused=(), added=()) -> bytes:
+    return json.dumps({"day": day, "mode": "dry", "refused": list(refused), "added": {s: 1 for s in added}}).encode()
 
 
 def seed(sq, sym="XLP", skip=HOLE, k=1.0, days=None):
@@ -402,17 +408,16 @@ def test_the_night_reads_the_shared_sessions(env, monkeypatch):
     assert HOLE[0] in stored(sq) and set(asked) == {"2026-12-10"}
 
 
-@pytest.mark.parametrize("mine, theirs, day, left", [
-    ("bars-api", "worker", "2026-12-09", True), ("worker", "bars-api", "2026-12-09", True),
-    ("web", "worker", "2026-12-09", True), ("web", "bars-api", "2026-12-09", True),
-    ("bars-api", "web", "2026-12-09", False), ("worker", "web", "2026-12-09", False),        # (nobody waits for web)
-    ("worker", "bars-api", "2026-12-03", True), ("worker", "bars-api", "2026-12-02", False),  # a week, no more
+@pytest.mark.parametrize("mine, theirs, left", [
+    ("bars-api", "worker", True), ("worker", "bars-api", True), ("web", "worker", True), ("web", "bars-api", True),
+    ("bars-api", "web", False), ("worker", "web", False),                                   # (nobody waits for web)
 ])
-def test_what_another_server_refused_is_left_here_too(env, monkeypatch, mine, theirs, day, left):
+def test_what_another_server_refused_is_left_here_too(env, monkeypatch, mine, theirs, left):
     sq, v = env
     dh._server["name"] = mine
     seed(sq)
-    v["r2"][f"daily-holes/list-{theirs}.json"] = json.dumps({"day": day, "refused": ["XLP"]}).encode()
+    v["r2"]["daily-holes/list-bars-api.json"] = listed(added=["XLP"])
+    v["r2"][f"daily-holes/list-{theirs}.json"] = listed(refused=["XLP"], added=["XLP"])
     out = go(v)
     assert (HOLE[0] not in stored(sq)) is left and out["refused"] == int(left)
     mine_list = json.loads(v["r2"][f"daily-holes/list-{mine}.json"])
@@ -420,6 +425,50 @@ def test_what_another_server_refused_is_left_here_too(env, monkeypatch, mine, th
     assert mine_list["added"] == ({} if left else {"XLP": len(HOLE)})
     if left:
         assert "the other server" in dh.line("XLP", dh._load()["tickers"]["XLP"])
+
+
+@pytest.mark.parametrize("mine, waits_for", [("bars-api", "worker"), ("worker", "bars-api"), ("web", "worker"), ("web", "bars-api")])
+@pytest.mark.parametrize("theirs", [None, b"junk", listed(day="2026-12-09", added=["XLP"])])
+def test_nothing_is_written_before_the_other_lists_are_the_same_days(env, monkeypatch, mine, waits_for, theirs):
+    """A missing list is not "nothing refused"."""
+    sq, v = env
+    dh._server["name"] = mine
+    v["r2"]["daily-holes/list-bars-api.json"] = listed(added=["XLP"])
+    if theirs is None:
+        del v["r2"][f"daily-holes/list-{waits_for}.json"]
+    else:
+        v["r2"][f"daily-holes/list-{waits_for}.json"] = theirs
+    seed(sq)
+    out = go(v)
+    assert HOLE[0] not in stored(sq) and out["ended"] == f"waiting for the list of {waits_for}"
+    assert dh._load()["done"] is False and json.loads(v["r2"][f"daily-holes/list-{mine}.json"])["day"] == "2026-12-10"
+    monkeypatch.setattr(dh, "RETRY_S", 0)
+    assert dh.due(NOW)
+    v["r2"][f"daily-holes/list-{waits_for}.json"] = listed(added=["XLP"])
+    assert go(v)["ended"] == "done" and HOLE[0] in stored(sq) and not dh.due(NOW)
+
+
+def test_dry_waits_for_nobody(env, monkeypatch):
+    sq, v = env
+    monkeypatch.setenv("BARS_DAILY_HOLES", "dry")
+    del v["r2"]["daily-holes/list-worker.json"]
+    seed(sq)
+    out = go(v)
+    assert out["ended"] == "done" and out["sessions"] == len(HOLE) and dh._load()["done"] is True
+
+
+def test_web_looks_only_at_what_bars_api_mends(env, monkeypatch):
+    sq, v = env
+    dh._server["name"] = "web"
+    v["names"] = ["XLP", "ZZZ"]
+    for s in v["names"]:
+        seed(sq, s)
+    from api.services import bars_sqlite
+    monkeypatch.setattr(bars_sqlite, "iter_tickers", lambda c: pytest.fail("the whole store was walked"))
+    assert go(v)["reads"] == 0                                     # bars-api names none: nothing is read
+    v["r2"]["daily-holes/list-bars-api.json"] = listed(added=["XLP", "NOTHERE"])
+    go(v)
+    assert HOLE[0] in stored(sq) and HOLE[0] not in stored(sq, "ZZZ") and v["asked"]
 
 
 def test_what_is_refused_here_is_told(env):
@@ -514,6 +563,21 @@ def test_an_answer_short_of_the_other_sessions_is_not_read(env):
     assert out["ended"] == "reads failed" and HOLE[0] not in stored(sq)
     v["read"] = lambda d: dict(list(read(d).items())[:90 if d == short else 100])
     assert go(v)["ended"] == "done" and HOLE[0] in stored(sq)
+
+
+HALVES = [20241129, 20241224, 20250703, 20251128, 20251224, 20261127]
+
+
+@pytest.mark.parametrize("n_full, n_half, usual, dropped", [
+    ((100,) * 6, (71,), 0, 0), ((100,) * 6, (69,), 0, 1),         # one half day: against the full days, more loosely
+    ((100,) * 6, (60,) * 6, 0, 0), ((100,) * 6, (60,) * 5 + (53,), 0, 1),         # several: against each other
+    ((100,) * 5 + (89,), (71,), 0, 1), ((), (70,), 100, 0), ((), (69,), 100, 1),
+])
+def test_a_half_day_is_judged_by_half_days(n_full, n_half, usual, dropped):
+    m = dh.Market({})
+    for d, n in [*zip([d for d in CAL if d != 20261127], n_full), *zip(HALVES[::-1], n_half)]:
+        m.keep(d, {f"N{i}": (1, 1, 1, 1, 1) for i in range(n)})
+    assert m.drop_short(usual)[0] == dropped
 
 
 def test_where_few_were_read_the_last_pass_says_what_is_usual(env):
@@ -725,6 +789,29 @@ def test_undo_keeps_a_row_that_changed_since(env):
     assert (out["removed"], out["kept"]) == (len(HOLE) - 1, 1) and stored(sq)[HOLE[0]][4] == 9999
 
 
+def test_undo_finds_what_a_pass_cut_short_rewrote(env, monkeypatch):
+    sq, v = env
+    seed(sq)
+    part = _periods(sq, "M", [d for d in CAL if d not in HOLE])
+    sq.put_bars("XLP", "M", part, date_tf=True)                  # (only rewritten, never added: nothing else is logged)
+    before = {tf: stored(sq, tf=tf) for tf in "DM"}
+    real = sq.put_bars
+
+    class _Killed(BaseException):
+        pass
+
+    def _cut(sym, tf, bars, **k):
+        raise _Killed()
+    monkeypatch.setattr(sq, "put_bars", _cut)
+    with pytest.raises(_Killed):
+        go(v)
+    monkeypatch.setattr(sq, "put_bars", real)
+    assert stored(sq, tf="M") != before["M"]
+    r = _revs(sq)
+    assert dh.undo()["tickers"] == ["XLP"]
+    assert {tf: stored(sq, tf=tf) for tf in "DM"} == before and _revs(sq)["M"] > r["M"]
+
+
 def test_an_undo_while_a_pass_runs_is_kept(env, monkeypatch):
     sq, v = env
     v["names"] = ["AAA", "XLP"]
@@ -771,6 +858,15 @@ def test_only_well_clear_of_the_snapshot_the_settle_and_the_packs(env, monkeypat
         dh._server["name"] = name
         got.append(REAL_QUIET(when))
     assert got == [bars_api, worker, web]
+
+
+def test_not_while_a_base_snapshot_is_folded_in(env, monkeypatch):
+    seen = []
+    monkeypatch.setattr(data_sync, "_merge_snapshot", lambda ts: seen.append(REAL_QUIET(at(18, 0))) or ts == "ok" or 1 / 0)
+    assert data_sync.merge_snapshot("ok") is True and seen == [False]
+    with pytest.raises(ZeroDivisionError):
+        data_sync.merge_snapshot("bad")
+    assert REAL_QUIET(at(18, 0)) and not data_sync.folding()
 
 
 @pytest.mark.parametrize("what", ["base", "packs", "settle", "reheal", "split check", "night fill", "vendor check"])
@@ -855,6 +951,7 @@ def test_once_a_night_and_again_when_it_did_not_finish(env, monkeypatch):
     v["fail"].clear()
     tomorrow = datetime(2026, 12, 11, 1, 0, tzinfo=ET)
     assert dh.due(tomorrow)
+    v["r2"]["daily-holes/list-worker.json"] = listed(day="2026-12-11")
     go(v, tomorrow)
     assert not dh.due(tomorrow)
     monkeypatch.setenv("BARS_DAILY_HOLES", "0")
