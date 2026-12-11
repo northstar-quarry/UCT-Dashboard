@@ -278,8 +278,26 @@ def _sparse(col: Any) -> bool:
     return not (warmup and len(at) >= SPARSE_MIN_VALUES)
 
 
+#: ⭐ (2026-12-11, gallery high-52w-proximity / market-direction-ftd on the JavaScript lane) outputs a check must not judge
+#: as a drawn line: a `value` (a number for the data window, not drawn) and the edge of a fill (a band's fixed top, 0 on
+#: every bar on purpose). "`Band top` is the same value (0) on every bar" and a distribution count "off the price scale"
+#: were said of a working build.
+UNDRAWN_TYPES = ("value",)
+
+
+def _fill_edges(meta: Mapping[str, Any]) -> set:
+    """The output keys a fill shades between (JavaScript `type: 'fill', between: [a, b]`)."""
+    edges: set = set()
+    for spec in _outputs(meta).values():
+        between = spec.get("between") if isinstance(spec, Mapping) else None
+        if isinstance(between, (list, tuple)):
+            edges |= {str(k) for k in between}
+    return edges
+
+
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
+    edges = _fill_edges(meta)
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
             continue
@@ -291,7 +309,8 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
             out.append(Finding("plots-sparse", key,
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
-        elif not intent.constant_ok and len(vals) >= 2 and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))):
+        elif (not intent.constant_ok and key not in edges and spec.get("type") not in UNDRAWN_TYPES and len(vals) >= 2
+              and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals)))):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
     return out
 
@@ -307,7 +326,8 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         fired = _fired(col)
         total += len(fired)
         defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
-        if defined >= EVERY_BAR_MIN and len(fired) >= EVERY_BAR_SHARE * defined:
+        # (2026-12-11) a background is a regime, on for every bar of it by design: its "defined" bars are its "on" bars
+        if spec.get("type") != "background" and defined >= EVERY_BAR_MIN and len(fired) >= EVERY_BAR_SHARE * defined:
             out.append(Finding("fires-every-bar", key,
                                f"`{_label(key, spec)}` fires on {len(fired)} of {defined} bars, nearly every bar"))
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
@@ -353,7 +373,7 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
         high = max(b["h"] for b in bars)
         out = []
         for key, spec in outs.items():
-            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden") or spec.get("type") in UNDRAWN_TYPES:
                 continue
             vals = _finite(columns.get(key))
             if len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH):
@@ -706,7 +726,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         first_s = time.monotonic() - started
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
         prefix = None
-        if first_s <= RERUN_SKIP_S and not _LIVE_RX.search(source) and len(rows) > 2 * LOOKAHEAD_CUT:
+        # (2026-12-11) a run on supplied reads is not re-run for look-ahead: a supplied read holds back its own newest
+        # period (the alert lane's rule), so the shorter run's last bars differ for the READ's reason, not the script's
+        supplied = bool(sjs.declared_data(source) or sjs.declared_symbols(source) or sjs.declared_timeframes(source))
+        if (first_s <= RERUN_SKIP_S and not supplied and not _LIVE_RX.search(source)
+                and len(rows) > 2 * LOOKAHEAD_CUT):
             try:
                 prefix = (ssl.run(source, rows[:-LOOKAHEAD_CUT], **supply(rows[:-LOOKAHEAD_CUT])) or {}).get("columns") or {}
             except ssl.ScriptRefused:

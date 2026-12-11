@@ -1,0 +1,30 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The check does not misjudge fill edges, value outputs or background regimes (2026-12-11).",
+  "mutants": [
+    {
+      "id": "JH-1",
+      "mutant": "a fill edge is a flat line",
+      "file": "api/services/door_self_verify.py",
+      "from": "not intent.constant_ok and key not in edges and spec.get(\"type\") not in UNDRAWN_TYPES",
+      "to": "not intent.constant_ok",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-2",
+      "mutant": "a value output is judged on the price scale",
+      "file": "api/services/door_self_verify.py",
+      "from": " or spec.get(\"hidden\") or spec.get(\"type\") in UNDRAWN_TYPES:",
+      "to": " or spec.get(\"hidden\"):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    },
+    {
+      "id": "JH-3",
+      "mutant": "a background fires on every bar",
+      "file": "api/services/door_self_verify.py",
+      "from": "spec.get(\"type\") != \"background\" and defined >= EVERY_BAR_MIN",
+      "to": "defined >= EVERY_BAR_MIN",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
+    }
+  ]
+}
