@@ -55,9 +55,10 @@ export function deriveCustomTf(all, spec) {
 // the full resample's, byte for byte. Anything else aggregates everything, as before.
 // ⛔ ROWS ARE NEVER MUTATED (the store's rows are frozen, data/barStore/reducer.js freezeBar; legacy copies too, adapter
 // `_freezeRows`): a row the same object in two arrays holds the same values, which is what lets the closed buckets be reused.
-// The buckets built here are frozen in development and test builds, so a reader writing to a shared one throws in a test.
+// The buckets built here are frozen in EVERY build (review of #4876: production then matches the tests, and a W/M chart's rows
+// pass the tail derivations' frozen check, tailDerive.js; a reused bucket is frozen already, so only new ones cost a freeze).
 const _wmLast = new WeakMap()   // the series' oldest row -> { W: { daily, out, clean }, M: ... }
-const _freezeBuckets = (() => { try { return !import.meta.env?.PROD } catch { return false } })()
+const _freezeBuckets = true
 function _wmAggregate(daily, tf) {
   const head = daily[0]
   const memo = head && typeof head === 'object' ? _wmLast.get(head) : null
