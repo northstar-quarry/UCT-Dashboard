@@ -187,3 +187,32 @@ def test_the_boundary_is_read_once_per_timeframe_when_no_build_runs(edge, monkey
     boundary_reads = [u for u, _h in edge.calls if "&d=" not in u]
     assert len(boundary_reads) == 2, boundary_reads          # W and M once each (D comes from the calendar)
     assert len([u for u, _h in edge.calls if "&d=" in u]) == 12
+
+
+# ── (2026-12-11) a token the Worker rejects stops the pass, not 11k reads later ──────────────────────────────────────
+
+def _edge_answers(monkeypatch, edges):
+    """Every read answered 200 with the next `X-Bars-Edge` from `edges` (cycled)."""
+    import itertools
+    seq = itertools.cycle(edges)
+    monkeypatch.setattr(_Client, "get", lambda self, url, headers=None: (
+        self.calls.append((url, dict(headers or {}))) or _Resp(200, {"last_sealed": "2026-11-17"}, edge=next(seq))))
+
+
+def test_a_pass_stops_after_twenty_answers_in_a_row_the_edge_did_not_cache(edge, monkeypatch, caplog):
+    _edge_answers(monkeypatch, ["history-origin"])
+    monkeypatch.setattr(HP, "_universe", lambda: [f"S{i}" for i in range(100)])
+    with caplog.at_level(logging.INFO, logger="history_prewarm"):
+        stats = HP.prewarm_pass()
+    assert HP._ABORT_AFTER_UNSTOCKED == 20
+    assert stats["requests"] == 20 and stats["aborted"] == "edge_not_caching"
+    assert len([u for u, _h in edge.calls if "&d=" in u]) == 20              # not one read after the stop, any tf
+    assert any(r.levelno == logging.ERROR and "ABORTED" in r.getMessage() for r in caplog.records)
+    assert not any("sweep complete" in r.getMessage() for r in caplog.records)
+
+
+def test_a_stocked_answer_resets_the_count(edge, monkeypatch):
+    _edge_answers(monkeypatch, ["history-origin"] * 19 + ["history-cache"])
+    monkeypatch.setattr(HP, "_universe", lambda: [f"S{i}" for i in range(50)])
+    stats = HP.prewarm_pass()
+    assert "aborted" not in stats and stats["requests"] == 150
