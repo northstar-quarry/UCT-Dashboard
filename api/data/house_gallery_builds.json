@@ -1921,6 +1921,48 @@
     "sha": "e72dadd28bd32c35c26fe0c9a53508b69c856bc0",
     "ran": true
    }
+  },
+  "anchored-vwap-earnings": {
+   "prompt": "Draw one anchored VWAP line on the price chart that starts on the bar of the most recent earnings report and runs to the latest bar; nothing is drawn before that bar, and it does not restart at older reports. If the stock has no earnings dates, anchor it once at the single largest-volume bar of the last 63 bars instead, and say which anchor it used in the label.",
+   "lane": "js",
+   "sha": "b561910c27fa9b660d3deb8b3426d7607491fb02",
+   "graded": {
+    "run": "gallery-bo5b",
+    "score_out_of_100": 82
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "js",
+    "reply": "A gold line starts on the bar the most recent earnings report becomes known and runs to the newest bar, averaging each bar's typical price weighted by its volume from that anchor onward; the bars before the anchor are empty, and older reports never restart it. On the newest bar a small tag names the anchor in use. If the symbol has no earnings at all (a fund, an index or a coin), the script instead anchors once at the single largest-volume bar of the last 63 bars and draws that run as a blue chained line with its own tag saying so; the 63-bar fallback window can be changed in the settings. Earnings are known from the session after the report date unless the report came before the open, so on this daily chart the anchor sits on that session; AAPL has earnings, so the gold line is what you will see. Not included: standard-deviation bands around the anchored VWAP. Want bands at one and two standard deviations around it?",
+    "script": {
+     "name": "Anchored VWAP · last earnings",
+     "source": "indicator({\n  name: 'Anchored VWAP · last earnings',\n  pane: 'price',\n  inputs: { fb: { type: 'int', default: 63, min: 5, max: 252, label: 'Fallback lookback (bars)' } },\n  data: ['EV-FRL-D0'],\n  symbols: [],\n  timeframes: [],\n  outputs: { avwap: { type: 'line', label: 'Anchored VWAP', color: '#f0b90b', width: 2 } },\n  compute(bar) {\n    const s = bar.state, n = bar.input.fb, src = (bar.high + bar.low + bar.close) / 3\n    if (!s.P) { s.P = []; s.V = []; s.I = [] }\n    s.P.push(src); s.V.push(bar.volume); s.I.push(bar.index)\n    if (s.P.length > n) { s.P.shift(); s.V.shift(); s.I.shift() }\n    const d = bar.data('EV-FRL-D0')\n    if (s.v === undefined && d !== null && d !== undefined) { s.pv = 0; s.v = 0 }\n    if (s.v !== undefined) { s.pv += src * bar.volume; s.v += bar.volume }\n    const vw = s.v ? s.pv / s.v : null\n    if (bar.isLast) {\n      if (s.v !== undefined) {\n        bar.label('avwap-tag', bar.index, bar.high, 'AVWAP · last earnings', { style: 'down', color: '#f0b90b', textColor: '#000000', size: 'small' })\n      } else {\n        let k = 0\n        for (let i = 1; i < s.V.length; i++) if (s.V[i] > s.V[k]) k = i\n        let pv = 0, vv = 0, prev = null\n        for (let i = k; i < s.P.length; i++) {\n          pv += s.P[i] * s.V[i]; vv += s.V[i]\n          const y = vv ? pv / vv : null\n          if (prev !== null && y !== null) bar.line('fb' + i, s.I[i - 1], prev, s.I[i], y, { color: '#2962ff', width: 2 })\n          prev = y\n        }\n        bar.label('avwap-tag', bar.index, bar.high, 'AVWAP · largest-volume bar (no earnings)', { style: 'down', color: '#2962ff', textColor: '#ffffff', size: 'small' })\n      }\n    }\n    return { avwap: vw }\n  },\n})",
+     "data": [
+      "EV-FRL-D0"
+     ],
+     "round": 0
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "A gold line starts on the bar the most recent earnings report becomes known and runs to the newest bar, averaging each bar's typical price weighted by its volume from that anchor onward; the bars before the anchor are empty, and older reports never restart it. On the newest bar a small tag names the anchor in use. If the symbol has no earnings at all (a fund, an index or a coin), the script instead anchors once at the single largest-volume bar of the last 63 bars and draws that run as a blue chained line with its own tag saying so; the 63-bar fallback window can be changed in the settings. Earnings are known from the session after the report date unless the report came before the open, so on this daily chart the anchor sits on that session; AAPL has earnings, so the gold line is what you will see. Not included: standard-deviation bands around the anchored VWAP. Want bands at one and two standard deviations around it?"
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "b561910c27fa9b660d3deb8b3426d7607491fb02",
+    "ran": false
+   }
   }
  }
 }

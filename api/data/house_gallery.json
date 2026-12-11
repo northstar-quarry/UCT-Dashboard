@@ -83,7 +83,7 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "approved": false
+      "approved": true
     },
     {
       "id": "ema21-pullback",
