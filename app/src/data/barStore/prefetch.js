@@ -1977,6 +1977,30 @@ export function createPrefetch(o = {}) {
     return _behindClock(key, s, showExtended) ? 'behind' : null
   }
 
+  /**
+   * ⭐ (2026-12-11, the typed-ticker render probe on four linked charts: 31 of 198 typed Enters were refused
+   * 'shadow-other-row', every one over 60 ms, median 79; in 29 the hidden layers never held the typed ticker at all, and in
+   * 22 its chart held a copy SAVED earlier this session) WOULD THE SWITCH PAINT `sym` AT ONCE FROM WHAT THE STORE HOLDS NOW?
+   * The typed text's names (chart/typedLocal, ChartPane handleTypedIntent) waited for a DEVICE copy that paints, or for the
+   * warm's answer and the lake's join; a saved copy (mem, idb) or a server answer held is what Enter paints just as well,
+   * and its ticker was never named before Enter, so Enter ran four normal switches in its key task (~55 ms of it).
+   * True only where the flip's own rules let it through: a device copy the device rule paints (devicePaints), or a copy
+   * that neither rule holds back (deviceHold, savedHold: one behind the clock is held, and the flip asks again at the
+   * press) and that the switch paints: a server answer the handoff paints (HANDOFF_PAINTS, no error) or a local copy
+   * `_localPaints` accepts. Whether its rows cover the view is the caller's (`covers`, the switch's own count).
+   * Intraday, the plain key only (D/W/M and a dated window keep their own lanes). A read only: no hydrate, no dispatch.
+   */
+  function heldPaints(sym, tf, { showExtended } = {}) {
+    const key = keyFor(sym, tf, { showExtended })
+    const p = key ? parseKey(key) : null
+    if (!p || p.window || !isIntradayTf(p.tf)) return false
+    const s = S().peek(key)
+    if (!s || s.error || !(s.bars?.length)) return false
+    if (_deviceRows(s)) return devicePaints(sym, tf, { showExtended }) === true
+    if (savedHold(sym, tf, { showExtended }) != null) return false
+    return s.restSeen ? HANDOFF_PAINTS.includes(s.status) : _localPaints(s, p.tf, showExtended)
+  }
+
   /** ...and while it holds, THE bars request for that key, now (the chart's own when it is shown, which then joins it): the
    *  prepare's request, at `visible` rank, never a warm. Resolves with the snapshot; never rejects. */
   /** The copy held of the chart a switch is about to show stays held until it does (registry `pinFor`): the release, or null. */
@@ -3643,7 +3667,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3700,6 +3724,7 @@ export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sy
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
+export function heldPaints(sym, tf, opts = {}) { return _f().heldPaints(sym, tf, opts) }
 export function barsNow() { return _f().barsNow() }
 export function pinForSwitch(sym, tf, opts = {}) { return _f().pinForSwitch(sym, tf, opts) }
 export function askForDisplay(sym, tf, opts = {}) { return _f().askForDisplay(sym, tf, opts) }

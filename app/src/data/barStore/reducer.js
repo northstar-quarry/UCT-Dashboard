@@ -514,8 +514,10 @@ function ingestRows(raw, state, extra) {
   const pre = _preIngested.get(raw)
   if (pre) {
     _preIngested.delete(raw)
-    if (pre.sig === _ingestSig(state, extra)) return pre.rows
+    if (pre.sig === _ingestSig(state, extra)) { _ingestCount.aheadUsed += pre.rows.length; return pre.rows }
+    _ingestCount.aheadMissed += 1
   }
+  if (extra?.src === 'local') _ingestCount.dispatchLocal += raw.length; else _ingestCount.dispatchOther += raw.length
   const rows = []
   _toBars(raw, 0, raw.length, state.tf, extra, rows)
   return _finishRows(rows, state)
@@ -554,21 +556,48 @@ export const PRE_INGEST_CHUNK = 2000
 const _preIngested = new WeakMap()   // raw rows -> { sig, rows }
 const _ingestSig = (state, extra) =>
   `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}`
-/** Build a LOCAL copy's rows (a lake load, a saved copy) ahead of its dispatch. Resolves true when they were built. */
-export async function preIngestLocal(raw, state, yieldTask = null) {
+/**
+ * The entry a LOCAL copy's rows are ingested on, and the stamps they carry: ONE place, read by `_applyLocal` (the dispatch)
+ * and by `preIngestLocal` (ahead of it), so a payload's series rev, price-basis stamp and grid can never be read two ways.
+ */
+function _localIngest(state, p) {
+  const rev = numOrNull(p?.series_rev ?? p?.seriesRev)
+  const ab = _stampOf(p)
+  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}) } }
+}
+/**
+ * Build a LOCAL copy's rows (a lake load, a saved copy, a device copy) ahead of its dispatch. Resolves true when they were
+ * built. `payload`: the action payload the rows will ride in (its `series_rev`, `adj_basis`, `grid`: what the dispatch
+ * ingests them with); none is a lake load's `{ sym, bars }`.
+ * ⚡ (2026-12-11) ...and the saved and device copies a PRESS applies (persist.hydrate): the heap profile of 78 typed presses
+ * on production put 17.5 MB of every press's allocations in `_toBars` inside a local copy's dispatch (a 30k-row saved
+ * history built in the one task that also merges it). Built here, PRE_INGEST_CHUNK rows a task, the dispatch only merges.
+ */
+export async function preIngestLocal(raw, state, yieldTask = null, payload = null) {
   if (!Array.isArray(raw) || raw.length === 0 || !state) return false
-  // exactly the stamps `_applyLocal` gives a payload that carries none ({ sym, bars }: a lake load)
-  const extra = { rev: null, fin: false, src: 'local' }
-  const sig = _ingestSig(state, extra)
+  const { working, extra } = _localIngest(state, payload)
+  const sig = _ingestSig(working, extra)
   const rows = []
   for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
     if (i > 0 && yieldTask) await yieldTask()
-    _toBars(raw, i, Math.min(raw.length, i + PRE_INGEST_CHUNK), state.tf, extra, rows)
+    _toBars(raw, i, Math.min(raw.length, i + PRE_INGEST_CHUNK), working.tf, extra, rows)
   }
   if (yieldTask) await yieldTask()
-  _preIngested.set(raw, { sig, rows: _finishRows(rows, state) })
+  _preIngested.set(raw, { sig, rows: _finishRows(rows, working) })
+  _ingestCount.ahead += raw.length
   return true
 }
+/** Forget rows built ahead for `raw` (a copy whose dispatch was refused before it ingested: nothing holds them then). */
+export function dropPreIngested(raw) { if (raw && typeof raw === 'object') _preIngested.delete(raw) }
+/**
+ * Numbers only, for a measurement harness (`window.__uctIngest()`): raw rows built INSIDE a dispatch (`dispatchLocal`: a
+ * local copy's, the number a press should keep at zero; `dispatchOther`: a server answer's), rows built AHEAD
+ * (`ahead`) and used (`aheadUsed`), and built-ahead rows a dispatch could not use (`aheadMissed`: the entry changed series,
+ * grid or stamp meanwhile). Cumulative for the page: a harness reads it before and after a press.
+ */
+const _ingestCount = { dispatchLocal: 0, dispatchOther: 0, ahead: 0, aheadUsed: 0, aheadMissed: 0 }
+export function ingestCounts() { return { ..._ingestCount } }
+try { if (typeof window !== 'undefined') window.__uctIngest = ingestCounts } catch { /* locked-down host */ }
 /** Tests: whether a raw array has rows built and waiting. */
 export function __preIngestedFor(raw) { return _preIngested.has(raw) }
 
@@ -1511,8 +1540,8 @@ function _applyLocal(state, action, ctx, source) {
   // ... and one of the same history but an OLDER series_rev is an older snapshot: it may only
   // add deeper rows (never its seals, never its tail).
   const olderCopy = !state.restSeen && rev != null && state.seriesRev != null && rev < state.seriesRev
-  const working = { ...state, grid: p.grid ?? state.grid }
-  let rows = ingestRows(p.bars, working, { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}) })
+  const { working, extra } = _localIngest(state, p)
+  let rows = ingestRows(p.bars, working, extra)
   if (!rows.length) return state
   // The basis of what is held, and whether this copy is PROVEN to be on it: by its stamp, or
   // (unstamped) by `basisVerdict` over the rows it shares with what is held.

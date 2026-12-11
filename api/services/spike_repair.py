@@ -228,8 +228,10 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
     return out
 
 
-#: (review of #4744) relative slack of `overlaps_body`: rounding of the stored prices, never a scale
+#: (review of #4744) slack of `overlaps_body`: rounding of the stored prices, never a scale. Relative, and absolute for
+#: the 4 decimals prices are stored to (review of #4754: a doji under ~$0.05 read off_scale from rounding alone)
 BODY_OVERLAP_TOL = 0.001
+BODY_OVERLAP_ABS = 0.00005
 
 
 def overlaps_body(hl: tuple, o: float, c: float) -> bool:
@@ -244,7 +246,8 @@ def overlaps_body(hl: tuple, o: float, c: float) -> bool:
     wick by that ratio at most, against a flag threshold of 3 x the day's median range."""
     hi, lo = float(hl[0]), float(hl[1])
     blo, bhi = min(o, c), max(o, c)
-    return hi >= blo * (1 - BODY_OVERLAP_TOL) and lo <= bhi * (1 + BODY_OVERLAP_TOL)
+    return (hi >= blo * (1 - BODY_OVERLAP_TOL) - BODY_OVERLAP_ABS
+            and lo <= bhi * (1 + BODY_OVERLAP_TOL) + BODY_OVERLAP_ABS)
 
 
 def run_day(d: date, tickers: list[str], take: Callable[[], None], rederive: Optional[Callable] = None,
@@ -336,12 +339,15 @@ def _progress_add(d: date, syms: list) -> None:
 
 
 def _progress_clear(d: date) -> None:
+    """The marked day's resume point, and every one older than the backfill can still reach (`pending_days`' horizon,
+    review of #4754): a day cut there and never finished would otherwise keep its rows for good."""
     from api.services import bars_sqlite
+    horizon = int((d - timedelta(days=HISTORY_DAYS * 2 + 14)).strftime("%Y%m%d"))
     try:
         with bars_sqlite._WRITE_LOCK:
             c = bars_sqlite._conn()
             c.execute(_PROGRESS_DDL)
-            c.execute("DELETE FROM spike_repair_progress WHERE ymd=?", (int(d.strftime("%Y%m%d")),))
+            c.execute("DELETE FROM spike_repair_progress WHERE ymd=? OR ymd<?", (int(d.strftime("%Y%m%d")), horizon))
             c.commit()
     except Exception as e:  # noqa: BLE001
         _log.debug("[spike-repair] progress not cleared: %s", e)

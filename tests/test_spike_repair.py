@@ -461,3 +461,19 @@ def test_a_cut_backfill_resumes_where_it_stopped_not_from_A(night):
     got = bls.spike_backfill_step(AFTER)                      # the next night: the rest only
     assert [s for s, _d in night] == NAMES[4:] and got["resumed_skipped"] == 4
     assert NEW not in sr.pending_days(AFTER.date(), covered=10) and sr.progress(NEW) == set(), "marked, point cleared"
+
+
+def test_a_doji_under_five_cents_is_not_off_scale_from_rounding_alone():
+    """(review of #4754) stored to 4 decimals: 0.00996 is stored 0.0100."""
+    assert sr.overlaps_body((0.00996, 0.00996), 0.0100, 0.0100)
+    assert sr.overlaps_body((0.01004, 0.01004), 0.0100, 0.0100)
+    assert not sr.overlaps_body((0.0200, 0.0199), 0.0100, 0.0100)                       # a 2-for-1, however small
+
+
+def test_marking_a_day_clears_resume_points_older_than_the_backfill_reaches(env):
+    from datetime import timedelta as _td
+    far, near = NEW - _td(days=sr.HISTORY_DAYS * 2 + 15), date(2026, 11, 10)
+    sr._progress_add(far, ["A"])
+    sr._progress_add(near, ["B"])
+    sr.run_day(NEW, [], lambda: None)
+    assert sr.progress(far) == set() and sr.progress(near) == {"B"}
