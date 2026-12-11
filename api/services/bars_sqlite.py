@@ -4280,6 +4280,17 @@ _SAME_PRICE = 0.005
 _kept_wicks = {"rows": 0, "writes": 0}
 
 
+def _rescaled(o, c, o0, c0) -> bool:
+    """(review of #4653) The read moved the bar's open AND close by one ratio, within `_SAME_PRICE`, and further than
+    `_SAME_PRICE`: a scale change (a split's re-read), so the bar is the read's. A close that moved alone (a vendor's
+    corrected close, the bad print still in its aggregate) is no scale change: the repaired wick stays."""
+    try:
+        ro, rc = float(o) / float(o0), float(c) / float(c0)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return False
+    return abs(ro - 1) > _SAME_PRICE and abs(rc - 1) > _SAME_PRICE and abs(ro / rc - 1) <= _SAME_PRICE
+
+
 def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
     """`rows` (a replacing intraday write of one series) without those that may not be written (see the block above).
     Never raises: what cannot be read leaves the write as it is."""
@@ -4296,7 +4307,7 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
                 (o, h, l, cl), (o0, h0, l0, c0) = ([round(float(x), 4) for x in b] for b in (r[3:7], old))
                 if h > h0 or l < l0:
                     longer[r[2]] = (o, cl) == (o0, c0)
-                    if abs(cl - c0) <= _SAME_PRICE * abs(c0):
+                    if not _rescaled(o, cl, o0, c0):
                         near.add(r[2])
         if not longer:
             return rows
