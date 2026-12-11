@@ -116,6 +116,40 @@ CONVERT_OFFER = ("Want it as a native UCT indicator you can edit instead? Paste 
                  "I'll rebuild it and list every substitution.")
 
 
+# ── ⭐⭐ (2026-12-10, 600-idea eval set A, pine_edit-015) A PASTE THAT COMES WITH AN INSTRUCTION IS AN EDIT ──────────────
+# "This never fires. Why? Fix it:" + a Pine script was opened as pasted, locally, with the fix ignored. The member's own
+# words around the code are read: words that only PRESENT the paste ("here is my script:") leave it a bare paste, opened
+# as written; any other word (a question, a change, a fix) is an instruction, and the paste is the script it edits.
+
+#: the words that only present a paste (or ask for its conversion, which `asks_to_convert` routes on its own)
+_PRESENTING = frozenset((
+    "here", "heres", "here's", "is", "it", "its", "it's", "this", "that", "the", "a", "an", "my", "our", "your", "i",
+    "below", "above", "attached", "following", "pine", "pinescript", "script", "scripts", "code", "indicator",
+    "indicators", "study", "tradingview", "tv", "deepvue", "from", "v4", "v5", "v6", "version", "please", "pls", "thanks",
+    "thank", "you", "convert", "translate", "port", "to", "uct", "native", "editable", "of", "for", "one"))
+
+
+def _code_start(message: str) -> int:
+    m = (re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^\s*(?:indicator|study|strategy)\s*\(", message)
+         or re.search(r"globalThis\s*\.\s*indicator", message))
+    return m.start() if m else 0
+
+
+def instruction_of(message: Any) -> str:
+    """The member's own words before the pasted code ('' when the message is not a paste or has none)."""
+    if not isinstance(message, str) or kind_of(message) is None:
+        return ""
+    return message[:_code_start(message)].strip()
+
+
+def instructed(message: Any) -> bool:
+    """Do the member's words around a paste carry an instruction (more than words that present it)?"""
+    said = instruction_of(message)
+    if "?" in said:
+        return True
+    return any(w not in _PRESENTING for w in re.findall(r"[a-z0-9']+", said.lower()))
+
+
 def asks_to_convert(message: Any) -> bool:
     """Do the member's own words (before the pasted script) ask for a native conversion?"""
     if not isinstance(message, str) or kind_of(message) != PINE:

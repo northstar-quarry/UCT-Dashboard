@@ -465,6 +465,16 @@ PASTED_STRATEGY_NOTE = ("It is a strategy: the check runs its orders through UCT
                         "its plots, and says so by name if the backtest cannot run here.")
 
 
+def pasted_prior(message: str) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-10, pine_edit-015) the pasted Pine as the working script a paste-with-an-instruction EDITS
+    (`definition_conversation.carried_script`'s shape: ``{lane, source, name, strategy?}``)."""
+    pine = code_paste.pine_of(message)
+    title = _PINE_TITLE.search(pine)
+    name = re.sub(r"\s+", " ", title.group(1)).strip()[:pine_authoring.NAME_MAX_CHARS] if title else "Pasted script"
+    return {"lane": "pine", "source": pine, "name": name,
+            **({"strategy": True} if _DECLARES_STRATEGY.search(pine) else {})}
+
+
 def pasted_pine_turn(message: str, *, revision: int, contract: str,
                      trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """⭐ C (2026-11-25): a member who pasted a PINE script is answered with THEIR script, as written, and NO model
@@ -582,8 +592,13 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     on = dconv.chart_symbol_line(chart)
     # ⭐ C (2026-11-25): a pasted Deepvue indicator is TRANSLATED, its code carried as DATA (`code_paste.IMPORT_TASK`)
     if code_paste.kind_of(message) == code_paste.DEEPVUE:
-        return (f"<uct_import_source>{dc.escape_json(message)}</uct_import_source>{on} {code_paste.IMPORT_TASK} "
-                "Write the script with the emit_script tool.")
+        # ⭐⭐ (2026-12-10, pine_edit-015's class) the member's OWN words beside the code are their request; the code
+        # stays DATA (an instruction inside it is still never followed)
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        return (f"{said}<uct_import_source>{dc.escape_json(message)}</uct_import_source>{on} {code_paste.IMPORT_TASK} "
+                + ("Then make the change the member asks for in <member_request>. " if asked else "")
+                + "Write the script with the emit_script tool.")
     # ⭐ the recipes this request NAMES (`pine_authoring.recipes_for`): whole scripts the engine is known
     # to run, as data beside the request. Our own text, never the member's.
     found = pine_authoring.recipes_text(pine_authoring.recipes_for(message))

@@ -17397,6 +17397,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐ C (2026-11-25): PASTED CODE. Pine that passes the first look is the member's own script, opened with no model
     # call; any other paste (Deepvue's, or Pine the first look refuses) is written by the script turn, as a translation
     pasted = code_paste.kind_of(words)
+    if pasted == code_paste.PINE and code_paste.instructed(words) and not code_paste.asks_to_convert(words):
+        # ⭐⭐ (2026-12-10, 600-idea eval pine_edit-015) A PASTE THAT COMES WITH AN INSTRUCTION IS AN EDIT OF THE PASTED
+        # SCRIPT ("This never fires. Why? Fix it:" was opened as pasted, locally, and the fix ignored): the pasted source
+        # is the working script and the member's words the request. Only a bare paste opens as written (below).
+        trace["paste_edit"] = True
+        pasted_prior = sc.pasted_prior(words)
+        return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                              contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled,
+                              strategy=bool(pasted_prior.get("strategy")), turns=turns, prior=pasted_prior,
+                              picture=picture)
     if pasted == code_paste.PINE:
         answer = sc.pasted_pine_turn(words, revision=revision, contract=PATCH_CONTRACT, trace=trace)
         # ⭐⭐ (2026-12-08 h2h H07) PASTED PINE ASKED AS A NATIVE INDICATOR, OR ONE THE RUNTIME LANE DOES NOT ADMIT, IS

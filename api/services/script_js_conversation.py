@@ -1156,8 +1156,14 @@ def _request_text(message: str, chart: Any) -> str:
     # (`code_paste.PINE_CONVERT_TASK`), every substitution listed in the reply. Pasted Pine reaches this lane only to be
     # converted (`definition_conversation._with_script_lane`).
     if code_paste.kind_of(message) == code_paste.PINE:
-        return (f"<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
-                f"{code_paste.PINE_CONVERT_TASK} Write the indicator with the {TOOL_NAME} tool."
+        # ⭐⭐ (2026-12-10, pine_edit-006) the member's own words beside the script are their request ("... and add a fill
+        # between the bands" was dropped with them); the script stays DATA
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        return (f"{said}<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
+                f"{code_paste.PINE_CONVERT_TASK} "
+                + ("Then make every change the member asks for in <member_request>. " if asked else "")
+                + f"Write the indicator with the {TOOL_NAME} tool."
                 + cookbook.facts(message, "js"))
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
