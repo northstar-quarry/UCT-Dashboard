@@ -7,6 +7,7 @@
 // "Was this read right? Yes · Partly · No" row, and one line "Education only, not advice." Nothing else: the style picker,
 // trade plan, lenses, thesis, card table, watches, base checklist, engine switch and market lines are gone (BUILD-PLAN §4).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { mutate } from 'swr'
 import { AREAS, STYLE, SENS_DEFAULT, SENS_LEVELS, conceptKinds, levelOf, offKinds, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
@@ -348,12 +349,16 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
     </>
   )
   if (sheet) {
-    return (
+    // portalled to <body>: inside the strip its z-index (the modal rung, 1000) was capped by the strip's own stacking
+    // context, and the phone's floating controls (the hub at 360, Report at 500) sat over Tonight, feedback and Done
+    // (live 12/11). React events still bubble to the strip, so its pointer guard keeps the chart from panning.
+    const el = (
       <div role="dialog" aria-label="Chart IQ switches" data-testid="chart-iq-switches" data-sheet=""
         onPointerDown={(e) => e.stopPropagation()} className={`${css.panel} ${css.sheet}`}>
         {body}
       </div>
     )
+    return typeof document !== 'undefined' && document.body ? createPortal(el, document.body) : el
   }
   return (
     <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches" className={`${css.panel} ${css.pop}${alignRight ? ' ' + css.popRight : ''}`}
