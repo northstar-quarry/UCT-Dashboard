@@ -144,13 +144,14 @@ def test_not_when_the_session_was_not_read(frozen):
 def test_not_a_row_that_changed_meanwhile(frozen, monkeypatch):
     sq, v, _m = frozen
     new = (99.0, 99.5, 98.5, 99.2, 777)
-    sq.put_bars("XLP", "W", _periods(sq, "W", CAL), date_tf=True)
+    sq.put_bars("XLP", "W", [dict(p, v=p["v"] + 7) for p in _periods(sq, "W", CAL)], date_tf=True)      # every week differs
+    k = bf._wm_key_of("W", D)
     real = dh._thaw
     monkeypatch.setattr(dh, "_thaw", lambda s, at, days: sq.put_bars(s, "D", [dict(zip("ohlcv", new), t=iso(D))], date_tf=True)
                         and real(s, at, days))
-    week = stored(sq, tf="W")
+    week = stored(sq, tf="W")[k]
     go(v)
-    assert stored(sq)[D] == new and dh._load()["frozen"]["XLP"]["wrote"] == 0 and stored(sq, tf="W") == week
+    assert stored(sq)[D] == new and dh._load()["frozen"]["XLP"]["wrote"] == 0 and stored(sq, tf="W")[k] == week
 
 
 def test_its_week_is_written_before_it_and_left_alone_by_the_fill(frozen, monkeypatch):
@@ -206,7 +207,7 @@ def test_undo_puts_ours_back_and_raises_history_rev(frozen):
     assert stored(sq)[D] == bar(D)
     out = dh.undo(["XLP"])
     assert {tf: stored(sq, tf=tf) for tf in "DWM"} == before and stored(sq)[D] == mine
-    assert out["kept"] == 0 and all(_revs(sq)[tf] > r[tf] for tf in "DW")
+    assert out["kept"] == 0 and all(_revs(sq)[tf] > r[tf] for tf in "DW") and dh.recent_fills() == {}
     go(v)
     assert stored(sq)[D] == mine                                  # left alone
 
