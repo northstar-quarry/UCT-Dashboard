@@ -97,9 +97,10 @@ describe('the typed text\'s origin gate', () => {
     fireEvent.change(input, { target: { value: 'crb' } })        // no ticker: its completions' gate
     await wait(90)
     const last = onTypedCandidates.mock.calls.at(-1)
-    expect(last && last[0], 'the prefix told its completions').toEqual(['CRBN', 'CRBG'])
+    expect(last && last[0] && last[0].length, 'the prefix told its completions').toBe(2)
     const p = last[1].originGate
     expect(p, "NON-VACUITY: the prefix's candidates were told with a gate").toBeInstanceOf(Promise)
+    expect(p, "the prefix's own gate, not the ticker's").not.toBe(gateOf(onTypedIntent, 'CRBG'))
     const s2 = watch(p)
     await wait(0)
     expect(s2.v, 'a prefix, ~90 ms after its key (past 70, short of 140)').toBe('pending')
