@@ -185,6 +185,7 @@ _ANCHOR_YEARS = 4
 _ANCHOR_QUARTERS = 5
 _SOURCE_FMP = "FMP"                    # financial_statements.SOURCE_LICENSED
 _SOURCE_EDGAR = "SEC EDGAR"            # financial_statements.SOURCE_EDGAR
+_SOURCE_YAHOO = "Yahoo Finance"        # financial_statements.SOURCE_FALLBACK: never in the record (T-73)
 
 
 def _statement_source(statements: dict) -> str:
@@ -344,7 +345,9 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
             if kind != "report":
                 rd = None                     # not an announcement: no reaction, no date shown
             leg = r.get("leg")
-            statement_leg = leg in ("fmp-income", "yfinance")
+            if leg == "yfinance":
+                continue                      # no licence for Yahoo's figures (register T-73)
+            statement_leg = leg == "fmp-income"
             fy, fq = placed.get("fiscal_year"), placed.get("fiscal_quarter")
             if not fy or not fq:
                 continue
@@ -471,7 +474,7 @@ def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> l
     out = []
     try:
         from api.services import earnings_table as et
-        raw = et._forward_quarters(sym, _FORWARD_ASK) or []
+        raw = et._forward_quarters(sym, _FORWARD_ASK, yahoo=False) or []
     except Exception as e:  # noqa: BLE001
         _log.debug("forward quarters failed for %s: %s", sym, e)
         return out
@@ -511,7 +514,7 @@ def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> l
             "eps_estimate": eps_e,
             "revenue_estimate": rev_e,
             "eps_actual": None, "revenue_actual": None,
-            "source": "fmp/yfinance-consensus",
+            "source": "fmp/finnhub-consensus",
         })
     out.sort(key=lambda r: (r["fiscal_year"], r["fiscal_quarter"]))
     return out[:_FORWARD_QUARTERS]
@@ -700,7 +703,7 @@ def _annual(sym: str) -> dict:
     blank = {"reported": [], "estimates": []}
     try:
         from api.services.annual_financials import get_annual_financials
-        rows = get_annual_financials(sym) or []
+        rows = get_annual_financials(sym, yahoo=False) or []
     except Exception as e:  # noqa: BLE001
         _log.debug("annual financials failed for %s: %s", sym, e)
         return blank
@@ -916,6 +919,9 @@ def _build(sym: str) -> dict:
     try:
         from api.services.financial_statements import get_statements
         statements = get_statements(sym) or {}
+        # Yahoo's statements carry no licence (register T-73): the record is built as if there were none.
+        if (statements.get("meta") or {}).get("source") == _SOURCE_YAHOO:
+            statements = {}
     except Exception as e:  # noqa: BLE001
         _log.debug("statements failed for %s: %s", sym, e)
         statements = {}
