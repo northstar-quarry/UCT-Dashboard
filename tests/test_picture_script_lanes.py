@@ -111,18 +111,20 @@ def test_words_that_name_a_script_object_go_to_the_pine_lane_with_the_picture(co
     assert content[0]["type"] == "image" and content[1]["text"].endswith(sc.script_picture_note() + pp.plan_text(LINE_ONLY))
 
 
-def test_a_refused_picture_is_refused_before_any_lane_the_script_lanes_included(conv, clean_env, model, vision_on, lane):
-    client = model([])
+def test_a_picture_that_cannot_be_read_reaches_the_lanes_as_words_alone(conv, clean_env, model, vision_on, lane):
+    client = model([writes()])
     r = ask(conv, "Show a label in the corner like this picture", image={"media_type": "image/tiff", "data": PNG})
-    assert r["ok"] is False and r["gate"] == "vision:image-type" and client.calls == []
-    assert r["reason"] == vision.REFUSALS["vision:image-type"]
+    assert r["ok"] is True and pp.PICTURE_UNREAD_LINE in r["reply"], (r.get("gate"), r.get("reason"))
+    assert all(not isinstance(m.get("content"), list) or all(b.get("type") != "image" for b in m["content"])
+               for c in client.calls for m in c["messages"])
 
 
-def test_a_picture_while_the_reader_is_switched_off_reaches_no_lane(conv, clean_env, model, lane, monkeypatch):
+def test_a_picture_while_the_reader_is_switched_off_is_built_from_the_words(conv, clean_env, model, lane, monkeypatch):
     monkeypatch.delenv("INDICATOR_VISION_ENABLED", raising=False)
-    client = model([])
+    client = model([writes()])
     r = ask(conv, "Show a label in the corner like this picture", image=PICTURE)
-    assert r["gate"] == "vision:disabled" and client.calls == []
+    assert r["ok"] is True and r.get("gate") != "vision:disabled" and pp.PICTURE_UNREAD_LINE in r["reply"]
+    assert not client.plan_calls                                     # no picture: no parts read
 
 
 def test_a_turn_with_NO_picture_sends_the_script_lanes_text_as_it_always_was(conv, clean_env, model, lane):
