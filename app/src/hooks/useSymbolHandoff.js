@@ -383,7 +383,9 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     // (a switch LEFT before its commit painted nothing: 'none', and it asks the worker nothing more, so a sweep's left
     // records never queue engine questions ahead of the switches that do paint)
     const left = outcome === 'left'
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops, join })
+    let bars = null
+    try { bars = storePrefetch.barsNow?.() ?? null } catch { bars = null }
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
@@ -687,7 +689,12 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         const g = gateRef.current
         noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow)
       }
-      const leaveHold = () => { stopHold(); if (!shown) { try { holdCtl?.abort() } catch { /* ignore */ } } noteLeft() }
+      // ⛔⛔ (2026-12-10: 1h charts shown as one candle) THE COPY THIS SWITCH DECIDED ON STAYS HELD UNTIL IT IS SHOWN. A chart ready at
+      // once waits for its panes' columns and for the rest of its linked group, its rows pinned by nothing: a page over its
+      // bar budget dropped them meanwhile, and the chart was shown on a key made anew, with the live feed's one candle.
+      let unpin = null
+      const pin = () => { if (!unpin) { try { unpin = storePrefetch.pinForSwitch?.(requestedSym, rv.tf, sess) ?? null } catch { unpin = null } } }
+      const leaveHold = () => { stopHold(); const u = unpin; unpin = null; if (u) u(); if (!shown) { try { holdCtl?.abort() } catch { /* ignore */ } } noteLeft() }
       // ⭐ ONE PAINT, PANES INCLUDED (2026-11-17): every path below commits through here, and B is
       // shown only once the server columns its panes draw have landed (serverCompute.columnsReadyFor),
       // waiting at most COLUMNS_WAIT_MS. Landed (or stored in this browser) commits in the same tick.
@@ -710,6 +717,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const commit = () => {
         if (genRef.current !== gen) return
         noteDevice()
+        pin()
         // (2026-12-06) ...and a chart that says "no data" has no pane to wait for (noDataFor)
         if (columnsReadyFor(requestedSym, tf) || noDataFor(requestedSym, rv.tf, sess)) { commitNow(); return }
         whenColumnsReady(requestedSym, tf, COLUMNS_WAIT_MS).then(commitNow, commitNow)
@@ -726,6 +734,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW,
         route === 'daily-hold' ? SWITCH_HOLD_WHY.indexOf(dailyHoldWhy(requestedSym, rv.tf, rv.need)) : -1)
       if (route === 'econ') { commitNow(); return leaveHold }
+      if (route === 'now' || route === 'flip-wait') pin()
 
       // The panes' server columns leave NOW, beside the bars (the prepare below, or the daily one), so
       // the commit's bounded wait (COLUMNS_WAIT_MS) covers only what is left of them.

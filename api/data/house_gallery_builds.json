@@ -1749,6 +1749,47 @@
     "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
     "ran": false
    }
+  },
+  "vcp-contraction-boxes": {
+   "prompt": "Find volatility contractions in a base: look back over the last 60 bars for swing highs and the lows that follow them, measure each pullback as a percent from high to low, and draw a box over each pullback labelled with its depth. Highlight the boxes in a brighter colour when each pullback is smaller than the one before it, which is the tightening I'm looking for.",
+   "lane": "pine",
+   "sha": "d57c5d0dda266f9db7c110ee00558593c76933f8",
+   "graded": {
+    "run": "class-d57c5d-h",
+    "score_out_of_100": 82
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Each swing high and the swing low that follows it is drawn as a box from the high's bar down to the low's bar, labelled with the pullback depth in percent. A box is aqua with an aqua border when its depth is shallower than the pullback before it (the tightening); the rest stay faint grey. Only pullbacks whose high sits inside the lookback window are kept, and both swings use 5 bars on each side by default, which you can change in the settings along with the window; a swing is confirmed 5 bars after it prints, and the swing rule counts a bar equal to one before it as a swing. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it.",
+    "script": {
+     "name": "Contracting pullbacks in a base",
+     "pine": "//@version=5\nindicator(\"Contracting pullbacks in a base\", overlay=true, max_boxes_count=100)\nswing = input.int(5, \"Swing bars each side\", minval=1)\nlook = input.int(60, \"Lookback bars\", minval=10)\nph = ta.pivothigh(high, swing, swing)\npl = ta.pivotlow(low, swing, swing)\nvar int[] hb = array.new_int(0)\nvar float[] hp = array.new_float(0)\nvar int[] lb = array.new_int(0)\nvar float[] lp = array.new_float(0)\nvar float[] dp = array.new_float(0)\nvar float lastHigh = na\nvar int lastHighBar = na\nvar bool await = false\nif not na(ph)\n    lastHigh := ph\n    lastHighBar := bar_index - swing\n    await := true\nif not na(pl) and await\n    d = 100 * (lastHigh - pl) / lastHigh\n    array.push(hb, lastHighBar)\n    array.push(hp, lastHigh)\n    array.push(lb, bar_index - swing)\n    array.push(lp, pl)\n    array.push(dp, d)\n    await := false\nbool trim = true\nwhile trim\n    trim := array.size(hb) > 0 ? array.get(hb, 0) < bar_index - look : false\n    if trim\n        if array.size(hb) > 0\n            array.shift(hb)\n        if array.size(hp) > 0\n            array.shift(hp)\n        if array.size(lb) > 0\n            array.shift(lb)\n        if array.size(lp) > 0\n            array.shift(lp)\n        if array.size(dp) > 0\n            array.shift(dp)\nvar box[] bx = array.new_box(0)\nn = array.size(dp)\nif n > 0\n    for i = 0 to n - 1\n        if array.size(bx) <= i\n            array.push(bx, box.new(bar_index, high, bar_index, low, border_color=color.gray, bgcolor=color.new(color.gray, 88), text_color=color.white, text_size=size.tiny))\n        b = array.get(bx, i)\n        d = array.get(dp, i)\n        prev = i > 0 ? array.get(dp, i - 1) : na\n        tight = not na(prev) and d < prev\n        box.set_lefttop(b, array.get(hb, i), array.get(hp, i))\n        box.set_rightbottom(b, array.get(lb, i), array.get(lp, i))\n        box.set_bgcolor(b, tight ? color.new(color.aqua, 65) : color.new(color.gray, 88))\n        box.set_border_color(b, tight ? color.aqua : color.gray)\n        box.set_text(b, str.tostring(d, \"#.#\") + \"%\")\nif array.size(bx) > n\n    for i = n to array.size(bx) - 1\n        s = array.get(bx, i)\n        box.set_bgcolor(s, color.new(color.gray, 100))\n        box.set_border_color(s, color.new(color.gray, 100))\n        box.set_text(s, \"\")\nplot(n > 0 ? array.get(dp, n - 1) : na, \"Latest pullback depth %\", color=color.new(color.gray, 100))\n",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Each swing high and the swing low that follows it is drawn as a box from the high's bar down to the low's bar, labelled with the pullback depth in percent. A box is aqua with an aqua border when its depth is shallower than the pullback before it (the tightening); the rest stay faint grey. Only pullbacks whose high sits inside the lookback window are kept, and both swings use 5 bars on each side by default, which you can change in the settings along with the window; a swing is confirmed 5 bars after it prints, and the swing rule counts a bar equal to one before it as a swing. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "d57c5d0dda266f9db7c110ee00558593c76933f8",
+    "ran": false
+   }
   }
  }
 }
