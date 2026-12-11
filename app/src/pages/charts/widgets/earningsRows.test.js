@@ -538,6 +538,12 @@ describe('row expansion — a comparison, not a restatement', () => {
     expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/Revised/)
   })
 
+  it('says why a sales figure the feed repeated is blank', () => {
+    const m = expansionModel(quarter(2026, 3, { revenue_actual: null, revenue_note: 'feed_repeat' }))
+    expect(m.notes.join(' ')).toMatch(/same sales, to the dollar/)
+    expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/to the dollar/)
+  })
+
   it('says why a sales figure the feed got wrong by a unit is blank', () => {
     const m = expansionModel(quarter(2026, 3, { revenue_actual: null, revenue_note: 'feed_unit_slip' }))
     expect(m.notes.join(' ')).toMatch(/unit error/)
