@@ -24,7 +24,13 @@ async function _fetchPack() {
 /** The pack `{ asof: 'YYYY-MM-DD', tickers: { SYM: code } }`, or null (not published, or the line is down). Never rejects. */
 export function sparkPack(now = Date.now()) {
   if (_failedAt !== null && now - _failedAt >= SPARK_RETRY_MS) { _load = null; _failedAt = null }
-  _load ||= _fetchPack().catch(() => null).then((p) => { if (!p) _failedAt = Date.now(); return p })
+  // TERM-033: a load that THREW (the line is down, an unreadable body) is logged with its cause, once per load. It still
+  // resolves null, which no caller reads as "this ticker has no sparkline": RowSpark reads it as not known, and a row drawn
+  // SPARK_RETRY_MS later asks again.
+  _load ||= _fetchPack().catch((e) => {
+    try { console.warn(`[sparkPack] the sparkline file could not be read (${e?.message || 'error'}); asked again after ${SPARK_RETRY_MS / 1000} s`) } catch { /* diagnostics only */ }
+    return null
+  }).then((p) => { if (!p) _failedAt = Date.now(); return p })
   return _load
 }
 

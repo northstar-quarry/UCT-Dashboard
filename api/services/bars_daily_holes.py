@@ -382,7 +382,10 @@ def period_plan(sym: str, add: dict, leave: Sequence[int] = (), over: bool = Fal
     WITH them (`over`: in place of the stored ones). Never the period in progress, nor one before the stored series
     begins, nor one holding a day of `leave`. READ-ONLY."""
     from api.services import bars_corrections, bars_fetch as bf
-    rows = {int(r[0]): tuple(r) for r in bf.read_newest(sym, "D", 60000) or []}
+    # (review of #4712) the W / M rewritten from it are written back: the daily AS STORED, never a ledger correction
+    # the store's read door would lay over it (it would be baked into those rows)
+    with bars_corrections.raw_reads():
+        rows = {int(r[0]): tuple(r) for r in bf.read_newest(sym, "D", 60000) or []}
     for d, b in add.items():
         rows[d] = (d, *b) if over or d not in rows else rows[d]
     served = bf._fmt_sqlite_bars([rows[k] for k in sorted(rows)], "D", sym)

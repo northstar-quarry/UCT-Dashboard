@@ -114,6 +114,9 @@ describe('WS-I Part 2 — every admitted capability\'s evidence was drawn by the
 // admission ON, the server's verdict (admitted) latched.
 const report = JSON.parse(fs.readFileSync(path.join(REPO,
   'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json'), 'utf8'))
+// ⭐ Q-HS2 WIRED (2026-12-11, feat/wire-hs2-sign-and-v4-candles) re-pinned one row, lane `null` -> `host`:
+// `vw-hs2-v3-highestbars-spy-1d-2026-11-16`, refused until the v1-v3 bars sign was captured; it is now served, and the
+// vendor harness grades it MATCH on every bar on both lanes (`hs2LegacyBarsSign.test.js`, the corpus harness).
 // ⭐ CENSUS WAVE 1 (feat/census-wave1-state) re-pinned one row, lane `null` -> `runtime`:
 // `vw-w34-i4-v2-selfref-seed-spy-1d-2026-11-16` (our v2 probe of bare self reads, the capture that pins the v1/v2
 // seed to `na`): `v2SelfReferenceStatements` rewrites its bare reads now, and the run equals that capture on every

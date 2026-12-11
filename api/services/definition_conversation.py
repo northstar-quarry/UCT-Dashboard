@@ -73,6 +73,7 @@ from api.services import presentation_schema
 from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read against the final build, every lane
+from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -1933,7 +1934,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  `reply` is shown to the member as your words; the read-back of the indicator is "
     "computed separately from the RESULT. Keep it to at most four short sentences of "
     "plain English: no formula syntax unless the member used it, no internal names, "
-    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + "\n"
+    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + " " + reply_voice_shape.REPLY_SHAPE_RULE + "\n"
     + READ_BACK_TIMING_RULE +
     "\n"
     "SOURCE OF TRUTH AND DATA\n"
@@ -9067,11 +9068,11 @@ def compacted_views(view: Any) -> List[Tuple[str, Dict[str, Any]]]:
 
 
 def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
-              state: Mapping[str, Any], snippets: List[Mapping[str, str]]) -> str:
+              state: Mapping[str, Any], snippets: List[Mapping[str, str]], cookbook_blocks: bool = True) -> str:
     """The ONE place request data enters the conversation."""
     from api.services import cookbook
     # ⭐ (2026-12-07) the cookbook blocks the request names, in the formula lane's terms (UCT's text, never the member's)
-    blocks = cookbook.text(cookbook.blocks_for(message), "formula")
+    blocks = cookbook.text(cookbook.blocks_for(message), "formula") if cookbook_blocks else ""
     return "\n\n".join([
         DATA_PREAMBLE,
         _block(REQUEST_BLOCK, message),
@@ -16629,7 +16630,10 @@ _CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|
 #: ("the original settings", "my old inputs"), singular or plural
 _EDIT_REF = re.compile(
     r"\b(?:it|its|it's|itself|this|that|these|those|them|"
-    r"(?:the|my|your|its|their|our|these|those|this|that|all(?:\s+(?:the|my|your))?)\s+(?:[a-z][a-z-]*\s+){0,2}?"
+    # ⭐ (2026-12-11, 1,200-idea eval class #15: "extend each box to session close" was asked "change or new?") "each",
+    # "every" and "both" point at the script's own parts too
+    r"(?:the|my|your|its|their|our|these|those|this|that|each|every|both|all(?:\s+(?:the|my|your))?)\s+"
+    r"(?:[a-z][a-z-]*\s+){0,2}?"
     r"(?:script|indicator|study|code|lines?|plots?|labels?|colou?rs?|lengths?|periods?|lookbacks?|settings?|inputs?|"
     r"thresholds?|deviations?|percent(?:age)?s?|bands?|markers?|arrows?|shapes?|fills?|backgrounds?|panes?|levels?|"
     r"signals?|titles?|names?|widths?|styles?|texts?|tables?|box(?:es)?|alerts?|logic|rules?|calculations?|"
@@ -19085,6 +19089,21 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             content = user_turn(request_text, {**notes, **view_compact_note(step)}, smaller, state, turns)
             if len(content) <= MAX_INPUT_CHARS:
                 trace["view_compacted"] = compacted = step
+                break
+    if len(content) > MAX_INPUT_CHARS:
+        # ⭐⭐ (2026-12-11, slice session_seasonal-005: "include only up-trend days" after a weekday table was refused
+        # "the turn as a whole is too large", 0.1 s, nothing changed) A FOLLOW-UP SHEDS BEFORE IT IS REFUSED: on the
+        # smallest view, the older recent turns go (the last two stay), then the cookbook blocks; only a turn still too
+        # large is refused.
+        steps = compacted_views(view)
+        last_step, smallest = steps[-1] if steps else (None, view)
+        shed_notes = {**notes, **view_compact_note(last_step)} if last_step else notes
+        for kept, with_blocks in ((turns[-2:], True), (turns[-2:], False), ([], False)):
+            content = user_turn(request_text, shed_notes, smallest, state, kept, cookbook_blocks=with_blocks)
+            if len(content) <= MAX_INPUT_CHARS:
+                trace["turn_shed"] = {"turns_kept": len(kept), "cookbook": with_blocks}
+                if last_step:
+                    trace["view_compacted"] = compacted = last_step
                 break
     if len(content) > MAX_INPUT_CHARS:
         return _refusal("converse:too-large", f"turn {len(content)} > {MAX_INPUT_CHARS}",

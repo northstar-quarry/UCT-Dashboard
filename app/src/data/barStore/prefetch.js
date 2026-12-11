@@ -2276,22 +2276,31 @@ export function createPrefetch(o = {}) {
    * prepare stands for TYPED_REASK_MS, then the same name is prepared again.
    */
   const typedDaily = new Map()    // tf -> { key, ctl, p, doneAt }
-  function prepareTypedDaily(sym, tf, { cover = 0, showExtended } = {}) {
+  function prepareTypedDaily(sym, tf, { cover = 0, showExtended, originGate = null } = {}) {
     const t = String(tf)
     if (!['D', 'W', 'M'].includes(t) || !sym || !_isSym(String(sym))) return null
     const T = String(sym).trim().toUpperCase()
     const key = keyFor(T, t, { showExtended })
     if (!key) return null
     const slot = typedDaily.get(t)
-    if (slot && slot.key === key && (slot.doneAt == null || steady() - slot.doneAt < TYPED_REASK_MS)) return slot.p
+    // (2026-12-11) ...the same prepare, unless it waits on ANOTHER text's origin gate (`originGate`, warmTypedSymbol)
+    const sameGate = slot && (slot.passed || slot.gate === originGate)
+    if (slot && slot.key === key && sameGate && (slot.doneAt == null || steady() - slot.doneAt < TYPED_REASK_MS)) return slot.p
     if (slot && slot.doneAt == null) slot.ctl.abort()
     const ctl = new AbortController()
-    const mine = { key, ctl, p: null, doneAt: null }
+    const mine = { key, ctl, p: null, doneAt: null, gate: originGate, passed: !originGate }
     typedDaily.set(t, mine)
     const gone = () => typedDaily.get(t) !== mine
     mine.p = (async () => {
       if (!(await _typedIsTicker(T, gone))) return gone() ? 'superseded' : 'unknown'
       if (gone()) return 'superseded'
+      if (originGate) {
+        const ok = await originGate
+        if (gone()) return 'superseded'
+        // the text moved on: nothing was asked, and the slot is free for the next text's prepare
+        if (ok !== true) { typedDaily.delete(t); return 'held' }
+        mine.passed = true
+      }
       return await _prepareDailyForDisplay(T, t, { signal: ctl.signal, showExtended, cover, typedAhead: true })
     })().catch(() => 'error').finally(() => { mine.doneAt = steady() })
     return mine.p
@@ -2419,7 +2428,14 @@ export function createPrefetch(o = {}) {
   function recheckTail(sym, tf, { showExtended, viewWindow = null, signal = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return Promise.resolve(null)
-    return Promise.resolve().then(() => S().network?.fetchOnce?.(key, { priority: 'visible', session: session(showExtended), signal, newest: true })).catch(() => null)
+    // TERM-033: a failed ask is logged with its cause and resolves null. Its answer is never read (the switch's own rule
+    // decides at its next look, and the hang guard stands), so the null only ends the wait: it never says "no newer bar".
+    // An ABORT is not a failure (a member switching fast aborts these routinely): null, and nothing logged.
+    return Promise.resolve().then(() => S().network?.fetchOnce?.(key, { priority: 'visible', session: session(showExtended), signal, newest: true })).catch((e) => {
+      if (e?.name === 'AbortError' || signal?.aborted) return null
+      try { console.warn(`[bars] recheckTail ${key}: the tail could not be asked again (${e?.message || 'error'}); the switch keeps its own rule`) } catch { /* diagnostics only */ }
+      return null
+    })
   }
   /**
    * Does the name trade in EVERY bar: are all the ACTIVE_BARS buckets before `missing` (a bucket's start, unix s) held? Only
@@ -3358,7 +3374,9 @@ export function createPrefetch(o = {}) {
    *  (prefetchBarOnIntent), with the same budget (serverWarm: near-first, at most ACTIVE_MAX_NEAR requests at once,
    *  nothing for a timeframe no chart draws server columns at, nothing cached or in flight twice, a struggling server
    *  left alone). Never for a prefix: only where this warm itself tells its own timeframe. */
-  function _tellTyped(T, tf, alsoTfs) {
+  function _tellTyped(T, tf, alsoTfs, originGate = null) {
+    // (2026-12-11) the companions are origin asks: they wait for the text to hold (`originGate`, below)
+    if (originGate) { Promise.resolve(originGate).then((ok) => { if (ok === true) _tellTyped(T, tf, alsoTfs) }, () => {}); return }
     // `typed`: a companion queue drops an earlier typed text's asks (lib/symbolResourceWarm.js, F6)
     tellSymbolWarmers([T], tf, { priority: true, typed: true })
     const own = String(tf)
@@ -3406,7 +3424,7 @@ export function createPrefetch(o = {}) {
    *  it never queues behind background work), then joined: the lake's depth for intraday, the deep sealed history for
    *  D/W/M. At most LINKED_TYPED_MAX keys; `signal` is the typed warm's own (a newer text aborts it, Enter keeps it). */
   let _linkedCtl = null   // the newest text's linked fetches (B2, review of #2934)
-  function _fetchLinked(T, tf, alsoTfs, warmSignal, cover = 0) {
+  function _fetchLinked(T, tf, alsoTfs, warmSignal, cover = 0, originGate = null) {
     // ⛔ (review of #2934, B2) EVERY TEXT'S LINKED FETCHES ARE CANCELLED BY THE NEXT TEXT'S. They run under one controller
     // per call, aborted by the next call, and by the typed warm's own signal when it has one. A warm that asked nothing
     // (its key already held) has no signal, and a warm that finished drops its controller, so without this a held
@@ -3457,6 +3475,9 @@ export function createPrefetch(o = {}) {
         if (signal?.aborted) return
         if (date) { _joinDeepDate(k, { priority: 'visible', cover, signal }).catch(() => {}); return }
         _primeFrame(k, _linkedFrame(T, k, [tf, ...alsoTfs]), signal)
+        // (2026-12-11) the origin's rows once the text held (`originGate`); the edge's pieces above go at once
+        if (originGate && (await originGate) !== true) return
+        if (signal?.aborted) return
         const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
         if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
@@ -3464,7 +3485,7 @@ export function createPrefetch(o = {}) {
     return n
   }
 
-  function _warmTypedIntraday(sym, tf, alsoTfs, cover = 0, viewWindow = null, showExtended = undefined) {
+  function _warmTypedIntraday(sym, tf, alsoTfs, cover = 0, viewWindow = null, showExtended = undefined, originGate = null) {
     if (!_isSym(String(sym))) return null
     const T = String(sym).trim().toUpperCase()
     // ⭐ (review of #2947, speed follow-up) A CHART AT A DATE WARMS THE WINDOW IT WILL READ: the typed ticker's window
@@ -3473,7 +3494,7 @@ export function createPrefetch(o = {}) {
     const key = keyFor(T, tf, viewWindow ? { window: viewWindow, showExtended } : {})
     const p = key ? parseKey(key) : null
     if (!p || !isIntradayTf(p.tf) || (p.window && !viewWindow)) return null
-    if (p.window) return _warmTypedWindow(T, tf, key, alsoTfs, viewWindow, showExtended)
+    if (p.window) return _warmTypedWindow(T, tf, key, alsoTfs, viewWindow, showExtended, originGate)
     if (typed && typed.key !== key) {
       if (!typed.kept) typed.ctl.abort()
       typed = null
@@ -3498,12 +3519,17 @@ export function createPrefetch(o = {}) {
     if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && (!closedBehind(held) || _justAnswered(key))) {
       if (S().lakePending?.(key)) _joinLake(key, null, ownFrame)
       _joinLinked(T, tf, alsoTfs)
-      _fetchLinked(T, tf, alsoTfs, null, cover)
+      _fetchLinked(T, tf, alsoTfs, null, cover, originGate)
       return null
     }
-    if (typed && typed.key === key) return null
+    if (typed && typed.key === key) {
+      if (typed.passed || typed.gate === originGate) return null
+      // (2026-12-11) the same key, waiting on ANOTHER text's origin gate (typed through and back): this text's warm replaces it
+      if (!typed.kept) typed.ctl.abort()
+      typed = null
+    }
     const ctl = new AbortController()
-    const mine = { key, ctl, kept: false }
+    const mine = { key, ctl, kept: false, gate: originGate, passed: !originGate }
     typed = mine
     return (async () => {
       // ⛔ NEVER WAIT ON THE CACHE HERE (production 2026-11-17, a profile ingesting the daily pack, its
@@ -3519,7 +3545,7 @@ export function createPrefetch(o = {}) {
       // vouch for it. They stay the authorities for text the universe does not hold (an ETF or a name outside it).
       const known = isKnownTicker(T)
       // (2026-12-10) ...and so are its linked charts' keys: their rows do not wait on this chart's cache read below
-      if (known === true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
+      if (known === true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover, originGate)
       if (known !== true && (known === false || !packIngesting())) {
         const d = await _raced(_hydrate(keyFor(T, 'D')), INTENT_HYDRATE_RACE_MS)
         if (typed !== mine) return 'superseded'
@@ -3534,9 +3560,9 @@ export function createPrefetch(o = {}) {
       }
       const s0 = (await _raced(_hydrate(key), INTENT_HYDRATE_RACE_MS)) ?? S().peek(key)
       if (typed !== mine) return 'superseded'
-      _tellTyped(T, tf, alsoTfs)
+      _tellTyped(T, tf, alsoTfs, originGate)
       _joinLinked(T, tf, alsoTfs)
-      if (known !== true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
+      if (known !== true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover, originGate)
       const behind = closedBehind(s0)
       // ⭐ (2026-11-26, the owner's cold typed Enter) A local copy that paints answers from memory ONLY when it covers the
       // view (COVER_ROWS: the switch then paints it at once and the depth joins behind the view). The device's copy of a
@@ -3544,6 +3570,14 @@ export function createPrefetch(o = {}) {
       // after Enter (owner board: 51-110 ms, the newest lake piece landing late), so a short copy is now asked from the
       // server too, here, like a ticker with no copy at all: by Enter its answer covers the view and the switch paints it.
       if (!behind && _localPaints(s0, fetchTf(String(tf))) && _viewRows(s0, key, extOf(undefined)) >= COVER_ROWS) { _joinLake(key, null, ownFrame); return 'cache' }
+      // ⭐ (2026-12-11, typed-switch requests on live production) THE ORIGIN ONCE THE TEXT HELD (`originGate`, SymbolSearch:
+      // TYPED_ORIGIN_HOLD_MS still, or Enter): a prefix typed through gets the device's copy and the edge's pieces only
+      if (originGate) {
+        const ok = await originGate
+        if (typed !== mine) return 'superseded'
+        if (ok !== true) return 'held'
+        mine.passed = true
+      }
       // a copy behind the clock is asked even when its status says it is satisfied (ASK_AGAIN: no status is)
       const s = await ensure(key, { until: behind ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: s0 || {} })
       if (ctl.signal.aborted && !mine.kept) return false
@@ -3573,7 +3607,7 @@ export function createPrefetch(o = {}) {
   /** The typed ticker's WINDOW at the member's date (an intraday chart the date box sent to a past date): its lake pieces
    *  primed now, its read asked (the window's lake-first read, network `_windowRead`), the linked intraday timeframes'
    *  windows warmed beside it. Superseded by a newer text like the plain warm. */
-  function _warmTypedWindow(T, tf, key, alsoTfs, viewWindow, showExtended) {
+  function _warmTypedWindow(T, tf, key, alsoTfs, viewWindow, showExtended, originGate = null) {
     if (typed && typed.key !== key) {
       if (!typed.kept) typed.ctl.abort()
       typed = null
@@ -3585,24 +3619,37 @@ export function createPrefetch(o = {}) {
     const mine = { key, ctl, kept: false }
     typed = mine
     try { S().primeLake?.(key) } catch { /* a warm only */ }
-    for (const t2 of alsoTfs || []) {
-      if (String(t2) === String(tf) || !isIntradayTf(fetchTf(String(t2)))) continue
-      try { prefetchViewWindow([T], t2, viewWindow, { showExtended }) } catch { /* a warm only */ }
+    const linkedWindows = () => {
+      for (const t2 of alsoTfs || []) {
+        if (String(t2) === String(tf) || !isIntradayTf(fetchTf(String(t2)))) continue
+        try { prefetchViewWindow([T], t2, viewWindow, { showExtended }) } catch { /* a warm only */ }
+      }
     }
+    if (!originGate) linkedWindows()
+    else Promise.resolve(originGate).then((ok) => { if (ok === true && typed === mine) linkedWindows() }, () => {})
     return (async () => {
       // the same vouching as the plain warm (`_typedIsTicker`): a partial word nothing knows asks nothing
       const isTicker = await _typedIsTicker(T, () => typed !== mine)
       if (typed !== mine) return 'superseded'
       if (!isTicker) return 'unknown'
+      if (originGate) {
+        const ok = await originGate
+        if (typed !== mine) return 'superseded'
+        if (ok !== true) return 'held'
+        mine.passed = true
+      }
       const s = await ensure(key, { until: DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: S().peek(key) || {}, ...(typeof showExtended === 'boolean' ? { session: session(showExtended) } : {}) })
       if (ctl.signal.aborted && !mine.kept) return false
       return s?.restSeen && !s.error && s.depth ? 'network' : false
     })().catch(() => false).finally(() => { if (typed === mine) typed = null })
   }
 
-  function warmTypedSymbol(sym, tf = 'D', { alsoTfs = null, cover = 0, viewWindow = null, showExtended = undefined } = {}) {
+  /** `originGate` (2026-12-11): a promise of the typed text having HELD (SymbolSearch: TYPED_ORIGIN_HOLD_MS still, or Enter);
+   *  true releases the warm's origin asks (the bars, the linked charts' rows, the companions), false (the text moved on)
+   *  drops them ('held'). The device's copy and the edge's pieces never wait for it. None: as before. */
+  function warmTypedSymbol(sym, tf = 'D', { alsoTfs = null, cover = 0, viewWindow = null, showExtended = undefined, originGate = null } = {}) {
     if (!sym || !tf) return null
-    if (!['D', 'W', 'M'].includes(String(tf))) return _warmTypedIntraday(sym, tf, alsoTfs, cover, viewWindow, showExtended)
+    if (!['D', 'W', 'M'].includes(String(tf))) return _warmTypedIntraday(sym, tf, alsoTfs, cover, viewWindow, showExtended, originGate)
     if (!_isSym(String(sym))) return null
     const key = keyFor(String(sym).trim().toUpperCase(), tf)
     if (!key) return null
@@ -3613,13 +3660,18 @@ export function createPrefetch(o = {}) {
     const held = S().peek(key)
     const typedSym = String(sym).trim().toUpperCase()
     if (held?.restSeen && held.status === STATUS.CURRENT && asked.has(key) && steady() - asked.get(key).at < TYPED_REASK_MS) {
-      _tellTyped(typedSym, tf, alsoTfs)   // a known name, bars current: its companions may not be
-      _fetchLinked(typedSym, tf, alsoTfs, null, cover)
+      _tellTyped(typedSym, tf, alsoTfs, originGate)   // a known name, bars current: its companions may not be
+      _fetchLinked(typedSym, tf, alsoTfs, null, cover, originGate)
       return null
     }
-    if (typed && typed.key === key) return null
+    if (typed && typed.key === key) {
+      if (typed.passed || typed.gate === originGate) return null
+      // (2026-12-11) the same key, waiting on ANOTHER text's origin gate (typed through and back): this text's warm replaces it
+      if (!typed.kept) typed.ctl.abort()
+      typed = null
+    }
     const ctl = new AbortController()
-    const mine = { key, ctl, kept: false }
+    const mine = { key, ctl, kept: false, gate: originGate, passed: !originGate }
     typed = mine
     return (async () => {
       const s0 = await _hydrate(key)
@@ -3632,8 +3684,8 @@ export function createPrefetch(o = {}) {
       if (deep) S().deepPrime?.(key, { priority: 'urgent', signal: ctl.signal })   // (the next text aborts it)
       if (s0?.depth) {
         // A held set exists, so the text IS a ticker (a prefix has none, see below).
-        _tellTyped(typedSym, tf, alsoTfs)
-        _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover)
+        _tellTyped(typedSym, tf, alsoTfs, originGate)
+        _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
         const last = s0.developing ? s0.developing.t : s0.bars[s0.bars.length - 1].t
         if (!deep && _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null)) return 'cache'
       }
@@ -3655,10 +3707,16 @@ export function createPrefetch(o = {}) {
         if (typed !== mine) return 'superseded'
         cold = !!S().deepPending?.(key)
         if (cold) S().deepPrime?.(key, { priority: 'urgent', signal: ctl.signal })
-        _tellTyped(typedSym, tf, alsoTfs)
-        _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover)
+        _tellTyped(typedSym, tf, alsoTfs, originGate)
+        _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
       }
       const depth = deep || cold ? (fullBarsFor(String(tf)) || 0) : 0
+      if (originGate) {
+        const ok = await originGate
+        if (typed !== mine) return 'superseded'
+        if (ok !== true) return 'held'
+        mine.passed = true
+      }
       const s = await ensure(key, { until: DISPLAYABLE, depth, priority: 'urgent', signal: ctl.signal, local: false, cover })
       if (ctl.signal.aborted && !mine.kept) return false
       const answered = !!(s?.restSeen && !s.error && s.depth)

@@ -240,16 +240,18 @@ def bar_blocks(sym: str, ymd: int) -> dict:
             "blocks": blocks}
 
 
-def promote_blocks(bounded: List[dict], quiet: Optional[dict] = None, today: Optional[date] = None) -> List[dict]:
+def promote_blocks(bounded: List[dict], quiet: Optional[dict] = None, today: Optional[date] = None,
+                   since: Optional[date] = None) -> List[dict]:
     """The pairs the bound removed (the largest first, at most SAMPLE read) whose one 5m bar's gap is a block: flagged
-    after all, marked `block` with that bar. A ticker with a split in the window, or a quiet pair, stays out."""
+    after all, marked `block` with that bar. A ticker with a split in the WINDOW (from `since`, its first session, as
+    `check` judges it: review of #4833), or a quiet pair, stays out."""
     today = today or datetime.now(_ET).date()
     quiet = quiet or {}
     out = []
     for p in bounded[:sample_size()]:
         if str(quiet.get(f"{p['sym']}:{p['ymd']}", "")) >= today.isoformat():
             continue
-        d0 = date(p["ymd"] // 10000, p["ymd"] // 100 % 100, p["ymd"] % 100)
+        d0 = since or date(p["ymd"] // 10000, p["ymd"] // 100 % 100, p["ymd"] % 100)
         if split_in(p["sym"], d0, today):
             continue
         try:
@@ -338,7 +340,8 @@ def tick(now: datetime, *, read=None) -> Optional[dict]:
         read = read or (lambda d: dh.shared_session(d, today.isoformat()))
         quiet = _load(_QUIET)
         pairs, dist, bounded = check(sessions, read, today, quiet)
-        promoted = promote_blocks(bounded, quiet, today)
+        promoted = promote_blocks(bounded, quiet, today,
+                                  date(sessions[0] // 10000, sessions[0] // 100 % 100, sessions[0] % 100))
         pairs = sorted(pairs + promoted, key=lambda x: (not x["block"], -(x["rel"] or 0)))
         out = {"day": today.isoformat(), "mode": m, "sessions": sessions, "flagged": len(pairs),
                "promoted_blocks": len(promoted), "rel": rel(),

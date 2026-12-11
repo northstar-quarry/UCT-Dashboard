@@ -181,6 +181,20 @@ def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
     return v
 
 
+#: (2026-12-11) the JavaScript sandbox's drawing caps (`drawingBounds.json`): a run they refuse is the build's own fault,
+#: a finding the lane's repair carries (free old drawings with bar.remove, reuse an id, or keep the newest N)
+CAP_GUARDS = ("script:object-cap", "script:table-cells-cap")
+
+
+def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
+    """Would ``alive`` drawings at the end of a run on ``bars`` bars, growing at that rate over the chart's history
+    (``confirm_cap(tf)`` bars), reach the sandbox's drawing cap?"""
+    from api.services import script_server_lane as ssl
+    if alive <= 0 or bars <= 0:
+        return False
+    return alive * max(confirm_cap(tf), bars) / bars >= ssl.drawing_caps()["maxDrawings"]
+
+
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
     why = str(why or "").strip()[:200]
@@ -782,8 +796,21 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         except ssl.ScriptRefused as refused:
             if refused.guard == ssl.GUARD_RUN:         # the program THROWS on the chart's bars: a finding, repaired once
                 return _threw(v, refused.sentence, started)
+            if refused.guard in CAP_GUARDS:            # (2026-12-11) more drawings than the chart holds: a finding too
+                return _threw(v, refused.sentence, started)
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
+        alive = int(((full.get("drawings") or {}).get("count")) or 0)
+        if bars is None and drawings_may_pass_cap(alive, len(rows), tf):
+            # ⭐⭐ (2026-12-11, event_memory-012) drawings still alive at the end of this short run, scaled to the chart's
+            # history, would pass the cap: the build is run on that history, and a cap refusal there is the finding
+            longer = read_history(sym, tf, confirm_cap(tf))
+            if len(longer) > len(rows):
+                try:
+                    ssl.run(source, longer, **supply(longer))
+                except ssl.ScriptRefused as refused:
+                    if refused.guard in CAP_GUARDS:
+                        return _threw(v, f"on the chart's {len(longer)} bars: {refused.sentence}", started)
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
         prefix = None
         # (2026-12-11) a run on supplied reads is not re-run for look-ahead: a supplied read holds back its own newest
