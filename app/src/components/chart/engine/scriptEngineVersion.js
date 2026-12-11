@@ -473,6 +473,12 @@
  *  numeric offset (`"D MMM YYYY hh:mm[:ss] -0400"`, `-400`, `-0530`), ISO with a space or `T` and no zone (GMT+0, seconds
  *  kept) and ISO `T` with a `±hh:mm` offset. An ISO `Z` suffix is a TradingView compile error and refuses with that
  *  witness. Rail: vendorHarness/vendorHarness.ruling0927Spellings.test.js. */
+/** NUMBER PENDING = (feat/bgcolor-state) A `bgcolor` WHOSE COLOUR READS `var` / `:=` STATE IS READ FROM THE PER-BAR RUN on a
+ *  host document too (DIV-4's barcolor route, `memberPaneDefinition.js::runtimeReadPaints`): a Pine v5 / v6 bgcolor with
+ *  no `transp` (its colour, alpha included, is the whole answer); one with `transp` or a v4 default transparency stays
+ *  withheld by name. Graded on TradingView, vw-bgcolor-state RDDT / SPY 1D (#4803: B1 var flag red from bar 0, B2
+ *  computed transparency alpha 82/61/41/20 on bars 0-3, B3 := latch), every bar of the runtime document a member gets.
+ *  Rails: vendorHarness/vendorHarness.bgStatePaints.test.js, ast/bgStateRunColour.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

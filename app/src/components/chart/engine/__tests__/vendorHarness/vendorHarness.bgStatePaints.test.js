@@ -49,6 +49,8 @@ describe('BG-STATE — a bgcolor read from state, graded bar by bar against Trad
         expect(r.state, `${id} ${r.title}: ${JSON.stringify(r.first || r.reason)}`).toBe('agree')
         expect(r.differ, r.title).toBe(0)
         expect(r.vendorPainted, r.title).toBeGreaterThan(0)
+        // ⭐ the warm-up bars too (bar 0 on: B1 red, B2 fading, B3 na), never excused as warm-up
+        if (r.warmup) expect(r.warmup.differ, `${r.title} warm-up`).toBe(0)
       }
       // non-vacuity: the grade covers (almost) the whole chart, the warm-up apart
       expect(Math.min(...bg.map((r) => r.compared))).toBeGreaterThan(BARS[id] - 60)
@@ -59,9 +61,11 @@ describe('BG-STATE — a bgcolor read from state, graded bar by bar against Trad
     const cap = loadCapture(path.join(HARNESS_DIR, 'vw-bgcolor-state-rddt-1d-2026-12-11.json')).capture
     const v = vendorPaints(cap).filter((p) => p.kind === 'bgcolor')
     const [b1, b2, b3] = v.map((p) => p.colors || p.values || [])
-    // packed 0xAABBGGRR; `na` is null (the capture's own reading; EVIDENCE "How a bgcolor reads")
-    expect(b1[0]).not.toBe(null)
-    expect(b2.slice(0, 4).every((c) => c !== null && c !== undefined)).toBe(true)
-    expect(b3[0] === null || b3[0] === undefined).toBe(true)
+    // read through the grader's own reader (`#RRGGBBAA`; `na` paints nothing: #00000000). EVIDENCE: B1 red #F23645 at
+    // transparency 85 = alpha 38 (0x26) from bar 0; B2 `color.blue` #2962FF faded 60 + since*8 with since 1-4 on bars
+    // 0-3: alpha 82 / 61 / 41 / 20 (round half up), then na; B3 na until the first crossover
+    expect(b1.slice(0, 2)).toEqual(['#f2364526', '#f2364526'])
+    expect(b2.slice(0, 5)).toEqual(['#2962ff52', '#2962ff3d', '#2962ff29', '#2962ff14', '#00000000'])
+    expect(b3[0]).toBe('#00000000')
   })
 })
