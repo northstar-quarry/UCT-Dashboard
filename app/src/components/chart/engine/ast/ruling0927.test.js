@@ -7,8 +7,10 @@
 // to the capture that decides it; `docs/pine/evidence/2026-11-07-ruling-0927/EVIDENCE.md`
 // records them.
 //
-//   barstate.isnew          stays REFUSED, with the reason the captures give (newest bar
-//                           undetermined from our inputs)
+//   barstate.isnew          stayed REFUSED, with the reason the captures give (newest bar
+//                           undetermined from our inputs). ⭐ RULING-ISNEW-CLOSED (2026-12-11,
+//                           option 2) serves HISTORY (1 on every closed bar, the tail below)
+//                           and keeps the newest bar BLANK for this ruling's reason.
 //   input.time              SERVED at its default on the translator lanes (T16, every bar)
 //   ta.nvi / ta.pvi         served on the pane, refused on a screen (already ruled; pinned)
 //   time(<session>) on 1D   served on the pane, refused on a screen (already ruled; pinned)
@@ -61,15 +63,25 @@ describe('barstate.isnew: the captures fix history and leave the newest bar open
     expect(new Set(rows.map((r) => r.symbol + r.tf + r.chartSession)).size).toBe(1)
   })
 
-  it('so it stays refused by name on the pane, the screen and the runtime lane, citing the ruling', () => {
+  // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): the history half is witnessed, so it is served; the
+  // newest bar is the half this describe block shows undetermined, so it stays BLANK.
+  it('so the pane, the screen and the runtime lane serve history as the capture reads it and blank the newest bar', () => {
+    const d = load('barstate-full-spy-1d-closed-2026-09-10.json')
+    const col = 1 + d.columns.indexOf('N25_isnew')
+    const tail = d.payload.tail
+    const bars = tail.map((r) => ({ t: r[0], o: 1, h: 2, l: 0.5, c: 1.5, v: 1 }))
+    const want = tail.map((r, i) => (i < tail.length - 1 ? r[col] : null))
+    const asCol = (xs) => Array.from(xs, (x) => (Number.isNaN(x) ? null : x))
     const src = `${V5}plot(barstate.isnew ? 1 : 0)\nplot(close)\n`
     for (const t of [pane(src), screen(src)]) {
-      expect(refusalText(t)).toMatch(/barstate\.isnew[\s\S]*RULING-0927/)
-      expect(refusalText(t)).toMatch(/per-tick/)
+      expect(refusalText(t), 'isnew refused').toBe('')
+      expect(asCol(interpret(t.outputs[0].ast, bars, {}, undefined, undefined, CLOSED)), 'translator lane').toEqual(want)
     }
-    let err = null
-    try { computeRuntimeColumns(runtimeDoc(src, { a: 0, b: 1 }), [{ t: 1700000000, o: 1, h: 1, l: 1, c: 1, v: 1 }], CLOSED) } catch (e) { err = e }
-    expect(err && String(err.message)).toMatch(/RULING-0927/)
+    const out = computeRuntimeColumns(runtimeDoc(src, { a: 0, b: 1 }), bars, CLOSED)
+    expect(asCol(out.a), 'runtime lane').toEqual(want)
+    // non-vacuity: the capture's history really is 1 and its newest bar is the 0 we withhold
+    expect(want.slice(0, -1)).toEqual([1, 1, 1, 1])
+    expect(tail[tail.length - 1][col]).toBe(0)
   })
 })
 

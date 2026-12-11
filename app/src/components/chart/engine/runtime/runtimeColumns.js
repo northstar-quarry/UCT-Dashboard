@@ -2558,6 +2558,19 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
       value: Object.freeze({ bar: rows.length - 1, codes: [...reqSupply.codes], sentences: [...reqSupply.sentences],
         keys: newestHeld.keys === null ? null : Object.freeze([...newestHeld.keys]) }) })
   }
+  // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11) — `barstate.isnew` is the clock column `isnew`: 1 on history, BLANK on the
+  // newest bar (RULING-0927's reason: there the vendor's value is its own `ishistory`, which our inputs cannot tell).
+  // ⛔ A blank bool reads FALSE in a condition on this lane, so the column alone would answer the newest bar as 0 —
+  // a guess. So a run that reads it withholds its WHOLE newest bar, by name: every column and every drawing.
+  const isnewHeld = rows.length > 0 && readsIsNew(compute.source)
+  if (isnewHeld) {
+    for (const k of Object.keys(out)) if (out[k] && out[k].length === rows.length) out[k][rows.length - 1] = NaN
+    const prior = out[RUNTIME_REQUEST_WITHHELD_KEY] || null
+    Object.defineProperty(out, RUNTIME_REQUEST_WITHHELD_KEY, { enumerable: false, configurable: true,
+      value: Object.freeze({ bar: rows.length - 1,
+        codes: [...(prior ? prior.codes : []), RUNTIME_ISNEW_NEWEST_CODE],
+        sentences: [...(prior ? prior.sentences : []), RUNTIME_ISNEW_NEWEST_SENTENCE], keys: null }) })
+  }
   Object.defineProperty(out, RUNTIME_INCREMENTAL_KEY, { enumerable: false, configurable: true,
     value: { resumedFrom: Number.isInteger(res.resumedFrom) ? res.resumedFrom : null,
       why: resumeFrom ? null : resumable.why, ranBars: rows.length - (resumeFrom ? resumeFrom.bar + 1 : 0),
@@ -2588,7 +2601,8 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
     // drawing (a last-bar label would carry that read), and says why
     const held = newestHeld && newestHeld.keys === null
       ? { status: 'WITHHELD', guard: reqSupply.codes[0] || 'runtime:request', reason: reqSupply.sentences[0] || '' }
-      : null
+      : isnewHeld ? { status: 'WITHHELD', guard: RUNTIME_ISNEW_NEWEST_CODE, reason: RUNTIME_ISNEW_NEWEST_SENTENCE }
+        : null
     withRuntimeObjects(out, held || { ...fin, pineVersion: Number.isFinite(program.version) ? program.version : null })
   }
   return out
@@ -2607,6 +2621,10 @@ export function brokerBarTimes(rows, tf) {
 /** ⭐ RS RATING L5 — where a run's newest-bar request withholding rides (non-enumerable): `{bar, codes, sentences,
  *  keys}`, `keys` the plot keys blanked on that bar, or `null` when every column (and every drawing) was. */
 export const RUNTIME_REQUEST_WITHHELD_KEY = '__runtimeRequestWithheld'
+/** ⭐⭐ RULING-ISNEW-CLOSED — the code and sentence a run reading `barstate.isnew` withholds its newest bar under. */
+export const RUNTIME_ISNEW_NEWEST_CODE = 'runtime:isnew-newest'
+export const RUNTIME_ISNEW_NEWEST_SENTENCE = '`barstate.isnew` on the newest bar is not known: TradingView answers it '
+  + 'from whether it still holds that bar live, which this chart is not told (RULING-0927), so that bar is left blank'
 
 /** ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) — which outputs a run blanks on its newest bar for the request sites that
  *  cannot know it: `{keys: [plot keys]}` (the union of each site's `newestReach.withheld`), or `{keys: null}` (every

@@ -6238,7 +6238,7 @@ function lowerTfCodesHeld(t) {
 const readsVolume = (name) => own(TABLE.functions, name) && /\bvolume\b/i.test(JSON.stringify(TABLE.functions[name]))
 const LOWER_TF_EXTENT_LEAVES = new Set(['barindex', 'lastbarindex', 'lastbartime', 'lastbaryear',
   'lastbarmonth', 'lastbardayofmonth', 'lastbarhour', 'lastbarminute', 'islast', 'isfirst',
-  'isrealtime', 'isconfirmed', 'ishistory', 'islastconfirmedhistory'])
+  'isrealtime', 'isconfirmed', 'ishistory', 'islastconfirmedhistory', 'isnew'])
 
 /** ⭐⭐ C29 — THE CHART-PERIOD VALUES A TRANSLATION FOLDED. The door translates
  *  once, at `basePeriodOf` (`D`), and folds `timeframe.period` text,

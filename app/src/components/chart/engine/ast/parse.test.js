@@ -457,7 +457,7 @@ describe('the hash that decides a rev bump', () => {
 })
 
 describe('the manifest', () => {
-  it('declares 5 series, 32 clock, 15 operators, 87 functions and 138 scalars — 276 names, one grammar', () => {
+  it('declares 5 series, 35 clock, 15 operators, 87 functions and 138 scalars — 280 names, one grammar', () => {
     expect(Object.keys(TABLE.series)).toHaveLength(5)
     // ⭐ THE FIFTH SECTION (tableVersion 2, 2026-08-26). Thirteen bar-clock
     // values — the seven ET wall-clock fields, `sessionfirst`, `barindex` and the
@@ -494,7 +494,9 @@ describe('the manifest', () => {
     // ⭐ 32 -> 34 (2026-11-17): `regularhours` and `regularfirst`, the REGULAR session's two
     // leaves (`sessionfirst` is the calendar day's, 04:00 with extended hours). Same `series`
     // node, no new `interpret` argument, so `tableVersion` is unmoved at 2.
-    expect(Object.keys(TABLE.clock)).toHaveLength(34)
+    // ⭐ 34 -> 35 (2026-12-11, RULING-ISNEW-CLOSED): `isnew`, 1 on history and blank on the
+    // newest bar. Same `series` node, so `tableVersion` is unmoved at 2.
+    expect(Object.keys(TABLE.clock)).toHaveLength(35)
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     expect(Object.keys(TABLE.operators)).toHaveLength(15)
     // ⭐ 70 -> 71 (2026-09-09): `cum`, the running total, under owner Ruling D.
