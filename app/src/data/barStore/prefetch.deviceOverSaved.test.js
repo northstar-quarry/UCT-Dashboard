@@ -436,3 +436,51 @@ describe('an answered copy of another day (savedHold)', () => {
     kept.store.dispose()
   })
 })
+
+// ⭐ (2026-12-11, the typed-ticker render probe: 31 of 198 typed Enters found the hidden layers on another row, 22 a ticker
+// whose chart held a copy saved this session) WHAT THE STORE HOLDS AND THE SWITCH PAINTS AT ONCE (prefetch.heldPaints): the
+// typed text names such a ticker to the hidden layers before Enter. Never a copy the flip's own rules hold back.
+//   HP1 a saved copy current on the clock: paints
+//   HP2 the same copy once the clock crosses into the next bucket (named early, then Enter): no longer paints, and the
+//       flip's own rule (savedHold) holds it back: Enter takes the normal switch, never a stale copy
+//   HP3 nothing held, yesterday's copy, D: does not
+//   HP4 a server answer of today paints; one in error does not
+describe('heldPaints: what the switch paints at once', () => {
+  const NOW = Date.UTC(2026, 10, 20, 16, 1, 30)                // Fri 11:01:30 ET: the newest closed bucket is 10:55
+  const boots = (bars, savedAt = NOW - 60_000) => {
+    vi.setSystemTime(NOW)
+    const w = boot(null)
+    if (bars) saved(w.store, w.key, bars, savedAt)
+    return w
+  }
+  it('HP1 + HP2 a current saved copy paints; past the next bucket’s close it does not, and the flip holds it back', () => {
+    const w = boots([...rth(THU), ...rth(FRI, 18)])
+    expect(w.store.peek(w.key)?.source, 'NON-VACUITY: a saved copy').toBe('idb')
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(true)
+    expect(w.pf.savedHold('NEWB', '5'), 'CONTROL: not held back').toBe(null)
+    vi.setSystemTime(NOW + 5 * 60_000)                         // 11:06:30: 11:00 has closed and the copy lacks it
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
+    expect(w.pf.savedHold('NEWB', '5'), 'the flip at Enter').toBe('behind')
+    w.store.dispose()
+  })
+  it('HP3 nothing held, yesterday’s copy, and D: does not paint', () => {
+    const none = boots(null)
+    expect(none.pf.heldPaints('NEWB', '5')).toBe(false)
+    none.store.dispose()
+    const w = boots(rth(THU))
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
+    expect(w.pf.heldPaints('NEWB', 'D')).toBe(false)
+    w.store.dispose()
+  })
+  it('HP4 a server answer of today paints; one in error does not', () => {
+    const w = boots(null)
+    const bars = [...rth(THU), ...rth(FRI, 18)]
+    w.store.registry.dispatch(w.key, { type: 'rest-full', key: w.key, gen: w.store.registry.getSnapshot(w.key).gen, payload: { ticker: 'NEWB', tf: '5', bars } })
+    expect(w.store.peek(w.key).restSeen, 'NON-VACUITY: answered').toBe(true)
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(true)
+    w.store.registry.dispatch(w.key, { type: ACTION.REST_ERROR, key: w.key, payload: { error: 'boom' } })
+    expect(w.store.peek(w.key).error, 'NON-VACUITY: in error').toBeTruthy()
+    expect(w.pf.heldPaints('NEWB', '5')).toBe(false)
+    w.store.dispose()
+  })
+})

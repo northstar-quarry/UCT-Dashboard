@@ -8090,7 +8090,9 @@ PICTURE_NOTE = (
     "grammar. " + PICTURE_WHOLE_RULE + ". EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
     "id and the words 'read from the picture'. A number the picture does not show clearly is the usual default, and its "
     "assumption says it was not readable in the picture. Never say in `reply` that you read a number the picture does "
-    "not show. A number the member typed is theirs, not an assumption. " + PICTURE_CLEAN_ROOM)
+    "not show. A number the member typed is theirs, not an assumption. " + PICTURE_CLEAN_ROOM + ". "
+    "DRAW IT AS THE PICTURE DOES: an area shaded between two lines is a fill between them, its colour switching per "
+    "bar when the picture's does (which line is on top, or the trend); build only the parts the picture shows")
 #: what the first bytes of each accepted type are, so a file is the picture it says it is
 _PICTURE_MAGIC = {"image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), "image/gif": (b"GIF87a", b"GIF89a"),
                   "image/webp": (b"RIFF",)}
@@ -17128,7 +17130,7 @@ def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
 
 
 def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
-                   cancelled: Optional[threading.Event] = None) -> Any:
+                   cancelled: Optional[threading.Event] = None, plan: Any = None) -> Any:
     """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
 
     The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
@@ -17145,7 +17147,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         source = script.get("source") if lane == "js" else script.get("pine")
         parts = result.get("parts") or []
         missing = pp.missing_parts(parts, source)
-        findings = pp.shape_findings(source, words, parts)
+        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
             trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings)}
             again = redo(pp.repair_note(missing, findings),
@@ -17300,14 +17302,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return picture_review(out, words, lambda note, prior: sc.script_turn(
                 note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                 contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
-                trace=trace, cancelled=cancelled)
+                trace=trace, cancelled=cancelled, plan=picture.get("plan"))
 
         def js(refused_js=None, keep=None, words=words, prior=js_prior):
             out = plain_js(refused_js, keep, words, prior)
             if refused_js is not None or prior is not None:
                 return out
             return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
-                                  trace=trace, cancelled=cancelled)
+                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"))
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -19442,7 +19444,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             # ⭐⭐ (2026-12-10, house gallery round 3) the rule the reply states is the rule built: "green at or above 1.0"
             # over `> 1`, "all nine conditions" over a chain of eight. UCT corrects the reply in its own sentence, as the
             # Pine lane does (`reply_claims.formula_claims`, the BOUNDARY and COUNT claims every lane reads).
-            unbacked = reply_claims.formula_claims(reply, envelope)
+            if isinstance(view, Mapping) and view.get("empty"):   # (2026-12-10, drawing_set-018) nothing built before
+                cut = reply_claims.cut_carryover(reply)
+                if cut and cut != reply:
+                    reply = cut
+                    envelope = {**envelope, "reply": reply}
+            unbacked = reply_claims.formula_claims(reply, envelope, view)
             if unbacked:
                 trace["reply_claims"] = unbacked
                 reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"

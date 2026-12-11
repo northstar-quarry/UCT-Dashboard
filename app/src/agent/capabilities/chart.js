@@ -642,6 +642,55 @@ export function describeChart(snap, shortRef) {
 
 const onCharts = (ctx) => ctx.surface === 'charts'
 
+// ⭐ V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS_ENABLED, admin, DARK; C:/w/pl-notes/V2-CHART-REFS-1210.md). The board's geometry, from each
+// chart's own `cell` {x, y, w, h}: ROW bands are the sorted distinct cell tops, COLUMN bands the sorted distinct cell lefts. A
+// chart's row / col is its own band; rowSpan / colSpan count the bands that start inside it. NEIGHBORS come from the same cells:
+// below(c) = the charts whose top edge is c's bottom edge and whose x-range overlaps c's (positive length), in x order — a LIST
+// (two charts under a wide one are both listed; nothing is ever picked), null when none. A board that is not one clean tiling
+// (a missing cell, two cells overlapping, or a gap inside the bounding box) has NO layout: null for every chart.
+const num = (v) => typeof v === 'number' && Number.isFinite(v)
+export function boardLayout(snaps) {
+  const cells = (snaps || []).map(s => s?.cell)
+  if (cells.length < 1 || cells.some(c => !c || !num(c.x) || !num(c.y) || !num(c.w) || !num(c.h) || c.w <= 0 || c.h <= 0)) return null
+  const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0)
+  for (let i = 0; i < cells.length; i++) {
+    for (let j = i + 1; j < cells.length; j++) {
+      const a = cells[i], b = cells[j]
+      if (overlap(a.x, a.x + a.w, b.x, b.x + b.w) > 0 && overlap(a.y, a.y + a.h, b.y, b.y + b.h) > 0) return null
+    }
+  }
+  const x0 = Math.min(...cells.map(c => c.x)), x1 = Math.max(...cells.map(c => c.x + c.w))
+  const y0 = Math.min(...cells.map(c => c.y)), y1 = Math.max(...cells.map(c => c.y + c.h))
+  if (cells.reduce((a, c) => a + c.w * c.h, 0) !== (x1 - x0) * (y1 - y0)) return null          // a gap: not one clean tiling
+  const rows = [...new Set(cells.map(c => c.y))].sort((a, b) => a - b)
+  const cols = [...new Set(cells.map(c => c.x))].sort((a, b) => a - b)
+  const side = (i, pick) => {
+    const c = cells[i]
+    const hit = cells.map((o, j) => ({ o, j })).filter(({ o, j }) => j !== i && pick(c, o)).sort((a, b) => a.o.x - b.o.x || a.o.y - b.o.y)
+    return hit.length ? hit.map(h => h.j) : null
+  }
+  const xs = (c, o) => overlap(c.x, c.x + c.w, o.x, o.x + o.w) > 0
+  const ys = (c, o) => overlap(c.y, c.y + c.h, o.y, o.y + o.h) > 0
+  return cells.map((c, i) => ({
+    grid: { row: rows.indexOf(c.y), col: cols.indexOf(c.x), rows: rows.length, cols: cols.length,
+      rowSpan: rows.filter(v => v >= c.y && v < c.y + c.h).length, colSpan: cols.filter(v => v >= c.x && v < c.x + c.w).length },
+    neighbors: {
+      above: side(i, (c, o) => o.y + o.h === c.y && xs(c, o)), below: side(i, (c, o) => o.y === c.y + c.h && xs(c, o)),
+      left: side(i, (c, o) => o.x + o.w === c.x && ys(c, o)), right: side(i, (c, o) => o.x === c.x + c.w && ys(c, o)),
+    },
+  }))
+}
+/** The context rows with `grid` and `neighbors` (refs as the model sees them), or null on a board with no clean layout. */
+export function withLayout(snaps, rows) {
+  const lay = boardLayout(snaps)
+  const refsOf = (idx) => (idx ? idx.map(j => rows[j].ref) : null)
+  return rows.map((r, i) => ({
+    ...r,
+    grid: lay ? lay[i].grid : null,
+    neighbors: lay ? { above: refsOf(lay[i].neighbors.above), below: refsOf(lay[i].neighbors.below), left: refsOf(lay[i].neighbors.left), right: refsOf(lay[i].neighbors.right) } : null,
+  }))
+}
+
 // ── fast-path phrases (agent/fastPath.js asks each capability) ──
 // ── C1-011 (pl-exec round 5): the timeframe keys' repeat-press cycle, said — one rung up or down the SAME order the keys walk
 // (keyboardShortcuts TF_ORDER), from the chart's own timeframe; the ends are said, never wrapped (a spoken step has no cycle) ──
@@ -1211,7 +1260,11 @@ export function registerChartCapabilities() {
   registerTargetKind(chartKind)
   registerContextProvider({
     key: 'charts',
-    build: (host, refFor) => chartKind.list(host).map(s => describeChart(s, refFor('chart', s.ref))),
+    build: (host, refFor, opts) => {
+      const snaps = chartKind.list(host)
+      const rows = snaps.map(s => describeChart(s, refFor('chart', s.ref)))
+      return opts?.layoutRefs === true ? withLayout(snaps, rows) : rows       // V2 LAYOUT REFS (dark): master's rows otherwise
+    },
   })
   registerContextProvider({
     key: 'chartTemplates',
