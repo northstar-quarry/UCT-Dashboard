@@ -112,6 +112,9 @@ describe('a key only a hidden layer holds: the device read goes', () => {
   it("H5 the hidden layer's reader draws the joined copy at the next quiet moment, inside its gap", async () => {
     __resetHiddenFeedForTests()
     const w = boot()
+    // the saved copy's older weeks, read in below; the device's whole copy holds them too
+    const older = Array.from({ length: 10 }, (_, i) => ({ t: FRI - (39 - i) * 7 * DAY, o: 50, h: 60, l: 40, c: 50, v: 100 }))
+    w.dev.copy = { ...w.hit, n: 40, rows: [...older, ...w.hit.rows], wholeFrom: older[0].t }
     let land
     w.dev.wait = new Promise((r) => { land = r })                      // the device's read is out
     const vis = createBoardVisibility({ layer: true, current: true })
@@ -123,7 +126,6 @@ describe('a key only a hidden layer holds: the device read goes', () => {
     const first = view.result.current
     expect(first?.source).toBe('idb')
     // a change it draws (the saved copy's older weeks, read in): that rate-limited re-render starts the gap
-    const older = Array.from({ length: 10 }, (_, i) => ({ t: FRI - (39 - i) * 7 * DAY, o: 50, h: 60, l: 40, c: 50, v: 100 }))
     act(() => { w.store.registry.dispatch(K, { type: ACTION.IDB_HIT, key: K, gen: w.store.registry.getSnapshot(K).gen, payload: { sym: 'AAA', bars: [...older, ...rows(OLD)], saved_at: NOW - 20 * 3600e3, history_rev: 5, cache_key: 'k' } }) })
     expect(w.store.peek(K).bars.length, 'NON-VACUITY: the older weeks joined').toBeGreaterThan(30)
     await act(async () => { await vi.advanceTimersByTimeAsync(HIDDEN_QUIET_MS + 20) })
@@ -133,7 +135,7 @@ describe('a key only a hidden layer holds: the device read goes', () => {
     expect(drawn.source).toBe('idb')
     // the device's copy lands and joins, well inside the gap
     await act(async () => { land(); await vi.advanceTimersByTimeAsync(5) })
-    expect(w.store.peek(K).source, 'NON-VACUITY: it joined').toBe('device')
+    expect(w.store.peek(K).source, `NON-VACUITY: it joined ${JSON.stringify(w.store.persist.deviceTrailOf?.(K))}`).toBe('device')
     await act(async () => { await vi.advanceTimersByTimeAsync(HIDDEN_QUIET_MS + 20) })
     expect(view.result.current?.source, `drawn at the next quiet moment, not after the gap (${HIDDEN_FEED_MIN_GAP_MS} ms)`).toBe('device')
     expect(view.result.current).toBe(w.store.getBaseSnapshot(K))
