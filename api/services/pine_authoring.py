@@ -729,18 +729,43 @@ def _possibly_empty(script: str) -> set:
     return names
 
 
-def _size_guarded(lines: List[str], at: int) -> bool:
+_LOOP = re.compile(r"[ \t]*(?:while|for)\b")
+
+
+def _loop_shrinks(lines: List[str], head: int, name: str) -> bool:
+    """Whether the loop opened on line ``head`` shrinks ``name`` in its block (pop / shift / remove / clear)."""
+    width = len(_indent(lines[head]))
+    shrink = re.compile(rf"\barray\.(?:pop|shift|remove|clear)\([ \t]*{re.escape(name)}\b"
+                        rf"|(?<![\w.]){re.escape(name)}\.(?:pop|shift|remove|clear)\(")
+    for line in lines[head + 1:]:
+        if not line.strip() or line.lstrip().startswith("//"):
+            continue
+        if len(_indent(line)) <= width:
+            return False
+        if shrink.search(line.split("//", 1)[0]):
+            return True
+    return False
+
+
+def _size_guarded(lines: List[str], at: int, name: str = "") -> bool:
     """Whether a block enclosing line ``at`` is an `if` / `while` / `for` that tests an array's size (its own, or a list
-    kept beside it and pushed together: the author has thought about the empty case there)."""
+    kept beside it and pushed together: the author has thought about the empty case there).
+    ⭐ (2026-12-10, house gallery vcp-contraction-boxes) a test OUTSIDE a loop that shrinks the array holds on the
+    loop's first pass only: the `while` header (or the body after the shrink) reads the array again, maybe empty. So a
+    read in, or inside, such a loop is guarded only by a test at or inside that loop."""
     width = len(_indent(lines[at]))
-    for line in reversed(lines[:at]):
+    crossed = bool(name) and bool(_LOOP.match(lines[at])) and _loop_shrinks(lines, at, name)
+    for j in range(at - 1, -1, -1):
+        line = lines[j]
         if not line.strip() or line.lstrip().startswith("//"):
             continue
         w = len(_indent(line))
         if w < width:
             width = w
-            if re.match(r"[ \t]*(?:if|else[ \t]+if|while|for)\b", line) and re.search(r"\.size\(", line):
+            if not crossed and re.match(r"[ \t]*(?:if|else[ \t]+if|while|for)\b", line) and re.search(r"\.size\(", line):
                 return True
+            if name and _LOOP.match(line) and _loop_shrinks(lines, j, name):
+                crossed = True
             if w == 0:
                 return False
     return False
@@ -774,6 +799,48 @@ def _call_end(code: str, start: int) -> Optional[int]:
     return None
 
 
+_VAR_DECL = re.compile(r"^(?P<ind>[ \t]*)var[ \t]+(?:(?P<type>float|int)[ \t]+)?(?P<n>[A-Za-z_]\w*)[ \t]*=[ \t]*"
+                       r"(?P<e>[^/\n]+?)[ \t]*(?://.*)?$")
+#: a value that is na while it warms up: a `ta.*` read or another symbol's / timeframe's
+_WARMUP_CALL = re.compile(r"\b(?:ta\.\w+|request\.security)\(")
+
+
+def seed_var_after_warmup(script: Any) -> Any:
+    """(2026-12-10, house gallery atr-trailing-stop) A `float` / `int` `var` whose seed reads a name assigned from a
+    warm-up series (`a = ta.atr(len)` ... `var float stp = close - m * a`) is seeded again on each bar it is still na
+    (``if na(stp)`` / ``stp := <seed>``, right after the declaration): the seed of bar 0, where the series is na, no
+    longer leaves it na for good. Left alone: a seed that cannot be na, a seed that CALLS `ta.*` itself (the call would
+    move inside an `if`), a `var` the script itself sets to na (a deliberate reset), a `bool` / drawing `var`, an
+    already-reseeded one. Any other script, and a non-string, comes back as it was."""
+    if not isinstance(script, str) or "var " not in script:
+        return script
+    lines = script.split("\n")
+    warm = set()
+    for line in lines:
+        m = re.match(r"^[ \t]*(?:float[ \t]+|int[ \t]+)?([A-Za-z_]\w*)[ \t]*=(?!=)[ \t]*(.+)$", line.split("//", 1)[0])
+        if m and not line.lstrip().startswith("var") and _WARMUP_CALL.search(m.group(2)):
+            warm.add(m.group(1))
+    if not warm:
+        return script
+    out = []
+    for k, line in enumerate(lines):
+        out.append(line)
+        d = _VAR_DECL.match(line)
+        if not d or d.group("type") is None:
+            continue
+        name, seed = d.group("n"), d.group("e")
+        if _WARMUP_CALL.search(seed) or not any(re.search(rf"(?<![\w.]){re.escape(w)}(?![\w(])", seed) for w in warm):
+            continue
+        if re.search(rf"(?m)^[ \t]*{re.escape(name)}[ \t]*:=[ \t]*na[ \t]*(?://.*)?$", script):
+            continue
+        nxt = lines[k + 1] if k + 1 < len(lines) else ""
+        if re.match(rf"[ \t]*if[ \t]+na\({re.escape(name)}\)", nxt):
+            continue
+        ind = d.group("ind")
+        out += [f"{ind}if na({name})", f"{ind}    {name} := {seed}"]
+    return "\n".join(out)
+
+
 def guard_empty_array_reads(script: Any) -> Any:
     """(rule 16) A read of a possibly-empty array (``array.first/last/get/pop/shift``, function or method form) that no
     enclosing `if` / `while` on its size guards is put under one. Pine v5's `and` evaluates BOTH sides, so
@@ -797,7 +864,7 @@ def guard_empty_array_reads(script: Any) -> Any:
                 name = m.group("f") or m.group("g") or m.group("m")
                 if name not in names or _size_tested(code, name, m.start(), script):
                     continue
-                if _size_guarded(lines, i):
+                if _size_guarded(lines, i, name):
                     continue
                 hit = (i, name, m.start())
                 break
@@ -889,9 +956,9 @@ THE RULES
 1. Write Pine v5: the first line is `//@version=5`, then `indicator("<name>", overlay=<true|false>)`. Never `strategy(...)`, never `library(...)`, never `import`.
 2. Use ONLY the functions, constants, outputs and language features listed in this document. This engine is not TradingView: a built-in that is not listed here is refused, and a script that uses one does not run. If the request cannot be met with what is listed, say so (disposition `unsupported`) and name the closest thing that can be built. Never substitute a different indicator under the same name.
 3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say what it draws (each colour and meaning), the numbers you chose, and ONE closing offer. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute. {every_condition}
-4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {guide_line} {flat_colour}
+4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {plot_title} {guide_line} {flat_colour}
 5. A drawing that shows only the newest state (a summary table, a set of levels, a range box) is made ONCE, kept in a `var` handle, and UPDATED ON EVERY BAR with its setters (`table.cell`, `label.set_xy`, `label.set_text`, `line.set_xy1`, `line.set_xy2`, `box.set_lefttop`, `box.set_rightbottom`). Do not delete and remake it on every bar.{last_bar}
-6. Stay inside the limits listed below. A script is at most a few hundred lines.
+6. Stay inside the limits listed below. A script is at most a few hundred lines. {var_seed}
 7. If you are sent an engine refusal for a script you wrote, fix exactly what it names and return the whole corrected script. Do not change what the member asked for to make the refusal go away; if the engine cannot do it, say so.
 8. When the request comes with RECIPES, start from the closest one: each is a whole script this engine runs as written and whose numbers were checked. Keep its structure, change what the request needs (the numbers, the condition, the colours, the title), and never import a habit from another platform that the recipe does not use.
 9. Say what the script MEANS by a term that has more than one reading (which pivot rule, which window, which average) in `reply`, in plain words. {latest_event} {from_high} {divergence}
@@ -985,6 +1052,11 @@ LATEST_EVENT_RULE = (
 FROM_HIGH_RULE = (
     "Distance from the N-bar high (or low) INCLUDES the current bar unless the member says \"before today\" or "
     "\"prior\": `ta.highest(high, 252)`, never `ta.highest(high, 252)[1]`, so a bar that makes the high reads 0.")
+#: ⭐⭐ (2026-12-10, house gallery round 2, weekly-ma-on-daily) A TITLE BUILT FROM A SETTING IS NOT READ: `plot(ma1,
+#: str.tostring(l1) + "W SMA")` came out in the legend as "script" and "out2", not "10W SMA" and "40W SMA".
+PLOT_TITLE_RULE = (
+    "A plot's title is a plain string in quotes (`plot(ma1, \"10W SMA\")`): a title built from a setting "
+    "(`str.tostring(len) + \"W\"`) is not read here, and the legend shows a generic name instead.")
 GUIDE_LINE_RULE = (
     "A fixed guide line (zero, 70 and 30, a threshold setting) is `hline(level, \"Title\")`. Never `plot(0 * close)` or "
     "`plot(close - close + level)`: that is a plotted series with a value in the legend on every bar.")
@@ -996,6 +1068,14 @@ EVERY_CONDITION_RULE = (
     "`reply` names EVERY condition the script applies, including any you added that the member did not ask for (a "
     "gap that must also clear the prior high, `low > high[1]`; a minimum price; a trend filter). A condition in the "
     "code that `reply` does not name is a hidden change to the member's rule; better still, leave it out.")
+#: ⭐⭐ (2026-12-10, house gallery atr-trailing-stop, graded 15) A `var` SEEDED ON BAR 0 FROM A WARM-UP SERIES IS na FOR GOOD:
+#: `var float stp = close - m * a` with `a = ta.atr(len)` (na until it has its bars), then `math.max(stp, ...)` kept it na,
+#: and the stop drew on 0 of 1,499 bars under a reply that described a working stop. `seed_var_after_warmup` repairs it.
+VAR_SEED_RULE = (
+    "A `var` seeded from a series that is na while it warms up (`ta.atr`, `ta.ema`, `ta.sma`, a value N bars back) is "
+    "seeded on the first bar that series has a value: `var float stp = na` then `if na(stp)` / `stp := close - m * a`, "
+    "never only in the `var` line (that runs on bar 0, where the series is na, and `math.max`/`math.min` with na stays "
+    "na for good).")
 FLAT_COLOUR_RULE = (
     "A colour chosen among several states is ONE flat chain, `a ? x : b ? y : z` (`h >= 0 and up ? strong : h >= 0 ? "
     "pale : not up ? strongRed : paleRed`), never a `?:` inside the arm of another `?:`: the chart does not read a "
@@ -1260,8 +1340,9 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
             .replace("{strict_pivot}", STRICT_PIVOT_RULE).replace("{prior_period}", PRIOR_PERIOD_RULE)
             .replace("{financial_period}", FINANCIAL_PERIOD_RULE).replace("{empty_array_loop}", EMPTY_ARRAY_LOOP_RULE)
             .replace("{latest_event}", LATEST_EVENT_RULE).replace("{from_high}", FROM_HIGH_RULE)
-            .replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
-            .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE))
+            .replace("{plot_title}", PLOT_TITLE_RULE).replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
+            .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE)
+            .replace("{var_seed}", VAR_SEED_RULE))
 
 
 def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[str]] = None) -> str:
@@ -1381,6 +1462,34 @@ def _pine_calls(code: str) -> List[str]:
     return [re.sub(r"\s+", "", m.group(1)) for m in _PINE_CALL.finditer(code)]
 
 
+_FUNCTION_HEAD = re.compile(r"^(?:method\s+)?([A-Za-z_]\w*)\s*\([^)]*\)\s*=>\s*$")
+_DECLARED = re.compile(r"^(?:var\s+|varip\s+)?(?:[A-Za-z_][\w.]*(?:\[\])?(?:<[^>]*>)?\s+)?([A-Za-z_]\w*)\s*=(?!=)")
+_REASSIGN = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*:=")
+
+
+def _function_global_assignments(code: str) -> Optional[Tuple[str, List[str]]]:
+    """``(function, [names])`` for the first top-level function whose body reassigns (`:=`) a variable declared at the
+    top level and not in the body itself; None when none does. (2026-12-10, slice drawing_set-002.)"""
+    lines = code.split("\n")
+    top = {m.group(1) for ln in lines if ln and not ln[0].isspace() for m in [_DECLARED.match(ln)] if m}
+    i = 0
+    while i < len(lines):
+        head = _FUNCTION_HEAD.match(lines[i]) if lines[i] and not lines[i][0].isspace() else None
+        i += 1
+        if not head:
+            continue
+        body = []
+        while i < len(lines) and (not lines[i].strip() or lines[i][0].isspace()):
+            body.append(lines[i])
+            i += 1
+        own = {m.group(1) for ln in body for m in [_DECLARED.match(ln.strip())] if m}
+        params = set(re.findall(r"([A-Za-z_]\w*)\s*(?:[,)=])", head.group(0).split("(", 1)[1]))
+        hit = [n for ln in body for n in _REASSIGN.findall(ln) if n in top and n not in own and n not in params]
+        if hit:
+            return head.group(1), list(dict.fromkeys(hit))
+    return None
+
+
 def compile_problem(pine: Any) -> Optional[str]:
     """Why THIS script, as the assistant wrote it, would not compile or would draw nothing, in one sentence for its
     repair; None when its structure holds. (A first look of `script_problem` passed first.)"""
@@ -1414,6 +1523,13 @@ def compile_problem(pine: Any) -> Optional[str]:
         names = ", ".join(f"`{n}()`" for n in dict.fromkeys(undefined))
         return (f"it calls {names}, which the script never defines and Pine does not have: the script does not "
                 f"compile. Define it, or use the built-in that does this")
+    reassigned = _function_global_assignments(code)
+    if reassigned:
+        fn, names = reassigned
+        said = ", ".join(f"`{n}`" for n in names)
+        return (f"function `{fn}` reassigns {said}, declared outside it: Pine does not compile that (a function may "
+                f"only change its own variables). Do the reassignment inline in the `if` block that calls it, or "
+                f"return the new values from the function and assign them where it is called")
     if not _PINE_OUTPUTS.search(code):
         return ("it shows nothing: no plot, shape, fill, background, bar colour or drawing. Return the whole script, "
                 "with what it draws")

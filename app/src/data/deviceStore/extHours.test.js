@@ -90,7 +90,7 @@ describe('what a page asks', () => {
       makeWorker: () => ({ postMessage: (m) => posted.push(m), terminate() {} }), manifestUrl: () => 'https://x.test/m.json',
       afterPaint: (fn) => fn(), idle: (fn) => fn(), visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 1,
       clearIntervalFn: () => {}, storage: null, noteFiles: () => {}, killed: () => false, keyNow: () => 'default',
-      ethPacks: () => wanted.v, onEthPacks: (cb) => { told = cb },
+      ethPacks: () => wanted.v, onEthPacks: (cb) => { told = cb }, ethFirst: () => null,   // (the first download's turn: ethFirst.test.js)
     })
     c.start()
     return { c, posted, tell: () => told(), eth: (op) => posted.filter((m) => m.op === op).map((m) => m.eth === true) }

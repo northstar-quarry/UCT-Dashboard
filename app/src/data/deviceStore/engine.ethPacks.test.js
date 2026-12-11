@@ -3,7 +3,7 @@
 // the newest rows of both sessions, under its own slot: read by that slot only, then today's bars of both sessions from the
 // minute feed (the server's own, tests/fixtures/minute_frames), complete through the extended close. Nothing of the regular
 // packs changes.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
@@ -112,6 +112,97 @@ describe('the extended-hours packs on the device', () => {
     expect(eng.read(SYM, 'e5').t.length).toBe(192 + DAY.expected[SYM]['5'].length)
   })
 
+  // the device's own wiring (workerCore): the overlay asks the engine for the packs' tickers, the rollup asks the overlay
+  const OTHER = Object.keys(DAY.expected).find((s) => s !== SYM && DAY.expected[s]['5'].some((b) => !isRthBar(b[0])))
+  async function device({ eth = true } = {}) {
+    const asof = '2026-11-17'
+    const rth = yesterday(300).filter((b) => isRthBar(b.t))
+    const files = {
+      'b1/5': seedPackOf({ [SYM]: rth, [OTHER]: rth }, { tf: '5', asof, build: 'b1' }),
+      'h1/5': seedPackOf({ [SYM]: yesterday(300) }, { tf: '5', asof, build: 'h1' }),
+      'h1/60': seedPackOf({ [SYM]: yesterday(3600) }, { tf: '60', asof, build: 'h1' }),
+      'h2/5': seedPackOf({ [SYM]: yesterday(300), [OTHER]: yesterday(300) }, { tf: '5', asof, build: 'h2' }),
+      'h2/60': seedPackOf({ [SYM]: yesterday(3600), [OTHER]: yesterday(3600) }, { tf: '60', asof, build: 'h2' }),
+    }
+    const entry = (build, tf) => ({ url: `${build}/${tf}`, bytes: files[`${build}/${tf}`].length, sha256: sha(files[`${build}/${tf}`]), complete: { proven: true } })
+    const eng = createDeviceEngine({ io: memoryIO(new Map()), fetchFn: async (u) => new Response(files[u]), now: () => AFTER_DAY })
+    await eng.ingestAll({ v: 1, kind: 'ffseed', build: 'b1', tfs: { 5: entry('b1', '5') }, splits: { session: '2026-11-18', symbols: {} } })
+    const overlay = createLiveOverlay({ nameOf: (s) => eng.seedName(s), eth, ethNames: () => eng.ethNames() })
+    eng.attachLive(overlay)
+    const r = createMinuteRollup({ sink: overlay.sink, tfs: [...STORED_TFS, '60e'], only: { '60e': overlay.ethKeeps } })
+    return {
+      eng, overlay, r,
+      land: async (build) => expect((await eng.ingestEth({ v: 1, kind: 'ffseed', session: 'eth', build, tfs: { 5: entry(build, '5'), 60: entry(build, '60') } })).map((x) => x.status)).toEqual(['ingested', 'ingested']),
+      play: (frames) => { for (const f of frames) { r.applyFrame(f); overlay.sink.frameDone({ day: DAY.day, seq: f.seq, minute: f.minute }) } },
+      start: () => { r.reset(); overlay.sink.reset({ day: DAY.day }) },            // the day's bars start (consumer.js startDay)
+      today: (s, tf) => { const c = eng.read(s, tf); return [eng.why(s, tf), rowsOf(c, tf === 'e5' ? 192 : 16), c.through] },
+    }
+  }
+  const REFUSED = [[], CLOSE_20]
+  const whole = (s) => ({ e5: ['ok', DAY.expected[s]['5'], Date.UTC(2026, 10, 19, 1, 0) / 1000], e60: ['ok', DAY.expected[s]['60e'], Date.UTC(2026, 10, 19, 1, 0) / 1000] })
+  const CUT = 500                                                          // 04:00 .. 12:20 ET: the pre-market, and some of the session
+
+  it('⛔ a ticker that joins a pack mid-day is refused today\'s bars (its pre-market was not kept) until the day is read again', async () => {
+    const d = await device()
+    d.start()
+    d.play(FRAMES().slice(0, CUT))
+    await d.land('h1')                                                     // the first pack of all
+    d.play(FRAMES().slice(CUT))
+    for (const tf of ['e5', 'e60']) expect([tf, ...d.today(SYM, tf)]).toEqual([tf, 'seed-only:eth-late', ...REFUSED])
+    expect(d.overlay.state().ethSeries, 'nothing kept that could be handed out').toBe(0)
+    d.start()
+    d.play(FRAMES().slice(0, CUT))
+    expect(d.today(SYM, 'e5')[0], 'read again from 04:00').toBe('ok')
+
+    await d.land('h2')                                                     // ...and a later one that adds a ticker
+    d.play(FRAMES().slice(CUT))
+    for (const tf of ['e5', 'e60']) {
+      expect([tf, ...d.today(OTHER, tf)]).toEqual([tf, 'seed-only:eth-late', ...REFUSED])
+      expect([tf, d.today(SYM, tf)], 'the one that was there all day').toEqual([tf, whole(SYM)[tf]])
+    }
+    d.start()
+    d.play(FRAMES())
+    for (const s of [SYM, OTHER]) for (const tf of ['e5', 'e60']) expect([s, tf, d.today(s, tf)]).toEqual([s, tf, whole(s)[tf]])
+  })
+
+  it('turned on mid-day: refused until the next day starts, then whole, with no new consumer', async () => {
+    const d = await device({ eth: false })
+    await d.land('h1')
+    d.start()
+    d.play(FRAMES().slice(0, CUT))
+    d.overlay.setEth(true)
+    d.play(FRAMES().slice(CUT))
+    for (const tf of ['e5', 'e60']) expect([tf, ...d.today(SYM, tf)]).toEqual([tf, 'seed-only:eth-off', ...REFUSED])
+    d.start()
+    d.play(FRAMES())
+    for (const tf of ['e5', 'e60']) expect([tf, d.today(SYM, tf)]).toEqual([tf, whole(SYM)[tf]])
+  })
+
+  it('today\'s extended bars are kept for the packs\' tickers and no other; the regular ones for every ticker, the same', async () => {
+    const d = await device()
+    await d.land('h1')
+    d.start()
+    d.play(FRAMES())
+    expect(d.overlay.state().ethSeries, '1, 5, 15, 30 and the extended hour of one ticker').toBe(5)
+    expect([d.overlay.ethKeeps(SYM), d.overlay.ethKeeps(OTHER), d.overlay.ethKeeps('ZZZZ')]).toEqual([true, false, false])
+    expect([d.r.peek(SYM, '60e') != null, d.r.peek(OTHER, '60e')]).toEqual([true, null])
+    const off = await device({ eth: false })
+    off.start()
+    off.play(FRAMES())
+    expect([off.overlay.state().ethSeries, off.r.peek(SYM, '60e')]).toEqual([0, null])
+    for (const s of [SYM, OTHER]) for (const tf of ['1', '5', '15', '30', '60']) {
+      const of = (x) => { const c = x.overlay.read(s, tf, '2026-11-17').cols; return [s, tf, rowsOf(c)] }
+      expect(of(d)).toEqual(of(off))
+    }
+  })
+
+  it('a ticker the device knows under two spellings is left out (its bars would be filed under the other)', () => {
+    const names = new Set(['A-B', 'A.B', 'C-D'])
+    const nameOf = (s) => (names.has(s) ? s : names.has(s.replace('.', '-')) ? s.replace('.', '-') : null)
+    const o = createLiveOverlay({ nameOf, eth: true, ethNames: () => new Set(['A-B', 'C-D']) })
+    expect([o.ethKeeps('A.B'), o.ethKeeps('A-B'), o.ethKeeps('C.D'), o.ethKeeps('C-D')]).toEqual([false, false, true, true])
+  })
+
   it('a minute missing anywhere since 04:00 refuses today: the pre-market counts here', async () => {
     const { eng, overlay } = await boot()
     const m = Date.UTC(2026, 10, 18, 9, 30) / 60000                      // 04:30 ET
@@ -146,6 +237,41 @@ describe('the extended-hours packs on the device', () => {
       expect(r.status).toBe('ingested')
       expect([Object.keys(eng.info().ext).map((t) => `x${t}`), eng.info().eth ?? null]).toEqual([left, null])
     }
+  })
+
+  it('any pack short of room takes today\'s kept frames first, and no pack when that is enough', async () => {
+    const GIB = 1024 ** 3
+    const of = (name, seedStep) => seedPackOf({ [SYM]: yesterday(seedStep) }, { tf: '5', asof: '2026-11-17', build: name })
+    const files = { m1: of('b1', 600), x1: of('b1', 1200), m2: of('b2', 300), e1: of('h1', 900) }
+    const entry = (u, build) => ({ url: u, bytes: files[u].length, sha256: sha(files[u]), build })
+    const device = async (spare) => {
+      const eng = createDeviceEngine({ io: memoryIO(new Map()), fetchFn: async (u) => new Response(files[u]), now: () => AFTER_DAY, spare })
+      await eng.ingestAll({ v: 1, kind: 'ffseed', build: 'b1', tfs: { 5: entry('m1', 'b1') }, ext: { 5: entry('x1', 'b1') } })
+      await eng.ingestEth({ v: 1, kind: 'ffseed', session: 'eth', build: 'h1', tfs: { 5: entry('e1', 'h1') } })
+      return eng
+    }
+    const held = (eng) => [Object.keys(eng.info().ext ?? {}), Object.keys(eng.info().eth ?? {})]
+    const M2 = { ...entry('m2', 'b2'), tf: '5' }
+    for (const [freed, left] of [[files.m2.length, [['5'], ['e5']]], [1, [['5'], []]], [0, [['5'], []]]]) {
+      const spare = vi.fn(async () => freed)
+      const eng = await device(spare)
+      expect(held(eng), 'NON-VACUITY').toEqual([['5'], ['e5']])
+      expect(spare, 'not while there is room').not.toHaveBeenCalled()
+      eng.setDisk({ free: 2 * GIB + files.m2.length - files.e1.length, total: 128e9 })
+      expect((await eng.ingest(M2)).status).toBe('ingested')
+      expect(spare).toHaveBeenCalledTimes(1)
+      expect(held(eng), `${freed} bytes given back`).toEqual(left)
+    }
+    // a spare that fails is no answer
+    const bad = await device(async () => { throw new Error('busy') })
+    bad.setDisk({ free: 2 * GIB + files.m2.length - files.e1.length, total: 128e9 })
+    expect((await bad.ingest(M2)).status).toBe('ingested')
+    expect(held(bad)).toEqual([['5'], []])
+    // the PC's disk already under the floor: it goes first there too
+    const low = await device(async () => files.m2.length)
+    low.setDisk({ free: 2 * GIB - 10, total: 128e9 })
+    await low.ingestAll({ v: 1, kind: 'ffseed', build: 'b1', tfs: { 5: entry('m1', 'b1') }, ext: { 5: entry('x1', 'b1') } })
+    expect(held(low)).toEqual([['5'], ['e5']])
   })
 
   it('they outlive a reload, and the main manifest\'s next ingest neither asks for nor removes them', async () => {

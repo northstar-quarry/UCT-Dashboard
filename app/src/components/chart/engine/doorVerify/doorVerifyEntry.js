@@ -62,6 +62,20 @@ export function pineDefinition(source) {
   return { definition: pane.definition }
 }
 
+/** ⭐ (2026-12-10) THE ENGINE'S OWN DISCLOSURES — what the chart could not reproduce as written (a colour, a line style,
+ *  a fold, a dropped drawing) — `meta.disclosures`, the `{name, note}` list the member pane shows. Handed to the door so
+ *  its reply can say it (`door_self_verify.dropped_line`). Only member sentences, bounded; never throws. */
+export function disclosuresOf(def) {
+  const list = def && def.meta && Array.isArray(def.meta.disclosures) ? def.meta.disclosures : []
+  const out = []
+  for (const d of list) {
+    if (!isObj(d) || typeof d.note !== 'string' || !d.note.trim()) continue
+    out.push({ name: typeof d.name === 'string' ? d.name.slice(0, 80) : '', note: d.note.trim().slice(0, 300) })
+    if (out.length >= 8) break
+  }
+  return out
+}
+
 function levelValue(v, def) {
   if (typeof v === 'number' && Number.isFinite(v)) return v
   if (typeof v === 'string' && v.startsWith('$')) {
@@ -136,7 +150,8 @@ export function answer(req) {
       const p = columnsOf(built.definition, bars.slice(0, bars.length - cut), where)
       prefix = p.skip ? null : p.columns
     }
-    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix, ms: Math.round(ms) }
+    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix, ms: Math.round(ms),
+      disclosures: disclosuresOf(built.definition) }
   } catch (err) {
     return { ok: false, skip: 'entry-threw', why: String((err && err.message) || err).slice(0, 200) }
   }

@@ -64,6 +64,10 @@ def stub(monkeypatch):
     monkeypatch.setattr(et, "_forward_quarters", lambda sym, limit, *a, **kw: k.forward)
     import api.services.annual_financials as af
     monkeypatch.setattr(af, "get_annual_financials", lambda sym, **kw: k.annual)
+    # The fixture's untouched quarters carry a token $1 of sales, so a named quarter reads as a
+    # billionfold unit slip; that check has its own tests (test_earnings_sec.py).
+    import api.services.earnings_sec as es
+    monkeypatch.setattr(es, "slips", lambda *a, **kw: None)
     return k
 
 
@@ -348,8 +352,12 @@ class TestBeatStreak:
 class TestForwardQuarters:
     def test_forward_rows_are_labelled_and_grow_against_the_year_ago_actual(self, stub):
         stub.statements = _statements(values={
-            "2025-08-28": _q("2025-08-28", revenue=5.0e9, eps=1.00),   # FY25 Q4
+            "2025-08-28": _q("2025-08-28", revenue=5.0e9, eps=0.80),   # FY25 Q4, GAAP
         })
+        # ...and the consensus-comparable figure, which is what an estimate is measured in.
+        stub.year_earnings = {2025: [
+            {"date": "2025-09-23", "eps_actual": 1.00, "eps_estimate": 0.9,
+             "revenue_actual": 5.0e9, "revenue_estimate": 4.9e9}]}
         stub.forward = [
             {"period_end": "2026-08-27", "eps_estimate": 2.00, "rev_estimate": 1.0e10,
              "report_date": "2026-09-24"},
@@ -362,6 +370,18 @@ class TestForwardQuarters:
         assert e["eps_yoy_pct"] == pytest.approx(100.0)     # 2.00 vs 1.00 actual
         assert e["rev_yoy_pct"] == pytest.approx(100.0)
         assert e["yoy_basis"] == "vs_actual"
+
+    def test_an_adjusted_estimate_is_not_grown_against_a_gaap_actual(self, stub):
+        """Adjusted consensus over a GAAP actual is two bases, not a growth rate."""
+        stub.statements = _statements(values={
+            "2025-08-28": _q("2025-08-28", revenue=5.0e9, eps=0.10),
+        })
+        stub.forward = [
+            {"period_end": "2026-08-27", "eps_estimate": 2.00, "rev_estimate": 1.0e10},
+        ]
+        e = ei._build("MU")["estimates"][0]
+        assert e["eps_yoy_pct"] is None and e["eps_yoy_note"] == "basis_differs"
+        assert e["rev_yoy_pct"] == pytest.approx(100.0)      # revenue has one basis
 
     def test_a_forward_row_for_an_already_reported_quarter_is_dropped(self, stub):
         stub.statements = _statements(values={
@@ -488,7 +508,7 @@ class TestDegradation:
         out = ei._build("MU")
         assert out["meta"]["actuals_source"] == "fmp-statement"
         stub.statements["meta"]["source"] = "Yahoo Finance"
-        assert ei._build("MU")["meta"]["actuals_source"] == "yfinance-statement"
+        assert ei._build("MU")["meta"]["actuals_source"] is None      # Yahoo is never used (register T-73)
 
     def test_provider_failure_does_not_break_the_payload(self, stub, monkeypatch):
         import api.services.earnings_estimates as ee
@@ -498,9 +518,10 @@ class TestDegradation:
         assert isinstance(out["quarters"], list)     # statements still carried it
         assert out["meta"]["estimates_available"] is False
 
-    def test_history_is_capped_but_yoy_can_still_reach_past_the_cap(self, stub):
+    def test_history_is_capped_but_yoy_can_still_reach_past_the_cap(self, stub, monkeypatch):
         """The YoY partner for the oldest returned quarter lives outside the 12
         we serve, so the index must span the full merge."""
+        monkeypatch.setattr(ei, "_QUARTERS_BACK", 12)
         ends = ["2026-05-28", "2026-02-26", "2025-11-27", "2025-08-28",
                 "2025-05-29", "2025-02-27", "2024-11-28", "2024-08-29",
                 "2024-05-30", "2024-02-29", "2023-11-30", "2023-08-31",

@@ -1,0 +1,168 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Reply truth (2026-12-11, REPORT-1200 set A clusters 1, 2, 5 and 20): the door's last step reads every lane's reply against the FINAL build. Hidden-repair talk and plumbing are cut (an edit's own words and a member-asked fix kept); a drawn thing the build does not declare, or its run drew none of, loses its clause; a rule claim is corrected in place, never with a correction sentence after it; a setting the program does not declare is said to be fixed. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RT-1",
+      "mutant": "the door's last step never reads the reply against the build",
+      "file": "api/services/definition_conversation.py",
+      "from": "        result = reply_voice_truth.truthful(result, message, view=view, working=working, script=script, trace=trace,",
+      "to": "        result = result if True else reply_voice_truth.truthful(result, message, view=view, working=working, script=script, trace=trace,",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_at_the_door_an_undrawn_table_and_repair_talk_never_reach_the_member\"",
+      "expectRed": "test_THE_FINDING_at_the_door_an_undrawn_table_and_repair_talk_never_reach_the_member"
+    },
+    {
+      "id": "RT-2",
+      "mutant": "a bare \"Fixed ...\" lead is never read as repair talk",
+      "file": "api/services/reply_voice.py",
+      "from": "REPAIR_LEAD = re.compile(r\"^(?:I\\s+(?:have\\s+)?)?(?:Fixed|Repaired|Corrected)\\b\", re.I)",
+      "to": "REPAIR_LEAD = re.compile(r\"^(?!)\", re.I)",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_bare_fixed_lead_is_cut\"",
+      "expectRed": "test_THE_FINDING_a_bare_fixed_lead_is_cut"
+    },
+    {
+      "id": "RT-3",
+      "mutant": "a defect the hidden attempt had is never read as repair talk",
+      "file": "api/services/reply_voice.py",
+      "from": "    return bool(not fix_asked and (REPAIR_LEAD.search(sentence) or REPAIR_DEFECT.search(sentence))",
+      "to": "    return bool(not fix_asked and (REPAIR_LEAD.search(sentence))",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_defect_said_without_a_lead_is_cut\"",
+      "expectRed": "test_THE_FINDING_a_defect_said_without_a_lead_is_cut"
+    },
+    {
+      "id": "RT-4",
+      "mutant": "\"Fixed\" is cut even when the member asked for a fix",
+      "file": "api/services/reply_voice.py",
+      "from": "        fix_asked = bool(isinstance(message, str) and FIX_ASKED.search(message))",
+      "to": "        fix_asked = False",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_fixed_answers_a_member_who_asked_for_a_fix\"",
+      "expectRed": "test_CONTROL_fixed_answers_a_member_who_asked_for_a_fix"
+    },
+    {
+      "id": "RT-5",
+      "mutant": "carry-over words are cut on an edit too, where the member has the earlier build",
+      "file": "api/services/reply_voice.py",
+      "from": "            if first and s:",
+      "to": "            if s:",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_on_an_edit_unchanged_parts_are_the_member_s_and_stay\"",
+      "expectRed": "test_CONTROL_on_an_edit_unchanged_parts_are_the_member_s_and_stay"
+    },
+    {
+      "id": "RT-6",
+      "mutant": "a drawn thing the build never declares is not judged",
+      "file": "api/services/reply_claims.py",
+      "from": "                    if visuals is not None and not (visuals & backers):",
+      "to": "                    if False and visuals is not None and not (visuals & backers):",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_table_the_build_never_draws_is_cut_from_its_sentence\"",
+      "expectRed": "test_THE_FINDING_a_table_the_build_never_draws_is_cut_from_its_sentence"
+    },
+    {
+      "id": "RT-7",
+      "mutant": "the run's count of drawings is never read",
+      "file": "api/services/reply_claims.py",
+      "from": "                    if drawn and drawn.get(kind) == 0",
+      "to": "                    if False and drawn.get(kind) == 0",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_box_the_run_drew_none_of_is_cut\"",
+      "expectRed": "test_THE_FINDING_a_box_the_run_drew_none_of_is_cut"
+    },
+    {
+      "id": "RT-8",
+      "mutant": "a label drawn by a marker's text is judged by the run's label count",
+      "file": "api/services/reply_claims.py",
+      "from": " and only <= {kind}:",
+      "to": ":",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_label_drawn_by_a_marker_s_text_is_not_judged_by_the_label_count\"",
+      "expectRed": "test_CONTROL_a_label_drawn_by_a_marker_s_text_is_not_judged_by_the_label_count"
+    },
+    {
+      "id": "RT-9",
+      "mutant": "a claim taken back after its noun (\"... are gone\") is read as a claim",
+      "file": "api/services/reply_claims.py",
+      "from": "    return not _DRAWN_NOT_CLAIMED.search(clause) and not _DRAWN_TAKEN_BACK.search(sentence[start:])",
+      "to": "    return not _DRAWN_NOT_CLAIMED.search(clause)",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_offers_denials_omissions_and_other_boxes_are_not_claims\"",
+      "expectRed": "test_CONTROL_offers_denials_omissions_and_other_boxes_are_not_claims"
+    },
+    {
+      "id": "RT-10",
+      "mutant": "the formula lane appends a correction sentence again",
+      "file": "api/services/definition_conversation.py",
+      "from": "                reply = reply_claims.formula_corrected(reply, envelope, view)",
+      "to": "                reply = f\"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}\"",
+      "rail": "python -m pytest tests/test_reply_rule_claims.py -q -p no:cacheprovider -k \"test_at_the_door_the_formula_lane_corrects_the_boundary_in_its_own_sentence\"",
+      "expectRed": "test_at_the_door_the_formula_lane_corrects_the_boundary_in_its_own_sentence"
+    },
+    {
+      "id": "RT-11",
+      "mutant": "the Pine lane appends a correction sentence again",
+      "file": "api/services/script_conversation.py",
+      "from": "            said = reply_claims.corrected(said, pine)",
+      "to": "            said = said_with_line(said, reply_claims.correction_line(unbacked))",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_WIRING\"",
+      "expectRed": "test_THE_WIRING"
+    },
+    {
+      "id": "RT-12",
+      "mutant": "the JavaScript lane never hands its run record on",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            trace[\"run_record\"] = getattr(verdict, \"record\", None)  # ",
+      "to": "            pass  # ",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_WIRING\"",
+      "expectRed": "test_THE_WIRING"
+    },
+    {
+      "id": "RT-13",
+      "mutant": "a spacing called a setting over a program with no number input is never read",
+      "file": "api/services/reply_claims.py",
+      "from": "                if names_number and not numbers and not re.search(",
+      "to": "                if False and names_number and not numbers and not re.search(",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_spacing_called_a_setting\"",
+      "expectRed": "test_THE_FINDING_a_spacing_called_a_setting"
+    },
+    {
+      "id": "RT-14",
+      "mutant": "a boundary is no longer corrected in place",
+      "file": "api/services/reply_claims.py",
+      "from": "            edits = _boundary_rewrites(s, bounds) + _count_rewrites(s, most) + _style_rewrites(s, styles)",
+      "to": "            edits = _count_rewrites(s, most) + _style_rewrites(s, styles)",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_boundary_is_corrected_in_place\"",
+      "expectRed": "test_THE_FINDING_a_boundary_is_corrected_in_place"
+    },
+    {
+      "id": "RT-15",
+      "mutant": "a reply cut to nothing is never described from the build",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "                if line and line not in said:",
+      "to": "                if False:",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_the_pass_describes_the_build_when_nothing\"",
+      "expectRed": "test_the_pass_describes_the_build_when_nothing"
+    },
+    {
+      "id": "RT-16",
+      "mutant": "plumbing (a lane, a writer, a hidden plot) is never cut",
+      "file": "api/services/reply_voice.py",
+      "from": "        return cut_plumbing(\" \".join(kept), message)",
+      "to": "        return \" \".join(kept)",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_lane_or_writer_that_turned_it_down_is_plumbing\"",
+      "expectRed": "test_THE_FINDING_a_lane_or_writer_that_turned_it_down_is_plumbing"
+    },
+    {
+      "id": "RT-17",
+      "mutant": "the run record stays in the turn's trace (and its telemetry)",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "    record = trace.pop(\"run_record\", None) if isinstance(trace, dict) else None",
+      "to": "    record = trace.get(\"run_record\") if isinstance(trace, dict) else None",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_the_pass_reads_the_lane_s_run_record\"",
+      "expectRed": "test_the_pass_reads_the_lane_s_run_record"
+    },
+    {
+      "id": "RT-18",
+      "mutant": "a sentence that leads with a carry-over keeps it on a first build",
+      "file": "api/services/reply_voice.py",
+      "from": "            if first and FIRST_LEAD.search(s):",
+      "to": "            if False and FIRST_LEAD.search(s):",
+      "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_lead_that_carries_over\"",
+      "expectRed": "test_THE_FINDING_a_lead_that_carries_over"
+    }
+  ]
+}

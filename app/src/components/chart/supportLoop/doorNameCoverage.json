@@ -3,8 +3,8 @@
  "version": 1,
  "counts": {
   "call-unmapped": 388,
-  "name-unknown": 198,
-  "reachable": 169
+  "name-unknown": 197,
+  "reachable": 170
  },
  "names": {
   "abs": {
@@ -1840,8 +1840,8 @@
    "guard": "pine:builtin"
   },
   "session.isfirstbar": {
-   "status": "name-unknown",
-   "guard": "pine:builtin"
+   "status": "reachable",
+   "probe": "session.isfirstbar"
   },
   "session.isfirstbar_regular": {
    "status": "reachable",

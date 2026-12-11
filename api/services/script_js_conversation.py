@@ -21,6 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import door_self_verify
 from api.services import output_budget
@@ -79,6 +80,8 @@ TOOL = {
             # ⭐⭐ (2026-12-09, communication audit D5) only what the member's OWN words asked for: never padding
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": reply_voice.NOT_BUILT_RULE},
+            # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
+            "parts": picture_parts.PARTS_FIELD,
         },
         "required": ["disposition", "reply", "not_built"],
     },
@@ -258,7 +261,10 @@ def without_false_drawing_limit(reply: Any, source: Any) -> Any:
 # PROGRAM, never the model: a length test against a number beside a removal (bar.remove / shift / splice) is a cap of
 # that many drawings, and the reply says it (`DRAWING_CAP_NOTE`) unless it already names that number.
 _CAP_TEST = re.compile(r"\b(\w*)\s*\.\s*length\s*>=?\s*(\d{1,5})\b")
-_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(|\.\s*shift\s*\(\s*\)|\.\s*splice\s*\(")
+#: ⭐ (2026-12-11, gallery market-direction-ftd graded 60) a REMOVAL OF A DRAWING is `bar.remove(...)`: a rolling window of
+#: numbers (`if (s.dist.length > bar.input.distWin) s.dist.shift()`, 25 distribution flags) removes no drawing, and the
+#: reply was told "it keeps only the newest 25 drawings (setting: distWin)" of a script that draws none
+_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(")
 DRAWING_CAP_NOTE = ("It keeps only the newest {n} {noun} on the chart: older ones are removed as new ones are drawn, so "
                     "history further back is not marked.")
 
@@ -400,6 +406,53 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
         return {}
 
 
+#: ⭐⭐ (2026-12-10, picture round 5) the sandbox's refusals of an OUTPUT's value or declaration (`prelude.js`
+#: ``script:output`` / ``script:colour``): the browser refuses the same program, so it is repaired before it ships
+OUTPUT_GUARDS = frozenset({"script:output", "script:colour"})
+#: the outputs that draw a value on every bar they hold one (a marker or a background may rightly never fire on the probe)
+_VALUE_TYPES = ("line", "histogram", "area", "step")
+
+
+def _typed_in(meta: Any, bars: List[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Each setting left blank by default (a number 0, a switch off, empty text) filled as a member would type it: a
+    number with the probe's newest close, a switch on. {} when no setting is blank."""
+    out: Dict[str, Any] = {}
+    close = bars[-1]["c"] if bars else 100.0
+    for key, spec in ((meta or {}).get("inputs") or {}).items():
+        if not isinstance(spec, Mapping):
+            continue
+        d = spec.get("default")
+        if isinstance(d, bool):
+            if d is False:
+                out[key] = True
+        elif isinstance(d, (int, float)) and d == 0:
+            out[key] = round(float(close), 2) if spec.get("type") == "float" else max(1, int(close))
+    return out
+
+
+def output_problem(meta: Any, columns: Any, drawings: int, n: int) -> Optional[str]:
+    """⭐⭐ (2026-12-10, picture round 5) A PROGRAM THAT RUNS BUT DRAWS NOTHING: no output and no drawing, or a
+    line / histogram / area / step output with no number on any probe bar (NaN, or nothing, everywhere). The
+    problem in plain words for ONE repair, or None. Never raises."""
+    import math
+    try:
+        outs = {k: v for k, v in ((meta or {}).get("outputs") or {}).items() if isinstance(v, Mapping)}
+        if not outs and not drawings:
+            return ("the program declares no output and makes no drawing, so it draws nothing when UCT runs "
+                    "it: return each part's value from compute() under a declared output, or draw it")
+        empty = [k for k, v in outs.items() if str(v.get("type") or "line") in _VALUE_TYPES
+                 and not any(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+                             for x in (columns or {}).get(k) or [])]
+        if not empty:
+            return None
+        named = ", ".join(f"`{k}`" for k in empty[:4])
+        return (f"the output{'s' if len(empty) > 1 else ''} {named} {'have' if len(empty) > 1 else 'has'} no number "
+                f"on any of UCT's {n} check bars (NaN or nothing everywhere): return a finite number for it on the "
+                f"bars it draws")
+    except Exception:                                      # noqa: BLE001 -- the probe never blocks a turn
+        return None
+
+
 def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     """``(problem, scale_hint)`` for THIS program: why it does not compile or stops with an error (a repair, then a
     refusal), and whether a visible price-pane output is on another scale from price (a hint). ``(None, None)`` where
@@ -424,10 +477,27 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     except ssl.ScriptRefused as refused:
         if refused.guard == ssl.GUARD_RUN:
             return f"the program stops with an error when UCT runs it: {str(refused.sentence)[:200]}", None
+        if refused.guard in OUTPUT_GUARDS:
+            # ⭐⭐ (2026-12-10, picture round 5: "outputs.sig returned an object") the browser refuses the same output
+            return f"an output breaks when UCT runs it: {str(refused.sentence)[:200]}", None
         return None, None                                  # a named rule of its own (already said by the sandbox)
     except Exception:                                      # noqa: BLE001 -- the probe never blocks a turn
         return None, None
     meta = result.get("meta") or {}
+    empty = output_problem(meta, result.get("columns") or {}, (result.get("drawings") or {}).get("count") or 0,
+                           len(bars))
+    if empty and _typed_in(meta, bars):
+        # a line that appears once the member types a setting ("type your average cost and the line appears"): run
+        # again with each blank setting filled; only what is still empty then is a problem
+        try:
+            again = ssl.run(source, bars, inputs=_typed_in(meta, bars), data_columns=columns) if columns else \
+                ssl.run(source, bars, inputs=_typed_in(meta, bars))
+            empty = output_problem(again.get("meta") or meta, again.get("columns") or {},
+                                   (again.get("drawings") or {}).get("count") or 0, len(bars))
+        except Exception:                                  # noqa: BLE001 -- the probe never blocks a turn
+            empty = None
+    if empty:
+        return empty, None
     if meta.get("pane") != "price":
         return None, mixed_scale_hint(meta, result.get("columns") or {})
     low = min(b["l"] for b in bars)
@@ -803,7 +873,21 @@ def reads_problem(source: str) -> Optional[str]:
     undeclared = sorted(used - set(symbols))
     if undeclared:
         return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
+    # ⭐⭐ (2026-12-10, picture round 4) a timeframe READ must be declared too: the sandbox stops the run on its first
+    # read ("is not declared in the indicator's timeframes list"), so the build shipped and then drew nothing
+    tfs = set(declared_timeframes(source))
+    read = {t.strip().upper() for t in _TF_CALL_RX.findall(source or "")} | {
+        t.strip().upper() for t in _SYMBOL_TF_RX.findall(source or "")}
+    unlisted = sorted(read - tfs)
+    if unlisted:
+        return (f"it reads the timeframe {', '.join(unlisted[:5])} without listing it in timeframes: [...] (every code "
+                f"read with bar.tf or bar.symbol(t, src, tf) must be there)")
     return None
+
+
+#: `bar.tf('W'` and `bar.symbol('SPY', 'close', 'W'`: the literal timeframe codes a program reads
+_TF_CALL_RX = re.compile(r"\bbar\s*\.\s*tf\s*\(\s*['\"]([^'\"]+)['\"]")
+_SYMBOL_TF_RX = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*[^,()]+,\s*[^,()]+,\s*['\"]([^'\"]+)['\"]")
 
 
 #: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
@@ -1069,6 +1153,38 @@ FUND_FINANCIAL_WHY = ("{sym} is a fund: UCT holds no company filings for it, so 
                       "chart's own symbol) gives no value on this chart and the indicator would stop when it runs")
 
 
+#: a timeframe code's length in minutes (the chart's own codes, and the ones a script reads)
+_TF_MINUTES = {"D": 1440, "W": 10080, "M": 43200}
+
+
+def _tf_minutes(code: Any) -> Optional[int]:
+    c = str(code or "").strip().upper()
+    if c in _TF_MINUTES:
+        return _TF_MINUTES[c]
+    return int(c) if c.isdigit() and int(c) > 0 else None
+
+
+def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-10, picture round 4) A TIMEFRAME READ MUST BE ABOVE THE CHART'S OWN. A picture of an hourly dashboard
+    rebuilt on a daily chart declared '60' and '240'; the sandbox serves only higher timeframes, so every read was empty
+    and the table drew nothing, silently. Sent back with the codes this chart can read. Never raises."""
+    try:
+        own = _tf_minutes(chart.get("tf") if isinstance(chart, Mapping) else None)
+        if own is None or not isinstance(source, str):
+            return None
+        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) <= own]
+        if not low:
+            return None
+        cc = dconv.cross_context()
+        ok = [t for t in cc["scriptTimeframes"] if (_tf_minutes(t) or 0) > own]
+        return (f"timeframes lists {', '.join(low)}, which is not above this chart's own timeframe "
+                f"({str(chart.get('tf')).upper()}): a script reads only higher ones"
+                + (f" ({' or '.join(ok)})" if ok else "") + ", so read the chart's own bars for it instead, or the "
+                "nearest higher one, and say in `reply` which timeframe each part uses")
+    except Exception:                              # noqa: BLE001 -- the build goes on to its other checks
+        return None
+
+
 def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
     """⭐⭐ (2026-12-08 maint1, 6) A COMPANY-FIGURE READ ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
     program read a rate through the financial family (`EV-F..`, the chart's own symbol) on a fund; the door's checks saw
@@ -1139,8 +1255,14 @@ def _request_text(message: str, chart: Any) -> str:
     # (`code_paste.PINE_CONVERT_TASK`), every substitution listed in the reply. Pasted Pine reaches this lane only to be
     # converted (`definition_conversation._with_script_lane`).
     if code_paste.kind_of(message) == code_paste.PINE:
-        return (f"<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
-                f"{code_paste.PINE_CONVERT_TASK} Write the indicator with the {TOOL_NAME} tool."
+        # ⭐⭐ (2026-12-10, pine_edit-006) the member's own words beside the script are their request ("... and add a fill
+        # between the bands" was dropped with them); the script stays DATA
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        return (f"{said}<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
+                f"{code_paste.PINE_CONVERT_TASK} "
+                + ("Then make every change the member asks for in <member_request>. " if asked else "")
+                + f"Write the indicator with the {TOOL_NAME} tool."
                 + cookbook.facts(message, "js"))
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
@@ -1375,6 +1497,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if source not in verdicts:
                 verdicts[source] = door_self_verify.verify_js(source, message, chart)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
+                door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
 
         def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
@@ -1400,6 +1523,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 reply = got["reply"]
             reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
+            if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before
+                said = reply_claims.cut_carryover(said) or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
             said, cut = with_reply_fidelity(said, source)
@@ -1447,13 +1572,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {steps}".strip()
             # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
             verdict = verified(source)
+            trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             checked = door_self_verify.line_for(verdict)
             if checked and checked not in said:
                 said = f"{said} {checked}".strip()
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
+            parts = picture_parts.parts_of(answer) if picture else []
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
-                    **({"verified": facts} if facts else {}),
+                    **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
                     "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
                     "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                                  "disposition": "answer", "reply": said},
@@ -1572,7 +1699,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             problem = None if answered else shape_problem(source)
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
-                problem = fund_financial_problem(source, chart)
+                problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
             cut = _scut.cut_problem(msg, "program")

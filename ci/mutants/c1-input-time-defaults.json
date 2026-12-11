@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "C1 (feat/pine-input-time-defaults, engine 84, coordinator ruling 2026-11-19): input.time defaults the reference alone settles are served (a literal ms; timestamp(\"UTC\" | \"GMT\", y, m, d, h, mm); timestamp(y, m, d, h, mm) on a New York symbol the run is told, never in New York's clock-change hours); every other spelling stays refused. Every rule, broken once, must turn its rail red.",
+ "about": "C1 (feat/pine-input-time-defaults, engine 84, coordinator ruling 2026-11-19): input.time defaults the reference alone settles are served (a literal ms; timestamp(\"UTC\" | \"GMT\", y, m, d, h, mm); timestamp(y, m, d, h, mm) on a New York symbol the run is told, never in New York's clock-change hours); every other spelling stays refused. Every rule, broken once, must turn its rail red. RULING-0927 r3 (2026-12-10): the timezone-argument carve-out is withdrawn (TradingView does not compile it as a default) and every date-string form the 2026-12-10 captures witness serves; Q2/Q3 rewritten, Q7 added. Spellings capture (2026-12-10, docs/pine/evidence/2026-12-10-ruling-0927-spellings/): a WEST numeric offset, ISO with a space or T and no zone, and ISO T with a +-hh:mm offset serve; ISO Z refuses with its compile-error witness; Q3 rewritten, Q8/Q9 added.",
  "mutants": [
   {
    "id": "Q1",
@@ -13,21 +13,21 @@
   },
   {
    "id": "Q2",
-   "mutant": "a zone that names UTC itself is refused again",
+   "mutant": "(r3) a timezone-argument default is served again",
    "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
-   "from": "  if (args.length >= 6 && args[0].value && args[0].value.type === 'string' && UTC_ZONE_NAMES.test(args[0].value.value.trim())) {",
-   "to": "  if (false) {",
+   "from": "  if (args.length >= 2 && args[0].value && args[0].value.type === 'string') return TIME_TZ_ARG_SKIP",
+   "to": "  if (args.length >= 2 && args[0].value && args[0].value.type === 'string') return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/inputTimeReferenceDefaults.test.js",
-   "expectRed": "UTC"
+   "expectRed": "every other spelling"
   },
   {
    "id": "Q3",
-   "mutant": "a zone with an offset is served (its sign is CR-S1's)",
+   "mutant": "(spellings) a WEST numeric offset is refused again",
    "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
-   "from": "const UTC_ZONE_NAMES = /^(?:UTC|GMT)$/",
-   "to": "const UTC_ZONE_NAMES = /^(?:UTC|GMT)/",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/inputTimeReferenceDefaults.test.js",
-   "expectRed": "a zone with an offset"
+   "from": "  new RegExp(`^${RFC_DATE} \\\\d{2}:\\\\d{2}(?::\\\\d{2})? [+-]\\\\d{3,4}$`),",
+   "to": "  new RegExp(`^${RFC_DATE} \\\\d{2}:\\\\d{2}(?::\\\\d{2})? \\\\+\\\\d{3,4}$`),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.ruling0927Spellings.test.js",
+   "expectRed": "N01"
   },
   {
    "id": "Q4",
@@ -55,6 +55,33 @@
    "to": "    const r = timeInputDefaultOf(call, lookup, {})",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/inputTimeReferenceDefaults.test.js",
    "expectRed": "New York symbol is New York wall time"
+  },
+  {
+   "id": "Q7",
+   "mutant": "(r3) only the T16 form is served again (the 2026-12-10 witnessed forms refused)",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "    return witnessedTimeDefault(text)",
+   "to": "    return WITNESSED_TIME_DEFAULT.test(text)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.ruling0927r3TimeDefaults.test.js",
+   "expectRed": "RULING-0927 r3"
+  },
+  {
+   "id": "Q8",
+   "mutant": "(spellings) an ISO `Z` default is read as UTC instead of refused with its compile-error witness",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "    if (ISO_Z.test(String(text).trim())) return TIME_ISO_Z_SKIP",
+   "to": "    if (ISO_Z.test(String(text).trim())) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.ruling0927Spellings.test.js",
+   "expectRed": "compile error"
+  },
+  {
+   "id": "Q9",
+   "mutant": "(spellings) an ISO `T` default with a +-hh:mm offset is refused again",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "  /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?[+-]\\d{2}:\\d{2}$/,",
+   "to": "  /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?[+-]\\d{2}:\\d{2}$/.source === '' ? /x/ : /^$/,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.ruling0927Spellings.test.js",
+   "expectRed": "O01"
   }
  ]
 }

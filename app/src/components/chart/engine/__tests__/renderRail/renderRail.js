@@ -4,7 +4,7 @@
 // made; only pixels say what a member SEES. This draws a scene on a real 2D canvas (@napi-rs/canvas, already in the
 // lockfile through pdfjs-dist and installed on the linux runners) and compares it with a committed golden PNG.
 //
-// Fixed on purpose: 800x400, DPR 1, a seeded 300-bar fixture, no fonts beyond the canvas default. A golden is refreshed
+// Fixed on purpose: 800x400, DPR 1, a seeded 300-bar fixture, ONE pinned font (`RAIL_FONT_PATH`). A golden is refreshed
 // only by deleting it: the rail then FAILS and writes the actual PNG under remote-out/render-rail/ for a reviewer's eye
 // (`python tools/remote_tests.py --vitest <this folder> --download <dir>`), and that file is what gets committed.
 import fs from 'node:fs'
@@ -19,10 +19,22 @@ export const THEMES = Object.freeze({
   light: { bg: '#ffffff', fg: '#131722', up: '#089981', down: '#f23645', line: '#2962ff' },
 })
 
-/** The canvas package, or a thrown error: a rail that cannot draw must fail, never pass by skipping. */
+/** The ONE font the rail draws text in: the repo's own DejaVu Sans, registered as `sans-serif` (the family the
+painters ask for). (2026-12-10) Text drawn in the runner's DEFAULT font made `markers.glyphs` differ by ~105 px on
+runner image ubuntu-26.04 20261207 (pass on 20261129) and by 83 px on Windows: the golden measured the machine, not the painter. */
+export const RAIL_FONT_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..', '..', '..',
+  'api', 'services', 'desk_assets', 'DejaVuSans.ttf')
+let _lib = null
+
+/** The canvas package with the rail's font registered, or a thrown error: a rail that cannot draw (or cannot pin its
+ * font) must fail, never pass by skipping. */
 export function canvasLib() {
+  if (_lib) return _lib
   const require = createRequire(import.meta.url)
-  return require('@napi-rs/canvas')
+  const lib = require('@napi-rs/canvas')
+  if (!lib.GlobalFonts.registerFromPath(RAIL_FONT_PATH, 'sans-serif')) throw new Error(`render rail: cannot register ${RAIL_FONT_PATH}`)
+  _lib = lib
+  return lib
 }
 
 /** A seeded 300-bar fixture (mulberry32): the same bars on every run and every machine. */

@@ -26,7 +26,7 @@ import { importGaps, gapLogPayload } from '../supportLoop/importGaps'
 import useReportsConfig from '../supportLoop/useReportsConfig'
 import { LazyReportMismatchDialog } from '../supportLoop/reportDoor'
 import Sheet from '../../mobile/Sheet'
-import { afterFirstChartPaint } from '../../../lib/barsPackClient'
+import { afterFirstChartPaint } from '../../../lib/firstChartPaint'
 import { runHereWhenLanded, RUN, MIN_BARS, STOPPED_HEADLINE, CHECKING_HEADLINE, WAITING_HEADLINE, WAITING_LINE } from './runsHere'
 import { drawingLossOf, LOST_DRAWINGS_HEADLINE, PENDING_REASON_LINES, CHECKING_IN_THE_EDITOR_LINE } from './authoring/scriptAnswer'
 // ⛔ NAMED, STATIC imports: an engine function renamed under this file fails the BUILD, by name.

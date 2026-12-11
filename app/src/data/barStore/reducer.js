@@ -44,7 +44,7 @@
 //     over the rows the answer also carries — never by a single close compared to a tolerance.
 
 import { bucketStartUnix, computeBarTime, isRthBar, etDateOf, etMinuteOfDay } from '../../components/chart/barTime'
-import { isHolidayISO } from '../../utils/marketSession'
+import { isHolidayISO, TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { foldOffGridBars, offGrid } from '../../components/chart/offGridBars'
 import { isSaneLivePriceFor } from '../../components/chart/liveTickBaseline'
@@ -89,10 +89,13 @@ export function initialState(key, ctx = {}) {
     wholeFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
-    gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
+    gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null, extGapFrom: null,
     lakeOnly: false,
     // ⭐ (review of #2721) the closed bucket (unix s) the switch painted this copy without: UPDATING until held (ACTION.AWAIT_CLOSED)
     awaitingClosed: null,
+    // ⛔⛔ (2026-12-10) the first (unix s) of the proved local bars kept above a full answer that lacks them
+    // (`_keepNewerProved`), or null: UPDATING while any is held (status.js), and never saved (persist)
+    keptFrom: null,
     // ⭐⭐ (2026-11-18) the route's `newest_bar_is_forming` WITH the bar it describes ({t, forming}), or null
     newestForming: null,
   }
@@ -273,7 +276,8 @@ export const inSealedSpan = (state, t) => _inSpans(state, t)
 function computeDeltaFrom(st) {
   const d = _deltaFromHeld(st)
   // A live gap (below) must be re-read: the delta starts no later than its first missing bucket.
-  return (finite(st.liveGapFrom) && (d == null || st.liveGapFrom < d)) ? st.liveGapFrom : d
+  const g = finite(st.extGapFrom) ? Math.min(st.extGapFrom, st.liveGapFrom ?? Infinity) : st.liveGapFrom
+  return (finite(g) && (d == null || g < d)) ? g : d
 }
 // ⭐ PERF (2026-11-30, noon profiles of run 46466791058, one live chart: this walk 0.9 s of CPU a minute) the walk back
 // to the newest sealed row runs on EVERY action (finalize), live ticks included, and on a copy whose newest rows are live
@@ -312,19 +316,29 @@ function _deltaFromHeld(st) {
 // a new bucket sets it.
 
 /** Is `sec` a minute of the key's session on an exchange trading day? */
-function _sessionMinute(state, sec) {
+function _sessionMinute(state, sec, session) {
   const iso = etDateOf(sec)
   const dow = new Date(iso + 'T12:00:00Z').getUTCDay()
   if (dow === 0 || dow === 6 || isHolidayISO(iso)) return false
-  if (_sessionOf(state) === 'eth') { const m = etMinuteOfDay(sec); return m >= 240 && m < 1200 }
+  if ((session ?? _sessionOf(state)) === 'eth') { const m = etMinuteOfDay(sec); return m >= 240 && m < 1200 }
   return isRthBar(sec)
 }
 function _sessionOf(state) {
   const p = parseKey(state.key)
   return p?.session === 'eth' ? 'eth' : 'rth'
 }
+/** The next time to look at after the out-of-session minute at `sec`: a closed day, and the hours before and after a
+ *  session, are stepped over whole (a clock change lands an hour off and is looked at again). */
+function _nextLook(sec, eth) {
+  const iso = etDateOf(sec)
+  const dow = new Date(iso + 'T12:00:00Z').getUTCDay()
+  const m = etMinuteOfDay(sec)
+  const open = eth ? 240 : 570
+  const closed = dow === 0 || dow === 6 || isHolidayISO(iso)
+  return sec - (sec % 60) + (!closed && m < open ? open - m : 1440 - m) * 60
+}
 /** First EXPECTED bucket start strictly between closed row `lastT` and bucket `devT`, or null. */
-export function liveGapStart(state, lastT, devT) {
+export function liveGapStart(state, lastT, devT, session = _sessionOf(state)) {
   if (isDateTf(state.tf) || !finite(lastT) || !finite(devT) || devT <= lastT) return null
   // ⭐ SERVER PROOF FIRST (bar-contract.md §verified_through). A bucket the server VOUCHED for is
   // not missing when it holds no row — it is a proven-empty bucket (a thin name's quiet minute).
@@ -332,17 +346,31 @@ export function liveGapStart(state, lastT, devT) {
   const vt = numOrNull(state.verifiedThrough)
   const floor = Math.max(bucketEnd(lastT, state), vt != null ? vt : -Infinity)
   let cur = floor
-  // Bounded walk (a long weekend is ~6k minutes): out-of-session minutes step by one minute.
+  // Bounded walk: closed days and the hours outside a session are stepped over (`_nextLook`).
   for (let n = 0; cur < devT && n < 8000; n++) {
-    if (_sessionMinute(state, cur)) {
+    if (_sessionMinute(state, cur, session)) {
       const b = bucketOf(cur, state)
       if (b < floor) { cur = bucketEnd(b, state); continue }   // vouched for by the server
       return b >= devT ? null : b
     }
-    cur += 60
+    cur = _nextLook(cur, session === 'eth')
   }
   return null
 }
+
+/**
+ * ⛔ (2026-12-10) THE SAME GAP, BEFORE AND AFTER THE REGULAR SESSION, of a key both sessions share (1m - 30m): a copy not yet
+ * answered that ends at the close, under a live candle at 17:05. Only an extended view draws those hours (prefetch and the
+ * chart ask it there). ⛔ A QUIET NAME IS NOT A GAP: 48 of 50 list names have an empty 5m bucket in the ten minutes before any
+ * moment of the pre-market, so what the server VOUCHED for (`verified_through`, kept with the copy: liveGapStart) is empty,
+ * not missing. (An answer's rows are of both sessions, whichever was asked for, and so is its proof.)
+ */
+function _extGapStart(state, bars, devT) {
+  if (state.restSeen || _sessionOf(state) === 'eth' || !EXT_GAP_TFS.has(state.tf) || !bars.length || !sessionClampApplies(state.sym)) return null
+  return liveGapStart(state, bars[bars.length - 1].t, devT, 'eth')
+}
+const _gapsUnder = (state, bars, devT) => ({ liveGapFrom: liveGapStart(state, bars[bars.length - 1].t, devT), extGapFrom: _extGapStart(state, bars, devT) })
+const EXT_GAP_TFS = new Set(['1', '5', '15', '30'])
 
 const MAX_SPANS = 16
 /** Union `[a, c]` into a sorted, disjoint span list (frozen). */
@@ -486,10 +514,31 @@ function ingestRows(raw, state, extra) {
   const pre = _preIngested.get(raw)
   if (pre) {
     _preIngested.delete(raw)
-    if (pre.sig === _ingestSig(state, extra)) return pre.rows
+    if (pre.sig === _ingestSig(state, extra)) { _ingestCount.aheadUsed += pre.rows.length; return pre.rows }
+    _ingestCount.aheadMissed += 1
   }
-  const rows = []
-  _toBars(raw, 0, raw.length, state.tf, extra, rows)
+  // ...or still being built (preIngestLocal, between two of its tasks): this dispatch takes the build over, keeps the rows
+  // built so far and builds only the rest (a chart's own hydrate landing on a background one's build, review of #4777)
+  const job = _building.get(raw)
+  let from = 0
+  let rows = []
+  if (job && job.sig === _ingestSig(state, extra)) {
+    job.taken = true
+    _building.delete(raw)
+    from = job.next
+    rows = job.rows
+    _ingestCount.aheadTaken = (_ingestCount.aheadTaken || 0) + 1
+  }
+  const n = raw.length - from
+  if (extra?.src === 'local') {
+    _ingestCount.dispatchLocal += n
+    // (2026-12-11) by source, with the biggest single build and the builds over one chunk: "no big copy in a press"
+    const src = _ingestSource || 'other'
+    _ingestCount[`local:${src}`] = (_ingestCount[`local:${src}`] || 0) + n
+    if (n > (_ingestCount[`localMax:${src}`] || 0)) _ingestCount[`localMax:${src}`] = n
+    if (n > PRE_INGEST_CHUNK) _ingestCount[`localBig:${src}`] = (_ingestCount[`localBig:${src}`] || 0) + 1
+  } else _ingestCount.dispatchOther += n
+  _toBars(raw, from, raw.length, state.tf, extra, rows)
   return _finishRows(rows, state)
 }
 function _toBars(raw, from, to, tf, extra, rows) {
@@ -526,21 +575,69 @@ export const PRE_INGEST_CHUNK = 2000
 const _preIngested = new WeakMap()   // raw rows -> { sig, rows }
 const _ingestSig = (state, extra) =>
   `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}`
-/** Build a LOCAL copy's rows (a lake load, a saved copy) ahead of its dispatch. Resolves true when they were built. */
-export async function preIngestLocal(raw, state, yieldTask = null) {
-  if (!Array.isArray(raw) || raw.length === 0 || !state) return false
-  // exactly the stamps `_applyLocal` gives a payload that carries none ({ sym, bars }: a lake load)
-  const extra = { rev: null, fin: false, src: 'local' }
-  const sig = _ingestSig(state, extra)
-  const rows = []
-  for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
-    if (i > 0 && yieldTask) await yieldTask()
-    _toBars(raw, i, Math.min(raw.length, i + PRE_INGEST_CHUNK), state.tf, extra, rows)
-  }
-  if (yieldTask) await yieldTask()
-  _preIngested.set(raw, { sig, rows: _finishRows(rows, state) })
-  return true
+/**
+ * The entry a LOCAL copy's rows are ingested on, and the stamps they carry: ONE place, read by `_applyLocal` (the dispatch)
+ * and by `preIngestLocal` (ahead of it), so a payload's series rev, price-basis stamp and grid can never be read two ways.
+ */
+function _localIngest(state, p) {
+  const rev = numOrNull(p?.series_rev ?? p?.seriesRev)
+  const ab = _stampOf(p)
+  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}) } }
 }
+/**
+ * Build a LOCAL copy's rows (a lake load, a saved copy, a device copy) ahead of its dispatch. Resolves true when they were
+ * built. `payload`: the action payload the rows will ride in (its `series_rev`, `adj_basis`, `grid`: what the dispatch
+ * ingests them with); none is a lake load's `{ sym, bars }`.
+ * ⚡ (2026-12-11) ...and the saved and device copies a PRESS applies (persist.hydrate): the heap profile of 78 typed presses
+ * on production put 17.5 MB of every press's allocations in `_toBars` inside a local copy's dispatch (a 30k-row saved
+ * history built in the one task that also merges it). Built here, PRE_INGEST_CHUNK rows a task, the dispatch only merges.
+ */
+export async function preIngestLocal(raw, state, yieldTask = null, payload = null) {
+  if (!Array.isArray(raw) || raw.length === 0 || !state) return false
+  const { working, extra } = _localIngest(state, payload)
+  const sig = _ingestSig(working, extra)
+  // (2026-12-11, review of #4777) the build in progress, where a dispatch of the same rows can TAKE IT OVER (ingestRows):
+  // the rows built so far are kept, only the rest is built there, and this loop stops
+  const job = { sig, rows: [], next: 0, taken: false }
+  _building.set(raw, job)
+  try {
+    for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
+      if (i > 0 && yieldTask) await yieldTask()
+      if (job.taken) return false
+      const to = Math.min(raw.length, i + PRE_INGEST_CHUNK)
+      _toBars(raw, i, to, working.tf, extra, job.rows)
+      job.next = to
+      _ingestCount.ahead += to - i
+    }
+    if (yieldTask) await yieldTask()
+    if (job.taken) return false
+    _preIngested.set(raw, { sig, rows: _finishRows(job.rows, working) })
+    return true
+  } finally { if (_building.get(raw) === job) _building.delete(raw) }
+}
+/** raw rows -> the build of them in progress ({ sig, rows, next, taken }): preIngestLocal's, taken over by a dispatch */
+const _building = new WeakMap()
+/** Forget rows built ahead for `raw` (a copy whose dispatch was refused before it ingested: nothing holds them then). */
+export function dropPreIngested(raw) { if (raw && typeof raw === 'object') _preIngested.delete(raw) }
+/**
+ * ...and BY SOURCE (2026-12-11): `local:<source>` the rows a local copy of that source built inside its dispatch
+ * (pack, idb, lake, device, mem), `localMax:<source>` the biggest single such build, `localBig:<source>` how many of them
+ * were more than one chunk (PRE_INGEST_CHUNK). `__uctIngest(true)` returns the counters and then zeroes the maxima: a
+ * harness asks it before a press and reads the maxima of that press after it.
+ *
+ * Numbers only, for a measurement harness (`window.__uctIngest()`): raw rows built INSIDE a dispatch (`dispatchLocal`: a
+ * local copy's, the number a press should keep at zero; `dispatchOther`: a server answer's), rows built AHEAD
+ * (`ahead`) and used (`aheadUsed`), and built-ahead rows a dispatch could not use (`aheadMissed`: the entry changed series,
+ * grid or stamp meanwhile). Cumulative for the page: a harness reads it before and after a press.
+ */
+let _ingestSource = null
+const _ingestCount = { dispatchLocal: 0, dispatchOther: 0, ahead: 0, aheadUsed: 0, aheadMissed: 0 }
+export function ingestCounts(resetMax = false) {
+  const out = { ..._ingestCount }
+  if (resetMax === true) for (const k of Object.keys(_ingestCount)) if (k.startsWith('localMax:')) _ingestCount[k] = 0
+  return out
+}
+try { if (typeof window !== 'undefined') window.__uctIngest = ingestCounts } catch { /* locked-down host */ }
 /** Tests: whether a raw array has rows built and waiting. */
 export function __preIngestedFor(raw) { return _preIngested.has(raw) }
 
@@ -574,7 +671,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom']
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -625,6 +722,7 @@ function finalize(prev, next, ctx) {
     if ((n.bars.length || n.developing) && n.error === 'no_data') n.error = null
     if (n.error !== 'no_data') n.noDataReason = null   // (a confirming no_data keeps the server's own reason: applyError)
   }
+  if (n.keptFrom != null && !_holdsKept(n)) n.keptFrom = null   // (the last kept bar is replaced, or gone)
   let { bars } = n
   // Depth cap: trims the OLDEST rows on tail growth, but never below the depth the user
   // scrolled back to (`depthFloor`, raised by scroll-back) — deep history a scroll just
@@ -653,11 +751,12 @@ function finalize(prev, next, ctx) {
   n.depth = n.bars.length
   // Live gap: checked only when a LIVE action opens a new developing bucket (a server answer
   // passes `liveGapFrom` explicitly — null — and so clears it; see liveGapStart).
-  if (!('liveGapFrom' in next) && devChanged && n.developing && n.liveGapFrom == null
+  if (!('liveGapFrom' in next) && devChanged && n.developing
       && n.developing.src !== DEV_SRC.SERVER && n.developing.src !== DEV_SRC.LOCAL
       && (!prev.developing || prev.developing.t !== n.developing.t) && n.bars.length) {
-    const g = liveGapStart(n, n.bars[n.bars.length - 1].t, n.developing.t)
-    if (g != null) n.liveGapFrom = g
+    const g = _gapsUnder(n, n.bars, n.developing.t)
+    n.liveGapFrom ??= g.liveGapFrom
+    n.extGapFrom ??= g.extGapFrom
   }
   n.deltaFrom = computeDeltaFrom(n)
   // ⛔ A LOCAL HOLE OLDER THAN THE DELTA START IS NEVER RE-READ by a since= delta (it asks only
@@ -1042,7 +1141,13 @@ function applyRest(state, action, ctx, kind) {
   if (ckChanged || histRose) {
     // The full answer of the new history replaces the entry ATOMICALLY (one snapshot)...
     const keepBelow = !ckChanged && kind === 'full' ? keepsHeldBelow(state, p) : NaN
-    const fresh = { ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
+    // ⛔ (2026-12-10, review of #4616) ...BUT THE CANDLE STILL FORMING IS NOT TAKEN BACK. An answer read a few seconds behind the
+    // stream carries the same forming bar with a lower high and less volume; taken as it is, the candle shrank mid-bucket.
+    // Where a shared bar closes the same, the one held goes on and the two merge by the ordinary rule below, as under an
+    // answer of the same history. Another basis, an older history, or no shared close: the answer's, as before.
+    const forming = rose && !ckChanged && contract && state.developing && p.developing
+      && normT(p.developing.t, state.tf) === state.developing.t && _sharesAClose(state.bars, p, state.tf) ? state.developing : null
+    const fresh = { ...initialState(state.key, ctx), developing: forming, baseRev: state.baseRev + 1, devRev: state.devRev + 1,
       gen: state.gen, depthFloor: state.depthFloor, invalidatedFor: ckChanged ? ckWhy : 'history_rev' }
     if (finite(keepBelow)) {
       // ...unless the server states the held rows below the answer did not change (keepsHeldBelow, #3232): they are
@@ -1141,7 +1246,9 @@ function applyRest(state, action, ctx, kind) {
     const vouched = finite(state.deviceThrough) ? state.deviceThrough : -Infinity
     const kept = working.bars.filter((b) => !(b.src === 'local' && b.t > newestIn && bucketEnd(b.t, working) > vouched))
     const d = state.developing
-    const dropDev = !!d && d.src === DEV_SRC.LOCAL && !d.ticked && d.t > newestIn
+    // ⭐ (2026-12-10) ...NOT the forming bar the stamp holds a whole minute of: those minutes are the server's own, and the
+    // candle the member is looking at would vanish (SXC 60m, EGBN, AAUC: 0.2 - 2 s). It stays LOCAL, under `keptFrom`.
+    const dropDev = !!d && d.src === DEV_SRC.LOCAL && !d.ticked && d.t > newestIn && !(vouched >= d.t + 60)
     if (kept.length !== working.bars.length || dropDev) {
       state = Object.freeze({ ...state, bars: Object.freeze(kept), developing: dropDev ? null : d,
         baseRev: state.baseRev + 1, devRev: state.devRev + (dropDev ? 1 : 0) })
@@ -1205,9 +1312,13 @@ function applyRest(state, action, ctx, kind) {
         const srv = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
         const vt = numOrNull(p.verified_through)
         const covers = finite(dev.seenAt) && vt != null && vt >= dev.seenAt
-        dev = (!srv || covers) ? srv : Object.freeze({
-          ...srv, h: Math.max(srv.h, dev.h), l: Math.min(srv.l, dev.l), v: Math.max(srv.v, dev.v),
-        })
+        // ⛔ (2026-12-10, review of #4616) ...and the wider pair is what later frames merge FROM (`authHigh` / `authLow`): left
+        // at the answer's own, the next live frame brought the kept high down again. ⛔ Intraday only: a day, week or month is
+        // open so long that a bad print in the saved copy, corrected since, would keep its wick to the end of it; there the
+        // answer's own pair stands, and the next one puts it right.
+        const wide = srv && !covers ? { h: Math.max(srv.h, dev.h), l: Math.min(srv.l, dev.l) } : null
+        dev = !wide ? srv : Object.freeze({ ...srv, ...wide, ...(isDateTf(state.tf) ? null : { authHigh: wide.h, authLow: wide.l }),
+          v: Math.max(srv.v, dev.v) })
       } else if (devIn.legacy && !finite(dev.rev)) {
         // Writer D's rule (no revs to order by): server open, H/L union, live close stands.
         const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
@@ -1291,7 +1402,7 @@ function applyRest(state, action, ctx, kind) {
       stagedRise: Object.freeze({ ...sr, skip: sr.skip - 1 }) } : {}),
     // A full answer re-proves what it carries: a local hole it did not fill is the server's.
     localHoleFrom: kind === 'full' ? null : state.localHoleFrom,
-    liveGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
+    liveGapFrom: null, extGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
     awaitingClosed: null,   // ...and its own status says whether it is current (review of #2721)
     newestForming: _formingOf(p, state),
   }, ctx)
@@ -1469,8 +1580,10 @@ function _applyLocal(state, action, ctx, source) {
   // ... and one of the same history but an OLDER series_rev is an older snapshot: it may only
   // add deeper rows (never its seals, never its tail).
   const olderCopy = !state.restSeen && rev != null && state.seriesRev != null && rev < state.seriesRev
-  const working = { ...state, grid: p.grid ?? state.grid }
-  let rows = ingestRows(p.bars, working, { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}) })
+  const { working, extra } = _localIngest(state, p)
+  _ingestSource = source   // (the counters' source: pack, idb, lake, device, mem)
+  let rows
+  try { rows = ingestRows(p.bars, working, extra) } finally { _ingestSource = null }
   if (!rows.length) return state
   // The basis of what is held, and whether this copy is PROVEN to be on it: by its stamp, or
   // (unstamped) by `basisVerdict` over the rows it shares with what is held.
@@ -1641,6 +1754,10 @@ function _applyLocal(state, action, ctx, source) {
     adjBasis: ab ?? state.adjBasis,
     sealedSpans: spans,
     localHoleFrom,
+    // ⛔ (2026-12-10) ...and what lies between the copy's newest bar and the candle the live feed was already forming (the
+    // feed first, the copy after it): the other order is finalize's
+    ...(!state.restSeen && dev && dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL && bars.length
+      ? _gapsUnder({ ...working, verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)) }, bars, dev.t) : {}),
     // Restored seals make a since= delta sound (deltaFrom starts after the newest seal).
     ...(spans !== state.sealedSpans ? { needsFull: false } : {}),
     source,
@@ -2069,6 +2186,122 @@ function applyError(state, action, ctx) {
  * @param {{nowMs?:number, streamLive?:boolean, session?:'rth'|'eth', depthCap?:number}} [ctx]
  * @returns {import('./types').Snapshot}  `state` itself when nothing changed
  */
+/** Does the entry hold a bar kept above an answer that lacked it (`keptFrom`): a LOCAL row, or forming bar, from there on? */
+function _holdsKept(s) {
+  if (s.developing && s.developing.src === DEV_SRC.LOCAL && s.developing.t >= s.keptFrom) return true
+  for (let i = s.bars.length - 1; i >= 0 && s.bars[i].t >= s.keptFrom; i--) if (s.bars[i].src === 'local') return true
+  return false
+}
+/** The newest of the bars an answer shares with the entry that are read for "the same prices" (`_sharesAClose`). */
+const KEPT_SHARED_ROWS = 60
+/** Does a bar the answer and the entry both hold close the same (within BASIS_EPS)? A split, or another basis: none does. */
+function _sharesAClose(bars, p, tf) {
+  const closes = new Map()
+  for (const b of p.bars) closes.set(normT(b.t ?? b.time, tf), Number(b.c ?? b.close))
+  let seen = 0
+  for (let i = bars.length - 1; i >= 0 && seen < KEPT_SHARED_ROWS; i--) {
+    const c = closes.get(bars[i].t)
+    if (c === undefined) continue
+    seen++
+    if (c > 0 && bars[i].c > 0 && Math.abs(c / bars[i].c - 1) <= BASIS_EPS) return true
+  }
+  return false
+}
+/**
+ * ⛔⛔ (2026-12-10, the market-hours sweeps: about ten charts in 1,800) AN ANSWER THAT LACKS THE SESSION'S NEWEST BARS DOES NOT
+ * TAKE THEM OFF THE CHART. NPFD 5m lost its seven bars of the day at the first answer, NPKI 1m its whole session, SXC 60m
+ * its one, and a later answer brought them back. P4-L3 (a device copy's complete candles stay) made the rule of every
+ * proved bar, whichever branch of applyRest took it: a risen history, an unproven basis, P3-L1. Intraday, never a window.
+ *   KEPT (a FULL answer): an in-session bar newer than everything the answer carries, that is PROVED (a server's or a live
+ *     feed's row; a saved copy's, under the proof saved with it; a device copy's, under its stamp), where the answer is of
+ *     the same prices (`_sharesAClose`, the same cache_key and adj_basis). As LOCAL rows: the server's own replace them.
+ *     ⛔ An `unverified` answer (the server served its store before it had caught up: 5 - 16 s for a name outside the live 5m
+ *     feed) takes NONE away, proved or not, but a killed device copy's (P6-L2: its data may be wrong).
+ *     `keptFrom` says where they start: the entry is UPDATING, its polls re-ask, and nothing of it is saved (P3-L1's reason:
+ *     a copy's rows never come back as the server's).
+ *   THE SERVER WINS ON PROOF: a LATER answer that asked for them and still lacks one whose end its `complete_through`, or its
+ *     `verified_through` (less the write lag), passes; never an `unverified` one. (An answer's own complete_through
+ *     removes what it seals without at once, as ever: mergeRows.)
+ * Bars the session rule keeps out of the answer (after hours, under a regular-hours answer) are not missing from it.
+ */
+function _keepNewerProved(before, out, action, kind, ctx) {
+  if (out === before || !out.restSeen || isDateTf(out.tf)) return out
+  const p = action.payload || {}
+  if (!Array.isArray(p.bars) || parseKey(out.key)?.window) return out
+  const ends = (t) => bucketEnd(t, out)
+  let { bars, developing } = out
+  let from = before.keptFrom
+  // what an answer proves of the bars kept above an earlier one
+  const says = p.tail_status !== 'unverified'
+  const ct = says ? numOrNull(p.complete_through) : null, vt = says ? numOrNull(p.verified_through) : null
+  // (NEW proof only, one past what was held: the same answer again, or an older one, says nothing it had not said)
+  const proof = Math.max(ct != null && ct > (before.completeThrough ?? -Infinity) ? ct : -Infinity,
+    vt != null && vt > (before.verifiedThrough ?? -Infinity) ? vt - TAIL_LAG_WINDOW_MS / 1000 : -Infinity)
+  const since = numOrNull(p.since)
+  const gone = (t) => before.keptFrom != null && t >= before.keptFrom && (kind === 'full' || (since != null && since <= t)) && ends(t) <= proof
+  if (from != null) {
+    if (bars.some((b) => b.src === 'local' && gone(b.t))) bars = bars.filter((b) => !(b.src === 'local' && gone(b.t)))
+    if (developing?.src === DEV_SRC.LOCAL && gone(developing.t)) developing = null
+    from = (bars.find((b) => b.t >= before.keptFrom && b.src === 'local')
+      ?? (developing?.src === DEV_SRC.LOCAL && developing.t >= before.keptFrom ? developing : null))?.t ?? null
+  }
+  if (kind === 'full' && p.bars.length) {
+    let top = p.developing ? normT(p.developing.t, out.tf) : -Infinity
+    for (const b of p.bars) { const t = normT(b.t ?? b.time, out.tf); if (t > top) top = t }
+    const rth = (parseKey(out.key)?.session ?? p.session ?? 'rth') !== 'eth' && sessionClampApplies(out.sym)
+    const missing = (t) => t > top && (!rth || isRthBar(t))
+    const stamp = Math.max(before.verifiedThrough ?? -Infinity, before.completeThrough ?? -Infinity,
+      before.deviceRows && finite(before.deviceThrough) ? before.deviceThrough : -Infinity)
+    const unsure = p.tail_status === 'unverified'
+    const killed = before.deviceRows === true && !finite(before.deviceThrough)
+    // (a bar kept above an earlier answer was proved then: kept, it is LOCAL, and an answer whose basis is not proved drops
+    // every local row again, each time it is applied)
+    const already = (t) => before.keptFrom != null && t >= before.keptFrom
+    const proved = (b) => (b.src === 'local' && already(b.t)) || (unsure && !(killed && b.src === 'local')) || b.src === 'rest' || b.src === 'final' || b.src === 'push' || (b.src === 'local' && ends(b.t) <= stamp)
+    const dev = before.developing
+    const devProved = !!dev && missing(dev.t) && !gone(dev.t) && (!developing || developing.t < dev.t)
+      && ((dev.src === DEV_SRC.LOCAL && already(dev.t)) || (unsure && !(killed && dev.src === DEV_SRC.LOCAL)) || dev.src === DEV_SRC.SERVER || dev.src === DEV_SRC.PUSH || (dev.src === DEV_SRC.LOCAL && stamp >= dev.t + 60))
+    const lost = []
+    if (_tailNewer(before, top)) {
+      // (a live feed's closed bar stays the live feed's, ordered by its own rev, as under an answer that deletes nothing:
+      // named a saved copy's, any answer for it replaced it, one behind the feed included)
+      const has = new Set()
+      for (let i = bars.length - 1; i >= 0 && bars[i].t > top; i--) has.add(bars[i].t)
+      for (let i = before.bars.length - 1; i >= 0 && before.bars[i].t > top; i--) {
+        const b = before.bars[i]
+        if (!has.has(b.t) && missing(b.t) && proved(b) && !gone(b.t)) lost.unshift(b.src === 'push' || b.src === 'final' ? b : { ...b, src: 'local' })
+      }
+    }
+    if ((lost.length || devProved) && !_identityChange(before, p).ckChanged && _sharesAClose(before.bars, p, out.tf)) {
+      if (lost.length) bars = mergeRows({ ...out, bars }, lost)
+      if (devProved) {
+        // (the answer's own forming bar ended when the kept one began: it is a closed row now, never dropped for it)
+        if (developing) bars = closeDeveloping({ ...out, developing }, bars).bars
+        // ⛔ A LIVE FEED'S FORMING BAR STAYS THE LIVE FEED'S, as under an answer that deletes nothing. Named a saved copy's, the
+        // next answer merged it as one, and the frame after that brought its high down (S4).
+        developing = dev.src === DEV_SRC.PUSH ? dev : Object.freeze({ ...dev, src: DEV_SRC.LOCAL })
+      }
+      ;({ bars, developing } = settleDeveloping({ ...out, bars, developing }, bars, developing))
+    }
+    // ...and the ones the merge itself left (no branch took them): marked whatever the closes say. (Asked of those too, the
+    // same answer again would mark what it had not: the entry then holds the answer's own rows, which always agree.)
+    let first = developing?.src === DEV_SRC.LOCAL && missing(developing.t) ? developing.t : null
+    for (let i = bars.length - 1; i >= 0 && bars[i].t > top; i--) if (bars[i].src === 'local' && missing(bars[i].t)) first = bars[i].t
+    if (first != null) from = Math.min(first, from ?? Infinity)
+  }
+  if (bars === out.bars && developing === out.developing && from === out.keptFrom) return out
+  // (`liveGapFrom` named: this is the answer's, which settles the live gap, not a live frame that opens one)
+  const kept = finalize(out, { bars, developing, keptFrom: from, liveGapFrom: out.liveGapFrom }, ctx)
+  return _sameEntry(before, kept) ? before : kept   // (the same answer again changes nothing: S10)
+}
+/** Does `b` hold exactly what `a` does (its rows, its forming bar and every mark), whatever objects hold it? */
+function _sameEntry(a, b) {
+  if (a.bars.length !== b.bars.length || a.status !== b.status || !(a.developing === b.developing || _sameFields(a.developing, b.developing))) return false
+  if (![...BASE_FIELDS, ...META_FIELDS].every((f) => a[f] === b[f] || (f === 'sealedSpans' && JSON.stringify(a[f]) === JSON.stringify(b[f])))) return false
+  return a.bars.every((x, i) => { const y = b.bars[i]; return x === y || (x.src === y.src && _sameBar(x, y)) })
+}
+const _tailNewer = (s, t) => s.bars.length > 0 && s.bars[s.bars.length - 1].t > t
+
 export function reduce(state, action, ctx = {}) {
   if (!state || !action) return state
   // S7: an action addressed to another key never touches this one.
@@ -2091,9 +2324,10 @@ export function reduce(state, action, ctx = {}) {
       // ⛔⛔ (2026-11-30) ...and a risen history never visibly shrinks the shown chart (`_riseNeverShrinks`). The network
       // asks it on every full answer it lands (`neverShrink`); the reducer alone, asked nothing, still replaces exactly as
       // the server's answer says (the contract rails' pure model)
-      return action.neverShrink && out !== state ? _riseNeverShrinks(state, action, joined, joined !== out, ctx) : joined
+      const risen = action.neverShrink && out !== state ? _riseNeverShrinks(state, action, joined, joined !== out, ctx) : joined
+      return _keepNewerProved(state, risen, action, 'full', ctx)
     }
-    case ACTION.REST_DELTA: return _notLakeOnly(state, applyRest(state, action, ctx, 'delta'))
+    case ACTION.REST_DELTA: return _keepNewerProved(state, _notLakeOnly(state, applyRest(state, action, ctx, 'delta')), action, 'delta', ctx)
     case ACTION.REST_ERROR: return applyError(state, action, ctx)
     case ACTION.PUSH_BAR: return applyPush(state, action, ctx, false)
     case ACTION.PUSH_FINAL: return applyPush(state, action, ctx, true)

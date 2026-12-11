@@ -28,7 +28,7 @@ import { createLiveFeed } from './liveFeed'
 import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
-import { serverNow, serverStampNow } from '../../lib/serverClock'
+import { serverNow, serverStampNow, steadyNow } from '../../lib/serverClock'
 import { barBudget, registerBarHolder } from '../../lib/barBudget'
 
 export { keyOf, parseKey } from './types'
@@ -60,6 +60,8 @@ export function createBarStore(o = {}) {
   // (review of #4330) a write's stamp (`startedAt`, compared with the saved `savedAt`, barsMemCache): the server's RAW
   // estimate, never serverNow's never-backwards hold, which runs up to the member clock's error ahead in a page's first seconds
   const stamp = o.timers?.now ?? serverStampNow
+  // ...and an age or a wait is the steady clock's (2026-12-10): `now` stands still while a fast PC is being corrected
+  const steady = o.timers?.now ?? steadyNow
   const setTimer = o.timers?.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = o.timers?.clearTimer ?? ((h) => clearTimeout(h))
   // (the page budget's registry share and recent-symbol tier, lib/barBudget.js: the touch tier keeps less)
@@ -67,7 +69,8 @@ export function createBarStore(o = {}) {
     ctx: () => ({ nowMs: now() }), barBudget: barBudget().registry, recentSymbols: barBudget().recentSymbols,
     ...(o.frame ? { frame: o.frame } : {}),
   })
-  /** key → { n, stops: Function[] } for keys with at least one subscriber (declared first: persist's `onScreen` reads it) */
+  /** key → { n, shown, stops: Function[] } for keys with at least one subscriber (`shown`: of them, the ones not a hidden layer's;
+   *  declared first: persist's `onScreen` and `shown` read it) */
   const active = new Map()
   /** key → { n, stop } for the rows ahead riding the push stream (`watchLive`), at most NEIGHBOR_LIVE_MAX_KEYS */
   const watched = new Map()
@@ -84,19 +87,23 @@ export function createBarStore(o = {}) {
     // a device copy that is the symbol's WHOLE series needs no deep history join (zero-network PR 3.2)
     wholeHistory: (key) => persist?.deviceWhole?.(key) === true,
     history,
-    registry, request: o.request, setTimer, clearTimer, now,
+    registry, request: o.request, setTimer, clearTimer, now, steady,
     ...(o.isHidden ? { isHidden: o.isHidden } : {}), ...(o.onVisible ? { onVisible: o.onVisible } : {}),
   })
   // `o.device`: the on-device bar store (deviceStore/source); omitted = the app's, off unless switched on
-  const persist = o.persist ?? createPersist({ registry, io: o.io, setTimer, clearTimer, now, stamp, ...(o.idle ? { idle: o.idle } : {}),
+  const persist = o.persist ?? createPersist({ registry, io: o.io, setTimer, clearTimer, now, stamp, steady, ...(o.idle ? { idle: o.idle } : {}),
     // a kill seen on this page re-asks the keys holding device rows now (network.kick: only a key a chart is on)
     onDeviceKill: (keys) => { for (const k of keys) network.kick(k) },
     // a device copy joining the lake's rows of a key a chart shows, its answer on the way, waits for idle (persist _joinWaits)
     onScreen: (key) => active.has(key),
+    // ...and SEEN: a subscriber that is not a hidden layer's (persist `_seen`: a saved copy only a hidden layer holds lets the
+    // device's be read beside it)
+    shown: (key) => (active.get(key)?.shown ?? 0) > 0,
     answerPending: (key) => (network.inflight?.(key) ?? 0) > 0,
     ...(o.device !== undefined ? { device: o.device } : {}) })
   const live = o.liveFeed ?? createLiveFeed({
-    registry, now, onReconnect: (key) => network.kick(key), onReanchor: (key) => network.kick(key),
+    // (`lost`: the connection was lost, not rebuilt for a press: it asks at its own moment, network RECONNECT_SPREAD_MS)
+    registry, now, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key),
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),
@@ -121,12 +128,18 @@ export function createBarStore(o = {}) {
     }, STATUS_TICK_MS)
   }
 
-  function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false } = {}) {
+  // `unseen` (2026-12-11): this subscriber's chart is one no member sees, a hidden double-buffer LAYER (useBarSnapshot
+  // boardVisibility.layerOwnHidden: the layer's OWN state). Default `hidden`. Not the same: `hidden` is the EFFECTIVE state (a
+  // front chart on a hidden kept board is hidden for the network, and seen: its saved copy is never replaced under it)
+  function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false, unseen = hidden } = {}) {
     noteChartSession(key, session === 'eth')   // (the device copy this chart's read asks for: deviceStore/extHours.js)
     let a = active.get(key)
-    if (!a) {
-      a = { n: 0, stops: [], sessions: new Map() }
-      active.set(key, a)
+    const fresh = !a
+    if (fresh) { a = { n: 0, shown: 0, stops: [], sessions: new Map() }; active.set(key, a) }
+    // counted BEFORE the first subscriber's hydrate below: it asks persist whether the key is seen
+    let uns = !!unseen
+    if (!uns) a.shown++
+    if (fresh) {
       registry.acquire(key)
       // Saved copy first; with none (and no server answer yet) the lake's newest bars paint at once
       // (network.lakeSeed: never persisted, kept only where the server's answer proves them).
@@ -171,10 +184,13 @@ export function createBarStore(o = {}) {
       try { net?.() } catch { /* ignore */ }
       net = null
       _countSession(a, cur, -1)
+      if (!uns) a.shown--
       if (--a.n > 0) { _fitLive(key, a); return }
       for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
       active.delete(key)
-      registry.release(key)
+      // ⛔ (2026-12-10) at idle, never in this task: a chart that moves between layers leaves and comes back in one commit, and a
+      // page over its bar budget dropped the key in between (it came back holding one live candle)
+      registry.release(key, { soon: true })
       if (!active.size && statusTimer != null) { clearTimer(statusTimer); statusTimer = null }
     }
     /**
@@ -193,9 +209,11 @@ export function createBarStore(o = {}) {
      * session's frontier paints at once; one behind it keeps the frame on screen and asks the key once
      * (network.kick), and the new session paints when its answer lands (`network.answeredIn`).
      */
-    /** This subscriber's layer was shown (false) or hidden (true). */
-    stop.setHidden = (next) => {
-      if (done || !!next === hid) return
+    /** This subscriber's layer was shown (false) or hidden (true); `unseenNext`: its chart is one no member sees (`unseen`). */
+    stop.setHidden = (next, unseenNext = next) => {
+      if (done) return
+      if (!!unseenNext !== uns) { uns = !!unseenNext; a.shown += uns ? -1 : 1 }
+      if (!!next === hid) return
       hid = !!next
       try { net?.setHidden?.(hid) } catch { /* ignore */ }
     }
@@ -226,6 +244,14 @@ export function createBarStore(o = {}) {
   }
 
   const api = {
+    /** The registry's bars by what holds them (registry.ledger): a chart SEEN or only a hidden layer's (`a.shown`, the
+     *  seen subscribers), the habit keep ('keep'), the neighbor's live watch ('live'). Numbers only (the page budget's ledger). */
+    ledger() {
+      return registry.ledger({
+        seen: (key) => (active.get(key)?.shown ?? 1) > 0,
+        holds: (key) => (kept.has(key) ? 'keep' : watched.has(key) ? 'live' : null),
+      })
+    },
     registry, network, persist, live,
     // `opts.wake` ('all' | 'base'): the registry's split notify — a 'base' subscriber is not
     // woken by a developing-bar-only change (read it with getBaseSnapshot).
@@ -237,7 +263,7 @@ export function createBarStore(o = {}) {
       /** The same subscription in another session (`{ session }`): see `_start`'s retune. */
       unsub.retune = (o) => { if (!done) stop.retune(o) }
       /** (2026-12-01) The subscriber's layer was shown (false) or hidden (true): `_start`'s setHidden. */
-      unsub.setHidden = (h) => { if (!done) stop.setHidden(h) }
+      unsub.setHidden = (h, u = h) => { if (!done) stop.setHidden(h, u) }
       return unsub
     },
     getSnapshot: (key) => registry.getSnapshot(key),
@@ -445,7 +471,9 @@ export function getBarStore() {
       const r = _default?.registry
       if (!r) return null
       const st = r.stats()
-      return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols() }
+      // `held`: the bars no budget may drop (a chart or a pin on them); `ledger`: every bar by what holds it (registry.ledger)
+      return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols(), held: st.held,
+        ledger: _default?.ledger?.() ?? null }
     })
   }
   return _default
