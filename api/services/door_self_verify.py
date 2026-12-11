@@ -48,6 +48,10 @@ INTRADAY_CAP = 400
 #: repeated the false finding. A finding of these codes is kept only when a second run on the longer history agrees.
 SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat")
 CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
+#: (2026-12-11, data-fed) at most this many other symbols are read for one check (the chart's own fetch budget is
+#: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
+SUPPLY_MAX_KEYS = 8
+SUPPLY_LEAD = 60
 CONFIRM_INTRADAY_CAP = 1500
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
@@ -762,6 +766,21 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         guard = str((answer or {}).get("guard") or "")
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
+        supplied_keys: List[str] = []
+        needs = (answer or {}).get("needs")
+        if answer and not answer.get("ok") and isinstance(needs, list) and needs and len(needs) <= SUPPLY_MAX_KEYS:
+            # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
+            other = {}
+            for key in needs:
+                got = read_bars(str(key), tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
+                if len(got) >= 30:
+                    other[key] = dve.chart_bars(got)
+            if len(other) == len(needs):
+                supplied_keys = list(other)
+                answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf,
+                                  "cut": 0, "otherBars": other}) or answer
+            else:
+                return _skip(v, "supply-missing", ",".join(k for k in needs if k not in other)[:120])
         if not answer or not answer.get("ok"):
             # skipped by the engine: nothing checked, nothing said to the member (the reason is counted and traced)
             return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")
@@ -778,8 +797,12 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             longer = read_bars(sym, tf, confirm_cap(tf))
             again = None
             if len(longer) > len(rows):
+                extra = {}
+                if supplied_keys:
+                    extra["otherBars"] = {k: dve.chart_bars(read_bars(k, tf, len(longer) + SUPPLY_LEAD))
+                                          for k in supplied_keys}
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
-                                "rerunMs": 0})
+                                "rerunMs": 0, **extra})
                 if ans2 and ans2.get("ok"):
                     meta2, cols2 = ans2.get("meta") or {}, ans2.get("columns") or {}
                     again = run_checks(meta2, cols2, longer, intent_of(message), None)

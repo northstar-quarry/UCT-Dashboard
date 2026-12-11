@@ -22,7 +22,8 @@
 // is skipped by the engine (`runtime-lane`), and stays skipped here: nothing is said about its drawings.
 // ⛔ NEVER THROWS: a drawing question that fails is `drawings: null`, and the door then says nothing about drawings.
 /* global process */ // (a bare `node` process: the bundle's entry, never a browser module)
-import { answer as engineAnswer, DOOR_VERIFY_ID, metaOf } from '../../engine/doorVerify/doorVerifyEntry.js'
+import { answer as engineAnswer, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition } from '../../engine/doorVerify/doorVerifyEntry.js'
+import { fetchableOtherSymbols } from '../../engine/otherSymbols.js'
 import { computeHeadless } from '../../engine/headlessCompute.js'
 import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermission.js'
 import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKill.js'
@@ -162,6 +163,50 @@ function refusalOf(req, out) {
   }
 }
 
+// ⭐⭐ (2026-12-11, data-fed self-verify, the formula / Pine half) A BUILD THAT READS ANOTHER SYMBOL IS RUN TOO. The engine
+// entry runs a build on the chart's bars alone, so a read of SPY, a breadth series or a data series refused (`other-
+// symbol:*`) and the check skipped it: 62 of the 117 unverified formula patches in the 600 set A read only another
+// symbol. The chart fetches exactly `fetchableOtherSymbols(def)`; here those keys are named back to the server
+// (`needs`), which reads their bars from its store and asks again with them (`otherBars`), and the build is computed
+// by the chart's own `computeHeadless` with that supply.
+function definitionOf(req, where) {
+  if (req.lane === 'formula') {
+    return formulaDefinition(req.envelope, where, { working: req.working === undefined ? null : req.working, revision: req.revision })
+  }
+  return req.lane === 'pine' ? pineDefinition(req.source) : { skip: 'unknown-lane' }
+}
+
+function suppliedColumns(def, bars, where, otherBars) {
+  let out
+  try {
+    out = computeHeadless(def, bars, { tf: where.tf, symbol: { ticker: where.sym }, events: true, otherBars })
+  } catch (err) {
+    return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
+  }
+  if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
+  const columns = {}
+  for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
+  return { columns }
+}
+
+/** A build that reads other symbols: the keys it needs (no `otherBars` yet), or its run with them. null otherwise. */
+export function suppliedAnswer(req, out) {
+  try {
+    const where = { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D' }
+    const built = definitionOf(req, where)
+    if (!built || !built.definition) return null
+    const keys = fetchableOtherSymbols(built.definition)
+    if (!keys.length) return null
+    if (!req.otherBars || typeof req.otherBars !== 'object') return { ...out, needs: keys }
+    const bars = Array.isArray(req.bars) ? req.bars : []
+    const full = suppliedColumns(built.definition, bars, where, req.otherBars)
+    if (full.skip) return { ok: false, skip: `supplied:${full.skip}`, why: full.why }
+    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys }
+  } catch {
+    return null
+  }
+}
+
 /** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`. Never throws. */
 export function answer(req) {
   if (req && req.lane === 'pine' && req.runtimePermitted === true) {
@@ -176,6 +221,11 @@ export function answer(req) {
     return runtimeAnswer(req)
   }
   if (out && out.ok === false && out.skip === 'pine-refused' && req && req.lane === 'pine') return refusalOf(req, out)
+  if (out && out.ok === false && req && (req.lane === 'formula' || req.lane === 'pine')
+      && /^(other-symbol|request|sym)[:-]/.test(String(out.skip || ''))) {
+    const supplied = suppliedAnswer(req, out)
+    if (supplied) return supplied
+  }
   try {
     if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
     const bars = Array.isArray(req.bars) ? req.bars : []
