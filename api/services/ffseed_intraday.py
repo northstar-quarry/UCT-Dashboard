@@ -785,10 +785,12 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      depth: Optional[Dict[str, int]] = None,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
-                     now: Optional[float] = None) -> dict:
+                     now: Optional[float] = None, reread: Optional[Iterable[str]] = None) -> dict:
     """Bring every universe symbol's 5m / 15m / 30m / 60m for `asof` to completeness and record the proof.
     Never raises for a symbol. Returns the pass's stats; `requests` is the provider calls made, and
-    `skipped` (with nothing fetched and nothing proved) says why the pass could not run now."""
+    `skipped` (with nothing fetched and nothing proved) says why the pass could not run now.
+    `reread`: symbols whose request starts no later than the session before `asof` (late reports, ffseed_eth
+    `reread_symbols`, its default; `reread` counts them)."""
     fetch, derive, store = fetch or _fetch, derive or _derive, store or _store
     rev, last_ts, day_tail = rev or _store_rev, last_ts or _stored_last_ts, day_tail or _stored_day_tail
     seal_checked = seal_checked or _seal_checked
@@ -805,7 +807,12 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
-                "basis", "deepened", "absent", "thin")
+                "basis", "deepened", "absent", "thin", "reread")
+    if reread is None:
+        from api.services import ffseed_eth
+        reread = ffseed_eth.reread_symbols(asof)
+    again = frozenset(str(s).upper() for s in reread)
+    prev = onemin.prev_session(asof)
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
     now_ts = time.time() if now is None else float(now)
@@ -1014,6 +1021,11 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 frm = min(frm, held[1] + timedelta(days=1))
             elif deep_days.get(tf, 0) > 0 and asof - timedelta(days=deep_days[tf]) < frm:
                 frm = deep = asof - timedelta(days=deep_days[tf])
+        # LATE REPORTS (ffseed_eth `reread_symbols`): an extended-pack symbol's previous session is asked again, in
+        # this same request (the derived 30m / 60m follow: they are rebuilt over the days the 15m request asked for)
+        if sym in again and prev < frm:
+            frm = prev
+            bump(tf, "reread")
         checked = time.time()
         with lock:
             stats["requests"] += 1

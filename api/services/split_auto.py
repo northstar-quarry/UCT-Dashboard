@@ -26,7 +26,8 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     continues the day after; where that breaks (a gap of more than GAP_DAYS, or ODD_RUN days in a row that fit none)
     that day and all before it are left as stored.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
-W and M are judged by the repaired daily; what cannot be repaired is refused BY NAME, never skipped in silence.
+W and M are judged by the repaired daily (periods older than it as a daily older than the vendor's: `older`); what
+cannot be repaired is refused BY NAME, never skipped in silence.
 
 WHEN. 20:00 to 04:00 ET only, in two passes: the EVENING (from 20:00; the worker's packs wait for it, `finish_first`) and
 the MORNING (from 00:05: the splits of the new day). Every RETRY_S until every ticker is read. A finished one is checked
@@ -470,7 +471,14 @@ def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
     if old:
         close = {bars_fetch._wm_key_of(tf, int(b["t"])): float(b["c"]) for b in days}
         rows = [(_iso(ended[int(b["t"])]), int(b["t"]), float(b["c"])) for b in old]
-        f, proven, inferred = judge(rows, close, events)
+        # (review of #4743) periods OLDER than the daily, as a daily older than the vendor's: judged on the periods the
+        # daily holds, the ones before take the factor that continues them (`older`). SMU's 4 monthly rows of
+        # 2003-09..12 kept the whole ticker refused.
+        n = next((i for i, r in enumerate(rows) if r[1] in close), 0)
+        f, proven, inferred = judge(rows[n:], close, events)
+        if n:
+            f = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events) + list(f)
+            inferred += n
         facts.add(rows, f, proven, inferred)
         out = _scaled(old, f)
     short = None

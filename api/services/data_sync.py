@@ -1820,6 +1820,11 @@ _MERGE_ADD_SQL = (
 # ⛔ MORE VOLUME IS NOT ALWAYS MORE COMPLETE (2026-12-10): a bad print brings its own. Two kinds of row stay ours.
 #   * The snapshot's has our open and close and only a longer wick (`bars_vendor_check.wrong`'s rule): as likely a bad
 #     print the vendor still holds. The settle, whose spike repair follows it, has the last word.
+#   ⚠️ INTRADAY ONLY, by where it runs (review of #4734): both statements that carry it run only for an `interior`
+#     merge, i.e. `tf in _MERGE_INTRADAY_TFS` (`_merge_pair`). A D row and the W / M period IN PROGRESS are never
+#     corrected by a merge: their wick grows all day and must not be kept by this rule. A COMPLETED W / M row is
+#     (#4763, `_MERGE_PERIOD_CORRECT_SQL`), with its own copy of this rule: safe there, a completed period's wick no
+#     longer grows.
 #   * The spike repair changed it, or a bar inside it. It took the print's volume out with the wick, so the snapshot's
 #     always has more, and each pull put the print back. (The hour is taken as 60 minutes; the 09:00 and 15:30 bars are
 #     half of one, so a repair in the half after them keeps them too.)

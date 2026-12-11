@@ -174,6 +174,18 @@ def test_what_is_due_and_in_what_order(disk, monkeypatch):
     assert built == ["NEW", "REPORTED", "REPORTS", "OLDER", "OLD"] and r["due"] == 5
 
 
+def test_a_record_with_retired_source_figures_is_rebuilt_early(disk, monkeypatch):
+    _age("CLEAN", 1, estimates=[{"label": "Q4 2026", "source": "fmp/finnhub-consensus"}])
+    _age("YEST", 1, estimates=[{"label": "Q4 2026", "source": "fmp/yfinance-consensus"}])
+    _age("YQTR", 1, quarters=[q(2026, 2, 1, 5e9, report_date="2026-08-01", source="yfinance-statement")])
+    _age("YMETA", 1, meta={"actuals_source": "yfinance-statement"})
+    _age("JUST", 0.2, estimates=[{"label": "Q4 2026", "source": "fmp/yfinance-consensus"}])
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    r = ep.refresh_records(["CLEAN", "YEST", "YQTR", "YMETA", "JUST"], today=TODAY, sleep=lambda s: None)
+    assert sorted(built) == ["YEST", "YMETA", "YQTR"] and r["due"] == 3
+
+
 def test_the_companies_people_look_at_come_first(disk, monkeypatch):
     monkeypatch.setattr(ep, "_first", lambda: {"ZED"})
     built = []

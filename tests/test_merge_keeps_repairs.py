@@ -123,3 +123,29 @@ def test_every_statement_stays_a_seek(recorded):
         assert not any(re.match(r"SCAN\b", p) for p in plan), plan
         if recorded:
             assert any("spike_repaired_keys" in p or re.match(r"SEARCH (k|spike)", p) for p in plan), plan
+
+
+
+@pytest.mark.parametrize("tf, keys", [("D", (20261201, 20261202, 20261203, 20261204, 20261207)),
+                                      ("W", (20261109, 20261116, 20261123, 20261130, 20261207)),
+                                      ("M", (20260801, 20260901, 20261001, 20261101, 20261201))])
+def test_the_wick_rule_never_reaches_a_daily_bar_or_a_weekly_or_monthly_period_in_progress(tmp_path, tf, keys):
+    """(review of #4734) the rule is intraday: a D row and the W / M period IN PROGRESS (here the newest key) are never
+    corrected by a merge (only an `interior`, intraday, merge runs this correction; a COMPLETED W / M row has its own,
+    #4763, never the tail's), so a longer wick there is neither kept nor taken by it. Pinned: were a correction ever
+    widened to a D row or a period in progress, this fails and the rule must be limited in the SQL."""
+    local, snap = tmp_path / "bars.db", tmp_path / "delta.db"
+    for path, last in ((local, OURS), (snap, THEIRS)):
+        c = sqlite3.connect(path)
+        c.execute("CREATE TABLE ohlcv (ticker TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT NULL, o REAL, h REAL, "
+                  "l REAL, c REAL, v INTEGER, PRIMARY KEY (ticker, tf, ts))")
+        c.executemany("INSERT INTO ohlcv VALUES ('NVDA', ?, ?, ?, ?, ?, ?, ?)",
+                      [(tf, k, *OURS) for k in keys[:-1]] + [(tf, keys[-1], *last)])
+        c.commit()
+        c.close()
+    data_sync._merge_ohlcv_from(str(snap), local_db=str(local))
+    c = sqlite3.connect(local)
+    got = tuple(c.execute("SELECT o, h, l, c, v FROM ohlcv WHERE tf=? AND ts=?", (tf, keys[-1])).fetchone())
+    c.close()
+    assert got == OURS
+    assert tf not in data_sync._MERGE_INTRADAY_TFS
