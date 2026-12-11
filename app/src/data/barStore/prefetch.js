@@ -3583,13 +3583,15 @@ export function createPrefetch(o = {}) {
       // layers by Enter) ITS FRAME'S LAKE ROWS JOIN NOW, BEFORE ANY ORIGIN WAIT: an edge read the gate never held, which
       // made them wait for the text to hold and the origin's answer. The rows the view draws are then held while the member
       // still types (the early name and the flip read them: covers), and the join after the answer below finds them done.
-      if (originGate && typed === mine && S().lakePending?.(key)) _joinLake(key, null, ownFrame)
+      // (review of #4891) under the warm's own signal: a text typed through (a newer text, the gate cancelled) stops its pieces
+      if (originGate && typed === mine && S().lakePending?.(key)) _joinLake(key, ctl.signal, ownFrame)
       // ⭐ (2026-12-11, typed-switch requests on live production) THE ORIGIN ONCE THE TEXT HELD (`originGate`, SymbolSearch:
       // TYPED_ORIGIN_HOLD_MS still, or Enter): a prefix typed through gets the device's copy and the edge's pieces only
       if (originGate) {
         const ok = await originGate
         if (typed !== mine) return 'superseded'
-        if (ok !== true) return 'held'
+        // (review of #4891) the text moved on: what this warm started (its lake frame, its linked charts' asks) stops
+        if (ok !== true) { if (!mine.kept) ctl.abort(); return 'held' }
         mine.passed = true
       }
       // a copy behind the clock is asked even when its status says it is satisfied (ASK_AGAIN: no status is)

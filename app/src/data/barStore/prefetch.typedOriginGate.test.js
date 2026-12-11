@@ -134,13 +134,37 @@ describe('the typed warm asks the origin once its text held', () => {
     const seeded = []
     w.store.lakeCarries = () => true
     w.store.lakePending = () => true
-    w.store.lakeSeed = (key) => { seeded.push(key); return Promise.resolve(true) }
+    const sigs = []
+    w.store.lakeSeed = (key, opts) => { seeded.push(key); sigs.push(opts && opts.signal); return Promise.resolve(true) }
     const g = gate()
     w.pf.warmTypedSymbol('aa', '30', { originGate: g.promise })
     await tick(200)
     expect(barsOf(w, 'AA', '30'), 'NON-VACUITY: the gate still holds the origin').toEqual([])
-    expect(seeded.filter((k) => /^AA_30/.test(k)).length, 'the lake frame joined before the gate opened').toBeGreaterThan(0)
+    const i = seeded.findIndex((k) => /^AA_30/.test(k))
+    expect(i, 'the lake frame joined before the gate opened').toBeGreaterThanOrEqual(0)
+    // (review of #4891) under the typed warm's own signal: the gate cancelled (the text moved on) aborts it
+    const sig = sigs[i]
+    expect(sig && typeof sig.aborted === 'boolean', 'the seed carries a signal').toBe(true)
+    expect(sig.aborted).toBe(false)
     g.cancel()
     await tick(50)
+    expect(sig.aborted, 'the cancelled gate aborts the join').toBe(true)
+  })
+
+  it("G7 a newer text aborts the typed key's early lake join", async () => {
+    const w = await boot()
+    w.mem.memPut('AA', 'D', HELD)
+    w.mem.memPut('BB', 'D', HELD)
+    const sigs = {}
+    w.store.lakeCarries = () => true
+    w.store.lakePending = () => true
+    w.store.lakeSeed = (key, opts) => { if (!sigs[key]) sigs[key] = opts && opts.signal; return Promise.resolve(true) }
+    w.pf.warmTypedSymbol('aa', '30', { originGate: gate().promise })
+    await tick(200)
+    const k = Object.keys(sigs).find((x) => /^AA_30/.test(x))
+    expect(k, 'NON-VACUITY: AA joined').toBeTruthy()
+    w.pf.warmTypedSymbol('bb', '30', { originGate: gate().promise })   // the next text
+    await tick(50)
+    expect(sigs[k].aborted, "the newer text aborted AA's join").toBe(true)
   })
 })
