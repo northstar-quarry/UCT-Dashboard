@@ -98,7 +98,7 @@ export const FAMILIES = Object.freeze([
   },
   {
     id: 'request',
-    exact: ['pine:request'],
+    exact: ['pine:request', 'runtime:other-symbol-column'],
     prefix: ['runtime:request', 'other-symbol:', 'lower-tf:'],
     label: 'Data from another symbol or timeframe',
     why: 'This asks for prices from another symbol or timeframe that we cannot supply exactly yet, '
@@ -161,7 +161,7 @@ export const FAMILIES = Object.freeze([
   {
     id: 'state',
     exact: ['pine:state', 'pine:reassign', 'pine:history-ref', 'pine:live-bar-state', 'pine:na',
-      'runtime:conditional-history', 'runtime:varip', 'runtime:realtime-untold',
+      'runtime:conditional-history', 'runtime:varip', 'runtime:realtime-untold', 'runtime:isnew-newest',
       'runtime:input-state', 'runtime:function-global-state', 'runtime:chart-clock',
       'runtime:clock-zone', 'runtime:history-variable', 'runtime:history-function-local',
       'runtime:history-expression', 'runtime:history-dynamic-offset', 'runtime:na-test'],
