@@ -218,6 +218,7 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     key: `${estimate ? 'e' : 'q'}-${q.fiscal_year}-${q.fiscal_quarter}`,
     label: q.label || '—',
     estimate,
+    preliminary: !!q.preliminary,
     eps: epsIn(eps, ccy),
     epsNegative: typeof eps === 'number' && eps < 0,
     epsGrowth,
@@ -227,7 +228,7 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
     reaction: estimate ? null : moveCell(moves.get(q.label)),
-    accelerating: !estimate && growth !== 'qoq' && accelerating(q, t),
+    accelerating: !estimate && !q.preliminary && growth !== 'qoq' && accelerating(q, t),
     // A result opens into actual against estimate; an estimate into who expects what.
     expandable: !estimate || hasRange(q),
     source: q,
@@ -309,12 +310,15 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
     return rows
   }
 
-  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b))
+  const { flash } = intel
+  // The newswire's quarter is the latest result until the record has it, so it is no longer expected.
+  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b)).filter(q => !flash || at(q) !== at(flash))
   const rep = intel.quarters || []
   const ctx = {
     ccy: quartersCurrency(intel), growth, t: timeline(intel),
     moves: new Map((intel.reaction?.events || []).filter(Boolean).map(e => [e.quarter, e.reaction_pct])),
   }
+  if (flash) rows.push(quarterRow(flash, { ...ctx, estimate: false }))
   rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: false })))
   if (est.length) {
     rows.push(section('Estimates'))
@@ -524,6 +528,9 @@ export function expansionModel(q, ccy = null) {
   if (reported) facts.push({ k: 'Reported', v: reported })
 
   const notes = []
+  if (q.preliminary) {
+    notes.push('Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
+  }
   if (q.eps_yoy_note === 'basis_differs') {
     notes.push('The year-ago EPS is on a different basis (GAAP against adjusted), so no growth rate is shown.')
   }

@@ -617,3 +617,18 @@ describe('the facts beside a number', () => {
     expect(f({ eps_25_quarters: 1 }).some(x => x.label.includes('25%'))).toBe(false)
   })
 })
+
+describe('a result only the newswire has', () => {
+  const flash = quarter(2027, 1, { preliminary: true, eps_actual: 3.3 })
+  const intel = { quarters: [quarter(2026, 4)], estimates: [estimate(2027, 1), estimate(2027, 2)], flash }
+  it('is the first row, and its estimate is no longer expected', () => {
+    const rows = buildRows(intel).filter(r => r.kind === 'row')
+    expect(rows.map(r => [r.label, r.estimate, r.preliminary])).toEqual([
+      ['FY2027 Q1', false, true], ['FY2026 Q4', false, false], ['FY2027 Q2', true, false]])
+    expect(rows[0].eps).toBe('$3.30')
+  })
+  it('says it is preliminary when opened', () => {
+    expect(expansionModel(flash).notes[0]).toMatch(/^Preliminary/)
+    expect(expansionModel(quarter(2026, 4)).notes.join()).not.toMatch(/Preliminary/)
+  })
+})
