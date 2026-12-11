@@ -27,6 +27,7 @@ import { STYLE, PROJ_MAX_BARS } from './chartIqPlan'
 import { ChartIqPlanCard, ChartIqNowChip } from './ChartIqPlanCard'
 import ChartIqMarkCard from './ChartIqMarkCard'
 import { findMark } from './chartIqMarkAlert'
+import { LIGHT_THEME, chartIsLight, paneColor, relightPlan } from './chartIqLight'
 
 const TH = STYLE.theme
 const FONT = TH.label_px                      // 11
@@ -216,9 +217,9 @@ function fitTo(series, price, paneH) {
 
 /** One glyph (VISUAL.md section 4): candle triangles (7 px; a pending / now candle hollow with a white ring), cycle dots
  * (hollow when undercut), setup / catalyst diamonds. */
-function Glyph({ g, x, y, color, outline, outlineWidth, size = 7, r = 3, hollow = false }) {
+function Glyph({ g, x, y, color, outline, outlineWidth, size = 7, r = 3, hollow = false, pane = TH.pane }) {
   const h = size / 2
-  const fill = hollow ? TH.pane : color
+  const fill = hollow ? pane : color
   const stroke = outline ? { stroke: outline, strokeWidth: outlineWidth || 1 } : hollow ? { stroke: color, strokeWidth: 1.2 } : {}
   if (g === 'down') return <path d={`M ${x} ${y + h} L ${x - h} ${y - h} L ${x + h} ${y - h} Z`} fill={fill} {...stroke} />
   if (g === 'up') return <path d={`M ${x} ${y - h} L ${x - h} ${y + h} L ${x + h} ${y + h} Z`} fill={fill} {...stroke} />
@@ -308,7 +309,12 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
   if (!chart || !series || !plan || !size.width) return null
   const W = size.width
   const phone = W <= PHONE_W
-  const P = typeof plan.variant === 'function' ? plan.variant({ phone, log: isLogScale(series) }) : plan
+  const P0 = typeof plan.variant === 'function' ? plan.variant({ phone, log: isLogScale(series) }) : plan
+  // a LIGHT chart background (chart settings): the palette's light twins, the light theme constants, the zones multiplied
+  // instead of screened (chartIqLight.js). Dark, or unknown, is the default look.
+  const light = chartIsLight(chart)
+  const P = light ? relightPlan(P0) : P0
+  const th = light ? { ...TH, ...LIGHT_THEME, pane: paneColor(chart) || LIGHT_THEME.pane } : TH
   const tx = (t) => { try { return t == null ? null : chart.timeScale().timeToCoordinate(t) } catch { return null } }
   const paneH = (() => {
     try { const pn = series.getPane && series.getPane(); const h = pn && pn.getHeight && pn.getHeight()
@@ -567,14 +573,15 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
 
   const text = (key, x, y, color, s, anchor = 'start', extra = {}) => (
     <text key={key} x={x} y={y} fill={color} fontSize={FONT} fontFamily={FAMILY} textAnchor={anchor}
-      style={{ paintOrder: 'stroke', stroke: HALO, strokeWidth: 3, strokeLinejoin: 'round', pointerEvents: 'none' }} {...extra}>{s}</text>
+      style={{ paintOrder: 'stroke', stroke: light ? th.halo : HALO, strokeWidth: 3, strokeLinejoin: 'round', pointerEvents: 'none' }} {...extra}>{s}</text>
   )
   const pinMark = pin ? findMark(P, pin.id) : null          // null when the pinned mark left the plan: the card closes
   const svgStyle = { position: 'absolute', top: 0, left: 0, pointerEvents: 'none', overflow: 'hidden' }
   return (
     <>
       {/* ZONE layer: behind-the-candles look via screen blending (the dark pane lifts, candle colours stay) */}
-      <svg data-testid="chart-iq-zones" width={W} height={size.height} style={{ ...svgStyle, zIndex: 4, mixBlendMode: 'screen' }}>
+      <svg data-testid="chart-iq-zones" width={W} height={size.height} data-blend={light ? 'multiply' : 'screen'}
+        style={{ ...svgStyle, zIndex: 4, mixBlendMode: light ? 'multiply' : 'screen' }}>
         <defs><clipPath id={`${clipId}-z`}><rect x={0} y={0} width={W} height={paneH} /></clipPath></defs>
         {bands.map((o) => (o && !o.b.geomHidden ? (
           <g key={`z${o.b.id}`} data-chart-iq-zone={o.b.kind} clipPath={clipZ}>
@@ -649,13 +656,13 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
         {bands.map((o) => (o && o.ev && !o.b.geomHidden ? (
           <g key={`ev${o.b.id}`} data-chart-iq-event={o.ev.text} pointerEvents="all" {...hoverProps(o.b.hover, o.b.color, o.b.id)}>
             <circle cx={o.ev.x} cy={o.ev.y} r={HIT} fill="transparent" />
-            <Glyph g={o.ev.at === 'low' ? 'down' : 'up'} x={o.ev.x} y={o.ev.y} color={o.b.color} size={7} />
+            <Glyph g={o.ev.at === 'low' ? 'down' : 'up'} x={o.ev.x} y={o.ev.y} color={o.b.color} size={7} pane={th.pane} />
           </g>
         ) : null))}
         {markers.map((o) => (o ? (
           <g key={o.m.id} data-chart-iq-marker={o.m.kind} data-mark-id={o.m.id} pointerEvents="all" {...hoverProps(o.m.hover, o.m.color, o.m.id)}>
             <circle cx={o.x} cy={o.y} r={HIT} fill="transparent" />
-            <Glyph g={o.m.glyph} x={o.x} y={o.y} color={o.m.color} outline={o.m.outline} outlineWidth={o.m.outlineWidth}
+            <Glyph g={o.m.glyph} x={o.x} y={o.y} color={o.m.color} outline={o.m.outline} outlineWidth={o.m.outlineWidth} pane={th.pane}
               size={o.m.size || 7} r={o.m.r || 3} hollow={o.m.hollow} />
           </g>
         ) : null))}
@@ -670,8 +677,8 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
             <g key={t.id} data-chart-iq-tag={t.role} data-pinned={r.pinned || undefined} pointerEvents="all" {...fit}>
               {r.moved && !r.pinned && raw != null ? <line x1={x} y1={r.y} x2={x - 8} y2={raw} stroke={t.color} strokeWidth={0.75} /> : null}
               <rect x={x} y={r.y - 8.5} width={w} height={STYLE.tag.h_px} rx={2}
-                fill={t.filled ? t.color : TH.pane} stroke={t.color} strokeWidth={1} />
-              <text x={x + 5} y={r.y + 4} fill={t.filled ? STYLE.tag.text_dark : t.color} fontSize={TAG_FONT} fontWeight={600} fontFamily={FAMILY}
+                fill={t.filled ? t.color : th.pane} stroke={t.color} strokeWidth={1} />
+              <text x={x + 5} y={r.y + 4} fill={t.filled ? (light ? STYLE.tag.text_light : STYLE.tag.text_dark) : t.color} fontSize={TAG_FONT} fontWeight={600} fontFamily={FAMILY}
                 style={{ fontVariantNumeric: 'tabular-nums' }}>{label}</text>
               {r.pinned ? <title>{`${t.full}: click to bring it into view`}</title> : null}
             </g>
@@ -685,7 +692,7 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
           const x0 = L.anchor === 'end' ? L.x - tw : L.anchor === 'middle' ? L.x - tw / 2 : L.x - 5
           return (
             <g key={`l${w.id}`} data-chart-iq-chip={w.id} pointerEvents="none">
-              <rect x={x0} y={L.y - FONT - 1} width={tw} height={FONT + 6} rx={3} fill={TH.chip_bg} fillOpacity={TH.chip_alpha}
+              <rect x={x0} y={L.y - FONT - 1} width={tw} height={FONT + 6} rx={3} fill={th.chip_bg} fillOpacity={th.chip_alpha}
                 stroke={w.color} strokeWidth={0.9} />
               <text x={x0 + 5} y={L.y + 1} fill={w.color} fontSize={FONT} fontFamily={FAMILY} data-chart-iq-label={w.id}>{w.text}</text>
             </g>
