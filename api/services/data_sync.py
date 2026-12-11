@@ -1945,6 +1945,41 @@ def _ensure_spike_keys(conn) -> None:
                  "CREATE TEMP TABLE _spike_keys (ticker TEXT, tf TEXT, ts INTEGER, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
 
 
+# ⭐ A COMPLETED W/M PERIOD IS CORRECTED TOO (2026-12-11). Only the intraday tfs were ever `interior`, so a W/M row
+# that first arrived partial (RVTY's week of 11-27 stored as its 11-23 daily row: 970,620 of 3,344,077 shares) stayed
+# frozen on this pod for good, and every read rebuilt it from the daily or redrew it on revalidation. The snapshot's row
+# replaces ours only when ALL of these hold:
+#   * the period is COMPLETE: our store holds a later period (`ts < MAX`; the tail in progress keeps the forward rule);
+#   * it is one of the last `_MERGE_PERIOD_BACK` periods (the serve path's own reach, bars_fetch `_WM_BACK_PERIODS`);
+#   * theirs has MORE volume AND its range CONTAINS ours AND the same open (within `_MERGE_BASIS_TOL`): more of the same
+#     trading. ⛔ A row on another price basis never wins: a split moves every price by its ratio, so the opens differ
+#     and one of the bounds falls outside ours; and no declared split (cache only) may sit near the window at all;
+#   * not a longer wick on our open and close (`_MERGE_OURS_SQL`'s bad-print rule; its spike-repair half is intraday
+#     only), and a possible bar.
+_MERGE_PERIOD_TFS = ("W", "M")
+_MERGE_PERIOD_BACK = {"W": 8, "M": 3}
+_MERGE_PERIOD_CORRECT_SQL = (
+    "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s JOIN main.ohlcv m "
+    "ON m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts WHERE s.ticker=? AND s.tf=? AND s.ts >= ? AND s.ts < ? "
+    "AND COALESCE(s.v,0) > COALESCE(m.v,0) AND s.h >= m.h AND s.l <= m.l AND ABS(s.o - m.o) <= ? * m.o "
+    "AND NOT COALESCE(ROUND(s.o,4) = ROUND(m.o,4) AND ROUND(s.c,4) = ROUND(m.c,4) "
+    "AND (ROUND(s.h,4) > ROUND(m.h,4) OR ROUND(s.l,4) < ROUND(m.l,4)), 0) AND " + _MERGE_VALID_SQL
+)
+
+
+def _merge_period_candidates(conn, ticker: str, tf: str, mx: int) -> list:
+    """The snapshot rows that replace a COMPLETED W/M row of ours (rules above), as (ticker, tf, ts, o, h, l, c, v)."""
+    lo = int(mx)
+    for _ in range(_MERGE_PERIOD_BACK[tf]):
+        lo = _period_before(tf, lo)
+    if not lo:
+        return []
+    s = str(lo)
+    if _merge_split_near(ticker, int(_dt.datetime(int(s[:4]), int(s[4:6]), int(s[6:]), tzinfo=_ET).timestamp())):
+        return []
+    return conn.execute(_MERGE_PERIOD_CORRECT_SQL, (ticker, tf, lo, int(mx), _MERGE_BASIS_TOL)).fetchall()
+
+
 def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     """Merge ONE (ticker, tf). Returns (rows added, rows corrected). Runs inside the
     caller's transaction; every statement is a primary-key range seek."""
@@ -1987,6 +2022,12 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
         hk = _bs._history_keys(conn, tf, cand) if cand else {}
         history = bool(hk)
         changed_from = min(hk.values()) if hk else None
+    period_cand = _merge_period_candidates(conn, ticker, tf, mx) if tf in _MERGE_PERIOD_TFS else []
+    if period_cand:                                      # (W/M are never `interior`: no earlier change to join)
+        from api.services import bars_sqlite as _bs
+        hk = _bs._history_keys(conn, tf, period_cand)
+        history = bool(hk)
+        changed_from = min(hk.values()) if hk else None
     # D1: a history change this merge makes takes the WORKER's number when that RISES above what this pod
     # serves now (read before the writes); then every pod that merges the same delta carries the same number.
     shipped = _shipped_hrev(conn, ticker, tf) if history else None
@@ -2001,6 +2042,11 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
         before = conn.total_changes
         conn.execute(_MERGE_CORRECT_SQL, (ticker, tf, floor))
         corrected = conn.total_changes - before
+    if period_cand:
+        before = conn.total_changes
+        conn.executemany("INSERT OR REPLACE INTO main.ohlcv (ticker,tf,ts,o,h,l,c,v) VALUES (?,?,?,?,?,?,?,?)",
+                         period_cand)
+        corrected += conn.total_changes - before
     if added or corrected:
         if shipped is not None:
             from api.services import bars_sqlite as _bs
