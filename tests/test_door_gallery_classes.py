@@ -88,3 +88,16 @@ def test_THE_GALLERY_PROMPTS_say_what_they_mean():
     avwap = entries["anchored-vwap-earnings"]["prompt"]
     assert "one anchored VWAP line" in avwap and "does not restart at older reports" in avwap
     assert "anchor it once at the single largest-volume bar" in avwap
+
+
+def test_THE_LINT_a_latch_set_to_1_is_a_latch_and_a_latest_only_read_is_not():
+    """(gallery blind grade 3b30ab) the JavaScript `if (d !== null && !s.earn) { s.earn = 1 ... }` is the first-event
+    latch; on the latest-only read (EV-FRL-D0) its first known bar IS the latest report, the house anchor"""
+    js = "compute(bar){ const s = bar.state; const d = bar.data('EV-FRD-D0'); if (d !== null && !s.earn) { s.earn = 1 } }"
+    assert [x.code for x in door_lints.lints("js", js, AVWAP_WORDS)] == ["first-event-latch"]
+    assert door_lints.lints("js", js.replace("EV-FRD-D0", "EV-FRL-D0"), AVWAP_WORDS) == []
+
+
+def test_THE_RULE_a_restart_needs_its_start_condition_again():
+    r = rules.STAGE_REENTRY_RULE
+    assert "must happen AGAIN after the failure" in r and "never a low or an arming left over" in r

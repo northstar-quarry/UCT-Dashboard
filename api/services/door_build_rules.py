@@ -175,7 +175,9 @@ STAGE_ORDER_RULE = (
 STAGE_REENTRY_RULE = (
     "AFTER A FAILURE A STATE MACHINE RETURNS TO ITS START STAGE and must pass every stage again in order: no stage is "
     "re-entered except through the stage the member named before it (after a failure, a new rally start comes before "
-    "a follow-through can confirm again). Keep the stage in ONE value and gate each transition on its predecessor.")
+    "a follow-through can confirm again). The START stage's own condition must happen AGAIN after the failure (a NEW "
+    "20-bar low after the red flip, never a low or an arming left over from before it), so clear every armed flag and "
+    "anchor on the failure bar. Keep the stage in ONE value and gate each transition on its predecessor.")
 #: (2026-12-11, gallery market-direction-ftd graded 58) "Using SPY daily bars" was read at the chart's own timeframe
 #: (`request.security("SPY", timeframe.period, ...)`) under a reply that said "SPY's own daily bars"
 OTHER_SYMBOL_TF_RULE = (
