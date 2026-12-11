@@ -268,3 +268,27 @@ def test_on_a_real_store_a_split_two_sessions_back_writes_nothing_before_it(stor
     st = fi.eth_catchup(ASOF, ["SPLU"], fetch=lambda s, tf, f, t: answer, split_listed=lambda *a: True,
                         n_workers=1, per_min=0)
     assert st["basis"] == 1 and {d: _held(sq, "SPLU", "15", d) for d in (D8, D9, ASOF)} == sq2_before
+
+
+# ---- review of #4765, the LOWs --------------------------------------------------------------------------------------
+
+def test_a_split_only_fmp_lists_skips_the_symbol_too(monkeypatch):
+    from api.services import split_known
+    monkeypatch.setattr(split_known, "known", lambda sym: {"listed": [], "at": 0.0,
+                                                           "meta": {"splits": [("2026-12-09", 0.5)], "spinoffs": []}})
+    assert fi.split_in_window("FMPONLY", date(2026, 9, 1), ASOF)
+    monkeypatch.setattr(split_known, "known", lambda sym: {"listed": [], "meta": None, "at": 0.0})
+    assert not fi.split_in_window("NONE", date(2026, 9, 1), ASOF)
+
+
+def test_a_session_whose_15m_is_written_and_5m_refused_is_counted():
+    D9 = date(2026, 12, 9)
+
+    def fetch(sym, tf, f, t):
+        return _rows([et(d, 15, 45 if tf == "15" else 55) for d in (D9, ASOF)] + [et(d, 17, 0) for d in (D9, ASOF)])
+
+    def stored_open(sym, tf, t):
+        return 20.0 if (tf == "5" and t == et(D9, 15, 55)) else 10.0       # the 5m of 12-09 on another basis
+    st = fi.eth_catchup(ASOF, ["X"], fetch=fetch, store=lambda s, tf, r, c: len(r), derive=lambda *a: [],
+                        stored_open=stored_open, split_listed=lambda *a: False, n_workers=1, per_min=0)
+    assert st["only_15m"] == 1 and st["sessions_refused"] == 1
