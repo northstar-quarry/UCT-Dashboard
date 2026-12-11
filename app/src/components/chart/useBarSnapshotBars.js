@@ -1019,11 +1019,14 @@ export function useBarSnapshotBars({
   // A revalidate is a KICK of the key's single slot (≤ 1 request per key). A payload handed in
   // (the frozen-chart watchdog's own full fetch) is NOT merged here: the store's next answer
   // is the one merge path (reducer), so the kick is what heals it.
-  const mutate = useLatestCallback(() => {
+  const _revalidate = (how) => {
     _setCutGaveUpKey(null)   // (#3034) a retry of a cut short waits its own CUT_SHORT_GIVE_UP_MS again
-    if (key) { try { store.network.kick(key) } catch { /* not subscribed yet */ } }
+    if (key) { try { if (how) store.network.kick(key, how); else store.network.kick(key) } catch { /* not subscribed yet */ } }
     return Promise.resolve(undefined)
-  })
+  }
+  const mutate = useLatestCallback(() => _revalidate())
+  // the member's Retry: a request out too long is not waited for again (network STALE_ASK_MS)
+  const retry = useLatestCallback(() => _revalidate({ again: true }))
   barsMutateRef.current = mutate
   const isValidating = key ? store.network.inflight(key) > 0 : false
   const _histMutateRef = useRef(null)
@@ -1266,7 +1269,7 @@ export function useBarSnapshotBars({
   }, [sym, backgroundWarm])  // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
-    bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data, error, mutate, retry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
