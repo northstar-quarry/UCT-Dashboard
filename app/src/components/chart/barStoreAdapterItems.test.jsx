@@ -107,8 +107,9 @@ describe('P3-S1 adapter item 1 — typed stale-answer', () => {
     // (2026-11-23, review of #2624 2d) the call also carries the linked charts' timeframes, as an options argument
     // (2026-11-27, review of #2934 B1) the store's call also carries the view's cover page: `{ alsoTfs, cover }`; the
     // ternary is split over lines. Comments are stripped so a quoted call in prose can never satisfy the rail.
+    // (2026-12-11, #4794) ...and the typed text's origin gate (`originGate`): the warm's origin asks wait for the text to hold
     const code = pane.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
-    expect(code).toMatch(/BARSTORE\s*\?\s*storeWarmTypedSymbol\(s, effectiveTf, \{ alsoTfs: typedTfsRef\.current(, cover)?, viewWindow: _typedViewWindow\(paintMemberRef\.current, effectiveTf\), showExtended: extOnRef\.current \}\)\s*:\s*legacyWarmTypedSymbol\(s, effectiveTf(, \{ alsoTfs: typedTfsRef\.current \})?\)/)
+    expect(code).toMatch(/BARSTORE\s*\?\s*storeWarmTypedSymbol\(s, effectiveTf, \{ alsoTfs: typedTfsRef\.current(, cover)?, viewWindow: _typedViewWindow\(paintMemberRef\.current, effectiveTf\), showExtended: extOnRef\.current(, originGate)? \}\)\s*:\s*legacyWarmTypedSymbol\(s, effectiveTf(, \{ alsoTfs: typedTfsRef\.current \})?\)/)
   })
 })
 
