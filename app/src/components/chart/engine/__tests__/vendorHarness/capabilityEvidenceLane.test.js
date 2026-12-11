@@ -195,6 +195,10 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // the run and takes it ("cost-route:surface" was the only thing holding it on the host lane). Both lanes graded it
 // INCONCLUSIVE before; the runtime-on grade on that PR's run is in its results comment.
 
+// ⭐ syminfo-type (ENGINE NUMBER PENDING, feat/time-session-iana-zone) re-pinned 44 rows, lane `null` -> `host`: every
+// `rs-syminfo-industry-*` capture (Q-RS4's probe prints `TYPE=<syminfo.type>`), refused `pine:builtin` on the unserved
+// roster before; `syminfo.type` is a symbol-scoped name now, settled by witnessed instrument class. Populations
+// re-derived (`capability_admission.populations_of`).
 describe('WS-I Part 2 — the reach run records the lanes the door itself answers', () => {
   // ⭐⭐ THE MEMBER'S DOOR, EXACTLY (GATE-BLIND follow-up (a), 2026-11-19): the allowlist EMPTY, capability admission
   // ON (each script's verdict latched admitted below) and the host lane's KNOWN-DIVERGENCE LIST APPLIED, as the
