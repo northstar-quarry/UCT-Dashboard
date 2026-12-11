@@ -280,9 +280,14 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
     return out, proven, len(old) - proven
 
 
-def older(rows: Sequence, after: tuple, events: Sequence) -> list:
+def older(rows: Sequence, after: tuple, events: Sequence, wide_only: bool = False) -> list:
     """[the factor of each row] of the `rows` [(session iso, key, close)] (oldest first) older than the vendor's first, the
-    row `after` them being (session iso, close, factor): see "A DAILY OLDER THAN THE VENDOR'S". 1.0 = left as stored."""
+    row `after` them being (session iso, close, factor): see "A DAILY OLDER THAN THE VENDOR'S". 1.0 = left as stored.
+
+    `wide_only` (W and M, review of #4756): a step is taken only under the wide-move rule (the best factor within WILD
+    and the next at least WILD further), and the first row that is not ends the chain, it and all before it left as
+    stored (no stray row takes the period after's factor). A month moves far more than a day: one real -50% month makes
+    a wrong 2-for-1 fit as well as the right 1.0 does."""
     from api.services import split_heal_rows as shr
     out = [1.0] * len(rows)
     day, ref, last = date.fromisoformat(after[0]), after[1] / after[2], after[2]
@@ -294,10 +299,13 @@ def older(rows: Sequence, after: tuple, events: Sequence) -> list:
         day = date.fromisoformat(s)
         d = sorted((abs(math.log(c / f / ref)), f) for f in {float(f"{f:.10g}") for f in shr.candidates(s, events)})
         apart = d[1][0] - d[0][0]                          # (always two: these days are before a split)
-        if d[0][0] <= NEAR and apart >= CLEAR or d[0][0] <= WILD <= apart:
+        wide = d[0][0] <= WILD <= apart
+        if wide or (not wide_only and d[0][0] <= NEAR and apart >= CLEAR):
             out[i] = last = d[0][1]
             ref, odd = c / last, 0
             continue
+        if wide_only:
+            break
         odd += 1
         if odd >= ODD_RUN:
             out[i:i + odd] = [1.0] * odd                   # this one and the odd ones after it
@@ -477,7 +485,7 @@ def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
         n = next((i for i, r in enumerate(rows) if r[1] in close), 0)
         f, proven, inferred = judge(rows[n:], close, events)
         if n:
-            f = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events) + list(f)
+            f = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events, wide_only=True) + list(f)
             inferred += n
         facts.add(rows, f, proven, inferred)
         out = _scaled(old, f)

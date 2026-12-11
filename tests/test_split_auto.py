@@ -1142,3 +1142,17 @@ def test_the_nightly_build_waits_before_its_first_pass(monkeypatch):
     with pytest.raises(Done):
         ffseed.nightly(date(2026, 11, 24))
     assert order == ["wait", "pass"]
+
+
+def test_a_weekly_or_monthly_step_is_taken_only_under_the_wide_move_rule():
+    """(review of #4756) a month moves far more than a day: one real -50% month makes a wrong 2-for-1 fit."""
+    two = ((EX.isoformat(), 0.5),)
+    n = 3
+    at = date(2026, 6, 1)
+    rows = [((at - timedelta(days=30 * (n - i))).isoformat(), i, 5.0) for i in range(n)]
+    assert sa.older(rows, (at.isoformat(), 5.0, 0.5), list(two)) == [0.5] * 3          # a day's rule takes it
+    assert sa.older(rows, (at.isoformat(), 5.0, 0.5), list(two), wide_only=True) == [1.0] * 3
+    rows6 = [(s, k, 5.0) for s, k, _c in rows]
+    assert sa.older(rows6, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [r_] * 3   # 1-for-6: wide
+    mixed = [rows6[0], (rows6[1][0], 1, 12.2), rows6[2]]                                 # a month that fits neither...
+    assert sa.older(mixed, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [1.0, 1.0, r_]   # ...ends it
