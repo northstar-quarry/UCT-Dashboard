@@ -1,5 +1,5 @@
 {
-  "fingerprint": "tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
-  "posted_at": "2026-12-11T00:18:42.932786+00:00",
+  "fingerprint": "service:terminal-next-monitor=running 8b8a0aafd9, which is NOT on master: a rollback or a hand deploy of other code|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
+  "posted_at": "2026-12-11T01:29:18.886915+00:00",
   "reason": "new stuck item"
 }
