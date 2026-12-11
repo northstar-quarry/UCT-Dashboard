@@ -2394,7 +2394,14 @@ export function createPrefetch(o = {}) {
   function recheckTail(sym, tf, { showExtended, viewWindow = null, signal = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return Promise.resolve(null)
-    return Promise.resolve().then(() => S().network?.fetchOnce?.(key, { priority: 'visible', session: session(showExtended), signal, newest: true })).catch(() => null)
+    // TERM-033: a failed ask is logged with its cause and resolves null. Its answer is never read (the switch's own rule
+    // decides at its next look, and the hang guard stands), so the null only ends the wait: it never says "no newer bar".
+    // An ABORT is not a failure (a member switching fast aborts these routinely): null, and nothing logged.
+    return Promise.resolve().then(() => S().network?.fetchOnce?.(key, { priority: 'visible', session: session(showExtended), signal, newest: true })).catch((e) => {
+      if (e?.name === 'AbortError' || signal?.aborted) return null
+      try { console.warn(`[bars] recheckTail ${key}: the tail could not be asked again (${e?.message || 'error'}); the switch keeps its own rule`) } catch { /* diagnostics only */ }
+      return null
+    })
   }
   /**
    * Does the name trade in EVERY bar: are all the ACTIVE_BARS buckets before `missing` (a bucket's start, unix s) held? Only
