@@ -2381,15 +2381,15 @@ def building() -> bool:
     return _building.is_set()
 
 
-def nightly(asof: date, *, forced: bool = False) -> dict:
+def nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None) -> dict:
     _building.set()
     try:
-        return _nightly(asof, forced=forced)
+        return _nightly(asof, forced=forced, **({"now": now} if now is not None else {}))
     finally:
         _building.clear()
 
 
-def _nightly(asof: date, *, forced: bool = False) -> dict:
+def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None) -> dict:
     """One session's build: the long-tail 1m pass, the intraday completion pass (5m / 15m fetched,
     30m / 60m derived: `ffseed_intraday`), the build and publish, the marker, then the 1m retention.
     Neither pass nor the retention can stop a publish: what the intraday pass did not prove complete is
@@ -2402,7 +2402,8 @@ def _nightly(asof: date, *, forced: bool = False) -> dict:
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():
         try:
-            onemin.run_pass(asof)
+            # the build's own pass: never past FFSEED_1M_BUILD_BY_MIN on the as-of evening (ffseed_onemin.run_pass)
+            onemin.run_pass(asof, now=now, build=True)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] 1m backfill failed (building with what the store has)")
     if intraday.enabled():
@@ -2478,7 +2479,7 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
         log.exception("[ffseed] the no_provider_data withdrawal failed (retried next tick)")
     forced = forced_rebuild_due(now)
     if forced is not None:
-        m = nightly(forced, forced=True)
+        m = nightly(forced, forced=True, now=now)
         _write_forced(force_token(os.environ.get("FFSEED_FORCE_ASOF", ""), forced))
         if m.get("refused"):
             from api.services import ffseed_intraday as intraday
@@ -2496,7 +2497,7 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
                         "date (%s); %s", forced, sorted(m["refused"]), _forced_path(), then)
         return m
     if should_build(now):
-        return nightly(last_closed_session(now, after_min=BUILD_AFTER_MIN))
+        return nightly(last_closed_session(now, after_min=BUILD_AFTER_MIN), now=now)
     retry = gated_retry_due(now)
     if retry is not None:
         return retry_gated(retry, now)
