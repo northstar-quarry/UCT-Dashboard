@@ -24,6 +24,10 @@ LANES = ("formula", "js", "script")
                             "applies EVERY change the member lists")),
     ("COMPARISON_OUTPUT_RULE", ("ITS OWN OUTPUT", "builds the comparison itself", "on the symbol the member named",
                                 "Never draw only X and Y")),
+    # (class #10, a statistic built as a snapshot or a proxy)
+    ("ROLLING_STAT_RULE", ("COMPUTED ON THE CHART, NEVER READ AS A SNAPSHOT", "over a window SETTING",
+                           "over the variance of the benchmark's returns over N", "never a multiplier capped at 100",
+                           "on the first bar shown", "never from a market-wide series")),
 ])
 def test_THE_RULE_reaches_every_lane(name, phrases):
     r = getattr(rules, name)

@@ -527,6 +527,22 @@ JS_HANDOFF_RULE = (
 ONLY_IN["formula"] += (FORMULA_HANDOFF_RULE,)   # (2026-12-11) 1,200 set A class #9
 ONLY_IN["js"] = ONLY_IN.get("js", ()) + (JS_HANDOFF_RULE,)
 
+#: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #10 "named definitions built as proxies", 20 FAIL items) the statistic
+#: kind of proxy: relative_strength-015 a nightly screener beta for "rolling beta over an editable window",
+#: multi_part-028 "normalised 0-100" as a multiplier capped at 100, relative_strength-011 "normalised" RS as a 252-bar
+#: change instead of rebased, relative_strength-028 a short published ratio for two served symbols, volume-010 a
+#: per-stock up/down volume ratio from market-wide breadth volume. (`HELD_SERIES_RULE` still reads a series the
+#: member names by UCT's name.)
+ROLLING_STAT_RULE = (
+    "A STATISTIC OVER A WINDOW IS COMPUTED ON THE CHART, NEVER READ AS A SNAPSHOT: a rolling beta, correlation, "
+    "z-score or percentile is computed from its inputs over a window SETTING (beta = the covariance of the stock's and "
+    "the benchmark's bar returns over N, over the variance of the benchmark's returns over N), unless the member names "
+    "UCT's own served series. A ratio of two symbols is built from their own bars. NORMALISED 0 TO 100 is the value's "
+    "place in its N-bar range (or its percent rank), never a multiplier capped at 100; REBASED (to 100, or \"from the "
+    "start\") is the value over its value on the first bar shown, or on a start-date setting, times 100. A per-stock "
+    "figure (its up and down volume) is read from the stock's own bars, never from a market-wide series.")
+RULES += (ROLLING_STAT_RULE,)   # (2026-12-11) 1,200 set A class #10
+
 
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""

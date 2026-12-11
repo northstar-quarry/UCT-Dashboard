@@ -57,6 +57,14 @@
       "from": "ONLY_IN[\"js\"] = ONLY_IN.get(\"js\", ()) + (JS_HANDOFF_RULE,)",
       "to": "RULES += (JS_HANDOFF_RULE,)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SC-8",
+      "mutant": "the rolling-statistic rule leaves the block",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (ROLLING_STAT_RULE,)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
     }
   ]
 }
