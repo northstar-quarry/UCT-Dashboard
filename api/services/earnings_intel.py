@@ -1069,6 +1069,13 @@ def _build(sym: str) -> dict:
         _one_basis(annual, ordered)
     _annual_detail(annual["reported"], statements, cal)
     _add_revisions(sym, estimates)
+    try:
+        from api.services import earnings_guidance
+        earnings_guidance.attach(sym, estimates)
+        if not scale:
+            earnings_guidance.attach(sym, annual["estimates"], annual=True)
+    except Exception as e:  # noqa: BLE001 -- guidance is an extra
+        _log.debug("guidance failed for %s: %s", sym, e)
     summary = _summarize(quarters[:_SUMMARY_QUARTERS], estimates)
     summary["roe_pct"] = next((r["roe_pct"] for r in annual["reported"][:1] if r.get("roe_pct") is not None), None)
     summary.update(_growth_rates(annual["reported"]))
