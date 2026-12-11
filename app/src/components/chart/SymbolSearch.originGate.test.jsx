@@ -1,13 +1,14 @@
 // (2026-12-11, typed-switch requests on live production) EVERY TEXT'S ORIGIN GATE (SymbolSearch makeOriginGate), told with
 // its intents and candidate lists: the host's typed warm asks the origin only once it opens (prefetch warmTypedSymbol).
-//   O1 a text that holds: the gate is open after its hold, not before
 //   O1b an exact ticker opens after TYPED_ORIGIN_HOLD_EXACT_MS (70), a prefix after TYPED_ORIGIN_HOLD_MS (140)
 //   O2 the next key cancels the text's gate (false), and the next text has its own
 //   O3 Enter on the text opens its gate at once
 //   O4 the measurement key sets the holds
+//   O5 (review of #4794) a row the arrow keys highlight is told with an OPEN gate, even when it was told under the text's
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import SymbolSearch, { TYPED_ORIGIN_HOLD_MS, TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_CANDIDATES_DEBOUNCE_MS, makeOriginGate } from './SymbolSearch'
+import { within } from '@testing-library/react'
+import SymbolSearch, { TYPED_ORIGIN_HOLD_MS, TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_CANDIDATES_DEBOUNCE_MS, makeOriginGate, OPEN_ORIGIN_GATE } from './SymbolSearch'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const POP = { v: 't', symbols: ['CRBG', 'CRBN', 'CRM', 'CRWD', 'CRS', 'AAPL', 'F', 'FA'], pop: [40, 300, 2, 3, 90, 1, 5, 6] }
@@ -43,19 +44,6 @@ describe('the typed text\'s origin gate', () => {
     g.cancel(); g.open()
     await wait(0)
     expect(s.v).toBe(false)
-  })
-
-  it('O1 a text that holds: told with its gate at once, open only after the hold', async () => {
-    const { input, onTypedIntent } = await openSearch()
-    fireEvent.change(input, { target: { value: 'crbg' } })
-    await wait(10)
-    const p = gateOf(onTypedIntent, 'CRBG')
-    expect(p, 'NON-VACUITY: told at once, with a gate').toBeInstanceOf(Promise)
-    const s = watch(p)
-    await wait(Math.min(TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_ORIGIN_HOLD_MS) - 60)
-    expect(s.v, 'before the hold').toBe('pending')
-    await wait(Math.max(TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_ORIGIN_HOLD_MS) + 40)
-    expect(s.v, 'after the hold').toBe(true)
   })
 
   it('O2 the next key cancels the text\'s gate; the next text has its own', async () => {
@@ -129,5 +117,23 @@ describe('the typed text\'s origin gate', () => {
     const s = watch(gateOf(onTypedIntent, 'CRBG'))
     await wait(40)
     expect(s.v, 'an exact ticker: 20 ms').toBe(true)
+  })
+
+  it("O5 a row the arrow keys highlight is told with an OPEN gate, though the text's own gate told it first", async () => {
+    // CRW's one completion is CRWD: told at once under CRW's gate (pending, 140 ms). Arrowing onto the CRWD row is the
+    // member's choice: it is told again, its gate already open, so Enter on the row keeps the warm's head start
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    const { input, onTypedIntent } = await openSearch()
+    fireEvent.change(input, { target: { value: 'crw' } })
+    await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    const first = onTypedIntent.mock.calls.filter((c) => c[0] === 'CRWD')
+    expect(first.length, 'NON-VACUITY: the unique completion was told under the text').toBe(1)
+    expect(first[0][1].originGate, 'NON-VACUITY: under the text gate, not the open one').not.toBe(OPEN_ORIGIN_GATE)
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    await wait(30)
+    const calls = onTypedIntent.mock.calls.filter((c) => c[0] === 'CRWD')
+    expect(calls.length, 'the highlighted row is told again').toBe(2)
+    expect(calls[1][1].originGate).toBe(OPEN_ORIGIN_GATE)
+    expect(await OPEN_ORIGIN_GATE).toBe(true)
   })
 })

@@ -60,6 +60,9 @@ function originHoldFor(exact) {
   } catch { /* no storage */ }
   return exact ? TYPED_ORIGIN_HOLD_EXACT_MS : TYPED_ORIGIN_HOLD_MS
 }
+/** (review of #4794) A row the arrow keys highlighted is the member's choice, not text typed through: its warm asks the
+ *  origin at once, through this gate, already open. */
+export const OPEN_ORIGIN_GATE = Promise.resolve(true)
 /** A promise of `text` having held: true once `open()` (the hold passed, or Enter on it), false once `cancel()` (a new text,
  *  a close, another symbol chosen). Settles once. */
 export function makeOriginGate(text) {
@@ -189,6 +192,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // symbol (typing TSLA + Enter goes to TSLA even if the cursor sits on another row).
   const navByKbdRef = useRef(false)
   const lastIntentRef = useRef(null)   // the text last reported through onTypedIntent
+  const lastIntentOpenRef = useRef(false)   // (review of #4794) ...and whether that report's origin asks could go at once
   // the real tickers this open search has been answered with (ticker-search rows): typed text equal to one IS a ticker, so
   // it is reported at once (the first unambiguous match), not after the typing pause
   const knownRef = useRef(new Set())
@@ -441,6 +445,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const t = setTimeout(() => {
       lastIntentRef.current = target
       const g = originGateRef.current
+      lastIntentOpenRef.current = !g
       try { onTypedIntent(target, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
     }, delay)
     intentTimerRef.current = t
@@ -459,7 +464,9 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // (only once the member has typed: the empty search's popular list is no intent)
     if (!open || !onTypedIntent || chip === 'economic' || chip === 'breadth' || !highlightedTicker || !query.trim()) return undefined
     if (!/^[A-Z0-9][A-Z0-9.^-]{0,11}$/.test(highlightedTicker) || highlightedTicker === String(sym || '').toUpperCase()) return undefined
-    if (lastIntentRef.current === highlightedTicker) return undefined
+    // (review of #4794) ...unless it was told under the TEXT's gate (a unique completion: NVD told NVDA): the highlight is the
+    // member's choice, and Enter on the row would cancel the text's gate (another symbol chosen), dropping the warm
+    if (lastIntentRef.current === highlightedTicker && lastIntentOpenRef.current) return undefined
     // a row from an earlier answer (results land after the typing pause) is not the text's: it must complete what is typed
     if (!highlightedTicker.startsWith(query.trim().toUpperCase())) return undefined
     // ⛔ (2026-11-28) ONLY THE ROW ENTER WOULD OPEN: one the arrow keys moved to (handleInputKey: a keyboard-selected row
@@ -470,7 +477,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const t = setTimeout(() => {
       if (!openRef.current) return   // Enter (or a close) came first: nothing is reported after it
       lastIntentRef.current = highlightedTicker
-      try { onTypedIntent(highlightedTicker) } catch { /* a warm never breaks search */ }
+      lastIntentOpenRef.current = true
+      try { onTypedIntent(highlightedTicker, { originGate: OPEN_ORIGIN_GATE }) } catch { /* a warm never breaks search */ }
     }, HIGHLIGHT_INTENT_MS)
     return () => clearTimeout(t)
   }, [highlightedTicker, open, chip, onTypedIntent, sym, query, activeIdx])
