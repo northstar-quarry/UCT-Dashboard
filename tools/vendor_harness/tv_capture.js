@@ -641,12 +641,21 @@
     for (let i = 0; i < orders.length; i++) {
       const o = orders[i]
       if (idx[i] < first || idx[i] > last) { dropped.push(i); continue }
-      // the order's item is the next unconsumed one, in some bucket, on its bar at its fill price
-      const hits = BUCKETS.filter((b) => {
+      // the order's item is the next unconsumed one of ITS bucket, on its bar at its fill price.
+      // ⭐ (2026-12-11, MK-LOOK-3) the bucket is the order's own identity: `e` (an entry command) and `b` (a buy)
+      // give entryBuy / entrySell, anything else (an exit, a close, a margin call's `e: null`) is exit; and the
+      // item's label must be the order's comment `c`. Matching by bar + price alone could not tell a sell exit from
+      // a sell entry filling at one bar and price (mk3 S10, s1q-q-s1d-close-and-enter) and refused the whole read.
+      // When the order's own bucket does not hold its item, the bar + price match across buckets is the fallback,
+      // and it still has to be unique.
+      const own = o.e === true ? (o.b === true ? 'entryBuy' : 'entrySell') : 'exit'
+      const at = (b) => {
         const it = f1._items[b][next[b]]
-        return it && it.orderPoint.x === idx[i] && near(-it.pricePoint.y, o.p)
-      })
-      if (hits.length !== 1) return refused(`mk-look:unmatched: order ${i} matched ${hits.length} buckets`)
+        return !!it && it.orderPoint.x === idx[i] && near(-it.pricePoint.y, o.p)
+          && (typeof it.label !== 'string' || typeof o.c !== 'string' || it.label === o.c)
+      }
+      const hits = at(own) ? [own] : BUCKETS.filter(at)
+      if (hits.length !== 1) return refused(`mk-look:unmatched: order ${i} (${own}) matched ${hits.length} buckets`)
       const b = hits[0]
       const it = f1._items[b][next[b]]
       const it2 = f2._items[b][next[b]]
@@ -942,6 +951,6 @@
     return { globalsLeft: window.__uctVH === undefined ? [] : ['__uctVH'] }
   }
 
-  window.__uctVH = { studies, capture, chunk, cleanup, _strategyKeys: strategyKeys, strategyReport, _fnv1a: fnv1a, _sha256Hex: sha256Hex, _newestBarState: newestBarState }
+  window.__uctVH = { studies, capture, chunk, cleanup, _strategyKeys: strategyKeys, strategyReport, _fnv1a: fnv1a, _sha256Hex: sha256Hex, _newestBarState: newestBarState, _readStrategyMarkers: readStrategyMarkers }
   return 'uct vendor harness ready: __uctVH.studies(), .capture({study, source, …}), .chunk(i), .cleanup()'
 })()
