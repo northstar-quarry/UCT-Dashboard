@@ -226,6 +226,39 @@ _UP = re.compile(r"\b(?:up|long|pos)", re.I)
 _DOWN = re.compile(r"\b(?:down|dn|short|neg)", re.I)
 
 
+#: ⭐⭐ (2026-12-11, picture round 6) THE PICTURE'S OWN PARTS, CHECKED AGAINST THE SOURCE. `missing_parts` trusts the
+#: build's own `parts` list; the round-5 grades' commonest miss was a part the PICTURE shows (a fill between two lines, a
+#: value-area fill, labels, zones) that the build never drew and never listed. The plan (`read_parts`, read before the
+#: build) names each part's kind: a kind the source never draws is a finding for the one repair.
+def plan_missing_findings(source: Any, plan: Any, words: Any = "") -> List[str]:
+    """Each part the picture's plan shows whose kind the source never draws (a colour is never checked), in plain words,
+    unless the member's words leave it out ("without the labels")."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    text, said = str(source or ""), str(words or "")
+    out = []
+    for p in parts or []:
+        if not isinstance(p, Mapping):
+            continue
+        kind = p.get("kind")
+        rx = _DRAWS_RX.get(kind)
+        if rx is None or rx.search(text) or re.search(r"\b(?:without|no|skip|drop)\b[^.]{0,30}\b" + str(kind), said, re.I):
+            continue
+        out.append(f"the picture shows {p.get('part')} (a {kind}) and the script draws no {kind}: draw it")
+    return out[:4]
+
+
+#: ⭐⭐ (round 6) the kinds whose presence in the source settles them: a picture of only these parts, all drawn, and no
+#: other finding, needs no render-and-compare (`picture_review` skips it: "agreed"). A fill, a colour, a zone, a box, a
+#: label, a table or a profile can be present and still wrong (its colour switch, its extent, its place), so a picture
+#: showing one is compared.
+PRESENCE_SETTLES = frozenset({"line", "histogram", "marker", "segment", "channel", "band"})
+
+
+def plan_settled_by_presence(plan: Any) -> bool:
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    return bool(parts) and all(isinstance(p, Mapping) and p.get("kind") in PRESENCE_SETTLES for p in parts)
+
+
 def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses."""
     bits = []
