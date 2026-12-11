@@ -6471,6 +6471,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] barspack web ingest failed to start (non-fatal): {e}")
 
+    # Sessions a stored daily lacks, found and filled at night on THIS store too, which answers when bars-api is slow
+    # (dry unless BARS_DAILY_HOLES=1).
+    try:
+        from api.services import bars_daily_holes
+        bars_daily_holes.start("web")
+    except Exception as e:
+        print(f"[startup] the daily hole repair failed to start (non-fatal): {e}")
+
     try:
         for _flag_name in (".tf60_purged_2f42e55", ".tf60_purged_3cbe1cf_src_cap"):
             _flag_path = os.path.join(os.environ.get("DATA_DIR", "/data"), _flag_name)

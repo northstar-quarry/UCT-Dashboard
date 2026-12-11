@@ -1382,7 +1382,7 @@ def main():
     # Sessions a stored daily lacks, found and filled at night on THIS store (dry unless BARS_DAILY_HOLES=1).
     try:
         from api.services import bars_daily_holes as _daily_holes
-        _daily_holes.start()
+        _daily_holes.start("worker", lambda: _uploader_state["base_started_at"])
     except Exception as e:
         log.warning(f"the daily hole repair failed to start (non-fatal): {e}")
     try:
