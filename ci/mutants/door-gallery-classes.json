@@ -57,6 +57,14 @@
       "from": "The START stage's own condition must happen AGAIN after the failure",
       "to": "The START stage's own condition may carry over",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
+    },
+    {
+      "id": "GC-8",
+      "mutant": "a bar-count fallback is not early",
+      "file": "api/services/door_lints.py",
+      "from": "        if _JS_UNSET.search(cond) and _JS_BAR_COUNT.search(cond) and \"isLast\" not in cond:",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
     }
   ]
 }
