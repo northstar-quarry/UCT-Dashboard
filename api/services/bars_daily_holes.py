@@ -25,7 +25,9 @@ BEFORE the daily: cut between, the hole is still there, and the next pass does a
 THREE STORES, ONE READ. Each server repairs its own: bars-api's (what members are served), the worker's (what the packs
 and the history behind a chart are built from) and web's (what answers when bars-api is slow: a hole left there would come
 and go). Each says which it is (`start`), and the others start LATER and use the sessions read that day (R2,
-`daily-holes/`), so all add the same bars; and a ticker bars-api's or the worker's last list refused is left by the rest.
+`daily-holes/`), so all add the same bars; and a ticker bars-api's or the worker's list refused is left by the rest. Nothing is
+written until those lists are the SAME DAY's: a missing one is not "nothing refused". bars-api, first, so writes on its
+second try, once the worker's is there. Web looks only at the tickers bars-api's list names.
 ALL OF A TICKER OR NONE: one hole refused, none of its holes is filled.
 
 WHEN. Once a day, in the last SESSIONS sessions before today, inside WINDOWS: 05:00 to 08:45 ET, or 17:15 to 20:00 (clear
@@ -74,11 +76,13 @@ NEIGHBOURS = 3
 SAME = 0.0005                    # ...and the same price, to this much
 FROZEN = "D*"                    # (daily_holes_log's name for a replaced day)
 AGREE = 0.005                    # our close is the vendor's, to this much
+BEGUN = "*"                      # (daily_holes_log's name for the beginning of a write)
 NARROWER = 0.001                 # our day's range is the vendor's, to this much
 SETTLED_DAYS = 4                 # the vendor's word on a session younger than this is asked for again
 RETRY_DAYS = 7                   # a refused ticker is read again after this long
 MARKET = 5000                    # a whole market's answer has at least this many tickers...
-MARKET_SHARE = 0.9               # ...and this share of what the sessions around it have
+MARKET_SHARE = 0.9               # ...and this share of what the sessions around it have: a half day's, the other half
+HALF_SHARE = 0.7                 # days', or, where fewer than five were read, this share of a full day's
 BREAKER = 5
 RETRY_S = 1800.0
 ATTEMPTS = 6                     # a night's
@@ -144,13 +148,14 @@ def holes(held: Sequence[int], cal: Sequence[int]) -> list:
     return out
 
 
-def find(cal: Sequence[int], lacks: dict, skip: Callable[[str], bool], pause: float = 0.002) -> dict:
-    """{ticker: [(hole, before, after)]} of every stored daily, the sessions the vendor is known to lack left out."""
+def find(cal: Sequence[int], lacks: dict, skip: Callable[[str], bool], pause: float = 0.002, of=None) -> dict:
+    """{ticker: [(hole, before, after)]} of every stored daily (or only the tickers `of`), the sessions the vendor is
+    known to lack left out."""
     from api.services import bars_sqlite
     from api.services.date_bar_keys import calendar_applies
     names, out = only(), {}
     none = {int(d): set(x["lacks"]) for d, x in lacks.items()}
-    for sym in list(bars_sqlite.iter_tickers(bars_sqlite._conn())):
+    for sym in sorted(of) if of is not None else list(bars_sqlite.iter_tickers(bars_sqlite._conn())):
         if (names and sym not in names) or not calendar_applies(sym) or skip(sym):
             continue
         got = []
@@ -242,12 +247,19 @@ class Market:
 
     def drop_short(self, usual: int) -> tuple[int, int]:
         """Forget the sessions whose answer holds under MARKET_SHARE of the usual count: the median of those read, or
-        `usual` (the last pass's) where fewer than five were. (how many, the count to keep for the next pass)."""
-        n = sorted(self._n.values())
-        mid = n[len(n) // 2] if n else 0
-        if len(n) < 5:
-            mid = usual or mid
-        short = [d for d, k in self._n.items() if k < MARKET_SHARE * mid]
+        `usual` (the last pass's) where fewer than five were. Half days are judged apart (HALF_SHARE). (how many, the
+        count to keep for the next pass)."""
+        from api.services import bars_fetch
+        half = {d for d in self._n if bars_fetch._session_close_minutes(d) < 16 * 60}
+
+        def median(days):
+            n = sorted(self._n[d] for d in days)
+            return n[len(n) // 2] if n else 0
+        full = set(self._n) - half
+        mid = median(full) if len(full) >= 5 else usual or median(full)
+        least = dict.fromkeys(full, MARKET_SHARE * mid)
+        least.update(dict.fromkeys(half, MARKET_SHARE * median(half) if len(half) >= 5 else HALF_SHARE * mid))
+        short = [d for d, k in self._n.items() if k < least[d]]
         for d in short:
             del self._day[d], self._bars[d], self._n[d]
         return len(short), mid
@@ -409,6 +421,9 @@ def _moved(sym: str, oldest: int) -> None:
 def _write(sym: str, at_ms: int, add: dict, leave: Sequence[int] = ()) -> dict:
     """The weeks and months of what is to be added, then the days (logged first; a bar that landed meanwhile wins).
     {tf: rows}."""
+    # first: cut short, `undo` still finds what weeks and months this rewrote
+    _db(lambda c: c.execute("INSERT OR REPLACE INTO daily_holes_log VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL)",
+                            (at_ms, sym, BEGUN, min(add))))
     out = dict(_write_periods(sym, at_ms, period_plan(sym, add, leave)), D=len(add))
     _add(sym, at_ms, "D", [dict(zip("ohlcv", add[d]), t=_iso(d)) for d in sorted(add)])
     _moved(sym, _oldest(add))
@@ -464,17 +479,17 @@ def undo(syms: Sequence[str] = ()) -> dict:
         logged = []
     for at_ms, sym, tf, *r in logged:
         if not want or sym in want:
-            if tf != FROZEN:
-                by.setdefault((sym, tf), {})[int(r[0])] = tuple(r)
             runs.add((int(at_ms), sym))
             oldest[sym] = min(oldest.get(sym, 99999999), int(r[0]))
+            if tf not in (BEGUN, FROZEN):
+                by.setdefault((sym, tf), {})[int(r[0])] = tuple(r)
     out = {"removed": 0, "kept": 0, "restored": 0, "tickers": sorted({s for _a, s in runs})}
     _save(sorted({*_left(), *out["tickers"], *want}), _LEFT_FILE)            # first: a pass asks before each write
     for at_ms, sym in sorted(runs, reverse=True):
         for tf in ("D", "W", "M"):                       # (D: the frozen days)
             out["restored"] += bf.wm_undo(sym, tf, at_ms)["restored"]
-        _db(lambda c, k=(time.time(), at_ms, sym, FROZEN): c.execute(
-            "UPDATE daily_holes_log SET undone=? WHERE at_ms=? AND ticker=? AND tf=?", k))
+        _db(lambda c, k=(time.time(), at_ms, sym, BEGUN, FROZEN): c.execute(
+            "UPDATE daily_holes_log SET undone=? WHERE at_ms=? AND ticker=? AND tf IN (?, ?)", k))
     for (sym, tf), rows in sorted(by.items()):
         gone = bars_sqlite.delete_rows_if_unchanged(sym, tf, rows, before_commit=lambda c, keys, _s=sym, _t=tf: c.executemany(
             "UPDATE daily_holes_log SET undone=? WHERE ticker=? AND tf=? AND ts=?", [(time.time(), _s, _t, k) for k in keys]))
@@ -488,18 +503,19 @@ def undo(syms: Sequence[str] = ()) -> dict:
 
 # ---- the servers' lists ------------------------------------------------------------------------------------
 
-def _refused_there(today: str) -> set:
-    """The tickers the other servers' last lists refused (none of one older than RETRY_DAYS, or unreadable)."""
+def _lists(today: str) -> tuple[dict, list]:
+    """({server: its list}, [the servers whose list is missing, unreadable or another day's]), of the ones heeded here."""
     from api.services import data_sync
-    old = (datetime.fromisoformat(today) - timedelta(days=RETRY_DAYS)).date().isoformat()
-    out = set()
+    got, missing = {}, []
     for name in HEEDS[_server["name"]]:
         try:
             x = json.loads(data_sync.get_bytes(f"{_R2}list-{name}.json") or b"")
-            out |= set(x["refused"]) if x["day"] >= old else set()
-        except Exception:  # noqa: BLE001 - none yet
-            pass
-    return out
+            if x["day"] != today:
+                raise ValueError(x["day"])
+            got[name] = {"refused": set(x["refused"]), "added": set(x["added"])}
+        except Exception:  # noqa: BLE001 - not there yet
+            missing.append(name)
+    return got, missing
 
 
 def _publish(today: str, how: str, tickers: dict) -> None:
@@ -545,8 +561,11 @@ def _save(st, name: str = _FILE) -> None:
 
 
 def _building() -> bool:
-    """A base snapshot (the worker's: `start`) or the device packs are being built here."""
+    """A base snapshot (the worker's: `start`) or the device packs are being built here, or a base is being folded in."""
     if _server["building"] is not None and _server["building"]():
+        return True
+    ds = sys.modules.get("api.services.data_sync")
+    if ds is not None and ds.folding():
         return True
     ff = sys.modules.get("api.services.ffseed")
     return ff is not None and ff._building.is_set()
@@ -621,7 +640,13 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
     left, known = _left(), st.setdefault("tickers", {})
     cut = (today - timedelta(days=RETRY_DAYS)).isoformat()
     again = {s for s, t in known.items() if t.get("refused") and t["mode"] == how and t["day"] > cut}
-    found = find(cal, asked, lambda s: s in left or s in again, pause)
+    lists, wait = _lists(today.isoformat())
+    there = {s for x in lists.values() for s in x["refused"]}
+    if _server["name"] == "web":                         # what bars-api mends, and no more: nothing before it has
+        mends = lists.get("bars-api", {}).get("added", set())
+        found = find(cal, asked, lambda s: s in left or s in again, pause, mends) if mends else {}
+    else:
+        found = find(cal, asked, lambda s: s in left or s in again, pause)
     # the sessions to read: the holes', newest first, and those of the neighbours they are judged by
     need = sorted({d for runs in found.values() for hole, b, a in runs for d in (*hole, *b, *a)}, reverse=True)
     missing: dict = {}
@@ -665,7 +690,6 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
         _log.warning("[daily-holes] %d sessions answered with under %d%% of the usual tickers: not read", short,
                      100 * MARKET_SHARE)
     old = int((today - timedelta(days=SETTLED_DAYS)).strftime("%Y%m%d"))
-    there = _refused_there(today.isoformat())
     at_ms, n = int(time.time() * 1000), {"tickers": 0, "sessions": 0, "refused": 0, "failed": 0, "untraded": 0, "frozen": 0}
     for sym in sorted(found):
         if not quiet(clock()):
@@ -694,7 +718,7 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
                 t["periods"] = {tf: {"new": [p["t"] for p in new],
                                      "over": [[p["t"], list(r[1:6]), [p[k] for k in "ohlcv"]] for p, r in over]}
                                 for tf, (new, over) in period_plan(sym, add, unfinished).items()}
-                if how == "on" and sym not in _left():   # (an undo while this pass runs)
+                if how == "on" and not wait and sym not in _left():      # (an undo while this pass runs)
                     t["wrote"] = _write(sym, at_ms, add, unfinished)
                     t["at_ms"] = at_ms
                 n["tickers"] += 1
@@ -714,7 +738,8 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
         if known.get(sym, {}).get("refused") or known.get(sym, {}).get("waits"):
             continue                                     # its hole was refused: so is the day beside it
         try:
-            t = _frozen(sym, sorted(d for d in cold[sym] if d <= old and market.read(d)), market, whole, thaw, at_ms + 1)       # (its own undo step)
+            t = _frozen(sym, sorted(d for d in cold[sym] if d <= old and market.read(d)), market, whole,
+                        "dry" if wait and thaw == "on" else thaw, at_ms + 1)       # (its own undo step)
             if t:
                 st["frozen"][sym] = t
                 n["frozen"] += len(t["days"])
@@ -722,6 +747,8 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
             n["failed"] += 1
             ended = "some failed" if ended == "done" else ended
             _log.warning("[daily-frozen] %s: %s", sym, type(e).__name__)
+    if wait and how == "on" and ended in ("done", "read cap"):
+        ended = f"waiting for the list of {' and '.join(wait)}"
     st["tickers"] = {s: t for s, t in known.items() if t["mode"] == how and (t["day"] > cut or t.get("wrote"))}
     st["done"] = ended in ("done", "read cap")
     _save(st)

@@ -247,3 +247,21 @@ def test_one_failure_does_not_end_it(frozen, monkeypatch):
     monkeypatch.setattr(dh, "_frozen", lambda s, *a: 1 / 0 if s == "AAA" else real(s, *a))
     go(v, datetime(2026, 12, 10, 21, 0, tzinfo=ET))
     assert stored(sq)[D] == bar(D) and dh._load()["done"] is False
+
+
+def test_it_waits_for_the_other_servers_lists_like_the_holes(frozen):
+    sq, v, mine = frozen
+    theirs = v["r2"].pop("daily-holes/list-worker.json")
+    go(v)
+    assert stored(sq)[D] == mine and "wrote" not in dh._load()["frozen"]["XLP"]
+    v["r2"]["daily-holes/list-worker.json"] = theirs
+    go(v)
+    assert stored(sq)[D] == bar(D) and dh._load()["frozen"]["XLP"]["wrote"] == 1
+
+
+def test_undo_takes_both_marks_off(frozen):
+    sq, v, mine = frozen
+    go(v)
+    dh.undo()
+    assert stored(sq)[D] == mine and HOLE[0] not in stored(sq)
+    assert sq._conn().execute("SELECT COUNT(*) FROM daily_holes_log WHERE undone IS NULL").fetchone()[0] == 0
