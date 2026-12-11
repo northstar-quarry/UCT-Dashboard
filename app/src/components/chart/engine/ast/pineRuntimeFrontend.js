@@ -3590,9 +3590,36 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (owner === null || !guardOuter || inRequestValue) return null
     return guardOuter.lookup(name)
   }
-  /* ⚰️ `mutableRootGlobals` (U-FGS, 2026-11-19) gated the frame copy to globals declared `var` / `varip` or written
-   * with `:=`, because a global bound ONCE was uncaptured (W13 / W14). #4836 captured it (the previous CALL's value),
-   * so the gate went with it (2026-12-11). */
+  /** ⭐⭐ U-FGS (libraries chain, 2026-11-19) — THE GLOBALS WHOSE VALUE MOVES: declared `var` / `varip` at the
+   *  root, or written with `:=` / a compound operator anywhere outside a function body (a function cannot assign
+   *  a global). These are the ones a function body may read with history (`g[k]`, a window, `ta.change`), and
+   *  vw-udt-fn-global-history (committed, NYSE:RDDT 1D 2026-11-16) states what Pine reads there: the global's
+   *  value AT THE CALL (G03: the value before a later `:=` on the same bar), with history per CALL SITE (G05: on
+   *  a function called every other bar, `g[1]` is the previous CALL's value, not the previous bar's). G01, G04
+   *  and G06 agree. ⛔ A global bound ONCE (`h = close > open ? close : open`) is not in this set: whether its
+   *  past inside a function is the previous call's or the previous bar's is capture rows W13 / W14
+   *  (`vw-fn-global-window`), and until they are read it keeps its refusal. */
+  const mutableRootGlobals = (() => {
+    const out = new Set()
+    for (const s of stmts || []) {
+      const h = s.header || []
+      if (h.length > 1 && h[0].kind === 'ident' && h[0].value === 'method') continue
+      if (h.length > 1 && isPunct(h[1], '(') && findTop(h, (x) => isPunct(x, '=>')) > 0) continue
+      const eq = findTop(h, (x) => isPunct(x, '='))
+      if (eq > 0 && h.slice(0, eq).some((x) => x.kind === 'ident' && (x.value === 'var' || x.value === 'varip'))) {
+        const n = h[eq - 1]
+        if (n && n.kind === 'ident' && !String(n.value).includes('.')) out.add(String(n.value))
+      }
+      const all = [...h, ...(s.body || [])]
+      for (let i = 0; i + 1 < all.length; i += 1) {
+        const tk = all[i]
+        const nx = all[i + 1]
+        if (tk.kind === 'ident' && !tk.member && !String(tk.value).includes('.')
+            && nx.kind === 'punct' && REASSIGN_OPS.has(nx.value)) out.add(String(tk.value))
+      }
+    }
+    return out
+  })()
   /** ⭐⭐ U-FGS F2 — THE FRAME'S OWN COPY OF A MUTABLE GLOBAL, taken AT THE CALL: a frame-local slot (so its ring
    *  is allocated per function and materialised per CALL SITE, `fnHistorySlotFor`), declared by the body's
    *  first statement from the main frame's slot (`readGlobal`, C11). A global read inside a function is then
@@ -3602,12 +3629,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const frameGlobalCopy = (name) => {
     if (owner === null || !guardOuter || inRequestValue || atObjectDoor) return null
     const g = guardOuter.lookup(name)
-    // ⭐⭐ U-FGS CAPTURED (`vw-fn-global-window` W13 / W14, #4836): a global BOUND ONCE (`h = close > open ? close :
-    // open`) read inside a function is ALSO its value at the call, its history the previous CALL's (W13 342/342 and
-    // 4262/4262 against 3/342 for the previous bar), as a mutable one is (G05). So every root global held in a slot
-    // takes the frame copy. A binding the root holds as an expression (no
-    // slot, W14's `pv`) keeps its refusal here.
-    if (g === null) return null
+    if (g === null || !mutableRootGlobals.has(name)) return null
     const fn = functions[owner]
     if (!fn.globalCopies) {
       fn.globalCopies = new Map()
@@ -3627,11 +3649,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  `g[1]` there is the previous CALL's value or the previous run of the BLOCK is capture row W08 / V04
    *  (`vw-fn-global-window`, `-v5`), so it keeps the region rule (`r4Guard`: served where the block is proved
    *  to run on every call, refused by name elsewhere). */
-  // ⭐⭐ U-FGS CAPTURED (W08 / V04, #4836): `g[1]` in an `if` of the body is the previous CALL's g (324/324 and
-  // 4471/4471; the previous block run read 151/324), which is the frame copy's own history: declared by the body's
-  // prologue on every call, wherever the read stands. So a block read needs no region rule; kept as the one named
-  // place a future reading would hang it.
-  const frameGlobalBlockGuard = (name, at) => { void name; void at }
+  const frameGlobalBlockGuard = (name, at) => {
+    r4Guard(`the history of the global \`${name}\`, read in a block of a function body,`, at)
+  }
   /** ⭐ U-FGS F1 — a bar series the script names bare and does not bind itself (`low`, filled by the one-argument
    *  `ta.lowest(n)`): its value is the chart's column. */
   const chartSeriesName = (name, scope) => BAR_SERIES_DEFAULTS.has(name) && name !== 'bar_index'
