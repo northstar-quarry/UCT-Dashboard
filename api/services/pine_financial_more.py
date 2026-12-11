@@ -463,8 +463,9 @@ def held_hours(sym: str) -> Optional[dict]:
 #: How long a symbol's filed sessions are held before EDGAR is read again (past filings do not move; the calendar
 #: answers the newest month).
 FILED_TTL_S = 7 * 86400
-#: How far back the company's older submissions files are read, and at most how many of them (each ~2,000 filings: a
-#: bank filing thousands of notes a year reaches about a year back, an ordinary company the whole ten).
+#: How far back the company's OLDER submissions files are read, and at most how many of them (each ~2,000 filings: a
+#: bank filing thousands of notes a year reaches about a year back). The recent block alone (its last 1,000 filings)
+#: often reaches Item 2.02's start (August 2004) for an ordinary company: what it holds is served, however old.
 FILED_BACK_DAYS = 10 * 365
 FILED_MAX_OLDER_FILES = 12
 _SUBMISSIONS = "https://data.sec.gov/submissions/"
@@ -516,8 +517,11 @@ def _sec_json(url: str) -> dict:
 
 
 def _cik_of(sym: str) -> Optional[str]:
-    from api.services import earnings_session_resolver
-    return earnings_session_resolver._cik_for(sym)
+    """⭐ (2026-12-11) The full chain (`edgar.resolve_cik`: SEC's bulk file, then FMP's profile, then EDGAR), never the
+    bulk file alone: the bulk file maps each CIK to ONE ticker, so a company with a preferred share or a warrant
+    listed (JPM, SOUN) lost its common ticker and read as "EDGAR does not know it" in production."""
+    from api.services import edgar
+    return edgar.resolve_cik(sym)
 
 
 def read_filed(sym: str, now: Optional[float] = None, fetch=None, cik_of=None) -> Optional[dict]:
@@ -536,7 +540,9 @@ def read_filed(sym: str, now: Optional[float] = None, fetch=None, cik_of=None) -
             held = json.load(fh)
     except (OSError, ValueError):
         held = None
-    if isinstance(held, dict) and now - float(held.get("fetchedAt") or 0) < FILED_TTL_S:
+    # a copy that found no CIK is never held: the resolver caches its own answer per process, and a symbol it could not
+    # place must not go a week without its sessions
+    if isinstance(held, dict) and held.get("cik") and now - float(held.get("fetchedAt") or 0) < FILED_TTL_S:
         return held
     fetch = fetch or _sec_json
     try:
