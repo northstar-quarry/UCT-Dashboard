@@ -331,8 +331,9 @@ describe('C41 — what stays refused, by name', () => {
     expect(refusal('plot(request.security("AMEX:SPY", "60", close))').message).toContain(R.OTHER_SYMBOL)
     expect(refusal('plot(request.security_lower_tf(syminfo.tickerid, "60", close))').message)
       .toContain(R.INTRABAR_ARRAY)
-    expect(refusal('plot(request.security(syminfo.tickerid, "30", close))').message).toContain(R.UNWITNESSED)
-    expect(refusal('plot(request.security(syminfo.tickerid, "1", close))').message).toContain(R.UNWITNESSED)
+    // "1" / "30" below D are witnessed (vw-lower-tf-1-30, 2026-12-11); a monthly chart is not
+    expect(refusal('plot(request.security(syminfo.tickerid, "60", close))', { strict: true, basePeriod: 'M' }).message).toContain(R.UNWITNESSED)
+    expect(String((refusal('plot(request.security(syminfo.tickerid, "30", close))') || {}).message || '')).not.toContain(R.UNWITNESSED)
   })
 
   it('⛔ an expression the intraday series cannot answer the way TradingView\'s does', () => {
@@ -526,7 +527,7 @@ describe('C41 — `VITE_PINE_LOWER_TF_ENABLED` off: refused by name, nothing ser
       expect(refusal('plot(request.security(syminfo.tickerid, "60", close, lookahead = barmerge.lookahead_on))')).toContain(R.LOOKAHEAD)
       expect(refusal('plot(request.security_lower_tf(syminfo.tickerid, "60", close))')).toContain(R.INTRABAR_ARRAY)
       expect(refusal('plot(request.security("AMEX:SPY", "60", close))')).toContain(R.OTHER_SYMBOL)
-      expect(refusal('plot(request.security(syminfo.tickerid, "30", close))')).toContain(R.UNWITNESSED)
+      expect(refusal('plot(request.security(syminfo.tickerid, "60", close))', { strict: true, basePeriod: 'M' })).toContain(R.UNWITNESSED)
       expect(refusal('plot(request.security(syminfo.tickerid, "15", close))', { strict: true, basePeriod: '60' }))
         .toContain(R.INTRADAY_CHART)
       expect(refusal(READ, {})).toContain(R.SCREEN)
