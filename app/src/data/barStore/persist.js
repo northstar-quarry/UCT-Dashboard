@@ -997,11 +997,12 @@ export function createPersist({
   // ── the two halves of a hydrate (the public `hydrateMem` / `hydrate` below wrap them: the quiet gate's doors) ──
   /** `ahead` (`_hydrateMemAhead`): the mem record and its decoded payload, and the device hit, read before their rows were
    *  built; used only while they are still the ones to apply (the same record object, the same device columns). */
-  function _hydrateMem(key, ahead = null) {
+  function _hydrateMem(key, ahead = null, read = undefined) {
     const p = parseKey(key)
     if (!p || p.window) return null
     const gen = registry.getSnapshot(key).gen
-    const m = IO.memPeekEntry(p.sym, p.cacheTf)
+    // (`read`: the record `_hydrateMemAhead` read in this same task: the record is read once a hydrate, persist.warmQuiet R5)
+    const m = read !== undefined ? read : IO.memPeekEntry(p.sym, p.cacheTf)
     if (m?.bars?.length) {
       // ⭐ (2026-11-25, next-row key task) A COPY THAT PROVABLY CHANGES NOTHING IS NOT DECODED. A chart's switch onto a
       // row the list warmed (the entry holds the server's answer) re-reads this record in the switch's own task
@@ -1056,7 +1057,7 @@ export function createPersist({
       try { dev = DEV.peek(p.sym, _devTf(p, key)) } catch { dev = null }
       if (dev && (!((dev.n ?? 0) > PRE_INGEST_CHUNK) || deviceStoreKillSeen() || _deviceCopyHeld(key, cur, dev))) dev = null
     }
-    if ((payload?.bars?.length ?? 0) + (dev ? dev.n : 0) <= PRE_INGEST_CHUNK) return _hydrateMem(key)
+    if ((payload?.bars?.length ?? 0) + (dev ? dev.n : 0) <= PRE_INGEST_CHUNK) return _hydrateMem(key, null, m)
     return _buildAhead(key, [payload, dev ? { bars: dev.rows } : null]).then((ahead) => {
       try { return _hydrateMem(key, { m, payload, dev }) } finally { for (const raw of ahead) dropPreIngested(raw) }
     })
