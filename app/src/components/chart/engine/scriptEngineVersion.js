@@ -451,6 +451,11 @@
  *  ("`line.new`: `x1` takes a number"), nothing drawn (census, triangle-pattern-breakout). A point written as an
  *  expression, a point paired with a number, and an `xloc` not spelled as a constant refuse by name at build.
  *  Rail: runtime/__tests__/lineNewChartPoint.test.js. */
+/** NUMBER PENDING = (fix/array-new-na-size) `array.new<T>(na)` IS AN EMPTY ARRAY: witnessed by
+ *  `candlestick-patterns-on-backtest-rddt-1d-2026-11-15` (an `na`-sized string array pushed into and drawn from table
+ *  column 0, no leading `na` cell). It stopped the run ("a size is a whole number of elements, got NaN"). An `na` size
+ *  with an initial value, negative / fractional sizes and `matrix.new`'s `na` counts still stop by name.
+ *  Rail: runtime/__tests__/arrayNewNaSize.test.js. */
 /** NUMBER PENDING = (RULING-0927 r3; feat/ruling-0927-time-defaults) `input.time` DEFAULTS IN EVERY WITNESSED FORM SERVE:
  *  `"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"` (no zone = GMT+0, not the exchange's),
  *  `"D MMM YYYY hh:mm[:ss] +hhmm"` / `+hmm`, `"… GMT±h"` (natural sign), and a literal ms count (the 2026-12-10 captures,
