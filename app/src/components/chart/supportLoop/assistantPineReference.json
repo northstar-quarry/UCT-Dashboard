@@ -1621,7 +1621,8 @@
   "syminfo.session",
   "syminfo.ticker",
   "syminfo.tickerid",
-  "syminfo.timezone"
+  "syminfo.timezone",
+  "syminfo.type"
  ],
  "barstate": [
   "barstate.isconfirmed",
@@ -1633,8 +1634,7 @@
  ],
  "refusedNames": [
   "barstate.isnew",
-  "syminfo.description",
-  "syminfo.type"
+  "syminfo.description"
  ],
  "outputs": [
   {

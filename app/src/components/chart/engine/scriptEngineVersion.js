@@ -473,6 +473,11 @@
  *  numeric offset (`"D MMM YYYY hh:mm[:ss] -0400"`, `-400`, `-0530`), ISO with a space or `T` and no zone (GMT+0, seconds
  *  kept) and ISO `T` with a `±hh:mm` offset. An ISO `Z` suffix is a TradingView compile error and refuses with that
  *  witness. Rail: vendorHarness/vendorHarness.ruling0927Spellings.test.js. */
+/** NUMBER PENDING = (feat/time-session-iana-zone) THREE SYMBOL / CLOCK NAMES NOW READ FROM WITNESSES:
+ *  `time(tf, session, zone)` takes a zone that keeps ONE offset (bare "UTC"/"GMT"/"Etc/UTC", and an IANA zone the database
+ *  holds at one offset 1970-2100: Asia/Tokyo, Asia/Kolkata); `syminfo.type` settles by the symbol's class from Q-RS4 rows
+ *  (Stock -> "stock", ETF -> "fund"; any other class refused by name); `session.isfirstbar` is the `sessionfirst` column
+ *  (Q-BI-SFB, SPY 5 extended and SPY 1D graded every bar). Scripts that refused these now translate. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
