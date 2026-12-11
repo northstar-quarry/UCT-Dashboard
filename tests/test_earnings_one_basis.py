@@ -121,16 +121,20 @@ def test_a_half_year_cut_in_two_is_not_two_quarters():
          (2025, 1): row(1, -0.01, 24e6)}
     ei._drop_halves(m)
     assert set(m) == {(2025, 2), (2025, 1)}
-    same = {(2025, 2): row(2, 1.0, 5e8, "consensus_comparable"), (2025, 1): row(1, 1.0, 5e8)}
-    ei._drop_halves(same)                       # a consensus quarter is a report, whatever it repeats
-    assert len(same) == 2
-    other = {(2025, 2): row(2, 1.0, 5e8), (2025, 1): row(1, 1.0, 5e8, "consensus_comparable")}
-    ei._drop_halves(other)
-    assert len(other) == 2
-    kept = {(2025, 3): row(3, 1.0, 5e8), (2025, 2): row(2, 1.0, 5e8), (2025, 4): row(4, 2.0, 5e8),
-            (2025, 1): row(1, 0.5, 5e8)}
-    ei._drop_halves(kept)                       # Q3 and Q2 are two halves' quarters, not one half; sales alone repeat
-    assert len(kept) == 4
+    def year():
+        m = {(y, q): {**row(q, round(0.1 * q + y - 2025, 2), q * 1e8 + (y - 2020) * 1e7), "fiscal_year": y} for y in (2024, 2025, 2026) for q in (1, 2, 3, 4)}
+        return m
+    for case in (                     # (2025, q) is EPS 0.1q and sales q x 100M + 50M before each case
+        {(2025, 2): dict(eps_actual=0.1, revenue_actual=1.5e8, eps_basis="consensus_comparable")},   # a report
+        {(2025, 2): dict(eps_actual=0.1, revenue_actual=1.5e8), (2025, 1): dict(eps_basis="consensus_comparable")},
+        {(2025, 3): dict(eps_actual=0.2, revenue_actual=2.5e8)},         # Q3 and Q2 are in two halves
+        {(2025, 2): dict(revenue_actual=1.5e8)},                         # the sales alone repeat
+    ):
+        m = year()
+        for k, v in case.items():
+            m[k] = {**m[k], **v}
+        ei._drop_halves(m)
+        assert len(m) == 12, case
 
 
 def test_estimates_from_before_a_split_are_put_on_the_actuals_basis():
