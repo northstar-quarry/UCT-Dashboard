@@ -112,6 +112,15 @@ def test_a_follower_hands_the_ask_to_the_leader_and_reads_nothing(live, monkeypa
     assert sent == [("fresh", "META")] and fresh._q.qsize() == 0
 
 
+def test_a_follower_that_is_off_asks_the_leader_nothing(live, monkeypatch):
+    monkeypatch.setattr(roles, "_role", "follower")
+    monkeypatch.setattr(roles, "send_kick", lambda *a: pytest.fail("asked"))
+    monkeypatch.setattr(bls, "_view", _View(covered5={"META"}))
+    monkeypatch.setattr(fresh, "ENABLED", False)
+    fresh.note_read("META", "5")
+    assert fresh._asked == {}
+
+
 def test_the_leader_decides_for_every_process(live):
     _cover("META")
     for _ in range(3):                                  # three followers ask, and the leader's own reader
@@ -229,6 +238,20 @@ def test_a_bar_is_never_made_thinner(live):
     fresh.drain()
     assert _stored(sq, "META", "5", _ts(16, 50))[5] == 5000
     assert _stored(sq, "META", "5", _ts(16, 55))[1] == 11.0
+
+
+@pytest.mark.parametrize("hour", [17, 7])
+def test_a_bar_with_only_a_longer_wick_waits_for_the_settle(live, hour):
+    """A bad print Massive still holds."""
+    sq, vendor = live
+    vendor["clock"]["t"] = float(_ts(hour, 7) + 30)
+    t = _ts(hour, 0)
+    sq.put_bars("META", "5", [_bar(t, 10.0, 500)])
+    _cover("META", "5")
+    vendor["rows"][("META", "5")] = [{**_bar(t, 10.0, 9000), "h": 14.0}]
+    fresh.note_read("META", "5")
+    fresh.drain()
+    assert len(vendor["calls"]) == 1 and _stored(sq, "META", "5", t)[5] == 500
 
 
 def test_the_streams_ring_does_not_undo_it(live):
