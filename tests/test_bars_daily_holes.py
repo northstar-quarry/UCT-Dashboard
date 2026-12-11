@@ -579,6 +579,7 @@ HALVES = [20241129, 20241224, 20250703, 20251128, 20251224, 20261127]
 @pytest.mark.parametrize("n_full, n_half, usual, dropped", [
     ((100,) * 6, (71,), 0, 0), ((100,) * 6, (69,), 0, 1),         # one half day: against the full days, more loosely
     ((100,) * 6, (60,) * 6, 0, 0), ((100,) * 6, (60,) * 5 + (53,), 0, 1),         # several: against each other
+    ((100,) * 5, (), 200, 0), ((100,) * 5 + (80,), (), 85, 1),     # enough were read: the last pass says nothing
     ((100,) * 5 + (80,), (60,) * 6, 0, 1),                         # the half days are no part of what is usual
     ((100,) * 5 + (89,), (71,), 0, 1), ((), (70,), 100, 0), ((), (69,), 100, 1),
 ])
