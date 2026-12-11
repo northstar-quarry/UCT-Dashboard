@@ -633,6 +633,9 @@ export function expansionModel(q, ccy = null) {
   if (q.eps_surprise_note === 'near_zero_estimate') {
     notes.push('The EPS consensus was close to zero, so the surprise is shown as an absolute amount — a percentage would overstate a few cents.')
   }
+  if (q.revenue_note === 'feed_repeat') {
+    notes.push('The data feed gave this quarter the same sales, to the dollar, as the quarter beside it, a copy rather than a result, so no sales figure is shown.')
+  }
   if (q.revenue_note === 'feed_unit_slip') {
     notes.push('The data feed gave sales a hundred times the quarters on either side, a unit error, so no sales figure is shown.')
   }
