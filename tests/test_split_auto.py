@@ -411,6 +411,8 @@ def test_every_split_of_the_window_must_have_been_made_and_none_before_it(tk, mo
     monkeypatch.setattr(sa, "_events", lambda sym, today: ev)
     assert list(check()["refused"]) == ["split"]
     assert sa.never_made("SMU", ev, DAYS[-1])[0] == DAYS[20].isoformat()
+    both = [(DAYS[10].isoformat(), 3.0), *ev]                                         # (nor is the newest alone asked)
+    assert sa.never_made("SMU", both, DAYS[-1])[0] == DAYS[20].isoformat()
     assert sa.never_made("SMU", ev, DAYS[20] + timedelta(days=sa.WINDOW_DAYS + 1)) is None, "too old to be asked about"
     assert sa.never_made("SMU", [(DAYS[0].isoformat(), 2.0)], DAYS[-1])[1].startswith("the vendor has no bar before")
 
