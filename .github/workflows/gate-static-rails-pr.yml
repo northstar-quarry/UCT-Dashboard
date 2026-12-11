@@ -55,7 +55,7 @@ jobs:
   static:
     name: master gate static checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,6 +140,33 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: python -m pytest tests/test_corp_actions_census.py -q -p no:cacheprovider
 
+      # 2026-12-10 (owner: "a check that exists but never runs is insufficient"). These four registration rails ran in
+      # NO required pull-request or merge-queue job (the ledger rail only in indicators-security-suite.yml, path-filtered
+      # to indicator files; the other three only in the report-only nightly), and each went red on master unseen:
+      # tests/test_vendor_callsite_census.py from about 2026-11-28 to #4481; tests/test_ai_doors_census.py on the
+      # nightly of 2026-12-09 (run 48422326410) to #4481, and again on 2026-12-10 when #4464 moved two lanes' model
+      # calls and left their rows stale; tests/test_feature_flag_ledger.py twice on 2026-12-10 (#4416's undeclared
+      # gates, then #4540 + #4541 registering two flags twice). Static: each parses the tree with `ast` or reads a
+      # JSON ledger (no network, no keys, no git history; the vendor rail's `git show` and the flag audit's railway
+      # call are operator entries the tests stub). Measured nightly times (tools/pytest_shard_timings.json): doors
+      # 49 s, vendor 121 s, LLM timeouts 26 s, flag ledger 59 s, about 4.3 min on a job that took 9.6 min (run
+      # 48481736646); the job's timeout goes from 15 to 20 min for that margin.
+      - name: Every module that calls a model is in the AI door table
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python -m pytest tests/test_ai_doors_census.py -q -p no:cacheprovider
+
+      - name: Every vendor call site matches the ratchet baseline
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python -m pytest tests/test_vendor_callsite_census.py -q -p no:cacheprovider
+
+      - name: No LLM client is built without an explicit timeout
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python -m pytest tests/test_llm_timeout_census.py -q -p no:cacheprovider
+
+      - name: Every off-by-default gate has a feature-flag ledger entry
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python -m pytest tests/test_feature_flag_ledger.py -q -p no:cacheprovider
+
       # 2026-11-20: 2,741 of 3,450 test files ran in no lane; tools/domain_test_census.py maps every one to a
       # domain by its own imports and this rail holds that each lands in a lane, a queued domain, or EXEMPT
       - name: Every test file lands in a lane, a queued domain, or EXEMPT
@@ -188,5 +215,6 @@ jobs:
           echo "  python tools/check_repo_hygiene.py"
           echo "  python -m pytest tests/test_no_shadowed_definitions.py -q"
           echo "  python -m pytest tests/test_tools_pin_the_root.py tests/test_queue_dispositions.py tests/test_corp_actions_census.py -q"
+          echo "  python -m pytest tests/test_ai_doors_census.py tests/test_vendor_callsite_census.py tests/test_llm_timeout_census.py tests/test_feature_flag_ledger.py -q"
           echo ""
           echo "This run checks out the MERGE with master: a red this PR did not cause means master is red. Fix master forward."

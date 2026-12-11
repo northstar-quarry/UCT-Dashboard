@@ -48,6 +48,19 @@ GATE_ONLY = {
 }
 #: PR steps the gate does not run, by step name, each with its reason.
 PR_ONLY = {
+    "Every module that calls a model is in the AI door table":
+        "tests/test_ai_doors_census.py ran in no pull-request or queue job, only the report-only nightly, and sat red "
+        "on master (nightly run 48422326410, 2026-12-09) until #4481, and again 2026-12-10 after #4464",
+    "Every vendor call site matches the ratchet baseline":
+        "tests/test_vendor_callsite_census.py ran in no pull-request or queue job, only the report-only nightly, and "
+        "sat red on master from about 2026-11-28 until #4481",
+    "No LLM client is built without an explicit timeout":
+        "tests/test_llm_timeout_census.py (the LLM-NO-TIMEOUT rail) ran in no pull-request or queue job, only the "
+        "report-only nightly; the owner's 2026-12-10 rule: a check that exists but never runs is insufficient",
+    "Every off-by-default gate has a feature-flag ledger entry":
+        "tests/test_feature_flag_ledger.py ran only in indicators-security-suite.yml (path-filtered to indicator "
+        "files) and the nightly; master went red on it twice on 2026-12-10 (#4416's undeclared gates, then a flag "
+        "registered twice by #4540 + #4541)",
     "Tools that import api.* pin the shared-data-root census":
         "tests/test_tools_pin_the_root.py went red on master 2026-11-20 (#2152, #2157) and only the nightly ran it",
     "The capture queue's reviewed dispositions":
@@ -138,7 +151,12 @@ def test_the_mirror_is_not_vacuous_and_holds_the_checks_that_went_red():
                          ("The Agent CI workflows, queue verdict and evidence tools keep their rails", "tests/test_agent_ci_required.py"),
                          ("The Agent CI workflows, queue verdict and evidence tools keep their rails", "tests/test_ci_agent_merge_ref.py"),
                          ("The Agent CI workflows, queue verdict and evidence tools keep their rails", "tests/test_agent_ci_evidence.py"),
-                         ("This job mirrors the gate's static steps", "tests/test_gate_static_rails_pr.py")):
+                         ("This job mirrors the gate's static steps", "tests/test_gate_static_rails_pr.py"),
+                         # 2026-12-10: the registration rails (owner: a check that exists but never runs is insufficient)
+                         ("Every module that calls a model is in the AI door table", "tests/test_ai_doors_census.py"),
+                         ("Every vendor call site matches the ratchet baseline", "tests/test_vendor_callsite_census.py"),
+                         ("No LLM client is built without an explicit timeout", "tests/test_llm_timeout_census.py"),
+                         ("Every off-by-default gate has a feature-flag ledger entry", "tests/test_feature_flag_ledger.py")):
         assert needle in pr.get(name, ""), f"the PR job no longer runs {needle} as {name!r}"
 
 
