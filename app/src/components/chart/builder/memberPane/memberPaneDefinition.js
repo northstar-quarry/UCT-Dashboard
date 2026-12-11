@@ -2515,8 +2515,9 @@ function candleRule(kind, version, facts, overlay, couldNot) {
   // capture-gated-top5/EVIDENCE.md, item 4). A v4 candle / bar carries the colours it writes as written, through the v4
   // palette (`pinePalette.js`: `color.blue` #2196F3, `color.red` #FF5252), opaque (no default transparency in the
   // vendor's own state), and a per-bar colour is one colorer column over that palette. Below v4 `plotcandle` /
-  // `plotbar` do not exist. A colour the call does not write keeps its refusal below: the v4 defaults are captured
-  // (body / bar #2962FF, wick #737375, border #000000) but this rule carries no constant default yet.
+  // `plotbar` do not exist. ⭐ A colour a v4 call does not write arrives here already as the captured default (body /
+  // bar #2962FF, wick #737375, border #000000: `pine.js::V4_CANDLE_DEFAULT_COLOURS`, written by both lanes' facts),
+  // so the refusal below is reached only by a v5 / v6 call, whose defaults are not captured.
   if (!(Number.isInteger(version) && version >= 4)) {
     return why(`the colour rules of a v${version ?? '1'} candle have no capture here`)
   }
