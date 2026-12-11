@@ -963,6 +963,28 @@ def test_a_read_in_a_plot_is_guarded_in_place_never_put_under_an_if():
     assert pa.compile_problem(out) is None
 
 
+def test_an_outer_size_test_does_not_guard_a_loop_that_shrinks_the_array():
+    """(2026-12-10, house gallery vcp-contraction-boxes, rig b62f8e) the outer `if` holds on the loop's FIRST test only:
+    the body shifts the array, the `while` re-tests it, and on the empty array v5's eager `and` still reads
+    `array.first` -- the script stopped on bar 1031. The header becomes the lazy arm."""
+    script = ("var box[] bs = array.new_box(0)\n"
+              "array.push(bs, box.new(bar_index, high, bar_index, low))\n"
+              "if array.size(bs) > 0\n"
+              "    while array.size(bs) > 0 and box.get_right(array.first(bs)) < bar_index - 50\n"
+              "        box.delete(array.shift(bs))\n")
+    out = pa.guard_empty_array_reads(script)
+    assert ("    while array.size(bs) > 0 ? (box.get_right(array.first(bs)) < bar_index - 50) : false\n") in out
+    assert pa.guard_empty_array_reads(out) == out
+    # the same read in the loop's BODY after the shrink is not guarded by the outer `if` either
+    body = ("var a = array.new_float(0)\narray.push(a, close)\n"
+            "if array.size(a) > 0\n    for i = 0 to 3\n        array.shift(a)\n        x = array.first(a)\n")
+    assert "x = array.size(a) > 0 ? (array.first(a)) : na" in pa.guard_empty_array_reads(body)
+    # CONTROL: a loop that does not shrink the array keeps the outer guard
+    kept = ("var a = array.new_float(0)\narray.push(a, close)\n"
+            "if array.size(a) > 0\n    for i = 0 to 3\n        x = array.first(a)\n")
+    assert pa.guard_empty_array_reads(kept) == kept
+
+
 # ── (2026-12-10, house gallery atr-trailing-stop, graded 15) A `var` SEEDED FROM A WARM-UP SERIES ─────────────────────
 ATR_STOP = ('//@version=5\nindicator("ATR trailing stop", overlay=true)\nlen = input.int(14, "ATR length", minval=1)\n'
             'm = input.float(3.0, "ATR multiple", minval=0.1, step=0.1)\na = ta.atr(len)\nvar bool lng = true\n'
