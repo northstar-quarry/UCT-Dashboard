@@ -504,6 +504,29 @@ COMPARISON_OUTPUT_RULE = (
     "Never draw only X and Y and offer the comparison as a next step.")
 RULES += (SIBLING_PARTS_RULE, COMPARISON_OUTPUT_RULE)   # (2026-12-11) 1,200 set A class #12
 
+#: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #9 "switch to the lane that can do it", 21 FAIL items) a part only a
+#: later lane draws was substituted or declared impossible instead of handed on: multi_part-016 the lagging span (Pine
+#: plot offset = -26) refused, edit_followup-025 a symbol dropdown built as a 1-4 number code, edit_followup-012 alert
+#: text with the ticker refused, strategy-010 / -015 a strategy's trades. The formula lane hands such a turn on by
+#: answering `unsupported` (the JavaScript lane, then Pine); the JavaScript lane's decline hands it to Pine. Facts:
+#: the formula patch schema has number settings only (`memberInput`), no display offset and no alert message; the
+#: JavaScript contract's inputs are int, float and bool and its outputs draw on their own bar; Pine has
+#: input.string(options=...) and plot(offset=-N) (`defSchema.js` `displace`).
+FORMULA_HANDOFF_RULE = (
+    "A PART ONLY A SCRIPT DRAWS IS NEVER SUBSTITUTED OR DECLARED IMPOSSIBLE IN A FORMULA: a line drawn shifted BACK in "
+    "time (Pine plot offset = -N, the Ichimoku lagging span), a setting that is a list of named choices (a dropdown), "
+    "an alert whose message carries the ticker or a price, a strategy's entries, exits and equity. Answer `unsupported` "
+    "naming that part, and the turn goes to a script lane that draws it: never a number code for a list of choices, "
+    "never the line left unshifted, never the part dropped. A line shifted FORWARD is a bar offset in the tree "
+    "(offset N of x).")
+JS_HANDOFF_RULE = (
+    "A LINE SHIFTED BACK IN TIME (Pine's plot offset = -N, the Ichimoku lagging span) OR A SETTING THAT IS A LIST OF "
+    "NAMED CHOICES (a dropdown) is not drawn by this lane (inputs are int, float or bool; an output draws on its own "
+    "bar): decline naming it in `reply`, and the Pine lane builds it. Never a number code for the choices, never the "
+    "line left unshifted.")
+ONLY_IN["formula"] += (FORMULA_HANDOFF_RULE,)   # (2026-12-11) 1,200 set A class #9
+ONLY_IN["js"] = ONLY_IN.get("js", ()) + (JS_HANDOFF_RULE,)
+
 
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""

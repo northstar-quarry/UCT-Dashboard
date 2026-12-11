@@ -29,3 +29,15 @@ def test_THE_RULE_reaches_every_lane(name, phrases):
     r = getattr(rules, name)
     assert all(p in r for p in phrases), [p for p in phrases if p not in r]
     assert all(r in rules.text(lane) for lane in LANES)
+
+
+def test_THE_LANE_RULES_hand_a_part_only_a_later_lane_draws_on():
+    """(class #9) the formula lane answers `unsupported` for a back-shifted line, a dropdown, alert text with the
+    ticker or a strategy's trades (the hand-off to the script lanes); the JavaScript lane declines the two only Pine
+    draws. Each rule is in its own lane's block only."""
+    f, j = rules.FORMULA_HANDOFF_RULE, rules.JS_HANDOFF_RULE
+    assert all(p in f for p in ("Answer `unsupported`", "plot offset = -N", "a list of named choices",
+                                "never a number code", "A line shifted FORWARD is a bar offset"))
+    assert all(p in j for p in ("decline naming it", "the Pine lane builds it", "int, float or bool"))
+    assert f in rules.text("formula") and f not in rules.text("js") and f not in rules.text("script")
+    assert j in rules.text("js") and j not in rules.text("formula") and j not in rules.text("script")

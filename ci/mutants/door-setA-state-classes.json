@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "1,200-idea eval set-A classes #7, #10 and #12 (2026-12-11): state machines, counters and events; the WaveTrend Oscillator; every requested part.",
+  "about": "1,200-idea eval set-A classes #7, #9, #10 and #12 (2026-12-11): state machines, counters and events; the WaveTrend Oscillator; every requested part.",
   "mutants": [
     {
       "id": "SC-1",
@@ -41,6 +41,22 @@
       "from": "return sma(wavetrend(bars, channel, average), signal)",
       "to": "return ema(wavetrend(bars, channel, average), signal)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py tests/test_named_indicators.py"
+    },
+    {
+      "id": "SC-6",
+      "mutant": "the formula lane's hand-off rule leaves its block",
+      "file": "api/services/door_build_rules.py",
+      "from": "ONLY_IN[\"formula\"] += (FORMULA_HANDOFF_RULE,)",
+      "to": "ONLY_IN[\"formula\"] += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SC-7",
+      "mutant": "the JavaScript hand-off rule reaches every lane",
+      "file": "api/services/door_build_rules.py",
+      "from": "ONLY_IN[\"js\"] = ONLY_IN.get(\"js\", ()) + (JS_HANDOFF_RULE,)",
+      "to": "RULES += (JS_HANDOFF_RULE,)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
     }
   ]
 }
