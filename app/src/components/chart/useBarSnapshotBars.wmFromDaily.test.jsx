@@ -46,6 +46,26 @@ for (const [tf, atLeast] of [['W', 8], ['M', 2]]) {
     rerender(params(tf))
     expect(result.current.bars?.length ?? 0).toBeGreaterThanOrEqual(atLeast)
   })
+  // the order on a live page: the press draws the weeks, then the feed's forming candle lands on the key, then the answer
+  it(`...and the live feed's one candle, landing on ${tf} before its answer, takes none of them away`, () => {
+    const st = holdDaily()
+    const K = keyOf({ sym: 'POWL', tf })
+    const dev = { current: 'unset' }
+    const paint = { current: vi.fn() }
+    const with_ = (x) => ({ ...params(x), _storeDevRef: dev, _storeDevPaintRef: paint })
+    const { result, rerender } = renderHook((p) => useBarSnapshotBars(p), { initialProps: with_('D') })
+    rerender(with_(tf))
+    const drawn = result.current.bars
+    expect(drawn?.length ?? 0, 'NON-VACUITY: drawn').toBeGreaterThanOrEqual(atLeast)
+    const today = new Date().toISOString().slice(0, 10)
+    const monday = new Date(Date.parse(`${today}T12:00:00Z`) - ((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10)
+    const t = tf === 'M' ? `${today.slice(0, 7)}-01` : monday
+    act(() => { st.registry.dispatch(K, { type: ACTION.PUSH_BAR, key: K, event: { sym: 'POWL', t, o: 99, h: 99, l: 99, c: 99, v: 1, rev: 1 } }) })
+    act(() => { rerender(with_(tf)) })
+    expect(st.peek(K)?.developing, 'NON-VACUITY: the candle is held').toBeTruthy()
+    expect(result.current.bars).toEqual(drawn)
+    expect(dev.current, 'nor painted over the newest of them').toBeNull()
+  })
   it(`...and with no daily held, ${tf} shows nothing until it is answered`, () => {
     const { result } = renderHook((p) => useBarSnapshotBars(p), { initialProps: params(tf) })
     expect(result.current.bars).toBeNull()
