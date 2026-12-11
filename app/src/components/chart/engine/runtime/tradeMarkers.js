@@ -8,20 +8,19 @@
 // here: every time, price, size and id is the broker's (`broker.js`), read off the record
 // (design rule 3: one record feeds the values, the markers, the report and the server).
 //
-// ⛔⛔ WHAT IS REFERENCE AND WHAT IS HYPOTHESIS. What a marker is ABOUT is the record's: the
-// fill's bar time, price, direction, size, order id and comment. How it LOOKS (shape, colour,
-// text format, placement, how fills on one bar share a marker) is stated exactly by no source
-// the repo holds, so every such choice is a NAMED HYPOTHESIS in `MARKER_LOOK_HYPOTHESES`, to be
-// settled by capture row W9-MK1 (`w9-mk1-markers.pine`: the strategy source's `graphics()` and
-// `properties().state()`).
+// ⭐⭐ MK-LOOK IS PINNED (2026-12-10). What a marker is ABOUT is the record's: the fill's bar time, price, side,
+// size, order and its comment. How it LOOKS was a set of named hypotheses until capture row W9-MK1 read TradingView's
+// own strategy-orders view (`docs/pine/evidence/2026-12-10-mk-look-markers/EVIDENCE.md`): one marker per FILLED ORDER
+// (a reversal is one order), stacked on a crowded bar, by bucket colour, the tip 11 px off the bar's high / low, a
+// 5 px fill-price arrow, fixed pixel sizes, the text hidden when crowded. The look lives in `../tradeMarkerPaint.js`
+// (it draws with it); `__tests__/vendorHarness/mkLookMarkers.test.js` grades every marker of the three captures.
 //
-// ⛔⛔ PIN BEFORE SERVE (ruling D1, design rule 2). The look serves only when the committed
-// ledger pins `MARKER_RULE` (`pinned(rule)`, asked HERE, when markers are asked for). Until
-// W9-MK1 pins it, the member door REFUSES BY NAME (`runtime:strategy-unpinned`, naming the rule
-// and capture row W9-MK1, with a member sentence) and draws nothing: a guessed look is a silent
-// wrong picture (design rule 1). Tests pass `isPinned` (a predicate, like `broker.js`'s
-// `data.isPinned` and `brokerReport.js`), never a second argument to `pinned`; the member door
-// (`memberTradeMarkers`) passes neither.
+// ⛔⛔ PIN BEFORE SERVE (ruling D1, design rule 2). The look serves only when the committed ledger pins
+// `MARKER_RULE` (`pinned(rule)`, asked HERE, when markers are asked for): `brokerPins.json` MK-LOOK, by the MATCH
+// capture whose markers graded equal (`strategyHarness.js::gradeMarkersOf`). Unpinned, the member door REFUSES BY
+// NAME (`runtime:strategy-unpinned`, naming the rule and capture row W9-MK1, with a member sentence) and draws
+// nothing. Tests pass `isPinned` (a predicate, like `broker.js`'s `data.isPinned` and `brokerReport.js`), never a
+// second argument to `pinned`; the member door (`memberTradeMarkers`) passes neither.
 //
 // ⭐ `MARKER_RULE` IS A PRESENTATION RULE (`brokerRules.js::PRESENTATION_RULES`, the one authority
 // over its id and capture row), never an emulator rule. The ledger may name it (T1 rail:
@@ -35,16 +34,17 @@
 // read whole (its shape, a fill after `asOfBar`, a fill with no order in the log) refuses whole.
 //
 // ⭐⭐ W9-T7-F1 — EACH FILL IS FOUND THROUGH THE ORDER LOG'S OWN LINK (`orders[].opened` / `closed`, the
-// trades each order opened or closed), never by matching ids and times. Its label is the order's comment,
-// else its id (R6, every order command's `comment`: "the Strategy Tester and the chart show this text for the
-// order instead of" the id). ⛔ An exit TradingView names itself (`strategy.close`, `close_all`, a reversal:
-// `strategyRecord.js::exitIdOf` is null) with no comment, or an order whose comment the script computes, has
-// no label the record knows: the set refuses whole by name (`MARKER_UNLABELLED_GUARD`), never a guessed name.
+// trades each order opened or closed), never by matching ids and times. Its label is TradingView's text for the
+// filled order (`markerLabelOf`, witnessed by MK-LOOK): the comment, else an entry's or exit's id, else
+// `Close entry(s) order <id>` / `Close position order`. ⛔ A comment the script computes (never evaluated) is
+// not known, and an order kind no capture drew (`strategy.order`, a margin call) is not guessed: the set refuses
+// whole by name (`MARKER_UNLABELLED_GUARD`, `MARKER_UNWITNESSED_GUARD`).
 
 import { pinned } from './brokerPins.js'
 import { UNPINNED_GUARD, MARKER_RULE, PRESENTATION_RULES } from './brokerRules.js'
-import { STRATEGY_WINDOW_HISTORY, runtimeStrategyOf, strategyRecordShapeErrors, exitIdOf, orderLabelOf, exitLabelUnstated } from './strategyRecord.js'
+import { STRATEGY_WINDOW_HISTORY, runtimeStrategyOf, strategyRecordShapeErrors, exitIdOf } from './strategyRecord.js'
 import { toRenderState } from '../objectRenderState.js'
+import { MARKER_LOOK, bucketOf, posOf, stackOffsets } from '../tradeMarkerPaint.js'
 
 /** The presentation rule the markers rest on, and the capture row that pins it (design 5.2),
  *  both read from the one table (`brokerRules.js`). */
@@ -61,24 +61,13 @@ export const MARKER_UNRECORDED_GUARD = 'runtime:strategy-markers-unrecorded'
 export const MARKER_UNLABELLED_GUARD = 'runtime:strategy-markers-unlabelled'
 export const TRADE_MARKERS_SCHEMA = 'uct.strategy-markers/v1'
 
-/** ⭐ THE LOOK, EVERY PIECE OF IT A HYPOTHESIS W9-MK1 SETTLES. One table, so the capture reader
- *  has one list to check and a pin changes one place. `value` is what the drawing code uses. */
-export const MARKER_LOOK_HYPOTHESES = Object.freeze({
-  'MK-H-FILL': Object.freeze({ value: 'one marker per order fill', what: 'a fill that opens or closes several trades (pyramided entries split by a partial exit, a FIFO exit over several trades) is one marker with the summed size' }),
-  'MK-H-GROUP': Object.freeze({ value: 'one label per bar and side, fills in fill order', what: 'fills on the same bar and the same side (a reversal\'s exit and entry) share one label, one text line pair per fill' }),
-  'MK-H-SHAPE': Object.freeze({ value: { buy: 'arrowup', sell: 'arrowdown' }, what: 'a buy is an up arrow, a sell a down arrow' }),
-  'MK-H-COLOUR': Object.freeze({ value: { entryBuy: '#2962FF', entrySell: '#F23645', exit: '#9C27B0' }, what: 'entry colours by direction, one colour for every exit' }),
-  'MK-H-TEXT': Object.freeze({ value: '<comment, else id>\\n<+|-><qty>', what: 'the order\'s comment when it has one, else its id, then the signed size' }),
-  'MK-H-QTY': Object.freeze({ value: 'String(qty)', what: 'the size as JavaScript prints it (no thousands separator, no rounding)' }),
-  'MK-H-PLACE': Object.freeze({ value: 'at the fill price', what: 'the arrow\'s tip sits at the fill price (not the bar\'s high or low)' }),
-  'MK-H-SIZE': Object.freeze({ value: 'small', what: 'the label size' }),
-})
-
-const LOOK = Object.freeze({
-  shape: MARKER_LOOK_HYPOTHESES['MK-H-SHAPE'].value,
-  colour: MARKER_LOOK_HYPOTHESES['MK-H-COLOUR'].value,
-  size: MARKER_LOOK_HYPOTHESES['MK-H-SIZE'].value,
-})
+/** ⭐⭐ THE LOOK, PINNED (MK-LOOK, 2026-12-10): every value is TradingView's own, read off its strategy-orders view
+ *  (`../tradeMarkerPaint.js`, which draws with it, and `docs/pine/evidence/2026-12-10-mk-look-markers/EVIDENCE.md`).
+ *  ⚰️ Until then each piece was a named hypothesis (`MARKER_LOOK_HYPOTHESES`); the capture contradicted five of
+ *  the eight: one label per bar and side (they stack), #F23645 / #9C27B0 (they are #FF1744 / #D500F9), the size
+ *  line under the label above the bar (it is on top), the tip at the fill price (it is at the bar's high / low),
+ *  and a label size word (the sizes are fixed pixels). */
+export { MARKER_LOOK }
 
 const dateOf = (t) => (Number.isFinite(t) ? new Date(t * 1000).toISOString().slice(0, 10) : null)
 /** ⭐ The `asOfBar` stamp (design 3.2: shown on the markers and in the report). UTC, and says so:
@@ -118,7 +107,29 @@ export function markersWithheldWith(result) {
   return refusal(MARKER_WITHHELD_GUARD, MARKER_WITHHELD_SENTENCE, {}, result.asOfBar)
 }
 
-const sideOf = (role, dir) => ((role === 'entry') === (dir === 'long') ? 'buy' : 'sell')
+/** ⭐ MK-LOOK — an order kind TradingView's markers were not captured for (`strategy.order`, a margin call). */
+export const MARKER_UNWITNESSED_GUARD = 'runtime:strategy-markers-unwitnessed'
+export const MARKER_UNWITNESSED_SENTENCE = 'Trade markers are not drawn: at least one fill here comes from an order '
+  + 'kind whose marker has not been measured on TradingView yet (a strategy.order fill, or a margin call). '
+  + "The script's plots are not affected."
+/** The order kinds whose markers the MK-LOOK captures witness, and the role each is filed under. */
+const MARKER_ROLE_OF = Object.freeze({ entry: 'entry', exit: 'exit', close: 'exit', close_all: 'exit' })
+
+/** ⭐ MK-LOOK — the text TradingView shows for a filled order (`filledOrders[].c`, the capture's `label`): its
+ *  comment; else an entry's or an exit's own id; `strategy.close` = `Close entry(s) order <id>`, `close_all` =
+ *  `Close position order` (both witnessed in mk-look-markers-all and w9-mk1). `null` when the record does not
+ *  know it (a comment the script computes). */
+export function markerLabelOf(order) {
+  if (!order || order.commentRecorded !== true) return null
+  if (typeof order.comment === 'string' && order.comment !== '') return order.comment
+  if (order.kind === 'entry' || order.kind === 'exit') return typeof order.id === 'string' ? order.id : null
+  if (order.kind === 'close') return typeof order.from === 'string' ? `Close entry(s) order ${order.from}` : null
+  if (order.kind === 'close_all') return 'Close position order'
+  return null
+}
+
+/** The signed size as TradingView prints it: the sign always, no thousands separator (`+1500`). */
+export const qtyTextOf = (side, qty) => `${side === 'buy' ? '+' : '-'}${String(qty)}`
 
 /**
  * The markers of one run, or why there are none.
@@ -146,118 +157,130 @@ export function tradeMarkersOf(record, opts = {}) {
     return refusal(MARKER_UNRECORDED_GUARD, MARKER_UNRECORDED_SENTENCE,
       { fields: missing, owners: missing.map((k) => unserved[k]) }, asOfBar)
   }
-  // ⭐ W9-T7-F1: the order that opened / closed each trade, by the log's own link
+  // ⭐ W9-T7-F1: the order that opened / closed each trade, by the log's own link; each trade's fill must be
+  // its order's (time and a price), or the set refuses whole
   const opener = new Map()
   const closer = new Map()
   for (const o of record.orders) {
     for (const n of o.opened) opener.set(n, o)
     for (const n of o.closed) closer.set(n, o)
   }
-  const fills = new Map()
   const bad = []
-  const unlabelled = []
-  const addFill = (role, t, order, time, price) => {
+  const tradeOf = new Map(record.trades.map((t) => [t.n, t]))
+  const check = (role, t, order, time, price) => {
     if (!order || order.status !== 'filled' || order.fillTime !== time || !Number.isFinite(price)) {
       bad.push(`trade ${t.n} ${role} has no filled order`); return
     }
-    if (asOfBar === null || time > asOfBar) { bad.push(`trade ${t.n} ${role} after asOfBar`); return }
-    // the id of this fill: an entry's own; an exit's `exitIdOf` (null when TradingView names it); and the text
-    // shown for it (`orderLabelOf`, the one authority the report's trade list reads too)
-    const id = role === 'entry' ? order.id : exitIdOf(order)
-    const label = orderLabelOf(order, role)
-    if (label === null) {
-      unlabelled.push(`trade ${t.n} ${role} (order ${order.n}, ${!order.commentRecorded ? 'a computed comment' : exitLabelUnstated(order, role) ? 'a reversing entry' : 'no stated name'})`)
-      return
-    }
-    // one marker per order fill (MK-H-FILL): a fill closing or opening several trades is one marker
-    const key = `${role}|${order.n}|${time}|${price}|${t.dir}`
-    let f = fills.get(key)
-    if (!f) {
-      f = { role, id, time, price, dir: t.dir, side: sideOf(role, t.dir), qty: 0, trades: [], comment: order.comment, label }
-      fills.set(key, f)
-    }
-    f.qty += t.qty
-    f.trades.push(t.n)
+    if (asOfBar === null || time > asOfBar) bad.push(`trade ${t.n} ${role} after asOfBar`)
   }
   for (const t of record.trades) {
-    addFill('entry', t, opener.get(t.n), t.entryTime, t.entryPrice)
-    if (!t.open) addFill('exit', t, closer.get(t.n), t.exitTime, t.exitPrice)
+    check('entry', t, opener.get(t.n), t.entryTime, t.entryPrice)
+    if (!t.open) check('exit', t, closer.get(t.n), t.exitTime, t.exitPrice)
   }
   if (bad.length) {
     return refusal(MARKER_RECORD_GUARD, MARKER_RECORD_SENTENCE, { errors: bad }, asOfBar)
   }
-  if (unlabelled.length) {
-    return refusal(MARKER_UNLABELLED_GUARD, MARKER_UNLABELLED_SENTENCE, { fills: unlabelled }, asOfBar)
+  // ⭐⭐ MK-LOOK: ONE MARKER PER FILLED ORDER (TradingView's `filledOrders`), in fill sequence (bar time, then the
+  // order log's own order). A reversal is ONE order: one entry marker whose size is what it closed plus what it
+  // opened (`Short2` / `-2`). An order split over several trades (a partial exit, a FIFO exit) is one marker.
+  const unlabelled = []
+  const unwitnessed = []
+  const orders = record.orders.filter((o) => o.status === 'filled' && (o.opened.length || o.closed.length))
+    .slice().sort((a, b) => (a.fillTime - b.fillTime) || (a.n - b.n))
+  const markers = []
+  for (const o of orders) {
+    const role = MARKER_ROLE_OF[o.kind]
+    if (!role) { unwitnessed.push(`order ${o.n} (${o.kind})`); continue }
+    if (!Number.isFinite(o.fillPrice) || (o.side !== 'buy' && o.side !== 'sell')) {
+      bad.push(`order ${o.n} has no fill price or side`); continue
+    }
+    const label = markerLabelOf(o)
+    if (label === null) {
+      unlabelled.push(`order ${o.n} (${!o.commentRecorded ? 'a computed comment' : 'no stated name'})`)
+      continue
+    }
+    const trades = [...o.closed, ...o.opened]
+    const qty = trades.reduce((s, n) => s + ((tradeOf.get(n) || {}).qty || 0), 0)
+    markers.push({
+      role, id: o.kind === 'entry' || o.kind === 'exit' ? o.id : exitIdOf(o), kind: o.kind, order: o.n,
+      time: o.fillTime, price: o.fillPrice, side: o.side, dir: o.side === 'buy' ? 'long' : 'short',
+      bucket: bucketOf(role, o.side), pos: posOf(o.side), qty, qtyText: qtyTextOf(o.side, qty),
+      trades: trades.slice().sort((a, b) => a - b), comment: o.comment, label,
+    })
   }
-  // fill order: by bar time, an exit before an entry on the same bar (a fill closes before it opens)
-  const markers = [...fills.values()].sort((a, b) => (a.time - b.time)
-    || ((a.role === 'exit' ? 0 : 1) - (b.role === 'exit' ? 0 : 1)) || (a.trades[0] - b.trades[0]))
-    .map((f, i) => Object.freeze({ ...f, n: i + 1, trades: Object.freeze(f.trades.slice()) }))
+  if (bad.length) return refusal(MARKER_RECORD_GUARD, MARKER_RECORD_SENTENCE, { errors: bad }, asOfBar)
+  if (unwitnessed.length) return refusal(MARKER_UNWITNESSED_GUARD, MARKER_UNWITNESSED_SENTENCE, { fills: unwitnessed }, asOfBar)
+  if (unlabelled.length) return refusal(MARKER_UNLABELLED_GUARD, MARKER_UNLABELLED_SENTENCE, { fills: unlabelled }, asOfBar)
+  const stack = stackOffsets(markers)
+  const out = markers.map((m, i) => Object.freeze({ ...m, n: i + 1, stackPx: stack[i], trades: Object.freeze(m.trades) }))
   return Object.freeze({ schema: TRADE_MARKERS_SCHEMA, status: 'ok', asOfBar, stamp: markerStampOf(asOfBar),
-    markers: Object.freeze(markers) })
+    markers: Object.freeze(out) })
 }
 
-/** One marker's text lines (MK-H-TEXT, MK-H-QTY): the fill's label (`strategyRecord.js::orderLabelOf`, its
- *  comment else its id), then the signed size. */
+/** One marker's text, as TradingView reads it top to bottom BELOW a bar: the label, then the signed size. */
 export function markerText(m) {
-  return `${m.label}\n${m.side === 'buy' ? '+' : '-'}${String(m.qty)}`
+  return `${m.label}\n${m.qtyText}`
 }
 
 /**
- * ⭐⭐ THE DRAWING: served markers as label objects of the generic render state's input
- * (`objectRenderState.js::toRenderState`, `family: 'label'`, `xloc: 'bar_time'`), so they are
- * placed by the chart's one bar clock and painted by the one canvas. Every look value comes
- * from `MARKER_LOOK_HYPOTHESES`. Reached by a member only once `tradeMarkersOf` serves, which
- * it does only when W9-MK1 is pinned.
+ * ⭐⭐ THE DRAWING: one object per marker, placed by the chart's one bar clock (`xloc: 'bar_time'`, the
+ * generic render state's `label` input, so a marker the chart cannot place is dropped AND counted like any
+ * drawing), carrying the marker itself for the MK-LOOK painter (`joinMarkersToState` -> `tradeMarkers`).
  */
 export function tradeMarkerObjects(result) {
   if (!result || result.status !== 'ok') return []
-  const groups = new Map()
-  for (const m of result.markers) {
-    const k = `${m.time}|${m.side}`
-    if (!groups.has(k)) groups.set(k, [])
-    groups.get(k).push(m)
-  }
-  const out = []
-  for (const [k, ms] of groups) {
-    const first = ms[0]
-    const colour = first.role === 'exit' ? LOOK.colour.exit
-      : first.side === 'buy' ? LOOK.colour.entryBuy : LOOK.colour.entrySell
-    out.push({
-      id: `mk:${k}`,
-      family: 'label',
-      props: {
-        x: first.time * 1000,   // `xloc.bar_time` is milliseconds; the record is seconds
-        xloc: 'bar_time',
-        // MK-H-PLACE: the first fill's price (one bar, one side: the fills of a group)
-        y: first.price,
-        yloc: 'price',
-        style: LOOK.shape[first.side],
-        color: colour,
-        textcolor: colour,
-        size: LOOK.size,
-        textalign: 'center',
-        text: ms.map(markerText).join('\n'),
-        tooltip: `${result.stamp}`,
-      },
-    })
-  }
-  return out
+  return result.markers.map((m) => ({
+    id: `mk:${m.n}`,
+    family: 'label',
+    marker: m,
+    props: {
+      x: m.time * 1000,   // `xloc.bar_time` is milliseconds; the record is seconds
+      xloc: 'bar_time',
+      y: m.price,
+      yloc: 'price',
+      style: m.side === 'buy' ? 'arrowup' : 'arrowdown',
+      color: MARKER_LOOK.colour[m.bucket],
+      textcolor: MARKER_LOOK.colour[m.bucket],
+      text: markerText(m),
+      tooltip: `${result.stamp}`,
+    },
+  }))
 }
 
 /**
- * ⭐ W9-T12 r2 (N2) — served markers JOINED to the host program's render state, as one picture:
- * their labels appended, their ids and their bars appended IN STEP (`liveIds[i]` was born on
- * `createdBars[i]`), and a marker the chart cannot place counted in `dropped` / `unplaced`, so the
- * member's drawing note (`objectRenderNotice.js`) counts it like any dropped drawing.
+ * ⭐ W9-T12 r2 (N2) — served markers JOINED to the host program's render state, as one picture: each marker
+ * placed by the generic render state (the one bar clock) and handed to the MK-LOOK painter as the state's
+ * `tradeMarkers` (with its bar's high and low: the tip sits 11 px beyond them), its id and its bar appended IN
+ * STEP (`liveIds[i]` was born on `createdBars[i]`), and a marker the chart cannot place (no slot, or no bar to
+ * anchor to) counted in `dropped` / `unplaced`, so the member's drawing note (`objectRenderNotice.js`) counts it
+ * like any dropped drawing.
  *
  * @returns {{state, liveIds: Array, createdBars: Array}} the inputs unchanged when there is nothing to add
  */
 export function joinMarkersToState(state, liveIds, createdBars, markLive, { bars, tf, theme } = {}) {
   if (!state || !Array.isArray(markLive) || !markLive.length) return { state, liveIds, createdBars }
-  const m = toRenderState(markLive, { bars, tf, theme })
-  const placed = new Map(m.labels.map((l) => [l.id, l.x]))
+  const m = toRenderState(markLive.map(({ marker: _m, ...o }) => o), { bars, tf, theme })
   const barAt = new Map((bars || []).map((b, i) => [b.t, i]))
+  const byId = new Map(markLive.map((o) => [o.id, o.marker]))
+  const items = []
+  const dropped = { ...(m.dropped || {}) }
+  const unplaced = { ...(m.unplaced || {}) }
+  const placedBar = new Map()
+  for (const l of m.labels) {
+    const mk = byId.get(l.id)
+    const bi = barAt.has(l.x) ? barAt.get(l.x) : null
+    const bar = bi === null ? null : bars[bi]
+    const hi = bar ? Number(bar.h) : NaN
+    const lo = bar ? Number(bar.l) : NaN
+    if (!mk || !Number.isFinite(hi) || !Number.isFinite(lo)) {
+      dropped.label = (dropped.label || 0) + 1
+      unplaced.label = (unplaced.label || 0) + 1
+      continue
+    }
+    placedBar.set(l.id, bi)
+    items.push({ id: l.id, x: l.x, bx: l.bx, role: mk.role, side: mk.side, pos: mk.pos, high: hi, low: lo,
+      price: mk.price, label: mk.label, qty: mk.qtyText, stackPx: mk.stackPx })
+  }
   const plus = (a, b) => {
     const out = { ...(a || {}) }
     for (const [k, v] of Object.entries(b || {})) out[k] = (Number.isFinite(out[k]) ? out[k] : 0) + v
@@ -266,14 +289,13 @@ export function joinMarkersToState(state, liveIds, createdBars, markLive, { bars
   return {
     state: {
       ...state,
-      labels: (state.labels || []).concat(m.labels),
-      dropped: plus(state.dropped, m.dropped),
-      unplaced: plus(state.unplaced, m.unplaced),
-      ...(state.counts ? { counts: { ...state.counts, label: (state.counts.label || 0) + m.labels.length } } : {}),
+      tradeMarkers: (state.tradeMarkers || []).concat(items),
+      tradeMarkerBackground: theme && typeof theme.bg === 'string' ? theme.bg : (state.tradeMarkerBackground || null),
+      dropped: plus(state.dropped, dropped),
+      unplaced: plus(state.unplaced, unplaced),
     },
     liveIds: (liveIds || []).concat(markLive.map((o) => o.id)),
-    createdBars: (createdBars || []).concat(markLive.map((o) => (placed.has(o.id) && barAt.has(placed.get(o.id))
-      ? barAt.get(placed.get(o.id)) : null))),
+    createdBars: (createdBars || []).concat(markLive.map((o) => (placedBar.has(o.id) ? placedBar.get(o.id) : null))),
   }
 }
 

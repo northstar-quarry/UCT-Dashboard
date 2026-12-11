@@ -2417,7 +2417,8 @@ const RUNTIME_COLOUR_KEY = (k) => `rtcolour${k + 1}`
 function runtimeReadPaints(source, t, allPaints) {
   const version = t && t.version
   if (!(Number.isInteger(version) && version >= 4)) return null
-  const picked = allPaints.filter((p) => p && p.kind === 'barcolor' && p.withheld
+  // ⭐ BG-STATE — a `bgcolor` too (the translator marks only one with no `transp` / v4 default: `pine.js`, DIV-4)
+  const picked = allPaints.filter((p) => p && (p.kind === 'barcolor' || p.kind === 'bgcolor') && p.withheld
     && p.withheld.code === 'paint:colour' && p[PAINT_RUNTIME_COLOUR] && Number.isInteger(p.line))
   if (!picked.length) return null
   // the runtime pane's own per-script gates, first (the kill list, the starter allowlist)

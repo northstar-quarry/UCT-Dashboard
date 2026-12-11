@@ -3,16 +3,18 @@
 // W9-T12 — trade markers from the run's record (`runtime/tradeMarkers.js`).
 //
 //   1. An indicator has no record and gets no markers (null, never a refusal).
-//   2. The member door refuses by name while W9-MK1 is open: `runtime:strategy-unpinned`,
-//      rule MK-LOOK, capture W9-MK1, a member sentence, nothing drawn.
-//   3. Behind the TEST-ONLY pin path (`isPinned`): the geometry of hand-made records
-//      (long, short, partial exits, same-bar entry + exit, a reversal), each with a control.
+//   2. The member door serves once the committed ledger pins MK-LOOK, and refuses by name when the look is not
+//      pinned: `runtime:strategy-unpinned`, rule MK-LOOK, capture W9-MK1, a member sentence, nothing drawn.
+//   3. The pinned look on hand-made records: one marker per filled order (long, short, partial exits, pyramiding,
+//      same-bar entry + exit, two orders stacked on one bar), each with a control. A REVERSAL (one order closing
+//      and opening) is graded on TradingView's own capture (`vendorHarness/mkLookMarkers.test.js`, `Short2` / -2).
 //   4. A record the markers cannot read whole refuses whole (never a marker set with a fill missing).
 import { describe, it, expect } from 'vitest'
 
 import {
   tradeMarkersOf, tradeMarkerObjects, memberTradeMarkers, drawsTradeMarkers, markerText,
-  MARKER_RULE, MARKER_CAPTURE, MARKER_RECORD_GUARD, MARKER_UNRECORDED_GUARD, MARKER_LOOK_HYPOTHESES,
+  MARKER_RULE, MARKER_CAPTURE, MARKER_RECORD_GUARD, MARKER_UNRECORDED_GUARD, MARKER_LOOK, markerLabelOf,
+  MARKER_UNWITNESSED_GUARD, MARKER_UNWITNESSED_SENTENCE,
   MARKER_UNPINNED_SENTENCE, MARKER_UNRECORDED_SENTENCE, MARKER_RECORD_SENTENCE,
   publishTradeMarkers, tradeMarkersFor, onTradeMarkersChange, resetTradeMarkers,
   markersWithheldWith, joinMarkersToState, MARKER_WITHHELD_GUARD, MARKER_UNLABELLED_GUARD, MARKER_UNLABELLED_SENTENCE,
@@ -85,10 +87,15 @@ describe('W9-T12 1 — an indicator gets no markers', () => {
 describe('W9-T12 2 — the member door refuses by name until W9-MK1 is pinned', () => {
   const rec = () => servedRecord([tr('L', 1, 3, 2, 10, 5, 12)], ['XL'], [ord('L', 2), ord('XL', 5)])
 
-  it('the committed ledger does not pin the look, so the door refuses naming MK-LOOK and W9-MK1', () => {
-    expect(Object.prototype.hasOwnProperty.call(RESOLVED.rules, MARKER_RULE)).toBe(false)
-    const cols = withStrategyRecord({}, rec())
-    const out = memberTradeMarkers(cols)
+  it('⭐ MK-LOOK: the committed ledger pins the look, so the member door serves', () => {
+    expect(Object.prototype.hasOwnProperty.call(RESOLVED.rules, MARKER_RULE)).toBe(true)
+    const out = memberTradeMarkers(withStrategyRecord({}, rec()))
+    expect(out.status).toBe('ok')
+    expect(out.markers.map(markerText)).toEqual(['L\n+3', 'XL\n-3'])
+  })
+
+  it('with the look NOT pinned the door refuses naming MK-LOOK and W9-MK1, and draws nothing', () => {
+    const out = tradeMarkersOf(rec(), { isPinned: () => false })
     expect(out.status).toBe('refused')
     expect(out.guard).toBe(UNPINNED_GUARD)
     expect(out.guard).toBe('runtime:strategy-unpinned')
@@ -105,17 +112,16 @@ describe('W9-T12 2 — the member door refuses by name until W9-MK1 is pinned', 
   })
 
   it('the refusal is the look, asked FIRST: a record from before the order log still names W9-MK1', () => {
-    const out = memberTradeMarkers(withStrategyRecord({}, rawRecord([tr('L', 1, 1, 2, 10, 5, 12)])))
+    const out = tradeMarkersOf(rawRecord([tr('L', 1, 1, 2, 10, 5, 12)]), { isPinned: () => false })
     expect(out.capture).toBe(MARKER_CAPTURE)
   })
 
   it('⭐ W9-T7-F1: the record T11 builds NOW serves the order log and the exit ids (no longer unserved)', () => {
     expect(Object.keys(STRATEGY_RECORD_UNSERVED)).not.toContain('orders')
     expect(Object.keys(STRATEGY_RECORD_UNSERVED)).not.toContain('trades.exitId')
-    // and the member door STILL refuses, by the look (MK-LOOK unpinned in the committed ledger)
+    // and the member door serves it (MK-LOOK pinned in the committed ledger)
     const out = memberTradeMarkers(withStrategyRecord({}, servedRecord([tr('L', 1, 1, 2, 10, 5, 12)], ['XL'], [])))
-    expect(out.guard).toBe(UNPINNED_GUARD)
-    expect(out.rule).toBe(MARKER_RULE)
+    expect(out.status).toBe('ok')
   })
 
   it('with the look pinned, a record from before the order log refuses by name, naming the owner', () => {
@@ -157,34 +163,37 @@ const ok = (rec) => {
 }
 const brief = (out) => out.markers.map((m) => [m.role, m.side, m.id, m.time, m.price, m.qty, m.trades.join('+')])
 
-describe('W9-T12 3 — geometry from hand-made records (test pin path)', () => {
-  it('a long round trip: a buy at the entry fill, a sell at the exit fill', () => {
+describe('W9-T12 3 — the pinned look on hand-made records (one marker per filled order)', () => {
+  it('a long round trip: an entry buy below the bar, an exit (a sell) above it', () => {
     const out = ok(servedRecord([tr('L', 1, 3, 2, 10, 5, 12)], ['XL'], [ord('L', 2), ord('XL', 5)]))
     expect(brief(out)).toEqual([
       ['entry', 'buy', 'L', at(2), 10, 3, '1'],
       ['exit', 'sell', 'XL', at(5), 12, 3, '1'],
     ])
+    expect(out.markers.map((m) => [m.bucket, m.pos, m.qtyText, m.stackPx])).toEqual([
+      ['entryBuy', 'lower', '+3', 0],
+      ['exit', 'upper', '-3', 0],
+    ])
     const objs = tradeMarkerObjects(out)
     expect(objs.map((o) => [o.props.x, o.props.y, o.props.style, o.props.text, o.props.color])).toEqual([
       [at(2) * 1000, 10, 'arrowup', 'L\n+3', '#2962FF'],
-      [at(5) * 1000, 12, 'arrowdown', 'XL\n-3', '#9C27B0'],
+      [at(5) * 1000, 12, 'arrowdown', 'XL\n-3', '#D500F9'],
     ])
   })
 
-  it('a short round trip mirrors it: a sell at entry, a buy at exit', () => {
+  it('a short round trip: an entry sell (#FF1744) above the bar, an exit buy (#D500F9, every exit) below it', () => {
     const out = ok(servedRecord([tr('S', -1, 2, 3, 20, 7, 18)], ['XS'], [ord('S', 3), ord('XS', 7)]))
     expect(brief(out)).toEqual([
       ['entry', 'sell', 'S', at(3), 20, 2, '1'],
       ['exit', 'buy', 'XS', at(7), 18, 2, '1'],
     ])
     expect(tradeMarkerObjects(out).map((o) => [o.props.style, o.props.text, o.props.color])).toEqual([
-      ['arrowdown', 'S\n-2', '#F23645'],
-      ['arrowup', 'XS\n+2', '#9C27B0'],
+      ['arrowdown', 'S\n-2', '#FF1744'],
+      ['arrowup', 'XS\n+2', '#D500F9'],
     ])
   })
 
-  it('partial exits: one entry fill split over two trades is ONE entry marker with the summed size', () => {
-    // entry L x3 on bar 2, then 2 closed on bar 4 and 1 on bar 6 (the broker splits the trade)
+  it('partial exits: one entry order split over two trades is ONE entry marker with the summed size', () => {
     const out = ok(servedRecord([tr('L', 1, 2, 2, 10, 4, 11), tr('L', 1, 1, 2, 10, 6, 13)], ['X1', 'X2'],
       [ord('L', 2), ord('X1', 4), ord('X2', 6)]))
     expect(brief(out)).toEqual([
@@ -204,31 +213,24 @@ describe('W9-T12 3 — geometry from hand-made records (test pin path)', () => {
     ])
   })
 
-  it('same-bar entry and exit: a buy and a sell on one bar are two labels on that bar', () => {
+  it('same-bar entry and exit: opposite sides of one bar, so neither stacks on the other', () => {
     const out = ok(servedRecord([tr('L', 1, 1, 4, 10, 4, 10.8)], ['XL'], [ord('L', 4), ord('XL', 4)]))
-    // the exit is listed first on its bar only when it closes an EARLIER trade; here it is the
-    // same trade, so the order is exit-before-entry by rule and both carry trade 1
-    expect(brief(out)).toEqual([
-      ['exit', 'sell', 'XL', at(4), 10.8, 1, '1'],
-      ['entry', 'buy', 'L', at(4), 10, 1, '1'],
-    ])
-    const objs = tradeMarkerObjects(out)
-    expect(objs).toHaveLength(2)
-    expect(objs.map((o) => [o.props.x, o.props.style, o.props.text])).toEqual([
-      [at(4) * 1000, 'arrowdown', 'XL\n-1'],
-      [at(4) * 1000, 'arrowup', 'L\n+1'],
+    expect(out.markers.map((m) => [m.role, m.pos, m.time, m.stackPx]).sort()).toEqual([
+      ['entry', 'lower', at(4), 0],
+      ['exit', 'upper', at(4), 0],
     ])
   })
 
-  it('a reversal: the long\'s exit and the short\'s entry are both sells on one bar, ONE label, exit first', () => {
-    const out = ok(servedRecord([tr('L', 1, 2, 2, 10, 6, 12), tr('S', -1, 2, 6, 12, 9, 11)], ['S', 'XS'],
-      [ord('L', 2), ord('S', 6), ord('XS', 9)]))
-    const objs = tradeMarkerObjects(out)
-    expect(objs.map((o) => [o.props.x, o.props.style, o.props.text])).toEqual([
-      [at(2) * 1000, 'arrowup', 'L\n+2'],
-      [at(6) * 1000, 'arrowdown', 'S\n-2\nS\n-2'],
-      [at(9) * 1000, 'arrowup', 'XS\n+2'],
-    ])
+  it('⭐ two orders on one bar and side STACK, each pushed out by the heights before it (61 px for an exit)', () => {
+    // two longs closed on bar 6 by two exits of different ids (the capture's XA / XB): sells above the bar
+    const out = ok(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 3, 11, 6, 13)], ['XA', 'XB'],
+      [ord('A', 2), ord('B', 3), ord('XA', 6), ord('XB', 6)]))
+    const ex = out.markers.filter((m) => m.role === 'exit')
+    expect(ex.map((m) => [m.label, m.pos, m.stackPx])).toEqual([['XA', 'upper', 0], ['XB', 'upper', -61]])
+    // two entries on one bar below it: an entry has no base bar, so 59
+    const en = ok(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 2, 10, 7, 13)], ['XA', 'XB'],
+      [ord('A', 2), ord('B', 2), ord('XA', 6), ord('XB', 7)])).markers.filter((m) => m.role === 'entry')
+    expect(en.map((m) => [m.label, m.stackPx])).toEqual([['A', 0], ['B', 59]])
   })
 
   it('an open trade has its entry marker and no exit marker', () => {
@@ -241,14 +243,11 @@ describe('W9-T12 3 — geometry from hand-made records (test pin path)', () => {
     expect(out.markers.map(markerText)).toEqual(['go long\n+1', 'XL\n-1'])
   })
 
-  it('the render state places every marker on its bar and its fill price (the one bar clock)', () => {
+  it('the render objects place every marker on its bar (the one bar clock); the painter anchors it to the bar', () => {
     const out = ok(servedRecord([tr('L', 1, 3, 2, 10, 5, 12)], ['XL'], [ord('L', 2), ord('XL', 5)]))
     const bars = TIMES.map((t) => ({ t, o: 1, h: 2, l: 0.5, c: 1.5, v: 1 }))
-    const rs = toRenderState(tradeMarkerObjects(out), { bars, tf: 'D' })
-    expect(rs.labels.map((l) => [l.x, l.y, l.style, l.text])).toEqual([
-      [at(2), 10, 'arrowup', 'L\n+3'],
-      [at(5), 12, 'arrowdown', 'XL\n-3'],
-    ])
+    const rs = toRenderState(tradeMarkerObjects(out).map(({ marker: _m, ...o }) => o), { bars, tf: 'D' })
+    expect(rs.labels.map((l) => [l.x, l.y])).toEqual([[at(2), 10], [at(5), 12]])
     expect(rs.dropped.label).toBe(0)
   })
 
@@ -258,12 +257,12 @@ describe('W9-T12 3 — geometry from hand-made records (test pin path)', () => {
     expect(out.stamp).toBe(`trades through the closed bar of ${new Date(at(19) * 1000).toISOString().slice(0, 10)} (UTC)`)
   })
 
-  it('every look value the drawing uses comes from the hypothesis table W9-MK1 settles', () => {
+  it('every colour the drawing uses is the pinned look\'s (MARKER_LOOK, read off TradingView\'s palette)', () => {
     const out = ok(servedRecord([tr('L', 1, 3, 2, 10, 5, 12)], ['XL'], [ord('L', 2), ord('XL', 5)]))
-    const [o] = tradeMarkerObjects(out)
-    expect(o.props.size).toBe(MARKER_LOOK_HYPOTHESES['MK-H-SIZE'].value)
-    expect(o.props.style).toBe(MARKER_LOOK_HYPOTHESES['MK-H-SHAPE'].value.buy)
-    expect(o.props.color).toBe(MARKER_LOOK_HYPOTHESES['MK-H-COLOUR'].value.entryBuy)
+    const [o, x] = tradeMarkerObjects(out)
+    expect(o.props.color).toBe(MARKER_LOOK.colour.entryBuy)
+    expect(x.props.color).toBe(MARKER_LOOK.colour.exit)
+    expect(o.props).not.toHaveProperty('size')
   })
 })
 
@@ -346,14 +345,18 @@ describe('W9-T12 r2 helpers', () => {
     const objs = tradeMarkerObjects(tradeMarkersOf(rec(), PIN))
     const host = { lines: [{ id: 1 }], labels: [], boxes: [], tables: [], fills: [],
       dropped: { line: 0, label: 0 }, unplaced: { line: 0, label: 0 }, counts: { line: 1, label: 0 } }
-    const j = joinMarkersToState(host, [1], [0], objs, { bars: wbars, tf: 'D' })
+    const j = joinMarkersToState(host, [1], [0], objs, { bars: wbars, tf: 'D', theme: { fg: '#000000', bg: '#FFFFFF' } })
     expect(j.liveIds).toEqual([1, ...objs.map((o) => o.id)])
     expect(j.createdBars.length).toBe(j.liveIds.length)
     expect(j.createdBars[1]).toBe(null)
-    expect(j.state.labels.length + j.state.dropped.label).toBe(2)
+    // ⭐ MK-LOOK: markers are the painter's own list, never labels; each carries its bar's high and low
+    expect(j.state.labels).toEqual([])
+    expect(j.state.tradeMarkers.map((m) => [m.role, m.pos, m.high, m.low, m.price, m.label, m.qty, m.stackPx]))
+      .toEqual([['exit', 'upper', 2, 0.5, 12, 'XL', '-3', 0]])
+    expect(j.state.tradeMarkerBackground).toBe('#FFFFFF')
     expect(j.state.dropped.label).toBe(1)
     expect(j.state.unplaced.label).toBe(1)
-    expect(j.state.counts.label).toBe(j.state.labels.length)
+    expect(j.state.counts).toEqual(host.counts)
     expect(j.state.lines).toBe(host.lines)
     // CONTROL: nothing to add returns the inputs untouched
     expect(joinMarkersToState(host, [1], [0], [], {}).state).toBe(host)
@@ -373,12 +376,20 @@ describe('W9-T7-F1 — a fill is labelled from the ORDER LOG, or the set refuses
     expect(out.markers.map(markerText)).toEqual(['L\n+2', 'flat\n-2'])
   })
 
-  it('⛔ an exit closed by strategy.close with NO comment has no stated name: refused whole, by name', () => {
-    const out = tradeMarkersOf(close(null), PIN)
-    expect(out.status).toBe('refused')
-    expect(out.guard).toBe(MARKER_UNLABELLED_GUARD)
-    expect(out.sentence).toBe(MARKER_UNLABELLED_SENTENCE)
-    expect(out.fills).toEqual(['trade 1 exit (order 2, no stated name)'])
+  it('⭐ MK-LOOK: an exit closed by strategy.close with NO comment reads `Close entry(s) order <id>` (witnessed)', () => {
+    const out = ok(close(null))
+    expect(out.markers.map(markerText)).toEqual(['L\n+2', 'Close entry(s) order L\n-2'])
+  })
+
+  it('⭐ MK-LOOK: close_all reads `Close position order`; ⛔ strategy.order / a margin call are refused by name', () => {
+    const rec = close(null)
+    const x = rec.orders.find((o) => o.kind === 'close')
+    expect(markerLabelOf({ ...x, kind: 'close_all' })).toBe('Close position order')
+    x.kind = 'order'
+    const out = tradeMarkersOf(rec, PIN)
+    expect(out.guard).toBe(MARKER_UNWITNESSED_GUARD)
+    expect(out.sentence).toBe(MARKER_UNWITNESSED_SENTENCE)
+    expect(out.fills).toEqual(['order 2 (order)'])
     expect(tradeMarkerObjects(out)).toEqual([])
   })
 
@@ -388,7 +399,7 @@ describe('W9-T7-F1 — a fill is labelled from the ORDER LOG, or the set refuses
     entry.commentRecorded = false
     const out = tradeMarkersOf(rec, PIN)
     expect(out.guard).toBe(MARKER_UNLABELLED_GUARD)
-    expect(out.fills).toEqual(['trade 1 entry (order 1, a computed comment)'])
+    expect(out.fills).toEqual(['order 1 (a computed comment)'])
     // CONTROL: the same record recorded is served
     entry.commentRecorded = true
     expect(tradeMarkersOf(rec, PIN).status).toBe('ok')
