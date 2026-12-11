@@ -158,6 +158,17 @@ export function boardHiddenNow(vis) {
   return !!vis && !!vis.layer && vis.state !== 'visible'
 }
 
+/**
+ * (2026-12-11, review of #4762, LOW 1) Is the chart on this handle one NO MEMBER SEES: a hidden double-buffer layer or chart
+ * slot, by its OWN state? The bar store lets the device's copy join a saved one only such charts hold (persist `_seen`).
+ * ⛔ Never `boardHiddenNow` (the EFFECTIVE state): every chart on a hidden kept board, or an away workspace, would count as
+ * unseen, a device read could replace the saved copy under that board's front chart, and the return could draw it as a
+ * second paint. A BOARD's own handle (`kept`) is never unseen: a chart on it is its front chart.
+ */
+export function layerOwnHidden(vis) {
+  return !!vis && !!vis.layer && !vis.kept && vis.ownState !== 'visible'
+}
+
 /** The pause gate of an adaptive frame loop on this board (adaptiveFrameLoop.js `gate`), or null (no layer handle). */
 export function boardLoopGate(vis) {
   if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return null

@@ -128,13 +128,17 @@ export function createBarStore(o = {}) {
     }, STATUS_TICK_MS)
   }
 
-  function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false } = {}) {
+  // `unseen` (2026-12-11): this subscriber's chart is one no member sees, a hidden double-buffer LAYER (useBarSnapshot
+  // boardVisibility.layerOwnHidden: the layer's OWN state). Default `hidden`. Not the same: `hidden` is the EFFECTIVE state (a
+  // front chart on a hidden kept board is hidden for the network, and seen: its saved copy is never replaced under it)
+  function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false, unseen = hidden } = {}) {
     noteChartSession(key, session === 'eth')   // (the device copy this chart's read asks for: deviceStore/extHours.js)
     let a = active.get(key)
     const fresh = !a
     if (fresh) { a = { n: 0, shown: 0, stops: [], sessions: new Map() }; active.set(key, a) }
     // counted BEFORE the first subscriber's hydrate below: it asks persist whether the key is seen
-    if (!hidden) a.shown++
+    let uns = !!unseen
+    if (!uns) a.shown++
     if (fresh) {
       registry.acquire(key)
       // Saved copy first; with none (and no server answer yet) the lake's newest bars paint at once
@@ -180,7 +184,7 @@ export function createBarStore(o = {}) {
       try { net?.() } catch { /* ignore */ }
       net = null
       _countSession(a, cur, -1)
-      if (!hid) a.shown--
+      if (!uns) a.shown--
       if (--a.n > 0) { _fitLive(key, a); return }
       for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
       active.delete(key)
@@ -205,11 +209,12 @@ export function createBarStore(o = {}) {
      * session's frontier paints at once; one behind it keeps the frame on screen and asks the key once
      * (network.kick), and the new session paints when its answer lands (`network.answeredIn`).
      */
-    /** This subscriber's layer was shown (false) or hidden (true). */
-    stop.setHidden = (next) => {
-      if (done || !!next === hid) return
+    /** This subscriber's layer was shown (false) or hidden (true); `unseenNext`: its chart is one no member sees (`unseen`). */
+    stop.setHidden = (next, unseenNext = next) => {
+      if (done) return
+      if (!!unseenNext !== uns) { uns = !!unseenNext; a.shown += uns ? -1 : 1 }
+      if (!!next === hid) return
       hid = !!next
-      a.shown += hid ? -1 : 1
       try { net?.setHidden?.(hid) } catch { /* ignore */ }
     }
     stop.retune = ({ session: next = cur } = {}) => {
@@ -250,7 +255,7 @@ export function createBarStore(o = {}) {
       /** The same subscription in another session (`{ session }`): see `_start`'s retune. */
       unsub.retune = (o) => { if (!done) stop.retune(o) }
       /** (2026-12-01) The subscriber's layer was shown (false) or hidden (true): `_start`'s setHidden. */
-      unsub.setHidden = (h) => { if (!done) stop.setHidden(h) }
+      unsub.setHidden = (h, u = h) => { if (!done) stop.setHidden(h, u) }
       return unsub
     },
     getSnapshot: (key) => registry.getSnapshot(key),

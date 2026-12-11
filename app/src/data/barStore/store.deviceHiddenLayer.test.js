@@ -5,6 +5,9 @@
 //   H2 a shown chart's does not (the saved copy it shows is never replaced under the member), nor does a press's read
 //   H3 a key BOTH a shown chart and a hidden layer hold is seen: no read; the shown chart gone, the hidden layer's key reads
 //   H4 a layer that is hidden (setHidden) is counted out, one that is shown again counted in
+//   H6 (review of #4762, LOW 1) the LAYER'S OWN state decides, never the effective one: a front chart on a hidden kept board
+//      (and a chart on the board's own handle) keeps the device out; a hidden layer on that board lets it in; the front slot
+//      hidden by a flip on the shown board lets it in
 //   H5 the hidden layer's reader (useBarSnapshot on a current layer) draws the joined copy at the next quiet moment, though
 //      it drew a change just before (its re-renders are rate limited: forwardWhileCurrent's gap), so a press finds it current
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -108,6 +111,41 @@ describe('a key only a hidden layer holds: the device read goes', () => {
     expect(w.store.peek(K).source).toBe('device')
     expect(w.closes()).toEqual(good)
     off(); w.store.dispose()
+  })
+  it('H6 a front chart on a hidden kept board keeps the device out; a hidden layer on it does not', async () => {
+    for (const [name, seen] of [['front slot', true], ['board handle', true], ['hidden layer', false]]) {
+      const w = boot()
+      const board = createBoardVisibility({ layer: true, current: true, kept: true })
+      const slot = name === 'board handle' ? board : createBoardVisibility({ layer: true, current: true, parent: board })
+      if (name === 'hidden layer') slot.set('hidden')
+      // the board is kept behind another one: before the chart subscribes, or (the front slot) after, told by the handle
+      const front = name === 'front slot'
+      if (!front) board.set('hidden')
+      if (front) w.dev.copy = null                                    // (no device copy at its subscribe on the shown board)
+      const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: slot }, children)
+      const view = renderHook(() => useBarSnapshot(K, { store: w.store, wake: 'base' }), { wrapper })
+      await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+      if (front) { w.device.read.mockClear(); w.dev.copy = w.hit; act(() => { board.set('hidden') }) }
+      expect(slot.state, `NON-VACUITY (${name}): hidden, effectively`).toBe('hidden')
+      await w.press()
+      if (seen) {
+        expect(w.device.read, `${name}: the device kept out`).not.toHaveBeenCalled()
+        expect(w.store.peek(K), `${name}: the saved copy stands`).toBe(w.s0)
+      } else {
+        expect(w.device.read, `${name}: asked`).toHaveBeenCalled()
+        expect(w.store.peek(K).source, `${name}: joined`).toBe('device')
+      }
+      if (name === 'front slot') {
+        act(() => { board.set('visible') })                            // shown again: still seen
+        await w.press()
+        expect(w.device.read).not.toHaveBeenCalled()
+        act(() => { slot.flip('hidden') })                             // the front slot hidden by a flip, the board shown
+        await w.press()
+        expect(w.device.read, 'a slot hidden by its own state: the read goes').toHaveBeenCalled()
+        expect(w.store.peek(K).source).toBe('device')
+      }
+      view.unmount(); w.store.dispose()
+    }
   })
   it("H5 the hidden layer's reader draws the joined copy at the next quiet moment, inside its gap", async () => {
     __resetHiddenFeedForTests()
