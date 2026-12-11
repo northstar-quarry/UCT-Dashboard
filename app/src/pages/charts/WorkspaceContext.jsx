@@ -88,6 +88,9 @@ const FALLBACK = {
   // `source` = `{ chartId, tabId }`. null off the workspace ⇒ ChartWidget offers no such door.
   countOtherCharts: null,
   applyAppearanceToOtherCharts: null,
+  // (2026-12-11) how many charts the open layout holds (chartAppearanceAll.boardChartCount): the double buffer's budget.
+  // null off the workspace: the budget is MAX_SHADOWS.
+  countBoardCharts: null,
   // UCT RS 3-09: this host mounts the Compare Symbols panel and opens it on a
   // `uct:compare-open` event (the desktop Charts workspace alone), so a chart's
   // readout may offer "Open the rotation map". Off everywhere else.

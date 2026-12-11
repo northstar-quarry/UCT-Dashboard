@@ -53,7 +53,7 @@ import { FUNDAMENTALS_DEFAULTS, mergeFundamentalsSettings, fundamentalsDefaultsF
 import { BREADTH_WIDGET_DEFAULTS, mergeBreadthWidgetSettings, breadthDefaultsForTheme } from './widgets/breadthWidgetSettings'
 import { BASIC_WIDGET_DEFAULTS, mergeBasicWidgetSettings, basicDefaultsForTheme } from './widgets/basicWidgetSettings'
 import { mergeChartSettings, CHART_DEFAULTS, chartDefaultsForTheme } from '../../components/chart/chartDefaults'
-import { applyAppearanceToOtherCharts, countOtherCharts } from './chartAppearanceAll'
+import { applyAppearanceToOtherCharts, countOtherCharts, boardChartCount } from './chartAppearanceAll'
 import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, themeWithAppSurface, tagAppTheme, resolveGlobalPrefSettings } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
@@ -2033,6 +2033,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     applyThemeToAllCharts: (theme) => applyThemeAllRef.current?.(theme),
     applyThemeToAllWidgets: (theme) => applyThemeAllWidgetsRef.current?.(theme),
     countOtherCharts: (source) => countOtherCharts(layoutRef.current?.widgets, source),
+    countBoardCharts: () => boardChartCount(layoutRef.current?.widgets),
     applyAppearanceToOtherCharts: (source, settings) => applyAppearanceAllRef.current?.(source, settings) ?? 0,
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
     startReplayAt: (iso) => startReplayAtRef.current?.(iso),

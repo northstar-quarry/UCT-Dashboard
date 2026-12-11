@@ -238,7 +238,7 @@ export const TF_INTENT_MS = 1500
  * @param {() => Element[]} o.layerEls each layer's wrapper element
  * @returns {{on: boolean, syms: (string|null)[], tfs: (string|null)[], front: number, handles: object[], reporters: Function[], viewChanged: Function, focusFront: Function}}
  */
-export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls }) {
+export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null }) {
   const [owner] = useState(() => ({}))
   const [slotOk, setSlotOk] = useState(false)
   // each layer's handle: NESTED in the board's and CURRENT, made once, disposed at unmount
@@ -288,6 +288,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   const pendingRef = useRef(null)           // the press's decision, applied in its commit (F8: no side effect in render)
   const mirrorRef = useRef({ timer: 0, idle: 0 })
   const heldRef = useRef(false)             // the widget holds a shadow NOW (set in the board handle's own task)
+  const boardChartsRef = useRef(boardCharts) // () => the charts the board holds (the budget's cap: doubleBuffer.boardShadowCap)
+  boardChartsRef.current = boardCharts
   // when each layer was last set to a row / last reported; (2026-12-02, the stage clocks) `ask`: when its re-target was
   // issued; `sched`: when the re-target was scheduled (the press's commit, a list publishing); `press`: the last press
   const timesRef = useRef({ set: IDX.map(() => null), report: IDX.map(() => null), ask: IDX.map(() => null), sched: null, press: null })
@@ -312,7 +314,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const shown = !parentVis || parentVis.state === 'visible' || parentVis.away === true
       let next = null
       if (shown && !release) {
-        release = acquireShadow(key, owner)
+        let charts = null
+        try { charts = boardChartsRef.current ? boardChartsRef.current() : null } catch { charts = null }
+        release = acquireShadow(key, owner, { charts })
         next = !!release
       } else if (!shown && release) {
         release(); release = null

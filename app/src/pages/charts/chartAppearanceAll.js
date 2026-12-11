@@ -31,6 +31,12 @@ export function chartSurfacesOf(widgets) {
 
 const sameSurface = (a, b) => !!a && !!b && String(a.chartId) === String(b.chartId) && (a.tabId ?? null) === (b.tabId ?? null)
 
+/** How many charts the layout holds, each chart widget once (its extra tabs share its pane): the double buffer's budget
+ *  (components/chart/doubleBuffer.js boardShadowCap). */
+export function boardChartCount(widgets) {
+  return chartSurfacesOf(widgets).filter((s) => s.tabId === null).length
+}
+
 /** How many OTHER charts the layout holds, or null when `source` is not one of its charts (no door then). */
 export function countOtherCharts(widgets, source) {
   const all = chartSurfacesOf(widgets)

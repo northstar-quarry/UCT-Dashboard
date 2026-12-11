@@ -146,7 +146,7 @@ function useLayerCrosshair(crosshairBus, widgetIdRef, vis, layerSym) {
 
 export default function ChartWidget({ color, opts, onOptsChange, chartId = null }) {
   const ws = useWorkspace()
-  const { groupSyms, groupSymsStore, setGroupSym, setGroupTf, registerGroupTf, pressChartTf, crosshairBus, chartsTheme, activeChartRef, chartApiById, periodSortMode, onPeriodSelected: wsOnPeriodSelected, onPeriodCancel: wsOnPeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: wsOnReplayCutoffPicked, onReplayPickCancel: wsOnReplayPickCancel, floatNewWidget, applyThemeToAllCharts, applyThemeToAllWidgets, countOtherCharts, applyAppearanceToOtherCharts, canOpenCompare, matchChart, setMatchChart, markDay, markDayColor, replayWarmIntraday, showReplayExit } = ws
+  const { groupSyms, groupSymsStore, setGroupSym, setGroupTf, registerGroupTf, pressChartTf, crosshairBus, chartsTheme, activeChartRef, chartApiById, periodSortMode, onPeriodSelected: wsOnPeriodSelected, onPeriodCancel: wsOnPeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: wsOnReplayCutoffPicked, onReplayPickCancel: wsOnReplayPickCancel, floatNewWidget, applyThemeToAllCharts, applyThemeToAllWidgets, countOtherCharts, applyAppearanceToOtherCharts, canOpenCompare, countBoardCharts, matchChart, setMatchChart, markDay, markDayColor, replayWarmIntraday, showReplayExit } = ws
   // ⭐ (owner 12-08) the replay step bar: the day shown (`replayCutoff`) moves per step; the day the windows were fetched
   // to (`replayLoad`) moves only past an intraday window, and the day the replay started at (`replayOrigin`) never.
   // Everything that LOADS, warms or re-frames keys on the load / origin day, so a step is a re-filter of held bars.
@@ -1113,6 +1113,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const db = useDoubleBuffer({
     eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayLoad || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
+    boardCharts: typeof countBoardCharts === 'function' ? countBoardCharts : null,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
   })
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own

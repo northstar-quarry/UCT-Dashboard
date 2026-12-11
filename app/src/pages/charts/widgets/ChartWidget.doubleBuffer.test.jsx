@@ -23,6 +23,8 @@
 //      them, the next press flips and opens there; a pan or zoom with no date set never sets one
 //   W14 (lane C, PR 2.1) no list: the hidden layer's CHART is the front's symbol at the habitual next timeframe, and a
 //      press of that timeframe on the widget shows that very layer, its chart not rendered for it
+//   W16 (2026-12-11) a board of four linked charts gives each its own hidden layer (the workspace's chart count); without
+//      the count, or on a device reporting 4 GB of memory or less, two of them, as before
 //   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
 //      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
@@ -162,7 +164,7 @@ const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
 let setGroup = null
 let wrapStore = null
-function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false }) {
+function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false, many = 0, counted = true }) {
   const [store] = useState(() => createGroupSymsStore({ A: initial, B: null, C: null, D: null }))
   wrapStore = store
   const [groupSyms, setGroupSyms] = useState({ A: initial, B: null, C: null, D: null })
@@ -176,7 +178,8 @@ function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff
     aiSearchBus: { subscribe: () => () => {}, request: () => false },
     activeChartRef: { current: null },
     replayCutoff: cutoff,
-  }), [scoped, store, groupSyms, cutoff])
+    ...(many && counted ? { countBoardCharts: () => many } : {}),
+  }), [scoped, store, groupSyms, cutoff, many, counted])
   return (
     <MemoryRouter>
       <WorkspaceContext.Provider value={value}>
@@ -186,7 +189,8 @@ function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff
               <ChartWidget color="A" opts={{ tf: 'D' }} />
             </Profiler>
           </BoardVisibilityContext.Provider>
-        ) : (<><ChartWidget color="A" opts={{ tf: 'D' }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
+        ) : many ? (<>{Array.from({ length: many }, (_, i) => <ChartWidget key={i} color="A" opts={{ tf: 'D' }} />)}</>)
+          : (<><ChartWidget color="A" opts={{ tf: 'D' }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
       </WorkspaceContext.Provider>
     </MemoryRouter>
   )
@@ -224,6 +228,21 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
   dbm.__setDoubleBufferForTests(null); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferStoreForTests(null)
+})
+
+const shadowsShown = () => [...document.querySelectorAll('[data-db-layer="shadow"]')].filter((el) => symIn(el) === 'BBB').length
+test("W16 four linked charts: four hidden layers; without the board's count, or on a 4 GB device, two", async () => {
+  const one = async (props, expected, why) => {
+    const { unmount } = render(<Wrap many={4} {...props} />)
+    await settle(); await settle()
+    expect(document.querySelectorAll('[data-db-layer="front"]').length, 'NON-VACUITY: four charts').toBe(4)
+    expect(shadowsShown(), why).toBe(expected)
+    unmount()
+  }
+  await one({}, 4, 'a board of four charts: each its own hidden layer')
+  await one({ counted: false }, 2, 'CONTROL no count from the workspace: the old two')
+  vi.stubGlobal('navigator', { ...globalThis.navigator, deviceMemory: 4 })
+  try { await one({}, 2, 'a device reporting 4 GB: the old two') } finally { vi.unstubAllGlobals(); vi.stubGlobal('requestIdleCallback', undefined) }
 })
 
 test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead (hidden, inert); no scope, no slot', async () => {
