@@ -121,12 +121,17 @@ CONVERT_OFFER = ("Want it as a native UCT indicator you can edit instead? Paste 
 # words around the code are read: words that only PRESENT the paste ("here is my script:") leave it a bare paste, opened
 # as written; any other word (a question, a change, a fix) is an instruction, and the paste is the script it edits.
 
-#: the words that only present a paste (or ask for its conversion, which `asks_to_convert` routes on its own)
-_PRESENTING = frozenset((
-    "here", "heres", "here's", "is", "it", "its", "it's", "this", "that", "the", "a", "an", "my", "our", "your", "i",
-    "below", "above", "attached", "following", "pine", "pinescript", "script", "scripts", "code", "indicator",
-    "indicators", "study", "tradingview", "tv", "deepvue", "from", "v4", "v5", "v6", "version", "please", "pls", "thanks",
-    "thank", "you", "convert", "translate", "port", "to", "uct", "native", "editable", "of", "for", "one"))
+#: ⭐ AN INSTRUCTION IS NAMED, NEVER INFERRED FROM LEFTOVER WORDS: a question, a change verb, or a problem report
+#: ("doesn't fire", "repaints", "too late"). Words that present the paste ("here is my squeeze script:", "convert this
+#: so it works on this chart") are not one.
+_INSTRUCTION = re.compile(
+    r"\b(?:fix|change|make|add|remove|delete|drop|set|use|turn|switch|swap|replace|rewrite|move|show|hide|plot|draw|"
+    r"mark|colou?r|shade|label|only|instead|also|why|how|what|can|could|would|should|need|want|doesn'?t|isn'?t|won'?t|"
+    r"never|not|broken|wrong|error|bug|repaints?|lags?|late|early|too|more|less|fewer|update|upgrade|limit|filter|keep|"
+    r"stop|start|extend|shorten|increase|decrease|double|halve|thicker|thinner|bigger|smaller)\b|\bto\s+v\d\b",
+    re.I)
+#: a conversion asked FOR A PINE VERSION ("convert this v4 script to v6") is a Pine edit, not a native rebuild
+_TO_PINE_VERSION = re.compile(r"\bto\s+(?:pine\s*(?:script)?\s*)?v\d\b", re.I)
 
 
 def _code_start(message: str) -> int:
@@ -145,9 +150,7 @@ def instruction_of(message: Any) -> str:
 def instructed(message: Any) -> bool:
     """Do the member's words around a paste carry an instruction (more than words that present it)?"""
     said = instruction_of(message)
-    if "?" in said:
-        return True
-    return any(w not in _PRESENTING for w in re.findall(r"[a-z0-9']+", said.lower()))
+    return "?" in said or bool(_INSTRUCTION.search(said))
 
 
 def asks_to_convert(message: Any) -> bool:
@@ -156,7 +159,7 @@ def asks_to_convert(message: Any) -> bool:
         return False
     m = re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^\s*(?:indicator|study|strategy)\s*\(", message)
     said = message[:m.start()] if m else ""
-    return bool(_CONVERT_ASK.search(said))
+    return bool(_CONVERT_ASK.search(said)) and not _TO_PINE_VERSION.search(said)
 
 
 def pine_calls(pine: Any) -> list:

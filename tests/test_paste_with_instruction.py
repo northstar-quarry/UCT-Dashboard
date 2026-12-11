@@ -25,7 +25,8 @@ FIXED = PINE.replace("plot(slow)", "plot(slow)\nplotshape(ta.crossover(fast, slo
 @pytest.mark.parametrize("words,said", [
     ("This never fires. Why? Fix it:\n", True), ("Add a crossover marker to this\n", True),
     ("change the 21 to 50: ", True), ("", False), ("Here is my script:\n", False), ("my pine script\n", False),
-    ("Here's the TradingView indicator below.\n", False),
+    ("Here's the TradingView indicator below.\n", False), ("here is my squeeze script\n", False),
+    ("Convert this Deepvue indicator so it works on this chart:\n", False),
 ])
 def test_THE_RULE_an_instruction_is_any_word_that_does_more_than_present_the_paste(words, said):
     assert code_paste.instructed(words + PINE) is said
@@ -73,3 +74,10 @@ def test_THE_FINDING_a_pine_conversions_own_words_reach_the_js_lane_as_the_reque
     sjs.js_turn("Convert this TradingView script: " + PINE, user_id="u1", chart={"sym": "NVDA", "tf": "D"}, cap_usd=3.0,
                 calls=[], revision=0, contract_id="uct.authoring.patch/1")
     assert "<member_request>" not in str(js_model["messages"][-1])
+
+
+def test_THE_FINDING_a_conversion_to_a_pine_version_is_a_pine_edit_not_a_native_rebuild():
+    """(pine_edit-006) "Convert this old v4 script to v6 and add a fill between the bands" asks for Pine back."""
+    v4 = "Convert this old v4 script to v6 and add a fill between the bands:\n" + PINE.replace("@version=5", "@version=4")
+    assert code_paste.instructed(v4) and not code_paste.asks_to_convert(v4)
+    assert code_paste.asks_to_convert("Convert this TradingView script: " + PINE)               # CONTROL
