@@ -893,7 +893,12 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           // (left, or committed meanwhile and waiting for its linked group: nothing to look for, nothing asked)
           if (!alive || genRef.current !== gen || committed) return
           if (next.ask) rechecks++
-          const asked = next.ask ? Promise.resolve(storePrefetch.recheckTail?.(requestedSym, fetchTf(tf), { ...sess, signal: prepCtl?.signal ?? null })).catch(() => null) : null
+          // TERM-033: recheckTail never rejects; should a store's ever do, the failure is logged and the look still runs (its
+          // answer is never read: `settled` decides), so a rejected ask can never strand the switch until its hang guard.
+          const asked = next.ask ? Promise.resolve(storePrefetch.recheckTail?.(requestedSym, fetchTf(tf), { ...sess, signal: prepCtl?.signal ?? null })).catch((e) => {
+            try { console.warn(`[handoff] ${requestedSym} ${tf}: the tail re-ask failed (${e?.message || 'error'}); looking again anyway`) } catch { /* diagnostics only */ }
+            return null
+          }) : null
           const look = () => {
             recheckT = null
             if (!alive || genRef.current !== gen || committed) return

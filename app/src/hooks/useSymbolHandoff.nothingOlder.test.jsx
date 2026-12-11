@@ -134,6 +134,19 @@ describe('a switch held a bar behind looks again before its hang guard', () => {
     expect(st.asks.length).toBe(1)
     expect(result.current).toBe('A')
   })
+  it('W3b TERM-033: a re-ask that REJECTS is logged and the look still runs (the bar that landed meanwhile is shown)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      held({ next: { inMs: 500, ask: true }, ask: async () => { st.newest = true; st.next = null; throw new Error('tail down') } })
+      const { result } = to('FTI')
+      await wait(560)
+      expect(st.asks.length).toBe(1)
+      expect(result.current, 'stranded until the 4 s hang guard').toBe('FTI')
+      expect(warn.mock.calls.some((c) => /\[handoff\].*tail down/.test(String(c[0])))).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
   it('W4 a switch left before its re-ask asks nothing', async () => {
     held({ next: { inMs: 500, ask: true } })
     const h = to('FTI')
