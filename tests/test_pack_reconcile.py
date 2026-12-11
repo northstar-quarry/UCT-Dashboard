@@ -736,3 +736,42 @@ def test_budget_the_arbiter_has_its_own_half_share_and_waits_out_the_settle(sq, 
     monkeypatch.setattr(pr, "settle_running", lambda: True)
     st, obj, _old, _new = _published(sq, r2, monkeypatch)
     assert st["arbitration"]["calls"] == 0 and st["arbitration"]["cut"] == "settle" and obj["tickers"] == {}
+
+
+# ── review of cb0dbb1203 (L1, L2) ─────────────────────────────────────────────────────────────────────────────────────
+
+def test_l1_a_native_15m_short_of_the_vendor_s_own_5m_rejects_the_day(sq, r2, monkeypatch):
+    vendor = _worlds()[1]
+    cut = [b for b in bars_fetch._resample_derived("15", [dict(b) for b in vendor["DIA"][MON]])
+           if b["t"] != _ts(MON, 9, 30)]                             # the native 15m lacks the 09:30 bucket
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    monkeypatch.setattr(pr, "_vendor_day", _vendor(vendor, native={("DIA", 20261207): cut}))
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put, now=float(PUBLISH))
+    a = st["arbitration"]
+    assert a["vendor_partial"] == 1 and a["vendor_15m_short"] == 1 and a["vendor_short"] == 0
+    obj = json.loads(gzip.decompress(r2[json.loads(r2[pr.INDEX_KEY])["key"]]))
+    assert DIA_T not in [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]]
+
+
+def test_the_partial_split_names_a_5m_short_day(sq, r2, monkeypatch):
+    vendor = dict(_worlds()[1])
+    vendor["DIA"] = dict(vendor["DIA"])
+    vendor["DIA"][MON] = [b for b in vendor["DIA"][MON] if b["t"] != _ts(MON, 15, 0)]   # bars-api holds one more
+    st, _obj, _old, _new = _published(sq, r2, monkeypatch, vendor=vendor)
+    a = st["arbitration"]
+    assert a["vendor_partial"] == 1 and a["vendor_short"] == 1 and a["vendor_15m_short"] == 0
+
+
+def test_l2_a_settle_holding_its_gate_counts_as_running(monkeypatch):
+    from api.services import bars_live_store as bls
+    monkeypatch.setitem(bls._settle, "running", False)
+    assert pr.settle_running() is False
+    assert bls._settle_gate.acquire(blocking=False)
+    try:
+        assert pr.settle_running() is True
+    finally:
+        bls._settle_gate.release()

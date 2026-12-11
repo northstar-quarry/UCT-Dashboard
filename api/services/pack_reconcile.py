@@ -433,7 +433,7 @@ def settle_running() -> bool:
     """bars-api's settle is running now: the arbiter does not read the vendor meanwhile (its budget is the settle's)."""
     try:
         from api.services import bars_live_store as bls
-        return bool(bls._settle.get("running"))
+        return bool(bls._settle.get("running")) or bls._settle_gate.locked()   # a pass holding the gate counts
     except Exception:  # noqa: BLE001
         return False
 
@@ -591,14 +591,16 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
         changed keeps bars-api's high / low (review H1).
     Where bars-api's own bar is not the vendor's (in bars-api's own form: 15m from the 5m), its store is corrected
     (`write`) or counted (`bars_api_wrong`). A vendor day holding fewer 5m rows than bars-api stores for it is
-    rejected whole (`vendor_partial`: a truncated answer). The vendor's rows count toward `cap` keys (`capped`).
+    rejected whole (`vendor_partial`: `vendor_short`), and so is one whose native 15m does not cover every 15m bucket
+    of its own 5m (`vendor_15m_short`). The vendor's rows count toward `cap` keys (`capped`).
     ({sym: {tf: {t: row}}} to publish, the flags decided, counts)."""
     from api.services import bars_sqlite, spike_share
     c = conn or bars_sqlite._conn()
     vendor_day = vendor_day or _vendor_day
     n_syms, max_calls = arbitrate_n()
     refused = refused or set()
-    st = {"symbols": 0, "calls": 0, "failed": 0, "vendor_lacks": 0, "vendor_partial": 0, "vendor_basis": 0,
+    st = {"symbols": 0, "calls": 0, "failed": 0, "vendor_lacks": 0, "vendor_partial": 0, "vendor_short": 0,
+          "vendor_15m_short": 0, "vendor_basis": 0,
           "vendor_worker": 0, "vendor_published": 0, "vendor_bars_api": 0, "vendor_neither": 0, "bars_api_wrong": 0,
           "bars_api_corrected": 0, "cut": None, "keys": 0, "capped": 0}
     by: Dict[str, List[dict]] = {}
@@ -624,10 +626,16 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
             except Exception:  # noqa: BLE001 - not arbitrated: the bar goes only with a recorded read instant
                 st["failed"] += 1
                 continue
-            if len({int(b["t"]) for b in five}) < _session_count(c, sym, ymd):
-                st["vendor_partial"] += 1           # a truncated answer: the day is not arbitrated on it
-                continue
+            short5 = len({int(b["t"]) for b in five}) < _session_count(c, sym, ymd)
             vm = _vendor_series(five, fifteen)
+            short15 = not set(vm["15d"]) <= set(vm["15"])
+            if short5 or short15:
+                # the day is not arbitrated on this answer. `vendor_short`: bars-api holds MORE 5m than the vendor (a
+                # truncated answer, or #4709's shape: a stream bar the vendor never had); `vendor_15m_short`: the
+                # native 15m leaves a bucket of the vendor's own 5m uncovered
+                st["vendor_partial"] += 1
+                st["vendor_short" if short5 else "vendor_15m_short"] += 1
+                continue
             fix: Dict[str, set] = {}
             for f in fs:
                 eth60 = f["pack"] == "eth" and f["tf"] == "60"
