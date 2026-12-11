@@ -73,7 +73,8 @@ def test_bars_api_publishes_the_repaired_rows_and_the_buckets_the_settle_rederiv
     assert st == {"ymd": YMD, "tickers": 1, "bytes": len(sent["spike-repaired/20261210.json.gz"][0]), "uploaded": True}
     obj = json.loads(gzip.decompress(sent["spike-repaired/20261210.json.gz"][0]))
     sre = obj["tickers"]["SRE"]
-    assert obj["v"] == 2 and obj["ymd"] == YMD and list(obj["tickers"]) == ["SRE"] and len(obj["digest"]) == 64
+    assert obj["v"] == 3 and obj["ymd"] == YMD and list(obj["tickers"]) == ["SRE"] and len(obj["digest"]) == 64
+    assert obj["released"] == {} and json.loads(sent["spike-repaired/index.json"][0]) == {str(YMD): obj["digest"]}
     assert sre["at"] == AT and sre["keys"] == {"5": [T]}
     assert sre["rows"]["5"] == [[T, 79.61, 79.799, 79.55, 79.70, 51234]]
     assert sre["rows"]["15"][0][:3] == [H15, 79.6, 80.191] and sre["rows"]["30"][0][0] == H30
@@ -99,17 +100,24 @@ def test_a_day_whose_keys_change_is_published_again_and_only_then(store, monkeyp
     spike_repair.record_keys("SRE", "5", [T], AT)
     spike_repair.mark_done(D, {"tickers": 1})
     sent = []
-    put = lambda k, b, ct: sent.append(json.loads(gzip.decompress(b))) or True       # noqa: E731
+    r2 = {}
+
+    def put(k, b, ct):
+        r2[k] = b
+        if k != spike_share.INDEX_KEY:
+            sent.append(json.loads(gzip.decompress(b)))
+        return True
+    get = r2.get
     now = datetime(2026, 12, 11, 22, 0)
-    assert spike_share.republish_step(now, put=put, force=True) == [YMD], "a done day never published"
-    assert spike_share.republish_step(now, put=put, force=True) == [], "unchanged: not again"
+    assert spike_share.republish_step(now, put=put, get=get, force=True) == [YMD], "a done day never published"
+    assert spike_share.republish_step(now, put=put, get=get, force=True) == [], "unchanged: not again"
     spike_repair.record_keys("SRE", "5", [T], AT + 60)                                 # a re-repair
-    assert spike_share.republish_step(now, put=put, force=True) == [YMD]
+    assert spike_share.republish_step(now, put=put, get=get, force=True) == [YMD]
     with bs._WRITE_LOCK:
         c = bs._conn()
         c.execute("DELETE FROM spike_repaired_keys WHERE ticker='SRE'")                 # an undo
         c.commit()
-    assert spike_share.republish_step(now, put=put, force=True) == [YMD]
+    assert spike_share.republish_step(now, put=put, get=get, force=True) == [YMD]
     assert [list(o["tickers"]) for o in sent] == [["SRE"], ["SRE"], []]
     assert len({o["digest"] for o in sent}) == 3
 
@@ -133,7 +141,7 @@ def test_the_repair_publishes_once_it_marks_the_day_and_never_when_it_does_not(s
 def _object():
     rows = {"5": [[T, 79.61, 79.799, 79.55, 79.70, 51234]], "15": [[H15, 79.6, 80.191, 79.5, 79.7, 150000]],
             "30": [[H30, 79.6, 80.191, 79.5, 79.7, 300000]], "60": [[H60, 79.6, 80.191, 79.5, 79.7, 600000]]}
-    return {"v": 2, "ymd": YMD, "digest": "d1", "tickers": {
+    return {"v": 3, "ymd": YMD, "digest": "d1", "tickers": {
         "SRE": {"at": AT, "keys": {"5": [T]}, "rows": rows},
         "NOPE": {"at": AT, "keys": {"5": [T]}, "rows": {"5": [[T, 1.0, 1.1, 0.9, 1.0, 10]]}}}}
 
@@ -192,7 +200,7 @@ def test_a_changed_object_is_applied_again_and_an_undo_removes_the_workers_key(s
     cur["obj"] = again
     spike_share.run_due(now, get=get)
     assert held("SRE", "5", T)[1] == 79.9
-    undone = {"v": 2, "ymd": YMD, "digest": "d3", "tickers": {}}                      # bars-api undid it
+    undone = {"v": 3, "ymd": YMD, "digest": "d3", "tickers": {}}                      # bars-api undid it
     cur["obj"] = undone
     st = spike_share.run_due(now, get=get)["applied"][0]
     assert st["keys_removed"] == 1 and spike_repair.repaired_keys("SRE", "5", T, T + 1) == set()
@@ -222,6 +230,8 @@ def test_each_published_day_is_applied_once_and_a_missing_one_is_asked_again(sto
     objs = {YMD: _object()}
 
     def get(key):
+        if key == spike_share.INDEX_KEY:
+            return None                                    # no index yet: every day is read
         ymd = int(key.split("/")[1].split(".")[0])
         asked.append(ymd)
         return gzip.compress(json.dumps(objs[ymd]).encode()) if ymd in objs else None
@@ -260,3 +270,68 @@ def test_the_extended_hours_packs_lay_the_as_of_days_repair_over_the_store_and_h
     other = ffseed_eth.symbol_rows("AAA", YMD, 1000, read=lambda s, tf, n: (_rows(tf), len(_rows(tf))),
                                    complete=lambda s, tf: True)
     assert {b["t"]: b for b in other["5"][0]}[T]["h"] == 80.70, "only the repaired ticker"
+
+
+# ── review 2 of #4768: one day a call, the index, an undo's rows written back ───────────────────────────────────────────
+
+def test_a_first_deploy_publishes_one_day_a_call_the_newest_first(store):
+    days = [date(2026, 12, 8), date(2026, 12, 9), D]
+    for d in days:
+        spike_repair.record_keys("SRE", "5", [ts(10, 10, d)], AT)
+        spike_repair.mark_done(d, {"tickers": 1})
+    r2 = {}
+    put = lambda k, b, ct: r2.__setitem__(k, b) or True                                  # noqa: E731
+    now = datetime(2026, 12, 11, 22, 0)
+    got = [spike_share.republish_step(now, put=put, get=r2.get, force=True) for _ in range(4)]
+    assert got == [[20261210], [20261209], [20261208], []]
+    assert set(json.loads(r2[spike_share.INDEX_KEY])) == {"20261208", "20261209", "20261210"}
+
+
+def test_the_worker_reads_the_index_and_a_day_only_when_its_digest_moved(store, monkeypatch):
+    _window(monkeypatch, held_eth="2026-12-10")
+    monkeypatch.setattr(spike_share, "apply_day", lambda obj: {"ymd": obj["ymd"]})
+    obj = _object()
+    r2 = {spike_share.INDEX_KEY: json.dumps({str(YMD): "d1"}).encode(),
+          spike_share.KEY.format(ymd=YMD): gzip.compress(json.dumps(obj).encode())}
+    asked = []
+    get = lambda k: asked.append(k) or r2.get(k)                                          # noqa: E731
+    now = datetime(2026, 12, 10, 22, 30, tzinfo=ET)
+    assert [a["ymd"] for a in spike_share.run_due(now, get=get)["applied"]] == [YMD]
+    asked.clear()
+    assert spike_share.run_due(now, get=get)["applied"] == [] and asked == [spike_share.INDEX_KEY], "one read a pass"
+
+
+def _use(monkeypatch, path):
+    monkeypatch.setattr(bs, "_DB_PATH", str(path))
+    bs.bump_db_epoch()
+    bs.init_db()
+
+
+def test_an_undo_on_bars_api_writes_its_rows_back_on_the_worker(store, monkeypatch, tmp_path):
+    """(review 2 of #4768, latent: bars-api has no undo today) the keys an object no longer holds go out RELEASED, with
+    bars-api's current rows, and the worker writes them back (and drops its key)."""
+    api, worker = tmp_path / "api.db", tmp_path / "worker.db"
+    _use(monkeypatch, api)
+    _seed("SRE", 79.799, 80.191)
+    spike_repair.record_keys("SRE", "5", [T], AT)
+    first = spike_share.day_object(YMD)
+    _use(monkeypatch, worker)
+    _seed("SRE", 80.70, 80.70)
+    spike_share.apply_day(first)
+    assert held("SRE", "5", T)[1] == 79.799 and spike_repair.repaired_keys("SRE", "5", T, T + 1) == {T}
+    _use(monkeypatch, api)                                                            # bars-api undoes the repair
+    with bs._WRITE_LOCK:
+        c = bs._conn()
+        c.execute("DELETE FROM spike_repaired_keys")
+        c.commit()
+    bs.put_bars("SRE", "5", [VENDOR5], checked_at=AT + 3600)
+    bs.put_bars("SRE", "15", [{**bar(H15, 80.70), "v": 150000}], checked_at=AT + 3600)
+    second = spike_share.day_object(YMD, first)
+    assert second["tickers"] == {} and second["released"]["SRE"]["keys"] == {"5": [T]}
+    assert second["released"]["SRE"]["rows"]["5"][0][2] == 80.70
+    assert spike_share.day_object(YMD, second)["released"] == second["released"], "carried until repaired again"
+    _use(monkeypatch, worker)
+    st = spike_share.apply_day(second)
+    assert st["keys_removed"] == 1 and st["released"] >= 2
+    assert held("SRE", "5", T)[1] == 80.70 and held("SRE", "15", H15)[1] == 80.70
+    assert spike_repair.repaired_keys("SRE", "5", T, T + 1) == set()
