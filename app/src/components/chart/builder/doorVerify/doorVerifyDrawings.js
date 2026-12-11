@@ -210,6 +210,19 @@ export function suppliedAnswer(req, out) {
   }
 }
 
+/** ⭐⭐ (2026-12-11, gallery market-direction-ftd) WHAT THE CHART DOES NOT DRAW IS A FACT ABOUT THE SCRIPT, NOT ABOUT A RUN:
+ *  a skipped run (another symbol's bars not supplied) still carries the chart door's own "is not drawn" disclosures. */
+function withheldOnSkip(req, out) {
+  try {
+    if (!req || req.lane !== 'pine') return out
+    const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
+    const withheld = pane && pane.ok === true && pane.definition ? withheldOf(pane.definition) : []
+    return withheld.length ? { ...out, withheld } : out
+  } catch {
+    return out
+  }
+}
+
 /** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`. Never throws. */
 export function answer(req) {
   if (req && req.lane === 'pine' && req.runtimePermitted === true) {
@@ -227,8 +240,10 @@ export function answer(req) {
   if (out && out.ok === false && req && (req.lane === 'formula' || req.lane === 'pine')
       && /^(other-symbol|request|sym)[:-]/.test(String(out.skip || ''))) {
     const supplied = suppliedAnswer(req, out)
-    if (supplied) return supplied
+    if (supplied && supplied.ok === true) return supplied
+    if (supplied) return withheldOnSkip(req, supplied)
   }
+  if (out && out.ok === false) return withheldOnSkip(req, out)
   try {
     if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
     const bars = Array.isArray(req.bars) ? req.bars : []

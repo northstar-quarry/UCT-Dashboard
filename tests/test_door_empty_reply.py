@@ -198,7 +198,7 @@ def _turn(conv, monkeypatch, first):
     c = _Seq(first)
     monkeypatch.setattr("api.services.engine._get_anthropic_client", lambda: c, raising=True)
     monkeypatch.setattr("api.services.door_self_verify.verify_pine",
-                        lambda *a, **k: _B(findings=[], facts={}, seconds=0.0))
+                        lambda *a, **k: _B(findings=[], facts={}, seconds=0.0, ran=False, disclosures=[]))
     monkeypatch.setattr("api.services.door_self_verify.line_for", lambda v: "")
     monkeypatch.setattr("api.services.door_self_verify.public_facts", lambda v: None)
     r = sc.script_turn("label the last bar", user_id="u1", chart={"sym": "NVDA", "tf": "D"}, cap_usd=100.0,

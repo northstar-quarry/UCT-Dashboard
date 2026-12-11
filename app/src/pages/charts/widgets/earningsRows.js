@@ -619,3 +619,13 @@ export function expansionModel(q, ccy = null) {
   }
   return { groups, facts, notes }
 }
+
+// ── the chart ───────────────────────────────────────────────────────────────
+const REACTION_DAYS = 30           // the view's right edge after a report: the lead-up and the move after it
+
+/** Where "Show on chart" puts the view's right edge for a report on `day`: a month on, or today. */
+export function reportViewEnd(day, now = Date.now()) {
+  const t = Date.parse(`${String(day || '').slice(0, 10)}T12:00:00Z`)
+  if (!Number.isFinite(t)) return null
+  return Math.min(t + REACTION_DAYS * 86400000, now)
+}

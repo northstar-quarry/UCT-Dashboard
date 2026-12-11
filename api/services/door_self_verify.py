@@ -122,6 +122,9 @@ class Verdict:
     seconds: float = 0.0
     #: (2026-12-10, plan step 4) what the run DREW, for `door_check` / `door_describe` (`run_record`); empty when not run
     record: Dict[str, Any] = field(default_factory=dict)
+    #: (2026-12-10) the engine's own disclosures for the document it ran (``meta.disclosures``: ``{name, note}``), what
+    #: the chart could not reproduce as written; said by ``dropped_line``
+    disclosures: List[Dict[str, str]] = field(default_factory=list)
     #: (2026-12-10) WHY it did not run ('' when it ran): counted (`SKIPS`), logged and put in each lane's trace, so a
     #: skip is never silent (the rig's empty bar store skipped every check for a week, unseen)
     skipped: str = ""
@@ -278,8 +281,26 @@ def _sparse(col: Any) -> bool:
     return not (warmup and len(at) >= SPARSE_MIN_VALUES)
 
 
+#: ⭐ (2026-12-11, gallery high-52w-proximity / market-direction-ftd on the JavaScript lane) outputs a check must not judge
+#: as a drawn line: a `value` (a number for the data window, not drawn) and the edge of a fill (a band's fixed top, 0 on
+#: every bar on purpose). "`Band top` is the same value (0) on every bar" and a distribution count "off the price scale"
+#: were said of a working build.
+UNDRAWN_TYPES = ("value",)
+
+
+def _fill_edges(meta: Mapping[str, Any]) -> set:
+    """The output keys a fill shades between (JavaScript `type: 'fill', between: [a, b]`)."""
+    edges: set = set()
+    for spec in _outputs(meta).values():
+        between = spec.get("between") if isinstance(spec, Mapping) else None
+        if isinstance(between, (list, tuple)):
+            edges |= {str(k) for k in between}
+    return edges
+
+
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
+    edges = _fill_edges(meta)
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
             continue
@@ -291,7 +312,8 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
             out.append(Finding("plots-sparse", key,
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
-        elif not intent.constant_ok and len(vals) >= 2 and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))):
+        elif (not intent.constant_ok and key not in edges and spec.get("type") not in UNDRAWN_TYPES and len(vals) >= 2
+              and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals)))):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
     return out
 
@@ -307,7 +329,8 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         fired = _fired(col)
         total += len(fired)
         defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
-        if defined >= EVERY_BAR_MIN and len(fired) >= EVERY_BAR_SHARE * defined:
+        # (2026-12-11) a background is a regime, on for every bar of it by design: its "defined" bars are its "on" bars
+        if spec.get("type") != "background" and defined >= EVERY_BAR_MIN and len(fired) >= EVERY_BAR_SHARE * defined:
             out.append(Finding("fires-every-bar", key,
                                f"`{_label(key, spec)}` fires on {len(fired)} of {defined} bars, nearly every bar"))
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
@@ -353,7 +376,7 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
         high = max(b["h"] for b in bars)
         out = []
         for key, spec in outs.items():
-            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden") or spec.get("type") in UNDRAWN_TYPES:
                 continue
             vals = _finite(columns.get(key))
             if len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH):
@@ -567,6 +590,43 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
             f"that and keep everything else.{hint}")
 
 
+#: (2026-12-10) the line naming what the engine could not reproduce, in the engine's own member sentences
+DROPPED_LINE = "Not reproduced on this chart: {what}."
+DROPPED_MAX = 3
+#: one note's share of the line, so the line never crowds out the assistant's own words
+DROPPED_NOTE_CHARS = 140
+
+
+def _disclosures(raw: Any) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    for d in raw if isinstance(raw, list) else []:
+        note = d.get("note") if isinstance(d, Mapping) else None
+        if isinstance(note, str) and note.strip():
+            name = d.get("name")
+            out.append({"name": name if isinstance(name, str) else "", "note": note.strip()})
+    return out
+
+
+def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
+    """(2026-12-10) ONE line naming each thing the engine could not reproduce for the script it ran (its own
+    ``meta.disclosures`` sentences, deduplicated, at most ``DROPPED_MAX`` then a count), or None when it reproduced
+    everything or did not run. The member hears what their chart will NOT show before they find it missing."""
+    if verdict is None or not verdict.ran or not verdict.disclosures:
+        return None
+    notes: List[str] = []
+    for d in verdict.disclosures:
+        note = d["note"].rstrip(". ")
+        if note and note not in notes:
+            notes.append(note)
+    if not notes:
+        return None
+    what = "; ".join(n if len(n) <= DROPPED_NOTE_CHARS else n[:DROPPED_NOTE_CHARS - 1].rstrip() + "…"
+                     for n in notes[:DROPPED_MAX])
+    if len(notes) > DROPPED_MAX:
+        what += f"; and {len(notes) - DROPPED_MAX} more"
+    return DROPPED_LINE.format(what=what)
+
+
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict is None or not verdict.ran:
         return None
@@ -706,7 +766,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         first_s = time.monotonic() - started
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
         prefix = None
-        if first_s <= RERUN_SKIP_S and not _LIVE_RX.search(source) and len(rows) > 2 * LOOKAHEAD_CUT:
+        # (2026-12-11) a run on supplied reads is not re-run for look-ahead: a supplied read holds back its own newest
+        # period (the alert lane's rule), so the shorter run's last bars differ for the READ's reason, not the script's
+        supplied = bool(sjs.declared_data(source) or sjs.declared_symbols(source) or sjs.declared_timeframes(source))
+        if (first_s <= RERUN_SKIP_S and not supplied and not _LIVE_RX.search(source)
+                and len(rows) > 2 * LOOKAHEAD_CUT):
             try:
                 prefix = (ssl.run(source, rows[:-LOOKAHEAD_CUT], **supply(rows[:-LOOKAHEAD_CUT])) or {}).get("columns") or {}
             except ssl.ScriptRefused:
@@ -789,6 +853,14 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                                   "cut": 0, "otherBars": other}) or answer
             else:
                 return _skip(v, "supply-missing", ",".join(k for k in needs if k not in other)[:120])
+        if answer and not answer.get("ok") and lane == "pine" and answer.get("withheld"):
+            # ⭐⭐ (2026-12-11) a run skipped, but the chart door says what it does not draw: a finding on the script
+            found = check_withheld({"withheld": answer.get("withheld")})
+            if found:
+                SKIPS[f"engine:{answer.get('skip')}"] = SKIPS.get(f"engine:{answer.get('skip')}", 0) + 1
+                v.findings, v.ran, v.skipped = found, True, f"engine:{answer.get('skip')}"
+                v.seconds = round(time.monotonic() - started, 4)
+                return v
         if not answer or not answer.get("ok"):
             # skipped by the engine: nothing checked, nothing said to the member (the reason is counted and traced)
             return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")
@@ -800,6 +872,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             v.findings += check_drawings(answer.get("drawings"), families) + check_withheld(answer.get("drawings"))
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, answer.get("drawings"))
+        v.disclosures = _disclosures(answer.get("disclosures"))
         if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))

@@ -1032,6 +1032,8 @@
   font-size: 11px; font-weight: 700; color: var(--accent, #c9a84c); text-decoration: none;
 }
 .etPrimaryDoc:hover { text-decoration: underline; }
+.etGoChart { background: none; border: 0; padding: 0; margin-right: 14px; font-family: inherit; cursor: pointer; }
+.etGoChart:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 
 /* ── Earnings responsive ──────────────────────────────────────────────────
    ⚠️ These MUST stay after the .et* rules above. A container query carries no

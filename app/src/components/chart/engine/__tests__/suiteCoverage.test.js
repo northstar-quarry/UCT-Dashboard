@@ -54,6 +54,8 @@ const ACKNOWLEDGED = [
   'src/components/chart/engine/__truth__',
   'src/components/chart/engine/ast',
   'src/components/chart/engine/ast/__tests__',
+  // The door's self-verify disclosures (2026-12-11, #4615). Run green (1 file) BEFORE this line was added; `test:engine` covers it.
+  'src/components/chart/engine/doorVerify/__tests__',
   'src/components/chart/engine/runtime/__tests__',
 ]
 
@@ -214,6 +216,8 @@ const ACKNOWLEDGED_CHART = [
   'src/components/chart/engine/__truth__',
   'src/components/chart/engine/ast',
   'src/components/chart/engine/ast/__tests__',
+  // The door's self-verify disclosures (2026-12-11, #4615). Run green (1 file) BEFORE this line was added; `test:engine` covers it.
+  'src/components/chart/engine/doorVerify/__tests__',
   'src/components/chart/engine/runtime/__tests__',
   'src/components/chart/legend',
   'src/components/chart/pane',

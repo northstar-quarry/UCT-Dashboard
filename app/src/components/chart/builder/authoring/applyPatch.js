@@ -42,7 +42,7 @@ import { assertCanonical, astHash, TABLE, isPointwise } from '../../engine/ast/p
 import { isBelowADay, intradayHtfRefusal } from '../../engine/ast/interpret'
 import { expandCalls, collapseExpansions, ExpansionRefusal } from '../../engine/ast/callExpansions'
 import { declaredInputs } from '../../engine/ast/lint'
-import { outputTypeOf, outputsOf, treeOutputType, OUTPUT_TYPES } from '../../engine/outputType'
+import { outputTypeOf, outputsOf, treeOutputType, outputTreeOf, OUTPUT_TYPES } from '../../engine/outputType'
 import { evaluability, LANES, STATUS } from '../../engine/evaluability'
 import { signalAlertGate, numericAlertGate, NUMERIC_CONDITIONS } from '../../engine/triggerPolicy'
 import { infoValueOutputExists } from '../../engine/infoValueResolve'
@@ -117,6 +117,17 @@ function scopeOf(model) {
  * reparse is the SAME tree (`astHash`) → not `repaints`.
  * @returns {{source, ast, mode, readback, dialect}}
  */
+
+/** (2026-12-11) Is `tree` a fixed number: number literals joined by arithmetic only (`0`, `-15`, `100 - 30`)? */
+function isConstantNumber(tree) {
+  if (!tree || typeof tree !== 'object') return false
+  if (tree.type === 'num') return typeof tree.value === 'number' && Number.isFinite(tree.value)
+  if (tree.type === 'op' && ['u-', '+', '-', '*', '/'].includes(tree.name) && Array.isArray(tree.args) && tree.args.length) {
+    return tree.args.every(isConstantNumber)
+  }
+  return false
+}
+
 export function gateTree(tree, scope, key, gateCtx = null) {
   // ⭐⭐ U-DAILY (e96) — a daily read (`tf` of D: the last finished day on each bar) is authored on a chart BELOW A
   // DAY only (`crossContext.tfBelowADayCodes`); on any other chart, or one not said, it is refused here as before
@@ -1361,6 +1372,11 @@ function finalChecks(st, input, gateCtx) {
     if (!(st.fills.has(row.key) || st.touched.has(row.key) || st.touched.has(row.fill.with))) continue
     for (const k of [row.key, row.fill.with]) {
       const t = outputTypeOf(def, k)
+      // ⭐⭐ (2026-12-11, gallery high-52w-proximity) A FIXED LEVEL IS A NUMBER: a tree of number literals only (`0`, `-15`)
+      // reads as a yes/no to the sentence rules (0 and 1 are also truth values), so "shade between 0 and -15%" was
+      // refused `fill:not-series` and the band was dropped. A band between two fixed levels, or a line and a level, is
+      // an area between two numbers.
+      if (t && t.type === OUTPUT_TYPES.CONDITION && isConstantNumber(outputTreeOf(def, k))) continue
       if (!t || t.type !== OUTPUT_TYPES.SERIES) {
         throw err('fill:not-series', `"${k}" is ${t && t.type === OUTPUT_TYPES.CONDITION ? 'a yes/no, not a number' : 'not a number line'}; a fill shades between two number outputs.`, { output: row.key })
       }
