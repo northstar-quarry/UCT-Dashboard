@@ -550,6 +550,36 @@ def post_done_from(led: dict) -> Callable[[date, str], bool]:
     return done
 
 
+#: LATE REPORTS (ffseed_eth `reread_symbols`): the symbols whose session before `asof` this pass read again, for `asof`
+_REREAD_FILE = "ffseed_1m_reread.json"
+
+
+def _reread_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _REREAD_FILE)
+
+
+def load_reread(asof: date) -> frozenset:
+    """The symbols whose session before `asof` was read again already; empty for another session or when unreadable."""
+    try:
+        with open(_reread_path(), encoding="ascii") as f:
+            st = json.load(f)
+        if isinstance(st, dict) and st.get("v") == 1 and st.get("asof") == asof.isoformat():
+            return frozenset(str(s) for s in st.get("done") or ())
+    except Exception:  # noqa: BLE001
+        pass
+    return frozenset()
+
+
+def save_reread(asof: date, done: Iterable[str]) -> None:
+    try:
+        tmp = _reread_path() + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            json.dump({"v": 1, "asof": asof.isoformat(), "done": sorted(done)}, f, separators=(",", ":"))
+        os.replace(tmp, _reread_path())
+    except Exception:  # noqa: BLE001
+        log.warning("[ffseed-1m] could not write the re-read ledger")
+
+
 def plan(asof: date, symbols: Iterable[str],
          last_ts: Callable[[str], Optional[int]] = _stored_last_ts,
          rth_tail: Optional[Callable[[str], Optional[int]]] = None,
@@ -557,7 +587,8 @@ def plan(asof: date, symbols: Iterable[str],
          eth_proven: Optional[Callable[[str], bool]] = None,
          quiet: Optional[Callable[[str, Optional[int]], bool]] = None,
          post_done: Optional[Callable[[date, str], bool]] = None, settled: Optional[set] = None,
-         exhausted: Optional[Callable[[str], bool]] = None) -> List[Tuple[str, object]]:
+         exhausted: Optional[Callable[[str], bool]] = None, reread: Optional[Iterable[str]] = None,
+         forced: Optional[set] = None) -> List[Tuple[str, object]]:
     """(symbol, first day to fetch) for every symbol whose stored 1m does not reach `asof`'s last
     regular minute: from the session of its newest stored minute, that one included, and no further back than
     REACH_SESSIONS (a symbol with none: from there).
@@ -582,7 +613,14 @@ def plan(asof: date, symbols: Iterable[str],
     `rth_tail` (the build's pass gives it): a stored AFTER-HOURS bar is not the last regular minute. A symbol whose
     newest row is later than that minute is planned too unless its regular session ends on it (review of #3951: a
     thin symbol with one post-market print was never asked for, so never proven). `proven`: a symbol the pass already
-    proved whole for `asof` (`known_complete`) is not asked again."""
+    proved whole for `asof` (`known_complete`) is not asked again.
+
+    `reread` (not with `eth`; LATE REPORTS, ffseed_eth `reread_symbols`): these symbols' session before `asof` is read
+    again. One planned anyway starts no later than that session (the same call); one held whole is planned from it, AFTER
+    every other symbol (a pass its deadline cuts leaves only these), and collected in `forced`."""
+    again = frozenset(str(s).upper() for s in (reread or ())) if not eth else frozenset()
+    prev = prev_session(asof)
+    extra = []
     need = last_rth_minute_ts(asof)
     need_eth = last_eth_minute_ts(asof)
     close = rth_close_ts(asof)
@@ -596,6 +634,10 @@ def plan(asof: date, symbols: Iterable[str],
             rth_whole = True
         if rth_whole:
             if not eth:
+                if str(sym).upper() in again:
+                    extra.append((sym, prev))             # the late reports of the session before: one read
+                    if forced is not None:
+                        forced.add(str(sym).upper())
                 continue
             if ((lt is not None and int(lt) >= need_eth)  # it holds the last extended minute: nothing after it
                     or (eth_proven is not None and eth_proven(sym))
@@ -615,8 +657,11 @@ def plan(asof: date, symbols: Iterable[str],
             day = datetime.fromtimestamp(int(lt), ffseed.ET).date()
             if int(lt) >= last_rth_minute_ts(day) and post_done is not None and post_done(day, sym):
                 day = ffseed.next_session(day)            # that session is held whole, post-market too: the next one
-        out.append((sym, min(asof, max(floor, day))))
-    return out
+        day = min(asof, max(floor, day))
+        if str(sym).upper() in again and prev < day:
+            day = prev                                    # the late reports of the session before, in the same call
+        out.append((sym, day))
+    return out + extra
 
 
 def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
@@ -630,10 +675,13 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
              proven: Optional[Callable[[str], bool]] = None, eth: bool = False,
              eth_proven: Optional[Callable[[str], bool]] = None,
              quiet: Optional[Callable[[str, Optional[int]], bool]] = None,
-             per_min: Optional[float] = None) -> dict:
+             per_min: Optional[float] = None, reread: Optional[Iterable[str]] = None) -> dict:
     """Fetch and store 1m for every universe symbol the store lacks for `asof` (with `eth`: through its last
     extended minute, see THE POST-MARKET). Never raises for a symbol (each failure is counted); returns the pass's
-    stats. `per_min`: the most provider reads a minute (default: `eth_per_min()` for a post-market pass, else none)."""
+    stats. `per_min`: the most provider reads a minute (default: `eth_per_min()` for a post-market pass, else none).
+    `reread` (not with `eth`): symbols whose session before `asof` is read again, once a session (`plan`; the ledger
+    `_REREAD_FILE`). A read only for that is paced at `eth_per_min()`, never fills the long-tail ledger (its 1m is the
+    prewarm's), and one its deadline cuts is counted `reread_not_reached`, never `not_reached` (it holds no marker)."""
     fetch = fetch or _fetch
     store = store or _store
     if last_ts is None:                               # the real store: the regular-session tail and the proofs held
@@ -659,17 +707,24 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
     tries = {str(k).upper(): int(v) for k, v in (sess.get("failed") or {}).items()}
     whole: set = set()                                # eth: symbols whose post-market of `asof` is held whole
     failed_now: dict = {}
+    rdone = load_reread(asof)
+    again = frozenset() if eth else frozenset(str(s).upper() for s in (reread or ())) - rdone
+    forced: set = set()
     todo = plan(asof, syms, last_ts, rth_tail, proven, eth=eth, eth_proven=eth_proven,
                 quiet=counted_quiet if quiet is not None else None, post_done=post_done_from(eled),
                 settled=whole if eth else None,
-                exhausted=(lambda s_: tries.get(str(s_).upper(), 0) >= eth_max_tries()) if eth else None)
+                exhausted=(lambda s_: tries.get(str(s_).upper(), 0) >= eth_max_tries()) if eth else None,
+                reread=again, forced=forced)
     pace = Pacer(eth_per_min() if (per_min is None and eth) else (per_min or 0))
+    rpace = Pacer(eth_per_min())                      # the reads made only for the late reports
+    prev = prev_session(asof)
+    reread_now: set = set()
     stop_at = t0 + (deadline if deadline is not None else deadline_s())
     stats = {"asof": asof.isoformat(), "symbols": len(syms), "current": len(syms) - len(todo),
              "todo": len(todo), "fetched": 0, "rows": 0, "empty": 0, "failed": 0,
              "not_reached": 0, "secs": 0.0, "eth": bool(eth),
              "post_only": sum(1 for _s, f in todo if not isinstance(f, date)), "quiet": n_quiet[0],
-             "snapshot": quiet is not None}
+             "snapshot": quiet is not None, "reread": 0, "reread_forced": len(forced), "reread_not_reached": 0}
     lock = threading.Lock()
     fills: dict = {}
     rev = rev or _store_rev
@@ -680,22 +735,29 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
     def one(item):
         sym, frm = item
         post = not isinstance(frm, date)              # `plan`'s post-market read: the regular session is held whole
+        only_reread = str(sym).upper() in forced      # read for the late reports alone (`plan`'s `forced`)
         if clock() > stop_at:
             with lock:
-                stats["not_reached"] += 1
+                stats["reread_not_reached" if only_reread else "not_reached"] += 1
             return
         try:
             pace.take()
+            if only_reread:
+                rpace.take()
             checked = time.time()
-            rows = fetch(sym, frm, asof)
+            # a read for the late reports alone ends at that session: `asof` is held whole already (its rows would be
+            # ~1,000 a symbol rewritten unchanged)
+            rows = fetch(sym, frm, prev if only_reread else asof)
             n = store(sym, rows, checked) if rows else 0
             with lock:
                 stats["fetched"] += 1
                 stats["rows"] += int(n or 0)
                 if not rows:
                     stats["empty"] += 1
-                elif n and not post:
+                elif n and not post and not only_reread:
                     fills[sym] = frm        # a post-market read fills nothing older than the ledger's `first`
+                if not post and str(sym).upper() in again and frm <= prev:
+                    reread_now.add(str(sym).upper())
             # the proof (see THE PROOF): asked after the regular close had settled, the answer holds the as-of day.
             # A post-market read asked after the extended close proves the session whole with no rows at all: an
             # empty answer there is "no trade after the close", and the regular session was held whole before it.
@@ -739,6 +801,9 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
             f[k] = int(f.get(k, 0)) + v
         save_eth_ledger(eled)
     stats["post_whole"] = len(whole)
+    if reread_now:
+        save_reread(asof, rdone | reread_now)
+    stats["reread"] = len(reread_now)
     led = load_ledger()
     note_filled(led, fills)
     act = protected_symbols()
@@ -885,6 +950,10 @@ def run_pass(asof: date, now: Optional[datetime] = None, build: bool = False, **
         kw["deadline"] = max(0.0, min(float(deadline_s()), left))
     if eth:
         _note_eth_tried(asof)
+    elif not build and "reread" not in kw:
+        # LATE REPORTS: in the post-close pass only (16:20 ET on), never in the build's own (the 21:00 ET bound)
+        from api.services import ffseed_eth
+        kw["reread"] = ffseed_eth.reread_symbols(asof)
     st = backfill(asof, eth=eth, **kw)
     _record(asof, eth, st)
     return st
