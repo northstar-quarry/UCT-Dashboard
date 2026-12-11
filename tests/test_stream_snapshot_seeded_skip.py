@@ -74,16 +74,14 @@ def _run_k4(monkeypatch, enabled):
         c = FakeConn([hello(), desired(1, OWN)])
         t = await run_until(c, rig.srv, lambda: "ZZA" in rig.rt._sym_routes)
         rig.trade("ZZA", T0 + 10 * MIN + 500, 6.0, 10)
-        await until(lambda: rig.rt.counters.get("seeds_applied", 0) >= 1 or rig.rt.bc.hwm_ms("ZZA") is not None)
-        rig.flush_timers()
-        await asyncio.sleep(0.05)
         rig.trade("ZZA", T0 + 14 * MIN + 500, 6.1, 10)           # the key is added minutes after the seeded buckets closed
         c.inbox.put_nowait(enc(fp.Patch(gen=1, seq=1, keys_add=frozenset({("ZZA", "1")}))))
-        await asyncio.sleep(0.1)
-        rig.flush_timers()
+        await until(lambda: rig.rt.counters["seeds_applied"] >= 1)
         await asyncio.sleep(0.1)
         out["finals"] = sorted({u.bar["t"] for u in bars_in(c, ("ZZA", "1")) if u.final})
         out["skipped"] = rig.rt.counters["snapshot_seeded_skipped"]
+        out["all"] = [(u.bar["t"], u.final, u.bar["v"]) for u in bars_in(c, ("ZZA", "1"))]
+        out["c"] = {k: v for k, v in rig.rt.counters.items() if v}
         await c.close()
         await asyncio.wait_for(t, 2)
         await rig.rt.stop_reader()
@@ -94,7 +92,7 @@ def _run_k4(monkeypatch, enabled):
 def test_k4_the_runtime_leaves_old_seeded_finals_out_and_the_kill_switch_restores_them(monkeypatch):
     on = _run_k4(monkeypatch, None)
     seeded_old = [T0 + i * MIN for i in range(10)]
-    assert on["skipped"] > 0
+    assert on["skipped"] > 0, (on["all"], on["c"])
     assert not [t for t in on["finals"] if t in seeded_old], f"old seeded finals were sent: {on['finals']}"
     off = _run_k4(monkeypatch, "0")
     assert off["skipped"] == 0

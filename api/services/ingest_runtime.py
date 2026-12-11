@@ -504,7 +504,16 @@ class IngestRuntime:
             self.counters["bars_held_for_seed"] += 1
             self._wm_void_key(sym, key, "dropped_held")     # a frame withheld: nothing may vouch for this key now
             return
+        skip_on = final and snapshot_skip_seeded_enabled()
+        bkey = bbm._key_for(msg["tf"], msg.get("session") or "rth") if skip_on else None
         for client in targets:
+            # (2026-12-11) a seed's own emission of its corrected minutes: an old seeded-only closed bucket is the snapshot's
+            # rule here too (`_snapshot_for`): the client added the key after it closed, and holds it as the live AM sum
+            if skip_on:
+                ref = self._added_ref.get((client.client_id, sym, key))
+                if ref is not None and self.bc.seeded_only_closed_before(sym, bkey, int(bar["t"]), int(ref) - SNAPSHOT_SKIP_SEEDED_LAG_MS):
+                    self.counters["snapshot_seeded_skipped"] += 1
+                    continue
             try:
                 r = client.buffer.offer_bar(sym, key, bar, final)
             except fp.ProtocolError as e:

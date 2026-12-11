@@ -360,6 +360,14 @@ class BarBroadcaster:
         with self._lock:
             return self._hwm.get(sym.upper())
 
+    def seeded_only_closed_before(self, sym: str, k: str, start: int, before_ms: int) -> bool:
+        """Is bucket `start` of key `k` one `snapshot_bars(skip_seeded_before_ms=before_ms)` leaves out: ended at or before
+        `before_ms`, every minute of it a seed's vendor REST bar? (the runtime's live publish path asks it per client;
+        called under the broadcaster's lock, from its publisher)"""
+        tf, sess = _KEY_SPEC[k]
+        _, end = tv_bucket_bounds(start, tf, sess)
+        return end <= before_ms and self._seed_only_bucket(sym.upper(), k, start)
+
     def _seed_only_bucket(self, sym: str, k: str, start: int) -> bool:
         """Every minute of bucket `start` that holds anything is the vendor's REST bar a seed wrote (see snapshot_bars)."""
         mins = self._minutes.get(sym) or {}
