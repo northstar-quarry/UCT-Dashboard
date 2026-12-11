@@ -2975,10 +2975,19 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // ⭐ RS RATING L5 — this chart's OWN symbol at a weekly / monthly merge is supplied to the
   // run (`runtime/requestSupply.js`). Another symbol is not: a document drawn bar by bar carries
   // no spelling table for the chart to fetch it by, so it keeps this decline, named.
+  // ⭐⭐ (2026-12-10) ANOTHER SYMBOL IS HANDED TO THE RUN WHEN THE HOST TRANSLATION RECORDED ITS SPELLING: the runtime
+  // document carries that spelling table as `meta.otherSymbols` (below), the chart fetches by it
+  // (`otherSymbols.js::fetchableOtherSymbols`), and the supply decides each read by the host bind's rules per chart
+  // (`requestSupply.js::decideOther`: served, still loading, or refused by name). A ticker whose spelling the
+  // translation did not record keeps this decline, named.
   if (probe.requests > 0) {
+    const spelled = new Set(((t && t.otherSymbols) || [])
+      .filter((o) => o && typeof o.ticker === 'string' && Array.isArray(o.spellings) && o.spellings.length)
+      .map((o) => o.ticker.trim().toUpperCase()))
     const why = requestTargetsUnservable(probe.requestTargets, probe.requests)
-      || ((probe.requestTargets || []).some((t) => t && t.ticker)
-        ? 'it reads another symbol, which a script drawn bar by bar on its own pane is not handed yet' : null)
+      || ((probe.requestTargets || []).some((r) => r && r.ticker && !spelled.has(String(r.ticker).trim().toUpperCase()))
+        ? 'it reads another symbol whose spelling the translation did not record, so the chart has nothing to fetch it by'
+        : null)
     if (why) {
       return decline('runtime:request', `${probe.requests} \`request.security\` ${probe.requests === 1 ? 'reads' : 'read'} `
         + `another symbol or timeframe: ${why}, so it is not drawn bar by bar`)
@@ -3565,6 +3574,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   definition.meta = {
     ...(definition.meta || {}),
     lane: 'runtime',
+    // ⭐⭐ (2026-12-10) the spelling table of every other symbol the run reads (the host translation's own), so the chart
+    // fetches its bars for the run's supply (`otherSymbols.js::fetchableOtherSymbols`)
+    ...(Array.isArray(t && t.otherSymbols) && t.otherSymbols.length ? { otherSymbols: t.otherSymbols } : {}),
     // ⭐⭐ THE HOST'S OBJECT PROGRAM RIDES HERE WITH THE FACTS ITS TREES ARE EVALUATED UNDER
     // (`pineTreeStamps`): without them its `var` recurrences ran as 250-bar windows and drew
     // trades on the wrong bars. Only when the program rides (`drawsObjects`): a runtime

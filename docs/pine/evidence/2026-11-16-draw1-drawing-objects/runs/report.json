@@ -3,9 +3,9 @@
   "capture": {
    "scripts": 1046,
    "admitted": 838,
-   "runtimeLane": 236,
+   "runtimeLane": 237,
    "hostLane": 367,
-   "refused": 235,
+   "refused": 234,
    "coreOnly": 51
   },
   "committed": {
@@ -2911,7 +2911,7 @@
   },
   {
    "capture": "machine-learning-knn-based-strategy-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [

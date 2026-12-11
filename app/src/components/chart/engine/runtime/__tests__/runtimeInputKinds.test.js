@@ -142,7 +142,7 @@ plot(close)
   it('⛔ RULING-0927 r1 — a name bound to an UNCAPTURED date string is refused by name', () => {
     const { specs, skipped } = runtimeInputSpecsOf(`//@version=5
 indicator("t2")
-int sd = timestamp('2000-01-01 00:00')
+int sd = timestamp('2000-01-01 00:00+01:00')
 startDate = input.time(sd, "Start")
 plot(close)
 `)
