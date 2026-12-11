@@ -28,6 +28,7 @@ import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
 import { whenInputQuiet } from './boardVisibility'
+import { isDesktopApp } from '../../lib/desktopBridge'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -45,13 +46,26 @@ export const MAX_SHADOWS = 2
  */
 export const BOARD_SHADOWS_MAX = 4
 export const BOARD_SHADOWS_MIN_DEVICE_GB = 4
-/** The shadows a board of `charts` charts may hold (the measurement key above, when set, wins). */
-export function boardShadowCap(charts, nav = globalThis.navigator) {
+/**
+ * ⭐ (2026-12-11, owner's lead ruling: "the +222 MB is worth it, speed is the goal") ...AND A BOARD OF 5 TO 8 CHARTS GIVES EACH
+ * ITS OWN TOO (BIG_BOARD_SHADOWS_MAX), ON A DEVICE THAT REPORTS BIG_BOARD_MIN_DEVICE_GB OF MEMORY OR MORE (navigator.deviceMemory;
+ * one that reports none only in the desktop app). Measured on eight linked charts (rig, 2026-12-11): with 2 shadows 34 of 160
+ * charts flipped (median paint 126 ms) and 120 switched the normal way (median 250 ms); a shadow each cost +222 MB total and
+ * +175 MB renderer after garbage collection (2.71 -> 2.93 GB). A board of more than 8 charts keeps MAX_SHADOWS (unmeasured).
+ */
+export const BIG_BOARD_SHADOWS_MAX = 8
+export const BIG_BOARD_MIN_DEVICE_GB = 8
+/** The shadows a board of `charts` charts may hold (the measurement key above, when set, wins). `desktop`: the desktop app. */
+export function boardShadowCap(charts, nav = globalThis.navigator, { desktop } = {}) {
   const cap = shadowCap()
   if (cap !== MAX_SHADOWS) return cap
+  if (!Number.isInteger(charts) || charts <= MAX_SHADOWS) return MAX_SHADOWS
   const gb = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null
-  if (gb != null && gb <= BOARD_SHADOWS_MIN_DEVICE_GB) return MAX_SHADOWS
-  return Number.isInteger(charts) && charts > MAX_SHADOWS && charts <= BOARD_SHADOWS_MAX ? charts : MAX_SHADOWS
+  if (charts <= BOARD_SHADOWS_MAX) return gb != null && gb <= BOARD_SHADOWS_MIN_DEVICE_GB ? MAX_SHADOWS : charts
+  if (charts > BIG_BOARD_SHADOWS_MAX) return MAX_SHADOWS
+  let app = desktop
+  if (app === undefined) { try { app = isDesktopApp() } catch { app = false } }
+  return (gb != null ? gb >= BIG_BOARD_MIN_DEVICE_GB : !!app) ? charts : MAX_SHADOWS
 }
 // ⛔ MEASUREMENT ONLY (lead ruling, 2026-12-02): localStorage `uct.maxShadows.measure` = 3..16 raises the cap for THIS
 // browser so the speed rig can read heap and canvases with more buffered widgets. No product code writes the key; without
