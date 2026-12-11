@@ -33,7 +33,11 @@ function board() {
   const offF = reg.subscribe(K('F'), () => {})
   offF()
   reg.setDwell(K('G'), true)
-  return { reg, n }
+  // (each entry's own depth: a row in the bucket still forming is its developing bar, not a held bar)
+  const depth = {}
+  for (const sym of Object.keys(n)) depth[sym] = reg.peek(K(sym)).depth
+  expect(new Set(Object.values(depth)).size, 'the fixture tells the classes apart').toBe(9)
+  return { reg, n: depth }
 }
 const seen = (key) => key !== K('B')
 const holds = (key) => (key === K('D') ? 'keep' : key === K('I') ? 'live' : key === K('E') ? 'nonsense' : null)
