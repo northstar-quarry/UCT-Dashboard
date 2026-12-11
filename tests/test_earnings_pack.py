@@ -1,0 +1,307 @@
+"""The Earnings Pack: what is published, what is refused, and that packing changes nothing."""
+from __future__ import annotations
+
+import gzip
+import json
+from datetime import date
+
+import pytest
+
+from api.services import data_sync, earnings_pack as ep
+from api.services import earnings_intel as ei
+from api.services import fundamentals_snapshot_store as store
+
+METHOD = "Surprise is measured against the consensus on the same basis as the actual, or not shown."
+
+
+def rec(sym="AAA", *, quarters=None, estimates=None, **kw):
+    return {"ticker": sym, "quarters": quarters if quarters is not None else [
+                q(2026, 3, 2.05, 114e9), q(2026, 2, 2.02, 109e9)],
+            "estimates": estimates if estimates is not None else [
+                {"fiscal_year": 2026, "fiscal_quarter": 4, "label": "FY2026 Q4", "eps_estimate": 2.9}],
+            "annual": {"reported": [], "estimates": []}, "summary": {"eps_beats": 12},
+            "meta": {"surprise_method": METHOD, "age_seconds": 40, "stale": True}, **kw}
+
+
+def q(fy, fq, eps, rev, **kw):
+    return {"fiscal_year": fy, "fiscal_quarter": fq, "label": f"FY{fy} Q{fq}", "eps_actual": eps,
+            "revenue_actual": rev, "eps_yoy_pct": 12.3456789012, "note": None, **kw}
+
+
+@pytest.fixture
+def disk(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUNDAMENTALS_TABLES_DB_PATH", str(tmp_path / "f.db"))
+
+
+@pytest.fixture
+def r2(monkeypatch):
+    box, order = {}, []
+
+    def put(key, data, ctype):
+        box[key] = data
+        order.append(key)
+        return True
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(data_sync, "put_bytes", put)
+    monkeypatch.setattr(data_sync, "get_bytes", box.get)
+    monkeypatch.setattr(ep, "_prune", lambda keep: None)
+    monkeypatch.setattr(ep, "MIN_COMPANIES", 2)
+    box["_order"] = order
+    return box
+
+
+# ── packing changes nothing ─────────────────────────────────────────────────
+def _read(built, sym):
+    gz = built["shards"][f"earningspack/{built['manifest']['version']}/{ep.shard_of(sym):03d}.json.gz"]
+    shard = json.loads(gzip.decompress(gz))
+    return ep.decode(json.loads(shard["t"][sym]), shard["strings"])
+
+
+def test_a_packed_record_unpacks_to_the_record():
+    r = rec(quarters=[q(2026, 3, 2.05, 114477000000.0, reason="no estimate"), q(2026, 2, -0.12, 109e9)])
+    got = _read(ep.build([("AAA", r)]), "AAA")
+    want = json.loads(json.dumps(r))
+    want["meta"] = {"surprise_method": METHOD}               # how old one answer was is not the record
+    want["quarters"][1]["reason"] = None                      # every row of a table has every column
+    for row in want["quarters"]:
+        row["eps_yoy_pct"] = 12.34568                        # shortened, at seven figures
+    assert got == want
+
+
+def test_a_sentence_every_company_shares_is_stored_once():
+    built = ep.build([(f"A{i}", rec(f"A{i}")) for i in range(60)])
+    for key, gz in built["shards"].items():
+        assert gzip.decompress(gz).decode().count("Surprise is measured") <= 1
+
+
+def test_the_version_moves_only_when_the_numbers_do():
+    v = lambda **kw: ep.build([("AAA", rec(**kw))])["manifest"]["version"]
+    assert v() == v()
+    assert ep.build([("AAA", {**rec(), "meta": {"surprise_method": METHOD, "age_seconds": 999}})]
+                    )["manifest"]["version"] == v()
+    assert v(quarters=[q(2026, 3, 2.06, 114e9)]) != v()
+
+
+# ── what may be shown ───────────────────────────────────────────────────────
+def test_a_good_record_has_no_defects():
+    assert ep.defects(rec()) == []
+
+
+@pytest.mark.parametrize("bad,says", [
+    (dict(quarters=[], estimates=[]), "no quarters"),
+    (dict(quarters=[q(2026, 3, 1, 5e9), q(2026, 3, 1, 6e9)]), "twice"),
+    (dict(quarters=[q(2026, 2, 1, 5e9), q(2026, 3, 1, 6e9)]), "out of order"),
+    (dict(quarters=[q(2026, 3, None, None)]), "no figures"),
+    (dict(quarters=[q(2026, 3, 1.9, 6863e6), q(2026, 2, 2.63, 6863e6)]), "repeats"),     # MMC
+    (dict(estimates=[{"fiscal_year": 2027, "fiscal_quarter": 1}] * 2), "estimate twice"),  # MU
+    (dict(estimates=[{"fiscal_year": 2026, "fiscal_quarter": 3}]), "already reported"),
+])
+def test_each_fault_is_named(bad, says):
+    assert any(says in d for d in ep.defects(rec(**bad)))
+
+
+def test_a_company_with_no_sales_is_not_a_repeat():
+    """A pre-revenue biotech reports the same zero, or the same token figure, every quarter."""
+    assert ep.defects(rec(quarters=[q(2026, 3, -1.1, 0), q(2026, 2, -1.2, 0)])) == []
+    assert ep.defects(rec(quarters=[q(2026, 3, -1.1, 1000), q(2026, 2, -1.2, 1000)])) == []
+
+
+def test_a_bad_record_is_replaced_by_the_last_good_one(disk):
+    store.put(ei._KIND, "AAA", rec(), 1e6)
+    store.put(ei._KIND, "BBB", rec("BBB", quarters=[q(2026, 3, None, None)]), 1e6)
+    bad = {}
+    assert [s for s, _ in ep.collect(["BBB", "AAA", "CCC"], bad)] == ["AAA"]   # never good, never held
+    assert set(bad) == {"BBB"}
+    store.put(ei._KIND, "AAA", rec(quarters=[q(2026, 3, None, None)]), 1e6)
+    got = dict(ep.collect(["AAA"], bad))
+    assert got["AAA"]["quarters"][0]["eps_actual"] == 2.05 and "AAA" in bad
+
+
+# ── publishing ──────────────────────────────────────────────────────────────
+def _pack(n, eps=2.0):
+    return ep.build([(f"A{i}", rec(f"A{i}", quarters=[q(2026, 3, eps, 5e9)])) for i in range(n)])
+
+
+def test_the_manifest_is_written_after_every_shard(r2):
+    ep.publish(_pack(10))
+    assert r2["_order"][-1] == "earningspack/latest.json" and len(r2["_order"]) == ep.NUM_SHARDS + 1
+
+
+def test_a_pack_that_lost_companies_is_refused_and_the_live_one_stays(r2):
+    live = ep.publish(_pack(100))
+    with pytest.raises(ep.EarningsPackError):
+        ep.publish(_pack(89, eps=3.0))
+    assert json.loads(r2["earningspack/latest.json"])["version"] == live["version"]
+    assert ep.publish(_pack(91, eps=3.0))["previous"] == live["version"]      # control
+
+
+def test_a_tiny_pack_and_a_failed_upload_are_refused(r2, monkeypatch):
+    with pytest.raises(ep.EarningsPackError):
+        ep.publish(_pack(1))
+    monkeypatch.setattr(data_sync, "put_bytes", lambda *a: False)
+    with pytest.raises(ep.EarningsPackError):
+        ep.publish(_pack(10))
+    assert "earningspack/latest.json" not in r2
+
+
+def test_an_unchanged_night_uploads_nothing(r2):
+    ep.publish(_pack(10))
+    n = len(r2["_order"])
+    ep.publish(_pack(10))
+    assert len(r2["_order"]) == n
+
+
+# ── the night's work ────────────────────────────────────────────────────────
+TODAY = date(2026, 12, 10)
+
+
+def _age(sym, days, **kw):
+    import time
+    store.put(ei._KIND, sym, rec(sym, **kw), 1e6, now=time.time() - days * 86400)
+
+
+def test_what_is_due_and_in_what_order(disk, monkeypatch):
+    _age("FRESH", 1)
+    _age("OLD", 8)
+    _age("OLDER", 20)
+    _age("REPORTS", 1, next_report_date="2026-12-11")
+    _age("REPORTED", 1, quarters=[q(2026, 3, 1, 5e9, report_date="2026-12-09")])
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    r = ep.refresh_records(["FRESH", "OLD", "OLDER", "REPORTS", "REPORTED", "NEW"], today=TODAY,
+                           sleep=lambda s: None)
+    assert built == ["NEW", "REPORTED", "REPORTS", "OLDER", "OLD"] and r["due"] == 5
+
+
+def test_the_companies_people_look_at_come_first(disk, monkeypatch):
+    monkeypatch.setattr(ep, "_first", lambda: {"ZED"})
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    ep.refresh_records(["AAA", "ZED"], today=TODAY, sleep=lambda s: None)
+    assert built == ["ZED", "AAA"]
+
+
+def test_a_company_whose_vendor_call_was_refused_is_built_again(disk, monkeypatch):
+    from api.services import finnhub_client as fh
+    built, denied, slept = [], [0], []
+
+    def build(s):
+        built.append(s)
+        denied[0] += len(built) == 1                          # the first build is refused a call
+        return {"ok": len(built)}
+    monkeypatch.setattr(fh, "fh_budget_denied_total", lambda: denied[0])
+    monkeypatch.setattr(ei, "refresh_earnings", build)
+    ep.refresh_records(["AAA", "BBB"], today=TODAY, sleep=slept.append)
+    assert built == ["AAA", "AAA", "BBB"] and ep.SHED_WAIT_S in slept
+
+
+def test_the_leaders_lists_are_read():
+    assert {"NVDA", "AAPL"} <= ep._first() and len(ep._first()) > 450
+
+
+def test_an_unfinished_night_goes_straight_on_and_a_finished_one_is_marked(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    due, waits = [ep.PASS_MAX + 1, ep.PASS_MAX], []
+    monkeypatch.setattr(ep, "run_night", lambda: {"due": due.pop(0)})
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 3:
+            raise SystemExit
+    monkeypatch.setattr(ep.time, "sleep", sleep)
+    with pytest.raises(SystemExit):
+        ep._loop()
+    assert waits[1] < 60 and waits[2] == ep._POLL_S and (tmp_path / ".earnings_pack_day").exists()
+
+
+def test_a_pass_stops_at_its_limit(disk, monkeypatch):
+    monkeypatch.setattr(ep, "PASS_MAX", 3)
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    r = ep.refresh_records([f"N{i}" for i in range(9)], today=TODAY, sleep=lambda s: None)
+    assert len(built) == 3 and r["due"] == 9
+
+
+def test_a_company_with_nothing_is_asked_again_tomorrow_then_less_often(disk, monkeypatch):
+    import time
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: None)
+    ep.refresh_records(["NIL"], today=TODAY, sleep=lambda s: None)
+    assert ep._due("NIL", TODAY) is None
+    assert store.get(ep._NONE, "NIL")[2] == 86400
+    real = time.time()
+    monkeypatch.setattr(store.time, "time", lambda: real + 90000)
+    assert ep._due("NIL", TODAY) == 0
+    ep.refresh_records(["NIL"], today=TODAY, sleep=lambda s: None)
+    assert store.get(ep._NONE, "NIL")[2] == 2 * 86400
+
+
+# ── the companies ───────────────────────────────────────────────────────────
+def _listing(n, extra=()):
+    return [{"ticker": f"C{i}", "type": "CS"} for i in range(n)] + list(extra)
+
+
+def test_the_universe_is_companies_only(disk):
+    got = ep.universe(lambda m: _listing(3, [{"ticker": "SPY", "type": "ETF"}, {"ticker": "WRBpF", "type": "PFD"},
+                                             {"ticker": "TSM", "type": "ADRC"}]))
+    assert got == ["C0", "C1", "C2", "TSM"]
+
+
+def test_a_cut_listing_never_drops_companies(disk, monkeypatch):
+    ep.universe(lambda m: _listing(100))
+    monkeypatch.setattr(ep, "_UNIVERSE_DAYS", -1)              # the held list has aged out
+    assert len(ep.universe(lambda m: _listing(40))) == 100
+    assert len(ep.universe(lambda m: None)) == 100
+    assert len(ep.universe(lambda m: _listing(98))) == 98      # control: real delistings do land
+
+
+# ── serving ─────────────────────────────────────────────────────────────────
+@pytest.fixture
+def client(r2):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api.bars_auth import require_bars_access
+    from api.routers import earningspack_router as er
+    er._reset()
+    app = FastAPI()
+    app.include_router(er.router)
+    app.dependency_overrides[require_bars_access] = lambda: {}
+    yield TestClient(app)
+    er._reset()
+
+
+def test_absent_then_served(client, r2):
+    r = client.get("/api/earningspack/manifest")
+    assert r.json() == {"available": False} and "no-store" in r.headers["cache-control"]
+    m = ep.publish(_pack(10))
+    assert client.get("/api/earningspack/manifest").json()["version"] == m["version"]
+    r = client.get(f"/api/earningspack/{m['version']}/{ep.shard_of('A1')}")
+    assert "A1" in r.json()["t"] and "immutable" in r.headers["cache-control"]
+
+
+@pytest.mark.parametrize("path", ["e1/99", "e1/x", "..%2Fbarspack/1", "e-1/1", "e1/1"])
+def test_only_a_shard_can_be_named(client, path):
+    assert client.get(f"/api/earningspack/{path}").status_code == 404
+
+
+def test_the_pack_is_gated():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api.routers import earningspack_router as er
+    app = FastAPI()
+    app.include_router(er.router)
+    c = TestClient(app)
+    for path in ("manifest", "e1/1"):
+        assert c.get(f"/api/earningspack/{path}").status_code in (401, 403)
+
+
+def test_the_browsers_fixture_is_what_this_code_packs():
+    """app/src/lib/earningsPack.test.js unpacks this file; this is what keeps it the real thing."""
+    import pathlib
+    p = pathlib.Path(__file__).parents[1] / "app/src/lib/__fixtures__/earningsPackShard.json"
+    fx = json.loads(p.read_text(encoding="utf-8"))
+    r = rec(quarters=[q(2026, 3, 2.05, 114477000000.0, eps_basis="consensus_comparable"),
+                      q(2026, 2, -0.12, 109e9)])
+    built = ep.build([("AAA", r)])
+    gz = built["shards"][f"earningspack/{built['manifest']['version']}/{ep.shard_of('AAA'):03d}.json.gz"]
+    assert fx["shard"] == json.loads(gzip.decompress(gz))
+    assert fx["decoded"] == _read(built, "AAA")

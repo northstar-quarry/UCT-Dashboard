@@ -1323,6 +1323,21 @@ def _augment_daily_with_today(response, ticker: str):
     return PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
 
 
+def _augment_index_period(response, ticker: str, tf: str, now: float | None = None):
+    """A cash index's 200 weekly or monthly answer with the period in progress made from its daily
+    (`index_bars.with_this_period`). Returns the original response on ANY problem."""
+    try:
+        payload = _payload_of(response)
+        from api import index_bars as _index_bars
+        out = _index_bars.with_this_period(ticker, tf, payload["bars"], now)
+    except Exception:                                              # noqa: BLE001
+        return response
+    if out is None:
+        return response
+    payload["bars"] = out
+    return PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
+
+
 def _augment_index_daily_with_today(response, ticker: str, now: float | None = None):
     """A cash index's 200 daily answer with TODAY's session bar as its tail
     (`index_bars.with_todays_session`: built from the index's own 5m bars of today's
@@ -1726,19 +1741,21 @@ def _eth_src_count(bars: int) -> int:
     return min(n, _ETH_SRC_MAX)
 
 
-#: How far back `_eth_src_rows` counts the stored 15m rows (about 80 sessions: one index range).
-_ETH_HELD_DAYS = 120
+#: How far back `_eth_src_rows` counts the stored 15m rows (one index range).
+_ETH_HELD_DAYS = 365
 
 
 def _eth_src_rows(ticker: str, bars: int, since: str = "", to: str = "") -> int:
-    """The 15m rows a FULL ETH 60m read of `bars` hours takes: `_eth_src_count`'s, or every row those hours need where the
-    store plainly holds them.
+    """The 15m rows a FULL ETH 60m read of `bars` hours takes: `_eth_src_count`'s, or as many more of the rows those hours
+    need as the store plainly holds.
     ⛔ (2026-12-10) THE FIRST PAINT'S CAP CUT EVERY FIRST ANSWER IN HALF: 1,199 rows of 15m are ~300 hours, and a chart asks
     600 (coverRows.COVER_ROWS) before it draws. So no first answer of an extended 1h chart ever covered its view, and
     every switch to a ticker not warmed whole waited for the lake's history, every linked chart with it. Read past the
     cap ONLY from rows the store holds (then the read is never partial, so never the synchronous deep fetch the cap is
-    there for): half as many again as it needs, inside `_ETH_HELD_DAYS`, since rows outside the extended session are
-    stored too and dropped on the read. Any doubt: the capped read, as before."""
+    there for): two thirds of those of `_ETH_HELD_DAYS`, since rows outside the extended session (at most a third of a day)
+    are stored too and dropped on the read. Any doubt: the capped read, as before.
+    ⛔ (2026-12-10, the sweep of #4544: 350-410 hours to every ordinary name) NOT "ALL OF IT IN 120 DAYS OR NONE": a stock
+    prints 30-47 of the 64 quarters of a day, so its 120 days never held the rows of a full one, and it was cut as before."""
     n = _eth_src_count(bars)
     need = (max(1, int(bars)) + 2) * _ETH_SRC_PER_HOUR      # (the hours in part at both ends)
     if since or to or n >= int(bars) * _ETH_SRC_PER_HOUR or int(bars) >= _bars_fetch._DEEP_REQUEST_THRESHOLD:
@@ -1747,8 +1764,10 @@ def _eth_src_rows(ticker: str, bars: int, since: str = "", to: str = "") -> int:
         from api.services import bars_sqlite
         t = str(ticker).upper()
         newest = bars_sqlite.get_last_ts(t, "15")
-        if newest is not None and bars_sqlite.count_from(t, "15", int(newest) - _ETH_HELD_DAYS * 86400) >= need * 3 // 2:
-            return min(need, _ETH_SRC_MAX)
+        if newest is not None:
+            # (counted no further than answers the question: half as many again as it needs)
+            held = bars_sqlite.count_from(t, "15", int(newest) - _ETH_HELD_DAYS * 86400, limit=need * 3 // 2) * 2 // 3
+            return max(n, min(need, held, _ETH_SRC_MAX))
     except Exception:                      # noqa: BLE001
         pass
     return n
@@ -2213,6 +2232,9 @@ def _serve_bars_impl(
                 response = _stage("index_today", _augment_index_daily_with_today(response, ticker))
             except Exception:
                 pass  # never let the developing-bar append break a real serve
+        if (tf in ("W", "M") and not to and is_index(ticker)
+                and getattr(response, "status_code", 200) == 200):
+            response = _stage("index_period", _augment_index_period(response, ticker, tf))
 
         # ⭐⭐ THE PRODUCER FOR THE JS CLOCK SEAM. Runs on EVERY timeframe and after
         # the daily append, so the tri-state describes the bar the client will

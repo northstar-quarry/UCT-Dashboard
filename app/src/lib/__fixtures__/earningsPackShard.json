@@ -1,0 +1,71 @@
+{
+ "shard": {
+  "f": 1,
+  "strings": [
+   [
+    "fiscal_year",
+    "fiscal_quarter",
+    "label",
+    "eps_actual",
+    "revenue_actual",
+    "eps_yoy_pct",
+    "note",
+    "eps_basis"
+   ],
+   "consensus_comparable",
+   [
+    "fiscal_year",
+    "fiscal_quarter",
+    "label",
+    "eps_estimate"
+   ],
+   "Surprise is measured against the consensus on the same basis as the actual, or not shown."
+  ],
+  "t": {
+   "AAA": "{\"ticker\":\"AAA\",\"quarters\":{\"$c\":0,\"$r\":[[2026,3,\"FY2026 Q3\",2.05,114477000000,12.34568,null,{\"$s\":1}],[2026,2,\"FY2026 Q2\",-0.12,109000000000,12.34568,null,null]]},\"estimates\":{\"$c\":2,\"$r\":[[2026,4,\"FY2026 Q4\",2.9]]},\"annual\":{\"reported\":[],\"estimates\":[]},\"summary\":{\"eps_beats\":12},\"meta\":{\"surprise_method\":{\"$s\":3}}}"
+  }
+ },
+ "decoded": {
+  "ticker": "AAA",
+  "quarters": [
+   {
+    "fiscal_year": 2026,
+    "fiscal_quarter": 3,
+    "label": "FY2026 Q3",
+    "eps_actual": 2.05,
+    "revenue_actual": 114477000000,
+    "eps_yoy_pct": 12.34568,
+    "note": null,
+    "eps_basis": "consensus_comparable"
+   },
+   {
+    "fiscal_year": 2026,
+    "fiscal_quarter": 2,
+    "label": "FY2026 Q2",
+    "eps_actual": -0.12,
+    "revenue_actual": 109000000000,
+    "eps_yoy_pct": 12.34568,
+    "note": null,
+    "eps_basis": null
+   }
+  ],
+  "estimates": [
+   {
+    "fiscal_year": 2026,
+    "fiscal_quarter": 4,
+    "label": "FY2026 Q4",
+    "eps_estimate": 2.9
+   }
+  ],
+  "annual": {
+   "reported": [],
+   "estimates": []
+  },
+  "summary": {
+   "eps_beats": 12
+  },
+  "meta": {
+   "surprise_method": "Surprise is measured against the consensus on the same basis as the actual, or not shown."
+  }
+ }
+}

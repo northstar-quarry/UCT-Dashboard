@@ -211,7 +211,7 @@ export default function ImovPanel({ sym: symProp = null, win: winProp = null, th
   const picker = (
     <label className={styles.filter}>
       Theme
-      <Select value={theme ? themeKey(theme) : ''} onChange={(e) => choose(e.target.value)} data-testid="terminal-imov-theme"
+      <Select value={theme ? themeKey(theme) : ''} onChange={(e) => choose(e.target.value)} data-testid="terminal-imov-theme" data-reload-safe=""
         options={[...(theme ? [] : [{ value: '', label: 'Pick a theme' }]), ...options]} />
     </label>
   )

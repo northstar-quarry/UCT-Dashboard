@@ -44,8 +44,10 @@ const KEEP_INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import useSymbolHandoff from '../../../hooks/useSymbolHandoff'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { chartGroupKey } from '../../../hooks/handoffGroups'
-import { PaintMemberContext } from '../../../components/chart/paintLog'
+import { PaintMemberContext, rowsLeftOfDate } from '../../../components/chart/paintLog'
+import { windowReadRows } from '../../../data/barStore/coverRows'
 import { noteMemberDate } from '../../../components/chart/viewDate'
+import { registerViewDate, takeRestoredViewDate } from '../../../lib/restoredView'
 import { groupChartEntry, noteGroupChartWhileShown } from '../../../components/chart/groupViewDate'
 import { createDateBoxNav, anchorFromViewFor } from './dateBoxNav'
 import { afterPaint } from '../../../utils/afterPaint'
@@ -301,9 +303,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // STORED view that sent every search back in time). A plain pan or zoom never SETS it (the back-in-time guard stands),
   // but WHILE it is set the member's own pan or zoom of the front chart MOVES it (`fromView`, below): the date and the
   // zoom both carry to the next symbol (the cold-ticker measurement, 2026-11-28: every arrow dropped the date and zoom).
-  const [viewDate, setViewDate] = useState(null)   // { date: 'YYYY-MM-DD', width: bars, fromView?: true } | null
+  // ...except across a QUIET reload (lib/quietReload.js): the page reloading itself puts the committed date back, once,
+  // from that reload's one-shot note (lib/restoredView.js); a member's own reload still starts at the present.
+  const [viewDate, setViewDate] = useState(() => takeRestoredViewDate(chartId))   // { date: 'YYYY-MM-DD', width: bars, fromView?: true } | null
   const viewDateRef = useRef(viewDate)
   viewDateRef.current = viewDate
+  useEffect(() => registerViewDate(chartId, () => viewDateRef.current), [chartId])
   const clearViewDate = useCallback(() => { setViewDate(null) }, [])
   useEffect(() => { if (replayLoad) setViewDate(null) }, [replayLoad])
   useEffect(() => {
@@ -320,6 +325,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     tf,
     presentRef,
   }), [tf])   // eslint-disable-line react-hooks/exhaustive-deps -- paneRef is a ref
+  const dateNavRef = useRef(dateNav)
+  dateNavRef.current = dateNav
   const anchorKey = viewDate && !replayLoad ? `${viewDate.date}|${viewDate.width}` : null
   // ⚡ (2026-12-09, GO TO A DATE: 50-64 ms of script inside the date box's Enter) THE HIDDEN LAYER TAKES A NEW DATE AFTER THE
   // PAINT (utils/afterPaint). Both layers were handed the date in the Enter's own commit, so the hidden one (the row ahead)
@@ -349,7 +356,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const c = dateWarmCtx.current
     if (!c?.sym) return
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
-    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf })
+    // (`depth`: the rows the view Go gives draws, its width and the lookback: chart/dateWarm)
+    const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null
+    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf, depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0 })
   }, [dateWarm])
   // ⭐ (PR 1.3) the lists on this colour warm their next rows on the window this chart reads at the date (groupViewDate)
   // (review of #3020) per timeframe: the key family THIS chart reads (its fetch tf; the date only when that read is a

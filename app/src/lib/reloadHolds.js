@@ -45,8 +45,21 @@ const TEXT_TYPES = /^(text|search|email|url|tel|number|password|)$/
 const NOT_FIELDS = /^(hidden|submit|button|reset|image)$/
 const EDITABLE = '[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'
 
-/** The field an input or change event belongs to (the outermost contenteditable host for rich text), or null. */
+/** The field an input or change event belongs to (the outermost contenteditable host for rich text), or null; null too
+ *  while it (or an ancestor) is marked `data-reload-safe`. */
 export function fieldOf(t) {
+  const f = _fieldEl(t)
+  return f && !_safe(f) ? f : null
+}
+
+/** A field marked `data-reload-safe` (itself or an ancestor), read NOW: a mark can come and go with what the control
+ *  holds (ScatterPanel marks its pick only while it is writable), and React applies it AFTER the event, so the mark
+ *  is read when the hold is decided, never when the field is recorded. A mark that cannot be read is no mark. */
+function _safe(f) {
+  try { return !!f.closest?.('[data-reload-safe]') } catch { return false }
+}
+
+function _fieldEl(t) {
   if (!t || t.nodeType !== 1) return null
   const tag = String(t.tagName || '').toUpperCase()
   let f = null
@@ -57,8 +70,7 @@ export function fieldOf(t) {
     while (h && h.parentElement?.closest?.(EDITABLE)) h = h.parentElement.closest(EDITABLE)
     f = h
   }
-  if (!f || f.closest?.('[data-reload-safe]')) return null
-  return f
+  return f || null
 }
 
 /** A field whose value is text (a text input, a textarea, rich text): only these stop holding when emptied. */
@@ -78,7 +90,8 @@ function _text(el) {
 export function watchFieldInput(doc = typeof document !== 'undefined' ? document : null) {
   if (!doc) return () => {}
   if (_watched.has(doc)) return _watched.get(doc)
-  const onInput = (e) => { const f = fieldOf(e.target); if (f) _typed.add(f) }
+  // every field is recorded, a marked one too: whether it is safe is read at decision time (typedFieldHolds)
+  const onInput = (e) => { const f = _fieldEl(e.target); if (f) _typed.add(f) }
   const onSubmit = (e) => { markFieldsSaved(e.target) }
   doc.addEventListener('input', onInput, true)
   doc.addEventListener('change', onInput, true)
@@ -107,6 +120,7 @@ export function typedFieldHolds() {
   for (const f of [..._typed]) {
     try {
       if (!f.isConnected || (_isText(f) && !_text(f))) { _typed.delete(f); continue }
+      if (_safe(f)) continue                                   // marked NOW: kept (a mark removed later holds again)
       n++
     } catch {
       n++                                                      // a field that cannot be read holds (fail closed)

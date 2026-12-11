@@ -101,8 +101,9 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, serverRailRepair, serverRevertException, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverV2Fastpath, serverPlanRepair, serverRailRepair, serverRevertException, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner, gateLeftOut } from './steps'
+import { v2Yields, v2KeepsKind } from './v2FastpathYield'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
 import { KNOWLEDGE_REF } from './coach/brain'
@@ -2722,12 +2723,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (grounded && [...named].every(c => written.has(c))) return null
       const found = []
       const cands = new Set()
+      // (`choices`: only the charts a rail LOCATED — a deictic re-aim, a place, a ticker. A rail that only ASKS (a deictic with no
+      // referent, words that name no chart) offers every chart as a choice; those are options, not what the words point at, so they
+      // never become candidates and the sentence says the words do not say which chart: V2-GAPS-1210 (iii), both AUDITs 12-10)
       const take = (rail, choices) => { found.push(rail); for (const c of choices || []) if (c?.ref) cands.add(String(c.ref)) }
       const d = rails.sw0.changed ? { ask: { choices: live.map(c => ({ ref: c.ref })) } } : rails.deictic(ops)
-      if (d?.ask || d?.refuse) take('deictic', d.ask?.choices)
+      if (d?.ask || d?.refuse) take('deictic', null)
       else if (d?.aim && d.aim.some((o, i) => o.target !== ops[i]?.target)) take('deictic', d.aim.map(o => ({ ref: o.target })))
       const u = rails.unnamed(ops)
-      if (u?.ask || u?.propose) take('unnamed', u.ask?.choices)
+      if (u?.ask || u?.propose) take('unnamed', null)
       const sp = rails.spatial(ops)
       if (sp?.ask) take('spatial', sp.ask.choices)
       const tk = await rails.ticker(ops)
@@ -3121,7 +3125,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // "add a chart for AMD with RSI") is READ as its explicit form, made from the last committing message (the referent
       // tracker); only when no reader reads it as typed, and only when a reader reads the explicit form. Everything after
       // (readers, planner, policy, runtime, receipts, grouped Undo) is unchanged. The transcript keeps the member's words.
-      if (routingV2Active()) {
+      // ⭐ V2 FAST-PATH YIELD (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1 → server config `v2_fastpath: "yield"`; DARK, default all = today;
+      // planner v2 with the structured ask on (v2_ask) only, never NL-1 or a coach message): the instant readers answer only the SAFE kinds — continuity replies, confirm /
+      // subset / dismiss of UCT's own card, the agent's own Undo, guide "do it for me", UI-started authoring, refusals — and
+      // every request they would INTERPRET (rewrites, follow-ups, retargets, grids, the general reader's ops and target
+      // asks, save-target, compound plans) falls through to the v2 step loop. Gated by branch KIND below, never by phrase:
+      // the declared table is v2FastpathYield.js (V2_YIELD_READERS / V2_YIELD_SAFE_KINDS; a reader with no row yields).
+      const v2Owns = !nl1Enabled() && serverPlanner() === 'v2' && serverV2Fastpath() === 'yield' && !isCoachMessage(text)
+      if (v2Owns) mark('fastpath', 'v2-yield')
+      if (routingV2Active() && !v2Yields('rescopeOrdinal', v2Owns) && !v2Yields('nlm1Rewrite', v2Owns) && !v2Yields('resolveFollowUpOps', v2Owns)) {
         if (!answering && !continuing && !pendingRef.current) {
           // ⛔ G1/G2 (AUDIT 11-23): the member's TYPED words — what every NLM-1 instant write is gated on (instantGateRef), never
           // NLM-1's own rewrite of them. A reading the gate would ask about is DECLINED: the message goes on exactly as v1 sends it
@@ -3285,7 +3297,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ⭐ PHASE 3: "actually, change the second chart instead" — my last change, moved: the existing Undo FIRST (it refuses
       // when the change is protected, on another board or changed since — then nothing else runs), then the same change
       // on the chart now named (references.retargetCorrection)
-      const moveTo = answering || continuing || memRef || pendingRef.current ? null
+      const moveTo = v2Yields('retargetCorrection', v2Owns) || answering || continuing || memRef || pendingRef.current ? null
         : retargetCorrection(text, { host, memory: memoryRef.current, epoch: epochNow, undoStack: undoRef.current })
       if (moveTo?.say) {
         push({ role: 'agent', text: moveTo.say })
@@ -3301,7 +3313,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ⭐ Charts operator P1: whole sentences that name SEVERAL charts — "NVDA on the left and AMD on the right",
       // "show NVDA and AMD side by side", "make the left chart look like the right one" (agent/multiChart.js). The
       // same registry ops through the same execute; anything it can't read with certainty goes on as before.
-      const multi0 = (answering || continuing || memRef || pendingRef.current?.kind === 'target' || peekAuthoringIntent()) ? null : multiChartPlan(text, { host })
+      const multi0 = (v2Yields('multiChartPlan', v2Owns) || answering || continuing || memRef || pendingRef.current?.kind === 'target' || peekAuthoringIntent()) ? null : multiChartPlan(text, { host })
       const multi = multi0?.kind === 'ops' && !(await typedSymbolsKnown(multi0.ops, text)) ? null : multi0
       if (multi?.kind === 'say') {
         push({ role: 'agent', text: multi.text })
@@ -3341,7 +3353,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       const followable = !answering && !continuing && !memRef && !pendingRef.current && !peekAuthoringIntent()
-      const followFirst = followable && FOLLOW_CUES.test(text) ? resolveFollowUp(text, { host, memory: memoryRef.current, epoch: epochNow }) : null
+      const followFirst = !v2Yields('resolveFollowUp', v2Owns) && followable && FOLLOW_CUES.test(text) ? resolveFollowUp(text, { host, memory: memoryRef.current, epoch: epochNow }) : null
       // "put a 20 EMA on it" with several charts and no click: `it` = the chart this conversation last changed
       // ⭐ W2 (context across turns): "make that one weekly", "add the 50 SMA to the new one" right after a chart was CREATED
       // name that chart — read as "it" (the conversation's subject chart, which a creation now sets: rememberChange)
@@ -3357,8 +3369,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const subjHost = subj.changed ? { ...host, charts: { ...host.charts, selected: () => null } } : host
       const fast00 = answering || followFirst ? null : pluralTarget(subjectTarget(memRef || fastParse(refText, { host }), refText, { host: subjHost, memory: memNow, epoch: epochNow }), { host, memory: memNow, epoch: epochNow })
       // hotfix 11-13: an answer to the model's question is the model's — only Undo / confirm / cancel stay instant
-      const fast0 = continuing && fast00 && !['undo', 'confirm', 'subset', 'dismiss'].includes(fast00.kind) ? null : fast00
-      const follow = followFirst || (followable && !fast0 && !FOLLOW_CUES.test(text) ? resolveFollowUp(text, { host, memory: memoryRef.current, epoch: epochNow }) : null)
+      // (V2 FAST-PATH YIELD: the same rule for every message v2 owns — the reader's control kinds only)
+      const fast0 = fast00 && ((continuing && !['undo', 'confirm', 'subset', 'dismiss'].includes(fast00.kind)) || !v2KeepsKind(fast00.kind, v2Owns)) ? null : fast00
+      const follow = followFirst || (!v2Yields('resolveFollowUp', v2Owns) && followable && !fast0 && !FOLLOW_CUES.test(text) ? resolveFollowUp(text, { host, memory: memoryRef.current, epoch: epochNow }) : null)
       if (follow?.kind === 'say') {
         push({ role: 'agent', text: follow.text })
         record({ member: text, outcome: follow.text, outcomeData: { kind: 'followup-refused' }, telemetry: { path: 'fast', disposition: 'clarify', voice } })
@@ -3441,7 +3454,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // executes a stored, re-validated plan.
       // OWNER 2026-10-12: "Apply it." with NO proposal waiting may be a capability's own phrase (apply the
       // indicator draft) — never an approval of anything; it runs only if that capability claims it.
-      if (fast?.kind === 'confirm' && !pendingRef.current) {
+      if (fast?.kind === 'confirm' && !pendingRef.current && !v2Yields('confirmAlternate', v2Owns)) {
         const alt = fastParse(text, { host, controlWords: false })
         if (alt?.kind === 'ops' && alt.ops.every(o => o.target)) {
           lastActionsRef.current = alt.ops.map(o => o.action)
@@ -3597,7 +3610,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
 
       // ⛔ F2b: "save it" with indicator drafts open but none selected — ask what to save (no model call)
-      const ref = answering || continuing ? null : saveReferent(host, text)
+      const ref = v2Yields('saveReferent', v2Owns) || answering || continuing ? null : saveReferent(host, text)
       if (ref && ref.kind === 'ask') {
         push({ role: 'question', text: ref.text, choices: ref.choices, local: true })
         record({ member: text, outcome: ref.text, outcomeData: { kind: 'clarify-save-target' }, telemetry: { path: 'fast', disposition: 'clarify', voice } })
@@ -3610,7 +3623,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // going to the model with the card as context. Anything else typed over a card goes on exactly as before.
       const overCard = !followable && !fast && !answering && !continuing && !memRef && !peekAuthoringIntent() && pendingRef.current?.kind === 'proposal'
       // (words naming the one just changed are read by the gate below, which knows no clicked chart answers them; a step here would not)
-      const compound0 = (followable || overCard) && !fast && !subj.changed ? planCompound(text, { host }) : null
+      const compound0 = !v2Yields('planCompound', v2Owns) && (followable || overCard) && !fast && !subj.changed ? planCompound(text, { host }) : null
       const compound = overCard && !(compound0?.steps?.[0]?.kind === 'grid' && isWorkspaceRequest(compound0.steps[0].text)) ? null : compound0
       if (compound?.say) {
         push({ role: 'agent', text: compound.say })

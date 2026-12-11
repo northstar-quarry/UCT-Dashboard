@@ -23,19 +23,31 @@ export function setAccountHours(on) {
 /** `cb` when they become wanted (the device client asks for them then). */
 export function onEthPacksWanted(cb) { _listeners.add(cb); return () => _listeners.delete(cb) }
 
+/** Store key -> the session of the chart that last asked for it (true: extended). Bounded, oldest out. */
+const _asker = new Map()
+const ASKERS_MAX = 500
+/** A chart showing `key` in its own session is about to read it. */
+export function noteChartSession(key, extended) {
+  if (!ethPacksWanted()) return
+  _asker.delete(key)
+  _asker.set(key, extended === true)
+  if (_asker.size > ASKERS_MAX) _asker.delete(_asker.keys().next().value)
+}
+
 /**
  * The device timeframe a read of store cache-tf `cacheTf` asks for, or null (the device does not hold that key).
- * 1 / 5 / 15 / 30 share ONE key between the sessions, so which copy is read is the session of the chart on screen
- * (utils/viewSession); the extended 60m has its own key. The 24-hour view's night bars are in no pack: regular hours.
+ * 1 / 5 / 15 / 30 share ONE key between the sessions, so which copy is read is the session of the chart that asks for
+ * `key` (noteChartSession); a warm no chart has asked for reads the one on screen's (utils/viewSession). The extended
+ * 60m has its own key. While a chart shows the 24-hour view (its night bars are in no pack): regular hours.
  */
-export function deviceTfOf(cacheTf) {
+export function deviceTfOf(cacheTf, key = null) {
   const tf = String(cacheTf)
   if (ethPacksWanted() && !viewShowOvernight()) {
     if (tf === '60e') return ethSlot('60')
-    if (tf !== '60' && ETH_TFS.includes(tf) && viewShowExtended()) return ethSlot(tf)
+    if (tf !== '60' && ETH_TFS.includes(tf) && (_asker.get(key) ?? viewShowExtended())) return ethSlot(tf)
   }
   return deviceServesTf(tf) ? tf : null
 }
 
 /** (tests) */
-export function _resetExtHours({ on = null, account = false } = {}) { _setEthSwitch(on); _account = account; _listeners.clear() }
+export function _resetExtHours({ on = null, account = false } = {}) { _setEthSwitch(on); _account = account; _listeners.clear(); _asker.clear() }

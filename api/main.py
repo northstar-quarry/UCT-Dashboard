@@ -390,6 +390,7 @@ from api.csv_ingest import router as csv_ingest_router
 from api.darkpool_router import router as darkpool_router
 from api.routers.barspack_router import router as barspack_router
 from api.routers.breadthpack_router import router as breadthpack_router
+from api.routers.earningspack_router import router as earningspack_router
 from api.routers.intradaypack_router import router as intradaypack_router
 from api.discord_watchlist import register_discord_routes
 from api.services.auth_db import init_db as _init_auth_db
@@ -1375,6 +1376,16 @@ def _start_breadth_series_warm_background(delay_seconds: int = 5) -> None:
             log.info("[breadth-series-warm] %s", warm_series_deep())
         except Exception:
             log.exception("[breadth-series-warm] failed")
+        # (owner 2026-12-10, "load instantly") the Breadth page's Positioning tab: its overview built once here, so
+        # the first member to open it after a restart is answered from memory (positioning_service.warm)
+        try:
+            import time as _t
+            from api.services import positioning_service
+            _t0 = _t.monotonic()
+            positioning_service.warm()
+            log.info("[positioning-warm] overview in %.1fs", _t.monotonic() - _t0)
+        except Exception:
+            log.exception("[positioning-warm] failed")
 
     threading.Thread(target=_delayed, daemon=True, name="breadth-series-warmer").start()
 
@@ -10996,7 +11007,7 @@ async def lifespan(app: FastAPI):
                 import time as _t
                 log = _lg.getLogger("fundamentals.warm")
                 try:
-                    from api.services.earnings_table import get_earnings_table
+                    from api.services.earnings_intel import get_earnings
                     from api.services import fundamentals_estimates_store as _store
                     syms: set[str] = set()
                     # User-tracked tickers (watchlists + flagged), best-effort.
@@ -11018,7 +11029,7 @@ async def lifespan(app: FastAPI):
                     log.info("fundamentals warm: %d tickers", len(syms))
                     for s in sorted(syms):
                         try:
-                            get_earnings_table(s)
+                            get_earnings(s)
                         except Exception as e:
                             log.debug("warm %s failed: %s", s, e)
                         _t.sleep(0.25)  # polite to yfinance/FMP
@@ -11038,44 +11049,17 @@ async def lifespan(app: FastAPI):
             )
             print("[startup] Fundamentals warm scheduled -- daily at 5:30 AM ET")
 
-        # -- Earnings-day reporters auto-refresh (fundamentals widget freshness) --
-        # Weekdays every 15 min through the print windows (6-9:xx AM BMO,
-        # 4-7:xx PM ET AMC): rebuild the earnings-table snapshot for today's
-        # reporters — clearing the inner per-year cache — so a just-released
-        # quarter is live server-side within minutes, with zero user traffic.
-        # Bounded (≤40 tickers, skip when <10 min stale). Default ON; opt out
-        # with FUNDAMENTALS_REPORTERS_WARM_DISABLED=1.
+        # -- Earnings-day reporter list (Dashboard's "reporting tonight" door) --
+        # Weekdays every 15 min through the report windows: keep the `earnings` key warm
+        # (`dashboard_signposts` reads it and never fetches). The reporters' own tables are
+        # kept up to the minute by `earnings_live`. Opt out with FUNDAMENTALS_REPORTERS_WARM_DISABLED=1.
         if os.environ.get("FUNDAMENTALS_REPORTERS_WARM_DISABLED", "").lower() not in ("1", "true", "yes"):
             def _fundamentals_reporters_warm_job():
-                import logging as _lg
-                log = _lg.getLogger("fundamentals.reporters_warm")
                 try:
-                    from api.services.earnings_table import refresh_now
                     from api.services import engine as _rw_engine
-                    syms: list[str] = []
-                    try:
-                        earn = _rw_engine.get_earnings() or {}
-                        # amc = yesterday's after-close reporters (BMO-morning recap);
-                        # amc_tonight = TONIGHT's reporters — the ones printing live
-                        # during the 4-8 PM window.
-                        for bucket in ("bmo", "amc", "amc_tonight"):
-                            for row in (earn.get(bucket) or []):
-                                s = (row.get("sym") or "").upper().strip()
-                                if s and s not in syms:
-                                    syms.append(s)
-                    except Exception:
-                        pass
-                    refreshed = 0
-                    for s in syms[:40]:
-                        try:
-                            if refresh_now(s, max_age=600):
-                                refreshed += 1
-                        except Exception as e:
-                            log.debug("reporters warm %s failed: %s", s, e)
-                    if refreshed:
-                        log.info("reporters warm: refreshed %d/%d", refreshed, len(syms))
+                    _rw_engine.get_earnings()
                 except Exception as e:
-                    log.warning("reporters warm job crashed: %s", e)
+                    logging.getLogger("fundamentals.reporters_warm").warning("reporters warm job crashed: %s", e)
 
             _scheduler.add_job(
                 _fundamentals_reporters_warm_job,
@@ -13212,6 +13196,7 @@ app.include_router(csv_ingest_router)
 app.include_router(darkpool_router, dependencies=_OPEN_READS)
 app.include_router(barspack_router)
 app.include_router(breadthpack_router)
+app.include_router(earningspack_router)
 app.include_router(intradaypack_router, dependencies=_OPEN_READS)
 app.include_router(tweets_router.router)
 app.include_router(admin_twitter_router.router)

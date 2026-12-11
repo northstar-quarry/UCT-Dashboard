@@ -10,7 +10,7 @@ deleting TRUE sentences and garbling others:
   * S279: UCT's "UCT does hold ..." line was added beside an answer that already reads that series.
 
 Held here (sentences written in the shapes found; no prod reply stored): the absence binds to the noun it names; a
-named holder, one manager, per-holder and per-account are true absences; a "This does not:" line keeps every true item;
+named holder, one manager, per-holder and per-account are true absences; a "Not included:" line keeps every true item;
 a sentence that cutting would garble is kept as written; and the twelve 2026-12-01 targets are still corrected.
 """
 from __future__ import annotations
@@ -24,8 +24,8 @@ from tests.test_door_data_catalogue_dec1 import FALSE, _uctpc_live  # noqa: F401
 S280_TRUE = [
     "UCT does not hold Renaissance Technologies' 13F holdings or any single manager's positions.",
     "UCT has no per-manager 13F holdings.",
-    "This does not: what Jim Simons is buying: UCT has no per-manager 13F holdings.",
-    "This does not: what any single manager is buying; UCT has no 13F holdings per holder.",
+    "Not included: what Jim Simons is buying: UCT has no per-manager 13F holdings.",
+    "Not included: what any single manager is buying; UCT has no 13F holdings per holder.",
     "UCT has no 13F holdings for any individual fund or manager.",
     "There are no named managers' 13F positions here, only the aggregate.",
     "UCT holds no per-account institutional holdings.",
@@ -52,7 +52,7 @@ def test_THE_FINDING_a_true_absence_beside_a_held_name_is_no_claim_and_is_never_
 
 def test_THE_FINDING_S280_the_reply_keeps_its_per_fund_lines_and_gets_no_held_line():
     reply = ("The pane plots institutional shares held as a percent of shares outstanding. UCT does not hold "
-             "Renaissance Technologies' 13F holdings or any single manager's positions. This does not: what Jim Simons "
+             "Renaissance Technologies' 13F holdings or any single manager's positions. Not included: what Jim Simons "
              "is buying: UCT has no per-manager 13F holdings.")
     assert cat.corrected(reply) == (reply, [])
 
@@ -73,10 +73,10 @@ def test_a_false_clause_hanging_off_a_so_is_kept_as_written_and_the_line_added_n
 
 
 def test_a_this_does_not_line_keeps_every_true_item_and_loses_only_the_false_one():
-    s = "This does not: per-fund positions or names; no 13F data is held here; real-time positioning."
+    s = "Not included: per-fund positions or names; no 13F data is held here; real-time positioning."
     fixed, claims = cat.corrected(s)
     assert [c["ticker"] for c in claims] == ["EV-FHS-D0"]
-    assert fixed.startswith("This does not: per-fund positions or names; real-time positioning.")
+    assert fixed.startswith("Not included: per-fund positions or names; real-time positioning.")
     assert "no 13F data" not in fixed and "(EV-FHS-D0)" in fixed
 
 

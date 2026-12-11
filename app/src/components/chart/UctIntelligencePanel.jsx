@@ -64,12 +64,15 @@ export function setupDisplayName(v) {
     .map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
 }
 
-function Toggle({ id, label, hint, checked, onChange, disabled = false }) {
+// `reloadSafe`: the row's change is applied AND persisted at once (chart_settings), so it must not hold
+// a quiet page reload (lib/reloadHolds.js). The ADMIN rows are session-only state and stay unmarked.
+function Toggle({ id, label, hint, checked, onChange, disabled = false, reloadSafe = false }) {
   return (
     <label data-testid={`uct-intel-toggle-${id}`} data-disabled={disabled ? 'true' : undefined}
       style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '4px 0',
         cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.55 : 1 }}>
       <input type="checkbox" checked={!disabled && !!checked} disabled={disabled}
+        data-reload-safe={reloadSafe ? '' : undefined}
         onChange={(e) => { if (!disabled) onChange(e.target.checked) }}
         aria-label={label} style={{ marginTop: 2 }} />
       <span style={{ display: 'flex', flexDirection: 'column' }}>
@@ -165,23 +168,23 @@ export default function UctIntelligencePanel({
       </div>
       {open && (
         <div style={{ padding: '0 10px 8px', maxHeight: 360, overflowY: 'auto' }}>
-          <Toggle id="autoPatterns" label="Auto patterns" hint="Chart pattern drawings"
+          <Toggle id="autoPatterns" reloadSafe label="Auto patterns" hint="Chart pattern drawings"
             checked={state.autoPatterns} onChange={(v) => onSetLayer('autoPatterns', v)} />
-          <Toggle id="labels" label="Pattern labels & numbers" hint="Buy point, depth, stage and volume"
+          <Toggle id="labels" reloadSafe label="Pattern labels & numbers" hint="Buy point, depth, stage and volume"
             checked={state.labels} onChange={(v) => onSetLayer('labels', v)} />
           {a.supportResistance && (
-            <Toggle id="supportResistance" label="Support & resistance"
+            <Toggle id="supportResistance" reloadSafe label="Support & resistance"
               hint={a.supportResistanceEmpty ? 'No clear levels on this chart' : 'Automatic levels'}
               disabled={a.supportResistanceEmpty === true}
               checked={state.supportResistance} onChange={(v) => onSetLayer('supportResistance', v)} />
           )}
           {a.candles && (
-            <Toggle id="candles" label="Candlestick patterns" hint="Markers on the candles"
+            <Toggle id="candles" reloadSafe label="Candlestick patterns" hint="Markers on the candles"
               checked={state.candles} onChange={(v) => onSetLayer('candles', v)} />
           )}
           {a.setups && (
             <>
-              <Toggle id="setups" label="Setups"
+              <Toggle id="setups" reloadSafe label="Setups"
                 hint={setupsList ? 'Setups confirmed on this chart (daily)' : 'Setup lines on this chart (daily)'}
                 checked={state.setups} onChange={(v) => onSetLayer('setups', v)} />
               {state.setups && setupsList && setups && <SetupsList {...setups} />}
@@ -189,7 +192,7 @@ export default function UctIntelligencePanel({
           )}
           {a.caution && (
             <>
-              <Toggle id="caution" label="Caution"
+              <Toggle id="caution" reloadSafe label="Caution"
                 hint="Bearish setups on a stock you hold, framed as exit risk. Off by default."
                 checked={state.caution} onChange={(v) => onSetLayer('caution', v)} />
               {state.caution && <CautionList rows={cautionRows} />}

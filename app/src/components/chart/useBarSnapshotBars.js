@@ -27,6 +27,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, use
 import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
+import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
@@ -311,7 +312,7 @@ function _boardOffNow(vis) {
 }
 
 export function useBarSnapshotBars({
-  sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
+  sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight = false, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
   // (2026-12-05) a currency pair (ChartPane): warmed on every timeframe a member flips to, like a stock
   roundTheClock = false,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
@@ -347,8 +348,20 @@ export function useBarSnapshotBars({
   // The first request's depth is the depth wanted when the key was first read; a deeper ask
   // later (a daily pan, Origin) is an `ensure` below — never a re-subscription, which would
   // restart the key's whole life cycle.
+  // ⭐⭐ (2026-12-10, the ticker sweep: a date gone to on a zoomed-out intraday chart showed 494 to 1,152 candles in a view
+  // 2,100 to 7,000 bars wide, for good) ...AND A WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS. It is read once and never
+  // scrolls back, so the first-paint count was all it ever held. (Not `barCount`: after Origin that is 32,000.)
+  const _windowDepth = viewWindow && isIntraday && !replayCutoff && anchorWidth > 0 ? windowReadRows(rowsLeftOfDate(anchorWidth), !!showExtended) : 0
   const _wantDepth = _isCustomTf ? (_customBaseIntraday ? 5000 : 6000) : barCount
-  const _subDepth = useMemo(() => _wantDepth, [key])  // eslint-disable-line react-hooks/exhaustive-deps
+  // ⛔ (a window, `_windowDepth`) ...NEVER MORE THAN AN ANSWERED WINDOW HOLDS: those rows are painted now, and a deeper read
+  // of them would fill in after the paint. (The date box's read-ahead and the switch's prepare ask the view's own count.)
+  // ...in whole steps, as every window's read (coverRows windowReadRows): under one step, the first-paint count.
+  const _subDepth = useMemo(() => {
+    if (!_windowDepth || _isCustomTf) return _wantDepth
+    let held = null
+    try { held = store.peek?.(key) ?? null } catch { held = null }
+    return held?.restSeen && held.bars?.length ? Math.min(_windowDepth, Math.floor(held.bars.length / WINDOW_ROWS_STEP) * WINDOW_ROWS_STEP) : _windowDepth
+  }, [key])  // eslint-disable-line react-hooks/exhaustive-deps
   // ⭐ THE BASE SNAPSHOT (wake 'base', the registry's split notify): this hook — and so the whole
   // StockChart render, legacyBars' O(n) copy, the custom-tf resample, setData of candles /
   // volume / indicators — runs on BASE changes only (closed rows, seal, identity, status). A
@@ -368,7 +381,9 @@ export function useBarSnapshotBars({
   // ── what the snapshot holds, legacy shape (sealed + developing; adapter.legacyBars) ──
   const all = snap ? legacyBars(snap) : null
   const _localOnly = !!snap && !snap.restSeen
-  const status = snap?.status ?? STATUS.EMPTY
+  // (bars missing before or after the regular session, under the live candle, in a view that draws them: reducer `extGapFrom`)
+  const _extGap = showExtended && _localOnly && snap.extGapFrom != null && snap.deviceRows !== true && PAINTS.has(snap.status)
+  const status = _extGap ? STATUS.PROVISIONAL : snap?.status ?? STATUS.EMPTY
   const savedAt = key ? (store.persist?.savedAtOf?.(key) ?? null) : null
   const tailT = all?.length ? all[all.length - 1].t : null
 
@@ -407,7 +422,9 @@ export function useBarSnapshotBars({
     [_isCustomTf, all, status, _customSpec],
   )
   // ── W/M while its own key is empty: the same-frame resample of the held DAILY snapshot ──
-  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && !all?.length)
+  // (or holds the live feed's forming candle alone: no bar, no answer)
+  const _loneCandle = !!all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true
+  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle))
     ? store.peek(keyOf({ sym, tf: 'D' })) : null
   const _aggBars = useMemo(() => {
     const d = _dSnap ? legacyBars(_dSnap) : null
@@ -427,7 +444,7 @@ export function useBarSnapshotBars({
   const _deviceRefused = snap?.deviceRows === true && _intradayLike && !_hasOverride && !replayCutoff
     && _devicePaintedRef.current !== _deviceView
     // eslint-disable-next-line react-hooks/purity
-    && !!deviceRefusalOf(snap, { extended: !!showExtended, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
+    && !!deviceRefusalOf(snap, { extended: !!showExtended, overnight: !!showOvernight, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
   // ⛔⛔ (review of #3034, the owner's decision: a short chart must be impossible) A CUT SHORT IS NEVER PAINTED. A D/W/M key
   // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
   // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short
@@ -454,6 +471,9 @@ export function useBarSnapshotBars({
   if (_overrideArr) chosen = barsOverride
   else if (barsOverridePending || _econId) chosen = null
   else if (_deviceRefused) chosen = null
+  // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart: W / M keep the held
+  // daily's weeks and months (below), anything else shows nothing
+  else if (_loneCandle) chosen = _aggBars?.length ? _aggBars : null
   else if (_isCustomTf) chosen = _customBars
   else if (all?.length) {
     if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
@@ -520,7 +540,7 @@ export function useBarSnapshotBars({
   // the answer as before. ⛔ (review of #4456) The session clock still comes first: rows short of the forming bucket in
   // session are behind (`_behindUnanswered`'s first rule, and the edge's `_localTailComplete`), whatever the stamp says.
   // The rows' rules (the view's need, the lake, the deep history) are unchanged.
-  const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
+  const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !showOvernight && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
     && (() => { try { return deviceVerdict(sym, resolvedTf, { showExtended, viewWindow, peekOnly: true }).paints === true } catch { return false } })()
   // ⛔ (review of #3156, F1) ...and out of session a SERVER answer of an earlier life is no proof either: a 1m key read in
   // session at 15:30 and kept in memory still reads 'current' from then, and would paint its 15:30 tail at 17:00. Out of
@@ -934,7 +954,7 @@ export function useBarSnapshotBars({
       // a row at its press, painted that row's page (468 of the 600 rows a 5m regular-hours view draws) and asked the
       // WHOLE depth here, awaited and never cancelled, for a row the member was passing through. A timeframe press and a
       // custom timeframe (its rows are a resample of the key's) ask the whole depth, as before.
-      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard) })?.catch?.(() => {})
+      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard), ahead: hidden })?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
   }, [_askDeepKey])
@@ -1004,11 +1024,14 @@ export function useBarSnapshotBars({
   // A revalidate is a KICK of the key's single slot (≤ 1 request per key). A payload handed in
   // (the frozen-chart watchdog's own full fetch) is NOT merged here: the store's next answer
   // is the one merge path (reducer), so the kick is what heals it.
-  const mutate = useLatestCallback(() => {
+  const _revalidate = (how) => {
     _setCutGaveUpKey(null)   // (#3034) a retry of a cut short waits its own CUT_SHORT_GIVE_UP_MS again
-    if (key) { try { store.network.kick(key) } catch { /* not subscribed yet */ } }
+    if (key) { try { if (how) store.network.kick(key, how); else store.network.kick(key) } catch { /* not subscribed yet */ } }
     return Promise.resolve(undefined)
-  })
+  }
+  const mutate = useLatestCallback(() => _revalidate())
+  // the member's Retry: a request out too long is not waited for again (network STALE_ASK_MS)
+  const retry = useLatestCallback(() => _revalidate({ again: true }))
   barsMutateRef.current = mutate
   const isValidating = key ? store.network.inflight(key) > 0 : false
   const _histMutateRef = useRef(null)
@@ -1251,7 +1274,7 @@ export function useBarSnapshotBars({
   }, [sym, backgroundWarm])  // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
-    bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data, error, mutate, retry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,

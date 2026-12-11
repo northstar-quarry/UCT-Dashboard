@@ -62,11 +62,13 @@ BUDGET_NOTE = (
     "OUTPUT BUDGET (this ask is large; the answer must arrive inside the time limit, and a late answer is lost "
     "whole): a HARD limit of about {tokens} output tokens for the WHOLE answer, planning included. Plan in a few "
     "lines. Write compact code: NO comments, NO blank lines, no banners or section dividers, short variable names, one "
-    "helper reused rather than repeated, no unused inputs. Never restate the request, the inputs or the settings, and "
-    "never repeat the code in the reply. The reply is REQUIRED and is one to three plain sentences: state the key rule "
-    "the script follows (when it marks, fills, allocates or resets) and any ambiguity in the ask you resolved, and how. "
-    "Build the CORE only (the main logic and its main output, working and complete); in the reply name the parts not "
-    "built yet and offer to add them next turn. Never answer with nothing, and never with an empty reply.")
+    "helper reused rather than repeated, no unused inputs. Never restate the request or the settings the member gave, "
+    "and never repeat the code in the reply. The reply is REQUIRED and is two to four plain sentences: what it draws "
+    "and how to read it, the key rule the script follows (when it marks, fills, allocates or resets), any number you "
+    "chose (said changeable in the settings) and any ambiguity in the ask you resolved, and how. "
+    "Build the CORE only (the main logic and its main output, working and complete); list the parts not built yet in "
+    "`not_built` and make the reply's ONE closing offer to add them next turn. Never answer with nothing, and never with an empty "
+    "reply.")
 
 
 #: running state a formula cannot hold: stages, a state machine, a simulation, a counter of bars, trades
@@ -117,11 +119,18 @@ def structures(message: Any) -> list:
         return []
 
 
+#: the timeout's member sentence until 2026-12-09 ("That took too long on our side and nothing was changed. Try again.")
+LEGACY_TIMEOUT_TEXT = "that took too long on our side"
+
+
 def _failure_texts() -> list:
     try:
         from api.services import definition_conversation as dconv
         gates = set(dconv.OUT_OF_TIME_GATES) | {"internal:error"}
-        return [str(dconv.REFUSALS.get(g) or "")[:48].lower() for g in gates if dconv.REFUSALS.get(g)]
+        # (2026-12-09, communication audit D10) and the timeout's sentence before it was put in the first person, which
+        # a conversation open across that change still holds
+        return ([str(dconv.REFUSALS.get(g) or "")[:48].lower() for g in gates if dconv.REFUSALS.get(g)]
+                + [LEGACY_TIMEOUT_TEXT])
     except Exception:                              # noqa: BLE001
         return []
 

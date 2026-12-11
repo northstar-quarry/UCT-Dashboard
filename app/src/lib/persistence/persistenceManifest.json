@@ -1359,6 +1359,28 @@
       ]
     },
     {
+      "key": "barspack.lightSeed",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Price-history nightly update seed (phones)",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "barspack.lightVersion",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Price-history nightly update version (phones)",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
       "key": "barspack.seed",
       "store": "localStorage",
       "scope": "device-local",
@@ -1660,6 +1682,18 @@
       "label": "Read-aloud speed",
       "files": [
         "app/src/components/voice/AudioPlayerBar.jsx"
+      ]
+    },
+    {
+      "key": "uct.lastGood.v1:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Last loaded Today, Charts and Positioning data (instant tab open)",
+      "pattern": true,
+      "files": [
+        "app/src/lib/lastGood.js"
       ]
     },
     {

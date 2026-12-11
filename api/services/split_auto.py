@@ -621,11 +621,17 @@ def _open(st: dict, now: datetime) -> dict:
     return st
 
 
-def due(now: datetime) -> bool:
+def pending(now: datetime) -> bool:
+    """A pass to run now. The vendor check stops at its next ticker for it, and does not start (`_must_stop` there)."""
     if mode() == "off" or not _quiet(now):
         return False
     st = _open(_load(), now)
     return not st["done"] and time.time() - st["last_at"] >= RETRY_S
+
+
+def due(now: datetime) -> bool:
+    from api.services import bars_vendor_check
+    return not bars_vendor_check._state.get("running") and pending(now)
 
 
 def _wanted(st: dict, splits: dict, today: date, how: str) -> list:

@@ -11,7 +11,7 @@ import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
 import { _resetExtHours } from '../deviceStore/extHours'
-import { setViewShowExtended, setViewShowOvernight } from '../../utils/viewSession'
+import { setViewShowExtended, holdOvernightView } from '../../utils/viewSession'
 import { isRthBar } from '../../components/chart/barTime'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
@@ -34,7 +34,7 @@ const hit = (rows, through, eth) => ({ rows, n: rows.length, through, savedAt: t
 
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
-beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NIGHT); _resetExtHours({ on: true, account: true }); setViewShowExtended(true); setViewShowOvernight(false) })
+beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NIGHT); _resetExtHours({ on: true, account: true }); setViewShowExtended(true) })
 afterEach(() => { vi.useRealTimers(); _resetExtHours(); setViewShowExtended(false) })
 
 function boot(copies) {
@@ -92,8 +92,13 @@ describe('an extended chart and the device', () => {
     const b = boot({ e5: hit(both(COVER_ROWS), CLOSE_20, true) })
     await b.land()
     expect(b.pf.deviceVerdict('AAA', '5', { showExtended: true }).paints, 'CONTROL').toBe(true)
-    setViewShowOvernight(true)
+    const letGo = holdOvernightView()
     expect(b.pf.deviceVerdict('AAA', '5', { showExtended: true })).toMatchObject({ paints: false, reason: 'ext-hours' })
+    letGo()
+    // the chart that shows it, by its own word, before the page has heard of it (its first render)
+    const s = b.store.registry.peek(keyOf({ sym: 'AAA', tf: '5', session: 'eth' }))
+    const of = (o) => deviceRefusalOf(s, { extended: true, through: CLOSE_20, nowMs: NIGHT, ...o })
+    expect([of({}), of({ overnight: true })]).toEqual([null, 'ext-hours'])
   })
 
   it('a regular copy joined to it, before or after, and no extended chart draws the entry', async () => {
@@ -109,6 +114,26 @@ describe('an extended chart and the device', () => {
       expect(deviceRefusalOf(s, { extended: true, through: CLOSE_20, nowMs: NIGHT }), order.join()).toBe('ext-hours')
       expect(deviceRefusalOf(s, { extended: false, through: CLOSE_20, nowMs: NIGHT }), `${order} regular hours, as before`).toBe(null)
     }
+  })
+
+  it('a mixed board: each chart gets its own session\'s copy, whichever chart published last', async () => {
+    const rth = both(COVER_ROWS * 4).filter((r) => isRthBar(r.t))
+    const copies = { e5: hit(both(COVER_ROWS), CLOSE_20, true), 5: hit(rth, CLOSE_20, false) }
+    const regular = { showExtended: false }
+    const b = boot(copies)                                     // (the page heard last from an extended chart)
+    await b.pf.deviceWarm('AAA', '5', regular)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(b.asked()).toEqual(new Set(['5']))
+    expect(b.pf.deviceVerdict('AAA', '5', regular)).toMatchObject({ paints: true })
+    // the same ticker on both: the regular chart still gets the rows it draws, though the extended copy landed first
+    const c = boot(copies)
+    await c.land()
+    expect(c.pf.heldRows('AAA', '5', regular), 'NON-VACUITY: too few of them are the regular session\'s').toBeLessThan(COVER_ROWS)
+    await c.pf.deviceWarm('AAA', '5', regular)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(c.pf.heldRows('AAA', '5', regular)).toBe(COVER_ROWS)
+    expect(c.pf.deviceVerdict('AAA', '5', regular)).toMatchObject({ paints: true })
+    expect(c.pf.deviceVerdict('AAA', '5', { showExtended: true })).toMatchObject({ paints: false, reason: 'ext-hours' })
   })
 
   it('a thin name\'s copy that ends hours before the extended close is current by the copy\'s word, and not once it is behind', () => {

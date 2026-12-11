@@ -342,6 +342,10 @@
 .shUp3 { background: color-mix(in srgb, var(--br-up, var(--gain)) var(--br-tint-3, 55%), transparent); color: var(--br-bright, var(--text-bright)); font-weight: 700; }
 .shDn1 { background: color-mix(in srgb, var(--br-down) var(--br-tint-1), transparent); }
 .shDn2 { background: color-mix(in srgb, var(--br-down, var(--loss)) var(--br-tint-2, 30%), transparent); color: var(--br-bright, var(--text-bright)); }
+/* (owner 2026-12-10) a rare reading with no good / bad meaning (a yield, the dollar, COT): rarity only */
+.shNu1 { background: color-mix(in srgb, var(--br-bright, var(--text-bright)) 8%, transparent); }
+.shNu2 { background: color-mix(in srgb, var(--br-bright, var(--text-bright)) 16%, transparent); color: var(--br-bright, var(--text-bright)); }
+.shNu3 { background: color-mix(in srgb, var(--br-bright, var(--text-bright)) 28%, transparent); color: var(--br-bright, var(--text-bright)); font-weight: 700; }
 .shDn3 { background: color-mix(in srgb, var(--br-down, var(--loss)) var(--br-tint-3, 55%), transparent); color: var(--br-bright, var(--text-bright)); font-weight: 700; }
 
 /* ── The shared heat ladder (source of truth for tokens.css --heat-*) ──────────

@@ -58,6 +58,9 @@ _log = logging.getLogger(__name__)
 _REPORT_LAG_MIN_DAYS = 5
 _REPORT_LAG_MAX_DAYS = 135
 
+# How far past a fiscal year end another source may date that same year end.
+_YEAR_END_SLOP_DAYS = 10
+
 # Consecutive fiscal year ends this far apart are a 52/53-week calendar (364 or
 # 371 days) rather than a month-anchored one (365/366).
 _WEEKS52 = 364
@@ -124,6 +127,10 @@ class FiscalCalendar:
 
     def __init__(self, year_ends, period_ends=None, source="annual_statement"):
         self.anchors = sorted({d for d in (_parse(x) for x in (year_ends or [])) if d})
+        # A "year" that ends well short of one after the last is not a year end (CRH's
+        # annual list carried 2026-09-30 after 2025-12-31, and moved every quarter by one).
+        if len(self.anchors) > 1 and (self.anchors[-1] - self.anchors[-2]).days < 340:
+            self.anchors.pop()
         self._period_ends = sorted({d for d in (_parse(x) for x in (period_ends or [])) if d})
         self.source = source
         self.is_5253 = self._detect_5253()
@@ -168,6 +175,9 @@ class FiscalCalendar:
         near_week_multiple = sum(1 for g in gaps if g in (_WEEKS52, _WEEKS53, _WEEKS52 + 7))
         if near_week_multiple and near_week_multiple >= len(gaps) / 2:
             return True
+        # 28 and 29 February are one month end, not a drift (CarMax).
+        if all(a.day == _last_day_of_month(a.year, a.month) for a in self.anchors):
+            return False
         # Day-of-month drift is the other tell (e.g. 2025-11-02 → 2026-11-01).
         days = {a.day for a in self.anchors}
         months = {a.month for a in self.anchors}
@@ -215,8 +225,10 @@ class FiscalCalendar:
         The two calendar styles need different arithmetic, and using one for the
         other is an off-by-one waiting to happen:
 
-        • 52/53-WEEK filers divide the year into four EQUAL 13-week blocks, so
-          elapsed fraction is exact. (Micron day 273 of 364 → Q3.)
+        • 52/53-WEEK filers divide the year into weeks: the quarter whose end, on
+          equal 13-week blocks, is nearest. (Micron day 273 of 364 → Q3.) Nearest,
+          because the blocks are not always equal: Albertsons' Q1 is 16 weeks, and
+          counting blocks begun called every one of its quarters the next one up.
         • MONTH-ANCHORED filers have unequal calendar quarters — Microsoft's
           FY2026 runs 92/92/90/91 days — so elapsed fraction rounds the wrong
           way at a real boundary: 274/365 × 4 = 3.003, which ceilings to Q4 for
@@ -224,10 +236,7 @@ class FiscalCalendar:
         """
         if self.is_5253:
             elapsed = (p - prev_year_end).days
-            # ceil(4·elapsed / total) in integer arithmetic — no float boundary
-            # risk at an exact quarter end (273/364 must be Q3, never Q4).
-            q = (elapsed * 4 + total - 1) // total
-            return max(1, min(4, q))
+            return 1 + min(range(4), key=lambda i: (abs(elapsed * 4 - total * (i + 1)), i))
         # The quarter whose month-anchored END is nearest the period end. Whole
         # calendar quarters off the fiscal start, so Microsoft's 92/92/90/91-day
         # quarters land exactly. ⛔ It used to COUNT completed months, which is
@@ -262,7 +271,13 @@ class FiscalCalendar:
         total = (cur - prev).days
         if total <= 0:
             return blank
-        q = self._quarter_of(p, prev, total)
+        # A source can date a year end some days off the one the statements carry
+        # (Micron: 08-31 in one feed, 09-03 in another). A period ending that soon
+        # after a year end is that year's Q4, never a days-long Q1 of the next.
+        if (p - prev).days <= _YEAR_END_SLOP_DAYS:
+            cur, q = prev, 4
+        else:
+            q = self._quarter_of(p, prev, total)
         confidence = "observed" if p in self._period_ends or p in self.anchors else "derived"
         if self.source == "year_end_month":
             confidence = "approximate"
@@ -293,6 +308,44 @@ class FiscalCalendar:
         start = prev + timedelta(days=1)
         return _add_months(start, quarter * 3) - timedelta(days=1)
 
+    def expected_end(self, fiscal_year: int, quarter: int) -> date | None:
+        """When that quarter ends, going by the same quarter of a year the company has filed.
+
+        A quarter is not always a third of a year: Costco's are 12, 12, 12 and 16 weeks, so its Q3
+        ends in early May, not on the 31st. By the calendar alone its 29 May report falls before
+        the quarter it reports has ended, and lands on the one before."""
+        base = self.quarter_end(fiscal_year, quarter)
+        for p in reversed(self._period_ends):
+            at = self.resolve(p)
+            if base and at["fiscal_quarter"] == quarter:
+                like = _same_monthday(p, p.year + fiscal_year - at["fiscal_year"])
+                return like if abs((like - base).days) <= 45 else base
+        return base
+
+    def quarter_for_calendar_quarter_end(self, when) -> dict:
+        """The fiscal quarter closing inside the calendar quarter that ends on `when`
+        (Finnhub's `period`): the newest quarter end on or before it, give or take the
+        few days a 52/53-week quarter runs past a month end. Same shape as `resolve`,
+        plus `period_end`."""
+        blank = {"period_end": None, "fiscal_year": None, "fiscal_quarter": None, "confidence": None}
+        w = _parse(when)
+        if w is None or not self.anchors:
+            return blank
+        guess = fiscal_year_label(w)
+        ends = list(self._period_ends)
+        for fy in (guess - 1, guess, guess + 1):
+            ends += [e for e in (self.quarter_end(fy, q) for q in (1, 2, 3, 4)) if e]
+        near = [e for e in ends
+                if -_YEAR_END_SLOP_DAYS <= (w - e).days < 92 - _YEAR_END_SLOP_DAYS]
+        if not near:
+            return blank
+        best = max(near)
+        info = self.resolve(best)
+        if info["fiscal_year"] is None:
+            return blank
+        return {"period_end": best.isoformat(), "fiscal_year": info["fiscal_year"],
+                "fiscal_quarter": info["fiscal_quarter"], "confidence": info["confidence"]}
+
     def period_end_for_report(self, report_date) -> dict:
         """The fiscal quarter a report published on `report_date` was reporting.
 
@@ -321,7 +374,7 @@ class FiscalCalendar:
             guess = fiscal_year_label(r)
             for fy in (guess - 1, guess, guess + 1):
                 for q in (1, 2, 3, 4):
-                    p = self.quarter_end(fy, q)
+                    p = self.expected_end(fy, q)
                     if p is None:
                         continue
                     lag = (r - p).days
