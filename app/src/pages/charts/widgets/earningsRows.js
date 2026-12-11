@@ -697,5 +697,7 @@ export function chosenColumns(saved) {
 
 /** The grid tracks and the width the chosen columns add, for the table's --et-extra / --et-extra-w. */
 export function extraTracks(cols) {
-  return { tracks: cols.map(c => `${c.px}px`).join(' '), px: cols.reduce((n, c) => n + c.px + 8, 0) }
+  // px is the columns' own width; the gap before each one is the table's --et-gap, which the
+  // CSS adds per column (n), because it changes with the panel's width.
+  return { tracks: cols.map(c => `${c.px}px`).join(' '), px: cols.reduce((n, c) => n + c.px, 0), n: cols.length }
 }
