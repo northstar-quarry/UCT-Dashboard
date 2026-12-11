@@ -544,7 +544,10 @@ ANCHOR_LATEST_RULE = (
     "AN ANCHORED LINE FROM THE LATEST (most recent, last) EVENT IS ONE LINE from that one anchor: the bars before it hold "
     "no value, and it never restarts at older events (re-anchoring at every event is a different indicator, built only "
     "when the member asks for each event). A FALLBACK ANCHOR is single and fixed (the one largest-volume bar of the last "
-    "63, chosen once, never moving to each new high or tie) and the reply says when it is used.")
+    "63, chosen once, never moving to each new high or tie) and the reply says when it is used. For a read that knows only "
+    "the LATEST event (UCT_LATEST_EARNINGS_DAYS_SINCE, EV-FRL-D0: empty until the latest report), the fallback fires only "
+    "when the symbol has NO report at all, decided on the LAST bar (the read is still empty there), never by a bar "
+    "count or before the report arrives: the bars before the report hold no value.")
 RULES += (STAGE_COUNTER_RULE, ANCHOR_LATEST_RULE)   # (2026-12-11) gallery classes, FTD and AVWAP
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #12 "build every requested part", 19 FAIL items) two shapes of a part

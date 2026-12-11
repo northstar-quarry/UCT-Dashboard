@@ -83,8 +83,10 @@ def test_CONTROLS_the_latest_read_each_report_asked_and_a_running_value():
 def test_THE_GALLERY_PROMPTS_say_what_they_mean():
     entries = {e["id"]: e for e in json.loads((ROOT / "api/data/house_gallery.json").read_text(encoding="utf-8"))["entries"]}
     ftd = entries["market-direction-ftd"]["prompt"]
-    assert "only from the follow-through day" in ftd and "red clears only at the next follow-through day" in ftd
-    assert "a confirmed uptrend" in ftd and len(ftd) <= 600
+    # (2026-12-11, gallery best-of-5, coordinator ruling) the standard trader rules, in plain words
+    assert "5 or more distribution days in the last 25 sessions" in ftd and "closes below the rally's low" in ftd
+    assert "first up close after the lowest close since red" in ftd and "up at least 1.25% on higher volume" in ftd
+    assert len(ftd) <= 600
     avwap = entries["anchored-vwap-earnings"]["prompt"]
     assert "one anchored VWAP line" in avwap and "does not restart at older reports" in avwap
     assert "anchor it once at the single largest-volume bar" in avwap
@@ -101,3 +103,25 @@ def test_THE_LINT_a_latch_set_to_1_is_a_latch_and_a_latest_only_read_is_not():
 def test_THE_RULE_a_restart_needs_its_start_condition_again():
     r = rules.STAGE_REENTRY_RULE
     assert "must happen AGAIN after the failure" in r and "never a low or an arming left over" in r
+
+
+#: (2026-12-11, gallery best-of-5) three of five AVWAP builds decided the fallback before the latest report was known
+LATEST_JS = "const d = bar.data('EV-FRL-D0')\n"
+EARLY = [LATEST_JS + "if (!s.earn && s.pv === undefined && bar.index >= n - 1) { s.pv = 0 }",
+         LATEST_JS + "if (s.anchor == null && bar.index >= bar.count - lb) { s.anchor = bar.index }",
+         LATEST_JS + "else if (s.mode === undefined && bar.index === Math.min(bar.input.fb - 1, bar.count - 1)) { }"]
+
+
+def test_THE_LINT_a_fallback_for_the_latest_only_read_decided_by_a_bar_count():
+    for js in EARLY:
+        assert "fallback-early" in [x.code for x in door_lints.lints("js", js, AVWAP_WORDS)], js
+    tree = {"type": "op", "name": "&&", "args": [{"type": "call", "name": "na", "args": [
+        {"type": "sym", "value": "EV-FRL-D0", "args": [{"type": "series", "name": "close"}]}]}, MOVING]}
+    assert "fallback-early" in [x.code for x in door_lints.lints("formula", _vwap(tree), AVWAP_WORDS)]
+    assert "the LAST bar" in rules.ANCHOR_LATEST_RULE and "never by a bar" in rules.ANCHOR_LATEST_RULE
+
+
+def test_CONTROLS_a_fallback_decided_on_the_last_bar_and_no_fallback():
+    last = LATEST_JS + "if (!s.earn && bar.isLast && bar.index >= 62) { s.fallback = true }"
+    assert "fallback-early" not in [x.code for x in door_lints.lints("js", last, AVWAP_WORDS)]
+    assert "fallback-early" not in [x.code for x in door_lints.lints("formula", _vwap(LATEST), AVWAP_WORDS)]
