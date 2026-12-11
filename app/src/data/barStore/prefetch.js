@@ -2396,7 +2396,9 @@ export function createPrefetch(o = {}) {
     if (!key) return Promise.resolve(null)
     // TERM-033: a failed ask is logged with its cause and resolves null. Its answer is never read (the switch's own rule
     // decides at its next look, and the hang guard stands), so the null only ends the wait: it never says "no newer bar".
+    // An ABORT is not a failure (a member switching fast aborts these routinely): null, and nothing logged.
     return Promise.resolve().then(() => S().network?.fetchOnce?.(key, { priority: 'visible', session: session(showExtended), signal, newest: true })).catch((e) => {
+      if (e?.name === 'AbortError' || signal?.aborted) return null
       try { console.warn(`[bars] recheckTail ${key}: the tail could not be asked again (${e?.message || 'error'}); the switch keeps its own rule`) } catch { /* diagnostics only */ }
       return null
     })

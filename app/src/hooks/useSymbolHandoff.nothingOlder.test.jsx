@@ -134,6 +134,22 @@ describe('a switch held a bar behind looks again before its hang guard', () => {
     expect(st.asks.length).toBe(1)
     expect(result.current).toBe('A')
   })
+  it('W3c TERM-033: an ABORTED re-ask logs nothing, and the look still runs', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      held({ next: { inMs: 500, ask: true }, ask: async () => {
+        st.newest = true; st.next = null
+        throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
+      } })
+      const { result } = to('FTI')
+      await wait(560)
+      expect(st.asks.length, 'NON-VACUITY: the re-ask ran and rejected').toBe(1)
+      expect(result.current, 'stranded until the 4 s hang guard').toBe('FTI')
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes('[handoff]')), 'an abort is not a failure').toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
   it('W3b TERM-033: a re-ask that REJECTS is logged and the look still runs (the bar that landed meanwhile is shown)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
