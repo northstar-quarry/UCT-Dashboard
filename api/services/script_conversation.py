@@ -1108,8 +1108,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             said = reply_claims.cut_carryover(said)
         unbacked = reply_claims.unbacked_claims(reply, pine)
         if unbacked:
+            # ⭐⭐ (2026-12-11, REPORT-1200 cluster 20) corrected IN PLACE, never a "correction" sentence after it
             trace["script"]["unbacked_claims"] = len(unbacked)
-            said = said_with_line(said, reply_claims.correction_line(unbacked))
+            said = reply_claims.corrected(said, pine)
         pivots = reply_claims.pivot_line(pine)              # (Deepvue h2h item 5) where a pivot is drawn, and when
         # ⭐⭐ (2026-12-09, communication audit D4) not when the reply already says when a pivot is confirmed, nor on an
         # edit whose working script made the same pivot call (the member was told on the turn that made it)
@@ -1134,6 +1135,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
         # ⭐⭐ (2026-12-07, self-verification) the script as shipped, run on the chart's own bars: one factual line
         verdict = verified(pine)
+        trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
         checked = door_self_verify.line_for(verdict)
         if checked and checked not in said:
             said = said_with_line(said, checked)

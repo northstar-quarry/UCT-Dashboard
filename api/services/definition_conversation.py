@@ -72,6 +72,7 @@ from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rule
 from api.services import presentation_schema
 from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
+from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read against the final build, every lane
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -15861,6 +15862,10 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
+        # ⭐⭐ (2026-12-11, REPORT-1200 reply truth) the reply describes the FINAL build as drawn: no hidden repair, no
+        # undrawn thing, no setting the build lacks, on every lane (`reply_voice_truth`)
+        result = reply_voice_truth.truthful(result, message, view=view, working=working, script=script, trace=trace,
+                                            picture=image is not None)
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
                                    working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
@@ -19522,8 +19527,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                     envelope = {**envelope, "reply": reply}
             unbacked = reply_claims.formula_claims(reply, envelope, view)
             if unbacked:
+                # ⭐⭐ (2026-12-11, REPORT-1200 cluster 20) corrected IN PLACE, never a "correction" sentence after it
                 trace["reply_claims"] = unbacked
-                reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
+                reply = reply_claims.formula_corrected(reply, envelope, view)
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
