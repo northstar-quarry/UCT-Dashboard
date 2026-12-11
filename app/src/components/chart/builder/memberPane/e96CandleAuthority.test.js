@@ -104,7 +104,8 @@ describe('the one rule withholds by name, never silently', () => {
     const d = door(src, 'u_e96_c4')
     expect(d.ok).toBe(false)
     expect(d.guard).toBe('pine:candle-not-drawn')
-    expect(d.reason).toMatch(/`C` is not drawn: the colour rules of a v4 candle have no capture here/)
+    // ⭐ (2026-12-11) v4 is captured (`vw-candle-v4-colours`); this candle is withheld for the colour it leaves to its default
+    expect(d.reason).toMatch(/`C` is not drawn: it does not write `wickcolor =`, and TradingView's default for it is not captured/)
   })
   it('a candle its author hid (display.none) is hidden and unnamed, as TradingView draws nothing', () => {
     const src = '//@version=5\nindicator("h")\nplot(close, "c")\nplotcandle(open, high, low, close, "C", color.green, color.green, bordercolor = color.green, display = display.none)\n'
