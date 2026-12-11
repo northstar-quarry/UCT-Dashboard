@@ -1090,9 +1090,6 @@ export function useBarSnapshotBars({
   // (the tail's age on the SERVER'S clock, as every other age rule of this hook)
   const _devFrozen = isIntraday && ((_barsTailT != null && (serverNow() / 1000 - _barsTailT) > PRIOR_SESSION_S)
     || (!!bars && bars === _staleContext))
-    // (2026-12-10) ...nor onto the held daily's weeks and months: the candle of a key with no bars knows no more than the
-    // feed has brought since, and the daily's own newest bar is in them already
-    || (!!bars && bars === _aggBars)
   // What the channel callback needs from this render (the view's freeze and custom spec).
   const _devViewRef = useRef(null)
   _devViewRef.current = { frozen: _devFrozen, spec: _isCustomTf ? _customSpec : null }
