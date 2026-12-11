@@ -1,6 +1,8 @@
 """The vendor check (2026-12-10): a stored intraday bar that is not Massive's is found at night and, when switched on, put
 right; dry by default. A real bars.db in a temp dir, a stubbed vendor; prices synthetic."""
 import json
+import threading
+import time
 from datetime import date, timedelta
 
 import pytest
@@ -491,7 +493,11 @@ def test_it_rests_between_tickers(sq, monkeypatch):
     damaged(sq, "AAA", "BBB")
     slept, clock = [], iter(range(100))
     monkeypatch.setattr(vc, "REST", 3.0)
-    monkeypatch.setattr(vc.time, "thread_time", lambda: next(clock))
+    # (2026-12-11) `vc.time` IS the global `time` module: a bare counter also advanced for every OTHER live thread
+    # that reads thread_time (bar_stream, memory_probe), and the master deploy gate saw [45, 45, ...]. The fake
+    # clock is this thread's; any other thread reads the real one.
+    me, real = threading.get_ident(), time.thread_time
+    monkeypatch.setattr(vc.time, "thread_time", lambda: next(clock) if threading.get_ident() == me else real())
     monkeypatch.setattr(vc.time, "sleep", slept.append)
     run()
     assert [x for x in slept if x] == [3.0, 3.0]
