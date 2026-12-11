@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import useMediaQuery from '../../hooks/useMediaQuery'
 import { idbGet } from '../../utils/barsIDB'
+import { packsSkipped } from '../../lib/lightPacks'
 import styles from './RowSpark.module.css'
 
 // Phone AND the iPad two-pane's docked panel (coarse pointer ≤1024px) — the
@@ -15,6 +16,10 @@ const SPARK_MQ = '(pointer: coarse) and (max-width: 1024px)'
  * herds — so the spark reads ONLY the local bars store (IndexedDB, seeded by
  * the Universe Bars Pack and by every chart view). A symbol the store doesn't
  * hold renders nothing; it never falls back to /api/bars.
+ * (2026-12-10) On a browser the bar packs do not reach (lib/lightPacks.js) the rows
+ * come from ONE file of every ticker's sparkline (lib/sparkPack.js), shared by all of
+ * them: the newer of the two is drawn, ONCE (a row whose ticker the store holds waits
+ * SPARK_WAIT_MS for the file, then draws what it has and keeps it).
  *
  * Off-surface mounts render nothing AND read nothing (SPARK_MQ gates the IDB
  * read; the CSS module's matching media is the layout-level guarantee).
@@ -44,7 +49,20 @@ export function sparkPath(bars, w = 56, h = 16) {
 }
 
 const SPARK_BARS = 30           // ~6 trading weeks
+const SPARK_WAIT_MS = 1000
 const memo = new Map()          // sym -> sparkPath result (null = known-absent)
+
+/** (lib/lightPacks.js) `sym`'s path from the sparkline file, where it is newer than what the store held: else null.
+ *  `undefined`: the file did not come, so nothing is known. */
+async function _fromSparkFile(sym, lastT) {
+  const { sparkPack, decodeSpark } = await import('../../lib/sparkPack')
+  const pack = await sparkPack()
+  if (!pack) return undefined
+  if (lastT && String(lastT).slice(0, 10) >= pack.asof) return null
+  const s = decodeSpark(pack.tickers[String(sym).toUpperCase()])
+  const d = s && sparkPath(s.bars)
+  return d ? { ...d, up: s.up } : null
+}
 
 export default function RowSpark({ sym }) {
   const sparkOn = useMediaQuery(SPARK_MQ)
@@ -54,11 +72,19 @@ export default function RowSpark({ sym }) {
   useEffect(() => {
     if (!sparkOn || !sym || memo.has(sym)) return undefined
     let on = true
+    const put = (d) => {
+      if (memo.size > 600) memo.clear()   // hygiene bound for scan-mode scrolls
+      memo.set(sym, d)
+      if (on) setLoadTick((n) => n + 1)
+    }
     idbGet(sym, 'D')
-      .then((entry) => {
-        if (memo.size > 600) memo.clear()   // hygiene bound for scan-mode scrolls
-        memo.set(sym, sparkPath(entry?.bars?.slice(-SPARK_BARS)))
-        if (on) setLoadTick((n) => n + 1)
+      .then(async (entry) => {
+        const d = sparkPath(entry?.bars?.slice(-SPARK_BARS))
+        if (!packsSkipped()) { put(d); return }
+        const file = _fromSparkFile(sym, entry?.lastT).catch(() => undefined)
+        const f = await (d ? Promise.race([file, new Promise((r) => { setTimeout(r, SPARK_WAIT_MS) })]) : file)
+        if (f) put(f)
+        else if (d || f === null) put(d)   // (undefined with no copy: not known-absent, a later mount asks again)
       })
       .catch(() => {
         memo.set(sym, null)

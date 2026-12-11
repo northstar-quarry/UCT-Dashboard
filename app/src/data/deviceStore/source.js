@@ -23,7 +23,7 @@ import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceSt
 import { SERVED_TFS, PACK_TFS, wmNamedTf, isEthSlot } from './tfs'
 import { composeServed, deriveServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
-import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { afterFirstChartPaint } from '../../lib/firstChartPaint'
 import { serverNow } from '../../lib/serverClock'
 
 const _TFS = new Set(SERVED_TFS)

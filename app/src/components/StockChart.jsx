@@ -110,7 +110,7 @@ import ChartDrawingOverlay from './chart/ChartDrawingOverlay'
 import ChartCalloutOverlay from './chart/ChartCalloutOverlay'
 import ChartVLineOverlay from './chart/ChartVLineOverlay'
 import SetupMoveOverlay from './chart/SetupMoveOverlay'
-import { applySessionCandle, computeSessionTagLines } from './chart/sessionPreview'
+import { applySessionCandle, computeSessionTagLines, extTagWord } from './chart/sessionPreview'
 import { etDayOf, snapSyncedBar } from './chart/crosshairSync'
 import useMarketOpen from '../hooks/useMarketOpen'
 import { useIsPhone } from '../hooks/useBreakpoint'
@@ -185,6 +185,8 @@ import { prepareArrangement, settleArrangement } from './chart/engine/paneRealiz
 // resolver what the default actually was for a DERIVED instance, never refused
 // `@<self>`, and never kept the legacy `volumeOverlayIndicators` mirror in step.
 // The canonical writer does all four. See `instanceControls.setInstanceDisplayTarget`.
+// ⭐⭐ PICK ON THE CHART (Pine `confirm = true`) — the chart's pure half
+import { pickTimeMsOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick } from './chart/pinePick'
 import {
   setIndicatorEnabled, isIndicatorEnabled, findInstance, definitionVisibility,
   setInstanceHidden, removeInstance, duplicateInstance,
@@ -2062,7 +2064,7 @@ import { createReadoutStore, memoOnArg } from './chart/readoutStore'
 import { createChartMetaStore, NO_CHANNEL, memoLast } from './chart/chartMetaStore'
 import { onVisibleLogicalRange } from './chart/visibleRangeSubscription'
 import { useRenderBox } from './chart/latestCallback'
-import { markFirstChartPaint, afterFirstChartPaint } from '../lib/barsPackClient'
+import { markFirstChartPaint, afterFirstChartPaint } from '../lib/firstChartPaint'
 import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceWarm'
 import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
@@ -7784,12 +7786,65 @@ function StockChartBody({
   }, [cs, writeInstance])
   const readoutInputRef = useRef(handleReadoutInput)
   readoutInputRef.current = handleReadoutInput
+  // (Escape cancels this pick in the ONE pick listener below, beside the Pine pick's)
+
+  // ═══ ⭐⭐ PICK ON THE CHART — a Pine script's `confirm = true` input (2026-12-10) ═══════════
+  //
+  // `input.time(…, confirm = true)` / `input.price(…, confirm = true)` is a setting with NO
+  // default (`runtimeInputs.js::pickOf`): TradingView creates no study until the member picks
+  // (capture Q-D5), and the run here waits (`runtime:awaiting-pick`, "Waiting for you to set …").
+  // The RS pick's one-shot mode, generalised: `pinePick` = {instanceId, input, kind, label, sym,
+  // tf}, on EVERY timeframe. The next click on the chart writes ONE value through
+  // `setInstanceInput` (the dialog's validating door): a time pick the clicked bar's own open
+  // instant in ms, read BY INDEX from the bars the run is handed; a price pick the price under the
+  // pointer, rounded to the scale's step (`chart/pinePick.js`).
+  // ⭐ IT ARMS ITSELF for an instance waiting for a pick (just added, or saved waiting), one input
+  // after another in source order, until every pick is made. Escape / Cancel keeps the instance
+  // waiting and stops the auto-arm for it on this chart; the chip menu's "Set <title> on chart"
+  // re-arms it. ⛔ Never armed across a symbol or timeframe change (derived, as `rsPickArmed`).
+  const [pinePick, setPinePick] = useState(null)
+  const pinePickArmed = pinePick && pinePick.sym === sym && pinePick.tf === resolvedTf ? pinePick : null
+  const pinePickRef = useRef(null)
+  pinePickRef.current = pinePickArmed
+  const pinePickDeclinedRef = useRef(new Set())
+  useEffect(() => { setPinePick(null) }, [sym, resolvedTf])
+  const cancelPinePick = useCallback(() => {
+    const was = pinePickRef.current
+    if (was) pinePickDeclinedRef.current.add(was.instanceId)
+    pinePickRef.current = null
+    setPinePick(null)
+  }, [])
+  const armPinePick = useCallback((instanceId, key) => {
+    const inst = findInstance(cs, instanceId)
+    const def = inst ? engineRegistry.getDefinition(inst.defId) : null
+    const input = pickInputsOf(def).find((p) => p.key === key)
+    if (!input) return
+    pinePickDeclinedRef.current.delete(instanceId)
+    setPinePick({ instanceId, input: input.key, kind: input.kind, label: input.label, sym, tf: resolvedTf })
+  }, [cs, sym, resolvedTf])
+  // the auto-arm: the first live instance still waiting, unless the member cancelled it here
+  const pineAwaiting = firstAwaitingPick(cs.indicatorInstances, (id) => engineRegistry.getDefinition(id),
+    (id) => findInstance(cs, id), pinePickDeclinedRef.current)
+  const pineAwaitingKey = pineAwaiting ? `${pineAwaiting.instanceId}|${pineAwaiting.key}` : ''
   useEffect(() => {
-    if (!rsPickArmed) return undefined
-    const onKey = (e) => { if (e.key === 'Escape') cancelRsPick() }
+    if (!pineAwaiting || rsPickArmed) return
+    setPinePick((cur) => (cur && cur.sym === sym && cur.tf === resolvedTf ? cur
+      : { instanceId: pineAwaiting.instanceId, input: pineAwaiting.key, kind: pineAwaiting.kind,
+        label: pineAwaiting.label, sym, tf: resolvedTf }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pineAwaitingKey, sym, resolvedTf, rsPickArmed])
+  // ONE raw Escape listener for both one-shot picks (the RS pick's and the Pine pick's): the key-listener census
+  // (TERM-063) holds this file at its baseline, so the Pine pick shares the RS pick's listener instead of adding one
+  useEffect(() => {
+    if (!rsPickArmed && !pinePickArmed) return undefined
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (pinePickArmed) cancelPinePick()
+      if (rsPickArmed) cancelRsPick()
+    }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [rsPickArmed, cancelRsPick])
+  }, [rsPickArmed, cancelRsPick, pinePickArmed, cancelPinePick])
 
   // ⭐ UCT RS Phase 4 (unit 4-05) — THE FIRST-ADD TOUR (D12). The library reports the
   // first add of a definition with an unseen `meta.tour` (`onIndicatorFirstAdd`,
@@ -7806,7 +7861,7 @@ function StockChartBody({
   const { seen: tourSeen, markSeen: markTourSeen } = useIndicatorTours(showDrawingTools)
   const [tourPending, setTourPending] = useState(null)
   const tourBlockedRef = useRef(false)
-  tourBlockedRef.current = !!(rsPickArmed || chipMenu || chipAbout || settingsInstanceId || reportFor)
+  tourBlockedRef.current = !!(rsPickArmed || pinePickArmed || chipMenu || chipAbout || settingsInstanceId || reportFor)
   const handleIndicatorFirstAdd = useCallback((defId) => {
     if (!defId || tourClaimed(defId) || tourSeen(defId)) return
     if (!tourCardsOf(engineRegistry.getDefinition(defId)).length) return
@@ -9853,7 +9908,7 @@ function StockChartBody({
     [anchorWidth, anchorDate, replayCutoff, resolvedTf])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
-    bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data, error, retry: retryBars, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
@@ -10348,6 +10403,7 @@ function StockChartBody({
   const sessionExtPrice = (_sessionLive && _sessionLive.ext_session
     && Number.isFinite(_sessionLive.ext_price) && _sessionLive.ext_price > 0)
     ? _sessionLive.ext_price : null
+  const _extOvernight = !!(sessionExtPrice && _sessionLive.overnight)   // that print is an overnight one (20:00 to 04:00 ET)
   // Include-mode: synthesize/extend the D/W/M candle from extended-hours data.
   // replayCutoff (Custom-Period Sort replay) suppresses ALL live extended-hours session
   // preview — the candle, the freeze, and the Pre/Post right-axis tags — just like the
@@ -10369,6 +10425,11 @@ function StockChartBody({
   // toggle. Intraday has no synthetic session candle (that's D/W/M only); it just
   // gets the price-scale references, sourced straight from the live feed.
   const sessionTagsIntraday = sessionView != null && !_isDWM && _inExtWindow && !replayCutoff
+  // The word on the orange price tag. At night the extended quote is the overnight one, so D/W/M and regular-hours charts
+  // say so; an extended-hours chart's tag follows its own last candle instead, which is a post-market one (24H: `_ovLive`).
+  const _extTagWord = extTagWord({
+    session: marketSession, overnight: _ovLive || (_extOvernight && !(sessionTagsIntraday && showExtended)),
+  })
   // (sessionPreviewLastBar — the muted-white preview paint — is derived below, once
   // we know whether the session candle actually got applied to the bars.)
   // Writers A + D yield the D/W/M last bar to the memo-driven setData while owned.
@@ -11418,12 +11479,12 @@ function StockChartBody({
     const effUp = boldCandles ? mbUp : modelBookLook ? BOLD_UP : cs.candles.upColor
     const effDown = boldCandles ? mbDown : modelBookLook ? BOLD_DOWN : cs.candles.downColor
     return computeSessionTagLines({
-      rthBars: __heavy.filteredBars, session: marketSession, extPrice,
+      rthBars: __heavy.filteredBars, extTitle: _extTagWord, extPrice,
       upColor: effUp, downColor: effDown, extColor: SESSION_EXT_COLOR,
     })
   }
   const sessionTagLines = useMemo(() => _sessionTagLinesFor(sessionExtPrice),
-    [sessionTagsActive, filteredBars, marketSession, sessionExtPrice, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
+    [sessionTagsActive, filteredBars, _extTagWord, sessionExtPrice, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Intraday (1m..1h) version of the Pre/Post tag. ONE tag only, by owner request:
   // during pre/post the price scale carries just the orange Pre/Post price — no
@@ -11452,11 +11513,11 @@ function StockChartBody({
     return [{
       price: extPx, color: SESSION_EXT_COLOR, lineWidth: 1, lineStyle: 0,
       axisLabelVisible: true, lineVisible: false,
-      title: _ovLive ? 'Overnight' : marketSession === 'post' ? 'Post' : 'Pre', _sessionTag: 'ext',
+      title: _extTagWord, _sessionTag: 'ext',
     }]
   }
   const intradaySessionTagLines = useMemo(() => _intradaySessionTagLinesFor(sessionExtPrice),
-    [sessionTagsIntraday, sessionExtPrice, marketSession, _ovLive])  // eslint-disable-line react-hooks/exhaustive-deps
+    [sessionTagsIntraday, sessionExtPrice, _extTagWord])  // eslint-disable-line react-hooks/exhaustive-deps
   /** The session tags this chart shows for an ext price (daily OR intraday — mutually exclusive by timeframe). */
   const _activeSessionTagsFor = (extPrice) => {
     const d = _sessionTagLinesFor(extPrice)
@@ -20235,6 +20296,47 @@ function StockChartBody({
     chart.subscribeClick(handler)
     return () => { try { chart.unsubscribeClick(handler) } catch { /* gone */ } }
   }, [chartReady, rsPickArmed])
+  // ── ⭐⭐ PICK ON THE CHART: the armed Pine pick's click (a mouse click or a touch tap) ──
+  // The RS pick's rules: a badge click is the badge's; a time click with no bar under it (the blank
+  // space past the newest candle) leaves the pick armed. The click param is marked taken
+  // (`rsPickTookRef`), so the news and earnings handlers on the same click stand down.
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart || !chartReady || !pinePickArmed) return undefined
+    const handler = (param) => {
+      const pick = pinePickRef.current
+      if (!pick || !param) return
+      if (hoveredBadgeId(param)) return
+      if (param.point) {
+        if (earnBadgeRef.current?.hitTest?.(param.point.x, param.point.y) != null) return
+        if (ipoBadgeRef.current?.hitTest?.(param.point.x, param.point.y) != null) return
+      }
+      let value = null
+      if (pick.kind === 'time') {
+        if (param.time == null) return
+        let logical = Number.isInteger(param.logical) ? param.logical : null
+        if (logical === null && param.point) {
+          try { const l = chart.timeScale().coordinateToLogical(param.point.x); logical = Number.isFinite(l) ? Math.round(l) : null } catch { /* no scale */ }
+        }
+        value = pickTimeMsOf(__heavy.committed.filteredBars, logical, resolvedTf)
+      } else {
+        const series = candleSeriesRef.current
+        if (!series || !param.point) return
+        let raw = null, step = null
+        try { raw = series.coordinateToPrice(param.point.y) } catch { raw = null }
+        try { step = series.options()?.priceFormat?.minMove ?? null } catch { step = null }
+        value = pickPriceOf(raw, step)
+      }
+      if (value === null) return
+      pinePickRef.current = null
+      rsPickTookRef.current = param
+      setPinePick(null)
+      readoutInputRef.current(pick.instanceId, pick.input, value)
+    }
+    chart.subscribeClick(handler)
+    return () => { try { chart.unsubscribeClick(handler) } catch { /* gone */ } }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartReady, pinePickArmed, resolvedTf])
   // subscribe to all clicks and match the clicked time against news markers
   // with a tolerance of half a bar. On match → open the article URL.
   useEffect(() => {
@@ -20249,7 +20351,7 @@ function StockChartBody({
       // ⭐ UCT RS 3-09 — while a date pick is armed (or this very click made one),
       // only a click ON the news badge opens the story: news matches the whole bar
       // column, and a member anchoring the check on that day clicked the candle.
-      if ((rsPickRef.current || rsPickTookRef.current === param)
+      if ((rsPickRef.current || pinePickRef.current || rsPickTookRef.current === param)
         && !String(param.hoveredObjectId ?? '').startsWith('news-')) return
       // Compare based on time-type alignment (number vs string).
       const matching = newsMarkers.find(m => {
@@ -20342,7 +20444,7 @@ function StockChartBody({
       if (hitTime != null) hit = earningsEvents.find(m => String(m.date) === String(hitTime))
       // ⭐ UCT RS 3-09 — the bar-time fallback is off while a date pick is armed (or
       // this click made one): that click was on the candle, and it is the pick's.
-      const picking = !!rsPickRef.current || rsPickTookRef.current === param
+      const picking = !!rsPickRef.current || !!pinePickRef.current || rsPickTookRef.current === param
       if (!hit && !picking && param.time != null) hit = earningsEvents.find(m => String(m.date) === String(param.time))
       if (!hit) return
       const rect = containerRef.current?.getBoundingClientRect()
@@ -21769,6 +21871,7 @@ function StockChartBody({
           onChange={(next) => { if (next !== cs) handleUpdateChartSettings(next) }}
           onClose={() => setSettingsInstanceId(null)}
           sheetClassName={canvasTheme === 'sunrise' ? 'uctSunSheet' : ''}
+          onPickOnChart={(id, key) => { setSettingsInstanceId(null); armPinePick(id, key) }}
         />
       )}
       {/* ─── chart-UX-walls TASK 4 — THE CHIP MENU (spec §6) ──────────────────
@@ -22016,6 +22119,14 @@ function StockChartBody({
           presets: menuPresets,
           presetCurrent: currentPreset ? currentPreset.id : null,
         })
+        // ⭐⭐ PICK ON THE CHART — "Set <title> on chart", one row per `confirm = true` input, after Settings
+        {
+          const rows = inst ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }) : []
+          if (rows.length) {
+            const at = items.findIndex((i) => i && i.key === 'settings')
+            items.splice(at >= 0 ? at + 1 : items.length, 0, ...rows)
+          }
+        }
         const surface = readoutSurfaceOf(c)
         const menuName = (surface && surface.name) || c.label
         const move = items.find((i) => i.key === 'move')
@@ -22441,7 +22552,7 @@ function StockChartBody({
       {showFatalError && (
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
-          <button className="btn btn-secondary btn-sm" onClick={() => mutate()}>Retry</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => retryBars()}>Retry</button>
         </div>
       )}
       {showNoData && (
@@ -22483,7 +22594,7 @@ function StockChartBody({
             Check the spelling. If it is a real ticker, it may be new or thinly traded;
             try again in a minute.
           </span>
-          <button className="btn btn-secondary btn-sm" onClick={() => { setWarmingGaveUp(false); mutate() }}>Retry</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setWarmingGaveUp(false); retryBars() }}>Retry</button>
         </div>
       )}
       {!loading && !showFatalError && selectedRangeEmpty && (
@@ -22545,7 +22656,7 @@ function StockChartBody({
             userSelect: 'none',
           }}
         >
-          {_ovLive ? 'Overnight' : marketSession === 'post' ? 'Post' : 'Pre'}
+          {_extTagWord}
         </div>
       )}
       {/* ── Dark Pool volume profile bars — uses series.priceToCoordinate() to
@@ -23736,6 +23847,21 @@ function StockChartBody({
             border: '1px solid rgba(232,230,224,0.22)', borderRadius: 8, padding: '5px 6px 5px 14px' }}>
           <span>{paneTextChips ? 'Tap a bar to anchor the check.' : 'Click a bar to anchor the check. Esc cancels.'}</span>
           <button type="button" data-rs-pick-cancel="" onClick={cancelRsPick}
+            style={{ appearance: 'none', background: 'none', border: '1px solid rgba(232,230,224,0.22)', borderRadius: 6,
+              color: '#e8e6e0', font: 'inherit', fontWeight: 500, padding: '3px 10px', minHeight: 28, cursor: 'pointer' }}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {/* ⭐⭐ PICK ON THE CHART — the armed Pine pick's banner, the RS hint's look. */}
+      {pinePickArmed && !rsPickArmed && (
+        <div role="status" aria-live="polite" data-pine-pick-hint="" data-pine-pick-kind={pinePickArmed.kind}
+          style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 31,
+            display: 'flex', alignItems: 'center', gap: 10, maxWidth: 'calc(100% - 32px)',
+            font: '600 12px "Instrument Sans", sans-serif', background: 'rgba(20,22,28,0.96)', color: '#e8e6e0',
+            border: '1px solid rgba(232,230,224,0.22)', borderRadius: 8, padding: '5px 6px 5px 14px' }}>
+          <span>{pickBannerText(pinePickArmed.label, !!paneTextChips)}</span>
+          <button type="button" data-pine-pick-cancel="" onClick={cancelPinePick}
             style={{ appearance: 'none', background: 'none', border: '1px solid rgba(232,230,224,0.22)', borderRadius: 6,
               color: '#e8e6e0', font: 'inherit', fontWeight: 500, padding: '3px 10px', minHeight: 28, cursor: 'pointer' }}>
             Cancel

@@ -275,6 +275,20 @@ DOORS: dict[str, Door] = {
         "model definition_concierge.MODEL, max_tokens 200, effort low, 0 HTTP retries, timeout 20 s cut to the "
         "turn's time left (>= 3 s)",
         gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
+    # 2026-12-10 (master red, the census found it; registration only): the owner's picture work (ef6c69a80381,
+    # 0f8cf0e86015, cdf7f55a5dd7) added `picture_parts.read_parts`, a `messages.create` that lists a picture's parts
+    # before a picture turn picks its lane. It runs only inside a /converse turn and charges the same
+    # `concierge:<user>` allowance, so it is classified WITH the /converse row (`operator`); no budget moves.
+    "api/services/picture_parts.py": Door(
+        "operator", "the picture-parts call of a picture turn inside POST /api/user-definitions/converse "
+        "(definition_conversation -> picture_parts.read_parts), made only when the member attached a picture and "
+        "the turn was not cancelled",
+        "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
+        "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call, spend "
+        "recorded after it (cost_guard.record + definition_concierge._record_spend); ONE call per read_parts; "
+        "model definition_concierge.MODEL, max_tokens 700 (PLAN_MAX_TOKENS); effort low (PLAN_EFFORT) only when "
+        "definition_concierge.door_effort_kwargs() returns its kwargs (CONVERSE_EFFORT is not `model`), otherwise "
+        "no effort is sent; 0 HTTP retries, timeout 25 s (PLAN_TIMEOUT_S) cut to the turn's time left (>= 3 s)"),
     # 2026-12-10 (plan "capable of anything", step 1): the intent spec of a /converse turn, one call, behind
     # DOOR_SPEC (unset = off in production). HOUSE COST: UCT checking its own work is never charged to the member's
     # `concierge:<user>` allowance; it is written under its own BACKGROUND ledger ticker and listed in the turn's usage.

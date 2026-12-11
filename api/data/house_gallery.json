@@ -31,7 +31,7 @@
       "summary": "Boxes successive pullbacks inside a base so you can see whether each one is shallower than the last.",
       "category": "pattern",
       "prompt": "Find volatility contractions in a base: look back over the last 60 bars for swing highs and the lows that follow them, measure each pullback as a percent from high to low, and draw a box over each pullback labelled with its depth. Highlight the boxes in a brighter colour when each pullback is smaller than the one before it, which is the tightening I'm looking for.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "pocket-pivot-marker",

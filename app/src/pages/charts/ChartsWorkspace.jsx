@@ -54,6 +54,7 @@ import { BREADTH_WIDGET_DEFAULTS, mergeBreadthWidgetSettings, breadthDefaultsFor
 import { BASIC_WIDGET_DEFAULTS, mergeBasicWidgetSettings, basicDefaultsForTheme } from './widgets/basicWidgetSettings'
 import { mergeChartSettings, CHART_DEFAULTS, chartDefaultsForTheme } from '../../components/chart/chartDefaults'
 import { applyAppearanceToOtherCharts, countOtherCharts } from './chartAppearanceAll'
+import { BoardChartsContext, boardChartCount } from './boardCharts'
 import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, themeWithAppSurface, tagAppTheme, resolveGlobalPrefSettings } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
@@ -127,6 +128,7 @@ import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
 import { addReloadCheck } from '../../lib/reloadHolds'
+import { initEarningsPack } from '../../lib/earningsPack'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
 const RUM_BOARD_GLOBAL = '__uctRumBoard'
@@ -1133,6 +1135,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const prefsLoading = prefsLoadingRaw || boardProvisional
   // the record has done its job once the board is the server's (or was never seeded from it)
   useEffect(() => { if (!boardProvisional) disarmBoardSnapshot() }, [boardProvisional])
+  // Every company's earnings into memory, after the first chart has drawn. Started here and not in the
+  // app shell: every page pays for what the shell loads, and the earnings tables live on this one.
+  useEffect(() => { initEarningsPack() }, [])
   const setPrefRaw = useCallback((key, value, ...rest) => (refusesWhileProvisional(boardProvisionalRef.current, key)
     ? Promise.resolve(false) : hookPrefWriter(key, value, ...rest)), [hookPrefWriter])
   const setPrefMerged = useMemo(() => (typeof hookMergeWriter === 'function'
@@ -5259,6 +5264,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     }
     const isStandalone = (w) => merged && (() => { const f = freeEdgesFor(w); return f.n && f.e && f.s && f.w })()
     return (
+    <BoardChartsContext.Provider value={boardChartCount(widgets)}>
     <GridComp
       className={`layout${resizingId ? ' charts-resizing' : ''}`}
       {...widthProps}
@@ -5392,6 +5398,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         )
       })}
     </GridComp>
+    </BoardChartsContext.Provider>
     )
   }
 

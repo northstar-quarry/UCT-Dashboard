@@ -1059,11 +1059,20 @@ export async function idbPutHistory(sym, tf, bars, { meta = null, returnRows = t
 // the three packs ran one per load, and IndexedDB work queues behind it. A chart's idbGet then outlasted
 // StockChart's 600 ms first-paint wait, which abandons a full local cache for a server fetch. Each piece
 // is short and a macrotask runs between pieces, so a chart read gets through. The packs share one walk.
-const KEY_WALK_PIECE = 1000
+// ⛔ (2026-12-11, a CPU-profiled pan on production 7d62dc2b9a: two long frames during a 5m pan, 220 ms inside one piece's
+// IDBRequest.onsuccess and 178 ms in `keys.filter(endsWith)` over EVERY key of the store, the walk's last step) ...AND NO
+// TASK HOLDS THE WHOLE KEY SPACE. A piece is KEY_WALK_PIECE keys, each counted as it lands (by its trailing `_` segment,
+// and the total), and a page turn (a macrotask) runs between pieces: no array of every key is ever built, and no pass over
+// all of them runs in one task. Every caller that arrives while the walk runs reads the same counts.
+export const KEY_WALK_PIECE = 250
+/** The walk in progress, shared by EVERY caller that arrives while it runs (review of #4778: the packs ask spread by their
+ *  manifests' network latency, and a walk is ~190 transactions): it counts every key by its trailing `_` segment. */
 let _keyWalk = null
 
-async function _readAllKeys(db) {
-  const all = []
+/** The key counts of one walk: '' -> every key, '_<last segment>' -> the keys whose last `_` segment it is. */
+async function _walkKeyCounts(db) {
+  const counts = new Map()
+  let total = 0
   let after
   for (;;) {
     const range = after === undefined ? undefined : IDBKeyRange.lowerBound(after, true)
@@ -1072,21 +1081,41 @@ async function _readAllKeys(db) {
       req.onsuccess = () => resolve(req.result || [])
       req.onerror = () => reject(req.error)
     })
-    for (const k of piece) all.push(k)
-    if (piece.length < KEY_WALK_PIECE) return all
+    for (const k of piece) {
+      total++
+      const s = String(k)
+      const i = s.lastIndexOf('_')
+      if (i >= 0) { const seg = s.slice(i); counts.set(seg, (counts.get(seg) || 0) + 1) }
+    }
+    if (piece.length < KEY_WALK_PIECE) { counts.set('', total); return counts }
     after = piece[piece.length - 1]
     await new Promise((r) => setTimeout(r, 0))
   }
 }
 
+/** The keys ending in `suffix`, from a walk's counts: every trailing segment that ends in it (exact for a suffix with no `_`
+ *  past its first character, every presence suffix: '_D', '_5'). */
+function _countOf(counts, suffix) {
+  if (!suffix) return counts.get('') || 0
+  if (suffix.indexOf('_', 1) < 0) {
+    let n = 0
+    for (const [seg, c] of counts) if (seg && seg.endsWith(suffix)) n += c
+    return n
+  }
+  return null
+}
+
 export async function idbCountKeys(suffix = '') {
   let db
   try { db = await _open() } catch { return 0 }
-  if (!_keyWalk) _keyWalk = _readAllKeys(db).finally(() => { _keyWalk = null })
+  if (!_keyWalk) _keyWalk = _walkKeyCounts(db).finally(() => { _keyWalk = null })
   // A failed walk REJECTS instead of counting 0. "Could not read" is not "empty": a 0 here told every
   // pack sharing the walk to re-download the universe. _packDataPresent's catch reads it as unverified.
-  const keys = await _keyWalk
-  return suffix ? keys.filter((k) => String(k).endsWith(suffix)).length : keys.length
+  const counts = await _keyWalk
+  const n = _countOf(counts, suffix)
+  // (a suffix with a `_` inside it: no trailing segment holds it whole. No caller asks one: fail like an unread walk)
+  if (n == null) throw new Error(`idbCountKeys: suffix ${suffix} has a '_' past its start`)
+  return n
 }
 
 export async function idbImportPack(entries, { batchSize = 250, yieldBetween = false, replaceIfNewer = false } = {}) {
@@ -1146,9 +1175,33 @@ export function _keepLocalOverPack(cur, e, replaceIfNewer = false) {
   const packNewer = replaceIfNewer && String(bars[bars.length - 1]?.t || '') > String(cur?.lastT || '')
   const packDiffers = replaceIfNewer && !!e?.sha && cur?.sha !== e.sha
   if (packNewer || packDiffers) return false
+  if (!replaceIfNewer && typeof bars[0]?.t === 'string' && !_wholeThrough(cur, bars)) return false
   // `depth`: how many rows the entry holds, when `bars` is only its newest ones (a chunked entry, `_importBatch`)
   return (cur.depth ?? cur.bars?.length ?? 0) >= bars.length
     && !_closeMismatch(_findRecentBarByT(cur.bars, bars[bars.length - 1]?.t), bars[bars.length - 1])
+}
+
+// How many newest bars the pack's nightly delta carries (api/services/barspack.py _DELTA_TAIL).
+const PACK_DELTA_BARS = 7
+// How many rows newer than the pack's last one a stored copy may hold before the rows read of it fall short of the pack's
+// first (`_importBatch`): the pack is built nightly, so a day or two, more over a build that failed.
+const PACK_NEWER_ROWS = 10
+/**
+ * ⛔ (2026-12-10) Is the D / W / M copy `cur` one the pack's nightly delta can keep current, with none of the pack's bars
+ * missing? Not when it ENDS BEFORE the delta starts (a member away more than a week): no delta ever joins it again, and
+ * kept it would sit there unreadable while counting as present. Not when it holds FEWER bars than the pack over the
+ * pack's own dates: a gap (a delta once joined across missing days; a daily the server has since repaired). The bars
+ * after its own end are not missing, they are the delta's.
+ */
+function _wholeThrough(cur, bars) {
+  const end = String(cur.lastT)
+  if (end < bars[Math.max(0, bars.length - PACK_DELTA_BARS)].t) return false
+  const last = bars[bars.length - 1].t
+  let want = 0, have = 0
+  for (const b of bars) if (b.t <= end) want++
+  // (`cur.bars?.length`: this runs inside an IndexedDB callback, where a throw drops the whole import)
+  for (let i = (cur.bars?.length ?? 0) - 1; i >= 0 && cur.bars[i].t >= bars[0].t; i--) if (cur.bars[i].t <= last) have++
+  return have >= want
 }
 
 function _importBatch(db, batch, replaceIfNewer = false) {
@@ -1191,8 +1244,10 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           // last two can hold one row each. The rows used to be laid out in an array of `cur.n` slots, the search walked
           // past them into an empty one and threw inside this callback, which ABORTS THE IMPORT: the pack it was seeding
           // was dropped and fetched again on every page load.
+          // (a D / W / M copy: as many rows as the pack holds, `_wholeThrough`, and a few more for days newer than the pack's)
+          const rows = typeof bars[0].t === 'string' ? bars.length + PACK_NEWER_ROWS : RECENT_BARS
           const tail = []
-          for (let k = cur.chunks.length - 1, held = 0; k >= 0 && held < RECENT_BARS; k--) { tail.unshift(cur.chunks[k]); held += cur.chunks[k].n }
+          for (let k = cur.chunks.length - 1, held = 0; k >= 0 && held < rows; k--) { tail.unshift(cur.chunks[k]); held += cur.chunks[k].n }
           const parts = []
           let left = tail.length
           const decide = () => {
@@ -1263,7 +1318,10 @@ const _yieldTurn = () => new Promise((r) => setTimeout(r, 0))
 
 // `onBatch(done)`: called after each batch has COMMITTED, with how many entries are now done (the
 // caller keeps it so a page left mid-delta resumes there: barsPackClient `_ingestDelta`).
-export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onBatch = null } = {}) {
+// ⛔ `joinOnly` (the bar packs): a D / W / M entry that ENDS BEFORE the delta's first bar is left alone. The sessions between
+// are in neither, so the merged series would hold a gap, re-stamped as fresh. (A delta holds 7 bars; a member away longer
+// is sent the whole pack, which keeps every copy already held, `_keepLocalOverPack`, and the next night's delta came here.)
+export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onBatch = null, joinOnly = false } = {}) {
   if (!entries?.length) return { updated: 0, skipped: 0, aborted: false }
   let db
   try { db = await _open() } catch { return { updated: 0, skipped: 0, aborted: true } }
@@ -1271,7 +1329,7 @@ export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onB
   for (let i = 0; i < entries.length && !aborted; i += batchSize) {
     if (i > 0) await _yieldTurn()
     const batch = entries.slice(i, i + batchSize)
-    const res = await _deltaBatch(db, batch)
+    const res = await _deltaBatch(db, batch, joinOnly)
     updated += res.updated
     skipped += res.skipped
     if (res.aborted) aborted = true
@@ -1280,7 +1338,7 @@ export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onB
   return { updated, skipped, aborted }
 }
 
-function _deltaBatch(db, batch) {
+function _deltaBatch(db, batch, joinOnly) {
   return new Promise((resolve) => {
     let updated = 0, skipped = 0
     let tx
@@ -1300,6 +1358,7 @@ function _deltaBatch(db, batch) {
       const getReq = store.get(key)
       getReq.onsuccess = () => {
         const cur = getReq.result
+        if (joinOnly && typeof bars[0].t === 'string' && bars[0].t > cur?.lastT) { skipped++; return }
         // (2026-11-30) a CHUNKED intraday tail (layout 2) is left to its chart's own writes: an intraday tail is judged
         // by its last bar, not its age
         // ⚡ (2026-12-02) A CHUNKED D / W / M RECORD RECEIVES THE DELTA, in this same transaction: the manifest, and only

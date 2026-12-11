@@ -204,6 +204,17 @@ describe('a list\'s rows prime the lake only once the list rests', () => {
     await vi.advanceTimersByTimeAsync(150)
     expect(w.keys(), 'a refresh of the same rows restarted the rest').toEqual(LIST.slice(0, 3).map((s) => w.k(s, '5')).sort())
   })
+  it('N4 (2026-12-10) the rows the member has left: their primes end; a row still around keeps its own', async () => {
+    const w = await world()
+    w.pf.prefetchBarsToIDB(LIST.slice(0, 3), '5', { priority: true, edge: true })
+    await settle(w)
+    await vi.advanceTimersByTimeAsync(w.pfm.NEIGHBOR_DEEP_MS + 50)
+    const at = Object.fromEntries(w.primed.map((p) => [p.k, p.o.signal]))
+    expect(Object.keys(at).length, 'NON-VACUITY: primed').toBe(3)
+    w.pf.prefetchBarsToIDB(LIST.slice(1, 4), '5', { priority: true, edge: true })     // the next press
+    await settle(w)
+    expect(LIST.slice(0, 3).map((s) => at[w.k(s, '5')].aborted)).toEqual([true, false, false])
+  })
   it('N3 CONTROL a chart\'s own dwell (it carries a signal) primes at once', async () => {
     const w = await world()
     const ctl = new AbortController()

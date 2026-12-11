@@ -770,6 +770,23 @@
    ───────────────────────────────────────────────────────────────────────── */
 .earn { height: 100%; min-height: 0; display: flex; flex-direction: column; color: var(--text, #f0efea); }
 
+/* ── the line above the table ────────────────────────────────────────────── */
+.etTop { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 14px; padding: 8px 12px 6px; }
+.etFactsLine {
+  flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 2px 12px;
+  font-size: 11.5px; line-height: 1.45; color: var(--text-muted);
+}
+.etFactsLine b { font-weight: 600; color: var(--text, #ededed); font-variant-numeric: tabular-nums; }
+.etBarsBox { flex: 0 0 auto; display: none; text-align: right; }
+.etBarsTitle { display: block; font-size: 10.5px; margin-bottom: 3px; color: var(--text-muted); }
+.etBars { display: flex; align-items: flex-end; gap: 2px; height: 28px; }
+.etBars > span { width: 7px; min-height: 2px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--text) 28%, transparent); }
+.etBars > .etBarNow { background: var(--ut-gold); }
+.etBars > .etBarLoss { background: var(--dock-down-text, #e8665a); }
+.etBars > .etBarEst { background: none; border: 1px dashed color-mix(in srgb, var(--text) 38%, transparent); border-bottom: 0; }
+.etControls { flex: 0 0 auto; display: flex; gap: 6px; padding: 2px 12px 8px; }
+.etPick { height: 26px; }
+
 /* ── the table ───────────────────────────────────────────────────────────── */
 .etTable {
   /* period · EPS · EPS YoY · Sales · Sales YoY.
@@ -777,7 +794,7 @@
      figure on one right edge as the panel resizes. A fractional growth column
      would let +1.4K% and +9% settle at different edges, which is the precise
      alignment failure this redesign exists to remove. */
-  --et-cols: 62px minmax(0, 1fr) 52px minmax(0, 1fr) 52px;
+  --et-cols: 66px minmax(0, 1fr) 54px minmax(0, 1fr) 54px;
   --et-gap: 8px;
   --et-pad: 12px;
   flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0;
@@ -791,13 +808,15 @@
 }
 .etHead {
   flex: 0 0 auto;
-  padding: 4px var(--et-pad) 5px;
-  font-size: 8.5px; letter-spacing: 0.4px; text-transform: uppercase;
-  color: var(--text-muted, #7d7768);
+  padding: 5px var(--et-pad) 6px;
+  font-size: 11px; font-weight: 500;
+  color: var(--text-muted);
   border-bottom: 1px solid var(--divider, color-mix(in srgb, var(--text) 8%, transparent));
 }
 .etHeadR { text-align: right; white-space: nowrap; }
-.etHeadShort { display: none; }
+/* The wider columns. Declared before the container queries that show them. */
+.etWide, .etMid { display: none; }
+.etGrowth.etMove { font-weight: 500; }
 
 .etBody {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
@@ -807,7 +826,8 @@
 .etBody::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 12%, transparent); border-radius: 4px; }
 
 .etRow {
-  padding: 5px var(--et-pad);
+  position: relative;
+  padding: 6px var(--et-pad);
   /* 0.035 -> 0.03, matching .finRow exactly: with the strip gone the rules were
      the loudest chrome left on the page, and the two tabs should share one
      hairline weight. */
@@ -819,23 +839,35 @@
 /* An estimate row has no actual-vs-estimate story to open into. */
 .etRowStatic { cursor: default; }
 .etRowStatic:hover { background: transparent; }
+/* EPS growth has sped up two quarters running. */
+.etAccel::before {
+  content: ''; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 3px;
+  border-radius: 2px; background: var(--dock-up-text, #3fbf9a);
+}
 .etRowOpen { background: color-mix(in srgb, var(--ut-gold) 7%, transparent); }
 
 /* PERIOD — the row's identity, so it carries the one emphasis tier. */
 .etPeriod {
   display: inline-flex; align-items: baseline; gap: 5px; min-width: 0;
-  font-size: 11px; font-weight: 700; color: var(--text-bright, #f8f7f3);
+  font-size: 12px; font-weight: 600; color: var(--text-bright, #f8f7f3);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
+.etOn { display: none; font-size: 11px; font-weight: 400; color: var(--text-muted); }
 /* Both period forms ship; the container query below picks one. */
 .etPeriodShort { display: none; }
 
 /* An estimate is IMPORTANT, not disabled: the mark says "not reported yet" and
    every value beside it keeps full brightness. */
 .etEst {
-  flex: 0 0 auto; font-size: 7px; font-weight: 700; letter-spacing: 0.5px;
+  flex: 0 0 auto; font-size: 8.5px; font-weight: 500;
   padding: 0 3px; border-radius: 3px;
-  color: var(--accent, #c9a84c); border: 1px solid color-mix(in srgb, var(--ut-gold) 45%, transparent);
+  color: var(--text-muted); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+/* A result the newswire has and the record does not yet. Shown at every width: the figure is provisional. */
+.etNew {
+  flex: 0 0 auto; font-size: 8.5px; font-weight: 600; padding: 0 3px; border-radius: 3px;
+  color: var(--ut-gold); border: 1px solid color-mix(in srgb, var(--ut-gold) 45%, transparent);
 }
 
 /* LEVELS — real reported financials, kept at the panel's primary value tier.
@@ -843,7 +875,7 @@
    the levels into metadata: the Overview rewrite established that low contrast
    is for MISSING data only, and $24.67 is not missing. */
 .etVal {
-  text-align: right; font-size: 11px; font-weight: 600;
+  text-align: right; font-size: 12px; font-weight: 600;
   color: var(--text, #f0efea); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 /* A reported LOSS reads red, as it does in Financials. Compounded because
@@ -854,7 +886,7 @@
 
 /* GROWTH — the payload of this table, so it takes the weight and the colour. */
 .etGrowth {
-  text-align: right; font-size: 11.5px; font-weight: 700;
+  text-align: right; font-size: 12px; font-weight: 500;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 /* A state, not a rate ("Profitable" / "To loss") — no figures to align, and a
@@ -863,30 +895,30 @@
 .etEmpty { color: var(--t-dim, #6f6a5c); font-weight: 500; }
 /* ≥100%: gold IS the signal. Two gold cells on one row already say EPS and
    sales both cleared it, so nothing repeats that in a badge. */
-.etGold { color: var(--accent, #c9a84c); }
+.etGold { color: var(--ut-gold); font-weight: 600; }
 /* Compound so semantic colour beats the base .etGrowth colour regardless of
    source order — the same specificity trap .mVal.pos solves in Overview. */
 .etGrowth.pos { color: var(--dock-up-text, #3fc885); }
 .etGrowth.neg { color: var(--dock-down-text, #f1696e); }
+.etGrowth.muted { color: var(--text-muted); }
+.etGrowth.pos, .etGrowth.neg { font-weight: 500; }
+.etGrowth.etStrong { font-weight: 700; }
+.etRowEst .etVal, .etRowEst .etPeriod { font-weight: 500; }
 
-/* ── sections — the gold structural layer, matching Financials ───────────── */
+/* ── sections ────────────────────────────────────────────────────────────── */
 .etSection {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
   padding: 10px var(--et-pad) 5px;
 }
 .etSectionTitle {
   flex: 1 1 auto;
-  font-size: 8.5px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;
-  color: var(--accent, #c9a84c);
+  font-size: 11.5px; font-weight: 600;
+  color: var(--text-muted);
 }
-/* The next report date, riding on the ESTIMATES head. Deliberately NOT gold:
-   gold is the heading's, and a second gold on the same line would compete for
-   the same glance. Label uppercase-muted, value in the panel's value tier — so
-   it reads as a fact, not a second heading. */
 .etSectionMeta { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
 .etSectionMetaK {
-  font-size: 8.5px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase;
-  color: var(--text-muted, #cfcac0);
+  font-size: 11px; font-weight: 400;
+  color: var(--text-muted);
 }
 .etSectionMetaV {
   font-size: 10.5px; font-weight: 700; color: var(--text-bright, #f8f7f3);
@@ -1009,14 +1041,15 @@
    moves with the rows because both read it. */
 @container dock (max-width: 339px) {
   .etTable {
-    --et-cols: 52px minmax(0, 1fr) 46px minmax(0, 1fr) 46px;
+    --et-cols: 60px minmax(0, 1fr) 48px minmax(0, 1fr) 48px;
     --et-gap: 6px;
     --et-pad: 10px;
   }
   /* Drop the century: "FY26 Q3" still reads unambiguously and is what buys the
      five columns their room at the narrowest usable width. */
-  .etPeriodFull, .etHeadFull { display: none; }
-  .etPeriodShort, .etHeadShort { display: inline; }
+  .etRow .etVal, .etRow .etGrowth, .etRow .etPeriod { font-size: 11px; }
+  .etPeriodFull, .etEst { display: none; }     /* the section head already says Estimates */
+  .etPeriodShort { display: inline; }
   .etCompareTitle { flex-basis: 44px; }
 }
 /* Above ~470px the slack has to go SOMEWHERE, and letting the two level columns
@@ -1027,23 +1060,27 @@
    Financials spends its width, and keeps the two tabs reading as siblings. */
 @container dock (min-width: 470px) {
   .etTable {
-    --et-cols: minmax(76px, 1fr) minmax(0, 92px) 60px minmax(0, 92px) 60px;
-    --et-gap: 10px;
+    --et-cols: minmax(112px, 1fr) minmax(0, 66px) 58px minmax(0, 76px) 58px 58px;
+    --et-gap: 8px;
     --et-pad: 14px;
   }
+  .etTable.etAnnual { --et-cols: minmax(76px, 1fr) minmax(0, 92px) 60px minmax(0, 92px) 60px; }
+  .etMid { display: block; }
+  .etOn { display: inline; }
+  .etBarsBox { display: block; }
   .etRow { padding-top: 6px; padding-bottom: 6px; }
   /* Seven quality facts stacked one-per-line is a long thin column of air at
      this width; two-up halves the height without shrinking anything. */
   .etQuality { grid-template-columns: 1fr 1fr; }
 }
-@container dock (min-width: 620px) {
+@container dock (min-width: 680px) {
   .etTable {
-    --et-cols: minmax(88px, 1fr) minmax(0, 104px) 68px minmax(0, 104px) 68px;
+    --et-cols: minmax(120px, 1fr) minmax(0, 76px) 64px minmax(0, 84px) 64px 70px 76px 66px;
     --et-gap: 12px;
-    /* Wider side padding at this size soaks up slack symmetrically instead of
-       letting all of it pile into one gap. */
-    --et-pad: 22px;
+    --et-pad: 18px;
   }
+  .etTable.etAnnual { --et-cols: minmax(88px, 1fr) minmax(0, 104px) 68px minmax(0, 104px) 68px; }
+  .etWide { display: block; }
   .etCompareTitle { flex-basis: 64px; }
 }
 
@@ -1126,9 +1163,9 @@
 .owHead2,
 .owTable2 .owRow { grid-template-columns: minmax(0, 1fr) 74px; }
 .owHead {
-  padding: 4px var(--et-pad) 5px;
-  font-size: 8.5px; letter-spacing: 0.4px; text-transform: uppercase;
-  color: var(--text-muted, #7d7768);
+  padding: 5px var(--et-pad) 6px;
+  font-size: 11px; font-weight: 500;
+  color: var(--text-muted);
   border-bottom: 1px solid var(--divider, color-mix(in srgb, var(--text) 8%, transparent));
 }
 .owR { text-align: right; }
@@ -1146,7 +1183,7 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .owShares {
-  text-align: right; font-size: 11px; font-weight: 600;
+  text-align: right; font-size: 12px; font-weight: 600;
   color: var(--text, #f0efea); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 /* A WORD, not a percentage: a 13F supports "Increased", never "bought 4.2%". */

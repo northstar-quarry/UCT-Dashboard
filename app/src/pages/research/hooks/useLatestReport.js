@@ -40,7 +40,7 @@ export function latestReportRow(intel) {
   // not share one stated currency across its sources (a Finnhub per-ADR figure
   // can fill a gap beside a per-share one), so it carries NO symbol rather than a
   // guessed "$" or a guessed code. USD and unknown render exactly as before.
-  const ccy = intel?.currency ?? null
+  const ccy = intel?.quarters_currency ?? intel?.currency ?? null
   const foreign = isForeignCurrency(ccy)
   const epsFmt = foreign ? (v) => formatNumber(Number(v), { decimals: 2 }) : fmtEps
   const salesFmt = foreign ? (v) => relabelDollarText(fmtSales(v), ccy) : fmtSales

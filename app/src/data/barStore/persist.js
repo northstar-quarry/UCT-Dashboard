@@ -51,11 +51,13 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState } from './reducer'
+import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh } from '../deviceStore/fresh'
 import { isRthBar } from '../../components/chart/barTime'
 import { deviceTfOf } from '../deviceStore/extHours'
+import { deviceDiagOn } from '../deviceStore/diag'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { registerBarHolder } from '../../lib/barBudget'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
@@ -338,6 +340,8 @@ const _defaultIdle = (fn) => {
  * @param {object|null} [o.device]  the on-device bar store (deviceStore/source: {peek, read}); default
  *   = the app's, which is null while its switch (localStorage 'uct.deviceStore') is off
  * @param {(key:string)=>boolean} [o.onScreen]       a chart shows `key` (index.js: a subscriber's life cycle runs)
+ * @param {(key:string)=>boolean} [o.shown]          ...and one that is SEEN: a subscriber that is not a hidden layer's (index.js;
+ *                                                   default `onScreen`). What `_savedWm` / `_savedHeld` ask: `_seen`
  * @param {(key:string)=>boolean} [o.answerPending]  a server request for `key` is on its way (network.inflight)
  * @param {() => number} [o.lastInput]  ms of the page's last press or text input (the quiet gate's clock; tests pass theirs)
  * @param {() => number} [o.pressNow]   now, on `lastInput`'s clock: the PC's, as lib/pressClock's. ⛔ Never `now`, the server's
@@ -348,8 +352,10 @@ const _defaultIdle = (fn) => {
 export function createPersist({
   registry, io = null, debounceMs = PERSIST_DEBOUNCE_MS, idle = _defaultIdle, now = () => Date.now(), stamp = now,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), device = undefined,
-  onDeviceKill = null, onScreen = null, answerPending = null,
+  onDeviceKill = null, onScreen = null, answerPending = null, shown = onScreen,
+  steady = now,   // the steady clock (lib/serverClock steadyNow): how long ago
   lastInput = _lastPressOrInput, pressNow = () => Date.now(), quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
+  yieldTask = nextTask,   // a later task (`_buildAhead`: a local copy's rows built ahead of its dispatch, a chunk a task)
 } = {}) {
   // ⚡ (2026-12-02) THE INPUT-QUIET GATE (inputQuiet.js): a WARM hydrate's IndexedDB reads and every save's IndexedDB write
   // wait until the page has had no press or text input for `quietMs`, `holdMaxMs` at most. Nothing a display waits on is
@@ -417,8 +423,20 @@ export function createPersist({
    */
   const _savedWm = (s) => {
     if (!s || !(s.tf === 'W' || s.tf === 'M') || s.restSeen || s.source === 'device' || _empty(s)) return false
-    try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
+    return !_seen(s.key)
   }
+  /**
+   * ⭐ (2026-12-11, a sweep after hours with the W / M packs on: 85 switches painted partly from the device and were still
+   * slow, 27 of them because the device's good copy was never ASKED, a saved copy holding the key) "A CHART SHOWS IT" MEANS
+   * A MEMBER CAN SEE IT. The rule exists so a copy on screen is never replaced under the member (a second paint). A hidden
+   * double-buffer layer holds the row ahead (set on a row's press, or as a ticker is typed) and is seen by nobody, so it
+   * shuts no device read out: its subscribe's own read (index.js `_start`, urgent) joins the copy while the layer is
+   * hidden, long before the press; the layer draws the joined copy at once, its feed marking a saved copy turned the
+   * device's as PROMPT (useBarSnapshot `promptChange`, boardVisibility.forwardWhileCurrent), and the press flips to it. A key
+   * a shown chart holds too is seen (index.js counts `shown` per key, the hidden layers' subscriptions left out).
+   * (Every other "a chart holds it" rule here, `_joinWaits` and the answer's own, still counts hidden layers: `onScreen`.)
+   */
+  const _seen = (key) => { try { return !!(shown && shown(key) !== false) } catch { return true } }
   /**
    * ⭐ (2026-12-09, the whole-feed ledger's biggest miss bucket, "local copy held", 29 records: `LATE MWG 60 idb ... 5
    * commit+92ms rest/ext:ok pre=held:idb gate=route:prepare`) A SAVED COPY THE SWITCH VOUCHES IS BEHIND. A stamped saved
@@ -432,7 +450,7 @@ export function createPersist({
    */
   const _savedHeld = (s) => {
     if (!s || s.restSeen || s.source === 'device' || _empty(s) || !isIntradayTf(s.tf)) return false
-    try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
+    return !_seen(s.key)
   }
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
   /**
@@ -593,6 +611,24 @@ export function createPersist({
     if (got.lastT != null && !(_rowT({ t: got.lastT }, frame.tf) > newest)) return false
     return bucketEnd(bucketEnd(newest, frame), frame) <= got.through
   }
+  /**
+   * (2026-12-10, diagnostics) WHY THE DEVICE'S COPY DID NOT TAKE A KEY: what became of each of the last few copies offered to
+   * it, oldest first: {at, why, vouched, through, last, tail, dev}. why: 'joined' | a rule of _joinRefused ('answered' |
+   * 'stamped' | 'not-fresh' | 'forming' | 'held-newer') | 'shown' | 'idle' | 'same' | 'killed' | 'not-whole' | 'reducer' (it
+   * changed nothing) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
+   * 'not-asked' (the copy held shuts the read out). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
+   * newest closed and forming bar. Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
+   */
+  const trail = DEV && deviceDiagOn() ? new Map() : null
+  const _note = (key, why, got = null, before = null, vouched = false) => {
+    if (!trail) return
+    const list = trail.get(key) || []
+    trail.delete(key)
+    list.push({ at: _nowMs(), why, vouched, through: got?.through ?? null, last: got?.lastT ?? null, tail: before?.bars?.length ? before.bars[before.bars.length - 1].t : null, dev: before?.developing?.t ?? null })
+    if (list.length > 6) list.shift()
+    trail.set(key, list)
+    if (trail.size > 300) trail.delete(trail.keys().next().value)
+  }
   /** key → `through` (unix s) of the device copy the entry holds: how far it is complete (deviceStore
    *  fresh.js / prefetch.devicePaints read it). Bounded, oldest out. */
   const devThrough = new Map()
@@ -614,7 +650,7 @@ export function createPersist({
   const newerMiss = new Map()
   const _noteMiss = (key, through) => {
     newerMiss.delete(key)
-    newerMiss.set(key, { through, at: now() })
+    newerMiss.set(key, { through, at: steady() })
     if (newerMiss.size > 1000) newerMiss.delete(newerMiss.keys().next().value)
   }
   /** ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2; lib/chartSpeed.onDeviceStoreKill, told once by the device client's
@@ -649,37 +685,44 @@ export function createPersist({
    *  the rule read `through` as unknown, answered 'stale', and the copy that had just landed was never painted
    *  (devgates 2026-11-21, 0 of 28 with the watcher against 3 of 28 with the 25 ms poll it replaced). A copy the
    *  reducer refuses, or one that does not leave the key the device's, puts both stamps back as they were. */
+  /** The entry already holds the device's copy and `got` is not newer (`_deviceHit`'s first refusal, read before any row).
+   *  (not newer; but a regular-hours chart's copy still joins an extended-hours one, which holds too few of the rows it draws) */
+  function _deviceCopyHeld(key, before, got) {
+    const held = devThrough.get(key)
+    const deeper = before?.deviceExt === true && got.eth !== true
+    return before?.source === 'device' && held != null && !(got.through > held) && !deeper
+  }
   function _deviceHit(key, p, gen, got, ownDev = null, atIdle = false, vouched = false) {
     // (`n`: the copy's row count without building its rows, deviceStore/source.js; a copy with no `n` has rows)
     if (!got || !(got.n ?? got.rows?.length)) return false
     // ⛔ A DEVICE W / M COPY IS ONLY EVER A WHOLE ONE (zero-network PR 3.3; the source derives them only from a whole D
     // copy whose period in progress is known, deviceStore/resample.deriveServed). Held here too, by the copy's own
     // `wholeFrom`: a W / M copy that does not say it is whole is never applied (the H1 behaviour of #2537).
-    if ((p.cacheTf === 'W' || p.cacheTf === 'M') && !Number.isFinite(got.wholeFrom)) return false
+    if ((p.cacheTf === 'W' || p.cacheTf === 'M') && !Number.isFinite(got.wholeFrom)) { _note(key, 'not-whole', got); return false }
     // ⛔ NOTHING JOINS ONCE THE PAGE HAS SEEN A KILL (review of #2615, item 2). The kill marks only the entries holding
     // device rows at that moment (onDeviceStoreKill above); a copy read before it whose join waited for idle would join
     // after it, unmarked, and its rows would read as vouched.
-    if (deviceStoreKillSeen()) return false
+    if (deviceStoreKillSeen()) { _note(key, 'killed', got); return false }
     const before = registry.peek(key)
     const held = devThrough.get(key)
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy
     // `rows` of deviceStore/source.js, not this check's place in the order.)
-    // (not newer; but a regular-hours chart's copy still joins an extended-hours one, which holds too few of the rows it draws)
-    const deeper = before?.deviceExt === true && got.eth !== true
-    if (before?.source === 'device' && held != null && !(got.through > held) && !deeper) return false
+    if (_deviceCopyHeld(key, before, got)) return false
     // a join onto the lake's rows on a chart already showing them, its answer on the way: at idle (_joinWaits)
     if (!atIdle && _joinWaits(key, before)) {
       const job = { p, gen, got, ownDev }
       if (!joinsWaiting.has(key)) joinsWaiting.set(key, [])
       joinsWaiting.get(key).push(job)
       idle(() => _runWaiting(key, job))
+      _note(key, 'idle', got, before, vouched)
       return false
     }
     // (2026-12-09, review of #4419) a read the switch vouched for joins only a copy that is still a saved one NO CHART SHOWS
     // (_savedHeld), asked again now: a chart that subscribed while the read was out keeps its first paint
-    if (vouched && !_deviceMay(before) && !_savedHeld(before)) return false
-    if (_joinRefused(before, p, got, ownDev, vouched)) return false
+    if (vouched && !_deviceMay(before) && !_savedHeld(before)) { _note(key, 'shown', got, before, vouched); return false }
+    const refused = _joinRefused(before, p, got, ownDev, vouched)
+    if (refused) { _note(key, refused, got, before, vouched); return false }
     // ⚡ (2026-12-06, the device-hit counter on /charts: 3,604 of 21,524 calls in one 166-press run dispatched a copy the
     // reducer answered with the SAME entry, each one building every row and ingesting it, up to 113 ms in one task beside
     // a press) THE SAME COPY ON THE SAME ENTRY IN THE SAME MINUTE IS NOT DISPATCHED AGAIN. The reducer's answer is a
@@ -688,7 +731,7 @@ export function createPersist({
     // forming bar, the same minute. ⛔ FAIL CLOSED: a copy that does not name its columns, or any difference, dispatches.
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
-    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev) return false
+    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev) { _note(key, 'same', got, before, vouched); return false }
     const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key) }
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
@@ -711,6 +754,7 @@ export function createPersist({
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
+    _note(key, after === before ? 'reducer' : after?.source !== 'device' ? `kept:${after?.source}` : 'joined', got, before, vouched)
     if (after === before && before && got.of && _WR) {
       _sameAnswer.delete(key)
       _sameAnswer.set(key, { entry: new _WR(before), of: new _WR(got.of), minute, sym: p.sym, ownDev })
@@ -765,12 +809,15 @@ export function createPersist({
    *  read the PACK's saved time for an entry the handoff had just committed as the device's, and refused it: a
    *  blank chart (review of #2407). A saved copy that REPLACED the device's rows (another price basis: reducer
    *  applyLocal) refuses the device copy again there, and the key stays the saved copy's. */
-  function _deviceAgain(key, p, gen, ownDev, urgent = false) {
+  function _deviceAgain(key, p, gen, ownDev, urgent = false, peeked = null) {
     const cur = registry.peek(key)
     if (!cur || cur.source === 'device' || !_devKey(p)) return
     let got = null
     const tf = _devTf(p, key)
     try { got = DEV.peek(p.sym, tf) } catch { got = null }
+    // (2026-12-11) the hit peeked before the saved copy's dispatch (`_deviceAgainPeek`), while the cache still holds the same
+    // columns: the same copy, whose rows were built ahead
+    if (got && peeked && peeked.of != null && peeked.of === got.of && peeked.eth === got.eth) got = peeked
     if (got) { _deviceHit(key, p, gen, got, ownDev); return }
     Promise.resolve().then(() => _devRead(p, tf, urgent)).then((g) => _deviceHit(key, p, gen, g, ownDev)).catch(() => {})
   }
@@ -896,12 +943,74 @@ export function createPersist({
     watched.delete(key)
   }
 
+  // ── a local copy's rows, built ahead of its dispatch ──
+  /**
+   * ⚡ (2026-12-11, the heap profile of 78 typed presses on production: 17.5 MB of each press's allocations, and the task
+   * they ran in, were `_toBars` inside a saved or device copy's dispatch) A LOCAL COPY'S ROWS ARE BUILT BEFORE ITS DISPATCH,
+   * PRE_INGEST_CHUNK rows a task (reducer `preIngestLocal`, as the lake's background join does): the dispatch in the press
+   * only merges them. Only copies whose rows add something to the entry as it is now (`localCopyAddsNothing`: those are
+   * dispatched empty) and only when together they are more than one chunk: a smaller copy is built in its dispatch as
+   * before, with no task added before the paint. Whether a dispatch USES the rows is the reducer's call (the entry's
+   * series, grid and the copy's stamps must still be the ones they were built for); rows it does not use are built again
+   * there, exactly as before. Resolves to the raw arrays built for (the caller forgets them once its dispatches ran).
+   */
+  async function _buildAhead(key, payloads) {
+    const cur = registry.peek(key)
+    const todo = payloads.filter((pl) => Array.isArray(pl?.bars) && pl.bars.length && !localCopyAddsNothing(cur, pl.bars))
+    let n = 0
+    for (const pl of todo) n += pl.bars.length
+    if (n <= PRE_INGEST_CHUNK) return []
+    const built = []
+    try {
+      const state = cur ?? initialState(key)
+      for (const pl of todo) {
+        await yieldTask()
+        if (await preIngestLocal(pl.bars, state, yieldTask, pl)) built.push(pl.bars)
+      }
+    } catch { /* built in the dispatch instead */ }
+    return built
+  }
+  /** A local copy that provably adds nothing to the entry is dispatched EMPTY (the reducer would return the entry itself
+   *  whatever else the payload carries: reducer `localCopyAddsNothing`; hydrateMem does the same for a mem record). */
+  function _addsNothingEmpty(key, payload) {
+    return localCopyAddsNothing(registry.peek(key), payload.bars) ? { bars: [] } : payload
+  }
+  /** The device copy `_deviceAgain` will apply after `tail` joins a key the device holds (the device's recently-read cache:
+   *  the copy it will find there), peeked now so its rows are built ahead with the saved copy's. A guess at what is to
+   *  come, never a rule: `_deviceAgain` uses it only while the cache still holds the same columns, a copy built for
+   *  nothing is forgotten, and one not built is built in its dispatch. */
+  function _deviceAgainPeek(key, p, tail) {
+    const held = tail ? registry.peek(key) : null
+    if (!held || held.source !== 'device' || held.restSeen || !_devKey(p)) return null
+    let got = null
+    try { got = DEV.peek(p.sym, _devTf(p, key)) } catch { got = null }
+    return got && (got.n ?? 0) > 0 ? got : null
+  }
+  /** `_deviceHit` for a copy read off the device (the hydrate's own read): its rows built ahead first. */
+  async function _deviceHitAhead(key, p, gen, got) {
+    const before = registry.peek(key)
+    const go = !!got && (got.n ?? got.rows?.length ?? 0) > PRE_INGEST_CHUNK && !deviceStoreKillSeen() && !_deviceCopyHeld(key, before, got)
+    const ahead = go ? await _buildAhead(key, [{ bars: got.rows }]) : []
+    try { return _deviceHit(key, p, gen, got) } finally { for (const raw of ahead) dropPreIngested(raw) }
+  }
+
   // ── the two halves of a hydrate (the public `hydrateMem` / `hydrate` below wrap them: the quiet gate's doors) ──
-  function _hydrateMem(key) {
+  /** key -> { tok: the IDENTITY of the mem record a hydrate last dispatched with its rows (`_memTok`), n: how many times } (a
+   *  background build skips a record applied meanwhile; bounded, oldest out). A Map by KEY, never one keyed by rows
+   *  (persist.reuse R1), and ⛔ NEVER THE RECORD ITSELF (review of #4777, MEDIUM): an evicted or replaced record of thousands
+   *  of rows would stay alive here, past the mem cache's own budget. */
+  const _memApplied = new Map()
+  /** A mem record's identity without its rows: when it was saved, how many rows, its newest row's time. */
+  const _memTok = (m) => `${m?.savedAt ?? ''}|${m?.bars?.length ?? 0}|${m?.bars?.length ? m.bars[m.bars.length - 1]?.t : ''}`
+  const _memAppliedOf = (key, m) => { const a = _memApplied.get(key); return a && a.tok === _memTok(m) ? a.n : 0 }
+  /** `ahead` (`_hydrateMemAhead`): the mem record and its decoded payload, and the device hit, read before their rows were
+   *  built; used only while they are still the ones to apply (the same record object, the same device columns). */
+  function _hydrateMem(key, ahead = null, read = undefined) {
     const p = parseKey(key)
     if (!p || p.window) return null
     const gen = registry.getSnapshot(key).gen
-    const m = IO.memPeekEntry(p.sym, p.cacheTf)
+    // (`read`: the record `_hydrateMemAhead` read in this same task: the record is read once a hydrate, persist.warmQuiet R5)
+    const m = read !== undefined ? read : IO.memPeekEntry(p.sym, p.cacheTf)
     if (m?.bars?.length) {
       // ⭐ (2026-11-25, next-row key task) A COPY THAT PROVABLY CHANGES NOTHING IS NOT DECODED. A chart's switch onto a
       // row the list warmed (the entry holds the server's answer) re-reads this record in the switch's own task
@@ -914,20 +1023,67 @@ export function createPersist({
         registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { bars: [] } })
       } else {
         const repair = isIntradayTf(p.tf) ? _intradayGapStart(m.bars, p.cacheTf) : null
-        registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decodeEntry(key, m), saved_at: m.savedAt ?? null, repair_from: repair } })
+        // (review of #4777) a background build whose record a chart's own hydrate applied meanwhile (it took the build over,
+        // reducer ingestRows): applied once, not again
+        if (!(ahead?.m === m && _memAppliedOf(key, m) > (ahead.applied0 || 0))) {
+          const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
+          registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
+          const n = _memAppliedOf(key, m) + 1
+          _memApplied.delete(key)
+          _memApplied.set(key, { tok: _memTok(m), n })
+          if (_memApplied.size > 1000) _memApplied.delete(_memApplied.keys().next().value)
+        }
       }
       _noteSaved(key, m.savedAt)
     }
     // (after a mem record too: one that makes no claim, the pack's rows promoted from IndexedDB, is joined)
     if (_devKey(p) && _deviceMay(registry.peek(key))) {
-      try { _deviceHit(key, p, gen, DEV.peek(p.sym, _devTf(p, key))) } catch { /* a device copy is optional */ }
+      try {
+        let got = DEV.peek(p.sym, _devTf(p, key))
+        // the hit peeked before the rows were built (`_hydrateMemAhead`), while the cache still holds the same columns
+        const pk = ahead?.dev
+        if (got && pk && pk.of != null && pk.of === got.of && pk.eth === got.eth) got = pk
+        _deviceHit(key, p, gen, got)
+      } catch { /* a device copy is optional */ }
     }
     // (2026-12-06) nothing held after both: a symbol the build proved has no intraday bars says so now (_deviceAbsent)
     try { _deviceAbsent(key, p, gen) } catch { /* the server's answer says it */ }
     return m?.bars?.length ? m : null
   }
+  /**
+   * ⛔ (review of #4777) ONLY A BACKGROUND HYDRATE (`hydrate`'s held warm read: no chart shows the key, and its reads wait
+   * for input quiet anyway). Every other caller, a prepare's ensure, peekDisplayable, peekBars, holdsBars, noDataNow, reads the
+   * entry in the same call or waits on it: theirs stays synchronous, exactly as before.
+   * ⚡ (2026-12-11, the heap rig with per-source counters: ~48k rows a press were still built INSIDE a local copy's dispatch
+   * after #4772, 23.5k of them a mem record's and 20.7k a device copy's, through this path; the heap profile put most of the
+   * mem share in the warms' and the prepare's hydrates, not the chart's own subscribe) `_hydrateMem` FOR A HYDRATE NO CHART
+   * PAINTS FROM IN ITS OWN TASK (not `urgent`: a warm, a prepare's ensure): the mem record's rows and the device copy's are
+   * built first, a chunk a task (`_buildAhead`), then the same dispatches run in one task, finding them built. A chart's own
+   * subscribe (`urgent`) reads the entry in the task it subscribes in, so it stays synchronous: no task before its paint.
+   * ⛔ SYNCHRONOUS WHEN THERE IS NOTHING TO BUILD (a copy of one chunk or less, none, or one that adds nothing): it returns
+   * `_hydrateMem`'s own answer, not a promise, so the reads after it still leave in the task that asked (a read a display
+   * waits on is never held: persist.warmQuiet A1). Only a copy worth building ahead returns a promise.
+   */
+  function _hydrateMemAhead(key) {
+    const p = parseKey(key)
+    if (!p || p.window) return _hydrateMem(key)
+    const cur = registry.peek(key)
+    // (a record that cannot be read throws, as `_hydrateMem`'s own read did: the hydrate fails, persist.warmQuiet R9)
+    const m = IO.memPeekEntry(p.sym, p.cacheTf)
+    const payload = m?.bars?.length && !localCopyAddsNothing(cur, m.bars) ? decodeEntry(key, m) : null
+    let dev = null
+    if (_devKey(p) && _deviceMay(cur)) {
+      try { dev = DEV.peek(p.sym, _devTf(p, key)) } catch { dev = null }
+      if (dev && (!((dev.n ?? 0) > PRE_INGEST_CHUNK) || deviceStoreKillSeen() || _deviceCopyHeld(key, cur, dev))) dev = null
+    }
+    if ((payload?.bars?.length ?? 0) + (dev ? dev.n : 0) <= PRE_INGEST_CHUNK) return _hydrateMem(key, null, m)
+    const applied0 = m ? _memAppliedOf(key, m) : 0
+    return _buildAhead(key, [payload, dev ? { bars: dev.rows } : null]).then((ahead) => {
+      try { return _hydrateMem(key, { m, payload, dev, applied0 }) } finally { for (const raw of ahead) dropPreIngested(raw) }
+    })
+  }
   /** `hydrate`'s reads. `holdable`: a warm read no chart shows (its IndexedDB reads wait for input quiet). */
-  async function _hydrate(key, { urgent = false, holdable = false, onRead = null } = {}) {
+  async function _hydrate(key, { urgent = false, holdable = false, onRead = null, background = false } = {}) {
     const p = parseKey(key)
     if (!p || p.window) { _told(onRead); return registry.getSnapshot(key) }
     const gen = registry.getSnapshot(key).gen
@@ -936,7 +1092,10 @@ export function createPersist({
     const held = holdable ? gate.hold(key) : null
     if (!held) _told(onRead)
     let m
-    try { m = _hydrateMem(key) } catch (err) {
+    try {
+      m = background ? _hydrateMemAhead(key) : _hydrateMem(key)
+      if (m && typeof m.then === 'function') m = await m   // (only a copy worth building ahead: see _hydrateMemAhead)
+    } catch (err) {
       // (review of #3721) the wait just queued has no consumer now: hand its ticket straight back when it is released,
       // or the work held behind it would wait out the give-up bound
       if (held) held.then((t) => t.done())
@@ -948,7 +1107,7 @@ export function createPersist({
     // (`_deviceMay` is the whole rule: a mem record that makes no claim is joined, any other shuts the read out)
     const dtf = _devTf(p, key)
     const dev = dtf != null && _deviceMay(registry.peek(key))
-      ? Promise.resolve().then(() => _devRead(p, dtf, urgent)).then((got) => _deviceHit(key, p, gen, got)).catch(() => false)
+      ? Promise.resolve().then(() => _devRead(p, dtf, urgent)).then((got) => _deviceHitAhead(key, p, gen, got)).catch(() => false)
       : null
     // Woken by a hydrate something waits on, a held read JOINS that one (the same two records, read once) and reads
     // nothing itself; woken any other way, or released, it reads now. `ticket.done()` when its IndexedDB reads have
@@ -982,43 +1141,51 @@ export function createPersist({
       : null
     if (!joined) { try { e = await IO.idbGet(p.sym, p.cacheTf) } catch { e = null } }
     const h = histRead ? await histRead : null
-    if (e?.bars?.length) {
-      const held0 = registry.peek(key)
-      const deviceHeld = !!held0 && held0.source === 'device' && !held0.restSeen
-      registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { ...decodeEntry(key, e), saved_at: e.savedAt ?? null, repair_from: e.repairFromT ?? null } })
-      // IDB → mem promotion (the legacy warmers' `_promote`): the synchronous readers (the
-      // handoff's mem fast path, useDayFacts) see a disk copy once it is hydrated. With its
-      // OWN stamp and envelope, never now (every age rule still judges it by its write
-      // time), and only when mem held nothing for the key.
-      if (!m?.bars?.length) {
-        try { IO.memPutMonotonic(p.sym, p.cacheTf, e.bars, { savedAt: e.savedAt ?? null, meta: e.meta ?? null }) } catch { /* derived */ }
-        _noteSaved(key, e.savedAt)
-      }
-      // the device copy held the key and this saved copy joined it: the key stays the device's (_deviceAgain)
-      if (deviceHeld) _deviceAgain(key, p, gen, held0.developing, urgent)
-    }
+    const tail = e?.bars?.length ? { ...decodeEntry(key, e), saved_at: e.savedAt ?? null, repair_from: e.repairFromT ?? null } : null
     // The deep-history segment, after the tail (prepend-only; the reducer judges reach,
     // identity — cache_key / history_rev / adj_basis from its stamp — and basis). An interior
     // hole is cut here: only the run after the NEWEST hole (the one reaching the tail) goes in.
-    if (histRead) {
-      const all = h?.bars
-      if (all?.length) {
-        const cut = _newestInteriorHoleEnd(all, p.cacheTf)
-        const rows = cut > 0 ? all.slice(cut) : all
+    const all = histRead ? h?.bars : null
+    const cut = all?.length ? _newestInteriorHoleEnd(all, p.cacheTf) : 0
+    const deepRows = all?.length ? (cut > 0 ? all.slice(cut) : all) : null
+    const deep = deepRows ? { bars: deepRows, history: true, ...decodeHistStamp(key, h.meta) } : null
+    // ⚡ (2026-12-11) THE ROWS ARE BUILT BEFORE THE TWO DISPATCHES, IN SHORT TASKS (`_buildAhead`): the press's dispatch then
+    // only merges. Still ONE PAINT: the tail and the history are applied together, in the task after the last chunk.
+    const again = _deviceAgainPeek(key, p, tail)
+    const ahead = await _buildAhead(key, [tail, deep, again ? { bars: again.rows } : null])
+    try {
+      if (tail) {
+        const held0 = registry.peek(key)
+        const deviceHeld = !!held0 && held0.source === 'device' && !held0.restSeen
+        registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
+        // IDB → mem promotion (the legacy warmers' `_promote`): the synchronous readers (the
+        // handoff's mem fast path, useDayFacts) see a disk copy once it is hydrated. With its
+        // OWN stamp and envelope, never now (every age rule still judges it by its write
+        // time), and only when mem held nothing for the key.
+        if (!m?.bars?.length) {
+          try { IO.memPutMonotonic(p.sym, p.cacheTf, e.bars, { savedAt: e.savedAt ?? null, meta: e.meta ?? null }) } catch { /* derived */ }
+          _noteSaved(key, e.savedAt)
+        }
+        // the device copy held the key and this saved copy joined it: the key stays the device's (_deviceAgain)
+        if (deviceHeld) _deviceAgain(key, p, gen, held0.developing, urgent, again)
+      }
+      if (deep) {
         const before = registry.peek(key)
-        registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { bars: rows, history: true, ...decodeHistStamp(key, h.meta) } })
+        registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, deep) })
         // Accepted ⇒ remember what the segment holds; refused (another history / basis, no
         // reach, a hole) ⇒ forget it, so the next write of a deep series re-writes it.
         if (registry.peek(key) !== before && cut === 0) _noteHist(key, all)
         else hist.delete(key)
       }
-    }
+    } finally { for (const raw of ahead) dropPreIngested(raw) }
     ticket?.done()   // (the IndexedDB reads have answered: the bounded wait below is not theirs)
     if (dev) await Promise.race([dev, new Promise((resolve) => setTimer(resolve, DEVICE_HYDRATE_WAIT_MS))])
     return registry.peek(key)
   }
 
   return {
+    /** Tests: what the applied-record ledger holds (identity tokens and counts, never a record). */
+    __memAppliedForTests() { return [..._memApplied.values()].map((a) => ({ ...a })) },
     /** Start persisting `key` (refcounted). Returns its detach function. */
     attach(key) {
       const p = parseKey(key)
@@ -1090,7 +1257,10 @@ export function createPersist({
       // `behind` (2026-12-09): the member's own ask says the saved copy held is behind the clock (_savedHeld above)
       const s0 = registry.peek(key)
       const vouched = urgent === true && behind === true && !_deviceMay(s0) && _savedHeld(s0)
-      if (!p || p.window || !_devKey(p) || !(vouched || _deviceMay(s0))) return Promise.resolve(false)
+      if (!p || p.window || !_devKey(p) || !(vouched || _deviceMay(s0))) {
+        if (s0 && !s0.restSeen) _note(key, 'not-asked', null, s0, behind === true)
+        return Promise.resolve(false)
+      }
       const gen = registry.getSnapshot(key).gen
       const dtf = _devTf(p, key)
       try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, dtf), null, false, vouched)) return Promise.resolve(true) } catch { /* optional */ }
@@ -1100,13 +1270,20 @@ export function createPersist({
       const held = newer === true ? devThrough.get(key) : null
       if (Number.isFinite(held)) {
         const m = newerMiss.get(key)
-        if (m && m.through === held && now() - m.at < NEWER_RETRY_MS) return Promise.resolve(false)
+        if (m && m.through === held && steady() - m.at < NEWER_RETRY_MS) return Promise.resolve(false)
       }
       return Promise.resolve().then(() => _devRead(p, dtf, urgent, held)).then((got) => {
+        if (!got) _note(key, 'no-copy', null, registry.peek(key), vouched)
         const moved = _deviceHit(key, p, gen, got, null, false, vouched)
         if (Number.isFinite(held)) { if (moved) newerMiss.delete(key); else _noteMiss(key, held) }
         return moved || claimed
       }).catch(() => claimed)
+    },
+    /** (diagnostics) `trail` for `key`, its times as ages (ms), the last 5 s only; null where none is kept or none is there */
+    deviceTrailOf(key) {
+      const now = _nowMs()
+      const list = (trail?.get(key) || []).filter((e) => now - e.at < 5000)
+      return list.length ? list.map(({ at, ...e }) => ({ ago: Math.round(now - at), ...e })) : null
     },
     /** Stop listening for a kill (the store's dispose). */
     dispose() {
@@ -1184,7 +1361,8 @@ export function createPersist({
       let shown = false
       try { shown = onScreen?.(key) === true } catch { shown = false }
       const holdable = warm === true && !shown
-      const run = _hydrate(key, { urgent, holdable, onRead })
+      // (review of #4777) the mem and device rows are built ahead only for a held warm read: nothing waits on it in its call
+      const run = _hydrate(key, { urgent, holdable, onRead, background: holdable })
       if (!holdable) {
         let set = awaitedReads.get(key)
         if (!set) { set = new Set(); awaitedReads.set(key, set) }

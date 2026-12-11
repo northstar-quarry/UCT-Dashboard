@@ -56,9 +56,12 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(THROUGH * 1000) })
 afterEach(() => { vi.useRealTimers() })
 
+const isOlder = (url) => /[?&]to=/.test(String(url))
+const asks = (request, older) => request.mock.calls.filter(([u]) => isOlder(u) === older).length
 function boot(device, { extended = false } = {}) {
   let release = () => {}
-  const request = vi.fn(() => new Promise((r) => { release = (a = answer()) => r(a) }))
+  // (#4627) a prepare short of its view asks for the rows just older than it holds: the server has none
+  const request = vi.fn((url) => (isOlder(url) ? Promise.resolve({ ...answer(), bars: [], developing: null }) : new Promise((r) => { release = (a = answer()) => r(a) })))
   const store = createBarStore({
     request, device, history: null,
     io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
@@ -83,7 +86,7 @@ describe('the switch\'s own device read races the answer', () => {
   })
 
   it('R2 the same copy SHORT of the view, its series not proved whole: the answer decides', async () => {
-    const { store, pf, key, release } = boot(slowDevice())
+    const { store, pf, key, release, request } = boot(slowDevice())
     const out = track(pf.prepareForDisplay('NEWB', '5', { showExtended: false, need: 200 }))
     await vi.advanceTimersByTimeAsync(DEVICE_MS + 60)
     expect(store.peek(key).bars.length, 'NON-VACUITY: the device copy is in').toBe(DEVICE.length)
@@ -92,6 +95,7 @@ describe('the switch\'s own device read races the answer', () => {
     await vi.advanceTimersByTimeAsync(50)
     expect(out.done).toBe(true)
     expect(store.peek(key).restSeen).toBe(true)
+    expect(asks(request, true), 'NON-VACUITY: still short on the answer, so its older rows were asked for (#4627)').toBeGreaterThan(0)
     store.dispose()
   })
 
@@ -111,12 +115,12 @@ describe('the switch\'s own device read races the answer', () => {
     const { store, pf, request, key, release } = boot(device)
     const out = track(pf.prepareForDisplay('NEWB', '5', { showExtended: false, need: 200 }))
     await vi.advanceTimersByTimeAsync(DEVICE_MS + 60)
-    const before = { rows: store.peek(key)?.bars?.length ?? 0, done: out.done, asked: request.mock.calls.length }
+    const before = { rows: store.peek(key)?.bars?.length ?? 0, done: out.done, asked: asks(request, false) }
     vi.setSystemTime((T(695) + 2) * 1000)                 // 11:35:02: the 11:30 bucket has closed
     release(behindAnswer())                                // ...and the answer lacks it
     await vi.advanceTimersByTimeAsync(1000)
     const after = { done: out.done, out: out.v, status: store.peek(key).status, restSeen: store.peek(key).restSeen,
-      displayable: pf.peekDisplayable('NEWB', '5', { showExtended: false }), asked: request.mock.calls.length }
+      displayable: pf.peekDisplayable('NEWB', '5', { showExtended: false }), asked: asks(request, false), older: asks(request, true) }
     store.dispose()
     return { before, after }
   }

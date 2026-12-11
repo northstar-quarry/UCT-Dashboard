@@ -31,13 +31,17 @@
  * pins this; `'omit'` here reads as a cacheability optimisation and is a
  * total outage.
  */
-import { FIRST_CHART_PAINT_EVENT, whenFirstChartPainted } from './firstChartPaint'
+import { afterFirstChartPaint } from './firstChartPaint'
 import { idbApplyDelta, idbCountKeys } from '../utils/barsIDB'
 import { RECORD_LAYOUT_COLUMNAR } from '../utils/barsIDBChunks'
 import { decodeShardPayload } from './barsPackShard'
+import { packsSkipped } from './lightPacks'
 // The worker client loads on the first pack job, so it stays off the page's first-open bytes.
 let _packClientP = null
 const _packClient = () => (_packClientP ||= import('./barsPackWorkerClient').then((m) => m.packWorkerClient()))
+
+// The page's first chart paint lives in a leaf of its own; re-exported for its older importers (tests).
+export { FIRST_CHART_PAINT_EVENT, PACK_START_MAX_WAIT_MS, markFirstChartPaint, afterFirstChartPaint, __resetFirstChartPaint } from './firstChartPaint'
 
 // The decoder lives with the shard job (barsPackShard.js) so the worker and the page share it.
 export { decodeShardPayload }
@@ -65,6 +69,15 @@ const PACK_DAILY = {
   hotVersionKey: 'barspack.hotVersion',
   ingestBatchSize: 60, ingestYield: true,
   presenceSuffix: '_D',   // one `${sym}_D` key per universe ticker — see _packDataPresent
+}
+// ⭐ (2026-12-10) ...AND WHAT A LIGHT BROWSER (lib/lightPacks.js) TAKES OF IT: the nightly delta, never a shard. The delta
+// keeps the tickers its member opened current; they are all it holds, so nothing is ever "missing".
+// ⛔ ITS OWN STAMPS. A browser can be light on one load and not on the next (the rule reads the connection), and a light
+// load vouches only for its delta: stamped under `barspack.version`, the next full load would read its weeks-old pack as
+// current and not download it.
+const PACK_LIGHT = {
+  base: '/api/barspack', versionKey: 'barspack.lightVersion', seedKey: 'barspack.lightSeed',
+  ingestBatchSize: 60, ingestYield: true, light: true,
 }
 // The intraday pack is a large FRESH ingest (5m+60m, whole universe) that runs
 // mid-session the first time it's enabled — so it ingests in SMALL, YIELDING batches so
@@ -112,7 +125,9 @@ export function initBarsPack() {
   Promise.resolve(_oneWindowAtATime('uct-barspack:hot', () => _ingestHotPack(PACK_DAILY))).catch(() => {})
   // Each pack under its own lock (one window at a time, see _oneWindowAtATime), and only after the
   // page's first chart has drawn (see afterFirstChartPaint).
-  afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_DAILY), () => _run(PACK_DAILY))).catch(() => {}) }))
+  const light = packsSkipped()
+  if (light) afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_LIGHT), () => _run(PACK_LIGHT))).catch(() => {}) }))
+  else afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_DAILY), () => _run(PACK_DAILY))).catch(() => {}) }))
   afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_BREADTH), () => _run(PACK_BREADTH))).catch(() => {}) }))
   // Intraday pack RE-ENABLED (2026-08-19). An offline Playwright harness
   // (tools/intraday_repro.py) proved the client path is sound: the prior-session pack
@@ -121,7 +136,7 @@ export function initBarsPack() {
   // — it was the server 5m serve hanging under Massive saturation from over-aggressive
   // prewarming (PREWARM_5M_CAP), now dialed back so 5m serves ~0.15s. The non-blocking
   // ingest below keeps a fresh full ingest from write-locking the store.
-  afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_INTRADAY), () => _run(PACK_INTRADAY))).catch(() => {}) }))
+  if (!light) afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_INTRADAY), () => _run(PACK_INTRADAY))).catch(() => {}) }))
   // ⚡ (2026-12-02, no record read whole) records stored whole before their layout was chunked are rewritten lazily: one
   // key per input-quiet idle slice, in a worker, never at boot (lib/barsLayoutMigrate.js)
   // (a chunk of its own: the walk and the migration are not in the entry chunk)
@@ -167,31 +182,7 @@ export async function _ingestHotPack(cfg) {
 // completes never stamps it. So: start after StockChart reports its first chart (markFirstChartPaint)
 // or after PACK_START_MAX_WAIT_MS, whichever is first, then still wait for idle. Pages without a
 // chart start at the time limit.
-export const PACK_START_MAX_WAIT_MS = 15000
-// (the event's name lives in lib/firstChartPaint.js, one authority for it and for the modules that wait on it there)
-export { FIRST_CHART_PAINT_EVENT }
-let _firstChartPainted = false
-
-/** Called by StockChart when a page's first chart has been created (its bars are in). Once. */
-export function markFirstChartPaint() {
-  if (_firstChartPainted) return
-  _firstChartPainted = true
-  // Also a performance mark: real-user reports (lib/perfBeacon.js `candles`) and the desktop launch
-  // proofs read "time to first candles" from it. Marks are buffered, so a late reader still sees it.
-  try { performance.mark(FIRST_CHART_PAINT_EVENT) } catch { /* no performance API */ }
-  try { window.dispatchEvent(new Event(FIRST_CHART_PAINT_EVENT)) } catch { /* no window */ }
-}
-
-/** Runs `fn` after the first chart paint, or after `maxWaitMs`, whichever comes first. Once. */
-export function afterFirstChartPaint(fn, { maxWaitMs = PACK_START_MAX_WAIT_MS } = {}) {
-  if (_firstChartPainted) { fn(); return }
-  // ONE wait (the leaf's: the event, else the timer), not two implementations of it
-  whenFirstChartPainted(fn, { maxWaitMs, checkMark: false })
-}
-
-/** Test seam: forget that a chart painted. */
-export function __resetFirstChartPaint() { _firstChartPainted = false }
-
+// (both live in lib/firstChartPaint.js, which the charts import: this module is loaded on demand, components/Layout.jsx)
 function _whenIdle(fn) {
   try {
     if (typeof requestIdleCallback === 'function') {
@@ -276,6 +267,7 @@ export async function _run(cfg) {
 
   // Verify the pre-seed is ACTUALLY in IDB (not merely stamped). Computed once and reused
   // for the delta gate below, since a delta can't reconstruct a missing/evicted universe.
+  // (PACK_LIGHT names no key to count, so nothing of it is ever missing)
   const dataPresent = await _packDataPresent(cfg, manifest)
 
   // Already current (same data AND same ticker set) AND the data is really there → skip.
@@ -300,7 +292,7 @@ export async function _run(cfg) {
   const canDelta = localV && manifest.delta && !seedChanged
                    && _daysBetween(localV, version) <= MAX_DELTA_CATCHUP_DAYS
                    && dataPresent
-  const ok = canDelta ? await _ingestDelta(cfg, version) : await _ingestFull(cfg, version, manifest.shards)
+  const ok = canDelta || cfg.light ? await _ingestDelta(cfg, version) : await _ingestFull(cfg, version, manifest.shards)
 
   // Stamp version + seed ONLY on a genuinely complete ingest — _ingestFull returns
   // false on any shard download failure / quota abort / zero rows written, so a run
@@ -413,6 +405,7 @@ async function _ingestDelta(cfg, version) {
                  && Number.isInteger(had.n) && had.n > 0 && had.n < len) ? had.n : 0
   try {
     const res = await idbApplyDelta(start ? entries.slice(start) : entries, {
+      joinOnly: true,   // never across days that neither holds
       onBatch: (done) => _writeDeltaProgress(cfg.versionKey, { layout: DELTA_PROGRESS_LAYOUT, v: version, len, n: start + done }),
     })
     if (!res.aborted) _writeDeltaProgress(cfg.versionKey, null)   // done: the version stamp takes over

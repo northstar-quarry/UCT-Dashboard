@@ -24,9 +24,9 @@ from api.services import picture_parts as pp
 from api.services import script_conversation as sc
 from api.services import script_js_conversation as sjs
 from tests.test_g1_picture_turn import PICTURE, vision_on  # noqa: F401 -- fixture by name
-from tests.test_p2_truth_server import _B, conv, emits, empty_view, model  # noqa: F401 -- fixtures by name
+from tests.test_p2_truth_server import _B, conv, emits, empty_view  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
-from tests.test_picture_script_lanes import ACCEPTS, CHART, DECLINE, ask
+from tests.test_picture_script_lanes import ACCEPTS, CHART, DECLINE, LINE_ONLY, ask, model  # noqa: F401
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
 BOXES = ("indicator({ name: 'Gaps', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
@@ -81,7 +81,7 @@ def test_boxes_that_run_right_and_never_end_are_a_shape_miss_and_ended_boxes_are
     assert pp.shape_findings(ENDED, "fair value gaps") == []
     assert pp.shape_findings("box.new(1, 2, 3, 4, extend=extend.right)", "a session box") == []   # no gap or zone
     assert pp.shape_findings("box.new(1, 2, 3, 4, extend=extend.right)", "order blocks")
-    assert pp.shape_findings("b = box.new(1, 2, 3, 4, extend=extend.right)\nbox.set_right(b, bar_index)", "order blocks") == []
+    assert pp.shape_findings("b = box.new(1, 2, 3, 4, extend=extend.right)\nbox.set_right(b, filledAt)", "order blocks") == []
 
 
 def test_a_channel_with_one_line_is_a_shape_miss_and_two_lines_are_not():
@@ -138,7 +138,7 @@ def test_a_shape_miss_costs_one_repair(conv, clean_env, model, vision_on, lane):
     client = model([emits(DECLINE), js_writes(BOXES, [GAP]), js_writes(ENDED, [GAP])])
     r = ask(conv, "Recreate these fair value gaps", image=PICTURE)
     assert len(client.calls) == 3, r.get("gate")
-    assert "extends to the right edge" in str(client.calls[2]["messages"])
+    assert "carried to the newest bar" in str(client.calls[2]["messages"])
     assert r["script"]["source"] == ENDED
 
 
@@ -245,3 +245,175 @@ def test_a_pictures_pine_build_that_ran_out_its_time_gets_one_core_only_call_wha
     r = ask(conv, "Show a label in the corner like this picture", image=PICTURE, accepts=["note.by", "offer", "script"])
     assert len(sent) == 2, (r.get("gate"), r.get("reason"))
     assert output_budget.CORE_ONLY_NOTE in sent[1]
+
+
+# ── round 3: the lane chosen from the picture's parts; never-ended boxes; data honesty ──
+
+ZONES = {"parts": [{"part": "supply and demand zones", "kind": "zone"}, {"part": "a trend line", "kind": "line"}],
+         "not_held": []}
+
+
+def test_a_picture_showing_a_part_no_formula_draws_goes_straight_to_a_script_lane(conv, clean_env, model, vision_on,
+                                                                                  lane):
+    client = model([js_writes(ENDED, [GAP])], plan=ZONES)
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert len(client.plan_calls) == 1 and r["ok"] is True and r["turn"] == "js"
+    text = client.calls[0]["messages"][0]["content"][1]["text"]
+    assert pp.plan_text(ZONES) in text and "supply and demand zones (zone)" in text
+    plan_call = client.plan_calls[0]
+    assert plan_call["messages"][0]["content"][0]["type"] == "image"          # the picture, read once, first
+    assert plan_call["tool_choice"] == {"type": "tool", "name": pp.PLAN_TOOL_NAME}
+
+
+def test_a_picture_of_plots_only_takes_the_ordinary_routes(conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP])], plan=LINE_ONLY)
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME]
+    assert r["ok"] is True
+
+
+def test_with_the_javascript_lane_closed_the_script_part_goes_to_the_pine_lane(conv, clean_env, model, vision_on, lane):
+    from tests.test_script_conversation import writes
+    client = model([writes()], plan=ZONES)
+    r = ask(conv, image=PICTURE, accepts=["note.by", "offer", "script"])
+    assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME], (r.get("gate"), r.get("reason"))
+
+
+def test_no_plan_no_change_and_a_turn_without_a_picture_makes_no_parts_call(conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP])], plan={"nonsense": True})
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME] and r["ok"] is True
+    client = model([emits(DECLINE), js_writes(ENDED)])
+    ask(conv)
+    assert client.plan_calls == []
+
+
+def test_data_the_picture_shows_that_uct_does_not_hold_is_said_in_one_line(conv, clean_env, model, vision_on, lane):
+    plan = {**ZONES, "not_held": ["float"]}
+    model([js_writes(ENDED, [GAP])], plan=plan)
+    r = ask(conv, image=PICTURE)
+    line = pp.NOT_HELD_LINE.format(what="float")
+    assert r["ok"] is True and r["reply"].count(line) == 1 and r["envelope"]["reply"] == r["reply"]
+    model([js_writes(ENDED, [GAP])], plan=ZONES)
+    assert pp.NOT_HELD_LINE.split("{")[0] not in ask(conv, image=PICTURE)["reply"]
+
+
+def test_the_parts_call_is_told_what_uct_holds():
+    ask_text = pp.plan_ask()
+    assert "float" in ask_text and "Market cap" in ask_text and "ARE held" in ask_text
+
+
+@pytest.mark.parametrize("source", [
+    "bar.box('g' + i, left, top, bar.index, bottom, { bg: '#26a69a33' })",
+    "b = box.new(bar_index[2], high, bar_index, low)\nbox.set_right(b, bar_index)",
+    "box.new(left=bar_index[2], top=high, right=bar_index, bottom=low)",
+])
+def test_a_box_carried_to_the_newest_bar_and_never_ended_is_a_shape_miss(source):
+    assert pp.shape_findings(source, "fair value gaps")
+
+
+@pytest.mark.parametrize("source", [
+    "bar.box('g' + i, left, top, bar.index, bottom, {})\nif (bar.low < bottom) bar.remove('g' + i)",
+    "b = box.new(bar_index[2], high, bar_index, low)\nbox.set_right(b, bar_index)\nif low < box.get_bottom(b)\n    box.delete(b)",
+    "b = box.new(bar_index[2], high, bar_index, low)\nif mitigated\n    box.set_right(b, mitigatedAt)",
+    "bar.box('g', left, top, end, bottom, {})",
+])
+def test_a_box_that_ends_is_not(source):
+    assert pp.shape_findings(source, "fair value gaps") == []
+
+
+def test_a_turn_without_a_picture_never_asks_for_its_parts(conv, clean_env, model, lane, monkeypatch):
+    asked = []
+    monkeypatch.setattr(pp, "read_parts", lambda *a, **k: asked.append(1))
+    model([emits(DECLINE), js_writes(ENDED)])
+    ask(conv)
+    assert asked == []
+
+
+def test_the_parts_call_is_told_what_is_not_a_part():
+    # (round 3 live run) axis tags and guide levels were read as labels and segments, so a plain oscillator went to a
+    # script lane and lost its formula build
+    assert "value tags on the price scale" in pp.PLAN_SYSTEM and "guide level" in pp.PLAN_SYSTEM
+    assert "never a tag on the axis" in pp.PLAN_SYSTEM
+
+
+# ── round 4: drawn as the picture does; higher timeframes; nothing added; timeframes declared ──
+
+def test_every_picture_lane_reads_the_fidelity_rule():
+    from api.services import definition_conversation as dconv
+    note = sc.script_picture_note()
+    assert pp.PICTURE_FIDELITY_RULE in note
+    for words in ("FILL between those two lines", "compute that colour per bar", "`bar.tf`", "request.security",
+                  "divergence", "middle bar", "background and text colour", "Build ONLY the parts"):
+        assert words in pp.PICTURE_FIDELITY_RULE
+    assert "colour switching per bar" in dconv.PICTURE_NOTE and "only the parts the picture shows" in dconv.PICTURE_NOTE
+
+
+def test_a_higher_timeframe_in_the_picture_goes_to_a_script_lane_and_is_named_in_its_plan():
+    plan = {"parts": [{"part": "trend line", "kind": "line"}], "not_held": [], "timeframes": ["W"]}
+    assert pp.needs_script(plan) and not pp.needs_script({**plan, "timeframes": []})
+    assert "Read on a higher timeframe in the picture: W." in pp.plan_text(plan)
+    assert "higher timeframe" not in pp.plan_text({**plan, "timeframes": []})
+    assert "timeframes" in pp.plan_tool()["input_schema"]["properties"] and "`timeframes`" in pp.PLAN_SYSTEM
+
+
+@pytest.mark.parametrize("source,words,kinds,extra", [
+    ("outputs: { buy: { type: 'marker' } }", "recreate this", ["band"], True),
+    ("plotshape(cross, style=shape.triangleup)", "recreate this", ["line", "fill"], True),
+    ("outputs: { buy: { type: 'marker' } }", "recreate this", ["marker"], False),
+    ("outputs: { buy: { type: 'marker' } }", "recreate this with buy signals", ["band"], False),
+    ("if (bar.isLast) bar.table('t', 'top_right', [['a']])", "recreate this", ["line"], True),
+    ("if (bar.isLast) bar.table('t', 'top_right', [['a']])", "recreate this", ["table"], False),
+    ("plot(x)", "recreate this", ["line"], False),
+])
+def test_a_kind_the_picture_does_not_show_is_an_extra(source, words, kinds, extra):
+    plan = {"parts": [{"part": k, "kind": k} for k in kinds]}
+    assert bool(pp.extra_findings(source, words, plan)) is extra
+    assert pp.extra_findings(source, words, None) == []
+
+
+def test_an_added_part_costs_the_one_repair(conv, clean_env, model, vision_on, lane):
+    band = {"parts": [{"part": "trend ribbon", "kind": "band"}], "not_held": [], "timeframes": ["D"]}
+    added = ("indicator({ name: 'Ribbon', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [], outputs: {"
+             " a: { type: 'line' }, b: { type: 'line' }, buy: { type: 'marker', position: 'below' } },"
+             " compute(bar) { return { a: bar.ta.ema(bar.close, 8), b: bar.ta.ema(bar.close, 21), buy: false } } })")
+    client = model([js_writes(added, [{"part": "trend ribbon", "kind": "band", "drawn": True}]),
+                    js_writes(ENDED, [{"part": "trend ribbon", "kind": "band", "drawn": True}])], plan=band)
+    r = ask(conv, image=PICTURE)
+    assert len(client.calls) == 2, (r.get("gate"), r.get("reason"))
+    assert "markers the picture does not show" in str(client.calls[1]["messages"])
+
+
+def test_a_timeframe_read_must_be_declared():
+    src = "indicator({ timeframes: ['W'], symbols: ['SPY'] }); bar.tf('M', 'close'); bar.symbol('SPY', 'close', 'W')"
+    assert "timeframe M" in sjs.reads_problem(src)
+    assert sjs.reads_problem(src.replace("['W']", "['W', 'M']")) is None
+    assert "timeframe W" in sjs.reads_problem("indicator({ timeframes: [], symbols: ['SPY'] }); bar.symbol(s, 'close', 'W')")
+
+
+@pytest.mark.parametrize("tf,declared,problem", [
+    ("D", "['60', '240', 'D']", True), ("D", "['W', 'M']", False), ("60", "['240', 'D']", False),
+    ("60", "['60']", True), ("D", "[]", False), (None, "['60']", False),
+])
+def test_a_timeframe_not_above_the_charts_own_is_sent_back(tf, declared, problem):
+    src = f"indicator({{ symbols: [], timeframes: {declared} }})"
+    chart = {"sym": "AAPL", "tf": tf} if tf else None
+    got = sjs.timeframe_problem(src, chart)
+    assert bool(got) is problem
+    if problem:
+        assert "not above this chart's own timeframe" in got
+
+
+def test_the_fidelity_rule_keeps_tables_short_and_timeframes_readable():
+    assert "cell helper" in pp.PICTURE_FIDELITY_RULE and "not above THIS chart's own" in pp.PICTURE_FIDELITY_RULE
+
+
+def test_a_build_reading_a_timeframe_below_the_chart_is_sent_back_before_it_ships(conv, clean_env, model, vision_on,
+                                                                                 lane):
+    low = ("indicator({ name: 'Grid', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: ['60'], outputs: {"
+           " a: { type: 'line' } }, compute(bar) { return { a: bar.tf('60', 'close') } } })")
+    client = model([js_writes(low, [GAP]), js_writes(ENDED, [GAP])], plan=ZONES)
+    r = ask(conv, image=PICTURE)
+    assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
+    assert "not above this chart's own timeframe" in str(client.calls[1]["messages"])
