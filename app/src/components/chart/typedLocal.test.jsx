@@ -427,19 +427,23 @@ describe('TL5 the held copy, and what is typed now', () => {
     const ctx = CTX({ standing: () => standing.v })
     r.tl.report(['NVDA'], ctx); await r.land('NVDA'); await r.settle()
     expect(publish.mock.calls).toEqual([['AAPL', 'NVDA']])
-    r.tl.report(['NVDA', 'NVDL'], ctx)                                          // the same top: kept
+    r.tl.report(['NVDA', 'NVDL'], ctx); await r.settle()                        // the same top: kept
     expect(publish.mock.calls.length).toBe(1)
     r.tl.report(['NVDS'], ctx)                                                   // "NVDS": another top, its copy not in
+    expect(publish.mock.calls.length, '(review of #4769) taken back between keys, before the text held').toBe(1)
+    await r.settle()
     expect(publish.mock.calls.at(-1), 'the changed text left NVDA held').toEqual(['AAPL', null])
-    await r.land('NVDS'); await r.settle()
+    await r.land('NVDS')
     expect(standing.v, 'NON-VACUITY: the new top is named').toBe('NVDS')
     r.tl.report([], ctx)                                                         // Backspace to nothing
+    expect(standing.v, 'taken back before the text held').toBe('NVDS')
+    await r.settle()
     expect(publish.mock.calls.at(-1), 'the deleted text left NVDS held').toEqual(['AAPL', null])
     // a name ANOTHER lane put there since is not this lane's to take back
     r.tl.report(['AMD'], ctx); await r.land('AMD'); await r.settle()
     standing.v = 'TSLA'
     const n = publish.mock.calls.length
-    r.tl.report([], ctx)
+    r.tl.report([], ctx); await r.settle()
     expect(publish.mock.calls.length, 'withdrew the other lane’s name').toBe(n)
   })
 })

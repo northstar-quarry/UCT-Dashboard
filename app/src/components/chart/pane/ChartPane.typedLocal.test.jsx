@@ -242,37 +242,45 @@ test('the device store off: the search is not offered the lane (CONTROL: on, it 
 })
 
 // ⭐ (2026-12-11, the typed-ticker render probe: 31 of 198 typed Enters on four linked charts found the hidden layers on
-// another row, 22 a ticker whose chart held a copy SAVED this session) THE SETTLED-TEXT LANE NAMES AT ONCE WHAT THE STORE
-// HOLDS AND THE SWITCH PAINTS (prefetch.heldPaints), without waiting for its warm; and only what is typed now.
-//   CP-H1 a 5m pane: the held copy paints and covers: named in the intent's own call, the warm still out; not when the
-//         rule refuses it (a copy behind the clock: prefetch heldPaints, its own tests), when it is short of the view, or
-//         on a D chart (its own lane)
-//   CP-H2 AKA (its warm out) -> AKAM (named at once): AKA's warm landing afterwards names nothing
-//   CP-H3 a changed text whose top is not named takes the standing name back at once; an emptied text (`[]`) too
+// another row, 22 a ticker whose chart held a copy SAVED this session) THE SETTLED-TEXT LANE NAMES WHAT THE STORE HOLDS AND
+// THE SWITCH PAINTS (prefetch.heldPaints) once the text held (TYPED_LOCAL_SETTLE_MS: review of #4769), without waiting
+// for its warm; and only what is typed now.
+//   CP-H1 a 5m pane: the held copy paints and covers: named once the text held, the warm still out, never before; not
+//         when the rule refuses it (a copy behind the clock: prefetch heldPaints, its own tests), when it is short of
+//         the view, or on a D chart (its own lane)
+//   CP-H2 AKA (its warm out) -> AKAM: AKAM named, AKA's warm landing afterwards names nothing
+//   CP-H3 a changed text whose top is not named takes the standing name back once it held; an emptied text (`[]`) at once
+//   CP-H4 (review of #4769) a typist's pace (keys 60 ms apart): no prefix is named or taken back between the keys, only
+//         the text the member stops on
 const intraday = () => render(<ChartPane sym="NVDA" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
-test('CP-H1 the held copy paints and covers: named at once, the warm still out; refused, short, or a D chart: not', async () => {
+test('CP-H1 the held copy paints and covers: named once the text held, the warm still out; refused, short, or a D chart: not', async () => {
   const need = viewNeed(null, '5')
   heldRows.mockImplementation(() => need)
   storeWarm.mockImplementation(() => new Promise(() => {}))
   heldPaints.mockImplementation((s) => s === 'AMD')
   intraday()
   chartSearch().onTypedCandidates(['AMD'])
+  expect(published, 'named before the text held').toEqual([])
+  await wait(SETTLE)
   expect(published).toEqual([['NVDA', 'AMD']])
   expect(heldPaints).toHaveBeenCalledWith('AMD', '5', expect.anything())
   chartSearch().onTypedCandidates(['TSLA'])         // the rule refuses TSLA's copy
+  await wait(SETTLE)
   expect(published.filter(([, s]) => s === 'TSLA')).toEqual([])
   heldRows.mockImplementation(() => need - 1)
   heldPaints.mockImplementation(() => true)
   chartSearch().onTypedCandidates(['MSFT'])         // short of the view
+  await wait(SETTLE)
   expect(published.filter(([, s]) => s === 'MSFT')).toEqual([])
   cleanup(); search.props.length = 0; published.length = 0; standing.v = null
   heldRows.mockImplementation(() => need)
   pane()                                            // a D chart
   chartSearch().onTypedCandidates(['AMD'])
+  await wait(SETTLE)
   expect(published.filter(([, s]) => s === 'AMD')).toEqual([])
 })
 
-test('CP-H2 AKA, its warm out, then AKAM named at once: AKA landing afterwards names nothing', async () => {
+test('CP-H2 AKA, its warm out, then AKAM: AKAM named; AKA landing afterwards names nothing', async () => {
   const need = viewNeed(null, '5')
   heldRows.mockImplementation(() => need)
   let landAka
@@ -281,26 +289,47 @@ test('CP-H2 AKA, its warm out, then AKAM named at once: AKA landing afterwards n
   heldPaints.mockImplementation((s) => s === 'AKAM')
   intraday()
   chartSearch().onTypedCandidates(['AKA', 'AKAM'])
-  expect(published, 'NON-VACUITY: AKA is not named at once').toEqual([])
+  await wait(SETTLE)
+  expect(published, 'NON-VACUITY: AKA is not named').toEqual([])
   chartSearch().onTypedCandidates(['AKAM'])
+  await wait(SETTLE)
   expect(published).toEqual([['NVDA', 'AKAM']])
   landAka('network'); await flush(); await wait(20)
   expect(published.filter(([, s]) => s === 'AKA'), 'the prefix took the layer from the longer name').toEqual([])
   expect(standing.v).toBe('AKAM')
 })
 
-test('CP-H3 a changed text takes the standing name back at once; an emptied one too', async () => {
+test('CP-H3 a changed text takes the standing name back once it held; an emptied one at once', async () => {
   const need = viewNeed(null, '5')
   heldRows.mockImplementation(() => need)
   storeWarm.mockImplementation(() => new Promise(() => {}))
   heldPaints.mockImplementation((s) => s === 'NVDS' || s === 'AMD')
   intraday()
   chartSearch().onTypedCandidates(['NVDS'])
+  await wait(SETTLE)
   expect(published).toEqual([['NVDA', 'NVDS']])
   chartSearch().onTypedCandidates(['NVDL'])         // changed: NVDL's copy is not in
+  await wait(SETTLE)
   expect(published.at(-1), 'the changed text left NVDS held').toEqual(['NVDA', null])
   chartSearch().onTypedCandidates(['AMD'])
+  await wait(SETTLE)
   expect(published.at(-1)).toEqual(['NVDA', 'AMD'])
-  chartSearch().onTypedCandidates([])               // Backspace to nothing
+  chartSearch().onTypedCandidates([])               // Backspace to nothing (the search's own pause already passed)
   expect(published.at(-1), 'the emptied text left AMD held').toEqual(['NVDA', null])
+})
+
+test('CP-H4 a typist\u2019s pace: nothing named or taken back between the keys; the text the member stops on is named', async () => {
+  const need = viewNeed(null, '5')
+  heldRows.mockImplementation(() => need)
+  storeWarm.mockImplementation(() => new Promise(() => {}))
+  heldPaints.mockImplementation(() => true)
+  intraday()
+  chartSearch().onTypedCandidates(['AMD'])
+  await wait(SETTLE)
+  expect(published, 'NON-VACUITY: a held text is named').toEqual([['NVDA', 'AMD']])
+  published.length = 0
+  for (const top of ['AKAM', 'AKA', 'AKAM', 'ALAB']) { chartSearch().onTypedCandidates([top]); await wait(40) }
+  expect(published, 'named or taken back between the keys').toEqual([])
+  await wait(SETTLE)
+  expect(published).toEqual([['NVDA', 'ALAB']])
 })

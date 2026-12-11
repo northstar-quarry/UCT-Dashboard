@@ -76,7 +76,7 @@ import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { publishTypedNext, typedNextFor } from '../neighborFrames'
-import { createTypedLocal, publishTypedLocal } from '../typedLocal'
+import { createTypedLocal, publishTypedLocal, TYPED_LOCAL_SETTLE_MS } from '../typedLocal'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
@@ -1324,6 +1324,8 @@ function ChartPane({
   const symRef = useRef(chartSym)
   symRef.current = chartSym
   const typedNextRef = useRef(null)   // { s, center, at }: the newest typed intent
+  const typedSettleRef = useRef(0)     // (review of #4769) the newest intent's settled name (handleTypedIntent)
+  useEffect(() => () => { clearTimeout(typedSettleRef.current) }, [])
   // ⭐⭐ (2026-11-27, owner: "close to 30MS for everything always") ...OR AT ONCE, when the warm's rows already COVER the
   // view (paintLog viewNeed, the switch's own rule). The double buffer's shadow takes the typed next symbol from here
   // (useDoubleBuffer retargets on publishTypedNext) and Enter flips to it in the key's task; waiting for the lake join
@@ -1439,17 +1441,23 @@ function ChartPane({
     // by Enter and nothing was named) NAMED AT ONCE WHEN WHAT THE STORE HOLDS PAINTS: an intraday copy the switch paints
     // as it is (prefetch.heldPaints: a saved copy, an answer, a device copy; never one the flip's own rules hold back) and
     // covering the view. The warm's later name is the same name (the layer holds it: no restart).
-    // ...and WHAT IS TYPED NOW: a name standing for another text is taken back at once, whatever lane gave it.
-    let early = false
-    if (!dateTf) {
-      try { early = !_typedViewWindow(paintMemberRef.current, effectiveTf) && covers() && storeHeldPaints(s, effectiveTf, { showExtended: extOnRef.current }) === true } catch { early = false }
-    }
-    if (live()) {
+    // ...and WHAT IS TYPED NOW: a name standing for another text is taken back, whatever lane gave it.
+    // ⛔ (review of #4769) BOTH ONCE THE TEXT HELD (TYPED_LOCAL_SETTLE_MS, the device lane's own gate): a name is the hidden
+    // layers' re-target (a chart draw each, eight on an eight-chart board), and a withdrawal sends them back to the list's
+    // row; at a typist's pace every prefix's top would be named and taken back between the keys. The newest text only.
+    clearTimeout(typedSettleRef.current)
+    typedSettleRef.current = setTimeout(() => {
+      typedSettleRef.current = 0
+      if (!live()) return
+      let early = false
+      if (!dateTf) {
+        try { early = !_typedViewWindow(paintMemberRef.current, effectiveTf) && covers() && storeHeldPaints(s, effectiveTf, { showExtended: extOnRef.current }) === true } catch { early = false }
+      }
       let was = null
       try { was = typedNextFor(center) } catch { was = null }
       if (early) publishTypedNext(center, s)
       else if (was && was !== typedU) publishTypedNext(center, null)
-    }
+    }, TYPED_LOCAL_SETTLE_MS)
     Promise.resolve(warm).then((r) => {
       if (!live()) return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
@@ -1480,6 +1488,7 @@ function ChartPane({
   // (review of #3719, F3) the names are withdrawn for the centre they were PUBLISHED under: a result picked in the search
   // changes the chart's symbol before the close is handled, and the old centre's pair would stand for TYPED_NEXT_MS
   const withdrawTyped = useCallback(() => {
+    clearTimeout(typedSettleRef.current); typedSettleRef.current = 0
     const centers = [typedNextRef.current?.center, symRef.current].filter((c, i, a) => c && a.indexOf(c) === i)
     typedNextRef.current = null
     lastTopRef.current = null

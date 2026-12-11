@@ -153,16 +153,25 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       const c = _up(center)
       const syms = [...new Set((Array.isArray(list) ? list : []).map(_up).filter((s) => s && s !== c))].slice(0, k)
       drop()                                         // a newer text: the older one's name and later reads are given up
-      // (2026-12-11) WHAT IS TYPED NOW: this lane's name of an older text whose top is not this one's is taken back at once
-      // (a deleted or changed ticker holds no hidden layer; this text names its own top when it qualifies)
-      if (named && named.sym !== syms[0]) {
+      // (2026-12-11) WHAT IS TYPED NOW: this lane's name of an older text whose top is not this one's is taken back (a deleted
+      // or changed ticker holds no hidden layer; this text names its own top when it qualifies). ⛔ (review of #4769) Once the
+      // text HELD, like a name: taken back at every keystroke, a typist's prefixes sent the layers back to the list between keys.
+      const withdrawOld = (top) => {
+        if (!named || named.sym === top) return
         const n = named
         named = null
         let still = true
         if (typeof standing === 'function') { try { still = standing(n.center) === n.sym } catch { still = false } }
         if (still) { try { publish(n.center, null) } catch { /* the name is a hint */ } }
       }
-      if (!syms.length || !c || !tf) return []
+      if (!syms.length || !c || !tf) {
+        if (named) {
+          const gone = { syms: [], timer: null }
+          cur = gone
+          gone.timer = timers.set(() => { gone.timer = null; if (cur === gone) withdrawOld(null) }, settleMs)
+        }
+        return []
+      }
       const mine = { syms, timer: null }
       cur = mine
       const opts = { showExtended }
@@ -190,6 +199,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         mine.timer = null
         if (cur !== mine) return
         held = true
+        withdrawOld(top)
         const bg = typeof deviceWarmBackground === 'function' ? deviceWarmBackground : null
         if (bg) for (const s of syms.slice(1)) { try { Promise.resolve(bg(s, tf, opts)).catch(() => {}) } catch { /* a warm only */ } }
         maybeName()
