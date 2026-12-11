@@ -95,7 +95,7 @@ _log = logging.getLogger(__name__)
 # period (they landed one quarter early: MMC, BK, SNDK, COST printed one quarter twice);
 # a feed that reports in another currency than its estimates (TSM: USD history, TWD
 # consensus) is scaled; growth never crosses EPS bases; four forward quarters.
-_KIND = "earnings_intel_v15"
+_KIND = "earnings_intel_v16"
 _STALE_MAX = 45 * 86400
 # A build that came back without its quarterly series is held only this
 # long, and never written to disk, so a transient provider failure costs
@@ -519,7 +519,8 @@ def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> l
 
 _RANGE = (("eps_low", "epsLow"), ("eps_high", "epsHigh"), ("eps_analysts", "numAnalystsEps"),
           ("revenue_low", "revenueLow"), ("revenue_high", "revenueHigh"),
-          ("revenue_analysts", "numAnalystsRevenue"))
+          ("revenue_analysts", "numAnalystsRevenue"), ("ebitda_estimate", "ebitdaAvg"),
+          ("net_income_estimate", "netIncomeAvg"))
 
 
 def _add_ranges(sym: str, estimates: list) -> None:
@@ -678,7 +679,8 @@ def _rescale_estimates(estimates: list, scale: dict | None, full: dict) -> bool:
         if ("eps_low" not in e and "revenue_low" not in e) if near else 0.4 <= rev / last <= 2.5:
             continue
         e["revenue_estimate"] = rev / scale["rev"]
-        for k, by in (("revenue_low", "rev"), ("revenue_high", "rev"), ("eps_low", "eps"), ("eps_high", "eps")):
+        for k, by in (("revenue_low", "rev"), ("revenue_high", "rev"), ("ebitda_estimate", "rev"),
+                      ("net_income_estimate", "rev"), ("eps_low", "eps"), ("eps_high", "eps")):
             if e.get(k) is not None:
                 e[k] = e[k] / scale[by] if scale.get(by) else None
         e["eps_estimate"] = (e["eps_estimate"] / scale["eps"]
@@ -1053,6 +1055,12 @@ def _build(sym: str) -> dict:
         e["double_triple"] = bool(e["eps_triple"] and e["rev_triple"])
     estimates.reverse()          # furthest-out first, reading down to the present
 
+    if not scale:                 # converted into dollars, they are not the figures filed
+        try:
+            from api.services import earnings_sec
+            earnings_sec.mark(sym, quarters)
+        except Exception as e:  # noqa: BLE001 -- a check is an extra
+            _log.debug("SEC check failed for %s: %s", sym, e)
     annual = _annual(sym)
     for part in ("reported", "estimates"):
         if not annual[part] and held:
@@ -1136,6 +1144,7 @@ def _build(sym: str) -> dict:
             "eps_basis": ("consensus-comparable (provider adjusted)" if tier1
                           else "GAAP diluted, as reported"),
             "retrieved_at": time.time(),
+            "sales_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("sales_checked")),
             "quarters_returned": len(quarters),
             "quarters_available": len(merged),
             "fiscal_calendar": cal_desc,

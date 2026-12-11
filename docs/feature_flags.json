@@ -740,6 +740,13 @@
       ],
       "note": ""
     },
+    "EARNINGS_FLASH_ENABLED": {
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "note": "Report night's first minutes (api/services/earnings_flash.py): a preliminary quarter read from the Trade Exchange newswire until the vendor's lands. Never enters the record. On unless set to 0."
+    },
     "EARNINGS_LIVE_ENABLED": {
       "status": "armed",
       "where": [

@@ -175,7 +175,7 @@ def tick(now: datetime | None = None) -> dict:
                 _mark(sym, (fresh.get("meta") or {}).get("retrieved_at") or time.time())
                 out["changed"].append(sym)
         if out["rebuilt"]:
-            _log.info("[earnings_live] %s", out)
+            print(f"[earnings_live] {out}", flush=True)   # the jobs process has no INFO log
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_live] tick failed: %s", e)
     return out
@@ -207,4 +207,6 @@ def start_in_jobs() -> None:
             return
         _started = True
     from api.services import bars_cpu_pin as _cpu_pin
+    from api.services import earnings_flash
     threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="earnings-live").start()
+    threading.Thread(target=_cpu_pin.bg(earnings_flash.loop), daemon=True, name="earnings-flash").start()

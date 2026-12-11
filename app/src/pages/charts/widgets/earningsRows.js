@@ -218,6 +218,7 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     key: `${estimate ? 'e' : 'q'}-${q.fiscal_year}-${q.fiscal_quarter}`,
     label: q.label || '—',
     estimate,
+    preliminary: !!q.preliminary,
     eps: epsIn(eps, ccy),
     epsNegative: typeof eps === 'number' && eps < 0,
     epsGrowth,
@@ -227,7 +228,7 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
     reaction: estimate ? null : moveCell(moves.get(q.label)),
-    accelerating: !estimate && growth !== 'qoq' && accelerating(q, t),
+    accelerating: !estimate && !q.preliminary && growth !== 'qoq' && accelerating(q, t),
     // A result opens into actual against estimate; an estimate into who expects what.
     expandable: !estimate || hasRange(q),
     source: q,
@@ -309,12 +310,15 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
     return rows
   }
 
-  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b))
+  const { flash } = intel
+  // The newswire's quarter is the latest result until the record has it, so it is no longer expected.
+  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b)).filter(q => !flash || at(q) !== at(flash))
   const rep = intel.quarters || []
   const ctx = {
     ccy: quartersCurrency(intel), growth, t: timeline(intel),
     moves: new Map((intel.reaction?.events || []).filter(Boolean).map(e => [e.quarter, e.reaction_pct])),
   }
+  if (flash) rows.push(quarterRow(flash, { ...ctx, estimate: false }))
   rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: false })))
   if (est.length) {
     rows.push(section('Estimates'))
@@ -491,6 +495,8 @@ export function expansionModel(q, ccy = null) {
     spread('rev', 'Revenue', q.revenue_low, q.revenue_high, q.revenue_analysts, salesIn)
     const ends = fmtDateLong(q.period_end)
     const facts = ends ? [{ k: 'Period ends', v: ends }] : []
+    if (q.ebitda_estimate != null) facts.push({ k: 'EBITDA estimate', v: salesIn(q.ebitda_estimate, ccy) })
+    if (q.net_income_estimate != null) facts.push({ k: 'Net income estimate', v: salesIn(q.net_income_estimate, ccy) })
     for (const [k, was] of [['EPS estimate 30 days ago', q.eps_30d], ['EPS estimate 90 days ago', q.eps_90d]]) {
       if (was == null) continue
       const pct = was ? (q.eps_estimate - was) / Math.abs(was) * 100 : null
@@ -522,8 +528,12 @@ export function expansionModel(q, ccy = null) {
   if (ended) facts.push({ k: 'Period ended', v: ended })
   const reported = fmtDateLong(q.report_date)
   if (reported) facts.push({ k: 'Reported', v: reported })
+  if (q.sales_checked === 'sec') facts.push({ k: 'Sales', v: 'Match the SEC filing' })
 
   const notes = []
+  if (q.preliminary) {
+    notes.push('Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
+  }
   if (q.eps_yoy_note === 'basis_differs') {
     notes.push('The year-ago EPS is on a different basis (GAAP against adjusted), so no growth rate is shown.')
   }

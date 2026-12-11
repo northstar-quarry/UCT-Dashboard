@@ -132,6 +132,8 @@ def test_the_record_carries_all_of_it(monkeypatch):
     y = date.today().year
     ends = [f"{yr}-{md}" for yr in range(y - 1, y - 6, -1) for md in ("12-31", "09-30", "06-30", "03-31")]
     monkeypatch.setattr(ei, "_held", lambda s: None)
+    from api.services import earnings_sec
+    monkeypatch.setattr(earnings_sec, "mark", lambda s, qs: qs[0].update(sales_checked="sec"))
     monkeypatch.setattr(financial_statements, "get_statements", lambda s: {
         "income": {"annual": [filed(f"{yr}-12-31", 400.0, operating_income=100.0) for yr in range(y - 1, y - 6, -1)],
                    "quarterly": [filed(e, 100.0, operating_income=30.0) for e in ends]},
@@ -147,7 +149,7 @@ def test_the_record_carries_all_of_it(monkeypatch):
     monkeypatch.setattr(ei, "_quarters_from_estimates", feed)
     monkeypatch.setattr(ei, "_forward_quarters", lambda *a: [
         {"fiscal_year": y, "fiscal_quarter": 1, "period_end": f"{y}-03-31", "eps_estimate": 3.0, "revenue_estimate": 110.0}])
-    monkeypatch.setattr(fmp_client, "body_or_none", lambda *a, **k: [{"date": f"{y}-03-31", "epsLow": 2.5, "numAnalystsEps": 8}])
+    monkeypatch.setattr(fmp_client, "body_or_none", lambda *a, **k: [{"date": f"{y}-03-31", "epsLow": 2.5, "numAnalystsEps": 8, "ebitdaAvg": 44.0}])
     monkeypatch.setattr(ei, "_reporting_currency", lambda s: "USD")
     monkeypatch.setattr(annual_financials, "get_annual_financials",
                         lambda s: [{"year": yr, "eps": 1.0 + yr - y, "sales": 400.0} for yr in range(y - 5, y)])
@@ -163,3 +165,5 @@ def test_the_record_carries_all_of_it(monkeypatch):
     assert out["annual"]["reported"][0]["operating_margin_pct"] == 25.0
     assert out["summary"]["eps_beats_of"] == 12 and seen == [12]              # the recent record, not ten years
     assert out["summary"]["sales_cagr_3y_pct"] == 0.0
+    assert out["quarters"][0]["sales_checked"] == "sec" and out["meta"]["sales_checked"] == 1
+    assert out["estimates"][0]["ebitda_estimate"] == 44.0

@@ -309,5 +309,5 @@ def test_the_route_answers_only_what_is_newer():
     at = time.time()
     el._mark("AAA", at)
     c = TestClient(app)
-    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}}
-    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}}
+    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}, "flash": {}}
+    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}, "flash": {}}
