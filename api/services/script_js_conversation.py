@@ -1800,7 +1800,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # otherwise it ships with the honest line (`ship`)
                 verdict = verified(source)
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
-                found = list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+                found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+                         + door_self_verify.missing_conditions(source, message))
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and hint_fits):
                     verify_repaired = True
