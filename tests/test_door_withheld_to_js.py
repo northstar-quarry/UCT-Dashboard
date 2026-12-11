@@ -67,14 +67,22 @@ ASK = "label every bar where the 10 EMA crosses the 30 EMA with the gap between 
 ACCEPTS_JS = ["note.by", "offer", "script", "js"]
 
 
-@pytest.mark.parametrize("withheld", [True, False])
+def test_THE_RULE_what_the_pine_lanes_cannot_draw_whatever_the_rewrite():
+    assert dsv.pine_cannot_draw([dsv.PAINT_WITHHELD]) and dsv.pine_cannot_draw(["chart-refuses:pine:state"])
+    assert not dsv.pine_cannot_draw(["chart-refuses:budget:lookback", "plots-flat"])         # CONTROL: repairable
+    f = dsv.Finding("chart-refuses", "pine:state", "x")
+    assert dsv.finding_tag(f) == "chart-refuses:pine:state"
+
+
+@pytest.mark.parametrize("code,key", [("paint-withheld", ""), ("chart-refuses", "pine:state"), (None, "")])
 def test_THE_DOOR_hands_a_withheld_pine_build_to_the_javascript_lane(conv, clean_env, model, lane, monkeypatch,
-                                                                     withheld):
+                                                                     code, key):
+    withheld = code is not None
     from api.services import script_conversation as sc
     from api.services import script_js_conversation as sjs
     from tests.test_door_pine_decline_to_js import js_writes, tools_called
     from tests.test_door_r6_lane_a import pine_writes
-    found = [dsv.Finding(dsv.PAINT_WITHHELD, "", "the chart does not draw part of it")] if withheld else []
+    found = [dsv.Finding(code, key, "the chart does not draw part of it")] if withheld else []
     monkeypatch.setattr(dsv, "verify_pine", lambda *a, **k: dsv.Verdict(ran=True, findings=list(found)))
     assert sc.wants_script(ASK)
     client = model([pine_writes(STATE_BG), js_writes()] if withheld else [pine_writes(PLAIN_BG)])

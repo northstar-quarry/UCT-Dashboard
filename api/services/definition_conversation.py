@@ -17580,8 +17580,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # the chart's Pine lanes yet (`paint:colour`; the runtime lane draws no `bgcolor`), so the member saw no
             # background under a reply describing one. The JavaScript lane holds that state (`bar.state`) and paints a
             # background; its build stands, and when it does not build the Pine answer stands with its honest line.
-            if (js_open and scripted.get("ok") and door_self_verify.PAINT_WITHHELD
-                    in ((trace.get("script") or {}).get("verify_findings") or [])
+            if (js_open and scripted.get("ok")
+                    and door_self_verify.pine_cannot_draw((trace.get("script") or {}).get("verify_findings"))
                     and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
                 trace["withheld_to_js"] = True
                 written = js()
