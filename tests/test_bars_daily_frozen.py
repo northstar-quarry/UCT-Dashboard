@@ -144,11 +144,33 @@ def test_not_when_the_session_was_not_read(frozen):
 def test_not_a_row_that_changed_meanwhile(frozen, monkeypatch):
     sq, v, _m = frozen
     new = (99.0, 99.5, 98.5, 99.2, 777)
+    sq.put_bars("XLP", "W", _periods(sq, "W", CAL), date_tf=True)
     real = dh._thaw
     monkeypatch.setattr(dh, "_thaw", lambda s, at, days: sq.put_bars(s, "D", [dict(zip("ohlcv", new), t=iso(D))], date_tf=True)
                         and real(s, at, days))
+    week = stored(sq, tf="W")
     go(v)
-    assert stored(sq)[D] == new and dh._load()["frozen"]["XLP"]["wrote"] == 0
+    assert stored(sq)[D] == new and dh._load()["frozen"]["XLP"]["wrote"] == 0 and stored(sq, tf="W") == week
+
+
+def test_its_week_is_written_before_it_and_left_alone_by_the_fill(frozen, monkeypatch):
+    """The fill leaves the week an unfinished day is in (`leave`), also one the store lacks; the day's own turn makes it."""
+    sq, v, _m = frozen
+    i = CAL.index(HOLE[-1])
+    late, week = CAL[i + 1], [d for d in CAL if bf._wm_key_of("W", d) == bf._wm_key_of("W", CAL[i + 1])]
+    freeze(sq, v, late)
+    k = bf._wm_key_of("W", late)
+    sq.put_bars("XLP", "W", [p for p in _periods(sq, "W", CAL) if int(p["t"].replace("-", "")) != k], date_tf=True)
+    order = []
+    add, cas = sq.put_bars, bf._wm_write
+    monkeypatch.setattr(sq, "put_bars", lambda s, tf, b, **kw: order.append((tf, len(b))) or add(s, tf, b, **kw))
+    monkeypatch.setattr(bf, "_wm_write", lambda s, tf, t, p, at: order.append((tf + "*", len(p))) or cas(s, tf, t, p, at))
+    go(v)
+    want = {int(p["t"].replace("-", "")): tuple(p[x] for x in "ohlcv") for p in _periods(sq, "W", CAL)}
+    assert len(week) > 1 and stored(sq, tf="W")[k] == want[k]
+    assert order == [("D", len(HOLE)), ("W", 1), ("D*", 2)]      # (the fill's own weeks were there already)
+    dh.undo()
+    assert k not in stored(sq, tf="W") and stored(sq)[D] == _m
 
 
 @pytest.mark.parametrize("tf", ["W", "M"])

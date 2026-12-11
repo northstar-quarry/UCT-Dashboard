@@ -363,7 +363,7 @@ def _start_background_work() -> None:
     try:
         # Sessions a stored daily lacks, found and filled at night on THIS store (dry unless BARS_DAILY_HOLES=1).
         from api.services import bars_daily_holes
-        bars_daily_holes.start()
+        bars_daily_holes.start("bars-api")
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] the daily hole repair did not start (non-fatal): %s", e)
     try:

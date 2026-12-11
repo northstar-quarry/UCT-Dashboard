@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import gzip
 import inspect
+import importlib.util
 import json
+import pathlib
 import sys
 import types
 from datetime import datetime
@@ -50,7 +52,7 @@ def env(tmp_path, monkeypatch):
     sq.init_db()
     bls._reset_for_tests()
     monkeypatch.setattr(dh, "SESSIONS", 60)
-    monkeypatch.delitem(sys.modules, "api.worker_main", raising=False)            # this process is bars-api
+    monkeypatch.setattr(dh, "_server", {"name": "bars-api", "building": None})
     r2 = {}
     monkeypatch.setattr(data_sync, "get_bytes", lambda k: r2.get(k))
     monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, t: bool(r2.update({k: b})) or True)
@@ -63,7 +65,8 @@ def env(tmp_path, monkeypatch):
         v["asked"].append(d)
         if d in v["fail"]:
             raise RuntimeError("provider 503")
-        return {s: bar(d, v["k"].get((s, d), v["k"].get(s, 1.0))) for s in v["names"] if (s, d) not in v["lacks"]}
+        return {s: bar(d, v["k"].get((s, d), v["k"].get(s, 1.0))) for s in v["names"] if (s, d) not in v["lacks"]} | {
+            f"OTHER{i}": bar(d) for i in range(40)}                # (the rest of the market)
     v["read"] = read
     yield sq, v
     bls._reset_for_tests()
@@ -147,8 +150,8 @@ def test_a_bar_that_landed_meanwhile_is_not_overwritten(env, monkeypatch):
     seed(sq)
     mine = (1.0, 2.0, 0.5, 1.5, 7)
     real = dh._write
-    monkeypatch.setattr(dh, "_write", lambda s, at, add: sq.put_bars(
-        s, "D", [dict(zip("ohlcv", mine), t=iso(HOLE[0]))], date_tf=True) and real(s, at, add))
+    monkeypatch.setattr(dh, "_write", lambda s, at, add, leave: sq.put_bars(
+        s, "D", [dict(zip("ohlcv", mine), t=iso(HOLE[0]))], date_tf=True) and real(s, at, add, leave))
     go(v)
     assert stored(sq)[HOLE[0]] == mine and stored(sq)[HOLE[1]] == bar(HOLE[1])
 
@@ -399,12 +402,15 @@ def test_the_night_reads_the_shared_sessions(env, monkeypatch):
     assert HOLE[0] in stored(sq) and set(asked) == {"2026-12-10"}
 
 
-@pytest.mark.parametrize("mine, theirs", [("bars-api", "worker"), ("worker", "bars-api")])
-@pytest.mark.parametrize("day, left", [("2026-12-09", True), ("2026-12-03", True), ("2026-12-02", False)])
-def test_what_the_other_server_refused_is_left_here_too(env, monkeypatch, mine, theirs, day, left):
+@pytest.mark.parametrize("mine, theirs, day, left", [
+    ("bars-api", "worker", "2026-12-09", True), ("worker", "bars-api", "2026-12-09", True),
+    ("web", "worker", "2026-12-09", True), ("web", "bars-api", "2026-12-09", True),
+    ("bars-api", "web", "2026-12-09", False), ("worker", "web", "2026-12-09", False),        # (nobody waits for web)
+    ("worker", "bars-api", "2026-12-03", True), ("worker", "bars-api", "2026-12-02", False),  # a week, no more
+])
+def test_what_another_server_refused_is_left_here_too(env, monkeypatch, mine, theirs, day, left):
     sq, v = env
-    if mine == "worker":
-        monkeypatch.setitem(sys.modules, "api.worker_main", types.SimpleNamespace(_uploader_state={}))
+    dh._server["name"] = mine
     seed(sq)
     v["r2"][f"daily-holes/list-{theirs}.json"] = json.dumps({"day": day, "refused": ["XLP"]}).encode()
     out = go(v)
@@ -497,6 +503,44 @@ def test_the_update_is_built_with_them(monkeypatch):
     assert whole["XLP"] == whole["ZZZ"]
 
 
+def test_an_answer_short_of_the_other_sessions_is_not_read(env):
+    sq, v = env
+    seed(sq)
+    v["names"] = ["XLP"] + [f"N{i}" for i in range(99)]
+    short = HOLE[4]
+    read = v["read"]
+    v["read"] = lambda d: dict(list(read(d).items())[:89 if d == short else 100])
+    out = go(v)
+    assert out["ended"] == "reads failed" and HOLE[0] not in stored(sq)
+    v["read"] = lambda d: dict(list(read(d).items())[:90 if d == short else 100])
+    assert go(v)["ended"] == "done" and HOLE[0] in stored(sq)
+
+
+def test_where_few_were_read_the_last_pass_says_what_is_usual(env):
+    sq, v = env
+    seed(sq, skip=[HOLE[4]])
+    v["names"] = ["XLP"] + [f"N{i}" for i in range(99)]
+    market = dh.Market({HOLE[4]: {"XLP"}})
+    for d in CAL[:4]:
+        market.keep(d, v["read"](d))
+    assert market.drop_short(0) == (0, 140) and market.drop_short(155) == (0, 155)
+    assert market.drop_short(156) == (4, 156) and not market.read(CAL[0])
+    go(v)
+    assert dh._load()["market"] == 140
+
+
+def test_one_hole_refused_and_none_of_the_tickers_is_filled(env):
+    """The other server's refusal is the ticker's: half filled here would be neither there."""
+    sq, v = env
+    recent = CAL[-10]
+    seed(sq, skip=[*HOLE, recent], k=lambda d: 2.0 if d < HOLE[0] else 1.0)      # only the first hole is off
+    before = stored(sq)
+    out = go(v)
+    assert out["refused"] == 1 and out["sessions"] == 0 and stored(sq) == before
+    t = dh._load()["tickers"]["XLP"]
+    assert len(t["refused"]) == 1 and t["add"] == []
+
+
 # ── W and M ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _periods(sq, tf, days):
@@ -516,6 +560,53 @@ def test_the_weeks_and_months_of_the_filled_days_are_redone(env, tf):
     after = stored(sq, tf=tf)
     assert keys and {k: after[k] for k in keys} == {k: want[k] for k in keys}
     assert {k: r for k, r in after.items() if k not in keys} == {k: r for k, r in before.items() if k not in keys}
+
+
+def test_they_are_written_before_the_days(env, monkeypatch):
+    """Cut between the two, the hole is still there and the next pass does all of it."""
+    sq, v = env
+    seed(sq)
+    sq.put_bars("XLP", "W", _periods(sq, "W", [d for d in CAL if d not in HOLE]), date_tf=True)
+    real = sq.put_bars
+
+    class _Killed(BaseException):
+        pass
+
+    def _cut(sym, tf, bars, **k):
+        if tf == "D":
+            raise _Killed()
+        return real(sym, tf, bars, **k)
+    monkeypatch.setattr(sq, "put_bars", _cut)
+    with pytest.raises(_Killed):
+        go(v)
+    monkeypatch.setattr(sq, "put_bars", real)
+    want = {int(p["t"].replace("-", "")): tuple(p[k] for k in "ohlcv") for p in _periods(sq, "W", CAL)}
+    keys = {bf._wm_key_of("W", d) for d in HOLE}
+    assert {k: stored(sq, tf="W")[k] for k in keys} == {k: want[k] for k in keys} and HOLE[0] not in stored(sq)
+    go(v)
+    assert set(HOLE) <= set(stored(sq))
+    dh.undo()
+    assert stored(sq, tf="W").keys() & {20261106, 20261113} == set() and HOLE[0] not in stored(sq)
+
+
+@pytest.mark.parametrize("what", ["close", "high", "low", "whole"])
+def test_one_an_unfinished_day_is_in_is_left_alone(env, what):
+    """10-30, the Friday before the hole, is another week's but... 11-18 is the hole's last week's."""
+    sq, v = env
+    seed(sq)
+    d = CAL[CAL.index(HOLE[-1]) + 1]                              # 11-18, in the week of 11-20 as 11-16 and 11-17
+    o, h, l, c, vol = bar(d)
+    part = {"close": (o, h, l, round(c - 0.6, 4), vol), "high": (o, round(h - 0.3, 4), l, c, vol),
+            "low": (o, h, round(l + 0.3, 4), c, vol), "whole": (o, h, l, c, vol)}[what]
+    sq.put_bars("XLP", "D", [dict(zip("ohlcv", part), t=iso(d))], date_tf=True)
+    for tf in "WM":
+        sq.put_bars("XLP", tf, _periods(sq, tf, [x for x in CAL if x not in HOLE]), date_tf=True)
+    before = {tf: stored(sq, tf=tf) for tf in "WM"}
+    go(v)
+    assert set(HOLE) <= set(stored(sq))
+    moved = {tf: {k for k, r in stored(sq, tf=tf).items() if before[tf].get(k) != r} for tf in "WM"}
+    assert moved == {"W": {20261106, 20261113} | ({20261120} if what == "whole" else set()),
+                     "M": {20261101} if what == "whole" else set()}
 
 
 def test_no_other_week_is_touched_nor_the_one_in_progress(env):
@@ -634,6 +725,25 @@ def test_undo_keeps_a_row_that_changed_since(env):
     assert (out["removed"], out["kept"]) == (len(HOLE) - 1, 1) and stored(sq)[HOLE[0]][4] == 9999
 
 
+def test_an_undo_while_a_pass_runs_is_kept(env, monkeypatch):
+    sq, v = env
+    v["names"] = ["AAA", "XLP"]
+    seed(sq, "AAA")
+    seed(sq)
+    real = dh._write
+
+    def _first(sym, *a):
+        out = real(sym, *a)
+        if sym == "AAA":
+            dh.undo(["XLP"])                                       # somebody, meanwhile
+        return out
+    monkeypatch.setattr(dh, "_write", _first)
+    go(v)
+    assert HOLE[0] in stored(sq, "AAA") and HOLE[0] not in stored(sq) and dh._left() == {"XLP"}
+    go(v)
+    assert HOLE[0] not in stored(sq)
+
+
 def test_undo_of_nothing(env):
     assert dh.undo()["removed"] == 0
 
@@ -647,26 +757,30 @@ def at(hh, mm):
     return datetime(2026, 12, 10, hh, mm, tzinfo=ET)
 
 
-@pytest.mark.parametrize("when, bars_api, worker", [
-    (at(4, 59), False, False), (at(5, 0), True, False), (at(5, 29), True, False), (at(5, 30), True, True),
-    (at(8, 44), True, True), (at(8, 45), False, False), (at(12, 0), False, False), (at(17, 14), False, False),
-    (at(17, 15), True, False), (at(17, 45), True, True), (at(19, 59), True, True), (at(20, 0), False, False),
-    (at(22, 0), False, False), (at(0, 30), False, False),
+@pytest.mark.parametrize("when, bars_api, worker, web", [
+    (at(4, 59), False, False, False), (at(5, 0), True, False, False), (at(5, 29), True, False, False),
+    (at(5, 30), True, True, False), (at(5, 59), True, True, False), (at(6, 0), True, True, True),
+    (at(8, 44), True, True, True), (at(8, 45), False, False, False), (at(12, 0), False, False, False),
+    (at(17, 14), False, False, False), (at(17, 15), True, False, False), (at(17, 45), True, True, False),
+    (at(18, 15), True, True, True), (at(19, 59), True, True, True), (at(20, 0), False, False, False),
+    (at(22, 0), False, False, False), (at(0, 30), False, False, False),
 ])
-def test_only_well_clear_of_the_snapshot_the_settle_and_the_packs(env, monkeypatch, when, bars_api, worker):
-    assert REAL_QUIET(when) is bars_api
-    monkeypatch.setitem(sys.modules, "api.worker_main", types.SimpleNamespace(_uploader_state={}))
-    assert REAL_QUIET(when) is worker
+def test_only_well_clear_of_the_snapshot_the_settle_and_the_packs(env, monkeypatch, when, bars_api, worker, web):
+    got = []
+    for name in ("bars-api", "worker", "web"):
+        dh._server["name"] = name
+        got.append(REAL_QUIET(when))
+    assert got == [bars_api, worker, web]
 
 
 @pytest.mark.parametrize("what", ["base", "packs", "settle", "reheal", "split check", "night fill", "vendor check"])
 def test_never_beside_another_job(env, monkeypatch, what):
     from api.services import bars_night_fill, bars_vendor_check, ffseed, split_auto
     now = at(18, 0)
-    monkeypatch.setitem(sys.modules, "api.worker_main", types.SimpleNamespace(_uploader_state={"base_started_at": None}))
+    base = {"base_started_at": None}
+    dh._server.update(building=lambda: base["base_started_at"])
     assert REAL_QUIET(now)
-    worker = types.SimpleNamespace(_uploader_state={"base_started_at": 1 if what == "base" else None})
-    monkeypatch.setitem(sys.modules, "api.worker_main", worker)
+    base["base_started_at"] = 1 if what == "base" else None
     if what == "packs":
         monkeypatch.setattr(ffseed, "_building", types.SimpleNamespace(is_set=lambda: True))
     for name, d in (("settle", bls._settle), ("reheal", bls._reheal), ("split check", split_auto._status),
@@ -676,10 +790,54 @@ def test_never_beside_another_job(env, monkeypatch, what):
     assert not REAL_QUIET(now)
 
 
-def test_the_workers_own_flag_for_a_base_is_the_one_asked():
-    from api import worker_main
-    assert "base_started_at" in inspect.getsource(worker_main._start_uploader)
-    assert isinstance(worker_main._uploader_state, dict)
+def _as_started(path: str, name: str, wants: str) -> dict:
+    """The globals of `path` run as production runs it (`python -m ...`: the module is __main__, not its own name), with
+    the one statement of it that starts the repair executed."""
+    import ast
+    src = pathlib.Path(path).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    [block] = [n for n in ast.walk(tree) if isinstance(n, ast.Try) and wants in (ast.get_source_segment(src, n) or "")
+               and len(n.body) == 2]
+    return block, src
+
+
+def test_the_worker_says_it_is_the_worker_as_production_starts_it(env, monkeypatch):
+    """`python -m api.worker_main`: what runs is `__main__`, and no module of the name api.worker_main is loaded."""
+    import ast
+
+    from api.services import bars_cpu_pin
+    path = pathlib.Path(dh.__file__).parents[1] / "worker_main.py"
+    spec = importlib.util.spec_from_file_location("as_main", path)
+    main = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(main)
+    monkeypatch.delitem(sys.modules, "api.worker_main", raising=False)
+    monkeypatch.setattr(bars_cpu_pin, "background_thread", lambda f, n: types.SimpleNamespace(start=lambda: None))
+    block, _src = _as_started(path, "as_main", "_daily_holes.start(")
+    exec(compile(ast.Module([block], []), str(path), "exec"), main.__dict__)
+    assert dh._server["name"] == dh.status()["server"] == "worker" and not dh._building()
+    main._uploader_state["base_started_at"] = 1
+    assert dh._building()
+    main._uploader_state["base_started_at"] = None
+    assert not dh._building()
+    assert "base_started_at" in inspect.getsource(main._start_uploader)      # (what its base loop sets)
+
+
+@pytest.mark.parametrize("file, name", [("bars_api_main.py", "bars-api"), ("main.py", "web")])
+def test_the_others_say_which_they_are(env, monkeypatch, file, name):
+    import ast
+
+    from api.services import bars_cpu_pin
+    monkeypatch.setattr(bars_cpu_pin, "background_thread", lambda f, n: types.SimpleNamespace(start=lambda: None))
+    path = pathlib.Path(dh.__file__).parents[1] / file
+    block, _src = _as_started(path, name, "bars_daily_holes.start(")
+    dh._server.update(name="?")
+    exec(compile(ast.Module([block], []), str(path), "exec"), {"print": lambda *a: pytest.fail(str(a))})
+    assert dh._server == {"name": name, "building": None}
+
+
+def test_a_server_it_does_not_know_is_refused(env):
+    with pytest.raises(KeyError):
+        dh.start("elsewhere")
 
 
 def test_once_a_night_and_again_when_it_did_not_finish(env, monkeypatch):
@@ -737,7 +895,7 @@ def test_one_ticker_never_ends_the_night(env, monkeypatch):
 
 
 @pytest.mark.parametrize("role, runs", [("follower", 0), ("leader", 1), ("solo", 1)])
-def test_a_follower_never_runs_it(monkeypatch, role, runs):
+def test_a_follower_never_runs_it(env, monkeypatch, role, runs):
     from api.services import bars_api_roles, bars_cpu_pin
     started = []
     monkeypatch.setattr(bars_api_roles, "role", lambda: role)
@@ -747,10 +905,7 @@ def test_a_follower_never_runs_it(monkeypatch, role, runs):
     assert len(started) == runs
 
 
-def test_both_stores_start_it():
-    from api import bars_api_main, worker_main
-    for m, call in ((bars_api_main, "bars_daily_holes.start()"), (worker_main, "_daily_holes.start()")):
-        assert call in inspect.getsource(m)
+def test_the_status_names_it():
     assert bls.status()["daily_holes"]["mode"] in ("off", "dry", "on")
 
 
