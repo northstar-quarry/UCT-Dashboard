@@ -189,6 +189,13 @@ def _default_tape_probe(sym: str, at_ms: int) -> bool:
     return bars_fetch.tape_reaches(sym, at_ms)
 
 
+def rest_post_close_mark_from_env() -> bool:
+    """BARS_REST_POST_CLOSE_MARK == '1' (read when a BarBroadcaster is built). ⛔ ARM ONLY ONCE EVERY READER OF THE INGEST
+    FEED (web, stream-edge) RUNS A BUILD WHOSE `feed_protocol._bar` KNOWS THE FIELD: the decode is strict, and an older
+    reader refuses a batch carrying it."""
+    return (os.environ.get("BARS_REST_POST_CLOSE_MARK") or "").strip() == "1"
+
+
 def _post_close(start_ms: int) -> bool:
     """The bucket starting at `start_ms` lies in its ET day's POST-MARKET: from the regular close (16:00, 13:00 on an
     early close) to the extended close four hours later. Never raises (False)."""
@@ -246,7 +253,8 @@ class BarBroadcaster:
                  clock_ms: Optional[Callable[[], int]] = None,
                  scheduler: Optional[Callable[[float, Callable[[], None]], None]] = None,
                  seed_fetcher: Optional[Callable[[str], list]] = None,
-                 publisher: Optional[Callable[[asyncio.Queue, asyncio.AbstractEventLoop, dict], None]] = None):
+                 publisher: Optional[Callable[[asyncio.Queue, asyncio.AbstractEventLoop, dict], None]] = None,
+                 mark_rest_post_close: Optional[bool] = None):
         # sym -> {minute_ms -> _Minute}: THE state. Every tf's bar is derived from it.
         self._minutes: dict[str, dict[int, _Minute]] = {}
         # sym -> highest event timestamp seen (trade ts, or AM minute end) — the
@@ -283,6 +291,10 @@ class BarBroadcaster:
         # frame twice (e.g. the closed bucket re-marked at the boundary).
         self._last_sent: dict[tuple[str, str], dict[int, dict]] = {}
         self._emit_throttle_ms: int = emit_throttle_ms_from_env()
+        # `rest_post_close` on the frames it applies to (see `_rest_post_close_ended`); off until every reader of the
+        # ingest feed decodes the field (BARS_REST_POST_CLOSE_MARK=1 on the service holding the broadcaster)
+        self._mark_rpc: bool = (mark_rest_post_close if mark_rest_post_close is not None
+                                else rest_post_close_mark_from_env())
         # (sym, key) -> newest contract `rev` dispatched (HLC ms; see `_dispatch`).
         self._rev: dict[tuple[str, str], int] = {}
         self._clock_ms = clock_ms or (lambda: int(_time.time() * 1000))
@@ -391,28 +403,32 @@ class BarBroadcaster:
             for st in starts:
                 if tv_bucket_bounds(st, tfx, sess)[1] <= floor:
                     continue
-                if self._rest_post_close_ended(su, k, st):
-                    continue      # the store's (see the block below)
                 b = self._derive(su, k, st)
                 if b is not None:
-                    out.append(b)
+                    out.append(self._mark(su, k, st, b))
             return out
 
-    # ⛔ AFTER THE REGULAR CLOSE, AN ENDED BUCKET BUILT FROM THE SEED'S REST MINUTES IS NEVER RE-SENT (2026-12-11).
-    # With extended hours on, 20-35% of chart switches after the close repainted ~0.2 s after the first paint: a
-    # just-ended post-market bar's volume (sometimes its price) jumped (META 60m 16:00 119,202 -> 286,780; GEV 15m 16:45
-    # 1,277 -> 11,588, 691.00 -> 691.76). The first paint is the store (the stream's own minute bars, saved as each
-    # ended); the second was this snapshot, built from the seed's read of the vendor's minute bars, which for a while
-    # carry late prints at the closing price that the vendor later withdraws: in 98 of 98 disagreeing bars the smaller
-    # number won, and the vendor's own minute bars read at 22:15 / 22:25 ET said META 16:00-16:59 = 119,222 and GEV
-    # 16:45-16:59 = 1,277, as the store did. So a (re)connect or post-seed snapshot leaves those buckets to the store and
-    # the settle. Untouched: regular hours, the developing bucket, and an ended bucket the stream built from its own
-    # AM / trades (a reconnect's lost late-AM correction is still re-sent). The same rule holds for the seed's own flush
-    # (`_flush`), which re-derives every bucket the seed touched, for a bucket the key never sent live (a developing
-    # bucket it was sending still goes out `final` when it closes).
+    # ⭐ AFTER THE REGULAR CLOSE, AN ENDED BUCKET BUILT FROM THE SEED'S REST MINUTES IS SENT MARKED `rest_post_close`
+    # (2026-12-11). With extended hours on, 20-35% of chart switches after the close repainted ~0.2 s after the first paint:
+    # a just-ended post-market bar's volume (sometimes its price) jumped (META 60m 16:00 119,202 -> 286,780; GEV 15m 16:45
+    # 1,277 -> 11,588, 691.00 -> 691.76). The first paint is the store (the stream's own minute bars, saved as each ended);
+    # the second was a snapshot / seed flush built from the seed's read of the vendor's minute bars, which for a while carry
+    # late prints at the closing price that the vendor later withdraws: in 98 of 98 disagreeing bars the smaller number won,
+    # and the vendor's own minute bars read at 22:15 / 22:25 ET said META 16:00-16:59 = 119,222 and GEV 16:45-16:59 =
+    # 1,277, as the store did. The server cannot tell that case from a GAP FILL (a reconnect's re-seed is how a client gets
+    # the minutes it missed), so it SAYS what the bar is and the client decides: a marked final is dropped where the chart
+    # already holds a final for that bucket (the store's), and applied where it holds none or a forming one. A reader that
+    # ignores the field behaves as before. Unmarked as ever: regular hours and the pre-market, the developing bucket, and an
+    # ended bucket the stream built from its own AM / trades.
+    def _mark(self, sym: str, k: str, start: int, bar: dict) -> dict:
+        """`bar` with `rest_post_close: True` where `_rest_post_close_ended` (and the mark is on); else `bar` itself."""
+        if self._mark_rpc and self._rest_post_close_ended(sym, k, start):
+            return {**bar, "rest_post_close": True}
+        return bar
+
     def _rest_post_close_ended(self, sym: str, k: str, start: int) -> bool:
-        """The bucket `start` of key `k` is never sent (caller holds _lock): it has ENDED (in the symbol's trade time),
-        lies in the post-market, and a minute of it holds a seed's REST bar rather than the stream's own (see above)."""
+        """(caller holds _lock) The bucket `start` of key `k` has ENDED (in the symbol's trade time), lies in the
+        post-market, and a minute of it holds a seed's REST bar rather than the stream's own (see above)."""
         tf, sess = _KEY_SPEC[k]
         end = tv_bucket_bounds(start, tf, sess)[1]
         hwm = self._hwm.get(sym)
@@ -1075,10 +1091,9 @@ class BarBroadcaster:
                 sent = self._last_sent.setdefault(key, {})
                 bars = []
                 for s in starts:
-                    if s not in sent and self._rest_post_close_ended(sym, k, s):
-                        continue      # a seed's re-derivation of an ENDED post-market bucket this key never sent live:
-                                      # the store's (`_rest_post_close_ended`); a bucket it was sending closes as ever
                     b = self._derive(sym, k, s)
+                    if b is not None:
+                        b = self._mark(sym, k, s, b)
                     if b is not None and sent.get(s) != b:
                         sent[s] = b
                         bars.append(b)

@@ -105,7 +105,7 @@ INT64_MAX = 2 ** 63 - 1
 MAX_OPAQUE_DEPTH = 6
 MAX_OPAQUE_NODES = 200_000
 
-_BAR_FIELDS = frozenset({"t", "o", "h", "l", "c", "v", "final", "trade_ts"})
+_BAR_FIELDS = frozenset({"t", "o", "h", "l", "c", "v", "final", "trade_ts", "rest_post_close"})
 _PRICE_FIELDS = frozenset({"price", "ts", "trade_ts", "volume"})
 
 
@@ -388,7 +388,7 @@ def _opaque_obj(x, what: str) -> dict:
 
 def _bar(x, final: bool, what: str = "bar") -> dict:
     b = _dict(x, what)
-    _exact_fields(b, ("t", "o", "h", "l", "c", "v"), ("final", "trade_ts"), what)
+    _exact_fields(b, ("t", "o", "h", "l", "c", "v"), ("final", "trade_ts", "rest_post_close"), what)
     _int(b["t"], f"{what}.t")
     for f in ("o", "h", "l", "c"):
         _num(b[f], f"{what}.{f}")
@@ -400,6 +400,12 @@ def _bar(x, final: bool, what: str = "bar") -> dict:
     out = {k: b[k] for k in ("t", "o", "h", "l", "c", "v")}
     if b.get("trade_ts") is not None:
         out["trade_ts"] = b["trade_ts"]
+    # (2026-12-11, additive) an ENDED post-market bucket the broadcaster built from a seed's REST minutes
+    # (bar_broadcaster `_rest_post_close_ended`): only ever `true`, absent otherwise
+    if "rest_post_close" in b:
+        if b["rest_post_close"] is not True:
+            _bad(f"{what}.rest_post_close must be true when present")
+        out["rest_post_close"] = True
     return out
 
 
