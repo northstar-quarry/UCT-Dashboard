@@ -948,3 +948,17 @@ def test_a_counted_colour_is_also_a_switch_the_source_must_choose():
     plan = {"parts": [{"part": "SAR dots", "kind": "marker", "colours": 2}]}
     assert pp.switch_findings("outputs: { d: { type: 'marker', color: '#ffffff' } }", plan)
     assert pp.switch_findings("c = up ? '#ffffff' : '#ff69b4'", plan) == []
+
+
+def test_a_round8_look_reaches_the_repair(conv, clean_env, model, vision_on, lane, monkeypatch):
+    monkeypatch.setattr(pc, "_render", lambda result, chart: None)          # no compare: the look alone decides
+    jagged = ("indicator({ name: 'J', pane: 'own', inputs: {}, data: [], symbols: [], timeframes: [], outputs: {"
+              " c: { type: 'line' } }, compute(bar) { return { c: bar.index % 2 ? bar.close + 50 : bar.close - 50 } } })")
+    smooth = jagged.replace("bar.index % 2 ? bar.close + 50 : bar.close - 50", "bar.index")
+    plan = {"parts": [{"part": "trend curve", "kind": "line", "smooth": True}], "not_held": []}
+    client = model([emits(DECLINE), js_writes(jagged, [{"part": "trend curve", "kind": "line", "drawn": True}]),
+                    js_writes(smooth, [{"part": "trend curve", "kind": "line", "drawn": True}])], plan=plan)
+    r = ask(conv, image=PICTURE)
+    names = [c["tools"][0]["name"] for c in client.calls]
+    assert names == [dc.TOOL_NAME, sjs.TOOL_NAME, sjs.TOOL_NAME], (names, r.get("gate"))
+    assert "is jagged or stepped" in str(client.calls[2]["messages"])

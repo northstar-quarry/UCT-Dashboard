@@ -1,0 +1,102 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "U1",
+   "mutant": "a part's colour count is never compared",
+   "file": "api/services/picture_compare.py",
+   "from": "        if have < min(want, 3):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_parts_colour_count_is_compared"
+  },
+  {
+   "id": "U2",
+   "mutant": "a run with no colours is compared anyway",
+   "file": "api/services/picture_compare.py",
+   "from": "    if not run.get(\"colours\"):\n        return []",
+   "to": "    if False:\n        return []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_parts_colour_count_is_compared"
+  },
+  {
+   "id": "U3",
+   "mutant": "markers of one part count only one output's colour",
+   "file": "api/services/picture_compare.py",
+   "from": "            have = len({str(v.get(\"color\")) for _, v in mine})",
+   "to": "            have = 1",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_parts_colour_count_is_compared"
+  },
+  {
+   "id": "U4",
+   "mutant": "a per-bar colour column is not counted",
+   "file": "api/services/picture_compare.py",
+   "from": "    seen = {v for v in col or [] if isinstance(v, (int, float)) and not isinstance(v, bool)}",
+   "to": "    seen = set()",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_each_outputs_distinct_colours"
+  },
+  {
+   "id": "U5",
+   "mutant": "a jagged series counts as smooth",
+   "file": "api/services/picture_compare.py",
+   "from": "        if flips > JAGGED_SHARE or still > STEPPED_SHARE:",
+   "to": "        if still > STEPPED_SHARE:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_smooth_curve_built_jagged"
+  },
+  {
+   "id": "U6",
+   "mutant": "a stepped series counts as smooth",
+   "file": "api/services/picture_compare.py",
+   "from": "        if flips > JAGGED_SHARE or still > STEPPED_SHARE:",
+   "to": "        if flips > JAGGED_SHARE:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_smooth_curve_built_jagged"
+  },
+  {
+   "id": "U7",
+   "mutant": "a heatmap or profile with empty rows passes",
+   "file": "api/services/picture_compare.py",
+   "from": "    if hi > lo and covered / (hi - lo) < BINNED_COVER:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_heatmap_or_profile_is_self_checked"
+  },
+  {
+   "id": "U8",
+   "mutant": "a heatmap or profile in one colour passes",
+   "file": "api/services/picture_compare.py",
+   "from": "    if len(colours) < RAMP_MIN_COLOURS:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_heatmap_or_profile_is_self_checked"
+  },
+  {
+   "id": "U9",
+   "mutant": "the looks run the build whatever the picture shows",
+   "file": "api/services/picture_compare.py",
+   "from": "        if not any(p.get(\"breaks\") or p.get(\"colours\") or p.get(\"smooth\") or p.get(\"kind\") in (\"heatmap\", \"profile\")\n                   for p in parts):\n            return []",
+   "to": "        if False:\n            return []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_looks_run_the_build_once"
+  },
+  {
+   "id": "U10",
+   "mutant": "the picture turn's look is the round-7 break check only",
+   "file": "api/services/definition_conversation.py",
+   "from": "            return _pc.look_findings(built, chart, picture.get(\"plan\"))",
+   "to": "            return _pc.break_findings(built, chart, picture.get(\"plan\"))",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_looks_go_to_the_one_repair or test_a_round8_look_reaches_the_repair"
+  },
+  {
+   "id": "U11",
+   "mutant": "the parts read keeps a colour count of one, or none at all",
+   "file": "api/services/picture_parts.py",
+   "from": "                if isinstance(n, int) and not isinstance(n, bool) and 2 <= n <= COLOURS_MAX:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_parts_read_counts_colours"
+  },
+  {
+   "id": "U12",
+   "mutant": "a counted colour is not a switch the source must choose",
+   "file": "api/services/picture_parts.py",
+   "from": "    switching = [p for p in parts or [] if isinstance(p, Mapping) and (p.get(\"switches\") or p.get(\"colours\"))]",
+   "to": "    switching = [p for p in parts or [] if isinstance(p, Mapping) and p.get(\"switches\")]",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_counted_colour_is_also_a_switch"
+  }
+ ]
+}
