@@ -206,9 +206,7 @@ def test_A2_the_overlays_own_guards_hold(store, monkeypatch, clock, sync_jobs):
     want, held = _ahead("W", FRI, monkeypatch, 20261113, 20261120)
     rows = [held[k] for k in sorted(held)]
     completed = lambda: bars_fetch._wm_completed_only("AAA", "W", rows, 20261127)   # noqa: E731
-    with monkeypatch.context() as m:
-        m.setattr(bars_fetch, "_wm_daily_source", lambda t, d=None: None)
-        assert completed() is None, "a daily that does not run into the present"
+    # (2026-12-11) a daily that does not run into the present no longer refuses COMPLETED periods: the C-rails below
     assert bars_fetch._wm_completed_only("AAA", "W", rows, None) is None
     bars_sqlite._conn().execute("DELETE FROM ohlcv WHERE ticker='AAA' AND tf='D' AND ts=20261111")       # a hole in one
     bars_sqlite._conn().commit()
@@ -216,3 +214,112 @@ def test_A2_the_overlays_own_guards_hold(store, monkeypatch, clock, sync_jobs):
     assert got[20261113] == held[20261113] and got[20261120][4] == pytest.approx(want[20261120]["c"])
     assert bars_fetch.wm_undo("AAA", "W")["restored"] == 1
     assert completed() is None, "an undone period is never served over again"
+
+
+# ── 2026-12-11: a COMPLETED period is rebuilt from the daily WITHOUT the live-daily gate (RVTY/AZO W 2026-11-27 first
+#    answered as their 11-23 daily row, DIVA M 2026-11 with 57,667 of 344,979 shares; each redrawn by the revalidation)
+
+DEC10 = date(2026, 12, 10)                               # a Thursday: the stored daily runs through it
+
+
+def _freeze_first_day(tf, key, first_day, sym="AAA"):
+    """The held row `key` frozen as EXACTLY its period's first daily row (the R2 merge never corrects it)."""
+    d = {x[0]: x for x in bars_sqlite.get_bars(sym, "D", 400)}[first_day]
+    k = str(key)
+    bars_sqlite.put_bars(sym, tf, [{"t": f"{k[:4]}-{k[4:6]}-{k[6:]}", "o": d[1], "h": d[2], "l": d[3], "c": d[4],
+                                    "v": d[5]}], date_tf=True)
+    return {x[0]: x for x in bars_sqlite.get_bars(sym, tf, 400)}[key]
+
+
+def _not_live(when):
+    """No live-daily source: in session for a name outside the snapshot, or after the close before the poll settled."""
+    from api.services import bars_live_store as bls
+    if when == "unsettled":
+        bls._state["daily_last_ok_wall"] = None
+
+
+WHENS = [("rth", (2026, 12, 10, 11, 0)), ("unsettled", (2026, 12, 10, 21, 0))]
+FROZEN = [("W", 20261127, 20261123), ("M", 20261101, 20261102)]
+
+
+@pytest.mark.parametrize("when, at", WHENS)
+@pytest.mark.parametrize("tf, key, first", FROZEN)
+def test_C1_a_frozen_first_day_completed_period_is_served_from_a_daily_that_is_not_live(
+        store, monkeypatch, clock, sync_jobs, when, at, tf, key, first):
+    clock(*at)
+    _not_live(when)
+    daily, derived, stored = _seed_through(tf, DEC10, monkeypatch)
+    want = {int(p["t"].replace("-", "")): p for p in derived}
+    frozen = _freeze_first_day(tf, key, first)
+    held = {x[0]: x for x in bars_sqlite.get_bars("AAA", tf, 400)}
+    tail = max(held)
+    assert bars_fetch._wm_daily_source("AAA", 20261210) is None, "NON-VACUITY: the daily is not a live source"
+    assert _overlay(tf) is None, "NON-VACUITY: the overlay is refused"
+    assert frozen[1:6] != pytest.approx(_of(want[key])), "NON-VACUITY: the held row is frozen"
+    got = _first_answer(tf)
+    assert got[key] == pytest.approx(_of(want[key])), "the completed period is the daily's in the FIRST answer"
+    assert got[tail] == pytest.approx(held[tail][1:6]), "the period in progress is not the daily's to change"
+    assert bars_fetch._needs_fresh(tail, tf, "AAA"), "it still revalidates"
+    now = {x[0]: x for x in bars_sqlite.get_bars("AAA", tf, 400)}
+    assert now[key][1:6] == pytest.approx(_of(want[key])), "written as the overlay writes it (undo-logged)"
+
+
+def test_C2_a_half_day_week_is_a_complete_week():
+    """Thanksgiving week 2026: 11-26 closed, 11-27 a 13:00 half day that IS a session (`_wm_period_rows_complete`)."""
+    assert bars_fetch._wm_period_sessions("W", 20261127, 20261210) == [20261123, 20261124, 20261125, 20261127]
+    rows = [(d,) for d in (20261123, 20261124, 20261125, 20261127)]
+    assert bars_fetch._wm_period_rows_complete("W", 20261127, rows, 20261210)
+    assert not bars_fetch._wm_period_rows_complete("W", 20261127, rows[:3], 20261210), "without the half day"
+    assert not bars_fetch._wm_period_rows_complete("W", 20261127, rows + [(20261126,)], 20261210), "the holiday"
+
+
+def test_C2_the_half_day_weeks_rebuilt_bar_holds_all_four_sessions(store, monkeypatch, clock, sync_jobs):
+    clock(2026, 12, 10, 11, 0)
+    daily, derived, stored = _seed_through("W", DEC10, monkeypatch)
+    _freeze_first_day("W", 20261127, 20261123)
+    rows = bars_sqlite.get_bars("AAA", "W", 400)
+    got = {r[0]: r for r in bars_fetch._wm_completed_only("AAA", "W", rows, 20261210)}
+    week = [d for d in daily if "2026-11-23" <= d["t"] <= "2026-11-27"]
+    assert [d["t"] for d in week] == ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-27"]
+    assert got[20261127][5] == sum(d["v"] for d in week) and got[20261127][4] == pytest.approx(week[-1]["c"])
+    assert got[20261127][2] == pytest.approx(max(d["h"] for d in week))
+
+
+@pytest.mark.parametrize("how", ["ahead-volume", "basis-up", "basis-down"])
+def test_C3_a_row_ahead_of_the_daily_or_on_another_basis_is_left_without_the_gate(store, monkeypatch, clock, sync_jobs,
+                                                                                  how):
+    clock(2026, 12, 10, 11, 0)
+    daily, derived, stored = _seed_through("W", DEC10, monkeypatch)
+    want = {int(p["t"].replace("-", "")): p for p in derived}
+    p = want[20261120]
+    if how == "ahead-volume":
+        row = {"o": p["o"], "h": p["h"], "l": p["l"], "c": p["c"], "v": int(p["v"]) + 999}
+    else:
+        f = 2.0 if how == "basis-up" else 0.5
+        row = {x: float(p[x]) * f for x in "ohlc"} | {"v": int(p["v"]) // 5}
+    bars_sqlite.put_bars("AAA", "W", [{"t": "2026-11-20", **row}], date_tf=True)
+    _freeze_first_day("W", 20261127, 20261123)                 # NON-VACUITY: the call does rebuild another week
+    held = {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}
+    assert bars_fetch._wm_daily_source("AAA", 20261210) is None
+    got = {r[0]: r for r in bars_fetch._wm_completed_only("AAA", "W", [held[k] for k in sorted(held)], 20261210)}
+    assert got[20261127][1:6] == pytest.approx(_of(want[20261127]))
+    assert got[20261120] == held[20261120]
+    assert {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261120] == held[20261120], "nor written"
+
+
+def test_C4_a_daily_that_stopped_inside_a_period_never_stands_in_for_it(store, monkeypatch, clock, sync_jobs):
+    """Without the live gate, a stored daily ending WEDNESDAY 11-25 holds every session of week 11-27 "through its
+    tail": the week would be rebuilt from three of its four sessions. Only periods that ended before the daily's own
+    tail's period are completed."""
+    clock(2026, 12, 10, 11, 0)
+    daily, derived, stored = _seed_through("W", date(2026, 11, 25), monkeypatch)
+    want = {int(p["t"].replace("-", "")): p for p in derived}
+    for k, base in ((20261204, 140.0), (20261211, 141.0)):          # the W table ran on past the daily
+        bars_sqlite.put_bars("AAA", "W", [{"t": f"{str(k)[:4]}-{str(k)[4:6]}-{str(k)[6:]}", "o": base, "h": base + 2,
+                                           "l": base - 2, "c": base + 1, "v": 5000}], date_tf=True)
+    frozen = _freeze_first_day("W", 20261127, 20261123)
+    _partialize("AAA", "W", 20261120)                               # NON-VACUITY: a week the daily ran past
+    held = {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}
+    got = {r[0]: r for r in bars_fetch._wm_completed_only("AAA", "W", [held[k] for k in sorted(held)], 20261125)}
+    assert got[20261120][1:6] == pytest.approx(_of(want[20261120]))
+    assert got[20261127] == frozen, "a week the daily holds only three sessions of"
