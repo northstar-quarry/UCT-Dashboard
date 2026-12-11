@@ -2174,7 +2174,7 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
         # that run is its first, so ``isnew`` is 1 there. The NEWEST bar stays BLANK,
         # closed or forming: the vendor's value there is its own ``ishistory``, which
         # our inputs cannot tell (RULING-0927, ``closedTable.json::_barstate``).
-        cols["isnew"] = [1.0 if i < last_i else None for i in range(n)]
+        cols["isnew"] = [None if i == last_i else 1.0 for i in range(n)]
 
     # THE UNIT GATE — before any accumulation, so the answer is all-or-nothing.
     # ⭐ A date-keyed DAILY bar passes it as its session's opening instant

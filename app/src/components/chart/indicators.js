@@ -2067,7 +2067,7 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
       // its first, so `isnew` is 1 there (barstate-full-spy-1d-closed-2026-09-10's tail). The
       // NEWEST bar stays BLANK, closed or forming: the vendor's value there is its own
       // `ishistory`, which our inputs cannot tell (RULING-0927, `closedTable.json::_barstate`).
-      cols.isnew[i] = i < lastI ? 1 : NA
+      cols.isnew[i] = i === lastI ? NA : 1
     }
   }
 

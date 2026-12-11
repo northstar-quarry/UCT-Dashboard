@@ -347,7 +347,8 @@ def test_ast_table_SPELLS_NO_TABLE_NAME_so_it_cannot_be_a_hand_copy():
     # (2026-11-22, e95 unit 2b) 151 -> 152: `refusedArm`, the leaf a refused knob arm stands as.
     # (2026-12-02, E1) 152 -> 155: `cummax`, `cummin` and `cumSince`, the window-free running extremes and the
     # anchored running total.
-    assert len(ast_table.bar_names()) == 155, len(ast_table.bar_names())
+    # (2026-12-11, RULING-ISNEW-CLOSED) 155 -> 156: the clock leaf `isnew`.
+    assert len(ast_table.bar_names()) == 156, len(ast_table.bar_names())
     # +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     # +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     # ⭐ 111 -> 137 (2026-09-02): the TWENTY-SIX Wave-1 screener columns promoted

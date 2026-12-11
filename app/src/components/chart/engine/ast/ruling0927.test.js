@@ -21,6 +21,7 @@ import { translatePine } from './pine.js'
 import { interpret } from './interpret.js'
 import { parseFormula } from './parse.js'
 import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers } from '../runtime/runtimeColumns.js'
+import { computeClock, BARSTATE_MODE_VENDOR } from '../../indicators.js'
 
 const REPO = path.resolve(process.cwd(), '..')
 const VENDOR = path.join(REPO, 'tests', 'fixtures', 'vendor')
@@ -82,6 +83,16 @@ describe('barstate.isnew: the captures fix history and leave the newest bar open
     // non-vacuity: the capture's history really is 1 and its newest bar is the 0 we withhold
     expect(want.slice(0, -1)).toEqual([1, 1, 1, 1])
     expect(tail[tail.length - 1][col]).toBe(0)
+  })
+
+  it('vendor barstate mode serves the same column: history 1, the newest bar blank at every instant', () => {
+    const bars = Array.from({ length: 4 }, (_, i) => ({ t: 1788442200 + i * 86400, o: 1, h: 2, l: 0, c: 1, v: 1 }))
+    for (const historical of [false, true]) {
+      for (const confirmed of [false, true]) {
+        const c = computeClock(bars, 'D', false, { mode: BARSTATE_MODE_VENDOR, confirmed, historical })
+        expect(Array.from(c.isnew, (x) => (Number.isNaN(x) ? null : x)), `${historical}/${confirmed}`).toEqual([1, 1, 1, null])
+      }
+    }
   })
 })
 

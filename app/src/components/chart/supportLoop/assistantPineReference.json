@@ -1634,10 +1634,10 @@
   "barstate.ishistory",
   "barstate.islast",
   "barstate.islastconfirmedhistory",
+  "barstate.isnew",
   "barstate.isrealtime"
  ],
  "refusedNames": [
-  "barstate.isnew",
   "syminfo.description"
  ],
  "outputs": [
