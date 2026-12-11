@@ -104,7 +104,7 @@ describe('a neighbour row not about to be shown keeps its view, not its depth', 
     hold.clear(); dHold.clear()
   })
 
-  it('NT4 back and forth at the deep rows' edge: the rows going in and out of `deep` are never trimmed', async () => {
+  it('NT4 back and forth at the edge of the deep rows: the rows going in and out of `deep` are never trimmed', async () => {
     const { registry, pf, keepRows, advance, afterMs } = await boot()
     const k = (s) => pf.keyFor(s, '5')
     for (const s of ['FAR', 'EDGE1', 'EDGE2']) registry.dispatch(k(s), full(rows5(DEEP)))
