@@ -603,6 +603,14 @@ describe('the facts beside a number', () => {
     expect(facts.find(f => f.k.includes('90 days')).v).toContain('unchanged')
     expect(expansionModel(estimate(2027, 1)).facts.some(f => f.k.includes('ago'))).toBe(false)
   })
+  it('sales that match the SEC filing say so, and EBITDA and net income estimates are listed', () => {
+    const v = (q, k) => expansionModel(q).facts.find(f => f.k === k)?.v
+    expect(v(quarter(2026, 3, { sales_checked: 'sec' }), 'Sales')).toBe('Match the SEC filing')
+    expect(v(quarter(2026, 3), 'Sales')).toBeUndefined()
+    const e = estimate(2027, 1, { ebitda_estimate: 2.5e9, net_income_estimate: 1.2e9 })
+    expect([v(e, 'EBITDA estimate'), v(e, 'Net income estimate')]).toEqual(['$2.50B', '$1.20B'])
+    expect(v(estimate(2027, 1), 'EBITDA estimate')).toBeUndefined()
+  })
   it('the filed EPS is named only where it differs from the one shown', () => {
     const gaap = q => expansionModel(q).facts.find(f => f.k === 'GAAP EPS')?.v
     expect(gaap(quarter(2026, 3, { eps_gaap: 1.9 }))).toBe('$1.90')

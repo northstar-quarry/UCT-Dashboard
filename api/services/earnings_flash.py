@@ -247,9 +247,9 @@ def tick(now: float | None = None) -> bool:
                 del m[sym]
                 changed = True
                 if q:
-                    _log.info("[earnings_flash] %s %s: newswire %s / %s, record %s / %s, %.0f min later", sym,
-                              e["q"]["label"], e["q"]["eps_actual"], e["q"]["revenue_actual"], q.get("eps_actual"),
-                              q.get("revenue_actual"), (now - e["at"]) / 60)
+                    print(f"[earnings_flash] {sym} {e['q']['label']}: newswire {e['q']['eps_actual']} / "
+                          f"{e['q']['revenue_actual']}, record {q.get('eps_actual')} / {q.get('revenue_actual')}, "
+                          f"{(now - e['at']) / 60:.0f} min later", flush=True)
         if changed:
             snap_store.put(_KIND, _KEY, m, KEEP_S)
         return changed

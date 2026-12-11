@@ -1,0 +1,132 @@
+"""The second source: each company's quarterly sales as it filed them with the SEC.
+
+EDGAR's XBRL "frames" answer one line item for one period for EVERY company at once, so the whole
+market is checked with a few dozen public-domain reads (licensing register T-83), none of them
+metered. Read in web's jobs process, ahead of the earnings pack; `earnings_intel` reads what is held.
+
+⛔ It confirms; it does not correct. A bank's or an insurer's headline sales are not its XBRL
+"revenues", and a spin-off's history is refiled, so a figure that differs is not thereby wrong. A
+quarter is marked only where the two agree.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from datetime import date, timedelta
+
+from api.services import fundamentals_snapshot_store as snap_store
+
+_log = logging.getLogger(__name__)
+
+_KIND = "earnings_sec_sales"         # symbol -> {"2026-09-30": [sales as filed, ...]}
+_DONE = "earnings_sec_done"          # "*" -> the day of the last whole read
+KEEP_DAYS = 120
+QUARTERS, RECENT = 13, 3             # three years once a week; the newest three quarters every night
+AGREE = 0.01                         # a figure is the same within a percent
+_NEAR_DAYS = 12                      # two sources' dates for one quarter's end
+
+TAGS = ("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
+        "RevenueFromContractWithCustomerIncludingAssessedTax", "RevenuesNetOfInterestExpense")
+_URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/{tag}/USD/{period}.json"
+
+
+def _frame(tag: str, period: str) -> list[dict]:
+    """One line item, one period, every filer; [] where nobody has filed it."""
+    from api.services.fundamentals_pit import sec_client
+    try:
+        return sec_client.get_json(_URL.format(tag=tag, period=period)).get("data") or []
+    except Exception as e:  # noqa: BLE001 -- a frame that cannot be read confirms nothing
+        _log.debug("SEC frame %s %s: %s", tag, period, e)
+        return []
+
+
+def _periods(today: date, count: int) -> tuple[list[str], list[str]]:
+    """(the last `count` finished calendar quarters, the years they touch), as EDGAR names them."""
+    y, q = today.year, (today.month - 1) // 3 + 1
+    quarters = []
+    for _ in range(count):
+        y, q = (y, q - 1) if q > 1 else (y - 1, 4)
+        quarters.append(f"CY{y}Q{q}")
+    return quarters, sorted({p[:6] for p in quarters}, reverse=True)
+
+
+def _days(a: str, b: str) -> int:
+    return (date.fromisoformat(b) - date.fromisoformat(a)).days
+
+
+def quarters_of(rows: list[dict]) -> dict[int, dict[str, float]]:
+    """{company: {quarter end: sales}} from one tag's frames. A fourth quarter is hardly ever filed
+    on its own: it is the year less the three quarters inside it."""
+    out: dict = {}
+    years = []
+    for r in rows:
+        try:
+            cik, start, end, v = int(r["cik"]), r["start"], r["end"], float(r["val"])
+            n = _days(start, end)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 75 <= n <= 110:
+            out.setdefault(cik, {})[end] = v
+        elif 340 <= n <= 380:
+            years.append((cik, start, end, v))
+    for cik, start, end, v in years:
+        inside = {e: x for e, x in out.get(cik, {}).items() if start < e < end and _days(e, end) > 60}
+        if len(inside) == 3 and not any(abs(_days(e, end)) <= _NEAR_DAYS for e in out[cik]):
+            out[cik][end] = v - sum(inside.values())
+    return out
+
+
+def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
+    """Read the frames and keep each company's. The whole three years weekly, else the newest quarters."""
+    today = today or date.today()
+    done = snap_store.get(_DONE, "*")
+    if done and done[1] < 20 * 3600:
+        return {"skipped": True}
+    whole = not done or done[0].get("whole", "") <= (today - timedelta(days=7)).isoformat()
+    quarters, years = _periods(today, QUARTERS)
+    if not whole:
+        # The year is needed for its fourth quarter, and its other three with it.
+        quarters, years = quarters[:RECENT + 2], years[:2]
+    if tickers is None:
+        from api.services.fundamentals_pit import sec_client
+        tickers = sec_client.company_tickers()
+    by_cik: dict = {}
+    for tag in TAGS:
+        rows = [r for p in quarters + years for r in frame(tag, p)]
+        for cik, ends in quarters_of(rows).items():
+            for end, v in ends.items():
+                vals = by_cik.setdefault(cik, {}).setdefault(end, [])
+                if v not in vals:
+                    vals.append(v)
+    if len(by_cik) < 1000:
+        return {"companies": len(by_cik), "kept": False}      # the SEC did not answer: hold what we have
+    n = 0
+    floor = (today - timedelta(days=4 * 366)).isoformat()
+    for sym, cik in tickers.items():
+        new = by_cik.get(int(cik))
+        if not new:
+            continue
+        held = snap_store.get(_KIND, sym)
+        old = held[0] if held else {}
+        merged = {e: v for e, v in {**old, **new}.items() if e >= floor}
+        if merged and (merged != old or held[1] > 30 * 86400):
+            snap_store.put(_KIND, sym, merged, KEEP_DAYS * 86400)
+            n += 1
+    snap_store.put(_DONE, "*", {"whole": today.isoformat() if whole else done[0].get("whole", "")}, KEEP_DAYS * 86400)
+    return {"companies": len(by_cik), "kept": True, "changed": n, "whole": whole}
+
+
+def mark(sym: str, quarters: list) -> None:
+    """`sales_checked: "sec"` on every quarter whose sales are the figure the company filed."""
+    held = snap_store.get(_KIND, sym)
+    ends = held[0] if held and isinstance(held[0], dict) else {}
+    if not ends:
+        return
+    for q in quarters:
+        rev, end = q.get("revenue_actual"), str(q.get("period_end") or "")[:10]
+        if not rev or len(end) < 10:
+            continue
+        for e, vals in ends.items():
+            if abs(_days(e, end)) <= _NEAR_DAYS and any(v and abs(rev / v - 1) <= AGREE for v in vals):
+                q["sales_checked"] = "sec"
+                break

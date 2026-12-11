@@ -201,17 +201,36 @@ def test_the_leaders_lists_are_read():
 
 def test_an_unfinished_night_goes_straight_on_and_a_finished_one_is_marked(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    due, waits = [ep.PASS_MAX + 1, ep.PASS_MAX], []
-    monkeypatch.setattr(ep, "run_night", lambda: {"due": due.pop(0)})
+    # Already done today, of the old kind of record: not finished.
+    (tmp_path / ".earnings_pack_day").write_text(f"{ep.datetime.now(ep._ET).date().isoformat()} old")
+    left, waits = [1, 1, 0], []
+    monkeypatch.setattr(ep, "_check_sources", lambda: None)
+
+    def night():
+        ep._status["left"] = left.pop(0)
+        if len(left) == 1:
+            raise ep.EarningsPackError("too small")       # refused part-way through a rebuild: goes on
+        return {}
+    monkeypatch.setattr(ep, "run_night", night)
 
     def sleep(s):
         waits.append(s)
-        if len(waits) == 3:
+        if len(waits) == 5:
             raise SystemExit
     monkeypatch.setattr(ep.time, "sleep", sleep)
     with pytest.raises(SystemExit):
-        ep._loop()
-    assert waits[1] < 60 and waits[2] == ep._POLL_S and (tmp_path / ".earnings_pack_day").exists()
+        ep._loop()                                        # the fifth: marked, so not run again
+    assert waits[1:] == [5, 5, ep._POLL_S, ep._POLL_S]
+    assert (tmp_path / ".earnings_pack_day").read_text().endswith(ei._KIND)
+
+
+def test_a_pass_stops_when_its_time_is_up(disk, monkeypatch):
+    clock = iter(range(0, 9000, 200))
+    monkeypatch.setattr(ep.time, "monotonic", lambda: next(clock))
+    built = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
+    r = ep.refresh_records([f"N{i}" for i in range(9)], today=TODAY, sleep=lambda s: None)
+    assert len(built) == ep.PASS_S // 200 and r["left"] == 9 - len(built)
 
 
 def test_a_pass_stops_at_its_limit(disk, monkeypatch):
@@ -219,7 +238,7 @@ def test_a_pass_stops_at_its_limit(disk, monkeypatch):
     built = []
     monkeypatch.setattr(ei, "refresh_earnings", lambda s: built.append(s) or {"ok": 1})
     r = ep.refresh_records([f"N{i}" for i in range(9)], today=TODAY, sleep=lambda s: None)
-    assert len(built) == 3 and r["due"] == 9
+    assert len(built) == 3 and r["due"] == 9 and r["left"] == 6
 
 
 def test_a_company_with_nothing_is_asked_again_tomorrow_then_less_often(disk, monkeypatch):

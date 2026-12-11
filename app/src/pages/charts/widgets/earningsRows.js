@@ -495,6 +495,8 @@ export function expansionModel(q, ccy = null) {
     spread('rev', 'Revenue', q.revenue_low, q.revenue_high, q.revenue_analysts, salesIn)
     const ends = fmtDateLong(q.period_end)
     const facts = ends ? [{ k: 'Period ends', v: ends }] : []
+    if (q.ebitda_estimate != null) facts.push({ k: 'EBITDA estimate', v: salesIn(q.ebitda_estimate, ccy) })
+    if (q.net_income_estimate != null) facts.push({ k: 'Net income estimate', v: salesIn(q.net_income_estimate, ccy) })
     for (const [k, was] of [['EPS estimate 30 days ago', q.eps_30d], ['EPS estimate 90 days ago', q.eps_90d]]) {
       if (was == null) continue
       const pct = was ? (q.eps_estimate - was) / Math.abs(was) * 100 : null
@@ -526,6 +528,7 @@ export function expansionModel(q, ccy = null) {
   if (ended) facts.push({ k: 'Period ended', v: ended })
   const reported = fmtDateLong(q.report_date)
   if (reported) facts.push({ k: 'Reported', v: reported })
+  if (q.sales_checked === 'sec') facts.push({ k: 'Sales', v: 'Match the SEC filing' })
 
   const notes = []
   if (q.preliminary) {

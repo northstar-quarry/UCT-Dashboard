@@ -457,6 +457,12 @@ export default function DockEarnings({ sym }) {
                         ? 'Available — surprise calculated where the accounting basis matches'
                         : 'Not available for this security, so no surprise is shown'}
                     </span>
+                    {meta.sales_checked > 0 && <>
+                      <span className={styles.finProvK}>Checked</span>
+                      <span className={styles.finProvV}>
+                        {`Sales match the company's SEC filings in ${meta.sales_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
                     <span className={styles.finProvK}>Fiscal calendar</span>
                     <span className={styles.finProvV}>
                       {cal.known

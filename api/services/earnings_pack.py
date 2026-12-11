@@ -57,6 +57,7 @@ def _int_env(name: str, default: int) -> int:
 
 
 PASS_MAX = _int_env("EARNINGS_PACK_PASS_MAX", 300)
+PASS_S = _int_env("EARNINGS_PACK_PASS_S", 420)
 PACE_S = _int_env("EARNINGS_PACK_PACE_MS", 1200) / 1000.0
 SHED_WAIT_S = 15
 MIN_COMPANIES = _int_env("EARNINGS_PACK_MIN", 200)
@@ -317,7 +318,10 @@ def refresh_records(syms: list[str], *, today: date | None = None, sleep=time.sl
     first = _first()
     due = sorted((p, s not in first, s) for s in syms for p in [_due(s, today)] if p is not None)
     done = empty = 0
+    began = time.monotonic()
     for *_, sym in due[:PASS_MAX]:
+        if time.monotonic() - began > PASS_S:
+            break                         # a deploy restarts web every half hour or so: publish before one can
         shed = fh_budget_denied_total()
         fresh = ei.refresh_earnings(sym)
         if fh_budget_denied_total() > shed:
@@ -331,7 +335,7 @@ def refresh_records(syms: list[str], *, today: date | None = None, sleep=time.sl
         else:
             done += 1
         sleep(PACE_S)
-    return {"due": len(due), "built": done, "empty": empty}
+    return {"due": len(due), "built": done, "empty": empty, "left": len(due) - done - empty}
 
 
 def collect(syms: list[str], bad: dict):
@@ -366,12 +370,24 @@ def status() -> dict:
 def run_night() -> dict:
     syms = universe()
     r = refresh_records(syms)
+    _status["left"] = r["left"]
     bad: dict = {}
     m = publish(build(collect(syms, bad)))
     out = {**r, "companies": m["companies"], "version": m["version"], "flagged": len(bad),
            "flagged_sample": {s: w[:2] for s, w in list(bad.items())[:20]}}
-    _log.info("[earnings_pack] %s", out)
+    print(f"[earnings_pack] {out}", flush=True)   # the jobs process has no INFO log
     return out
+
+
+def _check_sources() -> None:
+    """The SEC's figures, ahead of the records that are checked against them. Once a day."""
+    try:
+        from api.services import earnings_sec
+        r = earnings_sec.refresh()
+        if not r.get("skipped"):
+            print(f"[earnings_sec] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_sec] %s", e)
 
 
 def _marker() -> str:
@@ -379,9 +395,11 @@ def _marker() -> str:
 
 
 def _loop() -> None:
+    from api.services import earnings_intel as ei
     time.sleep(120)
     while True:
         wait = _POLL_S
+        _status["left"] = 0
         try:
             now = datetime.now(_ET)
             try:
@@ -389,17 +407,17 @@ def _loop() -> None:
                     last = f.read().strip()
             except OSError:
                 last = ""
-            # The first pack ever does not wait for the evening.
-            if (now.hour * 60 + now.minute >= _START_MIN and last != now.date().isoformat()) or not last:
+            # The first pack, and the first of a new kind of record, do not wait for the evening.
+            day, _, kind = last.partition(" ")
+            if (now.hour * 60 + now.minute >= _START_MIN and day != now.date().isoformat()) or kind != ei._KIND:
                 _status["running"] = True
+                _check_sources()
                 _status["last"] = run_night()
                 _status["error"] = None
                 # While companies are still due the marker stays off, and the next pass starts at once.
-                if _status["last"]["due"] > PASS_MAX:
-                    wait = 5
-                else:
+                if _status["left"] <= 0:
                     with open(_marker(), "w", encoding="utf-8") as f:
-                        f.write(now.date().isoformat())
+                        f.write(f"{now.date().isoformat()} {ei._KIND}")
         except EarningsPackError as e:
             _status["error"] = str(e)
             _log.warning("[earnings_pack] not published: %s", e)
@@ -408,7 +426,8 @@ def _loop() -> None:
             _log.exception("[earnings_pack] night failed")
         finally:
             _status["running"] = False
-        time.sleep(wait)
+        # A pack refused as too small part-way through a rebuild is still a rebuild to get on with.
+        time.sleep(5 if _status["left"] > 0 else wait)
 
 
 def start_in_jobs() -> None:
@@ -417,4 +436,4 @@ def start_in_jobs() -> None:
         return
     from api.services import bars_cpu_pin as _cpu_pin
     threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="earnings-pack").start()
-    _log.info("[earnings_pack] started")
+    print("[earnings_pack] started", flush=True)
