@@ -103,7 +103,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { serverV2LayoutRefs } from './agentClient'
+import { serverV2LayoutRefs, settleTurns } from './agentClient'
 import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverV2Fastpath, serverPlanRepair, serverRailRepair, serverRevertException, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner, gateLeftOut } from './steps'
 import { v2Yields, v2KeepsKind } from './v2FastpathYield'
@@ -961,6 +961,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     lockRef.current = false
     for (const e of lateUndoRef.current.splice(0)) undoRef.current = atCommitOrder(undoRef.current, e)
     setBusy(false)
+    // T-002: the request is DONE (every reroute, repair and rail challenge of its message has run): a chat the server asked to
+    // name once its turn settled is named now — fire and forget, never awaited, so nothing the member waits on is held up
+    settleTurns()
   }, [])
   // (M1: `entry` names the click's ledger row — undo / approve / choice / openChart)
   const accountPushRef = useRef(null)          // M1 PR3: push (declared below), for a click's accounting item

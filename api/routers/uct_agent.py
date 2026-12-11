@@ -850,11 +850,15 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
     # ⭐ LATENCY: the chat's name and the telemetry row are written AFTER the reply is sent (background
     # tasks, in order); the transcript row above stays before it — the next turn's history needs it.
     title = out.get("title")
+    name_after_settle = False
     if title and nameable and title != nameable and title != (info or {}).get("title"):
         background.add_task(_set_title, uid, cid, title)
     elif nameable == NO_TITLE_YET and not env.get("need_groups"):
-        # Still unnamed and the turn gave no name: one small naming call after the reply is sent.
-        background.add_task(_name_unnamed, uid, cid, request_id, clock)
+        # Still unnamed and the turn gave no name: ONE small naming call — but only once the turn SETTLES (T-002). The naming
+        # call is one of this request's calls (the ceiling is not raised), and the browser may still reroute this same
+        # request (a repair, a rail challenge): named now, it would take the call the reroute needs. The reply asks the
+        # browser to say when the message is done (/api/agent/settle), and the chat is named then.
+        name_after_settle = True
     background.add_task(store.record_telemetry, uid, cid, {
         # routing in the existing columns: path model | routed | reroute; disposition need_groups
         "path": "reroute" if body.reroute else ("routed" if body.routing else "model"),
@@ -875,7 +879,8 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
             "usage": {**{k: usage.get(k) for k in ("model", "input_tokens", "output_tokens", "cost_usd",
                                                    "latency_ms", "research_calls", "citations", "model_calls",
                                                    "cache_read_tokens", "cache_write_tokens")},
-                      "stages": stages}}
+                      "stages": stages},
+            **({"nameAfterSettle": True} if name_after_settle else {})}
 
 
 def _speed_fields(usage: dict) -> dict:
@@ -914,6 +919,36 @@ def _name_unnamed(uid: int, cid: str, request_id: int | None = None, clock=None)
             store.set_auto_title(uid, cid, title)
     except Exception:  # noqa: BLE001 -- naming is a nicety; the chat keeps its first-message name
         log.exception("[uct-agent] background naming failed")
+
+
+class SettleIn(BaseModel):
+    conversationId: str = Field(..., min_length=1, max_length=64)
+
+
+@router.post("/api/agent/settle")
+def agent_settle(body: SettleIn, background: BackgroundTasks, user: dict = Depends(require_admin_dark)):
+    """T-002: the browser says a message is DONE — every reroute / repair / rail challenge of it has run (useAgent send()'s
+    end, never awaited). A chat still on its first-message name is named NOW, in the background, by ONE small call of that
+    settled request (budget.request_of_conversation: its call ceiling, never raised). Everything is re-read here, never taken
+    from the browser: a chat the member or the Agent has named, a headline's chat, or one with no request left open in it is
+    not named. Named once: the store records the name, and a second settle of the same request finds it named (or, racing,
+    finds the request's calls spent)."""
+    from api.services.uct_agent import budget, news, store
+    uid, cid = user["id"], body.conversationId
+    try:
+        info = store.title_info(uid, cid)
+        if not info or info.get("source") is not None:
+            return {"naming": False}
+        if news.conversation_headline(store.get_turns(uid, cid) or []):
+            return {"naming": False}                    # a headline's chat keeps its "News: …" name
+        request_id = budget.request_of_conversation(uid, cid)
+    except Exception:  # noqa: BLE001 -- naming is a nicety; a settle never fails the member
+        log.exception("[uct-agent] settle could not read the chat")
+        return {"naming": False}
+    if request_id is None:
+        return {"naming": False}
+    background.add_task(_name_unnamed, uid, cid, request_id, None)
+    return {"naming": True}
 
 
 @router.get("/api/agent/budget")

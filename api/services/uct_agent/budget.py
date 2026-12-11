@@ -306,6 +306,16 @@ def latest_request(user_id: Any, within_s: int = REROUTE_WINDOW_S) -> int | None
     return int(row[0]) if row else None
 
 
+def request_of_conversation(user_id: Any, conversation_id: str, within_s: int = REROUTE_WINDOW_S) -> int | None:
+    """The member's newest request IN THIS CHAT still open for follow-up work (REROUTE_WINDOW_S), or None: the request a
+    settled turn's chat-naming call belongs to (router /api/agent/settle), under that request's call ceiling."""
+    with contextlib.closing(_connect()) as c:
+        row = c.execute("SELECT id FROM agent_requests WHERE user_id = ? AND conversation_id = ? AND created_at >= ?"
+                        " ORDER BY id DESC LIMIT 1",
+                        (str(user_id), str(conversation_id), int(time.time()) - int(within_s))).fetchone()
+    return int(row[0]) if row else None
+
+
 def attach_conversation(request_id: int, conversation_id: str) -> None:
     """A new chat's id is known only after the request opened; record it so a reroute finds it."""
     with contextlib.closing(_connect()) as c:
