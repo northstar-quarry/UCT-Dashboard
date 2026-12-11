@@ -143,6 +143,9 @@ function Detail({ q, ccy, sym }) {
   const filings = (docs?.filings || []).filter(f => f.direct !== false)
   const release = filings.find(f => (f.form || '').startsWith('8-K'))
   const others = filings.filter(f => f !== release)
+  // This quarter's own results release, found by its report date (earnings_press.py).
+  const own = typeof q?.press_release_url === 'string' && q.press_release_url.startsWith('https://www.sec.gov/')
+    ? q.press_release_url : null
 
   return (
     <div className={styles.etDetail}>
@@ -196,9 +199,14 @@ function Detail({ q, ccy, sym }) {
 
       {model.notes.map((n, i) => <p key={i} className={styles.etNote}>{n}</p>)}
 
+      {own && (
+        <a className={styles.etPrimaryDoc} href={own} target="_blank" rel="noreferrer">
+          Open this quarter&apos;s press release →
+        </a>
+      )}
       {filings.length > 0 && (
         <>
-          {release && (
+          {release && !own && (
             <a className={styles.etPrimaryDoc} href={release.url} target="_blank" rel="noreferrer">
               Open earnings report →
             </a>
@@ -488,6 +496,12 @@ export default function DockEarnings({ sym }) {
                         ? 'Available — surprise calculated where the accounting basis matches'
                         : 'Not available for this security, so no surprise is shown'}
                     </span>
+                    {meta.eps_checked > 0 && <>
+                      <span className={styles.finProvK}>Releases</span>
+                      <span className={styles.finProvV}>
+                        {`EPS matches the company's own press release in ${meta.eps_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
                     {meta.sales_checked > 0 && <>
                       <span className={styles.finProvK}>Checked</span>
                       <span className={styles.finProvV}>

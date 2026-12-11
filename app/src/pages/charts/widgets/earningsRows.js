@@ -591,6 +591,9 @@ export function expansionModel(q, ccy = null) {
   const reported = fmtDateLong(q.report_date)
   if (reported) facts.push({ k: 'Reported', v: reported })
   if (q.sales_checked === 'sec') facts.push({ k: 'Sales', v: 'Match the SEC filing' })
+  if (q.sales_checked === 'press_release') facts.push({ k: 'Sales', v: "Match the company's press release" })
+  if (q.eps_checked === 'press_release') facts.push({ k: 'EPS', v: "Matches the company's press release" })
+  else if (q.eps_gaap_checked === 'press_release') facts.push({ k: 'GAAP EPS', v: "Matches the company's press release" })
 
   const notes = []
   if (q.preliminary) {

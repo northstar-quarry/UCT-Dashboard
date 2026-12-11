@@ -612,6 +612,11 @@ describe('the facts beside a number', () => {
   it('sales that match the SEC filing say so, and EBITDA and net income estimates are listed', () => {
     const v = (q, k) => expansionModel(q).facts.find(f => f.k === k)?.v
     expect(v(quarter(2026, 3, { sales_checked: 'sec' }), 'Sales')).toBe('Match the SEC filing')
+    expect(v(quarter(2026, 3, { sales_checked: 'press_release' }), 'Sales')).toBe("Match the company's press release")
+    expect(v(quarter(2026, 3, { eps_checked: 'press_release' }), 'EPS')).toBe("Matches the company's press release")
+    expect(v(quarter(2026, 3, { eps_gaap_checked: 'press_release' }), 'GAAP EPS')).toBe("Matches the company's press release")
+    expect(v(quarter(2026, 3, { eps_checked: 'press_release', eps_gaap_checked: 'press_release' }), 'GAAP EPS')).toBeUndefined()
+    expect(v(quarter(2026, 3, {}), 'EPS')).toBeUndefined()
     expect(v(quarter(2026, 3), 'Sales')).toBeUndefined()
     const e = estimate(2027, 1, { ebitda_estimate: 2.5e9, net_income_estimate: 1.2e9 })
     expect([v(e, 'EBITDA estimate'), v(e, 'Net income estimate')]).toEqual(['$2.50B', '$1.20B'])

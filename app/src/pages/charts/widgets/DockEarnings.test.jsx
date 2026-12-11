@@ -433,3 +433,33 @@ describe('copy and download', () => {
     expect((await blob.text()).split('\n')[0].endsWith(',Currency')).toBe(true)
   })
 })
+
+
+describe("this quarter's own press release", () => {
+  const open = async () => {
+    render(<DockEarnings sym="MU" />)
+    fireEvent.click(await screen.findByText('FY2026 Q3'))
+  }
+
+  it('links the release found for the quarter, in place of the latest 8-K', async () => {
+    mockApi({
+      intel: payload({ quarters: [quarter(2026, 3, { press_release_url: 'https://www.sec.gov/Archives/x/ex991.htm' })] }),
+      filings: { filings: [{ form: '8-K', url: 'https://www.sec.gov/latest.htm' }] },
+    })
+    await open()
+    const a = await screen.findByRole('link', { name: /this quarter.s press release/ })
+    expect(a.getAttribute('href')).toBe('https://www.sec.gov/Archives/x/ex991.htm')
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => String(u).includes('/api/filings/'))).toBe(true))
+    expect(screen.queryByRole('link', { name: /Open earnings report/ })).toBeNull()
+  })
+
+  it('links nothing it cannot vouch for', async () => {
+    mockApi({
+      intel: payload({ quarters: [quarter(2026, 3, { press_release_url: 'https://example.com/x.htm' })] }),
+      filings: { filings: [{ form: '8-K', url: 'https://www.sec.gov/latest.htm' }] },
+    })
+    await open()
+    await screen.findByRole('link', { name: /Open earnings report/ })
+    expect(screen.queryByRole('link', { name: /this quarter.s press release/ })).toBeNull()
+  })
+})
