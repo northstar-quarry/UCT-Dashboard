@@ -124,7 +124,8 @@ def test_the_pack_carries_three_years():
     assert ep.decode(json.loads(t["t"]["AAA"]), t["strings"])["quarters"] == qs[:12]
 
 
-def test_the_record_carries_all_of_it(monkeypatch):
+@pytest.mark.parametrize("scaled", [False, True])
+def test_the_record_carries_all_of_it(monkeypatch, scaled):
     """Through `_build`, so nothing above is built and left unplugged."""
     from datetime import date
 
@@ -137,6 +138,11 @@ def test_the_record_carries_all_of_it(monkeypatch):
     from api.services import earnings_sec
     monkeypatch.setattr(earnings_sec, "mark", lambda s, qs: qs[0].update(sales_checked="sec"))
     monkeypatch.setattr(earnings_sec, "repair", lambda s, qs: qs[0].update(revenue_actual=105.0))
+    read = []
+    monkeypatch.setattr(earnings_sec, "slips", lambda s, qs, filed: (read.append(filed), qs[1].update(revenue_actual=110.0)))
+    if scaled:                    # converted into dollars: no filing is read, the slips are still looked for
+        monkeypatch.setattr(ei, "_history_scale", lambda *a: {"rev": 32.0, "eps": 32.0})
+        monkeypatch.setattr(ei, "_foreign_enough", lambda *a: True)
     monkeypatch.setattr(financial_statements, "get_statements", lambda s: {
         "income": {"annual": [filed(f"{yr}-12-31", 400.0, operating_income=100.0) for yr in range(y - 1, y - 6, -1)],
                    "quarterly": [filed(e, 100.0, operating_income=30.0) for e in ends]},
@@ -160,6 +166,9 @@ def test_the_record_carries_all_of_it(monkeypatch):
     monkeypatch.setattr(earnings_reaction, "reaction_for", lambda s, qs: seen.append(len(qs)))
     monkeypatch.setattr(earnings_table, "_next_report_date", lambda s: None)
     out = ei._build("AAA")
+    assert read == [not scaled]
+    if scaled:
+        return
     assert len(out["quarters"]) == 20
     basis = [q["eps_basis"] for q in out["quarters"]]
     assert basis.count("gaap_diluted") == 1 and basis[18] == "gaap_diluted"   # the misplaced one: the filing's instead
@@ -170,5 +179,6 @@ def test_the_record_carries_all_of_it(monkeypatch):
     assert out["summary"]["sales_cagr_3y_pct"] == 0.0
     assert out["quarters"][0]["sales_checked"] == "sec" and out["meta"]["sales_checked"] == 1
     assert out["quarters"][0]["revenue_actual"] == 105.0 and out["quarters"][0]["rev_yoy_pct"] == 5.0  # repaired before growth
+    assert out["quarters"][1]["revenue_actual"] == 110.0 and out["quarters"][1]["rev_yoy_pct"] == 10.0  # slips too
     assert out["estimates"][0]["ebitda_estimate"] == 44.0
     assert split == [20]

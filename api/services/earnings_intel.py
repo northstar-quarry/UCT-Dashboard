@@ -1049,6 +1049,11 @@ def _build(sym: str) -> dict:
             earnings_sec.repair(sym, ordered)
         except Exception as e:  # noqa: BLE001 -- a repair is an extra
             _log.debug("SEC repair failed for %s: %s", sym, e)
+    try:                          # a quarter tenfold off both neighbours is a unit slip (before growth)
+        from api.services import earnings_sec
+        earnings_sec.slips(sym, ordered, filed=not scale)
+    except Exception as e:  # noqa: BLE001 -- a repair is an extra
+        _log.debug("unit-slip check failed for %s: %s", sym, e)
     for q in quarters:
         q["label"] = fiscal_label(q.get("fiscal_year"), q.get("fiscal_quarter"))
 

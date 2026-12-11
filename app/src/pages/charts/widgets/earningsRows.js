@@ -553,6 +553,9 @@ export function expansionModel(q, ccy = null) {
   if (q.eps_surprise_note === 'near_zero_estimate') {
     notes.push('The EPS consensus was close to zero, so the surprise is shown as an absolute amount — a percentage would overstate a few cents.')
   }
+  if (q.revenue_note === 'feed_unit_slip') {
+    notes.push('The data feed gave sales a hundred times the quarters on either side, a unit error, so no sales figure is shown.')
+  }
   if (q.eps_yoy_note === 'loss_narrowing' || q.eps_yoy_note === 'loss_widening') {
     notes.push('EPS was negative in both this quarter and the year-ago quarter, so the change compares the size of the losses.')
   }

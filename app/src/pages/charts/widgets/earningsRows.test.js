@@ -522,6 +522,12 @@ describe('row expansion — a comparison, not a restatement', () => {
     expect(m.notes.join(' ')).toMatch(/negative in both/)
   })
 
+  it('says why a sales figure the feed got wrong by a unit is blank', () => {
+    const m = expansionModel(quarter(2026, 3, { revenue_actual: null, revenue_note: 'feed_unit_slip' }))
+    expect(m.notes.join(' ')).toMatch(/unit error/)
+    expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/unit error/)
+  })
+
   it('handles a quarter with nothing to expand into', () => {
     const m = expansionModel({ fiscal_year: 2026, fiscal_quarter: 3 })
     expect(m.groups).toEqual([])
