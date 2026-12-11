@@ -103,10 +103,52 @@ class Verdict:
     seconds: float = 0.0
     #: (2026-12-10, plan step 4) what the run DREW, for `door_check` / `door_describe` (`run_record`); empty when not run
     record: Dict[str, Any] = field(default_factory=dict)
+    #: (2026-12-10) WHY it did not run ('' when it ran): counted (`SKIPS`), logged and put in each lane's trace, so a
+    #: skip is never silent (the rig's empty bar store skipped every check for a week, unseen)
+    skipped: str = ""
 
     @property
     def ok(self) -> bool:
         return self.ran and not self.findings
+
+
+#: ⭐⭐ (2026-12-10) every skip, by reason, since this process started (`skips()`). A reason is a short code: `off`,
+#: `no-chart`, `no-engine`, `few-bars`, `declares-reads`, `edit-unsent`, `engine:<the engine's own skip>`, `error`.
+SKIPS: Dict[str, int] = {}
+
+
+def _skip(v: Verdict, reason: str, detail: str = "") -> Verdict:
+    """``v``, marked as not run for ``reason``: counted and logged once. Never raises."""
+    v.skipped = reason
+    SKIPS[reason] = SKIPS.get(reason, 0) + 1
+    logger.info("[self-verify] skipped: %s%s", reason, f" ({detail})" if detail else "")
+    return v
+
+
+def skips() -> Dict[str, int]:
+    """The skips counted so far, by reason."""
+    return dict(SKIPS)
+
+
+#: ⭐⭐ (2026-12-10) the engine's skip codes that mean THE CHART'S OWN RUN STOPPED WITH AN ERROR on these bars (host lane:
+#: `doorVerifyEntry.columnsOf`; runtime lane: `doorVerifyDrawings.runtimeAnswer`). Every lane says it as ONE finding,
+#: `runtime-error`, which the lane's existing one repair then carries back to its model: never a silent skip.
+COMPUTE_THREW = ("compute-threw", "runtime:compute-threw")
+
+
+def _threw(v: Verdict, why: Any, started: float) -> Verdict:
+    """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
+    why = str(why or "").strip()[:200]
+    v.findings = [Finding("runtime-error", "", "it stops with an error on these bars" + (f" ({why})" if why else ""))]
+    v.ran = True
+    v.seconds = round(time.monotonic() - started, 4)
+    return v
+
+
+def trace_skip(trace: Any, verdict: Any) -> None:
+    """Put a verdict's skip reason in a lane's trace (``verify_skipped``). Never raises."""
+    if isinstance(trace, dict) and isinstance(verdict, Verdict) and not verdict.ran and verdict.skipped:
+        trace["verify_skipped"] = verdict.skipped
 
 
 # ---------------------------------------------------------------------------------------------------------- helpers
@@ -481,24 +523,26 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
     v = Verdict()
     try:
         if not enabled() or not isinstance(source, str) or not source.strip():
-            return v
+            return _skip(v, "off" if not enabled() else "no-source")
         where = chart_of(chart)
         if where is None:
-            return v
+            return _skip(v, "no-chart")
         from api.services import script_server_lane as ssl
         from api.services import script_js_conversation as sjs
         if not ssl.available():
-            return v
+            return _skip(v, "no-engine", "js")
         if sjs.declared_data(source) or sjs.declared_symbols(source) or sjs.declared_timeframes(source):
-            return v                                   # reads this check does not supply: not run, nothing said
+            return _skip(v, "declares-reads")          # reads this check does not supply: not run, nothing said
         sym, tf = where
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
-            return v
+            return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
         try:
             full = ssl.run(source, rows)
-        except ssl.ScriptRefused:
-            return v                                   # the sandbox's own refusal is said by its own door
+        except ssl.ScriptRefused as refused:
+            if refused.guard == ssl.GUARD_RUN:         # the program THROWS on the chart's bars: a finding, repaired once
+                return _threw(v, refused.sentence, started)
+            return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
         prefix = None
@@ -513,7 +557,7 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
-        v = Verdict()
+        v = _skip(Verdict(), "error")
     v.seconds = round(time.monotonic() - started, 4)
     return v
 
@@ -534,22 +578,26 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
     v = Verdict()
     try:
         if not enabled():
-            return v
+            return _skip(v, "off")
         where = chart_of(chart)
         if where is None:
-            return v
+            return _skip(v, "no-chart")
         from api.services import door_verify_engine as dve
         if not dve.available():
-            return v
+            return _skip(v, "no-engine", lane)
         sym, tf = where
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
-            return v
+            return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
         cut = LOOKAHEAD_CUT if not live and len(rows) > 2 * LOOKAHEAD_CUT else 0
         answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf, "cut": cut,
                           "rerunMs": int(RERUN_SKIP_S * 1000)})
+        if answer and (answer.get("runtimeError") or answer.get("skip") in COMPUTE_THREW):
+            # ⭐⭐ (2026-12-10) the chart's own run of this build STOPS on these bars, on either lane: a finding
+            return _threw(v, answer.get("why"), started)
         if not answer or not answer.get("ok"):
-            return v                                   # skipped by the engine: nothing checked, nothing said
+            # skipped by the engine: nothing checked, nothing said to the member (the reason is counted and traced)
+            return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")
         meta = answer.get("meta") or {}
         cols = answer.get("columns") or {}
         prefix = answer.get("prefix") if isinstance(answer.get("prefix"), Mapping) else None
@@ -561,7 +609,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)
-        v = Verdict()
+        v = _skip(Verdict(), "error")
     v.seconds = round(time.monotonic() - started, 4)
     return v
 
@@ -593,12 +641,12 @@ def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,
     browser sent with it (``working``, `working_of`), at the view's revision. An edit that came without one, or with one
     over the cap, is not checked and nothing is said. NEVER raises."""
     if not isinstance(envelope, Mapping) or envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
-        return Verdict()
+        return Verdict(skipped="no-change")            # nothing built: not a skip worth counting
     base = None
     if isinstance(view, Mapping) and view.get("empty") is False:
         base = working_of(working)
         if base is None:
-            return Verdict()
+            return _skip(Verdict(), "edit-unsent")
     # ONE run per patch per turn: the door's gate, its clean line and its facts all ask about the same ops (the notes the
     # door adds after the gate change no value), so the answer is kept by the ops, the base, the chart and the ask
     import json as _json
@@ -627,12 +675,28 @@ _FORMULA_RUNS: Dict[str, Verdict] = {}
 _FORMULA_RUNS_MAX = 16
 
 
-def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
+def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
+                runtime_permitted: bool = False) -> Verdict:
     """A Pine script, turned into the chart door's document as the chart turns it, run on the chart's own bars and
-    checked. A script the chart hands to the runtime lane is not checked and nothing is said. NEVER raises."""
+    checked. ⭐⭐ (2026-12-10) A script the chart hands to the RUNTIME lane is run there too when the member's pane may
+    draw through that lane (``runtime_permitted``, `runtime_definitions.pane_permitted`): the bundle latches it as the
+    browser does (`doorVerifyDrawings.runtimeAnswer`). Not permitted: skipped, as the member's chart refuses it too.
+    NEVER raises."""
     if not isinstance(source, str) or not source.strip():
-        return Verdict()
-    return _engine_verdict("pine", {"source": source}, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
+        return Verdict(skipped="no-source")
+    payload: Dict[str, Any] = {"source": source}
+    if runtime_permitted:
+        # what a member's browser latches before its chart draws through the runtime lane: the server's lists
+        # (`GET /runtime-kill`) and this script's admission verdict (`POST /runtime-admission`), from the same functions
+        try:
+            from api.services import runtime_definitions as rd
+            payload["runtimePermitted"] = True
+            payload["runtimeLists"] = rd.lists_payload()
+            payload["runtimeAdmission"] = rd.runtime_admission(source)
+        except Exception:                              # noqa: BLE001 -- unreadable: the runtime lane stays unchecked
+            logger.warning("[self-verify] the runtime lane's lists could not be read; not sent")
+            payload = {"source": source}
+    return _engine_verdict("pine", payload, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
                            drawing_families(source))
 
 
