@@ -774,6 +774,48 @@ def _call_end(code: str, start: int) -> Optional[int]:
     return None
 
 
+_VAR_DECL = re.compile(r"^(?P<ind>[ \t]*)var[ \t]+(?:(?P<type>float|int)[ \t]+)?(?P<n>[A-Za-z_]\w*)[ \t]*=[ \t]*"
+                       r"(?P<e>[^/\n]+?)[ \t]*(?://.*)?$")
+#: a value that is na while it warms up: a `ta.*` read or another symbol's / timeframe's
+_WARMUP_CALL = re.compile(r"\b(?:ta\.\w+|request\.security)\(")
+
+
+def seed_var_after_warmup(script: Any) -> Any:
+    """(2026-12-10, house gallery atr-trailing-stop) A `float` / `int` `var` whose seed reads a name assigned from a
+    warm-up series (`a = ta.atr(len)` ... `var float stp = close - m * a`) is seeded again on each bar it is still na
+    (``if na(stp)`` / ``stp := <seed>``, right after the declaration): the seed of bar 0, where the series is na, no
+    longer leaves it na for good. Left alone: a seed that cannot be na, a seed that CALLS `ta.*` itself (the call would
+    move inside an `if`), a `var` the script itself sets to na (a deliberate reset), a `bool` / drawing `var`, an
+    already-reseeded one. Any other script, and a non-string, comes back as it was."""
+    if not isinstance(script, str) or "var " not in script:
+        return script
+    lines = script.split("\n")
+    warm = set()
+    for line in lines:
+        m = re.match(r"^[ \t]*(?:float[ \t]+|int[ \t]+)?([A-Za-z_]\w*)[ \t]*=(?!=)[ \t]*(.+)$", line.split("//", 1)[0])
+        if m and not line.lstrip().startswith("var") and _WARMUP_CALL.search(m.group(2)):
+            warm.add(m.group(1))
+    if not warm:
+        return script
+    out = []
+    for k, line in enumerate(lines):
+        out.append(line)
+        d = _VAR_DECL.match(line)
+        if not d or d.group("type") is None:
+            continue
+        name, seed = d.group("n"), d.group("e")
+        if _WARMUP_CALL.search(seed) or not any(re.search(rf"(?<![\w.]){re.escape(w)}(?![\w(])", seed) for w in warm):
+            continue
+        if re.search(rf"(?m)^[ \t]*{re.escape(name)}[ \t]*:=[ \t]*na[ \t]*(?://.*)?$", script):
+            continue
+        nxt = lines[k + 1] if k + 1 < len(lines) else ""
+        if re.match(rf"[ \t]*if[ \t]+na\({re.escape(name)}\)", nxt):
+            continue
+        ind = d.group("ind")
+        out += [f"{ind}if na({name})", f"{ind}    {name} := {seed}"]
+    return "\n".join(out)
+
+
 def guard_empty_array_reads(script: Any) -> Any:
     """(rule 16) A read of a possibly-empty array (``array.first/last/get/pop/shift``, function or method form) that no
     enclosing `if` / `while` on its size guards is put under one. Pine v5's `and` evaluates BOTH sides, so
@@ -891,7 +933,7 @@ THE RULES
 3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say what it draws (each colour and meaning), the numbers you chose, and ONE closing offer. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute. {every_condition}
 4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {plot_title} {guide_line} {flat_colour}
 5. A drawing that shows only the newest state (a summary table, a set of levels, a range box) is made ONCE, kept in a `var` handle, and UPDATED ON EVERY BAR with its setters (`table.cell`, `label.set_xy`, `label.set_text`, `line.set_xy1`, `line.set_xy2`, `box.set_lefttop`, `box.set_rightbottom`). Do not delete and remake it on every bar.{last_bar}
-6. Stay inside the limits listed below. A script is at most a few hundred lines.
+6. Stay inside the limits listed below. A script is at most a few hundred lines. {var_seed}
 7. If you are sent an engine refusal for a script you wrote, fix exactly what it names and return the whole corrected script. Do not change what the member asked for to make the refusal go away; if the engine cannot do it, say so.
 8. When the request comes with RECIPES, start from the closest one: each is a whole script this engine runs as written and whose numbers were checked. Keep its structure, change what the request needs (the numbers, the condition, the colours, the title), and never import a habit from another platform that the recipe does not use.
 9. Say what the script MEANS by a term that has more than one reading (which pivot rule, which window, which average) in `reply`, in plain words. {latest_event} {from_high} {divergence}
@@ -1001,6 +1043,14 @@ EVERY_CONDITION_RULE = (
     "`reply` names EVERY condition the script applies, including any you added that the member did not ask for (a "
     "gap that must also clear the prior high, `low > high[1]`; a minimum price; a trend filter). A condition in the "
     "code that `reply` does not name is a hidden change to the member's rule; better still, leave it out.")
+#: ⭐⭐ (2026-12-10, house gallery atr-trailing-stop, graded 15) A `var` SEEDED ON BAR 0 FROM A WARM-UP SERIES IS na FOR GOOD:
+#: `var float stp = close - m * a` with `a = ta.atr(len)` (na until it has its bars), then `math.max(stp, ...)` kept it na,
+#: and the stop drew on 0 of 1,499 bars under a reply that described a working stop. `seed_var_after_warmup` repairs it.
+VAR_SEED_RULE = (
+    "A `var` seeded from a series that is na while it warms up (`ta.atr`, `ta.ema`, `ta.sma`, a value N bars back) is "
+    "seeded on the first bar that series has a value: `var float stp = na` then `if na(stp)` / `stp := close - m * a`, "
+    "never only in the `var` line (that runs on bar 0, where the series is na, and `math.max`/`math.min` with na stays "
+    "na for good).")
 FLAT_COLOUR_RULE = (
     "A colour chosen among several states is ONE flat chain, `a ? x : b ? y : z` (`h >= 0 and up ? strong : h >= 0 ? "
     "pale : not up ? strongRed : paleRed`), never a `?:` inside the arm of another `?:`: the chart does not read a "
@@ -1266,7 +1316,8 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
             .replace("{financial_period}", FINANCIAL_PERIOD_RULE).replace("{empty_array_loop}", EMPTY_ARRAY_LOOP_RULE)
             .replace("{latest_event}", LATEST_EVENT_RULE).replace("{from_high}", FROM_HIGH_RULE)
             .replace("{plot_title}", PLOT_TITLE_RULE).replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
-            .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE))
+            .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE)
+            .replace("{var_seed}", VAR_SEED_RULE))
 
 
 def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[str]] = None) -> str:
