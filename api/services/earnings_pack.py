@@ -47,6 +47,11 @@ _NONE = "earnings_pack_none"         # asked, and the vendors hold nothing: not 
 _NONE_DAYS_MAX = 14                  # 1, 2, 4, 8 days, then this: one bad night must not shelve a company
 _AROUND_DAYS = 4                     # a report this near (either side) rebuilds nightly
 _REFRESH_DAYS = 6                    # everything else, at least this often
+_PRESS_BUDGET_S = 1500               # the company releases read a night (the SEC client paces itself)
+# A record that still carries figures from a source the record no longer uses
+# (Yahoo is unlicensed, T-73) is rebuilt at once, ahead of the routine refresh,
+# while its old copy keeps serving. A kind bump would do it by emptying the pack.
+_RETIRED_SOURCES = ("yfinance", "Yahoo")
 
 
 def _int_env(name: str, default: int) -> int:
@@ -281,6 +286,8 @@ def _due(sym: str, today: date):
         return None if gone and gone[1] < gone[2] else 0
     payload, age, _ttl = held
     days = age / 86400
+    if days > 0.5 and _carries_retired(payload):
+        return 2 + 1 / (1 + days)
     near = [(payload or {}).get("next_report_date")]
     near += [((q or {}).get("report_date")) for q in ((payload or {}).get("quarters") or [])[:1]]
     for d in near:
@@ -290,6 +297,17 @@ def _due(sym: str, today: date):
         except ValueError:
             pass
     return 2 + 1 / (1 + days) if days >= _REFRESH_DAYS else None
+
+
+def _carries_retired(payload) -> bool:
+    p = payload or {}
+    rows = list(p.get("quarters") or []) + list(p.get("estimates") or []) + [p.get("meta") or {}]
+    for r in rows:
+        for k in ("source", "actuals_source"):
+            v = (r or {}).get(k)
+            if isinstance(v, str) and any(s in v for s in _RETIRED_SOURCES):
+                return True
+    return False
 
 
 def _first() -> set:
@@ -375,10 +393,22 @@ def run_night() -> dict:
     r = refresh_records(syms)
     _status["left"] = r["left"]
     bad: dict = {}
-    m = publish(build(collect(syms, bad)))
+    shown: dict = {}
+
+    def kept():
+        for sym, payload in collect(syms, bad):
+            shown[sym] = payload
+            yield sym, payload
+    m = publish(build(kept()))
     out = {**r, "companies": m["companies"], "version": m["version"], "flagged": len(bad),
            "flagged_sample": {s: w[:2] for s, w in list(bad.items())[:20]}}
     print(f"[earnings_pack] {out}", flush=True)   # the jobs process has no INFO log
+    try:
+        from api.services import earnings_coverage
+        c = earnings_coverage.report(syms, shown, bad)
+        print(f"[earnings_coverage] {c}", flush=True)
+    except Exception as e:  # noqa: BLE001 -- the report describes the pack; it never stops it
+        _log.warning("[earnings_coverage] %s", e)
     return out
 
 
@@ -391,6 +421,15 @@ def _check_sources() -> None:
             print(f"[earnings_sec] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_sec] %s", e)
+    try:
+        from api.services import earnings_intel as ei
+        from api.services import earnings_press
+        held = ((s, (snap_store.get(ei._KIND, s) or [None])[0]) for s in universe())
+        r = earnings_press.refresh(held, budget_s=_PRESS_BUDGET_S)
+        if r.get("read"):
+            print(f"[earnings_press] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_press] %s", e)
 
 
 def _marker() -> str:

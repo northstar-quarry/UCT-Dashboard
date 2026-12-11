@@ -1,0 +1,38 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A Pine paste that comes with an instruction is an edit of the pasted code; the member's words reach every lane as the request (2026-12-10). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "PI-1",
+      "mutant": "an instructed paste still opens as pasted",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if pasted == code_paste.PINE and code_paste.instructed(words) and not code_paste.asks_to_convert(words):",
+      "to": "    if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_paste_with_instruction.py"
+    },
+    {
+      "id": "PI-2",
+      "mutant": "any leftover word reads as an instruction",
+      "file": "api/services/code_paste.py",
+      "from": "    return \"?\" in said or bool(_INSTRUCTION.search(said))",
+      "to": "    return bool(said.strip())",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_paste_with_instruction.py"
+    },
+    {
+      "id": "PI-3",
+      "mutant": "a conversion to a Pine version is a native rebuild",
+      "file": "api/services/code_paste.py",
+      "from": " and not _TO_PINE_VERSION.search(said)",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_paste_with_instruction.py"
+    },
+    {
+      "id": "PI-4",
+      "mutant": "the JavaScript conversion drops the member's words",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        said = f\"<member_request>{dc.escape_json(asked)}</member_request>\" if asked else \"\"\n        return (f\"{said}<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}",
+      "to": "        said = \"\"\n        return (f\"{said}<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_paste_with_instruction.py"
+    }
+  ]
+}

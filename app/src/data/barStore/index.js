@@ -103,7 +103,8 @@ export function createBarStore(o = {}) {
     ...(o.device !== undefined ? { device: o.device } : {}) })
   const live = o.liveFeed ?? createLiveFeed({
     // (`lost`: the connection was lost, not rebuilt for a press: it asks at its own moment, network RECONNECT_SPREAD_MS)
-    registry, now, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key),
+    // a final's `since` (reducer applyPush REPLAY_LAG_SEC) is a stamp: the raw estimate, never the hold (review of #4834)
+    registry, now, stampNow: stamp, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key),
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),
@@ -244,6 +245,14 @@ export function createBarStore(o = {}) {
   }
 
   const api = {
+    /** The registry's bars by what holds them (registry.ledger): a chart SEEN or only a hidden layer's (`a.shown`, the
+     *  seen subscribers), the habit keep ('keep'), the neighbor's live watch ('live'). Numbers only (the page budget's ledger). */
+    ledger() {
+      return registry.ledger({
+        seen: (key) => (active.get(key)?.shown ?? 1) > 0,
+        holds: (key) => (kept.has(key) ? 'keep' : watched.has(key) ? 'live' : null),
+      })
+    },
     registry, network, persist, live,
     // `opts.wake` ('all' | 'base'): the registry's split notify — a 'base' subscriber is not
     // woken by a developing-bar-only change (read it with getBaseSnapshot).
@@ -463,7 +472,12 @@ export function getBarStore() {
       const r = _default?.registry
       if (!r) return null
       const st = r.stats()
-      return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols() }
+      // (review of #4773, LOW) the ledger in its own try: a key it cannot read never drops the registry's whole row
+      let ledger = null
+      try { ledger = _default?.ledger?.() ?? null } catch { ledger = null }
+      // `held`: the bars no budget may drop (a chart or a pin on them); `ledger`: every bar by what holds it (registry.ledger)
+      return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols(), held: st.held,
+        ledger }
     })
   }
   return _default

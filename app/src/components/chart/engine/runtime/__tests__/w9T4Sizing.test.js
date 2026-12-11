@@ -70,7 +70,9 @@ describe('W9-T4 the declaration: type and value reach the broker', () => {
   it('the version defaults: v4 fixed 1 (hypothesis), v5 fixed 1 / 1,000,000 / margin 0, v6 percent 100 / 100,000 / margin 100', () => {
     expect(DECLARATION_DEFAULTS[4]).toEqual({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: 100 })
     const v4 = decl('strategy("t")', 4)
-    expect([v4.qtyType, v4.defaultQty, v4.initialCapital, v4.marginLong, v4.marginShort]).toEqual(['fixed', 1, 100000, 100, 100])
+    // ⭐ D12c (engine 105): a v4 strategy that states neither margin runs at the read-back 0 (16 of 16 shapes); the
+    // reference's 100 stays the table's default (DECLARATION_DEFAULTS[4], asserted above)
+    expect([v4.qtyType, v4.defaultQty, v4.initialCapital, v4.marginLong, v4.marginShort]).toEqual(['fixed', 1, 100000, 0, 0])
     expect(v4.defaulted).toMatchObject({ qty: true, initialCapital: true, margin: true })
     const v5 = decl('strategy("t")', 5)
     expect([v5.qtyType, v5.defaultQty, v5.initialCapital, v5.marginLong, v5.marginShort]).toEqual(['fixed', 1, 1000000, 0, 0])

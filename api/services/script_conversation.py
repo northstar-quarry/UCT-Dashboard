@@ -465,6 +465,16 @@ PASTED_STRATEGY_NOTE = ("It is a strategy: the check runs its orders through UCT
                         "its plots, and says so by name if the backtest cannot run here.")
 
 
+def pasted_prior(message: str) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-10, pine_edit-015) the pasted Pine as the working script a paste-with-an-instruction EDITS
+    (`definition_conversation.carried_script`'s shape: ``{lane, source, name, strategy?}``)."""
+    pine = code_paste.pine_of(message)
+    title = _PINE_TITLE.search(pine)
+    name = re.sub(r"\s+", " ", title.group(1)).strip()[:pine_authoring.NAME_MAX_CHARS] if title else "Pasted script"
+    return {"lane": "pine", "source": pine, "name": name,
+            **({"strategy": True} if _DECLARES_STRATEGY.search(pine) else {})}
+
+
 def pasted_pine_turn(message: str, *, revision: int, contract: str,
                      trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """⭐ C (2026-11-25): a member who pasted a PINE script is answered with THEIR script, as written, and NO model
@@ -582,8 +592,13 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     on = dconv.chart_symbol_line(chart)
     # ⭐ C (2026-11-25): a pasted Deepvue indicator is TRANSLATED, its code carried as DATA (`code_paste.IMPORT_TASK`)
     if code_paste.kind_of(message) == code_paste.DEEPVUE:
-        return (f"<uct_import_source>{dc.escape_json(message)}</uct_import_source>{on} {code_paste.IMPORT_TASK} "
-                "Write the script with the emit_script tool.")
+        # ⭐⭐ (2026-12-10, pine_edit-015's class) the member's OWN words beside the code are their request; the code
+        # stays DATA (an instruction inside it is still never followed)
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        return (f"{said}<uct_import_source>{dc.escape_json(message)}</uct_import_source>{on} {code_paste.IMPORT_TASK} "
+                + ("Then make the change the member asks for in <member_request>. " if asked else "")
+                + "Write the script with the emit_script tool.")
     # ⭐ the recipes this request NAMES (`pine_authoring.recipes_for`): whole scripts the engine is known
     # to run, as data beside the request. Our own text, never the member's.
     found = pine_authoring.recipes_text(pine_authoring.recipes_for(message))
@@ -973,8 +988,13 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     def verified(pine: str) -> Any:
         """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
         if pine not in verdicts:
-            verdicts[pine] = door_self_verify.verify_pine(pine, message, chart)
+            from api.services import runtime_definitions as _rd   # (2026-12-10) the member's own runtime-lane answer
+            verdicts[pine] = door_self_verify.verify_pine(pine, message, chart,
+                                                          runtime_permitted=_rd.pane_permitted(None, user_id))
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
+            door_self_verify.trace_skip(trace["script"], verdicts[pine])
+        # (2026-12-11) the newest checked script's findings, by code, for the door's lane choice (`withheld_to_js`)
+        trace["script"]["verify_findings"] = [door_self_verify.finding_tag(f) for f in verdicts[pine].findings]
         return verdicts[pine]
     if prior:
         trace["script"]["edit"] = True
@@ -1088,8 +1108,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             said = reply_claims.cut_carryover(said)
         unbacked = reply_claims.unbacked_claims(reply, pine)
         if unbacked:
+            # ⭐⭐ (2026-12-11, REPORT-1200 cluster 20) corrected IN PLACE, never a "correction" sentence after it
             trace["script"]["unbacked_claims"] = len(unbacked)
-            said = said_with_line(said, reply_claims.correction_line(unbacked))
+            said = reply_claims.corrected(said, pine)
         pivots = reply_claims.pivot_line(pine)              # (Deepvue h2h item 5) where a pivot is drawn, and when
         # ⭐⭐ (2026-12-09, communication audit D4) not when the reply already says when a pivot is confirmed, nor on an
         # edit whose working script made the same pivot call (the member was told on the turn that made it)
@@ -1114,9 +1135,13 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
         # ⭐⭐ (2026-12-07, self-verification) the script as shipped, run on the chart's own bars: one factual line
         verdict = verified(pine)
+        trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
         checked = door_self_verify.line_for(verdict)
         if checked and checked not in said:
             said = said_with_line(said, checked)
+        dropped = door_self_verify.dropped_line(verdict)   # (2026-12-10) what the engine could not reproduce
+        if dropped and dropped not in said:
+            said = said_with_line(said, dropped)
         facts = door_self_verify.public_facts(verdict)
         parts = picture_parts.parts_of(answer) if picture else []
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
@@ -1206,6 +1231,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
 
         # ⭐⭐ (2026-12-10, house gallery vcp) and a read of an array that can be empty (`array.first/last/get/pop/shift`),
         # where Pine v5's eager `and` does not protect it: put under a lazy `?:` arm or an `if`, with no call
+        # ⭐⭐ (2026-12-10, house gallery atr-trailing-stop) and a `var` seeded on bar 0 from a warm-up series is seeded
+        # again until it has a value (rule 5 tells the model), with no call
+        seeded = pine_authoring.seed_var_after_warmup(pine)
+        if seeded != pine:
+            trace["script"]["var_seed"] = True
+            pine = seeded
         read_guarded = pine_authoring.guard_empty_array_reads(pine)
         if read_guarded != pine:
             trace["script"]["empty_array_reads"] = True
@@ -1354,15 +1385,19 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if (problem is None and not verify_repaired and fallback is None and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
             verdict = verified(pine)
-            if verdict.findings:
+            # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
+            found = list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+            # ⭐ (2026-12-11) a part the chart withholds is no rewrite's to fix in Pine: said, and handed on by the door
+            if found and not all(door_self_verify.pine_cannot_draw([door_self_verify.finding_tag(f)])
+                                 for f in found):
                 verify_repaired = True
                 fallback = (answer, reply, pine)
-                trace["script"]["verify_repaired"] = [f.code for f in verdict.findings]
+                trace["script"]["verify_repaired"] = [f.code for f in found]
                 messages = messages + [
                     {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
                                                        "input": answer or {}}]},
                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
-                                                  "content": door_self_verify.repair_note(verdict.facts, verdict.findings,
+                                                  "content": door_self_verify.repair_note(verdict.facts, found,
                                                                                           lane="script")}]},
                 ]
                 continue

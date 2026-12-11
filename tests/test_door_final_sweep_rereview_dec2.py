@@ -129,7 +129,10 @@ def test_FAIL_SOFT_the_wording_gates_are_named_and_the_hard_ones_are_not():
                              "envelope:self-verify",
                              # (2026-12-10, capability registry) a limit the registry proves false: the sentence is
                              # cut on the last attempt and what UCT serves is said
-                             "envelope:false-limit"}
+                             "envelope:false-limit",
+                             # (2026-12-11, REPORT-1200 follow-up edits) an add that took away something drawn: the
+                             # build ships on the last attempt with a line saying what was taken away
+                             "envelope:unasked-removal"}
 
 
 def test_FAIL_SOFT_a_first_claim_on_the_last_attempt_ships_with_the_claim_taken_out():
@@ -206,7 +209,9 @@ def test_AT_THE_DOOR_a_first_claim_on_both_attempts_is_built_with_the_claim_take
     r = conv.converse("mark when the close is above the 50 sma", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and len(client.calls) == 2, r
     assert r["usage"]["repair_gate"] == "envelope:first-claim" and r["softened"] == ["envelope:first-claim"]
-    assert r["reply"] == "Built the cross marker." and "not only the first" not in r["reply"]
+    # (2026-12-11) a first build also names its settings (`reply_voice_shape`), after the reply's own words
+    assert r["reply"].split(" You can change these in the indicator's settings:")[0] == "Built the cross marker."
+    assert "not only the first" not in r["reply"]
 
 
 def test_AT_THE_DOOR_CONTROL_a_first_claim_repaired_on_the_second_attempt_is_not_softened(conv, clean_env, model):

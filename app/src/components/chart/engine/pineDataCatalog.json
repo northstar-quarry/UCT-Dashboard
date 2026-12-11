@@ -700,7 +700,7 @@
             "vendor": "fmp",
             "dataClass": "earnings"
           },
-          "disclosure": "the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report"
+          "disclosure": "the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report"
         },
         "UCT_LATEST_EARNINGS_DAYS_SINCE": {
           "code": "RL",
@@ -718,7 +718,7 @@
             "vendor": "fmp",
             "dataClass": "earnings"
           },
-          "disclosure": "the calendar days from the LATEST earnings report's date to each daily bar from the session it became known, the report known on its own session when UCT's earnings calendar gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); every bar before that session holds no value, so a line anchored on its first value starts at the latest report only, and moves to the next report (its earlier bars then hold no value) once another is made"
+          "disclosure": "the calendar days from the LATEST earnings report's date to each daily bar from the session it became known, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); every bar before that session holds no value, so a line anchored on its first value starts at the latest report only, and moves to the next report (its earlier bars then hold no value) once another is made"
         },
         "UCT_EARNINGS_GAP_PCT": {
           "code": "RG",
@@ -1031,7 +1031,7 @@
             "vendor": "finnhub",
             "dataClass": "earnings"
           },
-          "disclosure": "the session of each earnings report as UCT's earnings calendar gives it, 1 before the open, 2 after the close, 3 during the session, each report's known from the session after its report date (never on the date's own session) and carried until the next report; a report the calendar gives no session for is a gap; history begins with the oldest report the calendar gives for the symbol (about three years at most)"
+          "disclosure": "the session of each reported quarter, 1 before the open, 2 after the close, 3 during the session: as UCT's earnings calendar gives it for its recent reports (about the last month), otherwise by the instant SEC EDGAR accepted the company's Item 2.02 8-K (its earnings release) on the report date (before 09:30 ET before the open, 16:00 ET or later after the close, in between during the session; the filing follows the release, so a release before the open filed after 09:30 reads as during the session, never earlier than it was public), each report's known from the session after its report date (never on the date's own session) and carried until the next report; a reported quarter neither gives a session for is a gap; history begins with the oldest reported quarter that has a session, as far back as UCT reads the company's EDGAR filing index (about ten years at most; about one for a company that files thousands of documents a year, such as a large bank)"
         }
       },
       "fieldsRefused": {

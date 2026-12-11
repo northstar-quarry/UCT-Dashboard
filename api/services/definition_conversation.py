@@ -72,6 +72,8 @@ from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rule
 from api.services import presentation_schema
 from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
+from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read against the final build, every lane
+from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -595,6 +597,11 @@ GUARD_AUDIT: Mapping[str, str] = {
         "apply"),
     # ⭐⭐ (2026-12-04 verify, a sealed run) a reply that says something drawn was removed, over a patch that removes
     # nothing drawn (a WORDING gate: soft on the last attempt, the build ships and the reply is corrected)
+    # ⭐⭐ (2026-12-11, REPORT-1200 follow-up edits) a follow-up that only ADDS took away something drawn (`edit_preserve`;
+    # a WORDING gate: soft on the last attempt, the build ships with a line saying what was taken away)
+    "envelope:unasked-removal": (
+        "the assistant changed more than was asked (its edit also took away part of the indicator you did not ask "
+        "to remove), so nothing was offered to apply"),
     "envelope:removal-unmade": (
         "the assistant said it removed something from the chart that its change leaves drawn, so nothing was offered "
         "to apply"),
@@ -1932,7 +1939,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  `reply` is shown to the member as your words; the read-back of the indicator is "
     "computed separately from the RESULT. Keep it to at most four short sentences of "
     "plain English: no formula syntax unless the member used it, no internal names, "
-    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + "\n"
+    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + " " + reply_voice_shape.REPLY_SHAPE_RULE + "\n"
     + READ_BACK_TIMING_RULE +
     "\n"
     "SOURCE OF TRUTH AND DATA\n"
@@ -6250,6 +6257,21 @@ def removal_claims(envelope: Mapping[str, Any]) -> List[str]:
     return out
 
 
+def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+    """⭐⭐ (2026-12-11, REPORT-1200 "follow-up edit broke something") A follow-up whose words only ADD may not take away
+    anything the view draws (`edit_preserve.unasked_removals`): sent back for the one repair. A WORDING gate
+    (`SOFT_GATES`): on the last attempt the build ships and the door says what was taken away."""
+    from api.services import edit_preserve
+    lost = edit_preserve.unasked_removals(envelope, message, view)
+    if not lost:
+        return
+    refused = _Refused("envelope:unasked-removal", edit_preserve.repair_text(lost),
+                       soft={"cut": [], "note": edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
 def check_removal_claims(envelope: Mapping[str, Any], view: Any) -> None:
     """⭐⭐ (2026-12-04 verify) A change whose reply says it removed something, over a patch that removes or hides
     nothing the view draws (`removes_something_drawn`), is sent back with what is still drawn and how to remove it. A
@@ -6850,6 +6872,8 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "event-as-state",
                                                # (2026-12-04 verify) a removal the reply claims and the patch never made
                                                "removal-unmade",
+                                               # (2026-12-11) an add-only follow-up keeps what it did not name
+                                               "unasked-removal",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
                                                # (2026-12-10, capability registry) a false limit's sentence is cut
@@ -9066,11 +9090,11 @@ def compacted_views(view: Any) -> List[Tuple[str, Dict[str, Any]]]:
 
 
 def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
-              state: Mapping[str, Any], snippets: List[Mapping[str, str]]) -> str:
+              state: Mapping[str, Any], snippets: List[Mapping[str, str]], cookbook_blocks: bool = True) -> str:
     """The ONE place request data enters the conversation."""
     from api.services import cookbook
     # ⭐ (2026-12-07) the cookbook blocks the request names, in the formula lane's terms (UCT's text, never the member's)
-    blocks = cookbook.text(cookbook.blocks_for(message), "formula")
+    blocks = cookbook.text(cookbook.blocks_for(message), "formula") if cookbook_blocks else ""
     return "\n\n".join([
         DATA_PREAMBLE,
         _block(REQUEST_BLOCK, message),
@@ -15795,6 +15819,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
 
             # ⭐⭐ (2026-12-10) the picture is refused by the reader's own gates before ANY lane is tried (said, no call)
             picture, carried_picture = picture_of(image)
+            # ⭐⭐ (2026-12-11) A PICTURE THE DOOR CANNOT READ NEVER REFUSES THE TURN: the reader off, or the picture failing
+            # its gates, and the turn is built from the words alone and says so (`picture_parts.with_picture_unread`)
+            unread = carried_picture.get("gate") if isinstance(carried_picture, Mapping) else None
+            if unread is not None:
+                trace["picture_unread"] = unread
+                image, carried_picture = None, None
             if carried_picture is None and image is not None and _view_is_empty(view):
                 # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
                 # it in silence; said, with no call, unless the words ask for a new indicator
@@ -15819,6 +15849,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
+            if unread is not None:
+                from api.services import picture_parts as _pp_unread
+                result = _pp_unread.with_picture_unread(result)
             # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
             # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
             plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
@@ -15852,6 +15885,10 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
+        # ⭐⭐ (2026-12-11, REPORT-1200 reply truth) the reply describes the FINAL build as drawn: no hidden repair, no
+        # undrawn thing, no setting the build lacks, on every lane (`reply_voice_truth`)
+        result = reply_voice_truth.truthful(result, message, view=view, working=working, script=script, trace=trace,
+                                            picture=image is not None)
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
                                    working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
@@ -15867,6 +15904,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    house=door_spec.house_calls(spec_handle))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
+    # ⭐⭐ (2026-12-11, picture round 6) what the picture review did, in counts and scores only (never a picture, never
+    # a word of the comparer's): beside the turn's usage, so a run's latency can be read by its cause
+    picture_said = {k: trace[k] for k in PICTURE_TRACE_KEYS if k in trace}
+    if picture_said and isinstance(result.get("usage"), dict):
+        result["usage"]["picture"] = picture_said
     logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
                           latency_ms=latency_ms, learned=trace)
     data_gap_filed(result, logged)                                     # ⭐⭐ H3: the data request is that row
@@ -16568,9 +16610,19 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
     return out, None
 
 
+#: ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) a COUNTED undo ("undo the last two changes", "go back 3 steps"): the
+#: browser goes back that many versions with no call (`workingScript.undoStepsOf`, the same words); here it is the same
+#: no-call answer, never the writer's "there's no undo step here"
+_UNDO_COUNTED = re.compile(
+    r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back)(?:\s+(?:the\s+)?(?:last|previous))?\s+"
+    r"(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:changes?|edits?|steps?|versions?)(?:\s+back)?"
+    r"\s*(?:please)?\s*[.!]?\s*$", re.I)
+
+
 def undo_ask(message: Any) -> bool:
-    """Does this follow-up only ask to go back a change?"""
-    return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
+    """Does this follow-up only ask to go back a change (or a counted number of them)?"""
+    return (isinstance(message, str) and len(message) <= 80
+            and bool(_UNDO_ASK.match(message) or _UNDO_COUNTED.match(message)))
 
 
 def undo_answer(revision: int, reply: str = UNDO_REPLY) -> Dict[str, Any]:
@@ -16605,7 +16657,10 @@ _CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|
 #: ("the original settings", "my old inputs"), singular or plural
 _EDIT_REF = re.compile(
     r"\b(?:it|its|it's|itself|this|that|these|those|them|"
-    r"(?:the|my|your|its|their|our|these|those|this|that|all(?:\s+(?:the|my|your))?)\s+(?:[a-z][a-z-]*\s+){0,2}?"
+    # ⭐ (2026-12-11, 1,200-idea eval class #15: "extend each box to session close" was asked "change or new?") "each",
+    # "every" and "both" point at the script's own parts too
+    r"(?:the|my|your|its|their|our|these|those|this|that|each|every|both|all(?:\s+(?:the|my|your))?)\s+"
+    r"(?:[a-z][a-z-]*\s+){0,2}?"
     r"(?:script|indicator|study|code|lines?|plots?|labels?|colou?rs?|lengths?|periods?|lookbacks?|settings?|inputs?|"
     r"thresholds?|deviations?|percent(?:age)?s?|bands?|markers?|arrows?|shapes?|fills?|backgrounds?|panes?|levels?|"
     r"signals?|titles?|names?|widths?|styles?|texts?|tables?|box(?:es)?|alerts?|logic|rules?|calculations?|"
@@ -16636,6 +16691,18 @@ _BARE_SETTING = re.compile(r"^\W*(?:to\s+|at\s+|use\s+)?-?\d+(?:\.\d+)?\s*(?:%|p
                            r"candles?|x|times|atr|sd|std)?\W*$", re.I)
 _NAME_STOP = frozenset({"the", "and", "with", "for", "from", "over", "under", "line", "lines", "indicator", "script",
                         "study", "pasted", "your", "my", "new", "show", "plot", "chart", "price", "pane", "on", "of"})
+#: ⭐⭐ (2026-12-11) a follow-up that opens with a verb that changes a RULE of what is on screen
+_EDIT_OPEN = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+|just\s+)*(?:allow|stop|merge|flag|cap|"
+    r"limit|keep|ignore|require|exclude|skip|wait|start|end|count|filter|combine|split|cut|clip|trim|treat|let|"
+    r"tighten|loosen|relax|lag|lead|delay|anchor|reanchor|re-anchor|recalculate|recount|sort|group|dedupe|"
+    r"deduplicate)\b", re.I)
+#: ... or answers the door's own question ("ok then just make your best guess", "your call", "go ahead")
+_ANSWER_CUE = re.compile(r"\b(?:best\s+guess|your\s+call|go\s+ahead|you\s+(?:choose|decide|pick)|whatever\s+you\s+"
+                         r"think|sounds\s+good|do\s+that|do\s+it)\b", re.I)
+_HAS_NUMBER = re.compile(r"\d")
+#: a follow-up this short that carries a number ("flag above 2", "8-25%") is a setting of the script on screen
+SHORT_EDIT_WORDS = 8
 CARRIED_ASK_REPLY = ("Is this a change to “{name}”, or a new indicator? Nothing changed yet. Say “change it to …” to "
                      "change this script, or “a new indicator: …” to start a new one.")
 PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet, so nothing changed. Describe the "
@@ -16800,6 +16867,13 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_EDIT
         if _names_another_indicator(words, chart, can_add):
             return CARRIED_NEW
+        if _EDIT_OPEN.match(words) or _ANSWER_CUE.search(words) or (_HAS_NUMBER.search(words)
+                                                                   and len(words.split()) <= SHORT_EDIT_WORDS):
+            # ⭐⭐ (2026-12-11, 1,200-idea eval "follow-up not applied": drawing_set-026 "allow 8-25%", -028 "stop at
+            # 50%", -030 "merge adjacent boxes", session_seasonal-024 "flag above 2", wild-001 "ok then just make your
+            # best guess") a short follow-up that names nothing else and opens with a rule verb, carries a number, or
+            # answers the door's own question is about the script on screen: never the change-or-new question
+            return CARRIED_EDIT
         return CARRIED_ASK
     except Exception:                              # noqa: BLE001 -- the edit, as before
         logger.exception("[converse] the carried-intent read failed")
@@ -17129,8 +17203,45 @@ def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
     return bool((said & names) - bench) and not (said & bench)
 
 
+def _picture_compare(picture: Any, built: Any, chart: Any, **kw: Any) -> Any:
+    """`picture_compare.compare`, looked up at call time (one seam for tests)."""
+    from api.services import picture_compare
+    return picture_compare.compare(picture, built, chart, **kw)
+
+
+#: ⭐⭐ (round 6) the picture review's trace entries carried into the turn's usage (counts, scores, reasons only)
+PICTURE_TRACE_KEYS = ("picture_repair", "picture_compare", "picture_compare_skipped", "picture_formula_to_js",
+                      "picture_left", "picture_unread")
+
+
+def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str, Any],
+                          cancelled: Optional[threading.Event] = None) -> Any:
+    """⭐⭐ (2026-12-11, picture round 6) A formula build of a picture compared with the picture (`compare`); a low score
+    (`picture_compare.low`) with room for a call builds it again in the JavaScript lane (``js()``), whose build replaces
+    the formula's only when it built a script. Anything else is returned as it is. Never raises."""
+    from api.services import picture_compare as pc
+    try:
+        if (not isinstance(result, Mapping) or not result.get("ok") or result.get("disposition") not in (None, "change")
+                or not callable(compare) or not another_call_fits()
+                or (cancelled is not None and cancelled.is_set())):
+            return result
+        diff = compare(result)
+        if not pc.low(diff) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):
+            return result
+        trace["picture_formula_to_js"] = {"score": diff.get("score")}
+        written = js()
+        if isinstance(written, Mapping) and written.get("ok") and isinstance(written.get("script"), Mapping):
+            trace["picture_formula_to_js"]["kept"] = True
+            return written
+        return result
+    except Exception:                              # noqa: BLE001 -- the formula build stands
+        logger.exception("[converse] the formula picture check failed")
+        return result
+
+
 def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
-                   cancelled: Optional[threading.Event] = None, plan: Any = None) -> Any:
+                   cancelled: Optional[threading.Event] = None, plan: Any = None, compare: Any = None,
+                   look: Any = None) -> Any:
     """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
 
     The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
@@ -17147,19 +17258,50 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         source = script.get("source") if lane == "js" else script.get("pine")
         parts = result.get("parts") or []
         missing = pp.missing_parts(parts, source)
-        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)
+        # ⭐⭐ (2026-12-10, picture round 5) BOTH SIDES OF A PAIR, a check sent with the missing parts to the one repair
+        sides = pp.symmetry_findings(source, words, plan)
+        # ⭐⭐ (2026-12-11, picture round 6) the PICTURE's parts (read before the build) whose kind the source never draws
+        unshown = pp.plan_missing_findings(source, plan, words)
+        # ⭐⭐ (2026-12-11, picture round 7) the picture's LOOKS: a colour that switches drawn in one colour, and levels
+        # the picture breaks into segments drawn joined (`look`: the build run on the chart's bars)
+        looks = pp.switch_findings(source, plan) + (list(look(result) or []) if callable(look) else [])
+        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
+                    + unshown + looks)
+        # ⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: the build drawn next to the member's picture, made only
+        # while the repair it feeds still fits the turn. ⭐⭐ (round 6, the turn's time) not made when every part the
+        # picture shows is settled by its presence and the checks above agree; a compare ALONE sends the build to the
+        # repair only when it scores under `picture_compare.REPAIR_BELOW`
+        from api.services import picture_compare as pc
+        stopped = cancelled is not None and cancelled.is_set()
+        agreed = not missing and not findings and pp.plan_settled_by_presence(plan)
+        if agreed and callable(compare):
+            trace["picture_compare_skipped"] = "agreed"
+        diff = (compare(result) if callable(compare) and not agreed and not stopped and another_call_fits()
+                else None)
+        compared = pc.findings(diff) if (missing or findings or pc.low(diff)) else []
+        findings += compared
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
-            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings)}
+            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
+                                       "unshown": len(unshown), "looks": len(looks), "compared": bool(compared)}
             again = redo(pp.repair_note(missing, findings),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
             again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
             if isinstance(again_script, Mapping):
-                result = {**again, "parts": again.get("parts") or parts}
-                source = again_script.get("source") if lane == "js" else again_script.get("pine")
-                parts = result["parts"]
-                missing = pp.missing_parts(parts, source)
-                trace["picture_repair"]["kept"] = True
+                repaired = {**again, "parts": again.get("parts") or parts}
+                # the better of the two by the comparer's score, when there is room to compare the repair too
+                first_score = diff.get("score") if isinstance(diff, Mapping) else None
+                second = (compare(repaired) if callable(compare) and first_score is not None and pc.recheck_enabled()
+                          else None)
+                second_score = second.get("score") if isinstance(second, Mapping) else None
+                if second_score is not None and second_score < first_score:
+                    trace["picture_repair"]["kept"] = False
+                else:
+                    result = repaired
+                    source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                    parts = result["parts"]
+                    missing = pp.missing_parts(parts, source)
+                    trace["picture_repair"]["kept"] = True
         left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
         if not left:
             return result
@@ -17288,6 +17430,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # the picture turn's formula call leaves a script call's room (`_PICTURE_FORMULA`)
         plain_formula, plain_script, plain_js = formula_turn, script, js
 
+        def compare(built: Any) -> Any:
+            """⭐⭐ (round 5) this build rendered on the chart's bars beside the member's picture (`picture_compare`)"""
+            return _picture_compare(picture, built, chart, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace)
+
+        def look(built: Any) -> Any:
+            """⭐⭐ (round 7) the build run on the chart's bars, read against the picture's looks (no model call)"""
+            from api.services import picture_compare as _pc
+            return _pc.break_findings(built, chart, picture.get("plan"))
+
         def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
             token = _PICTURE_FORMULA.set(True)
             try:
@@ -17302,14 +17453,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return picture_review(out, words, lambda note, prior: sc.script_turn(
                 note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                 contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
-                trace=trace, cancelled=cancelled, plan=picture.get("plan"))
+                trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
+                look=look)
 
         def js(refused_js=None, keep=None, words=words, prior=js_prior):
             out = plain_js(refused_js, keep, words, prior)
             if refused_js is not None or prior is not None:
                 return out
             return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
-                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"))
+                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
+                                  look=look)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -17397,6 +17550,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐ C (2026-11-25): PASTED CODE. Pine that passes the first look is the member's own script, opened with no model
     # call; any other paste (Deepvue's, or Pine the first look refuses) is written by the script turn, as a translation
     pasted = code_paste.kind_of(words)
+    if pasted == code_paste.PINE and code_paste.instructed(words) and not code_paste.asks_to_convert(words):
+        # ⭐⭐ (2026-12-10, 600-idea eval pine_edit-015) A PASTE THAT COMES WITH AN INSTRUCTION IS AN EDIT OF THE PASTED
+        # SCRIPT ("This never fires. Why? Fix it:" was opened as pasted, locally, and the fix ignored): the pasted source
+        # is the working script and the member's words the request. Only a bare paste opens as written (below).
+        trace["paste_edit"] = True
+        pasted_prior = sc.pasted_prior(words)
+        return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                              contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled,
+                              strategy=bool(pasted_prior.get("strategy")), turns=turns, prior=pasted_prior,
+                              picture=picture)
     if pasted == code_paste.PINE:
         answer = sc.pasted_pine_turn(words, revision=revision, contract=PATCH_CONTRACT, trace=trace)
         # ⭐⭐ (2026-12-08 h2h H07) PASTED PINE ASKED AS A NATIVE INDICATOR, OR ONE THE RUNTIME LANE DOES NOT ADMIT, IS
@@ -17554,7 +17717,20 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
-            return core_retry(handed_on(script()))
+            scripted = handed_on(script())
+            # ⭐⭐ (2026-12-11, house gallery market-direction-ftd) A PINE BUILD WHOSE PAINT THE CHART WITHHOLDS IS THE
+            # JAVASCRIPT LANE'S: a background coloured by a carried `var` state (a market-state machine) is not drawn by
+            # the chart's Pine lanes yet (`paint:colour`; the runtime lane draws no `bgcolor`), so the member saw no
+            # background under a reply describing one. The JavaScript lane holds that state (`bar.state`) and paints a
+            # background; its build stands, and when it does not build the Pine answer stands with its honest line.
+            if (js_open and scripted.get("ok")
+                    and door_self_verify.pine_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+                    and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
+                trace["withheld_to_js"] = True
+                written = js()
+                if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                    return written
+            return core_retry(scripted)
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
@@ -17563,9 +17739,19 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if second_indicator_ask(result) is not None:
         # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
         # is built as the SMA (the change) with the RSI written beside it, never dropped
-        return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
-                                     calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     bench_empty=True, picture=picture)
+        paired = with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                       calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
+                                       bench_empty=True, picture=picture)
+        if picture and js_open and _view_is_empty(view):
+            # ⭐⭐ (2026-12-11, picture round 7) the formula build AND the script beside it, drawn as one picture and
+            # checked like any formula build of a picture (round 6 never looked at this pair: R6b's 5 Pine builds)
+            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)
+        return paired
+    if picture and js_open and _view_is_empty(view):
+        # ⭐⭐ (2026-12-11, picture round 6) A FORMULA BUILD OF A PICTURE IS LOOKED AT TOO: rendered beside the picture,
+        # and one scoring under `picture_compare.REPAIR_BELOW` is built again in the JavaScript lane (with its own
+        # picture review); the formula build stands when that does not build
+        result = formula_picture_check(result, compare, js, trace=trace, cancelled=cancelled)
     if own:
         # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
         # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in
@@ -17653,7 +17839,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 again = js(keep=keep)
                 if again.get("ok"):
                     return again
-            return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
+            # (diag class D) a BUILT formula answer stands, its false sentence dropped; one that built nothing does not
+            # hide the timeout (2026-12-11: since #4528 the registry names more lane limits, e.g. "a streak of labels")
+            return result if lane_limit and result.get("disposition") == "change" else written
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
         return written if js_said_why(written) and not lane_limit else no_room_for_script(result)
@@ -18784,9 +18972,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     except _Refused as refused:
         return {"ok": False, "gate": refused.gate, "reason": refused.reason}
     revision = view["revision"]
-    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: refused by the picture reader's own gates
+    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: the picture reader's own gates
     if picture_refused is not None:
-        return picture_refused
+        # ⭐⭐ (2026-12-11) never a refusal: the words alone are built (`converse` says the picture was not read)
+        trace["picture_unread"] = picture_refused.get("gate")
+        picture = None
     if picture:
         trace["picture"] = True
 
@@ -19007,6 +19197,21 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             content = user_turn(request_text, {**notes, **view_compact_note(step)}, smaller, state, turns)
             if len(content) <= MAX_INPUT_CHARS:
                 trace["view_compacted"] = compacted = step
+                break
+    if len(content) > MAX_INPUT_CHARS:
+        # ⭐⭐ (2026-12-11, slice session_seasonal-005: "include only up-trend days" after a weekday table was refused
+        # "the turn as a whole is too large", 0.1 s, nothing changed) A FOLLOW-UP SHEDS BEFORE IT IS REFUSED: on the
+        # smallest view, the older recent turns go (the last two stay), then the cookbook blocks; only a turn still too
+        # large is refused.
+        steps = compacted_views(view)
+        last_step, smallest = steps[-1] if steps else (None, view)
+        shed_notes = {**notes, **view_compact_note(last_step)} if last_step else notes
+        for kept, with_blocks in ((turns[-2:], True), (turns[-2:], False), ([], False)):
+            content = user_turn(request_text, shed_notes, smallest, state, kept, cookbook_blocks=with_blocks)
+            if len(content) <= MAX_INPUT_CHARS:
+                trace["turn_shed"] = {"turns_kept": len(kept), "cookbook": with_blocks}
+                if last_step:
+                    trace["view_compacted"] = compacted = last_step
                 break
     if len(content) > MAX_INPUT_CHARS:
         return _refusal("converse:too-large", f"turn {len(content)} > {MAX_INPUT_CHARS}",
@@ -19257,6 +19462,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=soft_final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
+            kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
+            envelope = fail_soft(envelope, check_unasked_removals, message, view,
+                                 final=soft_final, softened=kept_softened)
+            if kept_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)
             envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
             envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
@@ -19451,8 +19661,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                     envelope = {**envelope, "reply": reply}
             unbacked = reply_claims.formula_claims(reply, envelope, view)
             if unbacked:
+                # ⭐⭐ (2026-12-11, REPORT-1200 cluster 20) corrected IN PLACE, never a "correction" sentence after it
                 trace["reply_claims"] = unbacked
-                reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
+                reply = reply_claims.formula_corrected(reply, envelope, view)
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
@@ -19463,6 +19674,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                   max_chars=MAX_MESSAGE_CHARS,
                                   defaulted=term_defaults) if envelope.get("disposition") == "change" else []
         own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
+        door_self_verify.trace_skip(trace, own_run)       # (2026-12-10) a skip is counted and traced, never silent
         result = {
             **({"flips": flips} if flips else {}),
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
