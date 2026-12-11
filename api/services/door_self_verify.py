@@ -642,7 +642,8 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
-             + check_crowded(meta, columns, intent) + check_states(meta, columns, intent))
+             + check_states(meta, columns, intent)
+             + check_crowded(meta, columns, intent))
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found
