@@ -4,12 +4,15 @@ closing price reported after their minute ended are in the vendor's bars and not
 12-10: ours 119,202 shares, the vendor's 286,780)."""
 from __future__ import annotations
 
+import sys
 import time
+import types
 
 import pytest
 
 from api.services import bars_fetch
 from api.services import bars_live_store as bls
+from api.services import reseal_backfill as rb
 from tests.test_bars_live_reheal import _DAY, _HOLIDAY, _at, _bar, _cover, _stored, _ts, env  # noqa: F401
 
 _HALF = (2026, 11, 27)                   # the day after Thanksgiving: closes 13:00, the extended session 17:00
@@ -148,3 +151,118 @@ def test_only_refusals_in_a_row_stop_the_pass(env, monkeypatch, statuses):  # no
 def test_the_switch_stops_it_too(env, monkeypatch):  # noqa: F811
     monkeypatch.setattr(bls, "REHEAL_ENABLED", False)
     assert bls.reheal_due(_at(16, 45)) is None
+
+
+# ---- a bad print is the settle's ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("tf", ["1", "5"])
+@pytest.mark.parametrize("change, written", [
+    ({"h": 14.0}, False), ({"l": 6.0}, False), ({"h": 14.0, "v": 90000}, False),      # only a longer wick: not yet
+    ({"v": 90000}, True),                                                             # META's shares at the close
+    ({"c": 10.04}, True), ({"o": 10.02}, True), ({"h": 14.0, "c": 13.0}, True),
+    ({"h": 10.02}, True),                                                             # a shorter wick is no bad print
+])
+def test_only_a_longer_wick_is_left_for_the_settle(env, tf, change, written):  # noqa: F811
+    sq, vendor = env
+    t = _ts(16, 15)
+    sq.put_bars("META", tf, [_bar(t)])
+    _cover("META", tf)
+    vendor["rows"][("META", tf)] = [{**_bar(t), **change}]
+    vendor["clock"]["t"] = float(_ts(16, 46))
+    was = _stored(sq, "META", tf, t)
+    out = bls.reheal_pass(1005, _at(16, 46))
+    assert (_stored(sq, "META", tf, t) != was) is written
+    assert (out["rows_replaced"], out["wicks_left"], out["undo_logged"]) == ((1, 0, 1) if written else (0, 1, 0))
+
+
+def test_a_bar_we_lack_is_added_whatever_its_wick(env):  # noqa: F811
+    sq, vendor = env
+    _cover("META", "5")
+    vendor["rows"][("META", "5")] = [{**_bar(_ts(16, 15)), "h": 14.0}]
+    vendor["clock"]["t"] = float(_ts(16, 46))
+    bls.reheal_pass(1005, _at(16, 46))
+    assert _stored(sq, "META", "5", _ts(16, 15))[2] == 14.0
+
+
+def test_the_morning_passes_write_a_longer_wick_as_before(env):  # noqa: F811
+    sq, vendor = env
+    t = _ts(4, 15)
+    sq.put_bars("KORU", "1", [_bar(t)])
+    _cover("KORU")
+    vendor["rows"][("KORU", "1")] = [{**_bar(t), "h": 14.0}]
+    bls.reheal_pass(270, _at(4, 50))
+    assert _stored(sq, "KORU", "1", t)[2] == 14.0
+
+
+# ---- which goes first; a restart -------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("running, due, first", [(False, False, False), (True, False, True), (False, True, True)])
+def test_the_daily_hole_repair_goes_first_in_the_evening(env, monkeypatch, running, due, first):  # noqa: F811
+    asked = []
+    dh = types.SimpleNamespace(_status={"running": running}, due=lambda now: asked.append(now) or due)
+    monkeypatch.setitem(sys.modules, "api.services.bars_daily_holes", dh)
+    assert bls.reheal_due(_at(17, 45)) == (None if first else 1065)
+    assert bls.reheal_due(_at(16, 45)) == (None if first else 1005)
+    assert asked == ([] if running else [_at(17, 45), _at(16, 45)])
+    assert bls.reheal_due(_at(6, 0)) == 360, "the mornings' passes wait for nobody"
+
+
+def test_none_starts_in_the_first_minutes_of_the_process(env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(bls, "_started_at", time.monotonic() - 9 * 60)
+    assert bls.reheal_due(_at(16, 45)) is None and bls.reheal_due(_at(6, 0)) == 360
+    monkeypatch.setattr(bls, "_started_at", time.monotonic() - 10 * 60)
+    assert bls.reheal_due(_at(16, 45)) == 1005
+
+
+def test_the_process_notes_when_it_started(monkeypatch):
+    monkeypatch.setattr(bls, "_threads_started", False)
+    monkeypatch.setattr(bls, "_started_at", float("-inf"))
+    monkeypatch.setattr(bls.threading, "Thread", lambda **k: types.SimpleNamespace(start=lambda: None))
+    for f in ("load_checkpoint", "_load_settle_marker", "_start_daily"):
+        monkeypatch.setattr(bls, f, lambda: None)
+    bls.start()
+    assert time.monotonic() - bls._started_at < 60
+
+
+@pytest.mark.parametrize("more, done", [(0, True), (1, True), (2, False), (9, False)])
+def test_names_covered_while_it_ran_keep_the_slot_open(env, more, done):  # noqa: F811
+    """A restart covers the names one by one: a pass over the first few must not close the slot for the rest."""
+    _sq, vendor = env
+    for i in range(10):
+        _cover(f"T{i}")
+        _cover(f"T{i}", "5")                                   # (the same name on both tiers is one read)
+    vendor["clock"]["t"] = float(_ts(16, 46))
+
+    def cover_more(sym, _mult):
+        if sym == "T3":
+            for i in range(more):
+                _cover(f"N{i}", "5" if i % 2 else "1")
+    vendor["hook"] = cover_more
+    out = bls.reheal_pass(1005, _at(16, 46))
+    assert (out["ended"] == "done") is done and (bls.reheal_due(_at(16, 50)) is None) is done
+    if not done:
+        vendor["calls"].clear()
+        again = bls.reheal_pass(1005, _at(16, 50))
+        assert again["ended"] == "done" and sorted(c[0] for c in vendor["calls"]) == sorted(f"N{i}" for i in range(more))
+
+
+# ---- the undo log ------------------------------------------------------------------------------------------------------
+
+def test_each_pass_drops_its_own_undo_rows_of_more_than_a_week_and_says_what_is_held(env):  # noqa: F811
+    sq, vendor = env
+    t = _ts(16, 15)
+    now = time.time()
+    rb._log_changes("OLD", "5", {}, [1, 2], "reseal")
+    rb._log_changes("OLD", "5", {}, [3, 4, 5], "pm-reheal")
+    sq._conn().execute("UPDATE reseal_changes SET at=?", (now - 7.1 * 86400,))
+    rb._log_changes("NEW", "5", {}, [6], "pm-reheal")
+    sq._conn().execute("UPDATE reseal_changes SET at=? WHERE sym='NEW'", (now - 6.9 * 86400,))
+    sq._conn().commit()
+    sq.put_bars("META", "5", [_bar(t)])
+    _cover("META", "5")
+    vendor["rows"][("META", "5")] = [_bar(t, v=90000)]
+    vendor["clock"]["t"] = float(_ts(16, 46))
+    out = bls.reheal_pass(1005, _at(16, 46))
+    assert [(r[0], r[1]) for r in sq._conn().execute("SELECT sym, ts FROM reseal_changes ORDER BY id")] == [
+        ("OLD", 1), ("OLD", 2), ("NEW", 6), ("META", t)]
+    assert out["undo_held"] == 4 == bls.status()["reheal"]["last"]["undo_held"]

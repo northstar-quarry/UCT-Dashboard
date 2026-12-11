@@ -376,7 +376,7 @@ def test_each_replaced_row_is_undo_logged_with_its_stored_values_first(env):
     vendor["rows"][("KORU", "1")] = [_bar(t, 7.0, 1900088), _bar(gap, 7.1, 5000)]
     out = bls.reheal_pass(270, _at(4, 31))
     logged = sq._conn().execute("SELECT tf, ts, o, v, reason FROM reseal_changes WHERE sym='KORU' ORDER BY ts").fetchall()
-    assert [tuple(r) for r in logged] == [("1", t, 7.0, 40409, "pm-reheal"), ("1", gap, None, None, "insert")]
+    assert [tuple(r) for r in logged] == [("1", t, 7.0, 40409, "pm-reheal"), ("1", gap, None, None, "pm-reheal insert")]
     assert out["undo_logged"] == 2
     rb.restore_changes("KORU")
     assert _stored(sq, "KORU", "1", t)[5] == 40409 and _stored(sq, "KORU", "1", gap) is None

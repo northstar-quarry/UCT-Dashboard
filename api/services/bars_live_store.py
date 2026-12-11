@@ -154,6 +154,7 @@ _ckpt = {"last_mono": None, "saves": 0, "save_errors": 0, "loaded": None, "adopt
 _restored: Optional[dict] = None
 _backfill_wakeup = threading.Event()
 _threads_started = False
+_started_at = float("-inf")                 # monotonic; -inf = never (the tests)
 
 # ── 1m coverage state (see the module doc; all of it inert with the 1m flag off) ──
 MINUTE_S = 60
@@ -3342,8 +3343,8 @@ def _settle_loop() -> None:
 #     each tier's start is rotated by day and slot; a pass cut by its deadline RESUMES (its progress on disk) while the
 #     slot's start window is open, and is never marked done short.
 #   * Undo-logged: each replaced row's stored values go to the reseal undo log FIRST (`reseal_backfill._log_changes`,
-#     reason "pm-reheal"; a bucket the store lacked logs as "insert"), so `restore_changes` brings it back. A full log
-#     stops the pass (nothing unlogged is written). Never deletes a row.
+#     reason "pm-reheal"; a bucket the store lacked as "pm-reheal insert"), so `restore_changes` brings it back.
+#     Kept REHEAL_UNDO_DAYS. A full log stops the pass (nothing unlogged is written). Never deletes a stored bar.
 #   * Paced by the settle's token bucket (`_settle_take`); one pass at a time; REHEAL_MAX_S caps a pass.
 #   * YIELDS to the settle (`_settle["running"]`, `_settle_gate`) and to a reseal backfill / cleanup run.
 #   * A vendor answer on another split basis is never written row by row (`reseal_backfill.split_basis`).
@@ -3353,7 +3354,8 @@ def _settle_loop() -> None:
 # which starts from the vendor's minutes, corrected the newest bar 0.2 s later. So at the regular close + 45 min, + 1 h 45
 # and + 2 h 45 (16:45, 17:45, 18:45; 13:45 on a half day), the same read FROM THE CLOSE ON, never the session itself (its
 # bars are the settle's, whose spike repair follows it). It stops AFTER_CLOSE_STOP_S before the extended close, 45 minutes
-# before the settle.
+# before the settle. A vendor bar with ours' open and close and only a longer wick waits for the settle, whose spike repair
+# comes right after it (`bars_vendor_check.wrong`): until then that wick is as likely a bad print.
 # Kill switch: BARS_LIVE_REHEAL_ENABLED=0. Counters: status()["reheal"].
 REHEAL_ENABLED = os.environ.get("BARS_LIVE_REHEAL_ENABLED", "1") == "1"
 #: (slot minute of the ET day, the last minute it may still START or RESUME): 04:30, 06:00, 09:00
@@ -3366,6 +3368,13 @@ AFTER_CLOSE_STOP_S = 15 * 60
 #: its window is open.
 REHEAL_LIMITED_MAX = 10
 REHEAL_LIMITED_WAIT_S = 5 * 60
+#: A pass whose work grew by this share while it ran (a restart covers the names one by one) is not done: the slot stays
+#: open, and the loop's next pass reads only the new ones.
+REHEAL_GREW = 0.1
+#: ...and none of the after-close ones starts this soon after the process did.
+REHEAL_AFTER_START_S = 10 * 60
+#: What these passes logged for undo is kept this long.
+REHEAL_UNDO_DAYS = 7
 REHEAL_LAG_S = int(os.environ.get("BARS_LIVE_REHEAL_LAG_S", "120"))
 REHEAL_RTH_MARGIN_S = int(os.environ.get("BARS_LIVE_REHEAL_RTH_MARGIN_S", "300"))
 REHEAL_WORKERS = max(1, int(os.environ.get("BARS_LIVE_REHEAL_WORKERS", "3")))
@@ -3374,7 +3383,7 @@ REHEAL_SAVE_EVERY = 25
 _REHEAL_FILE = "live_reheal_done.json"
 _REHEAL_COUNTS = ("series", "answered", "failed", "rows_replaced", "rows_immaterial", "rows_forming_skipped",
                   "rows_moved_skipped", "split_basis_skipped", "undo_logged", "vendor_calls", "local5_series",
-                  "derived_rows", "resumed_skipped")
+                  "derived_rows", "resumed_skipped", "wicks_left")
 _reheal: dict = {"running": False, "day": None, "slot": None, "slots_done": [], "passes": 0, "yielded": 0,
                  "skipped_busy": 0, "limited_until": 0.0, "ended": None, "started_at": None, "finished_at": None,
                  "last": None,
@@ -3450,8 +3459,16 @@ def reheal_due(now: datetime) -> Optional[int]:
     ymd = int(d.strftime("%Y%m%d"))
     for slot, last in _reheal_slots(ymd):
         if slot <= m <= last:
-            return None if slot in _reheal_done_load(ymd) else slot
+            wait = slot > REHEAL_SLOTS[-1][0] and (time.monotonic() - _started_at < REHEAL_AFTER_START_S
+                                                  or _daily_holes_first(d))
+            return None if wait or slot in _reheal_done_load(ymd) else slot
     return None
+
+
+def _daily_holes_first(now: datetime) -> bool:
+    """The daily-hole repair (it never runs beside a pass) has its evening's work to do, or is at it: it goes first."""
+    dh = sys.modules.get("api.services.bars_daily_holes")
+    return bool(dh and (dh._status.get("running") or dh.due(now)))
 
 
 def _reheal_closed_by(hi: int, read_s: float) -> int:
@@ -3460,14 +3477,19 @@ def _reheal_closed_by(hi: int, read_s: float) -> int:
 
 
 def _reheal_diff(sym: str, tf: str, got: list, lo: int, closed_by: int, out: dict) -> tuple[dict, list]:
-    """(stored, the bars of `got` to write): material only, never across a split's basis. `got` is closed buckets."""
+    """(stored, the bars of `got` to write): material only, never across a split's basis. `got` is closed buckets.
+    out["after_close"]: a bar with only a longer wick is left for the settle."""
+    from api.services import bars_vendor_check
     from api.services import reseal_backfill as rb
     stored = _stored_rows(sym, tf, lo, closed_by)
     diff = []
     for b in got:
         r = stored.get(int(b["t"]))
         if _material(b, r):
-            diff.append(b)
+            if out.get("after_close") and r is not None and not bars_vendor_check.wrong(b, r):
+                out["wicks"] += 1
+            else:
+                diff.append(b)
         elif not _same_exact(b, r):
             out["immaterial"] += 1
     if diff and rb.split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None]):
@@ -3506,7 +3528,7 @@ def _reheal_write(sym: str, tf: str, got: list, lo: int, closed_by: int, checked
     return len(diff)
 
 
-def _reheal_one(sym: str, tf: str, lo: int, hi: int, local5: bool = False) -> dict:
+def _reheal_one(sym: str, tf: str, lo: int, hi: int, local5: bool = False, after_close: bool = False) -> dict:
     """Re-read `sym`'s `tf` from `lo` and write the material, closed differences. `local5` (a 1m unit whose ticker is
     also 5m-covered): its 5m is then built from the stored (re-healed) 1m, no vendor call. A replaced 5m re-derives
     the day's stored 15m/30m/60m."""
@@ -3515,7 +3537,7 @@ def _reheal_one(sym: str, tf: str, lo: int, hi: int, local5: bool = False) -> di
     checked_at = _now_wall()
     closed_by = _reheal_closed_by(hi, checked_at)
     out = {"answered": False, "replaced": 0, "immaterial": 0, "forming": 0, "split": 0, "logged": 0, "moved": 0,
-           "local5": 0, "derived": 0}
+           "local5": 0, "derived": 0, "wicks": 0, "after_close": after_close}
     if closed_by <= lo:
         return out
     # THE ONE forming-bucket guard: a bucket is judged only when it ENDED by `closed_by` (the read asks no further)
@@ -3575,9 +3597,11 @@ def _reheal_pass_gated(slot: int, now: Optional[datetime]) -> dict:
     hi = int(datetime(d.year, d.month, d.day, slot // 60, slot % 60, tzinfo=_ET).timestamp())
     ws = rth_write_budget.WINDOW_START
     stop_at = datetime(d.year, d.month, d.day, ws.hour, ws.minute, tzinfo=_ET).timestamp() - REHEAL_RTH_MARGIN_S
-    if slot > bars_fetch._session_close_minutes(ymd):          # after the close: from it on, up to the read
+    after_close = slot > bars_fetch._session_close_minutes(ymd)
+    if after_close:                                            # from the close on, up to the read
         lo, hi, stop_at = bars_fetch._session_window(d, "rth")[1], ext_close, ext_close - AFTER_CLOSE_STOP_S
     stop_at = min(_now_wall() + REHEAL_MAX_S, stop_at)
+    rb.trim_reason("pm-reheal", time.time() - REHEAL_UNDO_DAYS * 86400)
     with _lock:
         c1, c5 = sorted(_covered1), sorted(_covered5)
     rot = ymd * 31 + slot
@@ -3585,6 +3609,7 @@ def _reheal_pass_gated(slot: int, now: Optional[datetime]) -> dict:
     work = ([(s_, "1") for s_ in _rotated(c1, rot)]               # 1m first: the minutes a first paint reads
             + [(s_, "5") for s_ in _rotated([s_ for s_ in c5 if s_ not in set1], rot)])
     local5 = set1 & set(c5)
+    units = len(work)
     done_units = set(_reheal_state(ymd)["progress"].get(str(slot), []))
     resumed = [w for w in work if f"{w[0]}/{w[1]}" in done_units]
     if resumed:
@@ -3612,7 +3637,7 @@ def _reheal_pass_gated(slot: int, now: Optional[datetime]) -> dict:
                 sym, tf = work[pos[0]]
                 pos[0] += 1
             try:
-                r = _reheal_one(sym, tf, lo, hi, local5=(tf == "1" and sym in local5))
+                r = _reheal_one(sym, tf, lo, hi, local5=(tf == "1" and sym in local5), after_close=after_close)
             except rb.UndoLogFull:                   # nothing unlogged is ever written: the pass stops
                 with guard:
                     counts["failed"] += 1
@@ -3639,6 +3664,7 @@ def _reheal_pass_gated(slot: int, now: Optional[datetime]) -> dict:
                 counts["split_basis_skipped"] += r["split"]
                 counts["undo_logged"] += r["logged"]
                 counts["local5_series"] += r["local5"]
+                counts["wicks_left"] += r["wicks"]
                 counts["derived_rows"] += r["derived"]
                 done_units.add(f"{sym}/{tf}")
                 since_save[0] += 1
@@ -3657,6 +3683,11 @@ def _reheal_pass_gated(slot: int, now: Optional[datetime]) -> dict:
             t.join()
     finally:
         _reheal["running"] = False
+    with _lock:
+        now_units = len(_covered1) + len(_covered5 - _covered1)
+    if ended[0] == "done" and now_units > units * (1 + REHEAL_GREW):
+        ended[0] = "more to read"
+    counts["undo_held"] = rb.changes_held()
     for k in _REHEAL_COUNTS:                       # running totals since start; `last` is this pass
         _reheal[k] = (counts[k] if k == "series" else _reheal[k] + counts[k])
     _reheal.update(passes=_reheal["passes"] + 1, ended=ended[0], finished_at=time.time(),
@@ -3686,10 +3717,10 @@ def _reheal_loop() -> None:
 
 
 def start() -> None:
-    global _threads_started
+    global _threads_started, _started_at
     if _threads_started:
         return
-    _threads_started = True
+    _threads_started, _started_at = True, time.monotonic()
     if enabled():
         try:
             load_checkpoint()

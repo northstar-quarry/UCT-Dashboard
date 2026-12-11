@@ -442,16 +442,44 @@ _CHANGES_DDL = ("CREATE TABLE IF NOT EXISTS reseal_changes (id INTEGER PRIMARY K
 _CHANGES_IDX = "CREATE INDEX IF NOT EXISTS reseal_changes_key ON reseal_changes(sym, tf, ts)"
 
 
+#: What `trim_reason` deleted, one row a call: `n` rows, the first of them `lo`; every id up to `seen` was looked at.
+_TRIMS_DDL = ("CREATE TABLE IF NOT EXISTS reseal_trims (reason TEXT NOT NULL, lo INTEGER NOT NULL, seen INTEGER NOT NULL, "
+              "n INTEGER NOT NULL)")
+
+
+def _insert(reason: str) -> str:
+    """The reason a row the store did not hold is logged under (the re-heal's own, so `trim_reason` can tell them)."""
+    return "pm-reheal insert" if reason == "pm-reheal" else "insert"
+
+
 class UndoLogFull(RuntimeError):
     """The undo log is at RESEAL_CHANGES_MAX: no change is made until an operator trims it."""
 
 
 def _changes_held(c) -> int:
-    """Rows held, from the rowid's two ends (O(log n), never a scan under the write lock: review U1). Trims remove the
-    OLDEST rows (by `at`, so the lowest ids), so the span is the count; any hole in the ids (a trim by `at` that is not
-    a perfect id prefix, a rolled-back insert) only makes the span OVERCOUNT, which errs toward refusing: safe."""
+    """Rows held, from the rowid's two ends (O(log n), never a scan under the write lock: review U1), less what
+    `trim_reason` took out between them. Trims remove the OLDEST rows (by `at`, so the lowest ids), so the span is the
+    count; any hole in the ids not recorded (a trim by `at` that is not a perfect id prefix, a rolled-back insert) only
+    makes the span OVERCOUNT, which errs toward refusing: safe."""
     r = c.execute("SELECT MIN(id), MAX(id) FROM reseal_changes").fetchone()
-    return 0 if r is None or r[0] is None else int(r[1]) - int(r[0]) + 1
+    if r is None or r[0] is None:
+        return 0
+    c.execute(_TRIMS_DDL)
+    gone = c.execute("SELECT COALESCE(SUM(n), 0) FROM reseal_trims WHERE lo > ?", (int(r[0]),)).fetchone()[0]
+    return int(r[1]) - int(r[0]) + 1 - int(gone)
+
+
+def changes_held() -> Optional[int]:
+    """How many rows the undo log holds (of CHANGES_MAX), or None when it cannot say."""
+    from api.services import bars_sqlite
+    try:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            c.execute(_CHANGES_DDL)
+            return _changes_held(c)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[reseal] the undo log's rows could not be counted: %s", type(e).__name__)
+        return None
 
 
 def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
@@ -462,7 +490,7 @@ def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
     from api.services import bars_sqlite
     now = time.time()
     rows = [(sym.upper(), str(tf), int(k), *before[int(k)][1:6], reason, now) if int(k) in before
-            else (sym.upper(), str(tf), int(k), None, None, None, None, None, "insert", now) for k in keys]
+            else (sym.upper(), str(tf), int(k), None, None, None, None, None, _insert(reason), now) for k in keys]
     if not rows:
         return 0
     with bars_sqlite._WRITE_LOCK:
@@ -532,7 +560,7 @@ def _log_in_txn(c, sym: str, tf: str, before: dict, keys, reason: str) -> int:
     the change they describe (review of #3354, P3). The cap holds as the backstop: raising rolls the caller back."""
     now = time.time()
     rows = [(sym.upper(), str(tf), int(k), *before[int(k)][1:6], reason, now) if int(k) in before
-            else (sym.upper(), str(tf), int(k), None, None, None, None, None, "insert", now) for k in keys]
+            else (sym.upper(), str(tf), int(k), None, None, None, None, None, _insert(reason), now) for k in keys]
     if not rows:
         return 0
     c.execute(_CHANGES_DDL)
@@ -557,6 +585,44 @@ def trim_changes(before_at: float) -> int:
             return 0
         c.commit()
     return int(n or 0)
+
+
+def trim_reason(reason: str, before_at: float, batch: int = 2000) -> int:
+    """Drop the rows logged for `reason` (its inserts too) before `before_at`, `batch` ids at a time. Rows deleted. The
+    newest row always stays, so no id is ever used twice. Never raises: a log not trimmed only fills sooner."""
+    from api.services import bars_sqlite
+    total, lo, at = 0, 0, None
+    try:
+        c = bars_sqlite._conn()
+        with bars_sqlite._WRITE_LOCK:
+            c.execute(_CHANGES_DDL)
+            c.execute(_TRIMS_DDL)
+            c.commit()
+        seen = int(c.execute("SELECT COALESCE(MAX(seen), 0) FROM reseal_trims WHERE reason=?", (reason,)).fetchone()[0])
+        while True:
+            rows = c.execute("SELECT id, reason, at FROM reseal_changes WHERE id > ? AND id < (SELECT MAX(id) FROM "
+                             "reseal_changes) ORDER BY id LIMIT ?", (seen, int(batch))).fetchall()
+            old = []
+            for r in rows:
+                if float(r[2]) >= before_at:
+                    break
+                old.append(r)
+            if not old:
+                return total
+            ids = [int(r[0]) for r in old if r[1] in (reason, f"{reason} insert")]
+            seen, total = int(old[-1][0]), total + len(ids)
+            lo = lo or min(ids, default=0)
+            with bars_sqlite._WRITE_LOCK:
+                c.executemany("DELETE FROM reseal_changes WHERE id=?", [(i,) for i in ids])
+                c.execute("DELETE FROM reseal_trims WHERE reason=? AND (n=0 OR rowid=?)", (reason, at))
+                at = c.execute("INSERT INTO reseal_trims VALUES (?, ?, ?, ?)", (reason, lo, seen, total)).lastrowid
+                c.commit()
+            if len(old) < len(rows):
+                return total
+            time.sleep(0.02)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[reseal] the undo log could not be trimmed: %s", type(e).__name__)
+    return total
 
 
 def restore_changes(sym: str, since: float = 0.0) -> dict:

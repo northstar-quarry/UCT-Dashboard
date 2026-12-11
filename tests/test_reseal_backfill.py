@@ -1210,3 +1210,90 @@ def test_NT_a_window_holding_only_v0_carries_is_no_trades_too(rbenv):
     sq.put_bars("CRY", "5", [{"t": k, "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 0}])   # a carry inside the window
     out = rb.run(NOW)
     assert out.get("no_trades") == 1 and out["failed"] == 0, out
+
+
+# ---- the re-heal's own rows are trimmed by themselves (2026-12-10) -----------------------------------------------------
+
+def _log_rows(sq, rows):
+    """rows = [(reason, held before?, age in days)]: one undo row each, in order."""
+    for i, (reason, held, days) in enumerate(rows):
+        rb._log_changes("S", "5", {i: (i, 1.0, 1.0, 1.0, 1.0, 5)} if held else {}, [i], reason)
+        sq._conn().execute("UPDATE reseal_changes SET at=? WHERE ts=?", (time.time() - days * 86400, i))
+    sq._conn().commit()
+
+
+def _left(sq):
+    return [r[0] for r in sq._conn().execute("SELECT ts FROM reseal_changes ORDER BY id")]
+
+
+@pytest.mark.parametrize("batch", [1, 2, 3, 2000])
+def test_the_reheals_old_rows_go_and_nothing_else(rbenv, batch):
+    sq, _v = rbenv
+    _log_rows(sq, [("reseal", True, 30), ("pm-reheal", True, 20), ("pm-reheal", False, 20), ("reseal", False, 20),
+                   ("settle", True, 12), ("pm-reheal", True, 9), ("pm-reheal", True, 3), ("pm-reheal", False, 1)])
+    before = time.time() - 7 * 86400
+    assert rb.trim_reason("pm-reheal", before, batch=batch) == 3
+    assert _left(sq) == [0, 3, 4, 6, 7] and rb.changes_held() == 5
+    assert rb.trim_reason("pm-reheal", before, batch=batch) == 0 and rb.changes_held() == 5
+    assert rb.trim_reason("pm-reheal", time.time() - 2 * 86400, batch=batch) == 1
+    assert _left(sq) == [0, 3, 4, 7] and rb.changes_held() == 4
+
+
+def test_what_was_trimmed_makes_room(rbenv, monkeypatch):
+    sq, _v = rbenv
+    monkeypatch.setattr(rb, "CHANGES_MAX", 4)
+    _log_rows(sq, [("reseal", True, 30), ("pm-reheal", True, 20), ("pm-reheal", True, 20), ("reseal", True, 1)])
+    with pytest.raises(rb.UndoLogFull):
+        rb._log_changes("S", "5", {}, [9], "reseal")
+    rb.trim_reason("pm-reheal", time.time() - 7 * 86400)
+    rb._log_changes("S", "5", {}, [9, 10], "reseal")
+    with pytest.raises(rb.UndoLogFull):
+        rb._log_changes("S", "5", {}, [11], "reseal")
+
+
+def test_a_trim_before_the_oldest_row_is_not_subtracted_twice(rbenv):
+    sq, _v = rbenv
+    _log_rows(sq, [("pm-reheal", True, 20), ("pm-reheal", True, 20), ("reseal", True, 10), ("reseal", True, 1)])
+    rb.trim_reason("pm-reheal", time.time() - 7 * 86400)
+    assert _left(sq) == [2, 3] and rb.changes_held() == 2
+    _log_rows(sq, [])
+    rb._log_changes("S", "5", {}, [7], "pm-reheal")
+    rb._log_changes("S", "5", {}, [8], "reseal")
+    sq._conn().execute("UPDATE reseal_changes SET at=0 WHERE ts=7")
+    sq._conn().commit()
+    rb.trim_reason("pm-reheal", time.time() - 7 * 86400)
+    assert _left(sq) == [2, 3, 8] and rb.changes_held() in (3, 4)       # (never under)
+    rb.trim_changes(time.time() - 5 * 86400)
+    assert _left(sq) == [3, 8] and rb.changes_held() in (2, 3)
+
+
+def test_the_newest_row_stays_so_no_id_comes_back(rbenv):
+    sq, _v = rbenv
+    _log_rows(sq, [("reseal", True, 30), ("pm-reheal", True, 20), ("pm-reheal", True, 20)])
+    rb.trim_reason("pm-reheal", time.time() - 7 * 86400)
+    assert _left(sq) == [0, 2] and rb.changes_held() == 2
+    rb._log_changes("S", "5", {}, [9], "reseal")
+    assert rb.changes_held() == 3 and [r[0] for r in sq._conn().execute("SELECT id FROM reseal_changes ORDER BY id")] == [1, 3, 4]
+
+
+def test_a_trim_that_cannot_run_stops_nothing(rbenv, monkeypatch):
+    from api.services import bars_sqlite
+    sq, _v = rbenv
+    assert rb.trim_reason("pm-reheal", time.time()) == 0 and rb.changes_held() == 0, "no log yet"
+
+    def no():
+        raise RuntimeError("locked")
+    monkeypatch.setattr(bars_sqlite, "_conn", no)
+    assert rb.trim_reason("pm-reheal", time.time()) == 0 and rb.changes_held() is None
+
+
+def test_the_reheals_inserts_are_named_and_still_restored(rbenv):
+    sq, _v = rbenv
+    c = sq._conn()
+    rb._log_changes("S", "5", {}, [1], "pm-reheal")
+    rb._log_changes("S", "5", {}, [2], "reseal")
+    with sq._WRITE_LOCK:
+        rb._log_in_txn(c, "S", "15", {}, [3], "pm-reheal")
+        c.commit()
+    assert [r[0] for r in c.execute("SELECT reason FROM reseal_changes ORDER BY ts")] == [
+        "pm-reheal insert", "insert", "pm-reheal insert"]
