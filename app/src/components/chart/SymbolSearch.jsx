@@ -103,7 +103,7 @@ export function resultKeys(rows) {
   })
 }
 
-const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null, onTypedExact = null }, ref) {
+const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null, onTypedExact = null, onTypedText = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(POPULAR_RESULTS)
@@ -328,6 +328,15 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     return () => { clearTimeout(t); ctl.abort() }
   }, [query, open, chip, breadthAll, econ, chips, warmsTyped])
 
+  // (2026-12-11) THE TEXT ITSELF, at every change (no pause): the host tells a name the text IS from a completion it has not
+  // reached (ChartPane handleTypedText; neighborFrames.typedCompletionHeld). '' for a text that is no ticker shape, null closed.
+  useEffect(() => {
+    if (!onTypedText) return
+    if (!open) { try { onTypedText(null) } catch { /* a hint */ } return }
+    const q = query.trim()
+    const clean = q ? canonicalTicker(q, breadthAll) : ''
+    try { onTypedText(clean && /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean) ? clean.toUpperCase() : '') } catch { /* a hint */ }
+  }, [query, open, onTypedText, breadthAll])
   // ⭐ TYPE-TO-SEARCH WARM (2026-11-11): tell the host what is being typed, so the chart can
   // start fetching that symbol BEFORE Enter (see `warmTypedSymbol`), once the text has held
   // still for TYPED_INTENT_SETTLE_MS (prefixes typed through are not reported). Plain-ticker text only.

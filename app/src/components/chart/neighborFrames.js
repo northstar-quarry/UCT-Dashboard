@@ -127,8 +127,10 @@ export function publishScanNeighbors(center, ahead = [], behind = [], depth = 2)
 export const TYPED_NEXT_MS = 15_000
 const _typedNext = new Map()
 
-/** Name `typed` as the next symbol of the charts showing `center` (null / the centre itself clears it). */
-export function publishTypedNext(center, typed) {
+/** Name `typed` as the next symbol of the charts showing `center` (null / the centre itself clears it).
+ *  `exact` (2026-12-11): the typed text IS `typed` (default). False: a COMPLETION of the text (XLC named for "XL"); a hidden
+ *  layer holding such a name runs none of the chart's metadata fetches until the text reaches it (`typedCompletionHeld`). */
+export function publishTypedNext(center, typed, { exact = true } = {}) {
   if (!neighborFramesOn()) return
   const c = String(center || '').toUpperCase()
   if (!c) return
@@ -136,7 +138,7 @@ export function publishTypedNext(center, typed) {
   const t = t0 && t0 !== c ? t0 : ''
   _typedNext.delete(c)
   if (t) {
-    _typedNext.set(c, { sym: t, at: Date.now() })
+    _typedNext.set(c, { sym: t, at: Date.now(), exact: exact !== false })
     while (_typedNext.size > SCAN_KEEP) _typedNext.delete(_typedNext.keys().next().value)
   }
   _expose()
@@ -170,6 +172,32 @@ export function typedNextAt(sym) {
 export function subscribeScanNeighbors(cb) {
   _scanSubs.add(cb)
   return () => { _scanSubs.delete(cb) }
+}
+
+/**
+ * ⭐ (2026-12-11, typed-switch requests on live production: a completion named for a half-typed text, XLC for "XL", got the
+ * hidden chart's research snapshot, delisted, markers, ticker-meta, ipo and single-stock-ETF requests, for a ticker the
+ * member never opened) IS `sym` A STANDING TYPED NAME THE TEXT HAS NOT REACHED? Enter opens the typed text, so a completion
+ * is flipped to only once the text IS it, and by then `confirmTypedExact` has released it: an exact name's metadata is
+ * fetched as before, in time for its flip.
+ */
+export function typedCompletionHeld(sym) {
+  const s = String(sym || '').toUpperCase()
+  if (!s) return false
+  const now = Date.now()
+  for (const t of _typedNext.values()) if (t.sym === s && t.exact === false && now - t.at <= TYPED_NEXT_MS) return true
+  return false
+}
+/** The text now IS the name standing for `center` (the member typed on to it): it is exact from here, and its hidden layers'
+ *  metadata may be fetched. True when it changed anything. */
+export function confirmTypedExact(center, text) {
+  const c = String(center || '').toUpperCase()
+  const t = _typedNext.get(c)
+  if (!t || t.exact !== false || t.sym !== String(text || '').toUpperCase()) return false
+  t.exact = true
+  _expose()
+  for (const cb of [..._scanSubs]) { try { cb(c) } catch { /* a subscriber */ } }
+  return true
 }
 
 export function __resetScanForTests() { _scan.clear(); _typedNext.clear(); _scanSubs.clear() }

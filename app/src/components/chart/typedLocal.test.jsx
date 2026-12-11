@@ -461,3 +461,16 @@ describe('TL5d the search tells an emptied text', () => {
     expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']], [[]]])
   })
 })
+
+describe('TL6 the search tells its text at every change (onTypedText)', () => {
+  it('the text upper-cased at once, \'\' for one that is no ticker shape', async () => {
+    const onTypedText = vi.fn()
+    const { input } = await openSearch({ onTypedText })
+    fireEvent.change(input, { target: { value: 'xl' } })
+    expect(onTypedText).toHaveBeenLastCalledWith('XL')
+    fireEvent.change(input, { target: { value: 'xlc' } })
+    expect(onTypedText).toHaveBeenLastCalledWith('XLC')
+    fireEvent.change(input, { target: { value: '$$' } })
+    expect(onTypedText).toHaveBeenLastCalledWith('')
+  })
+})

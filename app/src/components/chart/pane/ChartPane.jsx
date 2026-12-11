@@ -76,7 +76,7 @@ import { PaintMemberContext, viewNeed } from '../paintLog'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
-import { publishTypedNext, typedNextFor } from '../neighborFrames'
+import { publishTypedNext, typedNextFor, confirmTypedExact } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, TYPED_LOCAL_SETTLE_MS } from '../typedLocal'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
@@ -1293,6 +1293,17 @@ function ChartPane({
   const typedNextRef = useRef(null)   // { s, center, at }: the newest typed intent
   const typedSettleRef = useRef(0)     // (review of #4769) the newest intent's settled name (handleTypedIntent)
   useEffect(() => () => { clearTimeout(typedSettleRef.current) }, [])
+  // ⭐ (2026-12-11) THE TEXT IN THE SEARCH NOW (SymbolSearch onTypedText): a name published for it is EXACT when the text is
+  // it, else a COMPLETION the text has not reached (neighborFrames.typedCompletionHeld: its hidden layers fetch no metadata
+  // until it is exact). Unknown text ('' or never told): exact, as before.
+  const typedRawRef = useRef('')
+  const publishNamed = (c, t) => publishTypedNext(c, t, { exact: !t || !typedRawRef.current || String(t).toUpperCase() === typedRawRef.current })
+  const handleTypedText = useCallback((t) => {
+    const u = String(t || '').toUpperCase()
+    typedRawRef.current = u
+    // the member typed on to the completion standing for this chart: it is exact from here (its metadata is fetched now)
+    if (u) { try { confirmTypedExact(symRef.current, u) } catch { /* the name is a hint */ } }
+  }, [])
   // ⭐⭐ (2026-11-27, owner: "close to 30MS for everything always") ...OR AT ONCE, when the warm's rows already COVER the
   // view (paintLog viewNeed, the switch's own rule). The double buffer's shadow takes the typed next symbol from here
   // (useDoubleBuffer retargets on publishTypedNext) and Enter flips to it in the key's task; waiting for the lake join
@@ -1317,7 +1328,7 @@ function ChartPane({
       // persist.refreshDevice directly made an empty entry that hid a deep memory copy from Enter's decision)
       deviceWarmBackground: (s, tf, o) => storeDeviceWarm(s, tf, { ...o, background: true }),
       // one name, never one that is already the typed next symbol (the pool lane names the pair: typedLocal.js)
-      publish: (c, typed) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor }),
+      publish: (c, typed) => publishTypedLocal(c, typed, { publish: (cc, tt) => publishNamed(cc, tt), topOf: typedNextFor }),
     })
   }
   // ⛔ THE NEWEST TYPED TEXT'S TOP NAME, WHICHEVER LANE TOLD IT (review of #3723, F3): the device lane and the settled-text
@@ -1422,13 +1433,13 @@ function ChartPane({
       }
       let was = null
       try { was = typedNextFor(center) } catch { was = null }
-      if (early) publishTypedNext(center, s)
+      if (early) publishNamed(center, s)
       else if (was && was !== typedU) publishTypedNext(center, null)
     }, TYPED_LOCAL_SETTLE_MS)
     Promise.resolve(warm).then((r) => {
       if (!live()) return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
-      if (r && covers()) { publishTypedNext(center, s); return }
+      if (r && covers()) { publishNamed(center, s); return }
       // ⛔ (review of #3093) D/W/M: THE LAKE CARRIES INTRADAY ONLY, so its join resolves at once there. The deep sealed
       // history's join is what brings a D/W/M view's rows: the pane is told once it landed and the rows cover the view, or
       // nothing more is coming (a young listing's whole history); a join that timed out still short tells nothing
@@ -1437,10 +1448,10 @@ function ChartPane({
           if (!live()) return
           let more = true
           try { more = !!storeDeepPending(s, effectiveTf, { showExtended: extOnRef.current }) } catch { more = true }
-          if (covers() || !more) publishTypedNext(center, s)
+          if (covers() || !more) publishNamed(center, s)
         })
       }
-      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) publishTypedNext(center, s) })
+      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) publishNamed(center, s) })
     }).catch(() => {})
   }, [effectiveTf, tellHost])
   // ⭐⭐ (2026-11-28, zero-network plan 1.4) THE TYPED CANDIDATE POOL. The search reports, on every keystroke and on a
@@ -1758,6 +1769,7 @@ function ChartPane({
           onTypedIntent={onSymbolChange ? handleTypedIntent : null}
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
           onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
+          onTypedText={onSymbolChange && BARSTORE ? handleTypedText : null}
           onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? tellHost : null}
           economic={allowEconomic}
           showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}

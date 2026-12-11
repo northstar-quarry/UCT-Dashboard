@@ -10,7 +10,7 @@ import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
-import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
+import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent, useBoardHidden } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
@@ -2078,7 +2078,7 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, ORIGI
 // so the rows a member is about to reach are derived in idle time and found on the switch.
 import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
-import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
+import { neighborFramesOn, stableSig, identitySig, typedCompletionHeld, subscribeScanNeighbors } from './chart/neighborFrames'
 import {
   useNeighborFrames, deriveSession, deriveDisplay, deriveHvc, deriveOhlcBase, deriveClose, deriveVol, deriveVolMa,
   volRecipeOf, volExtremesRecipeOf, deriveVolExtremes, neighborPlainOf,
@@ -4137,10 +4137,17 @@ function metaLandedListener({ metaStore, factsRef, inputsRef, nowRef, drawRef, f
 // re-renders this component only.
 // ⛔ Each read keeps the exact key, fetcher and options the body used: the rest gate (`restedReaders.js`,
 // `useRestedSWR`), the per-instance switch-abort fetcher for the markers, the dedupe windows.
-function ChartMetaFeed({ store, sym, live, nextEarningsHint, hintChannel }) {
+function ChartMetaFeed({ store, sym, live: liveProp, nextEarningsHint, hintChannel }) {
   const cfg = useSyncExternalStore(store.subscribeConfig, store.getConfig, store.getConfig)
   const channel = hintChannel || NO_CHANNEL
   const channelHint = useSyncExternalStore(channel.subscribe, channel.get, channel.get)
+  // ⭐ (2026-12-11, typed-switch requests on live production) A HIDDEN LAYER HOLDING A TYPED COMPLETION THE TEXT HAS NOT
+  // REACHED (XLC named for "XL": neighborFrames.typedCompletionHeld) asks for none of this chart's metadata: the member never
+  // opens it unless the text reaches it, and then the name is exact and every fetch below runs, before the flip, as before.
+  // A shown chart, and an exact name, are never held.
+  const hiddenLayer = useBoardHidden()
+  const completion = useSyncExternalStore(subscribeScanNeighbors, () => typedCompletionHeld(sym), () => false)
+  const live = liveProp && !(hiddenLayer && completion)
   const s = live ? sym : null
   const tickerMeta = useChartTickerMeta(s)
   const ipoInfo = useChartTickerIpo(s)       // { list_date } — official first-listing day
