@@ -167,3 +167,14 @@ def test_EACH_and_EVERY_point_at_the_scripts_own_parts():
     assert dc.carried_intent("extend each box to session close", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_EDIT
     assert dc.carried_intent("make every label bigger", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_EDIT
     assert dc.carried_intent("show bollinger bands", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_NEW   # CONTROL
+
+
+#: (2026-12-11, 1,200-idea eval "follow-up not applied") the set-A follow-ups the door met with the change-or-new
+#: question, with no call, though each changes the script on screen
+NOT_APPLIED = ["allow 8-25%", "stop at 50%", "merge adjacent boxes", "flag above 2", "ok then just make your best guess",
+               "keep only the last 3 zones", "require two closes above it"]
+
+
+@pytest.mark.parametrize("words", NOT_APPLIED)
+def test_A_SHORT_RULE_CHANGE_or_an_answer_is_the_scripts_edit(conv, words):
+    assert conv.carried_intent(words, CARRIED, CHART) == conv.CARRIED_EDIT

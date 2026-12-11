@@ -109,11 +109,13 @@ describe('W4-T13 - the document', () => {
     // force_overlay over a script that is not an overlay asks for the price chart
     expect(why(`plotcandle(${full}, force_overlay = true)`, H.replace('overlay = true', 'overlay = false')))
       .toMatch(/force_overlay = true/)
-    // ⭐ (2026-12-11) a v4 candle is captured (`vw-candle-v4-colours`): one that writes every colour is drawn below;
-    // one that leaves a colour to its default is still withheld by that colour's name
-    expect(why('plotcandle(open, high, low, close, "C", color = color.green)',
-      H.replace('@version=6', '@version=4').replace('indicator(', 'study(')))
-      .toMatch(/`C` is not drawn: it does not write `wickcolor =`.*not captured/)
+    // ⭐ (2026-12-11) a v4 candle is captured (`vw-candle-v4-colours`), its defaults included: one that leaves a colour
+    // to its default is DRAWN in it (wick #737375, border #000000), on this lane too
+    const v4 = door(`${H.replace('@version=6', '@version=4').replace('indicator(', 'study(')}plotcandle(open, high, low, close, "C", color = color.green)\nplot(mn, "mn")\n`, 'u_t13_w4')
+    expect(v4.ok, JSON.stringify(v4.runtimeDeclined)).toBe(true)
+    const row = v4.definition.plots.find((p) => p.style === 'candles')
+    expect(row, JSON.stringify(v4.definition.plots.map((p) => p.style))).toBeTruthy()
+    expect(Object.keys(row.ohlcColors).sort()).toEqual(['body', 'border', 'wick'])
   })
 
   it('⭐ a v4 candle that writes every colour is drawn, as the v4 capture shows (vw-candle-v4-colours K2)', () => {

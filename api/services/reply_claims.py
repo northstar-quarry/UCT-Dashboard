@@ -833,7 +833,8 @@ _DRAWN_NOT_CLAIMED = re.compile(
     r"say\s+the\s+word|if\s+you'd|or\s+want|does\s+not|do\s+not|instead|renamed?|tidied|second\s+indicator)\b", re.I)
 #: words AFTER a drawn-thing noun, in its clause, that take the claim back ("the range box ... are gone", "so an alert
 #: can read them")
-_DRAWN_TAKEN_BACK = re.compile(r"^[^;,.]{0,100}?\b(?:(?:is|are)\s+(?:now\s+)?(?:gone|removed|hidden|not\s+drawn)|no\s+longer|"
+_DRAWN_TAKEN_BACK = re.compile(r"^[^;,.]{0,100}?\b(?:(?:is|are|has\s+been|have\s+been)\s+(?:now\s+)?(?:gone|removed|hidden|"
+                               r"not\s+drawn|dropped|taken\s+out)|no\s+longer|"
                                r"can\s+(?:read|use|be)|could|would|if\s+you|of\s+its\s+own|second\s+indicator|"
                                r"(?:is|are|were)\s+not|isn't|aren't|left\s+out|not\s+(?:included|built|in\s+yet|drawn)|"
                                r"one\s+ask\s+away|(?:in|from)\s+(?:the|your)\s+(?:picture|image|screenshot))\b", re.I)
@@ -1391,6 +1392,225 @@ def build_fact_claims(reply: Any, lane: Optional[str], built: Any, script: Any =
             if m and lane in ("pine", "js") and not backed and _claim_said(s, m.start()):
                 out.append({"sentence": s, "start": m.start(), "kind": "tv",
                             "why": "has no checked TradingView reference behind it"})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out
+
+
+# ── ⭐⭐ (2026-12-11, gallery grade) A COLOUR THE REPLY NAMES IS THE COLOUR THE BUILD DRAWS, by eye ────────────────────
+# The FTD reply called a teal marker "lime". `unbacked_claims` asks only whether the colour WORD is written in the code,
+# and judges nothing once a colour is a hex. Here every colour the build writes (a hex, an rgb(), a Pine `color.x`, a
+# CSS name) is placed in Lab space and each colour word the reply claims must sit within `COLOUR_NEAR` of one of the
+# family's reference colours: green still covers TradingView's teal-green up colours and lime, but teal is not lime.
+# A word no build colour is near is rewritten to the family of the build colour nearest it.
+
+COLOUR_NEAR = 30.0
+#: each colour word a reply uses, with the colours that are rightly called by it (TradingView's palette and UCT's own)
+COLOUR_FAMILIES: Dict[str, Tuple[str, ...]] = {
+    "teal": ("#089981", "#00897B", "#26A69A", "#009688", "#008080"),
+    "green": ("#4CAF50", "#00E676", "#089981", "#26A69A", "#008000", "#2E7D32", "#43A047", "#66BB6A", "#81C784",
+              "#A5D6A7", "#C8E6C9", "#22C55E", "#16A34A"),
+    "lime": ("#00E676", "#00FF00", "#32CD32", "#76FF03", "#64DD17", "#8BC34A", "#9CCC65", "#AED581", "#CDDC39"),
+    "aqua": ("#00BCD4", "#00FFFF", "#18FFFF", "#22D3EE"), "cyan": ("#00BCD4", "#00FFFF", "#18FFFF", "#22D3EE"),
+    "blue": ("#2962FF", "#2196F3", "#0000FF", "#1E88E5", "#3F51B5", "#1976D2", "#03A9F4", "#29B6F6", "#4FC3F7",
+             "#42A5F5", "#64B5F6", "#90CAF9", "#3B82F6"),
+    "navy": ("#311B92", "#000080", "#1A237E", "#0D47A1"),
+    "red": ("#F23645", "#FF5252", "#EF5350", "#FF0000", "#E53935", "#D32F2F"),
+    "maroon": ("#880E4F", "#800000", "#B71C1C"),
+    "orange": ("#FF9800", "#FFA500", "#F57C00", "#FB8C00"),
+    "yellow": ("#FFEB3B", "#FFFF00", "#FDD835", "#FFC107"),
+    "gold": ("#FFD700", "#C9A84C", "#FFC107", "#F7C548"),
+    "purple": ("#9C27B0", "#7B1FA2", "#673AB7", "#800080", "#AB47BC"),
+    "violet": ("#8A2BE2", "#9575CD", "#EE82EE", "#7E57C2"),
+    "fuchsia": ("#E040FB", "#FF00FF", "#D500F9", "#BA68C8", "#CE93D8", "#EC407A"),
+    "magenta": ("#E040FB", "#FF00FF", "#D500F9", "#BA68C8", "#CE93D8", "#EC407A"),
+    "pink": ("#FF4081", "#E91E63", "#FFC0CB", "#F06292"),
+    "gray": ("#787B86", "#9E9E9E", "#808080", "#B2B5BE", "#5D606B", "#C0C0C0"),
+    "grey": ("#787B86", "#9E9E9E", "#808080", "#B2B5BE", "#5D606B", "#C0C0C0"),
+    "silver": ("#B2B5BE", "#C0C0C0", "#9E9E9E"),
+    "white": ("#FFFFFF", "#F5F5F5", "#E0E3EB"), "black": ("#000000", "#131722", "#363A45"),
+    "brown": ("#795548", "#8B4513", "#6D4C41"), "olive": ("#808000", "#827717", "#9E9D24"),
+}
+#: Pine's named colours as TradingView draws them
+PINE_COLOURS = {"aqua": "#00BCD4", "black": "#363A45", "blue": "#2196F3", "fuchsia": "#E040FB", "gray": "#787B86",
+                "green": "#4CAF50", "lime": "#00E676", "maroon": "#880E4F", "navy": "#311B92", "olive": "#808000",
+                "orange": "#FF9800", "purple": "#9C27B0", "red": "#FF5252", "silver": "#B2B5BE", "teal": "#00897B",
+                "white": "#FFFFFF", "yellow": "#FFEB3B"}
+_COLOUR_WORD = re.compile(r"\b(" + "|".join(sorted(COLOUR_FAMILIES, key=len, reverse=True)) + r")\b", re.I)
+_CLAIMED_COLOUR = re.compile(
+    r"(?<![\w-])(?:in|turns?|turning|coloured|colored|shaded|painted|tinted)\s+(?:a\s+|an\s+)?(?:(?:pale|light|dark|deep|bright|"
+    r"soft|faint|thick|thin|dotted|dashed|solid)\s+)?(" + "|".join(COLOUR_FAMILIES) + r")\b(?!-)"
+    r"|(?<![\w-])(" + "|".join(COLOUR_FAMILIES) + r")\s+(?:fill|shade|shading|background|tint|line|lines|bars?|arrows?|markers?|"
+    r"triangles?|dots?|circles?|diamonds?|labels?|zones?|boxes|box|band|cloud|histogram|columns|crosses|flags?|squares?)\b",
+    re.I)
+
+
+def _lab(hexstr: str) -> Optional[Tuple[float, float, float]]:
+    h = hexstr.lstrip("#")
+    if len(h) in (3, 4):
+        h = "".join(c * 2 for c in h[:3])
+    try:
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except ValueError:
+        return None
+
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = lin(r), lin(g), lin(b)
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+
+    def f(t: float) -> float:
+        return t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+
+    return 116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))
+
+
+def _delta(a: Tuple[float, float, float], b: Tuple[float, float, float]) -> float:
+    return sum((p - q) ** 2 for p, q in zip(a, b)) ** 0.5
+
+
+def build_colours(built: Any) -> List[Tuple[float, float, float]]:
+    """Every colour a build writes, in Lab: a hex (not a fully transparent one), an rgb()/rgba() with alpha, a Pine
+    `color.x` and a quoted CSS name. Comments are not read. [] when there is none."""
+    text = json.dumps(built, default=str) if isinstance(built, (Mapping, list)) else str(built or "")
+    text = re.sub(r"//[^\n]*", "", text)
+    out: List[Tuple[float, float, float]] = []
+    for m in re.finditer(r"#([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})(?![0-9A-Fa-f])", text):
+        h = m.group(1)
+        if len(h) == 8 and h[6:].lower() == "00":
+            continue
+        lab = _lab(h[:6] if len(h) == 8 else h)
+        if lab:
+            out.append(lab)
+    for m in re.finditer(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)", text):
+        if m.group(4) is not None and float(m.group(4)) == 0:
+            continue
+        lab = _lab("%02x%02x%02x" % tuple(min(255, int(m.group(i))) for i in (1, 2, 3)))
+        if lab:
+            out.append(lab)
+    for m in re.finditer(r"\bcolor\.(\w+)\b", text):
+        if m.group(1) in PINE_COLOURS:
+            out.append(_lab(PINE_COLOURS[m.group(1)]))   # type: ignore[arg-type]
+    for m in re.finditer(r"['\"`](" + "|".join(PINE_COLOURS) + r")['\"`]", text):
+        out.append(_lab(PINE_COLOURS[m.group(1)]))       # type: ignore[arg-type]
+    return [c for c in out if c]
+
+
+def nearest_family(lab: Tuple[float, float, float]) -> str:
+    """The colour word a colour is best called (grey spelled "grey", the alias families left out)."""
+    skip = {"gray", "cyan", "magenta", "silver"}
+    return min((w for w in COLOUR_FAMILIES if w not in skip),
+               key=lambda w: min(_delta(lab, _lab(h)) for h in COLOUR_FAMILIES[w]))     # type: ignore[arg-type]
+
+
+def colour_claims(reply: Any, built: Any) -> List[Dict[str, Any]]:
+    """Each colour word the reply CLAIMS for something drawn that no build colour is near, as ``{"sentence", "start",
+    "end", "word", "near"}`` (``near``: the family of the build colour nearest the word). Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        if not isinstance(reply, str) or not reply.strip():
+            return out
+        # a formula's lines take the browser's default palette unless a style sets a colour: its words are not judged
+        if isinstance(built, Mapping):
+            return out
+        colours = build_colours(built)
+        if not colours:
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s) or _NOT_THIS_BUILD.search(s):
+                continue
+            for m in _CLAIMED_COLOUR.finditer(s):
+                word = (m.group(1) or m.group(2)).lower()
+                at = m.start(1) if m.group(1) else m.start(2)
+                if not _claim_said(s, at):
+                    continue
+                refs = [_lab(h) for h in COLOUR_FAMILIES[word]]
+                best = min(colours, key=lambda c: min(_delta(c, r) for r in refs if r))
+                if min(_delta(best, r) for r in refs if r) > COLOUR_NEAR:
+                    out.append({"sentence": s, "start": at, "end": at + len(word), "word": word,
+                                "near": nearest_family(best)})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out
+
+
+def colours_corrected(reply: Any, claims: List[Mapping[str, Any]]) -> Any:
+    """``reply`` with each mis-named colour word replaced by the family the build's colour is (case kept)."""
+    if not isinstance(reply, str) or not claims:
+        return reply
+    from api.services import reply_voice                  # noqa: PLC0415
+    by_sentence: Dict[str, List[Mapping[str, Any]]] = {}
+    for c in claims:
+        by_sentence.setdefault(str(c["sentence"]), []).append(c)
+    out = []
+    for sentence in reply_voice.sentences(reply):
+        s = sentence.strip()
+        for c in sorted(by_sentence.get(s, []), key=lambda c: -int(c["start"])):
+            a, b = int(c["start"]), int(c["end"])
+            word = str(c["near"])
+            word = word[:1].upper() + word[1:] if s[a:a + 1].isupper() else word
+            s = s[:a] + word + s[b:]
+        out.append(s)
+    return " ".join(out)
+
+
+# ── a legend value the reply names is an output the build has ────────────────────────────────────────────────────────
+
+_LEGEND_SAID = re.compile(r"(?:[`\"“']([^`\"”']{2,40})[`\"”'])()\s+"
+                          r"(?:value\s+|reading\s+)?(?:in|on)\s+the\s+legend\b", re.I)
+_LEGEND_STOP = re.compile(r"^(?:the|a|an|its|is|are|shown|shows?|kept|read|reads|appears?|value|values|and|also|as|"
+                          r"which|that|it|this|so|you|can|see|number)$", re.I)
+
+
+def output_labels(lane: Optional[str], built: Any) -> Optional[List[str]]:
+    """The labels of the build's outputs (Pine plot titles, JS output labels, a formula create's labels), or None when
+    a formula patch holds no create (its outputs are not all in it)."""
+    if lane == "formula":
+        ops = (built or {}).get("ops") if isinstance(built, Mapping) else None
+        if not ops or not any(isinstance(o, Mapping) and o.get("op") == "create" for o in ops):
+            return None
+        labels = []
+        for o in ops:
+            if not isinstance(o, Mapping):
+                continue
+            for out in (o.get("outputs") or []) if o.get("op") == "create" else [o]:
+                if isinstance(out, Mapping):
+                    labels += [str(out[k]) for k in ("label", "key") if out.get(k)]
+        return labels
+    src = str(built or "")
+    if lane == "pine":
+        return [m.group(2) for m in re.finditer(r"\bplot\w*\s*\([^\n]*?(?:title\s*=\s*)?([\"'])([^\"'\n]{1,60})\1", src)]
+    if lane == "js":
+        return [m.group(2) for m in re.finditer(r"\blabel\s*:\s*([\"'`])([^\"'`\n]{1,60})\1", src)]
+    return None
+
+
+def legend_claims(reply: Any, lane: Optional[str], built: Any) -> List[Dict[str, Any]]:
+    """Each "<name> in the legend" the reply says whose name no output carries. Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        labels = output_labels(lane, built)
+        if not isinstance(reply, str) or not labels:
+            return out
+        have = [re.sub(r"\s+", " ", l.lower()).strip() for l in labels]
+        from api.services import reply_voice              # noqa: PLC0415
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                continue
+            for m in _LEGEND_SAID.finditer(s):
+                name = m.group(1) or " ".join(w for w in (m.group(2) or "").split() if not _LEGEND_STOP.match(w))
+                name = re.sub(r"\s+", " ", name.lower()).strip()
+                if len(name) < 3 or not _claim_said(s, m.start()):
+                    continue
+                if not any(name in h or h in name for h in have):
+                    out.append({"sentence": s, "start": m.start(), "kind": "legend",
+                                "why": f"has no output named \"{name}\""})
     except Exception:                                   # noqa: BLE001
         return []
     return out
