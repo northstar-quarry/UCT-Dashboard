@@ -85,6 +85,16 @@ from api.services.auth_service import (
     update_ticket_status,
     get_all_tickets,
     get_ticket_stats,
+    mark_ticket_seen,
+    count_unread_tickets,
+    rate_ticket,
+    response_time_summary,
+    member_support_context,
+    list_saved_replies,
+    create_saved_reply,
+    delete_saved_reply,
+    get_feedback,
+    mark_feedback_replied,
     set_faq_vote,
     clear_faq_vote,
     get_all_faq_vote_summaries,
@@ -1738,6 +1748,7 @@ class FeedbackRequest(BaseModel):
     message: str
     page: str = ""
     rating: int = None
+    kind: str = None   # idea | bug | praise | other
 
 
 @router.post("/feedback")
@@ -1745,7 +1756,7 @@ def post_feedback(req: FeedbackRequest, user: dict = Depends(get_current_user)):
     """Authenticated: submit user feedback."""
     if not req.message.strip():
         raise HTTPException(400, "Message is required")
-    result = submit_feedback(user["id"], user["email"], req.page, req.message.strip(), req.rating)
+    result = submit_feedback(user["id"], user["email"], req.page, req.message.strip()[:5000], req.rating, req.kind)
     return result
 
 
@@ -2570,13 +2581,83 @@ def get_my_tickets(user: dict = Depends(get_current_user)):
     return get_user_tickets(user["id"])
 
 
+@router.get("/tickets/unread-count")
+def get_my_unread_ticket_count(user: dict = Depends(get_current_user)):
+    """How many of the member's conversations have a reply they have not opened: the Support badge in the nav."""
+    return {"count": count_unread_tickets(user["id"])}
+
+
+@router.get("/support/response-time")
+def get_support_response_time(user: dict = Depends(get_current_user)):
+    """The measured median time to our first reply (last 30 days), so the promise a member reads is a real number."""
+    return response_time_summary()
+
+
+def _needs_seen_stamp(thread: dict, col: str) -> bool:
+    """Decided from the thread already read, so an open thread that polls does not take auth.db's write lock for
+    nothing: only when something arrived since the last stamp."""
+    t = thread.get("ticket") or {}
+    seen = t.get(col)
+    if not seen:
+        return True
+    newest = max([str(m.get("created_at") or "") for m in thread.get("messages") or []] + [str(t.get("updated_at") or "")])
+    return str(seen) <= newest
+
+
 @router.get("/tickets/{ticket_id}")
 def get_my_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
-    """Return a ticket thread, verifying ownership."""
+    """Return a ticket thread, verifying ownership. Reading it is what marks our replies seen (on every device)."""
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
         raise HTTPException(404, "Ticket not found")
+    if _needs_seen_stamp(thread, "member_seen_at"):
+        try:
+            mark_ticket_seen(ticket_id, "member")
+        except Exception as e:  # a read receipt never fails the read
+            print(f"[support] seen stamp for {ticket_id} failed: {e}", file=sys.stderr)
     return thread
+
+
+@router.post("/tickets/{ticket_id}/resolve")
+def post_resolve_my_ticket(ticket_id: str, user: dict = Depends(get_current_user)):
+    """The member says it is solved. Closes the conversation (they can reopen it by replying)."""
+    thread = get_ticket_thread(ticket_id, user_id=user["id"])
+    if not thread:
+        raise HTTPException(404, "Ticket not found")
+    if thread["ticket"]["status"] != "resolved":
+        update_ticket_status(ticket_id, "resolved", resolved_by="member")
+    return {"ok": True, "status": "resolved"}
+
+
+class TicketRatingRequest(BaseModel):
+    rating: int          # 3 great, 2 okay, 1 not good
+    comment: str = ""
+
+
+@router.post("/tickets/{ticket_id}/rating")
+def post_rate_my_ticket(ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
+    """How did we do? Only on a resolved conversation, only by its member. A rating can be changed."""
+    thread = get_ticket_thread(ticket_id, user_id=user["id"])
+    if not thread:
+        raise HTTPException(404, "Ticket not found")
+    if thread["ticket"]["status"] != "resolved":
+        raise HTTPException(400, "Rate a conversation once it is resolved")
+    try:
+        result = rate_ticket(ticket_id, req.rating, req.comment)
+    except ValueError:
+        raise HTTPException(400, "Rating must be 1, 2 or 3")
+    if req.rating == 1:   # a member unhappy with how we handled it: the team hears at once, not at the next review
+        try:
+            from api.services.discord_notify import _send_webhook
+            _send_webhook({
+                "title": "Support rated: not good",
+                "description": f"**{user['email']}** on: {thread['ticket']['subject']}"
+                               + (f"\n> {req.comment.strip()[:300]}" if req.comment.strip() else ""),
+                "color": 0xE8665A,
+            })
+        except Exception:
+            pass
+    return result
 
 
 class TicketMessageRequest(BaseModel):
@@ -2929,11 +3010,22 @@ def admin_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
     thread = get_ticket_thread(ticket_id)
     if not thread:
         raise HTTPException(404, "Ticket not found")
+    if _needs_seen_stamp(thread, "admin_seen_at"):
+        try:
+            mark_ticket_seen(ticket_id, "admin")
+        except Exception as e:
+            print(f"[support] admin seen stamp for {ticket_id} failed: {e}", file=sys.stderr)
+    try:
+        thread["member"] = member_support_context(thread["ticket"]["user_id"], exclude_ticket=ticket_id)
+    except Exception:
+        thread["member"] = None
     return thread
 
 
 class AdminReplyRequest(BaseModel):
     message: str
+    note: bool = False      # an internal note: the team sees it, the member never does, nothing is emailed
+    resolve: bool = False   # reply and mark resolved in one step
 
 
 # A member hears about a reply by email: without it a reply sat unread until they happened to open Support again.
@@ -2943,7 +3035,8 @@ REPLY_EMAIL_QUIET_S = 10 * 60
 
 
 def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bool:
-    """True unless the thread's latest message (before this reply) is ours and recent."""
+    """True unless the thread's latest message (before this reply) is ours and recent. Internal notes do not count."""
+    messages = [m for m in messages if m.get("sender_role") != "note"]
     if not messages:
         return True
     last = messages[-1]
@@ -2978,7 +3071,13 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
     thread = get_ticket_thread(ticket_id)
     if not thread:
         raise HTTPException(404, "Ticket not found")
-    if thread["ticket"]["status"] == "open":
+    if req.note:
+        result = add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="note")
+        log_activity(user["id"], "ticket_note_added", details=f"{ticket_id[:8]}")
+        return result
+    if req.resolve:
+        update_ticket_status(ticket_id, "resolved", resolved_by="admin")
+    elif thread["ticket"]["status"] == "open":
         update_ticket_status(ticket_id, "in_progress")
     result = add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="admin")
     log_activity(user["id"], "ticket_replied", details=f"{ticket_id[:8]}: {(thread['ticket'].get('subject') or '')[:80]}")
@@ -3005,6 +3104,80 @@ def admin_ticket_status(ticket_id: str, req: TicketStatusRequest, user: dict = D
     result = update_ticket_status(ticket_id, req.status, req.priority)
     log_activity(user["id"], "ticket_status_changed", details=f"{ticket_id[:8]} -> {req.status}" + (f", {req.priority}" if req.priority else ""))
     return result
+
+
+# ── Saved replies (shared by every admin) ────────────────────────────────────
+
+class SavedReplyRequest(BaseModel):
+    title: str
+    body: str
+
+
+@router.get("/admin/support/saved-replies")
+def admin_list_saved_replies(user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    return {"replies": list_saved_replies()}
+
+
+@router.post("/admin/support/saved-replies")
+def admin_create_saved_reply(req: SavedReplyRequest, user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    title, body = req.title.strip()[:120], req.body.strip()[:5000]
+    if not title or not body:
+        raise HTTPException(400, "A saved reply needs a name and some text")
+    return create_saved_reply(title, body, user["id"])
+
+
+@router.delete("/admin/support/saved-replies/{reply_id}")
+def admin_delete_saved_reply(reply_id: str, user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    if not delete_saved_reply(reply_id):
+        raise HTTPException(404, "Saved reply not found")
+    return {"ok": True}
+
+
+# ── Reply to feedback: a reply opens a conversation in the member's Support page ──
+
+_FEEDBACK_CATEGORY = {"bug": "bug", "idea": "feature", "praise": "other", "other": "other"}
+
+
+class FeedbackReplyRequest(BaseModel):
+    message: str
+
+
+@router.post("/admin/feedback/{feedback_id}/reply")
+def admin_reply_to_feedback(feedback_id: str, req: FeedbackReplyRequest, background: BackgroundTasks,
+                            user: dict = Depends(get_current_user)):
+    """Feedback used to be a one-way box: the member never heard back. A reply turns it into a support conversation
+    (their feedback as the first message, ours as the answer), emails them a link, and marks the feedback replied.
+    A second reply to the same feedback lands in that same conversation."""
+    _require_admin(user)
+    text = req.message.strip()
+    if not text:
+        raise HTTPException(400, "Message is required")
+    fb = get_feedback(feedback_id)
+    if not fb:
+        raise HTTPException(404, "Feedback not found")
+    if not fb.get("user_id"):
+        raise HTTPException(400, "This feedback has no member to reply to")
+    ticket_id = fb.get("ticket_id")
+    if not ticket_id or not get_ticket_thread(ticket_id):
+        snippet = " ".join(fb["message"].split())
+        subject = "Your feedback: " + (snippet[:60] + ("…" if len(snippet) > 60 else ""))
+        first = fb["message"] + (f"\n\n(Sent with Send feedback from {fb['page']})" if fb.get("page") else "")
+        created = create_ticket(fb["user_id"], subject, first, _FEEDBACK_CATEGORY.get(fb.get("kind") or "", "other"))
+        ticket_id = created["id"]
+    thread = get_ticket_thread(ticket_id)
+    if thread["ticket"]["status"] == "open":
+        update_ticket_status(ticket_id, "in_progress")
+    result = add_ticket_message(ticket_id, user["id"], text, sender_role="admin")
+    mark_feedback_replied(feedback_id, ticket_id)
+    log_activity(user["id"], "feedback_replied", details=f"{feedback_id[:8]} -> ticket {ticket_id[:8]}")
+    if _should_email_reply(thread.get("messages") or []):
+        t = thread["ticket"]
+        background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
+                            text, ticket_id)
+    return {**result, "ticket_id": ticket_id}
 
 
 # ── Stripe endpoints ────────────────────────────────────────────────────────
