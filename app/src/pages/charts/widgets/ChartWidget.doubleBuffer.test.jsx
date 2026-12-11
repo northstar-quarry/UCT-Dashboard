@@ -230,13 +230,14 @@ afterEach(() => {
   dbm.__setDoubleBufferForTests(null); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferStoreForTests(null)
 })
 
-const shadowsShown = () => [...document.querySelectorAll('[data-db-layer="shadow"]')].filter((el) => symIn(el) === 'BBB').length
+const shadowsShown = () => document.querySelectorAll('[data-db-layer="shadow"]').length
 test("W16 four linked charts: four hidden layers; without the board's count, or on a 4 GB device, two", async () => {
   const one = async (props, expected, why) => {
     const { unmount } = render(<Wrap many={4} {...props} />)
     await settle(); await settle()
     expect(document.querySelectorAll('[data-db-layer="front"]').length, 'NON-VACUITY: four charts').toBe(4)
-    expect(shadowsShown(), why).toBe(expected)
+    expect(dbm.shadowsHeld(wrapStore), why).toBe(expected)
+    expect(shadowsShown(), `${why} (hidden layers on the page)`).toBe(expected)
     unmount()
   }
   await one({}, 4, 'a board of four charts: each its own hidden layer')
