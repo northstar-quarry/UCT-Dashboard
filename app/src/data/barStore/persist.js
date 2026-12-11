@@ -995,8 +995,10 @@ export function createPersist({
   }
 
   // ── the two halves of a hydrate (the public `hydrateMem` / `hydrate` below wrap them: the quiet gate's doors) ──
-  /** mem record -> how many times a hydrate dispatched it with its rows (a background build skips a record applied meanwhile) */
-  const _memApplied = new WeakMap()
+  /** key -> { m: the mem record a hydrate last dispatched with its rows, n: how many times } (a background build skips a record
+   *  applied meanwhile; bounded, oldest out). A Map by KEY, never one keyed by rows (persist.reuse R1). */
+  const _memApplied = new Map()
+  const _memAppliedOf = (key, m) => { const a = _memApplied.get(key); return a && a.m === m ? a.n : 0 }
   /** `ahead` (`_hydrateMemAhead`): the mem record and its decoded payload, and the device hit, read before their rows were
    *  built; used only while they are still the ones to apply (the same record object, the same device columns). */
   function _hydrateMem(key, ahead = null, read = undefined) {
@@ -1019,10 +1021,13 @@ export function createPersist({
         const repair = isIntradayTf(p.tf) ? _intradayGapStart(m.bars, p.cacheTf) : null
         // (review of #4777) a background build whose record a chart's own hydrate applied meanwhile (it took the build over,
         // reducer ingestRows): applied once, not again
-        if (!(ahead?.m === m && (_memApplied.get(m) || 0) > (ahead.applied0 || 0))) {
+        if (!(ahead?.m === m && _memAppliedOf(key, m) > (ahead.applied0 || 0))) {
           const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
           registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
-          _memApplied.set(m, (_memApplied.get(m) || 0) + 1)
+          const n = _memAppliedOf(key, m) + 1
+          _memApplied.delete(key)
+          _memApplied.set(key, { m, n })
+          if (_memApplied.size > 1000) _memApplied.delete(_memApplied.keys().next().value)
         }
       }
       _noteSaved(key, m.savedAt)
@@ -1068,7 +1073,7 @@ export function createPersist({
       if (dev && (!((dev.n ?? 0) > PRE_INGEST_CHUNK) || deviceStoreKillSeen() || _deviceCopyHeld(key, cur, dev))) dev = null
     }
     if ((payload?.bars?.length ?? 0) + (dev ? dev.n : 0) <= PRE_INGEST_CHUNK) return _hydrateMem(key, null, m)
-    const applied0 = m ? (_memApplied.get(m) || 0) : 0
+    const applied0 = m ? _memAppliedOf(key, m) : 0
     return _buildAhead(key, [payload, dev ? { bars: dev.rows } : null]).then((ahead) => {
       try { return _hydrateMem(key, { m, payload, dev, applied0 }) } finally { for (const raw of ahead) dropPreIngested(raw) }
     })
