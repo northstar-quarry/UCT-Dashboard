@@ -22,6 +22,7 @@ import { takeBootChartBars } from '../lib/bootChartBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor } from './barsBackfill'
 import { isDailyTailStale, isDailyTodayCloseProvisionalForPaint, dailyCachePaintVerdict, classifyIntradayTail, isCacheCurrentForView } from './marketSession'
 import { getTodayBar, todayPackUsable } from '../lib/todayPackClient'
+import { packsSkipped } from '../lib/lightPacks'
 
 // ── What ELSE a chart needs for a symbol whose bars are being warmed ─────────────
 // ⚰️ Measured on production 2026-11-12: scanning a warmed list drew the next symbol's
@@ -47,7 +48,18 @@ export function tellSymbolWarmers(syms, tf, opts = {}) {
 // ⛔ D10 (2026-11-10): a non-OK body is NOT data. `r.json()` on a 404/429/500 handed the
 // error body ({detail:…}) to the caller as if it were bars. Both fetchers now throw the
 // same tagged error StockChart's own fetcher throws (`status`, `warming`, `retryAfterMs`).
-const fetcher = url => _chartLaneFetch(url)
+// ⛔ (2026-12-10) A BACKGROUND READ THAT NEVER ANSWERS IS GIVEN UP. The two background slots (`_MAX_CONCURRENT`) came free only when
+// a read settled, and nothing made one settle: two that never did stopped every background warm until a reload. Given up, its
+// slot goes to the next, and the next ask for it is sent again. Two minutes: the slowest read on record that did answer took
+// 31 s (2026-12-10, 19:24-19:44Z), and the largest here (~350 KB) needs only 3 KB/s. ⛔ Never a chart's own request: it holds
+// no slot, and a member on a slow line waits on that one.
+export const SLOT_GIVE_UP_MS = 120_000
+const _giveUp = (ic) => setTimeout(() => ic?.abort(new Error('no answer')), SLOT_GIVE_UP_MS)
+const fetcher = (url) => {
+  const ic = new AbortController()
+  _giveUp(ic)
+  return _chartLaneFetch(url, ic.signal)
+}
 
 // ── Cold-start flood guard ───────────────────────────────────────────────────
 // On a genuinely fresh browser the universe pack is still downloading + ingesting
@@ -68,8 +80,9 @@ const fetcher = url => _chartLaneFetch(url)
 // ONLY (no network). The pack fills those tickers into IDB; the visible chart's own
 // SWR fetch is separate and unaffected; once the pack ingests (barspack.version
 // stamped) warming resumes normally for the genuine long tail. A returning user
-// (version already stamped) is never gated.
+// (version already stamped) is never gated. Nor is a browser the pack is not coming to (lib/lightPacks.js).
 export function _packStillIngesting() {
+  if (packsSkipped()) return false
   try { return !localStorage.getItem('barspack.version') } catch { return false }
 }
 
@@ -120,7 +133,7 @@ function _holdJob(job) {
 // Warm fetcher: reports the HTTP status a plain `.json()` would hide, so a 503 shed
 // drives the backoff even though its body parses fine. Shares the URL with the
 // chart's own SWR key, so `preload` still dedupes one network request across both.
-const warmFetcher = url => _chartLaneFetch(url)
+const warmFetcher = fetcher
 
 // ── ONE warm request per URL, and NOTHING LEFT BEHIND ───────────────────────
 // ⛔⛔ SWR's `preload` keeps its promise until a hook WITH THAT EXACT KEY consumes it,
@@ -652,6 +665,7 @@ function _laneAttach(j, signal) {
 function _laneFetch(url, slot) {
   if (slot) _active++
   const ic = typeof AbortController !== 'undefined' ? new AbortController() : null
+  if (slot) _giveUp(ic)
   const req = _chartLaneFetch(url, ic?.signal)
   const entry = { url, req, ic, refs: 0 }
   _laneInflight.set(url, entry)
@@ -836,6 +850,7 @@ export function _typedCachePaints(sym, tf, lastT, savedAt) {
 }
 
 function _packStamped() {
+  if (packsSkipped()) return false   // (no pack to vouch for a ticker, whatever an earlier one stamped)
   try { return !!localStorage.getItem('barspack.version') } catch { return false }
 }
 
@@ -1190,7 +1205,7 @@ export function prefetchBarsToIDB(tickers, tf = 'D', { priority = false, immedia
     prefetchTickerMeta(sym)
   }
   if (front.length) _idbQueue.unshift(...front) // caller order, at the head
-  if (immediate || (visible && _packStillIngesting())) _idbPump() // rows on screen: now
+  if (immediate || (visible && (packsSkipped() || _packStillIngesting()))) _idbPump() // rows on screen: now
   else _idbKickSoon()
 }
 
@@ -1285,7 +1300,8 @@ export function listPrewarmDisabled() {
 
 export function prewarmVisibleList(tickers, { chartTf = 'D', memTop = 24, cap = 500 } = {}) {
   if (listPrewarmDisabled()) return
-  const list = [...new Set((tickers || []).filter(isBarsSymbol))].slice(0, cap)
+  // (no pack: the rows past the screen are not on the device, and up to `cap` of them would go to the origin)
+  const list = [...new Set((tickers || []).filter(isBarsSymbol))].slice(0, packsSkipped() ? memTop : cap)
   if (!list.length) return
   // Warm ONLY the on-screen timeframe(s) for the whole list — that's what's scrolled.
   //

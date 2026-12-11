@@ -1,0 +1,81 @@
+"""Serve the Earnings Pack (`api/services/earnings_pack.py`) to browsers.
+
+  GET /api/earningspack/manifest          which version and shards exist ({"available": false}
+                                          until the worker has published one). Short cache.
+  GET /api/earningspack/changed           companies whose numbers moved since the pack was built.
+  GET /api/earningspack/{version}/{idx}   one gzipped shard. IMMUTABLE: the version is a hash of
+                                          what is in it, so a browser never asks twice.
+
+⛔ Gated like the bars packs although one company's record is not: this is every company's at once.
+"""
+import json
+import threading
+import time
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import Response
+
+from api.bars_auth import require_bars_access
+from api.services import data_sync, earnings_flash, earnings_live, earnings_pack
+
+router = APIRouter(prefix="/api/earningspack", tags=["earningspack"])
+
+_MANIFEST_HEADERS = {"Cache-Control": "private, max-age=120", "Vary": "Accept-Encoding"}
+_SHARD_HEADERS = {"Cache-Control": "private, max-age=31536000, immutable",
+                  "Vary": "Accept-Encoding", "Content-Encoding": "gzip"}
+_NO_CACHE = {"Cache-Control": "no-store, max-age=0"}
+
+# The live pack is a few MB: held here so a morning of sign-ins is one storage read, not one each.
+_lock = threading.Lock()
+_manifest = {"at": 0.0, "body": None}
+_shards: dict = {}
+
+
+def _reset() -> None:
+    """Test seam."""
+    with _lock:
+        _manifest.update(at=0.0, body=None)
+        _shards.clear()
+
+
+@router.get("/manifest")
+def manifest(_access: dict = Depends(require_bars_access)):
+    with _lock:
+        body = _manifest["body"] if time.monotonic() - _manifest["at"] < 120 else None
+    if body is None:
+        body = data_sync.get_bytes(f"{earnings_pack.PREFIX}/latest.json")
+        if not body:
+            return Response(content='{"available":false}', media_type="application/json",
+                            headers=_NO_CACHE)
+        with _lock:
+            _manifest.update(at=time.monotonic(), body=body)
+    return Response(content=body, media_type="application/json", headers=_MANIFEST_HEADERS)
+
+
+@router.get("/changed")
+def changed(since: float = 0, _access: dict = Depends(require_bars_access)):
+    """{symbol: when its record was rebuilt} for every company that has reported since `since`.
+    And {symbol: preliminary quarter} for each whose result only the newswire has so far.
+    Asked several times a minute; from memory, and almost always empty."""
+    return Response(content=json.dumps({"changed": earnings_live.changed(since), "flash": earnings_flash.current()}),
+                    media_type="application/json", headers=_NO_CACHE)
+
+
+@router.get("/{version}/{idx}")
+def shard(version: str, idx: str, _access: dict = Depends(require_bars_access)):
+    """Validated so it can only ever name a shard of a pack, never an arbitrary object."""
+    if not idx.isdigit() or int(idx) >= earnings_pack.NUM_SHARDS \
+            or not (version.isascii() and version.isalnum()) or len(version) > 40:
+        return Response(status_code=404, headers=_NO_CACHE)
+    key = f"{earnings_pack.PREFIX}/{version}/{int(idx):03d}.json.gz"
+    with _lock:
+        body = _shards.get(key)
+    if body is None:
+        body = data_sync.get_bytes(key)
+        if not body:
+            return Response(status_code=404, headers=_NO_CACHE)
+        with _lock:
+            if len(_shards) >= 2 * earnings_pack.NUM_SHARDS:
+                _shards.clear()
+            _shards[key] = body
+    return Response(content=body, media_type="application/json", headers=_SHARD_HEADERS)

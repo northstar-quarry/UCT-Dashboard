@@ -48,7 +48,7 @@ class TestCollisionKeepsTheEarliestDate:
                         "period_end": "2026-05-31", "confidence": "observed"}
 
         monkeypatch.setattr(ee, "get_year_earnings",
-                            lambda s, y: feed if y == 2026 else [])
+                            lambda s, y, **kw: feed if y == 2026 else [])
         return ei._quarters_from_estimates("MU", Cal())
 
     def test_the_announcement_date_wins_regardless_of_order(self, monkeypatch):

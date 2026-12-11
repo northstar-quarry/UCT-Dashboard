@@ -16,13 +16,13 @@ vi.mock('./useMarketOpen', () => ({
 import useFundamentals from './useFundamentals'
 import useExpectedMove from './useExpectedMove'
 import useFundamentalSnapshot from './useFundamentalSnapshot'
-import useEarningsTable from './useEarningsTable'
+import useEarningsIntel from './useEarningsIntel'
 
 const CASES = [
   { name: 'useFundamentals', key: '/api/fundamentals/NVDA', run: () => useFundamentals('NVDA') },
   { name: 'useExpectedMove', key: '/api/research/expected-move/NVDA', run: () => useExpectedMove('NVDA') },
   { name: 'useFundamentalSnapshot', key: '/api/research/snapshot/NVDA', run: () => useFundamentalSnapshot('NVDA') },
-  { name: 'useEarningsTable', key: '/api/fundamentals/earnings-table?sym=NVDA', run: () => useEarningsTable('NVDA') },
+  { name: 'useEarningsIntel', key: '/api/earnings-intel/NVDA', run: () => useEarningsIntel('NVDA') },
 ]
 
 const OLD = { tag: 'old', quarterly: [] }

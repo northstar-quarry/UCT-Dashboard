@@ -169,7 +169,7 @@ describe('the one Help menu (S14)', () => {
   it('the rows, in order; Keyboard shortcuts only where the page has a shortcut sheet', () => {
     mountAt()
     fireEvent.click(screen.getByRole('button', { name: 'Help & Feedback' }))
-    expect(rows()).toEqual(['Search help', 'Quick answers', 'Tours', 'Send feedback'])
+    expect(rows()).toEqual(['Search help', 'Quick answers', 'Tours', 'Send feedback', 'Contact support'])
   })
 
   it('with a shortcuts host, Keyboard shortcuts is the third row and opens the page\'s sheet', () => {
@@ -179,7 +179,7 @@ describe('the one Help menu (S14)', () => {
     try {
       mountAt()
       fireEvent.click(screen.getByRole('button', { name: 'Help & Feedback' }))
-      expect(rows()).toEqual(['Search help', 'Quick answers', 'Keyboard shortcuts', 'Tours', 'Send feedback'])
+      expect(rows()).toEqual(['Search help', 'Quick answers', 'Keyboard shortcuts', 'Tours', 'Send feedback', 'Contact support'])
       fireEvent.click(screen.getByRole('menuitem', { name: 'Keyboard shortcuts' }))
       expect(open).toHaveBeenCalledTimes(1)
       expect(screen.queryByRole('menu', { name: 'Help' })).toBeNull()
@@ -212,12 +212,20 @@ describe('the one Help menu (S14)', () => {
     expect(screen.queryByLabelText('Feedback message')).toBeNull()
   })
 
+  it('Contact support opens the new-ticket form in one press', () => {
+    mountAt()
+    fireEvent.click(screen.getByRole('button', { name: 'Help & Feedback' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Contact support' }))
+    expect(screen.getByTestId('where').textContent).toBe('/support')
+    expect(screen.getByTestId('where').getAttribute('data-search')).toBe('?view=new')
+  })
+
   it('Arrow keys walk the rows and wrap', () => {
     mountAt()
     fireEvent.click(screen.getByRole('button', { name: 'Help & Feedback' }))
     const menu = screen.getByRole('menu', { name: 'Help' })
     fireEvent.keyDown(menu, { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Send feedback' }))
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Contact support' }))
     fireEvent.keyDown(menu, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Search help' }))
   })
@@ -262,9 +270,9 @@ describe('the Help menu: where it hangs, and which rows a page gets', () => {
   it('"Tours" only where Help > Walkthroughs exists (the wave-14 switch); "Keyboard shortcuts" never on a phone touch screen', () => {
     const on = (k) => k === 'notebook_onboarding_enabled' || k === 'notebook_getting_started_enabled'
     const keys = (o) => helpMenuRows(o).map((r) => r.key)
-    expect(keys({ hasShortcuts: true, flag: on })).toEqual(['search', 'answers', 'shortcuts', 'tours', 'feedback'])
-    expect(keys({ hasShortcuts: true, flag: () => false })).toEqual(['search', 'answers', 'shortcuts', 'feedback'])
-    expect(keys({ hasShortcuts: true, flag: on, phoneTouch: true })).toEqual(['search', 'answers', 'tours', 'feedback'])
+    expect(keys({ hasShortcuts: true, flag: on })).toEqual(['search', 'answers', 'shortcuts', 'tours', 'feedback', 'contact'])
+    expect(keys({ hasShortcuts: true, flag: () => false })).toEqual(['search', 'answers', 'shortcuts', 'feedback', 'contact'])
+    expect(keys({ hasShortcuts: true, flag: on, phoneTouch: true })).toEqual(['search', 'answers', 'tours', 'feedback', 'contact'])
   })
 })
 

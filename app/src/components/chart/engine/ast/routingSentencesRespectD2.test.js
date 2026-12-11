@@ -48,7 +48,9 @@ const SERIES_BOUND = [
 
 const TIME_EXPR_DEFAULT = [
   'indicator("x")',
-  't = input.time(timestamp("2024-01-01"), "Start")',
+  // ⭐ RULING-0927 r3 (2026-12-10): `"2024-01-01"` is a witnessed form now and serves; the specimen is a spelling
+  // no capture holds (since the spellings capture, an ISO date with a space-separated time AND an offset)
+  't = input.time(timestamp("2024-01-01 00:00-05:00"), "Start")',
   'plot(t > 0 ? close : 0)',
 ].join('\n')
 
@@ -95,7 +97,7 @@ describe('R20 — a routing sentence carries D2\'s limit', () => {
     expect(routing(TIME_EXPR_DEFAULT, 'item (c)')).toEqual([])
     const r = t.outputs[0].refusal
     expect(r && r.guard).toBe('pine:input-kind')
-    expect(r.message).toMatch(/timestamp\("2024-01-01"\)` is not written in the captured form[\s\S]*RULING-0927 r1/)
+    expect(r.message).toMatch(/timestamp\("2024-01-01 00:00-05:00"\)` is not written in the captured form[\s\S]*RULING-0927 r1/)
   })
 
   it('⛔ CONTROL — R16\'s bare-`input` routing is NOT given the qualification', () => {

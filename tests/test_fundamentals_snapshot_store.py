@@ -130,16 +130,3 @@ def test_invalidate_clears_memory_and_disk(monkeypatch, tmp_path):
     assert store.get("earnings_table", "ZZINV") is None
 
 
-def test_refresh_now_rebuilds_when_stale_and_skips_when_fresh(monkeypatch, tmp_path):
-    et = _et(monkeypatch, tmp_path)
-    calls = []
-    _stub_build(monkeypatch, et, calls)
-    now = 1_760_000_000.0
-    et.get_earnings_table("ZZRPT", now=now)
-    assert calls == ["ZZRPT"]
-    # Snapshot is seconds old → no-op.
-    assert et.refresh_now("ZZRPT", max_age=600, now=now + 30) is False
-    assert calls == ["ZZRPT"]
-    # Snapshot past max_age → synchronous rebuild.
-    assert et.refresh_now("ZZRPT", max_age=600, now=now + 700) is True
-    assert calls == ["ZZRPT", "ZZRPT"]

@@ -150,8 +150,8 @@
    "id": "JD17",
    "mutant": "an alert on a drawing script says nothing of its drawings",
    "file": "api/services/script_server_lane.py",
-   "from": "                         \"note\": DRAWINGS_NOTE if drawings else None}}",
-   "to": "                         \"note\": None}}",
+   "from": "                         \"note\": DRAWINGS_NOTE if drawings else None},",
+   "to": "                         \"note\": None},",
    "rail": "python -B -m pytest tests/test_script_drawings_server.py -q -p no:cacheprovider",
    "expectRed": "says_so"
   },

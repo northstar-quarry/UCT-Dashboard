@@ -2006,3 +2006,34 @@ def without_run_reads(definition: Any) -> Any:
     if isinstance(meta, dict):
         out["meta"] = new_meta
     return out
+
+
+def lists_payload() -> dict:
+    """``GET /api/user-definitions/runtime-kill``'s body: what the member door latches about the runtime lane
+    (`engine/runtimeKill.js::latchRuntimeLists`). ⭐⭐ (2026-12-10) ONE function, read by that route and by the door's
+    self-check (`door_self_verify.verify_pine`), so the check's bundle latches exactly what a member's browser does."""
+    # ⭐ GT (D6) — the starter allowlist rides the same read as the kill list:
+    # the member door's preview declines a script not on it by name
+    # (`runtime:not-yet-graded`). An empty list serves nothing.
+    out = {"kill": kill_list(),
+           "allow": allow_list(),
+           "save_enabled": save_enabled()}
+    # ⭐ WS-I Part 2 -- while capability admission is ON the member door also asks
+    # `POST /runtime-admission` per script. The key is ABSENT while it is off, so this read
+    # is byte for byte what it was before Part 2 and a client never asks the new door.
+    if capability_admission_on():
+        out["capability_admission"] = True
+    # ⭐ L7 -- the served scripts answered from UCT data, by source sha256 -> the Pine names, for the
+    # member door to disclose ("uses UCT data for: ..."). ABSENT while none is served, so that read is
+    # byte for byte what it was before L7. (Served since 2026-11-16: RS Rating, `syminfo.industry`.)
+    substituted = substituted_inputs()
+    if substituted:
+        out["substituted"] = substituted
+    # ⭐ RS RATING L8 -- the run half's object evidence (`run_half_evidence`, from the
+    # same committed allowlist records), latched by the member door into `runHalfRailSeam.js`. ABSENT
+    # while no served record carries an objects-v2 capture, so that read is byte for byte what it was
+    # before L8. (Served since 2026-11-16: RS Rating's three captures.)
+    evidence = run_half_evidence()
+    if evidence:
+        out["run_half_evidence"] = evidence
+    return out

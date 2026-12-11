@@ -439,6 +439,40 @@
  *  `pine:statement`. A dotted name with a bindable type word's head (`color.r(color)`, `box.new`) stays Pine's namespace
  *  when the word is also a variable (W01, W10); it was refused `pine:type`. `array`, `matrix`, `map`, `polyline`,
  *  `linefill` as names still refuse. Rail: vendorHarness/vendorHarness.c45TypeWordNames.test.js. */
+/** NUMBER PENDING = (fix/void-drawing-method-end) A FUNCTION ENDING IN A VOID DRAWING CALL WRITTEN AS A METHOD
+ *  (`L.set_y2(y)`, `al.lb.set_text(t)`, directly or in every arm of a trailing `if`) is VALUELESS, as the name form
+ *  `line.set_y2(L, y)` already was (R1): it was lowered as the function's value, the setter pushed nothing, and a call
+ *  statement popped a value no one pushed ("the program left -1 value(s) on the stack", census, equal-highs-and-lows).
+ *  A call that reads the result refuses by name; `l.copy()` keeps its value. Rail:
+ *  runtime/__tests__/voidDrawingMethodEnd.test.js. */
+/** NUMBER PENDING = (fix/line-new-chart-point) `line.new(first_point, second_point, xloc, …)` OVER TWO `chart.point`s
+ *  DRAWS: the runtime lane lowers it to the coordinate overload over the points' `index` (`time` under `xloc.bar_time`)
+ *  and `price`, named or positional. The points reached `x1` as records and the run stopped on its last bar
+ *  ("`line.new`: `x1` takes a number"), nothing drawn (census, triangle-pattern-breakout). A point written as an
+ *  expression, a point paired with a number, and an `xloc` not spelled as a constant refuse by name at build.
+ *  Rail: runtime/__tests__/lineNewChartPoint.test.js. */
+/** NUMBER PENDING = (fix/array-new-na-size) `array.new<T>(na)` IS AN EMPTY ARRAY: witnessed by
+ *  `candlestick-patterns-on-backtest-rddt-1d-2026-11-15` (an `na`-sized string array pushed into and drawn from table
+ *  column 0, no leading `na` cell). It stopped the run ("a size is a whole number of elements, got NaN"). An `na` size
+ *  with an initial value, negative / fractional sizes and `matrix.new`'s `na` counts still stop by name.
+ *  Rail: runtime/__tests__/arrayNewNaSize.test.js. */
+/** NUMBER PENDING = (RULING-0927 r3; feat/ruling-0927-time-defaults) `input.time` DEFAULTS IN EVERY WITNESSED FORM SERVE:
+ *  `"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"` (no zone = GMT+0, not the exchange's),
+ *  `"D MMM YYYY hh:mm[:ss] +hhmm"` / `+hmm`, `"… GMT±h"` (natural sign), and a literal ms count (the 2026-12-10 captures,
+ *  `docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`); they were refused `pine:input-kind`.
+ *  ⛔ `timestamp(timezone, y, m, d, …)` (engine 84's `"UTC"`/`"GMT"` carve-out included) is REFUSED now: TradingView does
+ *  not compile it as a default (the tzarg witness). `confirm = true` stays refused. Rail:
+ *  vendorHarness/vendorHarness.ruling0927r3TimeDefaults.test.js. */
+/** NUMBER PENDING = (fix/runtime-state-other-symbol) ANOTHER SYMBOL ON A RUNTIME DOCUMENT'S OWN PANE: the runtime document
+ *  carries the host translation's spelling table (`meta.otherSymbols`), the chart fetches by it, and the run reads it by
+ *  the host's rules; it was declined `runtime:request` ("not handed yet"). And `s[k]` / `(s * 2)[k]` of a name bound to
+ *  another symbol's request is the run's committed series: it took the columnar path and read `na` on every bar, drawn,
+ *  nothing said. Rail: builder/memberPane/runtimeOtherSymbolState.test.js. */
+/** NUMBER PENDING = (RULING-0927 spellings; feat/ruling-0927-spellings) MORE `input.time` DEFAULT SPELLINGS SERVE, each
+ *  read as TradingView read it (`docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`, 12 captures): a WEST
+ *  numeric offset (`"D MMM YYYY hh:mm[:ss] -0400"`, `-400`, `-0530`), ISO with a space or `T` and no zone (GMT+0, seconds
+ *  kept) and ISO `T` with a `±hh:mm` offset. An ISO `Z` suffix is a TradingView compile error and refuses with that
+ *  witness. Rail: vendorHarness/vendorHarness.ruling0927Spellings.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

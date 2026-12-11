@@ -21,16 +21,59 @@ from api.services import indicator_from_image as vision
 from api.services import script_conversation as sc
 from api.services import script_js_conversation as sjs
 from tests.test_g1_picture_turn import PICTURE, PNG, vision_on  # noqa: F401 -- fixture by name
-from tests.test_p2_truth_server import _B, conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
+from tests.test_p2_truth_server import FakeClient, _B, conv, emits, empty_view, env  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_script_conversation import lane, writes  # noqa: F401 -- fixture by name
+
+from api.services import picture_parts as pp  # noqa: E402
+
+#: ⭐⭐ (round 3) the parts a picture turn reads first (`picture_parts.read_parts`). By default the picture shows a plain
+#: line, so the ordinary routes answer; a test sets `client.plan` to send it elsewhere.
+LINE_ONLY = {"parts": [{"part": "a smoothed line", "kind": "line"}], "not_held": []}
+
+
+def plan_answer(plan):
+    return _B(content=[_B(type="tool_use", id="tu_plan", name=pp.PLAN_TOOL_NAME, input=plan)], stop_reason="tool_use",
+              usage=_B(input_tokens=600, output_tokens=60))
+
+
+class PlanningClient(FakeClient):
+    """`FakeClient` that answers the picture's parts call from `plan` (recorded in `plan_calls`, never in `calls`)."""
+
+    def __init__(self, answers, plan=LINE_ONLY):
+        super().__init__(answers)
+        self.plan, self.plan_calls = plan, []
+        self.compares, self.compare_calls = [], []
+
+    def create(self, **kwargs):
+        if any(t.get("name") == pp.PLAN_TOOL_NAME for t in kwargs.get("tools") or []):
+            self.plan_calls.append(kwargs)
+            return plan_answer(self.plan)
+        from api.services import picture_compare
+        if any(t.get("name") == picture_compare.TOOL_NAME for t in kwargs.get("tools") or []):
+            # (round 5) the render-and-compare call: answered from `compares` (no differences by default)
+            self.compare_calls.append(kwargs)
+            got = self.compares.pop(0) if self.compares else {"differences": [], "score": 50}
+            return _B(content=[_B(type="tool_use", id="tu_cmp", name=picture_compare.TOOL_NAME, input=got)],
+                      stop_reason="tool_use", usage=_B(input_tokens=900, output_tokens=60))
+        return super().create(**kwargs)
+
+
+@pytest.fixture
+def model(monkeypatch):
+    def arm(answers, plan=LINE_ONLY):
+        client = PlanningClient(answers, plan)
+        monkeypatch.setattr("api.services.engine._get_anthropic_client", lambda: client, raising=True)
+        return client
+    return arm
+
 
 CHART = {"sym": "NVDA", "tf": "D"}
 ACCEPTS = ["note.by", "offer", "script", "js"]
 DECLINE = env(0, [], disposition="unsupported",
               reply="A formula cannot draw the boxes and labels this picture shows.")
 PROGRAM = ("indicator({ name: 'Zones', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
-           "bar.box('z', bar.index - 5, bar.high, bar.index, bar.low, { border: '#2962ff' }); "
+           "bar.box('z', bar.index - 5, bar.high, bar.index - 1, bar.low, { border: '#2962ff' }); "
            "return { a: bar.close } } })")
 
 
@@ -56,7 +99,7 @@ def test_a_picture_the_formula_lane_declines_is_drawn_by_the_javascript_lane_whi
     assert r["ok"] is True and r["turn"] == "js"
     content = first_content(client.calls[1])
     assert content[0] == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}}
-    assert content[1]["type"] == "text" and content[1]["text"].endswith(sc.script_picture_note())
+    assert content[1]["type"] == "text" and content[1]["text"].endswith(sc.script_picture_note() + pp.plan_text(LINE_ONLY))
     assert "<member_request>" in content[1]["text"]
 
 
@@ -65,7 +108,7 @@ def test_words_that_name_a_script_object_go_to_the_pine_lane_with_the_picture(co
     r = ask(conv, "Show a label in the corner like this picture", image=PICTURE, accepts=["note.by", "offer", "script"])
     assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME], (r.get("gate"), r.get("reason"))
     content = first_content(client.calls[0])
-    assert content[0]["type"] == "image" and content[1]["text"].endswith(sc.script_picture_note())
+    assert content[0]["type"] == "image" and content[1]["text"].endswith(sc.script_picture_note() + pp.plan_text(LINE_ONLY))
 
 
 def test_a_refused_picture_is_refused_before_any_lane_the_script_lanes_included(conv, clean_env, model, vision_on, lane):

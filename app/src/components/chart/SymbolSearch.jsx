@@ -43,6 +43,25 @@ export const EXACT_PREFIX_SETTLE_MS = 0
 // first takes the chart's typed slot and its hidden pane, the others are fetched to cover the view.
 // ⭐ (2026-11-28, the lead's typed-prefetch budget) at most TWO: fast typing never has more than two symbols in flight
 export const TYPED_CANDIDATES_K = 2
+/** (2026-12-11, typed-switch requests on live production: ~71 of a typed ticker's ~186 requests were the dropdown's logos,
+ *  every result row of every text typed through) The result rows' logos are asked only once the text has held this long,
+ *  and only for the rows on screen (`logoRowsOnScreen`); a scroll releases the rows it brings in. */
+export const LOGO_HOLD_MS = 150
+/** How many leading rows of `list` are on screen or above it (the list's box plus `pad` px below it). Read in a timer or a
+ *  scroll, never in a keystroke's commit. */
+export function logoRowsOnScreen(list, pad = 60) {
+  if (!list) return 0
+  let bottom
+  try { bottom = list.getBoundingClientRect().bottom + pad } catch { return 0 }
+  let n = 0
+  for (const el of list.children) {
+    let top = 0
+    try { top = el.getBoundingClientRect().top } catch { top = 0 }
+    if (top >= bottom) break
+    n++
+  }
+  return n
+}
 /** (2026-11-28) The candidates are told once the text has held this long (a burst of keys, a paste in pieces: one report
  *  for the text it settles on). Below a typist's gap between keys (150-250 ms), so a typed ticker is still asked on its
  *  last key plus this. */
@@ -134,6 +153,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const inputRef = useRef(null)
   const wrapRef = useRef(null)
   const listRef = useRef(null)
+  // (2026-12-11) the text the result rows' logos were released for, and how many leading rows (LOGO_HOLD_MS above)
+  const [logoAt, setLogoAt] = useState({ q: null, rows: 0 })
   const abortRef = useRef(null)
   const dialogRef = useRef(null)
   // Was the highlighted row chosen by KEYBOARD (arrows)? Enter only honors a row when
@@ -328,6 +349,23 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     return () => { clearTimeout(t); ctl.abort() }
   }, [query, open, chip, breadthAll, econ, chips, warmsTyped])
 
+  // (2026-12-11) THE RESULT ROWS' LOGOS ONCE THE TEXT HAS HELD: LOGO_HOLD_MS after the text (or its result list) last changed,
+  // the rows on screen are released (`logoAt`); a text typed through asks for none. The empty search's popular list is
+  // released the same way once the search has been open that long.
+  // (the list's tickers, not its array: a re-list of the same rows is no new list)
+  const logoListSig = Array.isArray(results) ? results.map((r) => r && r.ticker).join(',') : ''
+  useEffect(() => {
+    if (!open) return undefined
+    const t = setTimeout(() => { setLogoAt({ q: query, rows: logoRowsOnScreen(listRef.current) }) }, LOGO_HOLD_MS)
+    return () => clearTimeout(t)
+  }, [open, query, logoListSig])
+  // ...and rows the held text's list gains after the release (the search's own answer, landing in the same tick as the hold)
+  // are released too, after the paint that shows them (a passive effect: no layout read inside a commit)
+  useEffect(() => {
+    if (!open || logoAt.q !== query) return
+    const n = logoRowsOnScreen(listRef.current)
+    if (n > logoAt.rows) setLogoAt({ q: query, rows: n })
+  }, [open, query, logoAt, logoListSig])
   // ⭐ TYPE-TO-SEARCH WARM (2026-11-11): tell the host what is being typed, so the chart can
   // start fetching that symbol BEFORE Enter (see `warmTypedSymbol`), once the text has held
   // still for TYPED_INTENT_SETTLE_MS (prefixes typed through are not reported). Plain-ticker text only.
@@ -402,15 +440,19 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (!open || !onTypedCandidates || chip === 'economic' || chip === 'breadth') return
     const q = query.trim()
     const clean = q ? canonicalTicker(q, breadthAll) : ''
-    if (!clean || !/^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean)) return
+    const shaped = !!clean && /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean)
     // ⛔ (2026-11-28) NEVER A ONE-LETTER PREFIX'S COMPLETIONS: "A" is no intent (it would fetch AAPL, AMZN ... for a
     // member typing ACGL). Only the letter itself when it IS a ticker (F, T, X).
-    const up = clean.toUpperCase()
-    const list = up.length === 1
-      ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
-      : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
+    const up = shaped ? clean.toUpperCase() : ''
+    const list = !shaped ? []
+      : up.length === 1
+        ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
+        : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
     const sig = list.join(',')
-    if (!list.length || sig === lastCandidatesRef.current) return undefined
+    // (2026-12-11) a text with no completions after one that had some (Backspace to nothing, a text no ticker starts with):
+    // told `[]` once, so the host takes back the names it gave for the text the member deleted
+    if (!list.length && !lastCandidatesRef.current) return undefined
+    if (sig === lastCandidatesRef.current) return undefined
     const t = setTimeout(() => {
       if (!openRef.current) return   // Enter (or a close) came first
       lastCandidatesRef.current = sig
@@ -616,7 +658,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
               ))}
             </div>
 
-            <div ref={listRef} className={styles.resultList}>
+            <div ref={listRef} className={styles.resultList} data-logo-rows={logoAt.q === query ? logoAt.rows : -1}
+              onScroll={() => { if (logoAt.q === query) { const n = logoRowsOnScreen(listRef.current); if (n > logoAt.rows) setLogoAt({ q: query, rows: n }) } }}>
               {resultKeys(results).map(([r, k], i) => (
                 <button
                   // ⚡ (2026-12-03, the owner's board: search keystrokes 32% <= 40 ms, 2.1 s of `set src` in 152 of them) KEYED BY
@@ -643,7 +686,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
                           // ⚡ (2026-12-03, the owner's board: slow search keystrokes paid 6.3 ms of `set src` for the rows a
                           // keystroke mounted) each new row asks for its logo a frame after it mounts, out of the keystroke's
                           // commit (CompanyLogo deferSrc): the monogram shows until the image loads, as before
-                          : <CompanyLogo sym={r.ticker} name={r.name || r.ticker} size={26} round deferSrc />}
+                          // ...and (2026-12-11) none until the text has held and the row is on screen (`logoAt`)
+                          : <CompanyLogo sym={r.ticker} name={r.name || r.ticker} size={26} round deferSrc holdSrc={!(logoAt.q === query && i < logoAt.rows)} />}
                       </span>
                       <span className={styles.resultMain}>
                         <span className={styles.resultSym}>{highlighted(shownTicker(r), query, styles)}</span>

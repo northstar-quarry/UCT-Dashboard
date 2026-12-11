@@ -143,14 +143,14 @@ def _flow_explain(user: dict) -> dict | None:
                   "explanations", "day", "flow_explain_user_requests", used, fe._user_daily_cap())
 
 
-# ── Compass chat (j2_chat_messages, per account, per UTC day) ───────────────
+# ── Compass chat (j2_chat_messages, per account, per ET day) ────────────────
 
 _MAX_CHAT_ACCOUNTS = 10
 
 
 def _compass_chat(user: dict) -> list[dict]:
     """One meter per journal account: the door's limit is per (member, account)
-    and counts the member's own messages from `j2_chat_messages` for the UTC
+    and counts the member's own messages from `j2_chat_messages` for the ET
     day -- read here through the door's OWN `get_rate_limit_info`."""
     from api.services.journal_two import coach_chat
     uid = str(user.get("id"))
@@ -180,7 +180,6 @@ def _compass_chat(user: dict) -> list[dict]:
         row = _meter(f"compass_chat:{acct['id']}", label,
                      "api/services/journal_two/coach_chat.py", "messages", "day",
                      "j2_chat_messages (member's own, per account)", used, limit)
-        row["resets"] = "midnight UTC"     # the door counts by UTC date
         rows.append(row)
     return rows
 

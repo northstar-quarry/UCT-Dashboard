@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Self-verify reaches the runtime lane, a run that throws is one finding on every lane, and a skip is never silent (2026-12-10). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "VR-1",
+      "mutant": "the Pine lane never sends the member's runtime permission",
+      "file": "api/services/script_conversation.py",
+      "from": "runtime_permitted=_rd.pane_permitted(None, user_id))",
+      "to": "runtime_permitted=False)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_every_lane.py",
+      "expectRed": "sends_the_members_own_runtime_answer"
+    },
+    {
+      "id": "VR-2",
+      "mutant": "the request never carries the permission",
+      "file": "api/services/door_self_verify.py",
+      "from": "            payload[\"runtimePermitted\"] = True\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_every_lane.py",
+      "expectRed": "runtime_permission_reaches_the_bundle"
+    },
+    {
+      "id": "VR-3",
+      "mutant": "a skip is not traced",
+      "file": "api/services/door_self_verify.py",
+      "from": "        trace[\"verify_skipped\"] = verdict.skipped\n",
+      "to": "        pass\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_every_lane.py",
+      "expectRed": "counted_and_traced"
+    },
+    {
+      "id": "VR-4",
+      "mutant": "an engine compute-threw stays a silent skip",
+      "file": "api/services/door_self_verify.py",
+      "from": "answer.get(\"runtimeError\") or answer.get(\"skip\") in COMPUTE_THREW",
+      "to": "answer.get(\"runtimeError\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_every_lane.py",
+      "expectRed": "host_lane_run_that_throws"
+    },
+    {
+      "id": "VR-5",
+      "mutant": "a JavaScript program that throws on the chart's bars stays a silent skip",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if refused.guard == ssl.GUARD_RUN:",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_every_lane.py",
+      "expectRed": "javascript_program_that_throws"
+    },
+    {
+      "id": "VR-6",
+      "mutant": "the bundle never latches the permission",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "    latchRuntimePanePermission({ pine_runtime_pane_enabled: true })\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_every_lane.py",
+      "expectRed": "is_checked_when_the_member_may_draw_it"
+    },
+    {
+      "id": "VR-7",
+      "mutant": "the bundle never runs a runtime-lane script",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "    return runtimeAnswer(req)\n",
+      "to": "    return out\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_every_lane.py",
+      "expectRed": "is_checked_when_the_member_may_draw_it"
+    },
+    {
+      "id": "VR-8",
+      "mutant": "the build bakes only import.meta.env.VITE_ names (the runtime lane is off in the bundle)",
+      "file": "app/scripts/build-door-verify.mjs",
+      "from": "matchAll(/\\b(VITE_[A-Z0-9_]+)\\b/g)",
+      "to": "matchAll(/import\\.meta\\.env\\.(VITE_[A-Z0-9_]+)/g)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_every_lane.py",
+      "expectRed": "is_checked_when_the_member_may_draw_it"
+    }
+  ]
+}

@@ -232,6 +232,8 @@ export default function FundamentalsWidget({
   // actually has data.
   const isPanelView = view === 'analyst' || view === 'ownership'
   const effectiveView = effectiveFundamentalsView(view, data)
+  // A foreign filer's quarters can be quoted in dollars while its years are not.
+  const shownCcy = effectiveView === 'annual' ? data?.currency : data?.quarters_currency ?? data?.currency
 
   // Earnings-table views need the earnings fetch; the panel views do not.
   if (!isPanelView) {
@@ -392,12 +394,12 @@ export default function FundamentalsWidget({
         <AnnualTable rows={data.annual} ccy={data?.currency} />
       ) : (
         <div className={styles.qStrip}>
-          {data.quarterly.map((q, i) => <QuarterBlock key={q.label || i} q={q} ccy={data?.currency} />)}
+          {data.quarterly.map((q, i) => <QuarterBlock key={q.label || i} q={q} ccy={shownCcy} />)}
         </div>
       )}
-      {!isPanelView && reportingCurrencyNote(data?.currency) && (
-        <div className={styles.hint} data-testid="fundamentals-currency" data-currency={data.currency}>
-          {reportingCurrencyNote(data.currency)}
+      {!isPanelView && reportingCurrencyNote(shownCcy) && (
+        <div className={styles.hint} data-testid="fundamentals-currency" data-currency={shownCcy}>
+          {reportingCurrencyNote(shownCcy)}
         </div>
       )}
     </div>

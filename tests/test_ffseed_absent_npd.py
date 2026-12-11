@@ -163,6 +163,7 @@ def test_every_builder_tick_withdraws_first(monkeypatch):
     monkeypatch.setattr(ffseed, "should_build", lambda now: False)
     monkeypatch.setattr(ffseed, "gated_retry_due", lambda now: None)
     monkeypatch.setattr(ffseed_onemin, "pass_due", lambda now: None)
+    monkeypatch.setattr(ffseed_onemin, "catchup_due", lambda now=None: None)
     assert ffseed.tick(NOW) is None and calls == ["withdraw"]
 
 

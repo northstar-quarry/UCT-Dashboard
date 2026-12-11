@@ -56,7 +56,7 @@
 // Kill switch, per browser, no deploy: localStorage['uct.indwarm.off'] = '1'.
 import { liveAsks, habitAsks, hasColumns, fetchColumnsBatch, batchAvailable, chartsNeedTheLane, readAhead } from './serverCompute'
 import { isAppVisible } from '../../../lib/deskVisibility'
-import { afterFirstChartPaint } from '../../../lib/barsPackClient'
+import { afterFirstChartPaint } from '../../../lib/firstChartPaint'
 import { registerSymbolWarmer, _packStillIngesting } from '../../../utils/prefetchBars'
 
 /** Requests in flight for background rows at once (each holds one server worker thread). */

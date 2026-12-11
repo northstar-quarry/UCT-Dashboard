@@ -22,7 +22,10 @@
 // is skipped by the engine (`runtime-lane`), and stays skipped here: nothing is said about its drawings.
 // ⛔ NEVER THROWS: a drawing question that fails is `drawings: null`, and the door then says nothing about drawings.
 /* global process */ // (a bare `node` process: the bundle's entry, never a browser module)
-import { answer as engineAnswer, DOOR_VERIFY_ID } from '../../engine/doorVerify/doorVerifyEntry.js'
+import { answer as engineAnswer, DOOR_VERIFY_ID, metaOf } from '../../engine/doorVerify/doorVerifyEntry.js'
+import { computeHeadless } from '../../engine/headlessCompute.js'
+import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermission.js'
+import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKill.js'
 import { hostObjectRun } from '../../engine/hostObjects.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
@@ -78,9 +81,70 @@ export function drawingsOf(source, bars, where = {}) {
   }
 }
 
+// ⭐⭐ (2026-12-10, 600-idea eval) A RUNTIME-LANE SCRIPT IS CHECKED TOO. The chart draws a script the host lane declines
+// (a `var` that carries forward with no window, drawings the host program cannot hold) through the RUNTIME lane, for
+// every member the server permits (`runtime_definitions.pane_permitted`, stage `all` in production). This process had
+// no member, so the permission latch (`lib/runtimePanePermission.js`, fed by the auth payload in a browser) was never
+// set: the chart door refused every such script and NO runtime-lane build was ever self-checked. Now the server sends
+// the member's own answer (`runtimePermitted`), latched here as the browser latches it, and on the engine's
+// `runtime-lane` skip the script is computed by the SAME exported `columnsOf` / `metaOf` (`computeHeadless`, the chart's
+// one run for either lane). ⛔ The engine is not changed. ⛔ Not permitted, nothing changes: the skip stands.
+
+const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+/** A runtime-lane run's columns `{key: (number|null)[]}`, or a skip. The chart runs these from the symbol's listing
+ *  (`historyFromListing`, as the oracle and the chart's runtime door do); `doorVerifyEntry.columnsOf` does not pass it
+ *  (a host-lane run never needs it), and a carried-forward `var` then refuses `runtime:history-start`. */
+function runtimeColumnsOf(def, bars, { sym, tf }) {
+  let out
+  try {
+    out = computeHeadless(def, bars, { tf, symbol: { ticker: sym }, events: true, historyFromListing: true })
+  } catch (err) {
+    return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
+  }
+  if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
+  const columns = {}
+  for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
+  return { columns }
+}
+
+/** The run of a script the chart door hands to the runtime lane, in `doorVerifyEntry.answer`'s shape, or a skip. */
+export function runtimeAnswer(req) {
+  try {
+    const bars = Array.isArray(req.bars) ? req.bars : []
+    const where = { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D' }
+    const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
+    const def = pane && pane.ok === true ? pane.definition : null
+    if (!def) return { ok: false, skip: 'pine-refused' }
+    const t0 = Date.now()
+    const full = runtimeColumnsOf(def, bars, where)
+    if (full.skip) return { ok: false, skip: `runtime:${full.skip}`, why: full.why, runtimeError: full.skip === 'compute-threw' }
+    const ms = Date.now() - t0
+    const cut = Number.isInteger(req.cut) && req.cut > 0 ? req.cut : 0
+    let prefix = null
+    if (cut && bars.length > 2 * cut && ms <= (Number.isFinite(req.rerunMs) ? req.rerunMs : 500)) {
+      const p = runtimeColumnsOf(def, bars.slice(0, bars.length - cut), where)
+      prefix = p.skip ? null : p.columns
+    }
+    return { ok: true, lane: 'runtime', meta: metaOf(def), columns: full.columns, prefix, ms }
+  } catch (err) {
+    return { ok: false, skip: 'runtime-threw', why: String((err && err.message) || err).slice(0, 200) }
+  }
+}
+
 /** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`. Never throws. */
 export function answer(req) {
+  if (req && req.lane === 'pine' && req.runtimePermitted === true) {
+    latchRuntimePanePermission({ pine_runtime_pane_enabled: true })
+    // the server's lists and this script's verdict, latched as the browser latches its own reads of them
+    if (req.runtimeLists && typeof req.runtimeLists === 'object') latchRuntimeLists(req.runtimeLists)
+    const adm = req.runtimeAdmission
+    if (adm && typeof adm === 'object' && typeof adm.sha256 === 'string') latchRuntimeAdmission(adm.sha256, adm)
+  }
   const out = engineAnswer(req)
+  if (out && out.ok === false && out.skip === 'runtime-lane' && req && req.runtimePermitted === true) {
+    return runtimeAnswer(req)
+  }
   try {
     if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
     const bars = Array.isArray(req.bars) ? req.bars : []
