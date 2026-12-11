@@ -2561,8 +2561,10 @@ def share_steps() -> None:
     """(2026-12-11) bars-api's rows, once both packs are out (each never raises). ⛔ THE SETTLE'S FIRST, THE SPIKE
     REPAIR'S LAST (review of #4806): a settled row is the vendor's bar, wick and all, written with its own check instant
     (no late-wick rule), so in one pass it must never land AFTER the spike repair's high / low (settle_share also keeps
-    the worker's high / low on a repaired key)."""
-    from api.services import settle_share, spike_share
+    the worker's high / low on a repaired key). (2026-12-11) THE PACK RECONCILE FIRST: bars-api's stored rows where
+    the packs differ (PACK_RECONCILE); the settle's and the spike repair's own rows land after it."""
+    from api.services import pack_reconcile, settle_share, spike_share
+    pack_reconcile.run_due()    # bars-api's rows where the published packs differ from its store (PACK_RECONCILE)
     settle_share.run_due()      # bars-api's settled rows (SETTLE_SHARE)
     spike_share.run_due()       # bars-api's spike repairs (SPIKE_SHARE)
 
