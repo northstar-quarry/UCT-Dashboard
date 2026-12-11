@@ -295,7 +295,7 @@ function useDockRoom() {
   return [ref, room]
 }
 
-export default function ChartIqOverlay({ chart, series, containerRef, plan, candles }) {
+export default function ChartIqOverlay({ chart, series, containerRef, plan, candles, canvas = null }) {
   const [size, bump] = useRedraw(chart, containerRef)
   useDefaultFrame(chart, plan)
   const [hover, setHover] = useState(null)
@@ -312,9 +312,9 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
   const P0 = typeof plan.variant === 'function' ? plan.variant({ phone, log: isLogScale(series) }) : plan
   // a LIGHT chart background (chart settings): the palette's light twins, the light theme constants, the zones multiplied
   // instead of screened (chartIqLight.js). Dark, or unknown, is the default look.
-  const light = chartIsLight(chart)
+  const light = chartIsLight(chart, canvas)
   const P = light ? relightPlan(P0) : P0
-  const th = light ? { ...TH, ...LIGHT_THEME, pane: paneColor(chart) || LIGHT_THEME.pane } : TH
+  const th = light ? { ...TH, ...LIGHT_THEME, pane: (canvas && canvas.top) || paneColor(chart) || LIGHT_THEME.pane } : TH
   const tx = (t) => { try { return t == null ? null : chart.timeScale().timeToCoordinate(t) } catch { return null } }
   const paneH = (() => {
     try { const pn = series.getPane && series.getPane(); const h = pn && pn.getHeight && pn.getHeight()
