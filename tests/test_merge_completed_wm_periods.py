@@ -120,3 +120,85 @@ def test_the_period_correction_is_a_primary_key_seek():
     plan = [r[3] for r in c.execute("EXPLAIN QUERY PLAN " + data_sync._MERGE_PERIOD_CORRECT_SQL,
                                     ("A", "W", 20261002, 20261211, 0.02))]
     assert not any(re.match(r"SCAN\b", p) for p in plan), plan
+
+
+# ── review of #4763: where our stored daily holds every session of the period, the snapshot's row must AGREE with the
+#    daily's rebuild of it. "More volume" alone flipped index-style names (a vendor W/M volume counted differently from
+#    our daily) to the bigger number for good: a volume step between the last completed bar and the developing one ──
+
+DAYS = {20261123: FROZEN[:4] + (970620,), 20261124: (151.30, 155.00, 149.02, 154.00, 800000),
+        20261125: (154.00, 158.40, 153.00, 157.00, 1000000), 20261127: (157.00, 157.50, 155.80, 156.10, 573457)}
+
+
+def _daily(tmp_path, days):
+    c = sqlite3.connect(tmp_path / "bars.db")
+    c.execute("CREATE TABLE IF NOT EXISTS ohlcv (ticker TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT NULL, o REAL, "
+              "h REAL, l REAL, c REAL, v INTEGER, PRIMARY KEY (ticker, tf, ts))")
+    c.executemany("INSERT OR REPLACE INTO ohlcv VALUES ('RVTY', 'D', ?, ?, ?, ?, ?, ?)", [(k, *r) for k, r in days.items()])
+    c.commit()
+    c.close()
+
+
+def _rebuild(days):
+    ks = sorted(days)
+    return (days[ks[0]][0], max(days[k][1] for k in ks), min(days[k][2] for k in ks), days[ks[-1]][3],
+            sum(days[k][4] for k in ks))
+
+
+def test_the_daily_fixture_is_the_whole_thanksgiving_week():
+    assert _rebuild(DAYS) == WEEK and sorted(DAYS) == [20261123, 20261124, 20261125, 20261127]
+
+
+def test_index_style_a_bigger_vendor_volume_on_the_same_prices_never_replaces_a_row_the_daily_backs(merge, tmp_path):
+    _daily(tmp_path, DAYS)
+    vendor = WEEK[:4] + (WEEK[4] * 3,)                      # the same week, its volume counted another way
+    got, n = merge("W", {20261127: WEEK}, {20261127: vendor}, WEEKS)
+    assert got[20261127] == WEEK and n == 0
+
+
+def test_index_style_a_daily_without_volume(merge, tmp_path):
+    _daily(tmp_path, {k: r[:4] + (0,) for k, r in DAYS.items()})
+    ours = WEEK[:4] + (0,)
+    got, n = merge("W", {20261127: ours}, {20261127: WEEK}, WEEKS)
+    assert got[20261127] == ours and n == 0
+
+
+def test_a_frozen_week_takes_the_snapshots_row_when_it_agrees_with_the_daily(merge, tmp_path):
+    _daily(tmp_path, DAYS)
+    near = WEEK[:4] + (int(WEEK[4] * 1.01),)               # a few late prints the daily does not count
+    got, n = merge("W", {20261127: FROZEN}, {20261127: near}, WEEKS)
+    assert got[20261127] == near and n == 1
+
+
+def test_a_frozen_week_keeps_its_row_when_the_snapshots_disagrees_with_the_daily(merge, tmp_path):
+    """(the read path serves the daily's rebuild over it meanwhile: bars_fetch `_wm_completed_only`)"""
+    _daily(tmp_path, DAYS)
+    got, n = merge("W", {20261127: FROZEN}, {20261127: WEEK[:4] + (WEEK[4] * 3,)}, WEEKS)
+    assert got[20261127] == FROZEN and n == 0
+
+
+def test_where_the_daily_has_a_hole_the_plain_rule_decides(merge, tmp_path):
+    _daily(tmp_path, {k: r for k, r in DAYS.items() if k != 20261124})
+    vendor = WEEK[:4] + (WEEK[4] * 3,)
+    got, n = merge("W", {20261127: FROZEN}, {20261127: vendor}, WEEKS)
+    assert got[20261127] == vendor and n == 1
+
+
+def test_a_frozen_month_takes_the_snapshots_row_when_it_agrees_with_the_daily(merge, tmp_path):
+    from datetime import date, timedelta
+    from api.services.date_bar_keys import key_ok
+    days, d, i = {}, date(2026, 11, 1), 0
+    while d.month == 11:
+        if key_ok("D", d.isoformat()):
+            days[int(d.strftime("%Y%m%d"))] = (24.0 + i * 0.1, 24.5 + i * 0.1, 23.6 + i * 0.1, 24.2 + i * 0.1, 15000 + i)
+            i += 1
+        d += timedelta(days=1)
+    _daily(tmp_path, days)
+    month = _rebuild(days)
+    first = days[min(days)]
+    months = [20260901, 20261001, 20261101, 20261201]
+    got, n = merge("M", {20261101: first}, {20261101: month}, months)
+    assert got[20261101] == pytest.approx(month) and n == 1
+    _daily(tmp_path, days)
+    got, n = merge("M", {20261101: first}, {20261101: month[:4] + (month[4] * 3,)}, months)
+    assert got[20261101] == first and n == 0
