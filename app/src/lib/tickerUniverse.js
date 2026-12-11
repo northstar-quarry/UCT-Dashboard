@@ -263,7 +263,8 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
  *  list is held. Every bars pack carries them, so a sample of their keys says whether a pack's pre-seed is in the store. */
 export function universeSample(n = 64) {
   if (!_cap || !(n > 0)) return []
-  return [..._cap].sort((a, b) => ((_pop.get(a) || Infinity) - (_pop.get(b) || Infinity)) || (a < b ? -1 : a > b ? 1 : 0)).slice(0, n)
+  // (a tie, and every ticker with no popularity, stays A-Z: `_cap` is sorted and Array.prototype.sort is stable)
+  return [..._cap].sort((a, b) => (_pop.get(a) || Infinity) - (_pop.get(b) || Infinity)).slice(0, n)
 }
 /** (review of #4854, L2) ...from what this browser already holds (memory, else its saved copy): NEVER a fetch, so a pack's
  *  presence probe adds no request on a first open and nothing that can hang the pack's lock. [] when neither is held. */

@@ -200,6 +200,7 @@ describe('universeSample / cachedUniverseSample', () => {
       expect(cachedUniverseSample(5), 'nothing held, nothing saved').toEqual([])
       localStorage.setItem('uct.tickerUniverse', JSON.stringify({ v: 's', at: Date.now(), symbols: ['QQQ', 'SPY', 'IWM'], pop: [2, 1, 3] }))
       expect(cachedUniverseSample(5)).toEqual(['SPY', 'QQQ', 'IWM'])
+      await new Promise((r) => setTimeout(r, 0))   // (a fetch would leave in a later turn)
       expect(f, 'never a fetch').not.toHaveBeenCalled()
     } finally { vi.unstubAllGlobals(); localStorage.removeItem('uct.tickerUniverse') }
   })
