@@ -268,8 +268,8 @@ def span_keys(c, f: dict) -> Dict[str, set]:
 
 
 def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, watch=()) -> Tuple[dict, dict]:
-    """(the object, its counts): bars-api's stored rows at each flagged bar's keys, the largest |dv| first, until `cap`
-    keys. READ ONLY."""
+    """(the object, its counts): bars-api's stored rows at each flagged bar's keys, the largest |dv| first; a bar whose
+    keys would take the object past `cap` is left out (`capped`) and a smaller one that still fits goes in. READ ONLY."""
     from api.services import bars_sqlite, settle_share
     c = conn or bars_sqlite._conn()
     want: Dict[str, Dict[str, set]] = {}

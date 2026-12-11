@@ -98,8 +98,8 @@ def _worlds():
     new["DIA"][MON] = _bump(new["DIA"][MON], DIA_T, 4_500)
     new["DIA"][FRI] = _bump(new["DIA"][FRI], DIA_T2, 1_760_001)
     new["ORCL"][TUE] = _bump(new["ORCL"][TUE], ORCL_T, 450_000)
-    new["BAS"][MON] = [dict(b, o=round(b["o"] * 1.01, 4), c=round(b["c"] * 1.01, 4), v=b["v"] + 9)
-                       for b in new["BAS"][MON]]
+    new["BAS"][MON] = [dict(b, o=round(b["o"] * 1.01, 4), h=round(b["h"] * 1.01, 4), l=round(b["l"] * 1.01, 4),
+                            c=round(b["c"] * 1.01, 4), v=b["v"] + 9) for b in new["BAS"][MON]]
     return old, new
 
 
@@ -206,12 +206,14 @@ def test_the_object_carries_the_stored_rows_of_the_span_and_the_buckets_holding_
 
 
 def test_the_cap_keeps_the_largest_changes_first(sq, r2, monkeypatch):
-    monkeypatch.setenv("PACK_RECONCILE_MAX_ROWS", "40")
+    """DIA 12-04 10:30 (+1,760,001: its extended hour and its 10:30-11:30 bar) takes 29 keys; ORCL's hour (19) and
+    DIA 12-07 09:30 (4 at least) no longer fit under 30."""
+    monkeypatch.setenv("PACK_RECONCILE_MAX_ROWS", "30")
     st, obj, _old, _new = _published(sq, r2, monkeypatch)
-    assert st["capped"] > 0 and st["keys"] <= 40
+    assert st["keys"] == 29 and st["capped"] == 6
     dia = obj["tickers"]["DIA"]["rows"]["5"]
     assert any(r[0] == DIA_T2 for r in dia), "1,760,001 is in"
-    assert not any(r[0] == DIA_T for r in dia), "the smallest left out first"
+    assert not any(r[0] == DIA_T for r in dia) and "ORCL" not in obj["tickers"], "the smaller changes left out"
     assert pr.MAX_ROWS_DEFAULT == 250_000
 
 
