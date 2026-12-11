@@ -4,6 +4,8 @@
 //   NT1 a held intraday row that is not one of the hold's `deep` rows keeps its newest NEIGHBOR_TRIM_VIEWS x the page's
 //       widest view, and they are its newest rows; a `deep` row keeps all of its depth
 //   NT2 never a row a chart reads (a subscriber), never a D/W/M row
+//   NT4 (review of #4776) HYSTERESIS: a row is trimmed only after NEIGHBOR_TRIM_MOVES selection changes AND
+//       NEIGHBOR_TRIM_AFTER_MS out of the deep rows; arrowing back and forth at the deep rows' edge trims nothing there
 //   NT3 the trim itself (registry.trimView / reducer TRIM_VIEW): the scroll-back floor goes, `restFrom` moves to the first
 //       row kept, the registry's total follows; a subscribed entry is refused
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
@@ -22,14 +24,24 @@ async function boot() {
   installFakeBarsServer()
   const { createRegistry } = await import('./registry')
   const { createBarStore } = await import('./index')
-  const { createPrefetch, NEIGHBOR_TRIM_VIEWS } = await import('./prefetch')
+  const { createPrefetch, NEIGHBOR_TRIM_VIEWS, NEIGHBOR_TRIM_AFTER_MS } = await import('./prefetch')
   const { pageViewNeed } = await import('../../components/chart/paintLog')
   const registry = createRegistry({ maxKeys: 500, barBudget: 10_000_000 })
   const store = createBarStore({
     registry, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
-  return { registry, pf: createPrefetch({ store, tickerMeta: () => {} }), keepRows: (tf) => NEIGHBOR_TRIM_VIEWS * pageViewNeed(tf) }
+  // the hold's clock and its one trim timer, driven by the test
+  const clock = { t: 1_000_000, timers: [] }
+  const pf = createPrefetch({ store, tickerMeta: () => {}, steady: () => clock.t,
+    setTimer: (fn, ms) => { const h = { fn, at: clock.t + ms }; clock.timers.push(h); return h },
+    clearTimer: (h) => { clock.timers = clock.timers.filter((x) => x !== h) } })
+  /** Move the hold's clock on by `ms`, firing the timers that come due. */
+  const advance = (ms) => {
+    clock.t += ms
+    for (const h of clock.timers.filter((x) => x.at <= clock.t)) { clock.timers = clock.timers.filter((x) => x !== h); h.fn() }
+  }
+  return { registry, pf, advance, afterMs: NEIGHBOR_TRIM_AFTER_MS, keepRows: (tf) => NEIGHBOR_TRIM_VIEWS * pageViewNeed(tf) }
 }
 const settle = () => new Promise((r) => setTimeout(r, 30))
 
@@ -52,7 +64,7 @@ const DEEP = 6000
 
 describe('a neighbour row not about to be shown keeps its view, not its depth', () => {
   it('NT1 + NT2 held rows outside `deep` are trimmed to their newest view rows; deep, shown and daily rows are not', async () => {
-    const { registry, pf, keepRows } = await boot()
+    const { registry, pf, keepRows, advance, afterMs } = await boot()
     const k = (s, tf = '5') => pf.keyFor(s, tf)
     const all = rows5(DEEP)
     for (const s of ['AAA', 'BBB', 'CCC', 'DDD']) registry.dispatch(k(s), full(all))
@@ -68,24 +80,48 @@ describe('a neighbour row not about to be shown keeps its view, not its depth', 
     expect(keep).toBeLessThan(d0)
 
     const hold = pf.createNeighborHold()
-    hold.set(['AAA', 'BBB', 'CCC', 'DDD'], '5', { deep: ['BBB'] })
+    // three selection changes (the rows out of `deep` count two after the first), then the wait
+    for (const sel of ['S1', 'S2', 'S3']) hold.set(['AAA', 'BBB', 'CCC', 'DDD'], '5', { deep: ['BBB'], selected: sel })
     await settle()
+    expect(registry.peek(k('AAA')).depth, 'trimmed before the wait').toBe(d0)
+    advance(afterMs)
     const newest = held.slice(d0 - keep)
     for (const s of ['AAA', 'CCC']) {
       const e = registry.peek(k(s))
       expect(e.depth, `${s} kept its depth`).toBe(keep)
       expect(e.bars.map((b) => b.t)).toEqual(newest)
     }
-    expect(registry.peek(k('BBB')).depth, 'a deep row lost depth').toBe(d0)
+    expect(registry.peek(k('BBB')).depth, 'a deep row lost depth').toBeGreaterThanOrEqual(d0)
     expect(registry.peek(k('DDD')).depth, 'a shown row lost depth').toBe(d0)
 
     const dHold = pf.createNeighborHold()
-    dHold.set(['EEE'], 'D', { deep: [] })
+    for (const sel of ['S1', 'S2', 'S3']) dHold.set(['EEE'], 'D', { deep: [], selected: sel })
+    advance(afterMs)
     await settle()
     expect(dD).toBeGreaterThan(keep)
     expect(registry.peek(k('EEE', 'D')).depth, 'a daily row lost depth').toBe(dD)
     shown()
     hold.clear(); dHold.clear()
+  })
+
+  it('NT4 back and forth at the deep rows' edge: the rows going in and out of `deep` are never trimmed', async () => {
+    const { registry, pf, keepRows, advance, afterMs } = await boot()
+    const k = (s) => pf.keyFor(s, '5')
+    for (const s of ['FAR', 'EDGE1', 'EDGE2']) registry.dispatch(k(s), full(rows5(DEEP)))
+    const d0 = registry.peek(k('EDGE1')).depth
+    const hold = pf.createNeighborHold()
+    // ~100 alternating presses, a second apart: EDGE1 and EDGE2 swap in and out of the deep rows each press
+    for (let i = 0; i < 100; i++) {
+      hold.set(['FAR', 'EDGE1', 'EDGE2'], '5', { deep: [i % 2 ? 'EDGE1' : 'EDGE2'], selected: i % 2 ? 'X' : 'Y' })
+      advance(1000)
+    }
+    await settle()
+    expect(registry.peek(k('EDGE1')).depth, 'an edge row was trimmed').toBeGreaterThanOrEqual(d0)
+    expect(registry.peek(k('EDGE2')).depth, 'an edge row was trimmed').toBeGreaterThanOrEqual(d0)
+    // CONTROL: the row never in `deep` was trimmed (the pass ran, over the same presses)
+    expect(afterMs).toBeLessThan(100 * 1000)
+    expect(registry.peek(k('FAR')).depth).toBe(keepRows('5'))
+    hold.clear()
   })
 
   it('NT3 the trim: floor dropped, restFrom moved, total kept, a subscribed entry refused', async () => {

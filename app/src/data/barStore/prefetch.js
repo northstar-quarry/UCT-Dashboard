@@ -362,6 +362,11 @@ export const NEIGHBOR_KEEP_TOTAL = 60
  *  twice the page's widest view, so a view never lands short of its rows (a regular-hours view of a key with extended rows
  *  draws fewer than it holds). */
 export const NEIGHBOR_TRIM_VIEWS = 2
+/** (2026-12-11, review of #4776) ...and only a row out of the hold's `deep` rows for this many selection changes (two rows
+ *  past them, one row a press; a caller that names no selection counts each `set`) ... */
+export const NEIGHBOR_TRIM_MOVES = 2
+/** ...and for this long: arrowing back and forth at the deep rows' edge never trims and re-deepens a row in turn. */
+export const NEIGHBOR_TRIM_AFTER_MS = 5000
 /** Does the entry hold rows (closed or the developing one)? What a kept row must hold to be pinned (see above). */
 const _holdsRows = (s) => !!s && (s.bars.length > 0 || !!s.developing)
 /** (review of fb6fed4328, MEDIUM-1) THE SERVER'S WRITE LAG. A tail answer that lands exactly ONE bucket behind within
@@ -2838,6 +2843,37 @@ export function createPrefetch(o = {}) {
       armLive()
     }
     const dropDeep = () => { for (const [k, c] of [...deepCtl]) if (!held.has(k)) { deepCtl.delete(k); c.abort() } }
+    // (2026-12-11) THE TRIM OF THE ROWS NOT ABOUT TO BE SHOWN, WITH HYSTERESIS. Every intraday row this hold pins (held or
+    // kept) that is not one of its `deep` rows (the first ahead, the first behind, the urgent next: the rows a press lands
+    // on) keeps its newest NEIGHBOR_TRIM_VIEWS x the page's widest view (registry.trimView: never one a chart or a hidden
+    // layer reads), but only once it has stayed OUT of the deep rows for NEIGHBOR_TRIM_MOVES selection changes (two rows
+    // past them, one row a press) AND NEIGHBOR_TRIM_AFTER_MS. Arrowing back and forth at the deep rows' edge re-enters them
+    // before either holds, so nothing there is trimmed and deepened again in turn (lake loads, allocation, GC). Still never
+    // SHORT of a view: a press onto a trimmed row paints at once, and its deep history joins from the lake left of the view
+    // (network.lakePending reads it due again), as for any row the hold did not deepen.
+    let trimDeep = new Set()
+    const outOfDeep = new Map()   // key -> { since: steady(), moves }: how long, and over how many selection changes, it has been out
+    let trimTimer = null
+    const stopTrim = () => { if (trimTimer != null) { clearTimer(trimTimer); trimTimer = null } }
+    function trimPass(moved = false) {
+      stopTrim()
+      const st = S()
+      const rows = new Set([...held.keys(), ...kept.keys()])
+      for (const k of [...outOfDeep.keys()]) if (!rows.has(k) || trimDeep.has(k)) outOfDeep.delete(k)
+      let wait = Infinity
+      for (const k of rows) {
+        if (trimDeep.has(k)) continue
+        const p = parseKey(k)
+        if (!p || p.window || !isIntradayTf(p.tf)) continue
+        let o = outOfDeep.get(k)
+        if (!o) { o = { since: steady(), moves: 0 }; outOfDeep.set(k, o) } else if (moved) o.moves++
+        if (o.moves < NEIGHBOR_TRIM_MOVES) continue
+        const left = NEIGHBOR_TRIM_AFTER_MS - (steady() - o.since)
+        if (left > 0) { wait = Math.min(wait, left); continue }
+        try { st.registry.trimView?.(k, NEIGHBOR_TRIM_VIEWS * Math.max(COVER_ROWS, pageViewNeed(p.tf) || 0)) } catch { /* an optimisation */ }
+      }
+      if (wait !== Infinity) trimTimer = setTimer(() => { trimTimer = null; trimPass(false) }, wait)
+    }
     const stopDeep = () => {
       deepGen++
       if (deepTimer != null) { clearTimer(deepTimer); deepTimer = null }
@@ -3046,20 +3082,6 @@ export function createPrefetch(o = {}) {
         }
         for (const k of kept.keys()) if (!keepWant.has(k)) st.registry.release(k)
         kept = keepWant
-        // ⭐ (2026-12-11, the heap rig, 126 switches on a 4-chart board: the registry held ~1.2M bars, ALL pinned, 687k of them
-        // this hold's rows and 196k its kept rows: the rows the member had arrowed past stayed in the window as deep as their
-        // chart had made them) A ROW NOT ABOUT TO BE SHOWN KEEPS ITS VIEW, NOT ITS DEPTH. Every intraday row this hold pins that
-        // is not one of its `deep` rows (the first ahead, the first behind, the urgent next: the rows a press lands on) keeps
-        // its newest NEIGHBOR_TRIM_VIEWS x the page's widest view (registry.trimView: never one a chart or a hidden layer
-        // reads). Still never SHORT of a view: a press onto it paints at once, and its deep history joins from the lake left
-        // of the view (network.lakePending reads it due again), as for any row the hold did not deepen.
-        const deepKeys = new Set()
-        for (const sym of deep || []) { const k = keyFor(sym, tf, kOpts); if (k) deepKeys.add(k) }
-        for (const k of [...want.keys(), ...keepWant.keys()]) {
-          const p = deepKeys.has(k) ? null : parseKey(k)
-          if (!p || p.window || !isIntradayTf(p.tf)) continue
-          try { st.registry.trimView?.(k, NEIGHBOR_TRIM_VIEWS * Math.max(COVER_ROWS, pageViewNeed(p.tf) || 0)) } catch { /* an optimisation */ }
-        }
         stopDeep()
         dropDeep()
         // the selection window (TAIL_ACTIVE_MS): opened by the member's first selection and by every CHANGE of it, never by
@@ -3076,6 +3098,12 @@ export function createPrefetch(o = {}) {
           selSeen = true
           lastSel = selected
         }
+        // ⭐ (2026-12-11, the heap rig, 126 switches on a 4-chart board: the registry held ~1.2M bars, ALL pinned, 687k of them
+        // this hold's rows and 196k its kept rows: the rows the member had arrowed past stayed in the window as deep as their
+        // chart had made them) A ROW NOT ABOUT TO BE SHOWN KEEPS ITS VIEW, NOT ITS DEPTH: see `trimPass`.
+        trimDeep = new Set()
+        for (const sym of deep || []) { const k = keyFor(sym, tf, kOpts); if (k) trimDeep.add(k) }
+        trimPass(selected === undefined || selChanged)
         // the rows kept current across a boundary (intraday, held by this hold): asked now if behind, then at each boundary
         tail = []
         tailExt = showExtended
@@ -3119,6 +3147,8 @@ export function createPrefetch(o = {}) {
         deepTimer = setTimer(() => { deepTimer = null; deepen(next, gen, waited.size ? waited : null).catch(() => {}) }, NEIGHBOR_DEEP_MS)
       },
       clear() {
+        stopTrim()
+        outOfDeep.clear()
         stopDeep()
         stopTail()
         stopLag()
