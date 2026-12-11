@@ -190,7 +190,7 @@ function accelerating(q, t) {
 }
 
 /** Is there a spread of estimates behind this consensus, not one analyst's number? */
-const hasRange = q => q.eps_analysts > 1 || q.revenue_analysts > 1
+const hasRange = q => q.eps_analysts > 1 || q.revenue_analysts > 1 || q.guide_eps != null || q.guide_revenue != null
 
 const SHARES_TIERS = [{ at: 1e9, suffix: 'B', decimals: 2 }, { at: 1e6, suffix: 'M', decimals: 1 }]
 
@@ -495,6 +495,13 @@ export function expansionModel(q, ccy = null) {
     spread('rev', 'Revenue', q.revenue_low, q.revenue_high, q.revenue_analysts, salesIn)
     const ends = fmtDateLong(q.period_end)
     const facts = ends ? [{ k: 'Period ends', v: ends }] : []
+    const span = (g, fmt) => g[0] === g[1] ? fmt(g[0], ccy) : `${fmt(g[0], ccy)} to ${fmt(g[1], ccy)}`
+    for (const [k, g, was, fmt] of [['Company guides EPS', q.guide_eps, q.guide_eps_was, epsIn],
+      ['Company guides revenue', q.guide_revenue, q.guide_revenue_was, salesIn]]) {
+      if (!Array.isArray(g)) continue
+      const moved = Array.isArray(was) ? ` (${(g[0] + g[1]) > (was[0] + was[1]) ? 'raised' : 'lowered'} from ${span(was, fmt)})` : ''
+      facts.push({ k, v: span(g, fmt) + moved })
+    }
     if (q.ebitda_estimate != null) facts.push({ k: 'EBITDA estimate', v: salesIn(q.ebitda_estimate, ccy) })
     if (q.net_income_estimate != null) facts.push({ k: 'Net income estimate', v: salesIn(q.net_income_estimate, ccy) })
     for (const [k, was] of [['EPS estimate 30 days ago', q.eps_30d], ['EPS estimate 90 days ago', q.eps_90d]]) {

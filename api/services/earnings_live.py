@@ -210,3 +210,5 @@ def start_in_jobs() -> None:
     from api.services import earnings_flash
     threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="earnings-live").start()
     threading.Thread(target=_cpu_pin.bg(earnings_flash.loop), daemon=True, name="earnings-flash").start()
+    from api.services import earnings_guidance
+    threading.Thread(target=_cpu_pin.bg(earnings_guidance.loop), daemon=True, name="earnings-guidance").start()

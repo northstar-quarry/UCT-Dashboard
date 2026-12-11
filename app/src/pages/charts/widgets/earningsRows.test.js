@@ -611,6 +611,13 @@ describe('the facts beside a number', () => {
     expect([v(e, 'EBITDA estimate'), v(e, 'Net income estimate')]).toEqual(['$2.50B', '$1.20B'])
     expect(v(estimate(2027, 1), 'EBITDA estimate')).toBeUndefined()
   })
+  it('what the company guided sits beside the consensus, with the range it replaced', () => {
+    const v = (q, k) => expansionModel(q).facts.find(f => f.k === k)?.v
+    const e = estimate(2026, 4, { guide_eps: [4.4, 4.5], guide_revenue: [10e9, 10e9], guide_eps_was: [4.2, 4.3] })
+    expect(v(e, 'Company guides EPS')).toBe('$4.40 to $4.50 (raised from $4.20 to $4.30)')
+    expect(v(e, 'Company guides revenue')).toBe('$10.00B')
+    expect(v(estimate(2026, 4), 'Company guides EPS')).toBeUndefined()
+  })
   it('the filed EPS is named only where it differs from the one shown', () => {
     const gaap = q => expansionModel(q).facts.find(f => f.k === 'GAAP EPS')?.v
     expect(gaap(quarter(2026, 3, { eps_gaap: 1.9 }))).toBe('$1.90')
