@@ -2580,6 +2580,9 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = 
         _log.warning("[bars-live] settle %s tf=%s: %d diffs on a split's basis, not written", sym, tf, len(diff))
         diff = []
     if diff:
+        # (2026-12-11) the rows the worker's store lacks, recorded for it (settle_share; SETTLE_SHARE off: nothing)
+        from api.services import settle_share
+        settle_share.record(sym, tf, diff, stored, checked_at)
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     return len(diff), lacks, immaterial, True, checked_at
 
@@ -2922,6 +2925,9 @@ def _settle_pass(now: Optional[datetime] = None, repair_stop: Optional[Callable[
     _settle.update(counts, running=False, done_ymd=done, finished_at=time.time(), ended="done")
     _save_settle_marker(done)
     _progress_clear(ymd)                              # the day is settled: its progress is no longer needed
+    # (2026-12-11) the day's replaced rows to R2, for the worker and its packs (settle_share; off: nothing; never raises)
+    from api.services import settle_share
+    settle_share.publish_day(d.date())
     _log.info("[bars-live] settle %s: %s", ymd, counts)
     return counts
 

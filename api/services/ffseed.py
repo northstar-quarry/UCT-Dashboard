@@ -2555,6 +2555,8 @@ def _loop() -> None:
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         from api.services import spike_share
         spike_share.run_due()       # (2026-12-11) bars-api's spike repairs, once both packs are out (never raises)
+        from api.services import settle_share
+        settle_share.run_due()      # (2026-12-11) bars-api's settled rows, the same window (SETTLE_SHARE; never raises)
         time.sleep(_SLEEP_SECONDS)
 
 
