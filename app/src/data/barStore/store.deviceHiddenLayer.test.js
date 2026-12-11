@@ -1,0 +1,106 @@
+// A KEY ONLY A HIDDEN LAYER HOLDS IS SEEN BY NOBODY (2026-12-11, index.js `shown`, persist `_seen`). A saved W / M copy shut
+// the device's copy out wherever a chart held the key, and a hidden double-buffer layer (the row ahead, set on a press or
+// as a ticker is typed) counted as a chart: the press then waited for the server with the device's good copy in the browser.
+//   H1 a hidden layer's subscribe reads the device beside the saved copy, and the device's copy joins (its candles stand)
+//   H2 a shown chart's does not (the saved copy it shows is never replaced under the member), nor does a press's read
+//   H3 a key BOTH a shown chart and a hidden layer hold is seen: no read; the shown chart gone, the hidden layer's key reads
+//   H4 a layer that is hidden (setHidden) is counted out, one that is shown again counted in
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { createBarStore } from './index'
+import { keyOf, ACTION } from './types'
+import { installFakeIndexedDB } from './testing/fakeIndexedDB'
+import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
+import { memClear } from '../../utils/barsMemCache'
+import { setDeviceWmNamed } from '../deviceStore/tfs'
+// W / M reads OFF at load, whatever the app's default (deviceStore/tfs reads the key once); switched on per test below
+vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
+vi.unstubAllGlobals()
+
+vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+
+const DAY = 86400
+const NOW = Date.UTC(2026, 10, 10, 23, 0)                     // Tue 2026-11-10, 18:00 ET
+const FRI = Date.UTC(2026, 10, 13) / 1000                     // the label of the week in progress
+const THROUGH = Date.UTC(2026, 10, 11) / 1000                 // complete through Tuesday's session
+const rows = (close) => Array.from({ length: 30 }, (_, i) => ({ t: FRI - (29 - i) * 7 * DAY, o: 50, h: 60, l: 40, c: close(i), v: 100 }))
+const OLD = (i) => (i === 27 ? 41 : i === 29 ? 43 : 50)       // last week's save of this week: frozen as its first day
+const GOOD = (i) => (i === 29 ? 57 : 50)
+const good = Array.from({ length: 30 }, (_, i) => GOOD(i))
+const K = keyOf({ sym: 'AAA', tf: 'W' })
+
+let fakeDb
+beforeAll(() => { fakeDb = installFakeIndexedDB() })
+beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NOW); setDeviceWmNamed(true) })
+afterEach(() => { vi.useRealTimers(); setDeviceWmNamed(false) })
+
+function boot() {
+  const got = rows(GOOD)
+  const hit = { n: 30, rows: got, through: THROUGH, savedAt: THROUGH * 1000, formingT: got[29].t, lastT: got[29].t, wholeFrom: got[0].t, historyRev: 6 }
+  const dev = { copy: hit }
+  const device = { peek: vi.fn(() => null), read: vi.fn(async () => dev.copy) }
+  const store = createBarStore({
+    request: vi.fn(() => new Promise(() => {})), device, history: null,      // the server never answers: only the device moves it
+    io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+    stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
+  })
+  // the saved copy (this browser's, last week): no server answer this life
+  store.registry.dispatch(K, { type: ACTION.IDB_HIT, key: K, gen: store.registry.getSnapshot(K).gen, payload: { sym: 'AAA', bars: rows(OLD), saved_at: NOW - 20 * 3600e3, history_rev: 5, cache_key: 'k' } })
+  const s0 = store.peek(K)
+  expect([s0.source, s0.restSeen], 'NON-VACUITY: a saved copy').toEqual(['idb', false])
+  const closes = () => { const s = store.peek(K); return [...s.bars.map((b) => b.c), ...(s.developing ? [s.developing.c] : [])] }
+  const press = async () => { await store.persist.refreshDevice(K, { urgent: true }); await vi.advanceTimersByTimeAsync(5) }
+  return { store, device, dev, hit, s0, closes, press }
+}
+
+describe('a key only a hidden layer holds: the device read goes', () => {
+  it('H1 a hidden layer\'s subscribe reads the device, and its copy joins', async () => {
+    const w = boot()
+    const off = w.store.subscribe(K, () => {}, { hidden: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(w.device.read).toHaveBeenCalled()
+    expect(w.store.peek(K).source).toBe('device')
+    expect(w.closes()).toEqual(good)
+    off(); w.store.dispose()
+  })
+  it('H2 a shown chart\'s subscribe does not, nor does a press\'s read: the saved copy stands', async () => {
+    const w = boot()
+    const off = w.store.subscribe(K, () => {})
+    await vi.advanceTimersByTimeAsync(50)
+    await w.press()
+    expect(w.device.read).not.toHaveBeenCalled()
+    expect(w.store.peek(K)).toBe(w.s0)
+    off(); w.store.dispose()
+  })
+  it('H3 held by a shown chart AND a hidden layer: seen, no read; the shown chart gone, it reads', async () => {
+    const w = boot()
+    const offShown = w.store.subscribe(K, () => {})
+    const offHidden = w.store.subscribe(K, () => {}, { hidden: true })
+    await vi.advanceTimersByTimeAsync(50)
+    await w.press()
+    expect(w.device.read, 'a key a shown chart holds is on screen').not.toHaveBeenCalled()
+    expect(w.store.peek(K)).toBe(w.s0)
+    offShown()
+    await w.press()
+    expect(w.device.read).toHaveBeenCalledTimes(1)
+    expect(w.store.peek(K).source).toBe('device')
+    offHidden(); w.store.dispose()
+  })
+  it('H4 setHidden counts a layer out when hidden and in when shown again', async () => {
+    const w = boot()
+    w.dev.copy = null                                                   // no device copy at the subscribe
+    const off = w.store.subscribe(K, () => {}, { hidden: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(w.device.read, 'NON-VACUITY: the hidden layer\'s subscribe asked').toHaveBeenCalledTimes(1)
+    w.dev.copy = w.hit                                                  // the device's copy is in now
+    off.setHidden(false)                                                // ...but the layer is SHOWN
+    await w.press()
+    expect(w.device.read).toHaveBeenCalledTimes(1)
+    expect(w.store.peek(K)).toBe(w.s0)
+    off.setHidden(true)                                                 // hidden again: the press's read goes
+    await w.press()
+    expect(w.device.read).toHaveBeenCalledTimes(2)
+    expect(w.store.peek(K).source).toBe('device')
+    expect(w.closes()).toEqual(good)
+    off(); w.store.dispose()
+  })
+})

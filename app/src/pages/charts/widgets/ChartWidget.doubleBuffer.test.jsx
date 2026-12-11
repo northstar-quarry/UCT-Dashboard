@@ -31,6 +31,9 @@
 //      the count, or on a device reporting 4 GB of memory or less, two of them, as before
 //   W17 (review of #4747, M1) two kept boards of 4 and 2 charts, switched A, B, A: each holds its own count's hidden charts
 //   W18 (review of #4747, M2) a board that grows from 4 charts to 5 gives two back; shrunk to 4 again, it takes them again
+//   W20 (2026-12-11) THE DEVICE'S COPY JOINS THE ROW AHEAD WHILE IT IS HIDDEN (bar store: a hidden layer is seen by nobody,
+//      persist `_seen`), after the layer drew the row and redrew it once (a gap started): the layer draws the joined copy at
+//      the next quiet moment (`promptChange`), and the arrow that follows flips to it, on the store's bars
 //   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
 //      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
@@ -61,7 +64,7 @@ vi.mock('../../../utils/prefetchBars', () => ({
 
 // Every identity-bearing child reports the symbol IT was given, so a mixed
 // state is directly observable rather than inferred.
-const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), reports: [] }))
+const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), reports: [], joined: new Set() }))
 // The chart: shows its symbol, and like StockChart REPORTS each committed pass to its layer (chart/layerPaint.js) with the
 // bars the store gives its key at that commit, and publishes a date-nav API (a frame at the right edge, default zoom)
 vi.mock('../../../components/StockChart', async () => {
@@ -80,14 +83,18 @@ vi.mock('../../../components/StockChart', async () => {
       // time while its layer is hidden (forwardWhileCurrent)
       const vis = useContext(BVC)
       const [, bump] = useReducer((x) => x + 1, 0)
+      // (as useBarSnapshot's `promptChange`) the store's copy of the row turned the device's since this chart drew it
+      const drawn = useRef(null)
       useEffect(() => {
-        const f = forwardWhileCurrent(vis, () => bump())
+        const barsNow = () => renders.storeBars[`${latest.current.sym}@${latest.current.tf}`] ?? renders.storeBars[latest.current.sym]
+        const f = forwardWhileCurrent(vis, () => bump(), undefined, { promptChange: () => renders.joined.has(latest.current.sym) && drawn.current !== barsNow() })
         renders.feed.add(f.cb)
         return () => { renders.feed.delete(f.cb); f.stop() }
       }, [vis])
       useLayoutEffect(() => {
         const bars = renders.storeBars[`${sym}@${tf}`] ?? renders.storeBars[sym]
         renders.reports.push({ sym, bars })
+        drawn.current = bars
         report?.({ sym, tf, ext: false, bars, cutoff: replayCutoff || null, anchor: anchorWidth ? `${anchorDate}|${anchorWidth}` : null })
       })
       useLayoutEffect(() => { renders.mounts += 1; return () => { renders.unmounts += 1 } }, [])
@@ -240,6 +247,7 @@ beforeEach(() => {
   for (const k of Object.keys(renders.props)) delete renders.props[k]
   renders.meta = null
   renders.reports.length = 0
+  renders.joined.clear()
 })
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
@@ -485,6 +493,32 @@ test('W3b stale, its re-render waiting: the press runs nothing, refuses, and the
   expect(symIn(frontEl)).toBe('BBB')
   const lastBBB = [...renders.reports].reverse().find((r) => r.sym === 'BBB')
   expect(lastBBB?.bars, 'the front pane drew other bars than the store gives the row now').toBe(renders.storeBars.BBB)
+})
+
+test('W20 the device copy joins the hidden row ahead: the layer draws it at once and the arrow still flips', async () => {
+  render(<Wrap />)
+  await settle()
+  const shadowEl = layer('shadow')
+  expect(symIn(shadowEl), 'NON-VACUITY: the shadow holds the row ahead').toBe('BBB')
+  const lastBBB = () => [...renders.reports].reverse().find((r) => r.sym === 'BBB')?.bars ?? null
+  // a change it drew (the lake's rows, the hydrate's): that re-render started the gap
+  renders.storeBars.BBB = Object.freeze(['BBB', 2])
+  for (const cb of [...renders.feed]) cb()
+  await settle(50)
+  expect(lastBBB(), 'NON-VACUITY: the shadow redrew the change (a gap runs)').toBe(renders.storeBars.BBB)
+  // the device's copy joins the saved one
+  renders.storeBars.BBB = Object.freeze(['BBB', 'device'])
+  renders.joined.add('BBB')
+  for (const cb of [...renders.feed]) cb()
+  await settle(30)
+  expect(lastBBB(), 'the joined copy is drawn at the next quiet moment, not after the gap').toBe(renders.storeBars.BBB)
+  act(() => { beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB'); setGroup('BBB') })
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips, 'the arrow flipped').toBe(1)
+  expect(dbm.doubleBufferStats().why.stale ?? 0).toBe(0)
+  expect(layer('front')).toBe(shadowEl)
+  expect(symIn(shadowEl)).toBe('BBB')
+  expect(lastBBB(), "on the store's bars: the device's copy").toBe(renders.storeBars.BBB)
 })
 
 test('W3c a stale shadow with no waiting re-render keeps the normal switch', async () => {

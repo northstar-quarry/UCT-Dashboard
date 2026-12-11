@@ -141,6 +141,11 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
       }, smallFromShown: () => {
         const sh = shownRef.current
         return !!sh && sh.key === key && smallCatchUp(sh.snap, s.getBaseSnapshot(key))
+      }, promptChange: () => {
+        // (2026-12-11) the device's copy joined the saved one this layer drew (persist `_seen`: a hidden layer is seen by
+        // nobody): drawn at the next quiet moment, so the press that comes flips to it
+        const sh = shownRef.current
+        return !!sh && sh.key === key && sh.snap?.source !== 'device' && s.getBaseSnapshot(key)?.source === 'device'
       } })
       : forwardWhileShown(layer, cb, () => syncCb(), { idle: true })
     // ⭐ (2026-12-01) a hidden layer's subscription says so: the store keeps its key's DEPTH (the lake) for when it is
