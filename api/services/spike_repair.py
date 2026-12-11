@@ -7,7 +7,7 @@ four hours late). The live fold now pins them out (`trade_conditions._HL_PINNED`
 and re-reading the vendor (the settle) returns the same wick. Only the bar's trades can repair it, so the repair is
 TARGETED:
 
-  * FLAG a stored bar only when its high reaches above max(open, close), or its low below min(open, close), by MORE
+  * FLAG a stored bar (of the extended session: an overnight bar is neither judged nor counted) only when its high reaches above max(open, close), or its low below min(open, close), by MORE
     than max(3 x that ET day's median bar range for the same timeframe, 0.3% of the price) (coordinator's rule);
   * RE-AGGREGATE a flagged bar's high/low from the vendor's trades of its bucket with the live fold's rule
     (`trade_conditions.classify3`, the pinned codes included), clamped to its own open/close;
@@ -169,10 +169,14 @@ def reaggregate_hl(pages) -> Optional[tuple[float, float]]:
 
 
 def _day_rows(sym: str, tf: str, lo: int, hi: int) -> list:
-    from api.services import bars_sqlite
-    return bars_sqlite._conn().execute(
+    """The stored bars of one ET day that a chart of it draws: a US-listed name's of the EXTENDED session only. ⛔ Since
+    2026-12-07 the calendar day also holds bars of two overnight sessions. They are quiet, so counted in they shrink the
+    day's median range, and ordinary daytime wicks are flagged and read from the vendor for nothing."""
+    from api.services import bars_sqlite, extended_session as ext
+    rows = bars_sqlite._conn().execute(
         "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? ORDER BY ts",
         (sym.upper(), tf, int(lo), int(hi))).fetchall()
+    return [r for r in rows if ext.inside(r[0])] if ext.applies(sym) else rows
 
 
 def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional[float] = None,

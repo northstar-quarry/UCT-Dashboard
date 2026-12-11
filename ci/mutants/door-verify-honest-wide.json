@@ -94,8 +94,8 @@
       "id": "HW-12",
       "mutant": "the bundle never names what it needs",
       "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-      "from": "    if (!req.otherBars || typeof req.otherBars !== 'object') return { ...out, needs: keys }",
-      "to": "    if (!req.otherBars || typeof req.otherBars !== 'object') return null",
+      "from": "    if (!isSupplied(req)) return { ...out, needs: keys }",
+      "to": "    if (!isSupplied(req)) return null",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
     }
   ]

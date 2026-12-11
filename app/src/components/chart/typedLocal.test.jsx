@@ -7,6 +7,9 @@ import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
 import { createTypedLocal, publishTypedLocal, typedLocalList, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
+// (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
+const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && Object.keys(c[1]).length === 1 && 'originGate' in c[1] ? [c[0]] : c))
+
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
@@ -43,7 +46,7 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
     // CONTROL: the fetch lane has not spoken yet at this instant, and does after its pause
     expect(onTypedCandidates).not.toHaveBeenCalled()
     await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
-    expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+    expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']]])
   })
   it('every key is told (no settle); the same list is not told twice; a one-letter prefix tells nothing', async () => {
     const { input, onTypedLocal } = await openSearch()
@@ -90,7 +93,7 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
   it('without the prop nothing changes (the list helper is pure)', async () => {
     const { input, onTypedCandidates } = await openSearch({ onTypedLocal: null })
     fireEvent.change(input, { target: { value: 'cr' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
-    expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+    expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']]])
     expect(typedLocalList('cr', { sym: 'AAPL' })).toEqual(['CRM', 'CRWD', 'CRBG'])
     expect(typedLocalList('cr', { sym: 'CRM' })).toEqual(['CRWD', 'CRBG', 'CRS'])
     expect(typedLocalList('', { sym: 'AAPL' })).toEqual([])
@@ -299,7 +302,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(a.input, { key: 'Enter' })
     await wait(60)
     expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
-    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
+    expect(told(a.onTypedCandidates).filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
     cleanup()
     const b = await openSearch()
     fireEvent.change(b.input, { target: { value: 'cr' } })
@@ -307,7 +310,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await wait(60)
     expect(b.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
-    expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
+    expect(told(b.onTypedCandidates).filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
   })
 
   // (review of #3719) THE CHOICE IS FORGOTTEN ONLY WHEN A SEARCH OPENS. Enter hides the dialog at once and closes it after
@@ -350,7 +353,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await wait(60)
     expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
-    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
+    expect(told(a.onTypedCandidates).filter((c) => c[0] === null)).toEqual([[null]])
     cleanup()
     const b = await openSearch({ ref: createRef() })
     fireEvent.change(b.input, { target: { value: 'cr' } })
@@ -358,7 +361,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(b.input, { key: 'Enter' })
     await wait(60)
     expect(b.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null, { selected: true }]])
-    expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null, { selected: true }]])
+    expect(told(b.onTypedCandidates).filter((c) => c[0] === null), 'CONTROL').toEqual([[null, { selected: true }]])
   })
 
   // ...and the open edge is where it is forgotten: the same search, opened again after a chosen close, closes plain on Escape
@@ -378,7 +381,7 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await wait(60)
     expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
-    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
+    expect(told(a.onTypedCandidates).filter((c) => c[0] === null)).toEqual([[null]])
   })
 })
 
@@ -458,6 +461,6 @@ describe('TL5d the search tells an emptied text', () => {
     fireEvent.change(input, { target: { value: '' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
     fireEvent.change(input, { target: { value: 'zq' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
     expect(onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [[]]])
-    expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']], [[]]])
+    expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']], [[]]])
   })
 })
