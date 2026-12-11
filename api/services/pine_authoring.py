@@ -729,18 +729,43 @@ def _possibly_empty(script: str) -> set:
     return names
 
 
-def _size_guarded(lines: List[str], at: int) -> bool:
+_LOOP = re.compile(r"[ \t]*(?:while|for)\b")
+
+
+def _loop_shrinks(lines: List[str], head: int, name: str) -> bool:
+    """Whether the loop opened on line ``head`` shrinks ``name`` in its block (pop / shift / remove / clear)."""
+    width = len(_indent(lines[head]))
+    shrink = re.compile(rf"\barray\.(?:pop|shift|remove|clear)\([ \t]*{re.escape(name)}\b"
+                        rf"|(?<![\w.]){re.escape(name)}\.(?:pop|shift|remove|clear)\(")
+    for line in lines[head + 1:]:
+        if not line.strip() or line.lstrip().startswith("//"):
+            continue
+        if len(_indent(line)) <= width:
+            return False
+        if shrink.search(line.split("//", 1)[0]):
+            return True
+    return False
+
+
+def _size_guarded(lines: List[str], at: int, name: str = "") -> bool:
     """Whether a block enclosing line ``at`` is an `if` / `while` / `for` that tests an array's size (its own, or a list
-    kept beside it and pushed together: the author has thought about the empty case there)."""
+    kept beside it and pushed together: the author has thought about the empty case there).
+    ⭐ (2026-12-10, house gallery vcp-contraction-boxes) a test OUTSIDE a loop that shrinks the array holds on the
+    loop's first pass only: the `while` header (or the body after the shrink) reads the array again, maybe empty. So a
+    read in, or inside, such a loop is guarded only by a test at or inside that loop."""
     width = len(_indent(lines[at]))
-    for line in reversed(lines[:at]):
+    crossed = bool(name) and bool(_LOOP.match(lines[at])) and _loop_shrinks(lines, at, name)
+    for j in range(at - 1, -1, -1):
+        line = lines[j]
         if not line.strip() or line.lstrip().startswith("//"):
             continue
         w = len(_indent(line))
         if w < width:
             width = w
-            if re.match(r"[ \t]*(?:if|else[ \t]+if|while|for)\b", line) and re.search(r"\.size\(", line):
+            if not crossed and re.match(r"[ \t]*(?:if|else[ \t]+if|while|for)\b", line) and re.search(r"\.size\(", line):
                 return True
+            if name and _LOOP.match(line) and _loop_shrinks(lines, j, name):
+                crossed = True
             if w == 0:
                 return False
     return False
@@ -839,7 +864,7 @@ def guard_empty_array_reads(script: Any) -> Any:
                 name = m.group("f") or m.group("g") or m.group("m")
                 if name not in names or _size_tested(code, name, m.start(), script):
                     continue
-                if _size_guarded(lines, i):
+                if _size_guarded(lines, i, name):
                     continue
                 hit = (i, name, m.start())
                 break

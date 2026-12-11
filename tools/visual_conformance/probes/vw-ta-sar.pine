@@ -1,0 +1,21 @@
+//@version=6
+indicator("UCTPROBE_VW_TA_SAR", overlay = true)
+
+// ─── 2026-12-10 — TRADINGVIEW'S `ta.sar(start, inc, max)`, VALUES ON EVERY BAR ─────
+//
+// `ta.sar` is refused by name (`closedTable.json::_functions_excluded.sar`: "TradingView's
+// initialisation and reversal rules are not the chart's and have not been graded"). 30 census-9
+// rows stop on it. No committed capture plots it: the two that call it (multicator-table, cvd-*)
+// keep its plot hidden or feed it only to a cross. This probe plots it, at four settings, so the
+// reference's own Pine equivalent (the `ta.sar` page) can be graded bar for bar, and a bounded
+// re-seeded window can be measured against TradingView's full-history value.
+//
+// CAPTURE: AMEX:SPY 1D FROM THE LISTING (every bar, so bar_index 0 is TradingView's first bar),
+// NYSE:RDDT 1D from the listing, and AMEX:SPY 15 (as deep as the chart loads).
+
+plot(bar_index, "S00_bar_index_CONTROL", display = display.data_window)
+plot(ta.sar(0.02, 0.02, 0.2),  "P01_sar_002_002_02_DEFAULT")
+plot(ta.sar(0.01, 0.02, 0.2),  "P02_sar_001_002_02")
+plot(ta.sar(0.02, 0.01, 0.1),  "P03_sar_002_001_01_SLOW")
+plot(ta.sar(0.1, 0.1, 0.5),    "P04_sar_01_01_05_FAST")
+plot(close > ta.sar(0.02, 0.02, 0.2) ? 1 : -1, "P05_side_of_default", display = display.data_window)

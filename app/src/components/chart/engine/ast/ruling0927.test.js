@@ -201,9 +201,11 @@ plot(s / 86400000.0)
     // ⚰️ RULING-0927 r3 (2026-12-10): "18 May 2022 00:00", "2024-01-01", "2022-05-18T00:00:00", "… GMT+10" and
     // "… 00:00:00 +0000" stood here; each is captured now (EVIDENCE.md, 2026-12-10) and serves (below). What a
     // capture does not hold still refuses:
-    ['timestamp("2022-05-18 00:00")', /not written in the captured form/],
-    ['timestamp("2022-05-18T00:00:00Z")', /not written in the captured form/],
-    ['timestamp("18 May 2022 00:00 -0500")', /not written in the captured form/],
+    // (the spellings capture, 2026-12-10: "2022-05-18 00:00" and "18 May 2022 00:00 -0500" serve now; an ISO `Z`
+    // is a TradingView compile error, refused with that witness)
+    ['timestamp("2022-05-18 00:00-04:00")', /not written in the captured form/],
+    ['timestamp("2022-05-18T00:00:00-0400")', /not written in the captured form/],
+    ['timestamp("2022-05-18T00:00:00Z")', /does not compile/],
     // r3: a timezone argument is a TradingView COMPILE error as a default (`vw-input-time-forms-tzarg-spy-d.json`)
     ['timestamp("UTC", 2022, 5, 18, 0, 0)', /does not compile/],
     // ⚰️ C1 (engine 84, coordinator ruling 2026-11-19): `timestamp("UTC", …)` and a literal count of milliseconds
