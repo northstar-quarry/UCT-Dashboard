@@ -267,15 +267,15 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
     settle(range(n), -1)                                  # from the proven row before it, then from the one after
     settle(range(n - 1, -1, -1), 1)
     left = [i for i in old if out[i] is None]
-    changed = [i for i in old if out[i] not in (None, 1.0)]
-    sure = sum(1 for i in changed if i in seen)
-    if sure < PROVEN_OF_ALL * len(changed):
-        raise ValueError(f"{sure} of the {len(changed)} rows it would change are proven "
-                         f"({rows[changed[0]][0]}..{rows[changed[-1]][0]})")
     if len(left) > max(2, UNRESOLVED_SHARE * len(old)):
         raise ValueError(f"{len(left)} of {len(old)} rows could not be placed ({rows[left[0]][0]}..{rows[left[-1]][0]})")
     for i in left:                                        # a stray few: the factor of the row before, else as stored
         out[i] = out[i - 1] if i and out[i - 1] in cands[i] else 1.0
+    changed = [i for i in old if out[i] != 1.0]
+    sure = sum(1 for i in changed if i in seen)
+    if sure < PROVEN_OF_ALL * len(changed):
+        raise ValueError(f"{sure} of the {len(changed)} rows it would change are proven "
+                         f"({rows[changed[0]][0]}..{rows[changed[-1]][0]})")
     return out, proven, len(old) - proven
 
 

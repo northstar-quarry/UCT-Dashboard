@@ -626,12 +626,14 @@ def test_a_daily_the_vendor_holds_the_end_of_is_put_right_whole(tk, monkeypatch,
 
 # ---- what it would change must be proven -------------------------------------------------------------------------
 
-@pytest.mark.parametrize("sure, guessed, refused", [(10, 10, False), (9, 10, True), (0, 12, True), (12, 0, False)])
-def test_half_of_what_it_would_change_must_be_proven(sure, guessed, refused):
+@pytest.mark.parametrize("sure, guessed, stray, refused", [
+    (10, 10, 0, False), (9, 10, 0, True), (0, 12, 0, True), (12, 0, 0, False), (10, 9, 1, False), (10, 10, 1, True)])
+def test_half_of_what_it_would_change_must_be_proven(sure, guessed, stray, refused):
     """ROM's 15m: 500 rows the vendor proves right already, and every one to be changed a guess."""
     ev = [("2026-11-04", R)]
     rows = ([("2026-09-01", k, 30.0) for k in range(100)] + [("2026-10-01", 100 + k, 5.0) for k in range(sure)]
-            + [("2026-10-01", 200 + k, 5.0) for k in range(guessed)] + [("2026-10-02", 300, 30.0)])
+            + [("2026-10-01", 200 + k, 5.0) for k in range(guessed)] + [("2026-10-01", 250, 12.2)] * stray
+            + [("2026-10-02", 300, 30.0)])
     vendor = {k: 30.0 for k in [*range(100 + sure), 300]}
     if not sure:                                                  # (one proven beside them, so that they can be guessed)
         vendor[200] = 30.0
@@ -640,7 +642,7 @@ def test_half_of_what_it_would_change_must_be_proven(sure, guessed, refused):
             sa.judge(rows, vendor, ev)
     else:
         f, _p, inferred = sa.judge(rows, vendor, ev)
-        assert inferred == guessed and sum(1 for x in f if x != 1.0) == sure + guessed
+        assert inferred == guessed + stray and sum(1 for x in f if x != 1.0) == sure + guessed + stray
 
 
 def test_a_series_that_cannot_be_proven_is_refused_whole(tk):
