@@ -225,13 +225,17 @@ export function anchorTick(st, { dayVol, day, def, heldV }) {
  * @param {(key:string, lastBarT:number|null, lost?:boolean) => void} [o.onReconnect]  gap-backfill hook (network.kick)
  * @param {(key:string) => void} [o.onReanchor]  a D/W/M fold re-anchored into the regular session
  *   (network.kick: one read of the period bar)
+ * @param {() => number} [o.stampNow]  the clock a final's `since` is read on (default `now`): the store passes the server's
+ *   RAW estimate (lib/serverClock serverStampNow), never serverNow's never-backwards hold, which runs up to the member
+ *   clock's error AHEAD in a page's first seconds and would date a subscription late (a bucket's own close then read as
+ *   a replay)
  * @param {() => boolean} [o.pushEnabled]  the push feed build gate (lib/realtimeBarsGate, the
  *   ONE owner legacy Writer B's useRealtimeBars reads). Off ⇒ no stream subscription and the push
  *   feed never counts as delivering, so the tick fallback is the live source (as legacy).
  */
 export function createLiveFeed({
   registry, stream = barsStream, candle = candleFeed, prices = priceStream,
-  onReconnect = null, onReanchor = null, now = () => Date.now(), pushEnabled = realtimeBarsEnabled,
+  onReconnect = null, onReanchor = null, now = () => Date.now(), stampNow = now, pushEnabled = realtimeBarsEnabled,
 } = {}) {
   const attached = new Map()   // key → { refs, off: Function[], fold? }
   // ⭐ A ROW AHEAD OF THE MEMBER (2026-11-25): its PUSH frames only, as an `ahead` pair (lib/barsStreamManager), so its copy
@@ -301,7 +305,7 @@ export function createLiveFeed({
   function _attach(key, session) {
     const p = parseKey(key)
     const off = []
-    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: now() }
+    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow() }
     if (!p || p.window) return a   // a replay slice has no live edge
     const sTf = streamTf(p)
     const sSess = streamSession(p, session)
@@ -381,7 +385,7 @@ export function createLiveFeed({
   function _attachPushOnly(key, session) {
     const p = parseKey(key)
     const off = []
-    const since = now()
+    const since = stampNow()
     if (p && !p.window && isIntradayTf(p.tf) && pushEnabled()) {
       off.push(stream.subscribe(p.sym, streamTf(p), {
         session: streamSession(p, session),

@@ -9,7 +9,9 @@
 //   RF4 ...and a forming bucket's final (the developing bar) is applied as before
 //   RF5 what persist saves after RF1 is the REST row (toCacheRows), never the replayed final's volume
 //   RF6 the live feed stamps a final with when its subscription began; a forming frame carries nothing
-import { describe, it, expect } from 'vitest'
+//   RF7 the store's `since` is the server's RAW estimate (serverStampNow), never serverNow's never-backwards hold: on a PC
+//       48 s fast, in a page's first seconds the hold runs ~48 s ahead and would read a bucket's own close as a replay
+import { describe, it, expect, afterEach } from 'vitest'
 import { reduce, initialState, REPLAY_LAG_SEC } from './reducer'
 import { toCacheRows } from './persist'
 import { createRegistry } from './registry'
@@ -17,6 +19,8 @@ import { createLiveFeed } from './liveFeed'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { keyOf, ACTION } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
+import { createBarStore } from './index'
+import { noteServerDate, serverNow, serverStampNow, __resetServerClockForTests } from '../../lib/serverClock'
 
 const K = keyOf({ sym: 'RPLY', tf: '5' })
 const day = '2026-11-10'
@@ -97,5 +101,35 @@ describe('a replayed final never replaces a server row', () => {
     expect(fin?.since).toBe(1_700_000_000_000)
     expect(bar && 'since' in bar).toBe(false)
     off?.()
+  })
+
+  describe('RF7 the store dates a subscription on the raw server estimate', () => {
+    afterEach(() => __resetServerClockForTests())
+    it('RF7 `since` is serverStampNow, not the hold serverNow runs ahead on', () => {
+      let wall = 1_795_617_474_400
+      let mono = wall
+      __resetServerClockForTests({ wall: () => wall, mono: () => mono })
+      serverNow()                                                   // the member clock read once: the hold starts here
+      for (let i = 0; i < 2; i++) {                                 // a PC 48 s FAST: two samples, the hold not yet ended
+        noteServerDate(new Date(wall - 48_000).toUTCString(), { sentAt: mono - 40, receivedAt: mono })
+        wall += 300; mono += 300
+      }
+      const held = serverNow()
+      const raw = serverStampNow()
+      expect(held - raw, 'NON-VACUITY: the hold runs well ahead of the estimate').toBeGreaterThan(40_000)
+      const seen = []
+      const base = createRegistry({ ctx: () => ({ nowMs: raw }) })
+      const registry = new Proxy(base, { get: (o, k) => (k === 'dispatch' ? (key, a, x) => { seen.push(a); return o.dispatch(key, a, x) } : o[k]) })
+      const stream = fakeStream()
+      const store = createBarStore({ registry, history: null, device: null, stream, candle: fakeCandle(), prices: fakePrices(),
+        pushEnabled: () => true, request: () => new Promise(() => {}), isHidden: () => false, onVisible: () => () => {}, idle: () => {} })
+      const off = store.subscribe(K, () => {})
+      stream.emit('RPLY', '5', { sym: 'RPLY', tf: '5', bar: { t: t(580) * 1000, o: 1, h: 1, l: 1, c: 1, v: 1, final: true }, rev: 1 })
+      const fin = seen.find((a) => a.type === ACTION.PUSH_FINAL)
+      expect(fin, 'NON-VACUITY: the final reached the store').toBeTruthy()
+      expect(Math.abs(fin.since - raw)).toBeLessThanOrEqual(1_000)
+      expect(held - fin.since).toBeGreaterThan(40_000)
+      off()
+    })
   })
 })
