@@ -56,7 +56,7 @@ describe('SymbolSearch result logos wait for the text to hold', () => {
     expect(logoRowsOnScreen(list), 'NON-VACUITY: the stubbed layout puts 7 rows on screen').toBe(7)
     const first = released()
     expect(list.getAttribute('data-logo-rows'), `the release (${list.children.length} rows; logo props seen ${seen.length}; first rows ${[...list.children].slice(0, 3).map((c) => c.textContent.slice(0, 12)).join('|')})`).toBe('7')
-    expect(first.length, 'L2: the rows on screen are released (tops 0-240 under 200 + 60)').toBe(7)
+    expect(first.length, 'L2: the rows on screen are released (7 rows on screen, the first the typed text: no logo)').toBe(6)
     expect(list.children.length, 'NON-VACUITY: more rows are listed').toBeGreaterThan(first.length)
     list.scrollTop = 200
     fireEvent.scroll(list)
