@@ -1817,13 +1817,27 @@ _MERGE_ADD_SQL = (
     "WHERE s.ticker=? AND s.tf=? AND s.ts > ? AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL
 )
 
+# ⛔ MORE VOLUME IS NOT ALWAYS MORE COMPLETE (2026-12-10): a bad print brings its own. Two kinds of row stay ours.
+#   * The snapshot's has our open and close and only a longer wick (`bars_vendor_check.wrong`'s rule): as likely a bad
+#     print the vendor still holds. The settle, whose spike repair follows it, has the last word.
+#   * The spike repair changed it, or a bar inside it. It took the print's volume out with the wick, so the snapshot's
+#     always has more, and each pull put the print back. (The hour is taken as 60 minutes; the 09:00 and 15:30 bars are
+#     half of one, so a repair in the half after them keeps them too.)
+# `temp._spike_keys` is `spike_repair`'s record where this store has one, else empty (`_ensure_spike_keys`).
+_MERGE_OURS_SQL = """
+  AND NOT COALESCE(ROUND(s.o,4) = ROUND(m.o,4) AND ROUND(s.c,4) = ROUND(m.c,4)
+                   AND (ROUND(s.h,4) > ROUND(m.h,4) OR ROUND(s.l,4) < ROUND(m.l,4)), 0)
+  AND NOT EXISTS (SELECT 1 FROM _spike_keys k WHERE k.ticker = s.ticker AND k.tf IN ('1','5','15')
+                  AND k.tf + 0 <= s.tf + 0 AND k.ts >= s.ts AND k.ts < s.ts + 60 * s.tf)
+"""
+
 #: Local rows above `floor` whose snapshot twin is MORE COMPLETE (more volume).
 _MERGE_CORRECT_SQL = (
     "INSERT OR REPLACE INTO main.ohlcv (ticker,tf,ts,o,h,l,c,v) "
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s "
     "JOIN main.ohlcv m ON m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts "
     "WHERE s.ticker=? AND s.tf=? AND s.ts > ? "
-    "AND COALESCE(s.v,0) > COALESCE(m.v,0) AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL
+    "AND COALESCE(s.v,0) > COALESCE(m.v,0) AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL + _MERGE_OURS_SQL
 )
 
 
@@ -1899,6 +1913,13 @@ def _ensure_old_grid_fn(conn) -> None:
     from api.services.bars_sqlite import is_old_grid_60m_ts
     conn.create_function("old_grid60", 1, lambda ts: 1 if is_old_grid_60m_ts(ts) else 0,
                          deterministic=True)
+
+
+def _ensure_spike_keys(conn) -> None:
+    """`temp._spike_keys` (ticker, tf, ts): what the spike repair changed in this store. Once a connection."""
+    made = conn.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='spike_repaired_keys'").fetchone()
+    conn.execute("CREATE TEMP VIEW _spike_keys AS SELECT ticker, tf, ts FROM main.spike_repaired_keys" if made else
+                 "CREATE TEMP TABLE _spike_keys (ticker TEXT, tf TEXT, ts INTEGER, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
 
 
 def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
@@ -1984,7 +2005,7 @@ _MERGE_HISTORY_SQL = (
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s JOIN main.ohlcv m "
     "ON m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts WHERE s.ticker=? AND s.tf=? "
     "AND s.ts > ? AND s.ts < ? AND COALESCE(s.v,0) > COALESCE(m.v,0) AND "
-    + _MERGE_VALID_SQL + _MERGE_GRID_SQL
+    + _MERGE_VALID_SQL + _MERGE_GRID_SQL + _MERGE_OURS_SQL
 )
 
 
@@ -2085,6 +2106,7 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
         conn.execute("PRAGMA busy_timeout=30000")
         conn.execute("ATTACH DATABASE ? AS snap", (src_db,))
         _ensure_old_grid_fn(conn)
+        _ensure_spike_keys(conn)
         try:
             # `pairs` narrows the merge to known-changed series; `deadline` (monotonic)
             # aborts between chunks -- both for a store adoption's locked pass.
