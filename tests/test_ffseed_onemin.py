@@ -343,6 +343,8 @@ def test_forced_rebuild_is_refused_for_anything_but_the_newest_closed_session(se
     (datetime(2026, 11, 21, 10, 0, tzinfo=ET), "2026-11-20/eth", None),
     (datetime(2026, 11, 27, 17, 10, tzinfo=ET), "2026-11-27", date(2026, 11, 27)),   # a half day: 17:00 + 10
     (datetime(2026, 11, 27, 17, 5, tzinfo=ET), "2026-11-27", None),
+    (datetime(2026, 11, 23, 3, 59, tzinfo=ET), "2026-11-20", FRI),   # until the next session's 04:00...
+    (datetime(2026, 11, 23, 4, 0, tzinfo=ET), "2026-11-20", None),   # ...never inside it
 ])
 def test_pass_due(monkeypatch, tmp_path, now, marker, want):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))

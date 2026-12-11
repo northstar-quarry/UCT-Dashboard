@@ -547,8 +547,8 @@ def eth_phase(asof: date, now: Optional[datetime] = None) -> bool:
 
 def pass_due(now: Optional[datetime] = None) -> Optional[date]:
     """The session whose pass should run now: the newest session closed at least `after_close_min()`
-    into its day, when no COMPLETE pass for it is recorded (once its extended session has closed: no complete
-    post-market pass, `eth_marker`). None otherwise (or when the pass is off)."""
+    into its day, when no COMPLETE pass for it is recorded (from its extended close to the next session's 04:00: no
+    complete post-market pass, `eth_marker`). None otherwise (or when the pass is off)."""
     if not backfill_enabled():
         return None
     now = now or datetime.now(ffseed.ET)
@@ -556,8 +556,12 @@ def pass_due(now: Optional[datetime] = None) -> Optional[date]:
     marker = read_pass_marker()
     if marker == eth_marker(target):
         return None
-    if marker == target.isoformat() and not eth_phase(target, now):
-        return None
+    if marker == target.isoformat():
+        # the post-market pass is due from the extended close to the next session's 04:00, never inside a later
+        # session (a session the night missed is the one-time catch-up's, and the next night's own pass's from #4724)
+        nxt = session_start_ts(ffseed.next_session(target))
+        if not (eth_phase(target, now) and now.timestamp() < nxt):
+            return None
     return target
 
 
