@@ -292,6 +292,8 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
             # while off, so the browser's v2 step path is unchanged
             **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {}),
+            # V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS_ENABLED exactly "1", DARK): ADMINS only; ABSENT otherwise (the body is master's)
+            **({"v2_layout_refs": True} if turn_v2.layout_refs_enabled() and user.get("role") == "admin" else {}),
             # v2 fast-path yield (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED exactly "1", default off; planner v2 only): ABSENT otherwise, so this body
             # is master's whenever it is off or the planner is v1
             **({"v2_fastpath": "yield"} if turn_v2.planner() == "v2" and turn_v2.fastpath_mode() == "yield" and turn_v2.ask_enabled() else {})}
@@ -797,6 +799,9 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                  reroute=body.reroute,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
                                  repair_admin=user.get("role") == "admin",
+                                 # V2 LAYOUT REFS (#4549 AUDIT B1/(4)): the layout rule and anchor schema are an ADMIN arming, server-side
+                                 # too — a non-admin's crafted grid/neighbors context never gets them
+                                 layout_admin=user.get("role") == "admin",
                                  headline=headline, answer_only=answer_only, v2=v2, ref_targets=body.refTargets,
                                  **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:
