@@ -170,6 +170,18 @@ STAGE_ORDER_RULE = (
 #: ⭐⭐ (2026-12-11, state_machine-028: "Oversold, Bounce, Exit" built as three conditions read on their own, the reply
 #: admitting it) NAMED STATES OF ONE THING ARE ITS STAGES: the sequence rule above applies even when the member never
 #: says "then" or "after".
+#: ⭐⭐ (2026-12-11, gallery market-direction-ftd graded 58) after "red" the machine went green again on any +1.2% day with
+#: no new rally start: a stage re-entered without its predecessor
+STAGE_REENTRY_RULE = (
+    "AFTER A FAILURE A STATE MACHINE RETURNS TO ITS START STAGE and must pass every stage again in order: no stage is "
+    "re-entered except through the stage the member named before it (after a failure, a new rally start comes before "
+    "a follow-through can confirm again). Keep the stage in ONE value and gate each transition on its predecessor.")
+#: (2026-12-11, gallery market-direction-ftd graded 58) "Using SPY daily bars" was read at the chart's own timeframe
+#: (`request.security("SPY", timeframe.period, ...)`) under a reply that said "SPY's own daily bars"
+OTHER_SYMBOL_TF_RULE = (
+    "ANOTHER SYMBOL READ AT A NAMED TIMEFRAME (\"SPY daily bars\", \"weekly QQQ\") is pinned to that timeframe in the read "
+    "(Pine: request.security(\"SPY\", \"D\", ...); JavaScript: the declared timeframe, bar.tf; a formula: the read's tf), "
+    "never the chart's own timeframe, and the reply names the timeframe the build actually reads.")
 NAMED_STATES_RULE = (
     "NAMED STATES OF ONE THING ARE ITS STAGES, IN THE ORDER NAMED (Oversold, Bounce, Exit; Base, Breakout, Extended; "
     "Setup, Trigger, Failed), even without \"then\" or \"after\", unless the member says they are separate signals: "
@@ -426,7 +438,7 @@ RULES = tuple(r for r in (
 RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
 RULES += (SWING_EXTREME_RULE, LEVEL_GRID_RULE, ZONE_BASE_RULE, LABEL_ABOVE_RULE)   # (2026-12-10) class-d57c5d-h
 RULES += (OUTCOME_AFTER_EVENT_RULE,)   # (2026-12-11) slice stats_table-023: an outcome is read after its event
-RULES += (STAGE_ORDER_RULE,)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
+RULES += (STAGE_ORDER_RULE, STAGE_REENTRY_RULE, OTHER_SYMBOL_TF_RULE)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
 RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,
           SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)   # (2026-12-11) state_machine-028 + slice 9e23a7 classes
 
