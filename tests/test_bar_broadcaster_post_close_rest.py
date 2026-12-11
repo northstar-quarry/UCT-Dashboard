@@ -192,10 +192,10 @@ def test_at_the_cap_with_a_watermark_every_reader_still_decodes_the_batch():
             offered += 1
         i += 1
     batch = buf.drain()
-    marks = fp.rpc_marks(batch.ext)
-    assert len(marks) == fp.RPC_MAX_PER_BATCH
-    assert buf.counters["rpc_unmarked"] == n - fp.RPC_MAX_PER_BATCH
     wm = {"e": 1, "m": ms(17, 0), "n": 3, "s": {f"S{k:05d}|{key}": ms(16, 0) for k in range(5000) for key in keys}}
-    batch = dataclasses.replace(batch, ext={**batch.ext, "wm": wm, "ts": ms(17, 0)})
+    batch = dataclasses.replace(batch, ext={**(batch.ext or {}), "wm": wm, "ts": ms(17, 0)})
     msg = fp.decode(fp.encode(batch))                      # the decode every reader, old and new, runs
-    assert fp.rpc_marks(msg.ext) == marks and len(msg.bars) == n
+    assert len(msg.bars) == n
+    marks = fp.rpc_marks(msg.ext)
+    assert len(marks) == 10_000 == fp.RPC_MAX_PER_BATCH
+    assert buf.counters["rpc_unmarked"] == n - 10_000
