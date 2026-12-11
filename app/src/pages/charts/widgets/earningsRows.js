@@ -197,8 +197,9 @@ const SHARES_TIERS = [{ at: 1e9, suffix: 'B', decimals: 2 }, { at: 1e6, suffix: 
 /** What the filing for a period says beyond EPS and sales. */
 function profitFacts(q, ccy) {
   const out = []
+  if (q.eps_gaap != null && q.eps_gaap !== q.eps && q.eps_gaap !== q.eps_actual) out.push({ k: 'GAAP EPS', v: epsIn(q.eps_gaap, ccy) })
   for (const [k, field] of [['Gross margin', 'gross_margin_pct'], ['Operating margin', 'operating_margin_pct'],
-    ['Net margin', 'net_margin_pct']]) {
+    ['Net margin', 'net_margin_pct'], ['Return on equity', 'roe_pct']]) {
     if (q[field] != null) out.push({ k, v: `${Number(q[field]).toFixed(1)}%` })
   }
   if (q.free_cash_flow != null) out.push({ k: 'Free cash flow', v: salesIn(q.free_cash_flow, ccy) })
@@ -399,6 +400,11 @@ export function qualityFacts(intel) {
   if (e) out.push(e)
   if (r) out.push(r)
 
+  for (const [n, what] of [[s.eps_25_quarters, 'EPS'], [s.rev_25_quarters, 'Sales']]) {
+    if (n >= 2) out.push({ key: `25-${what}`, label: `${what} up 25% or more`, value: `${n} straight`, tone: 'up',
+      hint: `Latest quarters in a row in which ${what === 'EPS' ? 'EPS' : 'sales'} grew at least 25% on the year before.` })
+  }
+
   if (s.eps_beats_of >= MIN_BEAT_SAMPLE) {
     out.push({
       key: 'epsbeat', label: 'EPS beat rate',
@@ -442,6 +448,11 @@ export function qualityFacts(intel) {
       hint: 'Change in net margin against the same fiscal quarter one year earlier, in percentage points.',
     })
   }
+  if (s.roe_pct != null) {
+    out.push({ key: 'roe', label: 'Return on equity', value: `${Number(s.roe_pct).toFixed(1)}%`,
+      tone: s.roe_pct >= 17 ? 'up' : s.roe_pct < 0 ? 'down' : 'none',
+      hint: 'Net income in the latest fiscal year over the average shareholder equity. 17% or more is the mark of a leader.' })
+  }
   for (const [label, three, five] of [['EPS growth', s.eps_cagr_3y_pct, s.eps_cagr_5y_pct],
     ['Sales growth', s.sales_cagr_3y_pct, s.sales_cagr_5y_pct]]) {
     const n = five != null ? 5 : 3
@@ -479,7 +490,13 @@ export function expansionModel(q, ccy = null) {
     spread('eps', 'EPS', q.eps_low, q.eps_high, q.eps_analysts, epsIn)
     spread('rev', 'Revenue', q.revenue_low, q.revenue_high, q.revenue_analysts, salesIn)
     const ends = fmtDateLong(q.period_end)
-    return { groups, facts: ends ? [{ k: 'Period ends', v: ends }] : [], notes: [] }
+    const facts = ends ? [{ k: 'Period ends', v: ends }] : []
+    for (const [k, was] of [['EPS estimate 30 days ago', q.eps_30d], ['EPS estimate 90 days ago', q.eps_90d]]) {
+      if (was == null) continue
+      const pct = was ? (q.eps_estimate - was) / Math.abs(was) * 100 : null
+      facts.push({ k, v: `${epsIn(was, ccy)}${pct == null ? '' : ` (${Math.abs(pct) < 0.5 ? 'unchanged' : `${moveCell(pct).text} since`})`}` })
+    }
+    return { groups, facts, notes: [] }
   }
   if (q.eps_actual != null || q.eps_estimate != null) {
     groups.push({

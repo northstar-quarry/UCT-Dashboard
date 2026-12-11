@@ -595,3 +595,25 @@ describe('what a row opens into', () => {
       .toEqual([['EPS growth, 5 years', '+25.4% a year'], ['Sales growth, 3 years', '−3.0% a year']])
   })
 })
+
+describe('the facts beside a number', () => {
+  it('an estimate says where it was a month and a quarter ago', () => {
+    const facts = expansionModel(estimate(2027, 1, { eps_estimate: 2.2, eps_30d: 2.0, eps_90d: 2.205 })).facts
+    expect(facts.find(f => f.k.includes('30 days')).v).toBe('$2.00 (+10.0% since)')
+    expect(facts.find(f => f.k.includes('90 days')).v).toContain('unchanged')
+    expect(expansionModel(estimate(2027, 1)).facts.some(f => f.k.includes('ago'))).toBe(false)
+  })
+  it('the filed EPS is named only where it differs from the one shown', () => {
+    const gaap = q => expansionModel(q).facts.find(f => f.k === 'GAAP EPS')?.v
+    expect(gaap(quarter(2026, 3, { eps_gaap: 1.9 }))).toBe('$1.90')
+    expect(gaap(quarter(2026, 3, { eps_gaap: 2.5 }))).toBeUndefined()
+    expect(gaap(quarter(2026, 3))).toBeUndefined()
+  })
+  it('return on equity and a run of 25% quarters are among the quality facts', () => {
+    const f = s => qualityFacts({ summary: { eps_beats: 8, eps_beats_of: 8, ...s } })
+    expect(f({ roe_pct: 31.25, eps_25_quarters: 4 }).map(x => `${x.label} ${x.value} ${x.tone}`))
+      .toEqual(expect.arrayContaining(['Return on equity 31.3% up', 'EPS up 25% or more 4 straight up']))
+    expect(f({ roe_pct: -3, eps_25_quarters: 1 }).map(x => x.tone)).toContain('down')
+    expect(f({ eps_25_quarters: 1 }).some(x => x.label.includes('25%'))).toBe(false)
+  })
+})
