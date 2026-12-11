@@ -250,6 +250,10 @@ def test_C1_a_frozen_first_day_completed_period_is_served_from_a_daily_that_is_n
     _not_live(when)
     daily, derived, stored = _seed_through(tf, DEC10, monkeypatch)
     want = {int(p["t"].replace("-", "")): p for p in derived}
+    p = derived[-1]            # the period in progress a few shares ahead of its daily (the serve-time reconcile of the
+    t = p["t"]                 # developing period, which takes MORE daily volume, then leaves it as held)
+    bars_sqlite.put_bars("AAA", tf, [{"t": t, "o": p["o"], "h": p["h"], "l": p["l"], "c": p["c"], "v": int(p["v"]) + 6}],
+                         date_tf=True)
     frozen = _freeze_first_day(tf, key, first)
     held = {x[0]: x for x in bars_sqlite.get_bars("AAA", tf, 400)}
     tail = max(held)
