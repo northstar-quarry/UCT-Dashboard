@@ -156,6 +156,12 @@ LABEL_ABOVE_RULE = (
 #: ⭐⭐ (2026-12-11, state_machine-028: "Oversold, Bounce, Exit" built as three conditions read on their own, the reply
 #: admitting it) NAMED STATES OF ONE THING ARE ITS STAGES: the sequence rule above applies even when the member never
 #: says "then" or "after".
+#: ⭐⭐ (2026-12-11, slice 9e23a7 stats_table-023, failed twice) a "hit rate of touches that held" was 100 on every bar: the
+#: hold test read the touch bar's own close, so a touch could never fail
+OUTCOME_AFTER_EVENT_RULE = (
+    "AN OUTCOME IS READ AFTER ITS EVENT: a hit rate, a hold, a follow-through or a return after a signal is decided on "
+    "the bars AFTER the event (the next N bars, the next close), never on the event bar itself, and each event counts "
+    "once its outcome window has closed. A rate that is 0 or 100 on every bar means the test cannot fail: rewrite it.")
 NAMED_STATES_RULE = (
     "NAMED STATES OF ONE THING ARE ITS STAGES, IN THE ORDER NAMED (Oversold, Bounce, Exit; Base, Breakout, Extended; "
     "Setup, Trigger, Failed), even without \"then\" or \"after\", unless the member says they are separate signals: "
@@ -411,6 +417,7 @@ RULES = tuple(r for r in (
     SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
 RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
 RULES += (SWING_EXTREME_RULE, LEVEL_GRID_RULE, ZONE_BASE_RULE, LABEL_ABOVE_RULE)   # (2026-12-10) class-d57c5d-h
+RULES += (OUTCOME_AFTER_EVENT_RULE,)   # (2026-12-11) slice stats_table-023: an outcome is read after its event
 RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,
           SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)   # (2026-12-11) state_machine-028 + slice 9e23a7 classes
 

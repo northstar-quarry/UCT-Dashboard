@@ -28,3 +28,10 @@ def test_THE_RULE_reaches_every_lane(name, phrases):
     r = getattr(rules, name)
     assert all(p in r for p in phrases), [p for p in phrases if p not in r]
     assert all(r in rules.text(lane) for lane in LANES)
+
+
+def test_THE_RULE_an_outcome_is_read_after_its_event():
+    """(2026-12-11, slice stats_table-023: a hold rate of 100 on every bar, the touch bar's own close)"""
+    r = rules.OUTCOME_AFTER_EVENT_RULE
+    assert "AFTER the event" in r and "never on the event bar itself" in r and "cannot fail" in r
+    assert all(r in rules.text(lane) for lane in LANES)
