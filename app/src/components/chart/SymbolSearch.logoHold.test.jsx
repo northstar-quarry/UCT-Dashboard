@@ -22,7 +22,10 @@ beforeEach(async () => {
   ;(await import('../../lib/tickerUniverse')).__resetTickerUniverseForTests()
   globalThis.fetch = vi.fn(async (url) => {
     const u = String(url)
-    const body = u.includes('/api/ticker-universe') ? POP : u.startsWith('/api/ticker-search') ? { results: [] } : { symbols: [] }
+    const q = (/[?&]q=([^&]*)/.exec(u)?.[1] || '').toUpperCase()
+    const body = u.includes('/api/ticker-universe') ? POP
+      : u.startsWith('/api/ticker-search') ? { results: SYMS.filter((s) => s.startsWith(q)).map((s) => ({ ticker: s, name: `${s} Inc`, type: 'stock' })) }
+        : { symbols: [] }
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => body }
   })
   // the list's box ends at 200 px; its rows are 40 px apart, scrolled by the list's scrollTop
