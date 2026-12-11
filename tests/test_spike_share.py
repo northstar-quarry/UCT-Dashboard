@@ -73,12 +73,45 @@ def test_bars_api_publishes_the_repaired_rows_and_the_buckets_the_settle_rederiv
     assert st == {"ymd": YMD, "tickers": 1, "bytes": len(sent["spike-repaired/20261210.json.gz"][0]), "uploaded": True}
     obj = json.loads(gzip.decompress(sent["spike-repaired/20261210.json.gz"][0]))
     sre = obj["tickers"]["SRE"]
-    assert obj["v"] == 1 and obj["ymd"] == YMD and list(obj["tickers"]) == ["SRE"]
+    assert obj["v"] == 2 and obj["ymd"] == YMD and list(obj["tickers"]) == ["SRE"] and len(obj["digest"]) == 64
     assert sre["at"] == AT and sre["keys"] == {"5": [T]}
     assert sre["rows"]["5"] == [[T, 79.61, 79.799, 79.55, 79.70, 51234]]
     assert sre["rows"]["15"][0][:3] == [H15, 79.6, 80.191] and sre["rows"]["30"][0][0] == H30
     assert sre["rows"]["60"][0][0] == H60
     assert spike_share.load_day(YMD, get=lambda k: sent[k][0]) == obj
+
+
+def test_the_object_reads_its_rows_in_statements_of_at_most_IN_CHUNK_keys(store, monkeypatch):
+    """(review of #4768) one `ts IN (...)` per key set failed on a 999-variable SQLite build for a busy ticker."""
+    monkeypatch.setattr(spike_share, "IN_CHUNK", 2)
+    keys = [ts(10, m) for m in range(0, 25, 5)]
+    bs.put_bars("SRE", "5", [bar(t, 79.8) for t in keys])
+    spike_repair.record_keys("SRE", "5", keys, AT)
+    import sqlite3
+    bs._conn().setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 5)                     # a small build: 2 + 5 keys fail
+    obj = spike_share.day_object(YMD)
+    assert [r[0] for r in obj["tickers"]["SRE"]["rows"]["5"]] == keys
+
+
+def test_a_day_whose_keys_change_is_published_again_and_only_then(store, monkeypatch):
+    """(review of #4768) a re-repair or an undo on bars-api must reach the worker: the day goes out again."""
+    _seed("SRE", 79.799, 80.191)
+    spike_repair.record_keys("SRE", "5", [T], AT)
+    spike_repair.mark_done(D, {"tickers": 1})
+    sent = []
+    put = lambda k, b, ct: sent.append(json.loads(gzip.decompress(b))) or True       # noqa: E731
+    now = datetime(2026, 12, 11, 22, 0)
+    assert spike_share.republish_step(now, put=put, force=True) == [YMD], "a done day never published"
+    assert spike_share.republish_step(now, put=put, force=True) == [], "unchanged: not again"
+    spike_repair.record_keys("SRE", "5", [T], AT + 60)                                 # a re-repair
+    assert spike_share.republish_step(now, put=put, force=True) == [YMD]
+    with bs._WRITE_LOCK:
+        c = bs._conn()
+        c.execute("DELETE FROM spike_repaired_keys WHERE ticker='SRE'")                 # an undo
+        c.commit()
+    assert spike_share.republish_step(now, put=put, force=True) == [YMD]
+    assert [list(o["tickers"]) for o in sent] == [["SRE"], ["SRE"], []]
+    assert len({o["digest"] for o in sent}) == 3
 
 
 def test_the_repair_publishes_once_it_marks_the_day_and_never_when_it_does_not(store, monkeypatch):
@@ -100,7 +133,7 @@ def test_the_repair_publishes_once_it_marks_the_day_and_never_when_it_does_not(s
 def _object():
     rows = {"5": [[T, 79.61, 79.799, 79.55, 79.70, 51234]], "15": [[H15, 79.6, 80.191, 79.5, 79.7, 150000]],
             "30": [[H30, 79.6, 80.191, 79.5, 79.7, 300000]], "60": [[H60, 79.6, 80.191, 79.5, 79.7, 600000]]}
-    return {"v": 1, "ymd": YMD, "tickers": {
+    return {"v": 2, "ymd": YMD, "digest": "d1", "tickers": {
         "SRE": {"at": AT, "keys": {"5": [T]}, "rows": rows},
         "NOPE": {"at": AT, "keys": {"5": [T]}, "rows": {"5": [[T, 1.0, 1.1, 0.9, 1.0, 10]]}}}}
 
@@ -125,6 +158,44 @@ def test_the_worker_takes_the_repaired_rows_records_the_keys_and_moves_history_r
         bs.put_bars("SRE", "5", [VENDOR5])
         bs.put_bars("SRE", "15", [{**bar(H15, 80.70), "v": 150000}])
     assert held("SRE", "5", T)[1] == 79.799 and held("SRE", "15", H15)[1] == 80.191
+
+
+def test_only_the_high_and_low_are_taken_and_only_where_open_and_close_agree(store):
+    """(review of #4768) bars-api's bar may be on another split basis or from another source: its open and close must
+    equal ours (BASIS_TOL), and only its high and low are taken, over our open, close and volume."""
+    _seed("SRE", 80.70, 80.70)
+    bs.put_bars("SRE", "5", [{**VENDOR5, "o": 79.55, "l": 79.50, "v": 777}])         # our open: 0.08% off theirs
+    for sym, k in (("X2", 2.0), ("X1", 1.01)):                                        # another basis; another source
+        bs.put_bars(sym, "5", [{**VENDOR5, **{f: VENDOR5[f] * k for f in "ohlc"}}])
+    obj = _object()
+    for sym in ("X2", "X1"):
+        obj["tickers"][sym] = {"at": AT, "keys": {"5": [T]}, "rows": {"5": [[T, 79.61, 79.799, 79.55, 79.70, 51234]]}}
+    st = spike_share.apply_day(obj)
+    assert held("SRE", "5", T) == (79.55, 79.799, 79.55, 79.70, 777), "our open, close and volume; their high, low"
+    assert held("X2", "5", T)[1] == pytest.approx(161.40) and held("X1", "5", T)[1] == pytest.approx(81.507)
+    assert st["basis"] == 2
+    assert spike_repair.repaired_keys("X2", "5", T, T + 1) == set() == spike_repair.repaired_keys("X1", "5", T, T + 1)
+
+
+def test_a_changed_object_is_applied_again_and_an_undo_removes_the_workers_key(store, monkeypatch):
+    _window(monkeypatch, held_eth="2026-12-10")
+    _seed("SRE", 80.70, 80.70)
+    cur = {"obj": _object()}
+    get = lambda key: gzip.compress(json.dumps(cur["obj"]).encode()) if str(YMD) in key else None   # noqa: E731
+    now = datetime(2026, 12, 10, 22, 30, tzinfo=ET)
+    assert spike_share.run_due(now, get=get)["applied"][0]["rows"] == 4
+    assert spike_share.run_due(now, get=get)["applied"] == [], "the same object: once"
+    again = _object()
+    again["digest"] = "d2"
+    again["tickers"]["SRE"]["at"] = AT + 60
+    again["tickers"]["SRE"]["rows"]["5"] = [[T, 79.61, 79.9, 79.55, 79.70, 51234]]    # a re-repair
+    cur["obj"] = again
+    spike_share.run_due(now, get=get)
+    assert held("SRE", "5", T)[1] == 79.9
+    undone = {"v": 2, "ymd": YMD, "digest": "d3", "tickers": {}}                      # bars-api undid it
+    cur["obj"] = undone
+    st = spike_share.run_due(now, get=get)["applied"][0]
+    assert st["keys_removed"] == 1 and spike_repair.repaired_keys("SRE", "5", T, T + 1) == set()
 
 
 def _window(monkeypatch, *, held_eth, eth_on=True):
@@ -184,6 +255,8 @@ def test_the_extended_hours_packs_lay_the_as_of_days_repair_over_the_store_and_h
     assert max(b["h"] for b in out["15"][0]) == 80.191
     assert max(b["h"] for b in out["60"][0]) == 80.191, "the hour is resampled from the repaired 15m"
     assert "30" not in out, "a ticker the known-wrong list leaves out is left out here too"
+    scaled = [{**b, **{f: b[f] * 2 for f in "ohlc"}} for b in _rows("5")]          # this store on another basis
+    assert spike_share.overlay("SRE", "5", scaled, YMD) == scaled, "never over a bar whose open / close differ"
     other = ffseed_eth.symbol_rows("AAA", YMD, 1000, read=lambda s, tf, n: (_rows(tf), len(_rows(tf))),
                                    complete=lambda s, tf: True)
     assert {b["t"]: b for b in other["5"][0]}[T]["h"] == 80.70, "only the repaired ticker"

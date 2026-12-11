@@ -3409,6 +3409,9 @@ def _settle_loop() -> None:
             _ymd_due = _own.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _own.run(_ymd_due)
+            # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
+            from api.services import spike_share as _share
+            _share.republish_step()
             # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
             from api.services import bars_vendor_check as _vcheck
             _ymd_due = _vcheck.due(datetime.now(_ET))
