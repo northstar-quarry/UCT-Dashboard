@@ -32,12 +32,15 @@ THE SHAPE: the comparison is made where both copies are, and only differences tr
     bars-api holding a late print the vendor withdrew, under the settle's 2% so nothing recorded it; the worker's night
     pass read the vendor's final bar; "more volume at bars-api" would have written the inflated bar over the right one).
       * For the largest flagged symbols (`PACK_RECONCILE_ARBITRATE_N`, 300 a run, at most
-        `PACK_RECONCILE_ARBITRATE_CALLS` vendor reads, on the settle's own budget `bars_live_store._settle_take`) bars-api
+        `PACK_RECONCILE_ARBITRATE_CALLS` vendor reads, on its own share of the settle's budget: `_arb_take`) bars-api
         reads each flagged bar's session from the vendor (5m; 15m / 30m / 60m and the extended hour derived from it)
         and ARBITRATES: the vendor agrees with the worker (the pack) -> nothing is published for that bar; otherwise
         the vendor's rows go, carrying that read's own instant. Wherever bars-api's own row is not the vendor's, it is
         corrected in bars-api's store too (`1` only; undo-logged; `bars_api_corrected`, dry: `bars_api_wrong`), so
         /api/bars stops serving it.
+        (Review of 3f75807d16: the vendor's 15m is read natively, as the worker reads it; a read on another basis
+        than bars-api's row does nothing (`vendor_basis`); a truncated day is rejected (`vendor_partial`); a spike-
+        repaired key keeps bars-api's high / low; the arbiter has half the settle's rate and waits out the settle.)
       * A flagged bar not arbitrated goes only with bars-api's RECORDED read instant (its settle's `settle_replaced`);
         with none it is not published (`unarbitrated`).
       * The worker (`settle_share.apply_day`) writes a row ONLY when both instants are known and the row's is the
@@ -391,28 +394,80 @@ def _fid(f: dict) -> tuple:
     return (f["sym"], f["pack"], f["tf"], int(f["t"]))
 
 
-def _vendor_day(sym: str, ymd: int) -> Tuple[List[dict], float]:
-    """(the vendor's 5m rows of ET day `ymd`'s whole session, the read's own instant), on the settle's vendor budget.
-    Raises on a failed read (an error must never read as "no bars")."""
+#: (review of 3f75807d16, budget) the arbiter's own share of the settle's vendor rate, and it never reads while the
+#: settle runs
+ARB_SHARE_DEFAULT = 0.5
+_arb_bucket = {"tokens": 0.0, "at": None}
+_arb_lock = threading.Lock()
+
+
+def _arb_rate() -> float:
+    """Vendor reads a minute the arbiter may make: `PACK_RECONCILE_ARB_SHARE` (0.5) of the settle's own rate."""
+    from api.services import bars_live_store as bls
+    try:
+        share = float(os.environ.get("PACK_RECONCILE_ARB_SHARE", ARB_SHARE_DEFAULT))
+    except ValueError:
+        share = ARB_SHARE_DEFAULT
+    return max(0.5, bls._settle_rate_per_min() * max(0.0, min(1.0, share)))
+
+
+def _arb_take() -> None:
+    """Block until the arbiter may make one more vendor call: its OWN token bucket (`_arb_rate`), never the settle's."""
+    rate = _arb_rate()
+    while True:
+        with _arb_lock:
+            now = time.monotonic()
+            b = _arb_bucket
+            if b["at"] is None:
+                b["tokens"], b["at"] = rate, now
+            b["tokens"] = min(rate, b["tokens"] + (now - b["at"]) * rate / 60.0)
+            b["at"] = now
+            if b["tokens"] >= 1.0:
+                b["tokens"] -= 1.0
+                return
+            wait = (1.0 - b["tokens"]) * 60.0 / rate
+        time.sleep(min(wait, 1.0))
+
+
+def settle_running() -> bool:
+    """bars-api's settle is running now: the arbiter does not read the vendor meanwhile (its budget is the settle's)."""
+    try:
+        from api.services import bars_live_store as bls
+        return bool(bls._settle.get("running"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _vendor_day(sym: str, ymd: int) -> Tuple[List[dict], List[dict], float]:
+    """(the vendor's 5m rows of ET day `ymd`'s whole session, its NATIVE 15m rows (review M1: the worker reads 15m
+    natively), the read's instant), on the arbiter's own budget (`_arb_take`). Raises on a failed read."""
     from api.services import bars_fetch
     from api.services import bars_live_store as bls
     d = datetime(ymd // 10000, ymd // 100 % 100, ymd % 100, 12, tzinfo=_ET)
     lo, hi = bars_fetch._session_window(d, "eth")
-    bls._settle_take()
+    _arb_take()
     at = time.time()
-    return [b for b in bls._fetch(sym, 5, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi], at
+    five = [b for b in bls._fetch(sym, 5, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    _arb_take()
+    fifteen = [b for b in bls._fetch(sym, 15, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    return five, fifteen, at
 
 
-def _vendor_series(five: List[dict]) -> Dict[str, Dict[int, dict]]:
-    """{tf: {t: bar}} of one vendor day: its 5m, the 15m derived from it, 30m / 60m from that 15m (the store's own
-    derivation), and the extended hour ("eth60") resampled from the 15m as `/api/bars` does."""
+def _vendor_series(five: List[dict], fifteen: List[dict]) -> Dict[str, Dict[int, dict]]:
+    """{tf: {t: bar}} of one vendor day. As the WORKER holds it (compared, published): "5", the vendor's native "15",
+    "30" / "60" derived from that 15m, and the extended hour ("eth60") resampled from it as `/api/bars` does. As
+    BARS-API holds it (its own correction only): "15d" / "30d" / "60d" / "eth60d", from the 5m (bars-api's settle
+    derives its 15m from its 5m)."""
     from api.services import bars_fetch
+
+    def fam(f15):
+        return {"30": bars_fetch._resample_derived("30", f15) if f15 else [],
+                "60": bars_fetch._resample_derived("60", f15) if f15 else [],
+                "eth60": bars_fetch._session_resample_hourly([dict(b) for b in f15], grid="eth") if f15 else []}
     five = sorted((dict(b) for b in five), key=lambda b: int(b["t"]))
-    fifteen = bars_fetch._resample_derived("15", five) if five else []
-    out = {"5": five, "15": fifteen,
-           "30": bars_fetch._resample_derived("30", fifteen) if fifteen else [],
-           "60": bars_fetch._resample_derived("60", fifteen) if fifteen else [],
-           "eth60": bars_fetch._session_resample_hourly([dict(b) for b in fifteen], grid="eth") if fifteen else []}
+    native = sorted((dict(b) for b in fifteen), key=lambda b: int(b["t"]))
+    derived = bars_fetch._resample_derived("15", five) if five else []
+    out = {"5": five, "15": native, **fam(native), "15d": derived, **{k + "d": v for k, v in fam(derived).items()}}
     return {tf: {int(b["t"]): b for b in rows} for tf, rows in out.items()}
 
 
@@ -448,22 +503,40 @@ def _same4(b: dict, r) -> bool:
     return same_px and int(round(float(b.get("v") or 0))) == int(r[5] or 0)
 
 
+def _keep_repaired_hl(sym: str, tf: str, b: dict, r) -> dict:
+    """(review H1 of 3f75807d16) A key this store's spike repair changed (`spike_repair.repaired_keys`, the late-wick
+    rule's own test, `settle_share._spike_repaired`) keeps OUR high / low over the vendor's raw wick, as the worker's
+    apply does: high = max(ours, open, close), low = min(ours, open, close)."""
+    from api.services import settle_share
+    if r is None or None in r[2:4] or not settle_share._spike_repaired(sym, tf, int(b["t"])):
+        return b
+    o, c = float(b["o"]), float(b["c"])
+    return dict(b, h=max(float(r[2]), o, c), l=min(float(r[3]), o, c))
+
+
 def _vrow(b: dict, at: float) -> list:
     return [int(b["t"]), float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(round(float(b.get("v") or 0))),
             float(at)]
 
 
 def _correct_bars_api(c, sym: str, keys: Dict[str, set], vm: Dict[str, Dict[int, dict]], at: float) -> int:
-    """(`1` only) bars-api's OWN rows at `keys` made the vendor's: the 5m first, then 15m / 30m / 60m re-derived from
-    the stored base, each row that differs from the vendor's at all; undo-logged (reseal_backfill), written at the
-    vendor read's instant. The rows written."""
+    """(`1` only; the caller has checked the vendor's basis against bars-api's, review H2) bars-api's OWN rows at `keys`
+    made the vendor's: the 5m first, then 15m / 30m / 60m re-derived from the stored base (bars-api's own derivation), each row
+    that differs from it at all; a spike-repaired key keeps its high / low (review H1); undo-logged (reseal_backfill),
+    written at the vendor read's instant. The rows written."""
     from api.services import bars_fetch, bars_sqlite
     from api.services import reseal_backfill as _rb
     n = 0
     k5 = sorted(keys.get("5") or ())
     if k5:
         held = _stored(c, sym, "5", k5[0], k5[-1])
-        out = [vm["5"][k] for k in k5 if k in vm["5"] and not _same4(vm["5"][k], held.get(k))]
+        out = []
+        for k in k5:
+            if k not in vm["5"]:
+                continue
+            b = _keep_repaired_hl(sym, "5", vm["5"][k], held.get(k))
+            if not _same4(b, held.get(k)):
+                out.append(b)
         if out:
             _rb._log_changes(sym, "5", held, [int(b["t"]) for b in out], CORRECT_REASON)
             n += int(bars_sqlite.put_bars(sym, "5", out, checked_at=at) or 0)
@@ -476,7 +549,8 @@ def _correct_bars_api(c, sym: str, keys: Dict[str, set], vm: Dict[str, Dict[int,
         stored = _stored(c, sym, tf, b0, hi + 3600)
         if not stored:
             continue
-        rows = [b for b in bars_fetch._derive_from_stored_base(sym, tf, b0, base)
+        rows = [_keep_repaired_hl(sym, tf, b, stored.get(int(b["t"])))
+                for b in bars_fetch._derive_from_stored_base(sym, tf, b0, base)
                 if int(b["t"]) in (keys.get(tf) or ()) and int(b["t"]) in stored]
         out = [b for b in rows if not _same4(b, stored.get(int(b["t"])))]
         if out:
@@ -495,24 +569,38 @@ def arbitrate_n() -> Tuple[int, int]:
                                                                       ARBITRATE_CALLS_DEFAULT)
 
 
+def _session_count(c, sym: str, ymd: int) -> int:
+    """bars-api's stored 5m rows of ET day `ymd`'s whole session."""
+    from api.services import bars_fetch
+    d = datetime(ymd // 10000, ymd // 100 % 100, ymd % 100, 12, tzinfo=_ET)
+    lo, hi = bars_fetch._session_window(d, "eth")
+    return len(_stored(c, sym, "5", lo, hi - 1))
+
+
 def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, write: bool = False, cap: int = 0,
               stop: Optional[Callable[[], Optional[str]]] = None,
-              vendor_day: Optional[Callable[[str, int], Tuple[List[dict], float]]] = None) -> Tuple[dict, set, dict]:
-    """(review HIGH) The vendor decides. For the largest flagged symbols (`arbitrate_n`; refused-only symbols last),
-    each flagged bar's session is read from the vendor once: the vendor agrees with the worker's (packed) bar ->
-    nothing goes for it (`vendor_worker`); else the vendor's rows of its span go, carrying the read's instant
-    (`vendor_published`: `vendor_bars_api` when bars-api already held them, `vendor_neither` when neither did). Where
-    bars-api's own bar is not the vendor's, bars-api's store is corrected (`write`) or counted (`bars_api_wrong`).
-    The vendor's rows count toward `cap` keys (a bar past it: `capped`, not sent).
+              vendor_day: Optional[Callable[[str, int], tuple]] = None) -> Tuple[dict, set, dict]:
+    """(review HIGH of 7f90b6a6cc) The vendor decides. For the largest flagged symbols (`arbitrate_n`; refused-only
+    symbols last), each flagged bar's session is read from the vendor once (5m and native 15m: `calls` counts these
+    symbol-days, two vendor calls each; never while the settle runs: `stopped` "settle"), then per flagged bar:
+      * the vendor's open / close beyond BASIS_TOL of bars-api's row -> `vendor_basis`, NOTHING done (review H2: a
+        split between the session and this read would re-base rows mid-chart);
+      * the vendor agrees with the worker's (packed) bar -> nothing goes (`vendor_worker`);
+      * else the vendor's rows of its span go (the worker's own form: native 15m and what derives from it), carrying
+        the read's instant (`vendor_published`: `vendor_bars_api` / `vendor_neither`); a key bars-api's spike repair
+        changed keeps bars-api's high / low (review H1).
+    Where bars-api's own bar is not the vendor's (in bars-api's own form: 15m from the 5m), its store is corrected
+    (`write`) or counted (`bars_api_wrong`). A vendor day holding fewer 5m rows than bars-api stores for it is
+    rejected whole (`vendor_partial`: a truncated answer). The vendor's rows count toward `cap` keys (`capped`).
     ({sym: {tf: {t: row}}} to publish, the flags decided, counts)."""
-    from api.services import bars_sqlite
+    from api.services import bars_sqlite, spike_share
     c = conn or bars_sqlite._conn()
     vendor_day = vendor_day or _vendor_day
     n_syms, max_calls = arbitrate_n()
     refused = refused or set()
-    st = {"symbols": 0, "calls": 0, "failed": 0, "vendor_lacks": 0, "vendor_worker": 0, "vendor_published": 0,
-          "vendor_bars_api": 0, "vendor_neither": 0, "bars_api_wrong": 0, "bars_api_corrected": 0, "cut": None,
-          "keys": 0, "capped": 0}
+    st = {"symbols": 0, "calls": 0, "failed": 0, "vendor_lacks": 0, "vendor_partial": 0, "vendor_basis": 0,
+          "vendor_worker": 0, "vendor_published": 0, "vendor_bars_api": 0, "vendor_neither": 0, "bars_api_wrong": 0,
+          "bars_api_corrected": 0, "cut": None, "keys": 0, "capped": 0}
     by: Dict[str, List[dict]] = {}
     for f in flags:
         by.setdefault(f["sym"], []).append(f)
@@ -526,26 +614,35 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
         for f in by[sym]:
             days.setdefault(int(datetime.fromtimestamp(int(f["t"]), _ET).strftime("%Y%m%d")), []).append(f)
         for ymd, fs in sorted(days.items()):
-            why = stop() if stop else None
+            why = (stop() if stop else None) or ("settle" if settle_running() else None)
             if why or st["calls"] >= max_calls:
                 st["cut"] = why or "calls"
                 return rows, done, st
             st["calls"] += 1
             try:
-                five, at = vendor_day(sym, ymd)
+                five, fifteen, at = vendor_day(sym, ymd)
             except Exception:  # noqa: BLE001 - not arbitrated: the bar goes only with a recorded read instant
                 st["failed"] += 1
                 continue
-            vm = _vendor_series(five)
+            if len({int(b["t"]) for b in five}) < _session_count(c, sym, ymd):
+                st["vendor_partial"] += 1           # a truncated answer: the day is not arbitrated on it
+                continue
+            vm = _vendor_series(five, fifteen)
             fix: Dict[str, set] = {}
             for f in fs:
-                vb = vm["eth60" if (f["pack"] == "eth" and f["tf"] == "60") else f["tf"]].get(int(f["t"]))
+                eth60 = f["pack"] == "eth" and f["tf"] == "60"
+                vb = vm["eth60" if eth60 else f["tf"]].get(int(f["t"]))
+                own = vm[("eth60d" if eth60 else f["tf"] + "d") if f["tf"] != "5" else "5"].get(int(f["t"]))
                 done.add(_fid(f))
-                if vb is None:
+                if vb is None or own is None:
                     st["vendor_lacks"] += 1             # the vendor holds no such bar: nothing goes
                     continue
+                s_o, s_c = f["stored"][0], f["stored"][3]
+                if not (spike_share._near(vb["o"], s_o) and spike_share._near(vb["c"], s_c)):
+                    st["vendor_basis"] += 1             # (H2) another basis than bars-api's row: nothing at all
+                    continue
                 ks = _vendor_span(f, vm)
-                if not _differs(vb["c"], vb.get("v"), f["stored"][3], f["stored"][4]):
+                if not _differs(own["c"], own.get("v"), s_c, f["stored"][4]):
                     bars_api_ok = True
                 else:
                     bars_api_ok = False
@@ -564,9 +661,10 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
                 st["vendor_published"] += 1
                 st["vendor_bars_api" if bars_api_ok else "vendor_neither"] += 1
                 for tf, v in ks.items():
-                    src = vm[tf]
+                    held = _stored(c, sym, tf, min(v), max(v))
                     for k in v:
-                        mine.setdefault(tf, {})[k] = _vrow(src[k], at)
+                        b = _keep_repaired_hl(sym, tf, vm[tf][k], held.get(k))
+                        mine.setdefault(tf, {})[k] = _vrow(b, at)
             if fix and write:
                 try:
                     st["bars_api_corrected"] += _correct_bars_api(c, sym, fix, vm, at)

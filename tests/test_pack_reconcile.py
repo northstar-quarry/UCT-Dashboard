@@ -89,16 +89,16 @@ def _worlds():
     return old, new
 
 
-def _vendor(world, at=VENDOR_AT, calls=None):
-    """The vendor's answer for (sym, day): that world's 5m rows of the day, read at `at`."""
+def _vendor(world, at=VENDOR_AT, native=None):
+    """The vendor's answer for (sym, day): that world's 5m rows of the day and its native 15m (by default the 5m's sum;
+    `native` {(sym, ymd): 15m rows} overrides), read at `at`."""
     def day(sym, ymd):
-        if calls is not None:
-            calls.append((sym, ymd))
         d = (ymd // 10000, ymd // 100 % 100, ymd % 100)
         rows = (world.get(sym) or {}).get(d)
         if rows is None:
             raise RuntimeError("no such day")
-        return [dict(b) for b in rows], float(at)
+        fifteen = (native or {}).get((sym, ymd)) or bars_fetch._resample_derived("15", [dict(b) for b in rows])
+        return [dict(b) for b in rows], [dict(b) for b in fifteen], float(at)
     return day
 
 
@@ -664,3 +664,75 @@ def test_l4_the_log_reports_its_cost_and_a_window_closing_mid_run(sq, r2, monkey
     get, put = _io(r2)
     st = pr.run(get=get, put=put, window=lambda: False)
     assert st["stopped"] == "window" and st["window_checks"] >= 1 and st["flagged"] == 0 and st["cut"] is True
+
+
+# ── review of 3f75807d16: bars-api's own correction ───────────────────────────────────────────────────────────────────
+
+def test_h1_a_spike_repaired_key_keeps_bars_api_s_high_and_low_over_the_vendor_s_raw_wick(sq, r2, monkeypatch):
+    from api.services import spike_repair
+    vendor = dict(_worlds()[1])
+    final = _fives(MON, 13, base=50_000)
+    vendor["INF"] = {MON: [dict(b, h=round(b["h"] + 0.5, 2)) if b["t"] == INF_T else b for b in final]}   # raw wick
+    st, _obj, old, new = _published(sq, r2, monkeypatch, tweak=_inflated, vendor=vendor, mode="1",
+                                    before=lambda sq: spike_repair.record_keys("INF", "5", [INF_T], 1.0))
+    assert st["arbitration"]["bars_api_corrected"] >= 1
+    got = _row(sq, "INF", "5", INF_T)
+    mine = next(b for b in new["INF"][MON] if b["t"] == INF_T)
+    assert got[5] == next(b["v"] for b in final if b["t"] == INF_T), "the vendor's volume"
+    assert round(got[2], 4) == round(mine["h"], 4), "bars-api's repaired high, not the vendor's raw wick"
+
+
+def test_h2_a_vendor_read_on_another_basis_does_nothing(sq, r2, monkeypatch):
+    vendor = dict(_worlds()[1])
+    vendor["DIA"] = dict(vendor["DIA"])
+    vendor["DIA"][MON] = [dict(b, o=round(b["o"] * 1.02, 4), h=round(b["h"] * 1.02, 4), l=round(b["l"] * 1.02, 4),
+                               c=round(b["c"] * 1.02, 4)) for b in vendor["DIA"][MON]]           # split in between
+    st, obj, _old, new = _published(sq, r2, monkeypatch, vendor=vendor, mode="1")
+    a = st["arbitration"]
+    assert a["vendor_basis"] == 5 and a["bars_api_wrong"] == 0 and a["bars_api_corrected"] == 0
+    assert DIA_T not in [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]] and DIA_T2 in [
+        r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]], "12-07 (another basis): nothing; 12-04: arbitrated"
+    assert _row(sq, "DIA", "5", DIA_T)[1] == next(b["o"] for b in new["DIA"][MON] if b["t"] == DIA_T)
+
+
+def test_m1_the_vendor_s_native_15m_decides_and_goes_not_the_5m_sum(sq, r2, monkeypatch):
+    """The worker holds the vendor's NATIVE 15m (300 shares over the 5m sum at 10:00); bars-api derives its 15m from
+    its 5m. The native bar agrees with the worker: nothing goes, and bars-api is not 'wrong' in its own form. A worker
+    15m stale against both: the NATIVE row goes."""
+    fives = _fives(MON, 21, base=20_000)
+    _put(sq, "NAT", _series(fives))
+    k = _ts(MON, 10, 0)
+    summed = {b["t"]: b for b in bars_fetch._resample_derived("15", fives)}
+    native = [dict(b, v=b["v"] + 300) if t == k else dict(b) for t, b in sorted(summed.items())]
+    day = _vendor({"NAT": {MON: fives}}, native={("NAT", 20261207): native})
+    s = summed[k]
+
+    def flag(packed_v):
+        return {"sym": "NAT", "pack": "main", "tf": "15", "t": k, "packed": [s["o"], s["h"], s["l"], s["c"], packed_v],
+                "stored": [s["o"], s["h"], s["l"], s["c"], s["v"]], "dv": s["v"] - packed_v, "sign": "down"}
+    rows, done, a = pr.arbitrate([flag(s["v"] + 300)], cap=10 ** 6, vendor_day=day)
+    assert a["vendor_worker"] == 1 and a["bars_api_wrong"] == 0 and rows == {} and len(done) == 1
+    rows, done, a = pr.arbitrate([flag(s["v"] - 500)], cap=10 ** 6, vendor_day=day)
+    assert a["vendor_published"] == 1 and next(r for r in rows["NAT"]["15"].values() if r[0] == k)[5] == s["v"] + 300
+
+
+def test_partial_a_truncated_vendor_day_is_rejected_whole(sq, r2, monkeypatch):
+    vendor = dict(_worlds()[1])
+    vendor["DIA"] = dict(vendor["DIA"])
+    vendor["DIA"][MON] = vendor["DIA"][MON][:100]                     # the answer stopped at 12:20
+    st, obj, _old, new = _published(sq, r2, monkeypatch, vendor=vendor, mode="1")
+    a = st["arbitration"]
+    assert a["vendor_partial"] == 1 and a["bars_api_corrected"] == 0
+    assert DIA_T not in [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]], "nothing of 12-07 goes on it"
+    assert _row(sq, "DIA", "5", _ts(MON, 15, 0)) is not None, "bars-api's rows past the cut are untouched"
+
+
+def test_budget_the_arbiter_has_its_own_half_share_and_waits_out_the_settle(sq, r2, monkeypatch):
+    from api.services import bars_live_store as bls
+    monkeypatch.setattr(bls, "_settle_rate_per_min", lambda: 100.0)
+    assert pr._arb_rate() == 50.0
+    monkeypatch.setenv("PACK_RECONCILE_ARB_SHARE", "0.25")
+    assert pr._arb_rate() == 25.0
+    monkeypatch.setattr(pr, "settle_running", lambda: True)
+    st, obj, _old, _new = _published(sq, r2, monkeypatch)
+    assert st["arbitration"]["calls"] == 0 and st["arbitration"]["cut"] == "settle" and obj["tickers"] == {}
