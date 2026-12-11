@@ -667,6 +667,26 @@ def read_history(sym: str, tf: str, cap: int) -> List[Dict[str, Any]]:
     return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in ("o", "h", "l", "c"))][-cap:]
 
 
+def read_exchange(sym: str) -> Optional[str]:
+    """(2026-12-11) Our store's exchange for a symbol, as the chart reads it (``/api/ticker-meta``, the bind's
+    ``exchangeOf``): a bare ``request.security("SPY", ...)`` is served only on a witnessed exchange spelling. None when
+    unknown (the read then stays ``other-symbol:bare``, as on the chart)."""
+    from api.services import ticker_meta
+    try:
+        got = (ticker_meta._base_meta(sym) or {}).get("exchange")
+    except Exception:                                  # noqa: BLE001 -- no exchange: the read stays refused by name
+        return None
+    return got.strip() if isinstance(got, str) and got.strip() else None
+
+
+def exchanges_of(lane: str, keys: Sequence[str]) -> Dict[str, str]:
+    """The supplied keys' exchanges, for a Pine read only (a formula's ``sym`` names the store ticker itself)."""
+    if lane != "pine":
+        return {}
+    found = {k: read_exchange(k) for k in keys}
+    return {k: e for k, e in found.items() if e}
+
+
 def confirm_cap(tf: str) -> int:
     return CONFIRM_CAP.get(tf, CONFIRM_INTRADAY_CAP)
 
@@ -839,6 +859,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
         supplied_keys: List[str] = []
+        exchanges: Dict[str, str] = {}
         needs = (answer or {}).get("needs")
         if answer and not answer.get("ok") and isinstance(needs, list) and needs and len(needs) <= SUPPLY_MAX_KEYS:
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
@@ -849,8 +870,9 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                     other[key] = dve.chart_bars(got)
             if len(other) == len(needs):
                 supplied_keys = list(other)
+                exchanges = exchanges_of(lane, supplied_keys)
                 answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf,
-                                  "cut": 0, "otherBars": other}) or answer
+                                  "cut": 0, "otherBars": other, "exchanges": exchanges}) or answer
             else:
                 return _skip(v, "supply-missing", ",".join(k for k in needs if k not in other)[:120])
         if answer and not answer.get("ok") and lane == "pine" and answer.get("withheld"):
@@ -882,6 +904,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 if supplied_keys:
                     extra["otherBars"] = {k: dve.chart_bars(read_history(k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
+                    extra["exchanges"] = exchanges
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
                                 "rerunMs": 0, **extra})
                 if ans2 and ans2.get("ok"):

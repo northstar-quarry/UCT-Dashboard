@@ -372,6 +372,7 @@
   "runtime:objects-withheld",
   "runtime:objects-without-run",
   "runtime:operator",
+  "runtime:other-symbol-needs",
   "runtime:output-map",
   "runtime:plot-id",
   "runtime:presentation",

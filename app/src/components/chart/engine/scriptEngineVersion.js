@@ -473,6 +473,12 @@
  *  numeric offset (`"D MMM YYYY hh:mm[:ss] -0400"`, `-400`, `-0530`), ISO with a space or `T` and no zone (GMT+0, seconds
  *  kept) and ISO `T` with a `±hh:mm` offset. An ISO `Z` suffix is a TradingView compile error and refuses with that
  *  witness. Rail: vendorHarness/vendorHarness.ruling0927Spellings.test.js. */
+/** NUMBER PENDING = (feat/bgcolor-state) A `bgcolor` WHOSE COLOUR READS `var` / `:=` STATE IS READ FROM THE PER-BAR RUN on a
+ *  host document too (DIV-4's barcolor route, `memberPaneDefinition.js::runtimeReadPaints`): a Pine v5 / v6 bgcolor with
+ *  no `transp` (its colour, alpha included, is the whole answer); one with `transp` or a v4 default transparency stays
+ *  withheld by name. Graded on TradingView, vw-bgcolor-state RDDT / SPY 1D (#4803: B1 var flag red from bar 0, B2
+ *  computed transparency alpha 82/61/41/20 on bars 0-3, B3 := latch), every bar of the runtime document a member gets.
+ *  Rails: vendorHarness/vendorHarness.bgStatePaints.test.js, ast/bgStateRunColour.test.js. */
 /** NUMBER PENDING = (feat/time-session-iana-zone) THREE SYMBOL / CLOCK NAMES NOW READ FROM WITNESSES:
  *  `time(tf, session, zone)` takes a zone that keeps ONE offset (bare "UTC"/"GMT"/"Etc/UTC", and an IANA zone the database
  *  holds at one offset 1970-2100: Asia/Tokyo, Asia/Kolkata); `syminfo.type` settles by the symbol's class from Q-RS4 rows

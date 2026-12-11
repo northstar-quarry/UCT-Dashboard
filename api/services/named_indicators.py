@@ -126,6 +126,12 @@ def _allowed_edits(spelling: str) -> int:
     return 1 if len(spelling) < TYPO_LONG_CHARS else 2
 
 
+#: ⭐ (2026-12-11, 1,200-idea eval style_heavy-015: "a column chart whose colour gets DARKER the higher ADX is" was read as
+#: the DeMarker indicator and asked about) an inflected English word (a comparative, superlative, adverb, participle) is a
+#: word, never a library name TWO edits away: a real misspelling of a name is one slip ("demarkr")
+_INFLECTED = re.compile(r"^[a-z]{3,}(?:er|est|ly|ing|ed)$")
+
+
 def typo_reading(text: Any, vocabulary: Any = frozenset(),
                  term_of: Any = None) -> Tuple[str, List[Dict[str, str]]]:
     """⭐⭐ A MISSPELT LIBRARY NAME IS READ AS THE NAME ("demarkr 14" was asked about, T019). Each run of one to four
@@ -179,6 +185,8 @@ def typo_reading(text: Any, vocabulary: Any = frozenset(),
                 if any(w != s and (len(w) < TYPO_WORD_CHARS or len(s) < TYPO_WORD_CHARS)
                        for w, s in zip(words, spell_of[entry_id].split())):
                     continue                       # a short word is never "corrected" ("the" is not "t3")
+                if d >= 2 and n == 1 and _INFLECTED.search(wrote):
+                    continue                       # (2026-12-11) "darker" is a word, not "demarker" two edits away
                 took = (n, spell_of[entry_id], entry_id)
                 break
         if took:
