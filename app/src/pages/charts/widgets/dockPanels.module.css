@@ -786,6 +786,11 @@
 .etBars > .etBarEst { background: none; border: 1px dashed color-mix(in srgb, var(--text) 38%, transparent); border-bottom: 0; }
 .etControls { flex: 0 0 auto; display: flex; gap: 6px; padding: 2px 12px 8px; }
 .etPick { height: 26px; }
+.etExport { margin-left: auto; display: flex; gap: 4px; }
+.etExportBtn { height: 26px; padding: 0 9px; border: 1px solid var(--divider); border-radius: 6px;
+  background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.etExportBtn:hover { color: var(--text); }
+.etExportBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
 
 /* ── the table ───────────────────────────────────────────────────────────── */
 .etTable {

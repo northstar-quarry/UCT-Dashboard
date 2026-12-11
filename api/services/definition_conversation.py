@@ -17139,8 +17139,14 @@ def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
     return bool((said & names) - bench) and not (said & bench)
 
 
+def _picture_compare(picture: Any, built: Any, chart: Any, **kw: Any) -> Any:
+    """`picture_compare.compare`, looked up at call time (one seam for tests)."""
+    from api.services import picture_compare
+    return picture_compare.compare(picture, built, chart, **kw)
+
+
 def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
-                   cancelled: Optional[threading.Event] = None, plan: Any = None) -> Any:
+                   cancelled: Optional[threading.Event] = None, plan: Any = None, compare: Any = None) -> Any:
     """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
 
     The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
@@ -17157,19 +17163,36 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         source = script.get("source") if lane == "js" else script.get("pine")
         parts = result.get("parts") or []
         missing = pp.missing_parts(parts, source)
-        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)
+        # ⭐⭐ (2026-12-10, picture round 5) BOTH SIDES OF A PAIR, a check sent with the missing parts to the one repair
+        sides = pp.symmetry_findings(source, words, plan)
+        findings = pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
+        # ⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: the build drawn next to the member's picture, made only
+        # while the repair it feeds still fits the turn
+        from api.services import picture_compare as pc
+        stopped = cancelled is not None and cancelled.is_set()
+        diff = compare(result) if callable(compare) and not stopped and another_call_fits() else None
+        findings += pc.findings(diff)
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
-            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings)}
+            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
+                                       "compared": bool(pc.findings(diff))}
             again = redo(pp.repair_note(missing, findings),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
             again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
             if isinstance(again_script, Mapping):
-                result = {**again, "parts": again.get("parts") or parts}
-                source = again_script.get("source") if lane == "js" else again_script.get("pine")
-                parts = result["parts"]
-                missing = pp.missing_parts(parts, source)
-                trace["picture_repair"]["kept"] = True
+                repaired = {**again, "parts": again.get("parts") or parts}
+                # the better of the two by the comparer's score, when there is room to compare the repair too
+                first_score = diff.get("score") if isinstance(diff, Mapping) else None
+                second = compare(repaired) if callable(compare) and first_score is not None else None
+                second_score = second.get("score") if isinstance(second, Mapping) else None
+                if second_score is not None and second_score < first_score:
+                    trace["picture_repair"]["kept"] = False
+                else:
+                    result = repaired
+                    source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                    parts = result["parts"]
+                    missing = pp.missing_parts(parts, source)
+                    trace["picture_repair"]["kept"] = True
         left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
         if not left:
             return result
@@ -17298,6 +17321,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # the picture turn's formula call leaves a script call's room (`_PICTURE_FORMULA`)
         plain_formula, plain_script, plain_js = formula_turn, script, js
 
+        def compare(built: Any) -> Any:
+            """⭐⭐ (round 5) this build rendered on the chart's bars beside the member's picture (`picture_compare`)"""
+            return _picture_compare(picture, built, chart, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace)
+
         def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
             token = _PICTURE_FORMULA.set(True)
             try:
@@ -17312,14 +17339,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return picture_review(out, words, lambda note, prior: sc.script_turn(
                 note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                 contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
-                trace=trace, cancelled=cancelled, plan=picture.get("plan"))
+                trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare)
 
         def js(refused_js=None, keep=None, words=words, prior=js_prior):
             out = plain_js(refused_js, keep, words, prior)
             if refused_js is not None or prior is not None:
                 return out
             return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
-                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"))
+                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
