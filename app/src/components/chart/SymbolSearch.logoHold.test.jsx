@@ -47,7 +47,7 @@ describe('SymbolSearch result logos wait for the text to hold', () => {
     await wait(5)
     expect(seen.length, 'NON-VACUITY: every key listed rows with logos').toBeGreaterThan(10)
     expect(released(), 'L1: a text typed through released logos').toEqual([])
-    await wait(LOGO_HOLD_MS + 30)
+    await wait(LOGO_HOLD_MS + 250)                      // (the search's own answer, ~150 ms on, re-lists the rows: held again)
     const list = document.querySelector('[class*=resultList]')
     const first = released()
     expect(first.length, 'L2: the rows on screen are released (tops 0-240 under 200 + 60)').toBe(7)
