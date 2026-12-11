@@ -19444,7 +19444,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             # ⭐⭐ (2026-12-10, house gallery round 3) the rule the reply states is the rule built: "green at or above 1.0"
             # over `> 1`, "all nine conditions" over a chain of eight. UCT corrects the reply in its own sentence, as the
             # Pine lane does (`reply_claims.formula_claims`, the BOUNDARY and COUNT claims every lane reads).
-            unbacked = reply_claims.formula_claims(reply, envelope)
+            if isinstance(view, Mapping) and view.get("empty"):   # (2026-12-10, drawing_set-018) nothing built before
+                cut = reply_claims.cut_carryover(reply)
+                if cut and cut != reply:
+                    reply = cut
+                    envelope = {**envelope, "reply": reply}
+            unbacked = reply_claims.formula_claims(reply, envelope, view)
             if unbacked:
                 trace["reply_claims"] = unbacked
                 reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
