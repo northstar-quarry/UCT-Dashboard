@@ -1681,7 +1681,7 @@ export function useLegacyChartBars({
     // …and while stale-but-sound CONTEXT is what is on screen (see `_staleContext`).
     || (!!bars && bars === _staleContext))
   return {
-    bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data, error, mutate, retry: mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold,

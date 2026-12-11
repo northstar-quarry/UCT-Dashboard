@@ -127,6 +127,10 @@ class FiscalCalendar:
 
     def __init__(self, year_ends, period_ends=None, source="annual_statement"):
         self.anchors = sorted({d for d in (_parse(x) for x in (year_ends or [])) if d})
+        # A "year" that ends well short of one after the last is not a year end (CRH's
+        # annual list carried 2026-09-30 after 2025-12-31, and moved every quarter by one).
+        if len(self.anchors) > 1 and (self.anchors[-1] - self.anchors[-2]).days < 340:
+            self.anchors.pop()
         self._period_ends = sorted({d for d in (_parse(x) for x in (period_ends or [])) if d})
         self.source = source
         self.is_5253 = self._detect_5253()
@@ -171,6 +175,9 @@ class FiscalCalendar:
         near_week_multiple = sum(1 for g in gaps if g in (_WEEKS52, _WEEKS53, _WEEKS52 + 7))
         if near_week_multiple and near_week_multiple >= len(gaps) / 2:
             return True
+        # 28 and 29 February are one month end, not a drift (CarMax).
+        if all(a.day == _last_day_of_month(a.year, a.month) for a in self.anchors):
+            return False
         # Day-of-month drift is the other tell (e.g. 2025-11-02 → 2026-11-01).
         days = {a.day for a in self.anchors}
         months = {a.month for a in self.anchors}
@@ -218,8 +225,10 @@ class FiscalCalendar:
         The two calendar styles need different arithmetic, and using one for the
         other is an off-by-one waiting to happen:
 
-        • 52/53-WEEK filers divide the year into four EQUAL 13-week blocks, so
-          elapsed fraction is exact. (Micron day 273 of 364 → Q3.)
+        • 52/53-WEEK filers divide the year into weeks: the quarter whose end, on
+          equal 13-week blocks, is nearest. (Micron day 273 of 364 → Q3.) Nearest,
+          because the blocks are not always equal: Albertsons' Q1 is 16 weeks, and
+          counting blocks begun called every one of its quarters the next one up.
         • MONTH-ANCHORED filers have unequal calendar quarters — Microsoft's
           FY2026 runs 92/92/90/91 days — so elapsed fraction rounds the wrong
           way at a real boundary: 274/365 × 4 = 3.003, which ceilings to Q4 for
@@ -227,10 +236,7 @@ class FiscalCalendar:
         """
         if self.is_5253:
             elapsed = (p - prev_year_end).days
-            # ceil(4·elapsed / total) in integer arithmetic — no float boundary
-            # risk at an exact quarter end (273/364 must be Q3, never Q4).
-            q = (elapsed * 4 + total - 1) // total
-            return max(1, min(4, q))
+            return 1 + min(range(4), key=lambda i: (abs(elapsed * 4 - total * (i + 1)), i))
         # The quarter whose month-anchored END is nearest the period end. Whole
         # calendar quarters off the fiscal start, so Microsoft's 92/92/90/91-day
         # quarters land exactly. ⛔ It used to COUNT completed months, which is

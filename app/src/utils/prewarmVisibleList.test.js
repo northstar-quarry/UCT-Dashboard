@@ -11,7 +11,10 @@ vi.mock('./barsIDB', () => ({
 }))
 vi.mock('../hooks/useTickerMeta', () => ({ prefetchTickerMeta: vi.fn() }))
 
-import { prewarmVisibleList, listPrewarmDisabled, _noteWarmResult } from './prefetchBars'
+let light = false
+vi.mock('../lib/lightPacks', () => ({ packsSkipped: () => light }))
+
+import { prewarmVisibleList, listPrewarmDisabled, _noteWarmResult, _packStillIngesting, _holdBackgroundWarm } from './prefetchBars'
 import { memClear } from './barsMemCache'
 
 const urlsFor = (sym) => preloadMock.mock.calls.map(c => c[0]).filter(u => u.includes(`/api/bars/${sym}`))
@@ -89,6 +92,22 @@ describe('prewarmVisibleList during a first visit (pack still ingesting)', () =>
     await vi.advanceTimersByTimeAsync(3000)
     expect(urlsFor('FV0').length).toBeGreaterThan(0)
     expect(urlsFor('FV23').length).toBeGreaterThan(0)
+  })
+
+  it('where the pack is not coming (lib/lightPacks.js): the rows on screen, and never the list behind them', async () => {
+    light = true
+    try {
+      expect(_packStillIngesting()).toBe(false)
+      expect(_holdBackgroundWarm()).toBe(false)
+      const list = Array.from({ length: 40 }, (_, i) => `LP${i}`)
+      prewarmVisibleList(list, { chartTf: '60', memTop: 24 })
+      await vi.advanceTimersByTimeAsync(5000)
+      for (const s of ['LP0', 'LP23']) expect(new Set(urlsFor(s).map(u => new URL(u, 'http://x').searchParams.get('tf')))).toEqual(new Set(['60', 'D']))
+      expect(urlsFor('LP24')).toEqual([])
+      expect(urlsFor('LP39')).toEqual([])
+      _noteWarmResult({ error: 'warming' })
+      expect(_holdBackgroundWarm(), 'a busy server still holds it').toBe(true)
+    } finally { light = false }
   })
 
   it('CONTROL: rows below the visible window still wait for the pack', async () => {

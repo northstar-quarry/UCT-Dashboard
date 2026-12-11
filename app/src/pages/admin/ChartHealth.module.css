@@ -1,191 +1,202 @@
+/* Chart health — UCT Signature (docs/uct-signature-style.md). The admin frame (components/admin/AdminSubpage) owns the
+   column, the padding and the breadcrumb; this sheet styles only the inside: --set-card sections with hairline rows,
+   near-white text in two greys, sentence case. No gold: nothing on this page is a current or chosen item. */
+
 .page {
-  padding: 24px 28px 40px;
-  max-width: 1200px;
-  color: var(--text);
+  color: var(--set-text);
+  font-family: var(--font-sans);
 }
 
 .heading {
   font-size: 19px;
   font-weight: 700;
-  color: var(--text-heading);
-  letter-spacing: 0.2px;
-  margin: 0 0 20px 0;
+  color: var(--set-bright);
+  margin: 0 0 16px;
 }
 
 .subheading {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-heading);
-  letter-spacing: 0.5px;
-  margin: 0 0 16px 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--set-bright);
+  margin: 0 0 4px;
 }
 
 .sectionHeading {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin: 20px 0 8px 0;
+  font-size: 11.5px;
   font-weight: 600;
+  color: var(--set-rest);
+  margin: 18px 0 6px;
 }
 
 .summary {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin-bottom: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
 .metric {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg, 8px);
-  padding: 16px 18px;
+  background: var(--set-card);
+  border-radius: 9px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .label {
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
 
 .value {
-  font-size: 28px;
-  font-weight: 600;
-  color: var(--text-heading);
-  margin-top: 4px;
+  font-size: 24px;
+  font-weight: 650;
+  color: var(--set-bright);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .actions {
   display: flex;
-  gap: 12px;
-  margin-bottom: 24px;
+  gap: 8px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 
+/* The audit buttons: soft pills, the first one a step brighter (the page's one primary action). */
 .actions button {
-  background: var(--ut-gold);
-  color: var(--bg);
-  border: none;
-  padding: 10px 18px;
-  border-radius: var(--radius-md, 6px);
-  font-weight: 600;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--set-soft);
+  color: var(--set-text);
+  font: 600 12.5px var(--font-sans);
   cursor: pointer;
-  font-family: inherit;
-  font-size: 13px;
-  letter-spacing: 0.3px;
-  transition: opacity 0.15s, box-shadow 0.15s;
+  transition: background .14s, color .14s;
 }
+.actions button:first-child { background: var(--set-soft-top); color: var(--set-bright); }
+.actions button:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.actions button:first-child:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.actions button:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.actions button:disabled { opacity: .45; cursor: default; }
 
-.actions button:hover:not(:disabled) {
-  box-shadow: 0 0 0 1px var(--ut-gold-glow);
+.reportCard,
+.livenessSection {
+  background: var(--set-card);
+  border-radius: 9px;
+  padding: 16px 18px;
+  min-width: 0;
 }
-
-.actions button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.reportCard {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg, 8px);
-  padding: 20px;
-}
+.livenessSection { margin-top: 12px; }
 
 .kv {
   display: grid;
-  grid-template-columns: 200px 1fr;
-  gap: 8px 16px;
-  margin-bottom: 20px;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 0 16px;
+  margin: 8px 0 4px;
   font-size: 13px;
-  color: var(--text-bright);
+  color: var(--set-text);
 }
+.kv > div {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--set-line);
+  overflow-wrap: anywhere;
+}
+.kv > div:nth-child(odd) { color: var(--set-dim); }
+.kv > div:nth-last-child(-n + 2) { border-bottom: 0; }
 
 .table {
   width: 100%;
   border-collapse: collapse;
-  margin-top: 8px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .table th,
 .table td {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--set-line);
   text-align: left;
   font-size: 13px;
-  color: var(--text);
+  color: var(--set-text);
 }
+.table th:first-child,
+.table td:first-child { padding-left: 0; }
+.table tbody tr:last-child td { border-bottom: 0; }
 
 .table th {
-  color: var(--text-muted);
-  font-weight: 500;
-  font-size: 11px;
+  color: var(--set-faint);
+  font-weight: 600;
+  font-size: 11.5px;
 }
 
 .error {
-  background: var(--loss-bg);
-  border: 1px solid var(--loss-border);
-  color: var(--loss);
-  padding: 12px 14px;
-  border-radius: var(--radius-md, 6px);
-  margin-bottom: 16px;
+  background: var(--set-bad-soft);
+  color: var(--set-bad);
+  padding: 10px 12px;
+  border-radius: 7px;
+  margin: 0 0 12px;
   font-size: 13px;
-}
-
-.livenessSection {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg, 8px);
-  padding: 20px;
-  margin-top: 24px;
 }
 
 .muted {
-  color: var(--text-muted);
-  font-size: 13px;
-  margin: 4px 0 12px 0;
+  color: var(--set-faint);
+  font-size: 12.5px;
+  margin: 2px 0 10px;
 }
 
 .staleRow td {
-  color: var(--loss);
+  color: var(--set-bad);
 }
 
 .provForm {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  margin: 12px 0;
+  margin: 10px 0;
 }
 .provForm input,
-.provForm select,
-.provForm button {
-  background: var(--bg-elevated, #1f1f1f);
-  color: var(--text, #e5e5e5);
-  border: 1px solid var(--border, #2a2a2a);
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
+.provForm select {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0 10px;
+  background: var(--set-well);
+  color: var(--set-text);
+  border: 1px solid var(--set-edge);
+  border-radius: 7px;
+  font: 500 13px var(--font-sans);
 }
+.provForm input:focus-visible,
+.provForm select:focus-visible { outline: none; border-color: var(--set-ring); }
 .provForm button {
-  background: var(--ut-gold, #dcbb5e);
-  color: var(--bg);
-  border: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--set-soft-top);
+  color: var(--set-bright);
+  font: 600 12.5px var(--font-sans);
   cursor: pointer;
-  font-weight: 600;
 }
+.provForm button:hover { background: var(--set-soft-top-hi); }
+.provForm button:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 .heatmap {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   gap: 6px;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 .qualityCell {
   padding: 8px;
-  border-radius: var(--radius-sm);
+  border-radius: 7px;
   text-align: center;
-  color: var(--text-bright);
-  font-size: 11px;
+  color: var(--set-text);
+  font-size: 11.5px;
   min-height: 50px;
   display: flex;
   flex-direction: column;
@@ -195,14 +206,24 @@
 .qualityScore {
   font-size: 16px;
   font-weight: 700;
+  color: var(--set-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1024px) {
+  .actions button,
+  .provForm input,
+  .provForm select,
+  .provForm button { min-height: var(--tap-min); }
 }
 
 /* Phone: the three numbers stack, the button row wraps, and the wide tables (recent alerts, source health)
    scroll sideways instead of crushing each column to one word per line. */
 @media (max-width: 640px) {
-  .page { padding: 12px 14px 96px; }
   .summary { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(0, 1fr) auto; }
   .table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .table th, .table td { white-space: nowrap; }
+  .actions button, .provForm button { flex: 1 1 auto; }
+  .provForm input, .provForm select { flex: 1 1 140px; font-size: 16px; }
 }
