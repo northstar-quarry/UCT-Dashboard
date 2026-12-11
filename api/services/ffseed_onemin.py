@@ -965,7 +965,8 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 fetch: Callable[[str, date, date], list] = None,
                 store: Callable[[str, list, float], int] = None,
                 n_workers: Optional[int] = None, deadline: Optional[float] = None,
-                clock: Callable[[], float] = time.monotonic, per_min: Optional[float] = None) -> dict:
+                clock: Callable[[], float] = time.monotonic, per_min: Optional[float] = None,
+                basis_differs: Callable[[str, str, list], bool] = None) -> dict:
     """ONE read per universe symbol of the REACH_SESSIONS sessions ending at `asof`; only its post-market rows are
     written (`post_market_rows`). Symbols done are kept across runs (a run past its deadline leaves the rest for the
     next one, a failed symbol is asked again by it); `complete` once a run asked every symbol left. Never raises for a
@@ -986,10 +987,13 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
     t0 = clock()
     stop_at = t0 + (deadline if deadline is not None else deadline_s())
     stats = {"asof": asof.isoformat(), "from": frm.isoformat(), "symbols": len(syms), "todo": len(todo),
-             "fetched": 0, "rows": 0, "failed": 0, "not_reached": 0, "secs": 0.0}
+             "fetched": 0, "rows": 0, "failed": 0, "basis": 0, "not_reached": 0, "secs": 0.0}
     lock = threading.Lock()
     pace = Pacer(eth_per_min() if per_min is None else per_min)
     oldest: dict = {}
+    if basis_differs is None:
+        from api.services import ffseed_intraday
+        basis_differs = ffseed_intraday._basis_differs
 
     def one(sym):
         if clock() > stop_at:
@@ -999,7 +1003,15 @@ def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
         try:
             pace.take()
             checked = time.time()
-            rows = post_market_rows(fetch(sym, frm, asof))
+            answer = fetch(sym, frm, asof)
+            if basis_differs(sym, "1", answer):
+                # (2026-12-11) another price basis than the stored tail (a split the store has not applied yet): five
+                # sessions of post-market on the vendor's scale beside the store's would put a cliff in the series
+                with lock:
+                    stats["basis"] += 1
+                    done.add(str(sym).upper())
+                return
+            rows = post_market_rows(answer)
             n = store(sym, rows, checked) if rows else 0
             with lock:
                 stats["fetched"] += 1

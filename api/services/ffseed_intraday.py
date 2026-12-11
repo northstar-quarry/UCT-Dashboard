@@ -1327,6 +1327,187 @@ def status(asof: date) -> dict:
     return {"enabled": enabled(), "asof": led["asof"], "proved": {tf: len(v) for tf, v in led["tfs"].items()}}
 
 
+# --------------------------------------------------------------------------------------------
+# THE EXTENDED PACKS' POST-MARKET CATCH-UP (once, 2026-12-11)
+# --------------------------------------------------------------------------------------------
+# The extended-hours packs (`ffseed_eth`) read this store's 5m / 15m (and the 30m / 60m derived from the 15m) back
+# `ffseed_eth.depth()` rows a symbol, and the 60m is the hourly resample of the 15m: 1,000 extended hours reach ~63
+# sessions back. The nightly pass writes only the as-of session (and the days back to the stored tail), so a post-market
+# the store caught short in an older session (a daytime read, a pass from before the quiet-gap rule, the half day's
+# 13:00-17:00) stays short in every pack until it ages out: measured 2026-12-11, KKR 12-10 17:00 with 599 shares against
+# 20,295, DLR 5m 16:30 missing, TLT / UBER 12-08 16:00, ENSG 11-27 13:00 (the half day). `ffseed_onemin.eth_catchup`
+# re-reads the 1m only, five sessions back; it never touches these series.
+# ONCE, for the extended packs' own symbols (`ffseed_eth.universe`): per symbol ONE 15m read over the window the 60m
+# pack needs and ONE 5m read over the 5m pack's, only the post-market rows written (`onemin.post_market_rows`), the
+# 30m / 60m post-market buckets re-derived from the stored 15m (the serve path's one derivation, `_derive`). A symbol
+# whose answer is on another price basis than its stored tail (a split the store has not applied yet, `same_basis`) is
+# skipped and counted. Paced as the 1m catch-up (`onemin.eth_per_min`, 150/min), resumable (the symbols done are kept in
+# <DATA_DIR>/ffseed_eth_catchup.json), bounded by `deadline_s` per run. It runs only after the session's extended packs
+# are published (`eth_catchup_due`): its writes void that night's proofs, and the next nightly pass proves them again.
+# COST: 2 provider reads a symbol, 3,000 for the 1,500 default symbols (about 20 minutes at 150/min); at most ~1,350
+# post-market rows a symbol (64 sessions x 16 at 15m + 8 x 48 at 5m, before the derived 30m / 60m), about 2M rows
+# written once for a universe that prints in every post-market minute, far fewer in practice.
+# Off: `FFSEED_ETH_CATCHUP=0`.
+
+_ETH_CATCHUP_FILE = "ffseed_eth_catchup.json"
+#: extended-session bars of a full day at a timeframe (04:00 to 20:00): what one session holds of a pack's rows
+_ETH_PER_SESSION = {"5": 192, "15": 64, "60": 16}
+
+
+def eth_catchup_enabled() -> bool:
+    return os.environ.get("FFSEED_ETH_CATCHUP", "1").strip() != "0"
+
+
+def eth_catchup_sessions(tf: str, rows: Optional[int] = None) -> int:
+    """Sessions back the catch-up reads at provider timeframe `tf`: what the extended pack's `rows` (default its depth)
+    reach, plus two (a half day holds fewer). The 15m serves the 60m pack, so it reaches the 60m's window."""
+    from api.services import ffseed_eth
+    n = int(ffseed_eth.depth() if rows is None else rows)
+    per = _ETH_PER_SESSION["60" if tf == "15" else tf]
+    return -(-n // per) + 2
+
+
+def _eth_catchup_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _ETH_CATCHUP_FILE)
+
+
+def load_eth_catchup() -> dict:
+    try:
+        with open(_eth_catchup_path(), encoding="ascii") as f:
+            st = json.load(f)
+        if isinstance(st, dict) and st.get("v") == 1 and isinstance(st.get("done"), list):
+            return st
+    except Exception:  # noqa: BLE001
+        pass
+    return {"v": 1, "asof": None, "done": [], "complete": False}
+
+
+def save_eth_catchup(st: dict) -> None:
+    try:
+        tmp = _eth_catchup_path() + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            json.dump(st, f, sort_keys=True, separators=(",", ":"))
+        os.replace(tmp, _eth_catchup_path())
+    except Exception:  # noqa: BLE001
+        log.warning("[ffseed-intraday] could not write the extended packs' catch-up state")
+
+
+def _eth_published_asof() -> Optional[str]:
+    """The as-of session of the published extended packs, or None."""
+    try:
+        from api.services import ffseed_eth
+        held = ffseed_eth._held()
+        return str((held or {}).get("asof") or "") or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def eth_catchup_due(now: Optional[datetime] = None, *, published: Callable[[], Optional[str]] = None) -> Optional[date]:
+    """The newest session of the catch-up's window when a run is due now, else None: on, the extended packs on and not
+    complete, outside the hours the seed loop has other work (a trading day's 04:00 to the build), and only once the
+    newest closed session's extended packs are published (the catch-up's writes void that night's proofs)."""
+    from api.services import ffseed_eth
+    if not (eth_catchup_enabled() and ffseed_eth.enabled()):
+        return None
+    now = now or datetime.now(ffseed.ET)
+    st = load_eth_catchup()
+    if st.get("complete"):
+        return None
+    m = now.hour * 60 + now.minute
+    if ffseed.is_trading_day(now.date()) and 4 * 60 <= m < ffseed.BUILD_AFTER_MIN:
+        return None
+    asof = ffseed.last_closed_session(now, after_min=ffseed.BUILD_AFTER_MIN)
+    held = (published or _eth_published_asof)()
+    if not held or held < asof.isoformat():
+        return None
+    return date.fromisoformat(st["asof"]) if st.get("asof") else asof
+
+
+def _basis_differs(sym: str, tf: str, rows: list) -> bool:
+    """The answer opens the stored tail's buckets elsewhere: another price basis (`same_basis` is False)."""
+    if not rows:
+        return False
+    try:
+        from api.services import bars_sqlite
+        newest = max(int(b["t"]) for b in rows)
+        tail = bars_sqlite.get_bars_before(sym, tf, SEAM_BARS, newest)
+    except Exception:  # noqa: BLE001 - an unreadable tail proves no other basis (the nightly pass's own rule)
+        return False
+    stored = [{"t": int(r[0]), "o": float(r[1])} for r in tail] if tail else None
+    return same_basis(stored, rows) is False
+
+
+def eth_catchup(asof: date, symbols: Optional[Iterable[str]] = None, *,
+                fetch: Callable[[str, str, date, date], list] = None,
+                store: Callable[[str, str, list, float], int] = None,
+                derive: Callable[[str, str, int], list] = None,
+                basis_differs: Callable[[str, str, list], bool] = None,
+                n_workers: Optional[int] = None, deadline: Optional[float] = None,
+                clock: Callable[[], float] = time.monotonic, per_min: Optional[float] = None) -> dict:
+    """See THE EXTENDED PACKS' POST-MARKET CATCH-UP above. Never raises for a symbol."""
+    from api.services import ffseed_eth
+    fetch = fetch or _fetch
+    store = store or _store
+    derive = derive or _derive
+    basis_differs = basis_differs or _basis_differs
+    st = load_eth_catchup()
+    if st.get("asof") != asof.isoformat():
+        st = {"v": 1, "asof": asof.isoformat(), "done": [], "complete": False}
+    done = set(st["done"])
+    syms = list(symbols) if symbols is not None else ffseed_eth.universe(asof)
+    todo = [x for x in syms if str(x).upper() not in done]
+    frm = {tf: onemin.sessions_back(asof, eth_catchup_sessions(tf)) for tf in ("15", "5")}
+    t0 = clock()
+    stop_at = t0 + (deadline if deadline is not None else deadline_s())
+    stats = {"asof": asof.isoformat(), "from": {k: v.isoformat() for k, v in frm.items()}, "symbols": len(syms),
+             "todo": len(todo), "fetched": 0, "rows": {"5": 0, "15": 0, "30": 0, "60": 0}, "basis": 0, "failed": 0,
+             "not_reached": 0, "secs": 0.0}
+    lock = threading.Lock()
+    pace = onemin.Pacer(onemin.eth_per_min() if per_min is None else per_min)
+
+    def one(sym):
+        if clock() > stop_at:
+            with lock:
+                stats["not_reached"] += 1
+            return
+        try:
+            wrote: Dict[str, int] = {}
+            for tf in ("15", "5"):
+                pace.take()
+                checked = time.time()
+                answer = fetch(sym, tf, frm[tf], asof)
+                if basis_differs(sym, tf, answer):
+                    with lock:
+                        stats["basis"] += 1
+                        done.add(str(sym).upper())         # left as stored, counted: never two bases in a series
+                    return
+                rows = onemin.post_market_rows(answer)
+                wrote[tf] = store(sym, tf, rows, checked) if rows else 0
+                if tf == "15" and rows:
+                    first = min(int(b["t"]) for b in rows)
+                    for d_tf in ("30", "60"):
+                        drows = onemin.post_market_rows(derive(sym, d_tf, first))
+                        wrote[d_tf] = store(sym, d_tf, drows, checked) if drows else 0
+            with lock:
+                stats["fetched"] += 1
+                for k, v in wrote.items():
+                    stats["rows"][k] += int(v or 0)
+                done.add(str(sym).upper())
+        except Exception as e:  # noqa: BLE001 - one symbol never stops the run; it is asked again next run
+            log.info("[ffseed-intraday] eth catch-up %s failed: %s", sym, type(e).__name__)
+            with lock:
+                stats["failed"] += 1
+
+    with ThreadPoolExecutor(max_workers=n_workers or workers(), thread_name_prefix="ffseed-eth-catchup") as ex:
+        list(ex.map(one, todo))
+    st["done"] = sorted(done)
+    st["complete"] = not stats["not_reached"]        # every symbol asked once (a failure is logged, not chased)
+    save_eth_catchup(st)
+    stats["complete"] = st["complete"]
+    stats["secs"] = round(clock() - t0, 1)
+    log.info("[ffseed-intraday] extended packs' post-market catch-up %s", stats)
+    return stats
+
 __all__: List[str] = ["complete_session", "known_complete", "run_pass", "enabled", "tf_roles", "settled_at",
                       "gap_end", "cannot_run", "later_trade", "last_bar_of_day", "first_day", "load_ledger",
                       "save_ledger", "status", "quiet_day", "thin_day", "absent_enabled", "load_absent",
