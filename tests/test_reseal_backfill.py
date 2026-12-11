@@ -1265,6 +1265,16 @@ def test_a_trim_before_the_oldest_row_is_not_subtracted_twice(rbenv):
     assert _left(sq) == [5] and rb.changes_held() == 1
 
 
+@pytest.mark.parametrize("batch", [1, 2, 3, 4, 2000])
+def test_the_log_is_never_said_to_hold_less_than_it_does(rbenv, batch):
+    """The oldest rows are the trimmed ones: they are outside the span already."""
+    sq, _v = rbenv
+    _log_rows(sq, [("pm-reheal", True, 20), ("pm-reheal", True, 20), ("reseal", True, 20), ("pm-reheal", True, 20),
+                   ("reseal", True, 1)])
+    assert rb.trim_reason("pm-reheal", time.time() - 7 * 86400, batch=batch) == 3
+    assert _left(sq) == [2, 4] and rb.changes_held() >= 2
+
+
 def test_the_newest_row_stays_so_no_id_comes_back(rbenv):
     sq, _v = rbenv
     _log_rows(sq, [("reseal", True, 30), ("pm-reheal", True, 20), ("pm-reheal", True, 20)])
