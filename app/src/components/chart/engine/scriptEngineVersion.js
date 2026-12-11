@@ -484,6 +484,13 @@
  *  holds at one offset 1970-2100: Asia/Tokyo, Asia/Kolkata); `syminfo.type` settles by the symbol's class from Q-RS4 rows
  *  (Stock -> "stock", ETF -> "fund"; any other class refused by name); `session.isfirstbar` is the `sessionfirst` column
  *  (Q-BI-SFB, SPY 5 extended and SPY 1D graded every bar). Scripts that refused these now translate. */
+/** NUMBER PENDING = (feat/lower-tf-1-30) TWO CAPTURED WALLS WIRED. (1) LOWER-TF "1" AND "30" BELOW A DAILY CHART ARE
+ *  WITNESSED (vw-lower-tf-1-30-spy-1d-2026-10-02; `LOWER_TF_CODE_WITNESS`): M02/M03 641 bars compared, M04/M05 23, every
+ *  bar equal, the rest withheld by name. Where the store's window is unmeasured the read still refuses as
+ *  `lower-tf:store-unmeasured` (that data ruling stays OFF). (2) W6-E1 — AN `na` ENUM VALUE ON THE RUNTIME LANE
+ *  (vw-w6-enum-spy-1d-2026-11-16): `E m = na` keeps its written enum type, `na(m)` and `m == E.a` read it, and
+ *  `str.tostring(m)` is the field's title, else its name ("" for na), every bar. Rails: vendorHarness.lowerTf130.test.js,
+ *  vendorHarness.w6EnumE1.test.js. */
 /** NUMBER PENDING = (fix/ftd-other-symbol-window) A WINDOWED `ta.*` OVER ANOTHER SYMBOL'S REQUEST IS READ ON EVERY BAR on
  *  the runtime lane: `l = request.security("SPY", …, low)` then `ta.lowest(l, 20)` was sent to the columnar route, whose
  *  `sym` read has no other-symbol supply there, so it was `na` on every bar and every `var` state built on it never moved
