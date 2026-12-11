@@ -58,7 +58,8 @@ const clean = (col) => Array.from(col, (v) => (typeof v === 'number' && !Number.
 
 describe('the Pine door reads the two regular-session names', () => {
   it('maps them onto declared clock leaves, and nothing else under session.', () => {
-    expect(BUILTIN_SESSION_ALIAS).toEqual({ 'session.isfirstbar_regular': 'regularfirst', 'session.ismarket': 'regularhours' })
+    expect(BUILTIN_SESSION_ALIAS).toEqual({ 'session.isfirstbar_regular': 'regularfirst', 'session.ismarket': 'regularhours',
+      'session.isfirstbar': 'sessionfirst' }) // session-isfirstbar: sessionIsFirstBar.test.js grades it
     for (const leaf of Object.values(BUILTIN_SESSION_ALIAS)) expect(TABLE.clock).toHaveProperty(leaf)
   })
 
@@ -70,7 +71,7 @@ describe('the Pine door reads the two regular-session names', () => {
   })
 
   it('⛔ the session names that need the chart\'s own session setting stay refused by name', () => {
-    for (const name of ['session.isfirstbar', 'session.ispremarket', 'session.ispostmarket']) {
+    for (const name of ['session.islastbar', 'session.ispremarket', 'session.ispostmarket']) {
       const out = translatePine(`//@version=6\nindicator("x")\nplot(${name} ? 1 : 0)\n`)
       expect(out.ok, name).toBe(false)
       expect(out.outputs[0].refusal, name).toMatchObject({ guard: 'pine:builtin', token: name })
