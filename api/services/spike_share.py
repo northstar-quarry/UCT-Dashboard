@@ -369,14 +369,17 @@ def _plan(sym: str, rows_by_tf: dict, st: dict) -> Tuple[Dict[str, set], Dict[st
     """({tf: keys taken}, {tf: rows to write}) of one ticker's published rows over THIS store's bars: the high / low only,
     over our open, close and volume, where the two agree on open and close (else counted `basis`); never a bar this
     store does not hold (`skipped`)."""
-    from api.services import bars_sqlite
+    from api.services import bars_corrections, bars_sqlite
     taken: Dict[str, set] = {}
     writes: Dict[str, list] = {}
     for tf, rows in (rows_by_tf or {}).items():
         ts = [int(r[0]) for r in rows]
         if not ts:
             continue
-        held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
+        # (read-modify-write: our open, close and volume are written back) the rows AS STORED, never a correction
+        # the store's read door would lay over them (tests/test_bars_store_door.py RAW_REQUIRED)
+        with bars_corrections.raw_reads():
+            held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
         for r in rows:
             h0 = held.get(int(r[0]))
             if h0 is None or None in h0[1:5]:
