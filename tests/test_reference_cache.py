@@ -61,7 +61,7 @@ def test_delisted_is_kept_for_both_answers_over_http(monkeypatch):
     client = TestClient(app)
     gone, live = client.get("/api/delisted/OLDCO"), client.get("/api/delisted/NVDA")
     assert gone.json()["delisted"] is True and live.json() == {"ticker": "NVDA", "delisted": False}
-    assert _cc(gone) == _cc(live) == "private, max-age=%d" % rc.DELISTED_S
+    assert _cc(gone) == _cc(live) == "private, max-age=%d, stale-while-revalidate=%d" % (rc.DELISTED_S, rc.DELISTED_EDGE_STALE_S)
 
 
 def test_delisted_refused_without_a_plan_is_not_kept():
@@ -78,7 +78,7 @@ def test_single_stock_etfs_kept_when_on_and_never_when_switched_off(monkeypatch)
     monkeypatch.setattr(ssetf_router.ss, "lookup", lambda s: {"symbol": s, "long": ["NVDL"]})
     r = Response()
     assert ssetf_router.ssetf_lookup("NVDA", response=r, user={})["long"] == ["NVDL"]
-    assert _cc(r) == "private, max-age=%d" % rc.SINGLE_STOCK_ETFS_S
+    assert _cc(r) == "private, max-age=%d, stale-while-revalidate=%d" % (rc.SINGLE_STOCK_ETFS_S, rc.SINGLE_STOCK_ETFS_EDGE_STALE_S)
     monkeypatch.setattr(ssetf_router.ss, "_enabled", lambda: False)
     r = Response()
     ssetf_router.ssetf_lookup("NVDA", response=r, user={})
@@ -89,7 +89,7 @@ def test_ticker_meta_kept_only_when_it_names_the_company(monkeypatch):
     monkeypatch.setattr(meta_router, "get_ticker_meta", lambda t: {"name": "NVIDIA", "sector": "Tech", "industry": "Semis"})
     r = Response()
     meta_router.ticker_meta("nvda", response=r)
-    assert _cc(r) == "private, max-age=%d" % rc.TICKER_META_S
+    assert _cc(r) == "private, max-age=%d, stale-while-revalidate=%d" % (rc.TICKER_META_S, rc.TICKER_META_EDGE_STALE_S)
 
     monkeypatch.setattr(meta_router, "get_ticker_meta", lambda t: {"name": None, "sector": None, "industry": None})
     r = Response()
@@ -110,7 +110,7 @@ def test_ticker_ipo_kept_only_when_the_first_trade_day_is_final(monkeypatch):
                                                                 "history_from_first_trade": True})
     r = Response()
     meta_router.ticker_ipo("nvda", response=r)
-    assert _cc(r) == "private, max-age=%d" % rc.TICKER_IPO_FINAL_S
+    assert _cc(r) == "private, max-age=%d, stale-while-revalidate=%d" % (rc.TICKER_IPO_FINAL_S, rc.TICKER_IPO_EDGE_STALE_S)
 
     monkeypatch.setattr(meta_router, "get_ipo_date", lambda t: {"symbol": t, "list_date": "1999-01-22",
                                                                 "first_trade_date": "1999-01-22", "first_trade_final": False})
@@ -131,7 +131,7 @@ def test_chart_markers_kept_only_when_a_history_was_built(monkeypatch):
     monkeypatch.setattr(ee, "get_chart_markers", lambda t: {"earnings": [{"date": "2999-01-01"}], "splits": [], "dividends": []})
     r = Response()
     assert earnings_router.chart_markers_endpoint("nvda", days=730, response=r)["earnings"]
-    assert _cc(r) == "private, max-age=%d" % rc.CHART_MARKERS_S
+    assert _cc(r) == "private, max-age=%d, stale-while-revalidate=%d" % (rc.CHART_MARKERS_S, rc.CHART_MARKERS_EDGE_STALE_S)
 
     monkeypatch.setattr(ee, "get_chart_markers", lambda t: {})
     r = Response()
@@ -156,3 +156,21 @@ def test_ticker_ipo_final_without_the_history_fact_is_not_kept_and_is_the_leader
     r = Response()
     assert meta_router.ticker_ipo_follower("FHB", response=r) == new
     assert "max-age=%d" % rc.TICKER_IPO_FINAL_S in r.headers.get("cache-control")
+
+
+# ── the edge's stale window (2026-12-11, edge/bars-edge-router/reference.js) ───────────────────────────────────────
+
+def test_allow_asks_the_edge_for_a_stale_window_only_when_given_one():
+    r = Response()
+    rc.allow(r, 300, 600)
+    assert _cc(r) == "private, max-age=300, stale-while-revalidate=600"
+    r = Response()
+    rc.allow(r, 300, 0)
+    assert _cc(r) == "private, max-age=300"
+
+
+def test_the_switch_also_drops_the_stale_window(monkeypatch):
+    monkeypatch.setenv(rc.SWITCH, "0")
+    r = Response()
+    rc.allow(r, 300, 600)
+    assert _cc(r) is None

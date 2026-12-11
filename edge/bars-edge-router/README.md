@@ -125,6 +125,33 @@ the full `max-age` again on every hit, up to 2x).
 member's second `/api/delisted/LEH` shows `X-Ref-Edge: hit`; a comped or anonymous read shows `X-Ref-Edge: origin` and
 the origin's own 402/401. **Undo:** `npx wrangler@4.166.0 rollback <previous version id>` (the routes go with it).
 
+**Bounded stale-while-revalidate (2026-12-11).** Measured 24 h to 2026-12-11 18:20Z: 67-74% of this cache's lookups found an
+EXPIRED copy (meta and the snapshot live 300 s). The origin now opts each route in with `stale-while-revalidate=S` in its
+Cache-Control (`reference_cache.allow(response, seconds, edge_stale)`); the copy is stored for its fresh time F plus
+min(S, the route's `staleCapS`), with its fill time (`x-ref-stored-at`) and F (`x-ref-fresh-s`). Within F: a hit, as above.
+Past F, inside F + S: served at once (`X-Ref-Edge: stale`) with `Cache-Control: private, max-age=0` (⛔ a stale copy NEVER
+gets a positive browser lifetime), while ONE background refresh per key per isolate (`waitUntil`) asks the origin with
+this entitled member's session and stores the new copy. Past F + S: a miss. Only a read that may meet the fresh copy
+(same entitlement, same gate class, same `/__ref-gate/paid/` key) may meet the stale one, and only it starts a refresh.
+The directive is for this edge only: it is removed from every answer the Worker hands a browser. A copy stored before
+this change (no `x-ref-fresh-s`) is a hit until the Cache API drops it, as before.
+
+| Route | Origin stale window (reference_cache `*_EDGE_STALE_S`) | Worker `staleCapS` |
+| --- | --- | --- |
+| `/api/ticker-meta/` | 300 | 600 |
+| `/api/research/snapshot/` | 300 | 600 |
+| `/api/single-stock-etfs/` | 600 | 900 |
+| `/api/chart/markers/` | 43200 | 43200 |
+| `/api/delisted/` | 86400 | 86400 |
+| `/api/ticker-ipo/` | 604800 | 604800 |
+
+**Turn-on order (owner): WORKER FIRST.** (1) `npx wrangler@4.166.0 deploy` from here: with no origin opt-in every window is
+0, so nothing changes. (2) Deploy web (the origin starts asking for the windows). ⛔ Not the other way round: the previous
+Worker passes the origin's Cache-Control through on a miss, so browsers would see `stale-while-revalidate` too. Verify: a
+member's read of `/api/ticker-meta/NVDA` more than 300 s after the last one shows `X-Ref-Edge: stale` and
+`cache-control: private, max-age=0`, the next shows `hit`. **Undo, in this order:** revert web (or set
+`REFERENCE_CACHE_ENABLED=0`, which drops every reference header), then `npx wrangler@4.166.0 rollback <previous version id>`.
+
 **Rails:** `reference.test.mjs` (node --test; the routed-Worker case needs worker.js to load, which on a box
 without Vite-style extensionless resolution it skips and says so), `tests/test_edge_reference_reads.py`,
 `tests/test_chart_edge_token.py`.

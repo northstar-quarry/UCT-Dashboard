@@ -300,3 +300,215 @@ test("through the routed Worker: a gated read meets the copy only with a SIGNED 
     globalThis.caches = realCaches;
   }
 });
+
+// ── BOUNDED STALE-WHILE-REVALIDATE (2026-12-11) ─────────────────────────────────────────────────────────────────────
+// 67-74% of this cache's lookups found an expired copy. The origin opts a route in with `stale-while-revalidate=S`; the
+// copy then lives F + min(S, staleCapS) and, past F, is served stale (browser max-age=0) while one refresh runs.
+
+/** An origin whose answer can be changed between reads; it counts its calls. */
+function liveOrigin({ cc = "private, max-age=300, stale-while-revalidate=300", body = '{"v":1}', status = 200 } = {}) {
+  const o = { calls: 0, cc, body, status };
+  o.fetchImpl = async (req, init) => {
+    o.calls += 1;
+    return new Response(o.body, { status: o.status, headers: { "content-type": "application/json", "cache-control": o.cc } });
+  };
+  return o;
+}
+
+function clock(t0 = 1_800_000_000_000) {
+  const c = { t: t0 };
+  c.now = () => c.t;
+  c.advance = (s) => { c.t += s * 1000; };
+  return c;
+}
+
+function bg() {
+  const jobs = [];
+  return { jobs, waitUntil: (p) => { jobs.push(p); }, settle: () => Promise.all(jobs.splice(0)) };
+}
+
+test("stale: the copy lives its fresh time plus min(origin's stale window, the route's staleCapS)", async () => {
+  for (const r of REFERENCE_ROUTES) {
+    assert.ok(Number.isInteger(r.staleCapS) && r.staleCapS > 0, r.prefix);
+    for (const asked of [60, 10_000_000]) {
+      const cache = memCache();
+      const o = liveOrigin({ cc: `private, max-age=300, stale-while-revalidate=${asked}` });
+      await handleReference(new Request(`https://uctintelligence.com${r.prefix}ACME`), { ...PAID, cache, fetchImpl: o.fetchImpl });
+      const stored = [...cache.m.values()][0];
+      const fresh = Math.min(300, r.capS);
+      const life = fresh + Math.min(asked, r.staleCapS);
+      assert.equal(stored.headers.get("cache-control"), `public, s-maxage=${life}, max-age=${life}`, `${r.prefix} ${asked}`);
+      assert.equal(stored.headers.get("x-ref-fresh-s"), String(fresh), r.prefix);
+    }
+  }
+});
+
+test("stale: short where the answer moves intraday, long where it changes with a release", () => {
+  const cap = Object.fromEntries(REFERENCE_ROUTES.map((r) => [r.prefix, r.staleCapS]));
+  assert.ok(cap["/api/ticker-meta/"] <= 600 && cap["/api/research/snapshot/"] <= 600);
+  for (const p of ["/api/ticker-ipo/", "/api/delisted/", "/api/chart/markers/"]) assert.ok(cap[p] >= 43200, p);
+});
+
+test("stale: past its fresh time, inside the window, the copy is served at once, never kept by the browser, and refreshed ONCE", async () => {
+  const c = clock();
+  const cache = memCache();
+  const b = bg();
+  const o = liveOrigin();
+  const opts = { ...ENTITLED, cache, fetchImpl: o.fetchImpl, now: c.now, waitUntil: b.waitUntil };
+  await handleReference(new Request(URL_META), opts);
+  await b.settle();
+  o.body = '{"v":2}';
+  c.advance(301);                                                                  // fresh 300 s: now stale
+  const s1 = await handleReference(new Request(URL_META), opts);
+  const s2 = await handleReference(new Request(URL_META), opts);                   // while the refresh runs
+  assert.equal(s1.headers.get("x-ref-edge"), "stale");
+  assert.equal(await s1.text(), '{"v":1}');
+  assert.equal(s1.headers.get("cache-control"), "private, max-age=0");            // ⛔ never a positive browser lifetime
+  assert.equal(s2.headers.get("x-ref-edge"), "stale");
+  assert.equal(s2.headers.get("cache-control"), "private, max-age=0");
+  await b.settle();
+  assert.equal(o.calls, 2, "one fill, then ONE refresh for two stale reads");
+  const h = await handleReference(new Request(URL_META), opts);
+  assert.equal(h.headers.get("x-ref-edge"), "hit");
+  assert.equal(await h.text(), '{"v":2}');
+  assert.equal(h.headers.get("cache-control"), "private, max-age=300");
+  assert.equal(o.calls, 2);
+});
+
+test("stale: a positive browser lifetime is never given to a stale copy, even when the route's cap is under the origin's", async () => {
+  const c = clock();
+  const cache = memCache();
+  const b = bg();
+  // the ETF family's cap is 300 s; an origin max-age of 3600 leaves 3,299 s of ITS lifetime at 301 s: still stale here
+  const o = liveOrigin({ cc: "private, max-age=3600, stale-while-revalidate=600" });
+  const opts = { ...PAID, cache, fetchImpl: o.fetchImpl, now: c.now, waitUntil: b.waitUntil };
+  await handleReference(new Request(URL_ETF), opts);
+  await b.settle();
+  c.advance(301);
+  const s = await handleReference(new Request(URL_ETF), opts);
+  assert.equal(s.headers.get("x-ref-edge"), "stale");
+  assert.equal(s.headers.get("cache-control"), "private, max-age=0");
+  await b.settle();
+});
+
+test("stale: past the whole window it is a miss; without the origin's opt-in there is no window at all", async () => {
+  const c = clock();
+  const cache = memCache();
+  const b = bg();
+  const o = liveOrigin();
+  const opts = { ...ENTITLED, cache, fetchImpl: o.fetchImpl, now: c.now, waitUntil: b.waitUntil };
+  await handleReference(new Request(URL_META), opts);
+  await b.settle();
+  c.advance(300 + 300 + 1);                                     // the Cache API double never expires: the age decides
+  const r = await handleReference(new Request(URL_META), opts);
+  assert.equal(r.headers.get("x-ref-edge"), "miss-stored");
+  await b.settle();
+
+  const c2 = clock();
+  const cache2 = memCache();
+  const o2 = liveOrigin({ cc: "private, max-age=300" });
+  const opts2 = { ...ENTITLED, cache: cache2, fetchImpl: o2.fetchImpl, now: c2.now, waitUntil: b.waitUntil };
+  await handleReference(new Request(URL_META), opts2);
+  await b.settle();
+  assert.equal([...cache2.m.values()][0].headers.get("cache-control"), "public, s-maxage=300, max-age=300");
+  c2.advance(301);
+  assert.equal((await handleReference(new Request(URL_META), opts2)).headers.get("x-ref-edge"), "miss-stored");
+  await b.settle();
+});
+
+test("stale: a copy stored before the window existed (no fresh time) is a hit for as long as the cache keeps it", async () => {
+  const cache = memCache();
+  const c = clock();
+  await cache.put(new Request(URL_META), new Response('{"old":true}', { status: 200, headers: {
+    "content-type": "application/json", "cache-control": "public, s-maxage=300, max-age=300",
+    "x-ref-browser-cc": "private, max-age=300", "x-ref-stored-at": String(Math.floor(c.now() / 1000) - 100) } }));
+  const r = await handleReference(new Request(URL_META), { ...ENTITLED, cache, fetchImpl: liveOrigin().fetchImpl, now: c.now });
+  assert.equal(r.headers.get("x-ref-edge"), "hit");
+  assert.equal(r.headers.get("cache-control"), "private, max-age=200");
+});
+
+test("stale: the edge-only directive never reaches a browser (miss-stored, miss, origin)", async () => {
+  const b = bg();
+  const cc = "private, max-age=300, stale-while-revalidate=300";
+  const stored = await handleReference(new Request(URL_META), { ...ENTITLED, cache: memCache(), fetchImpl: liveOrigin({ cc }).fetchImpl, waitUntil: b.waitUntil });
+  assert.equal(stored.headers.get("x-ref-edge"), "miss-stored");
+  assert.equal(stored.headers.get("cache-control"), "private, max-age=300");
+  const anon = await handleReference(new Request(URL_META), { ...NOT_ENTITLED, cache: memCache(), fetchImpl: liveOrigin({ cc }).fetchImpl });
+  assert.equal(anon.headers.get("x-ref-edge"), "origin");
+  assert.equal(anon.headers.get("cache-control"), "private, max-age=300");
+  const withCookie = liveOrigin({ cc });
+  const f = withCookie.fetchImpl;
+  withCookie.fetchImpl = async (q, i) => { const r = await f(q, i); const h = new Headers(r.headers); h.set("set-cookie", "k=v"); return new Response(r.body, { status: 200, headers: h }); };
+  const miss = await handleReference(new Request(URL_META), { ...ENTITLED, cache: memCache(), fetchImpl: withCookie.fetchImpl });
+  assert.equal(miss.headers.get("x-ref-edge"), "miss");
+  assert.equal(miss.headers.get("cache-control"), "private, max-age=300");
+  await b.settle();
+});
+
+test("⛔ stale + ENTITLEMENT: a stale PAID copy is never served to anonymous, unentitled, comped or another class, and they start no refresh", async () => {
+  for (const u of [URL_DEL, URL_ETF]) {
+    const c = clock();
+    const cache = memCache();
+    const b = bg();
+    const paidBody = '{"paid":"copy"}';
+    const o = liveOrigin({ cc: "private, max-age=300, stale-while-revalidate=600", body: paidBody });
+    await handleReference(new Request(u), { ...PAID, cache, fetchImpl: o.fetchImpl, now: c.now, waitUntil: b.waitUntil });
+    await b.settle();
+    c.advance(301);                                                              // the paid copy is now STALE
+    const refused = liveOrigin({ status: 402, cc: "no-store", body: '{"detail":"requires a paid plan"}' });
+    for (const who of [NOT_ENTITLED, NO_CLASS, ENTITLED,
+                       { classify: async () => ({ entitled: true, gate: "comped" }), strip: () => {} },
+                       { classify: async () => ({ entitled: false, gate: GATE_PAID }), strip: () => {} },
+                       { classify: async () => { throw new Error("verify failed"); }, strip: () => {} }]) {
+      const r = await handleReference(new Request(u), { ...who, cache, fetchImpl: refused.fetchImpl, now: c.now, waitUntil: b.waitUntil });
+      assert.equal(r.status, 402, u);
+      assert.equal(r.headers.get("x-ref-edge"), "origin", u);
+      assert.notEqual(await r.text(), paidBody, u);
+    }
+    await b.settle();
+    assert.equal(o.calls, 1, "no refresh was started by a caller who may not read the copy");
+    assert.equal(refused.calls, 6, u);
+    // the paid class itself still meets it
+    const ok = await handleReference(new Request(u), { ...PAID, cache, fetchImpl: o.fetchImpl, now: c.now, waitUntil: b.waitUntil });
+    assert.equal(ok.headers.get("x-ref-edge"), "stale", u);
+    assert.equal(await ok.text(), paidBody, u);
+    await b.settle();
+  }
+});
+
+test("⛔ stale + ENTITLEMENT: an ungated stale copy is never served to an unentitled caller", async () => {
+  const c = clock();
+  const cache = memCache();
+  const b = bg();
+  const o = liveOrigin();
+  await handleReference(new Request(URL_META), { ...ENTITLED, cache, fetchImpl: o.fetchImpl, now: c.now, waitUntil: b.waitUntil });
+  await b.settle();
+  c.advance(301);
+  const anon = liveOrigin({ status: 401, cc: "no-store", body: '{"detail":"Not authenticated"}' });
+  const r = await handleReference(new Request(URL_META), { ...NOT_ENTITLED, cache, fetchImpl: anon.fetchImpl, now: c.now, waitUntil: b.waitUntil });
+  assert.equal(r.status, 401);
+  assert.equal(r.headers.get("x-ref-edge"), "origin");
+  await b.settle();
+  assert.equal(o.calls, 1);
+});
+
+test("stale: a refresh the origin will not let us keep leaves the stale copy to its window, and the next stale read may try again", async () => {
+  const c = clock();
+  const cache = memCache();
+  const b = bg();
+  const o = liveOrigin();
+  const opts = { ...ENTITLED, cache, fetchImpl: o.fetchImpl, now: c.now, waitUntil: b.waitUntil };
+  await handleReference(new Request(URL_META), opts);
+  await b.settle();
+  c.advance(301);
+  o.status = 503;
+  assert.equal((await handleReference(new Request(URL_META), opts)).headers.get("x-ref-edge"), "stale");
+  await b.settle();
+  assert.equal(o.calls, 2);
+  o.status = 200;
+  o.body = '{"v":3}';
+  assert.equal((await handleReference(new Request(URL_META), opts)).headers.get("x-ref-edge"), "stale");
+  await b.settle();
+  assert.equal(o.calls, 3, "the failed refresh released its key");
+  assert.equal(await (await handleReference(new Request(URL_META), opts)).text(), '{"v":3}');
+});
