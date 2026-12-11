@@ -79,7 +79,7 @@ import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
-import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, drawnInRth } from '../../components/chart/barTime'
+import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -203,6 +203,9 @@ export function viewKeyFor(sym, tf, { showExtended = false, window = null } = {}
  * @param {() => boolean} [o.extended]  the view's session (utils/viewSession, the one owner)
  * @param {() => number} [o.now]
  * @param {(fn:Function, ms:number) => any} [o.setTimer]
+ * @param {(fn:Function, ms:number) => any} [o.setTrimTimer]  the neighbour trim's one-shot (createNeighborHold `trimPass`);
+ *   default `setTimer`. Its own hook, so a caller counting the tail's timers counts them alone (prefetch.tailCurrent M2a)
+ * @param {(h:any) => void} [o.clearTrimTimer]  its clear; default `clearTimer`
  */
 // ⚡ A SHORT STORED INTRADAY SERIES IS NOT WARM (#1314, ported from utils/prefetchBars.js
 // `_shortIntraday`). Measured on production: 34 of 40 hourly charts first drew with fewer than 200
@@ -485,6 +488,8 @@ export function createPrefetch(o = {}) {
   const steady = o.steady ?? o.now ?? steadyNow
   const setTimer = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = o.clearTimer ?? ((h) => clearTimeout(h))
+  const setTrimTimer = o.setTrimTimer ?? setTimer
+  const clearTrimTimer = o.clearTrimTimer ?? clearTimer
   const deepNeighbors = o.deepNeighbors ?? deepNeighborsEnabled
   const visible = o.visible ?? isAppVisible
   const inSession = o.inSession ?? (() => inRegularSession(now()))
@@ -1410,19 +1415,15 @@ export function createPrefetch(o = {}) {
    * neighbour trim's count (createNeighborHold `trimPass`). A regular-hours view of a key holding extended rows (5m / 15m,
    * and the 1h 'session' grid's pre- and post-market clock hours: ~41% drawn) drew ~490 of 1,200 raw rows kept for a
    * 600-row view, so the switch's own count (`_viewRows`, useSymbolHandoff paintsWholeNow `rows >= need`) read the row SHORT,
-   * the trimmed key's lake depth read due again, and the switch waited for the join. Counted by the one rule `_viewRows`
-   * counts by (barTime.drawnInRth); any other view: `want`. All the rows when they draw fewer.
+   * the trimmed key's lake depth read due again, and the switch waited for the join. Counted by the one walk `_viewRows`
+   * counts with (barTime.rthWalk). ⭐ (follow-up of #4776, L1) ALWAYS BY THE REGULAR-HOURS RULE, whatever session the hold's
+   * charts show: those rows are a SUPERSET of what an extended view needs for the same count, so a member who turns extended
+   * hours off after a trim never lands on a short row. A key no regular-hours view reads (the extended '60e' grid): `want`.
    */
-  function _rawRowsForView(s, key, ext, want) {
+  function _rawRowsForView(s, key, want) {
     if (!s || !(want > 0)) return want
-    if (!_rthView(parseKey(key), ext)) return want
-    const bars = s.bars || []
-    let n = s.developing && drawnInRth(s.developing) ? 1 : 0
-    for (let i = bars.length - 1; i >= 0; i--) {
-      if (n >= want) return bars.length - 1 - i
-      if (drawnInRth(bars[i])) n++
-    }
-    return bars.length
+    if (!_rthView(parseKey(key), false)) return want
+    return rthWalk(s.bars, s.developing, want).raw
   }
   /**
    * ⭐ (2026-11-26, review of #2871) THE ROWS THE VIEW DRAWS. A regular-hours view of an intraday key both sessions share
@@ -2876,10 +2877,9 @@ export function createPrefetch(o = {}) {
     // SHORT of a view: a press onto a trimmed row paints at once, and its deep history joins from the lake left of the view
     // (network.lakePending reads it due again), as for any row the hold did not deepen.
     let trimDeep = new Set()
-    let trimExt   // the session the hold's charts show (`set`'s showExtended): what the trim counts a view's rows by
     const outOfDeep = new Map()   // key -> { since: steady(), moves }: how long, and over how many selection changes, it has been out
     let trimTimer = null
-    const stopTrim = () => { if (trimTimer != null) { clearTimer(trimTimer); trimTimer = null } }
+    const stopTrim = () => { if (trimTimer != null) { clearTrimTimer(trimTimer); trimTimer = null } }
     function trimPass(moved = false) {
       stopTrim()
       const st = S()
@@ -2897,9 +2897,9 @@ export function createPrefetch(o = {}) {
         if (left > 0) { wait = Math.min(wait, left); continue }
         // (2026-12-11, the paired ABBA) the rows the VIEW draws, never raw rows: `_rawRowsForView`
         const want = NEIGHBOR_TRIM_VIEWS * Math.max(COVER_ROWS, pageViewNeed(p.tf) || 0)
-        try { st.registry.trimView?.(k, _rawRowsForView(st.peek(k), k, extOf(trimExt), want)) } catch { /* an optimisation */ }
+        try { st.registry.trimView?.(k, _rawRowsForView(st.peek(k), k, want)) } catch { /* an optimisation */ }
       }
-      if (wait !== Infinity) trimTimer = setTimer(() => { trimTimer = null; trimPass(false) }, wait)
+      if (wait !== Infinity) trimTimer = setTrimTimer(() => { trimTimer = null; trimPass(false) }, wait)
     }
     const stopDeep = () => {
       deepGen++
@@ -3129,7 +3129,6 @@ export function createPrefetch(o = {}) {
         // this hold's rows and 196k its kept rows: the rows the member had arrowed past stayed in the window as deep as their
         // chart had made them) A ROW NOT ABOUT TO BE SHOWN KEEPS ITS VIEW, NOT ITS DEPTH: see `trimPass`.
         trimDeep = new Set()
-        trimExt = showExtended
         for (const sym of deep || []) { const k = keyFor(sym, tf, kOpts); if (k) trimDeep.add(k) }
         trimPass(selected === undefined || selChanged)
         // the rows kept current across a boundary (intraday, held by this hold): asked now if behind, then at each boundary
