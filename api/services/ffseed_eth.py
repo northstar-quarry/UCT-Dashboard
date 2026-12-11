@@ -33,7 +33,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-from api.services import ffseed
+from api.services import ffseed, ffseed_known_wrong, spike_share
 from api.services import ffseed_format as fmt
 
 log = logging.getLogger(__name__)
@@ -122,23 +122,31 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
 
     def take(tf: str, served: List[dict], every: bool) -> None:
         rows = _last_rows(served, n, asof_ymd, tf)
+        # (2026-12-11) the main packs' known-wrong list holds here too: corrected, or the ticker's timeframe left out
+        rows = ffseed_known_wrong.checked(sym, tf, rows) if rows else rows
         if rows:
             out[tf] = (rows, every)
 
+    def read_day(tf: str, count: int) -> Tuple[List[dict], int]:
+        """The store's rows with the as-of day's spike repairs laid over them (bars-api's, `spike_share.overlay`)."""
+        served, raw = read(sym, tf, count)
+        return spike_share.overlay(sym, tf, served, asof_ymd), raw
+
     for tf in ("5", "30"):
         if complete(sym, tf):
-            served, raw = read(sym, tf, n)
+            served, raw = read_day(tf, n)
             take(tf, served, raw < n)
     if complete(sym, "15"):
         want = n * 4
-        served, raw = read(sym, "15", want)
+        served, raw = read_day("15", want)
         take("15", served, raw < want)
         if served and "15" in out:
             take("60", eth_hours(served, raw >= want), False)       # (no `series_from`: the server states the 15m's)
     if "5" in out:
-        served, raw = read(sym, "1", n)
+        served, raw = read_day("1", n)
         rows = _last_rows(served, n, asof_ymd, "1")
-        if minutes_whole(rows, out["5"][0]):
+        rows = ffseed_known_wrong.checked(sym, "1", rows) if rows else rows
+        if rows and minutes_whole(rows, out["5"][0]):
             out["1"] = (rows, raw < n)
     return out
 

@@ -284,6 +284,9 @@ def run_day(d: date, tickers: list[str], take: Callable[[], None], rederive: Opt
     if counts["failed"] <= max(5, len(tickers) // 100):
         mark_done(d, counts)
         _progress_clear(d)
+        # (2026-12-11) the day's repaired rows to R2, for the worker and its device packs (`spike_share`; never raises)
+        from api.services import spike_share
+        spike_share.publish_day(d)
     _log.info("[spike-repair] %s: %s", d, counts)
     return counts
 
