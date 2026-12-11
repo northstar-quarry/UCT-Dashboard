@@ -304,13 +304,13 @@ describe('⛔ item 4 — a map keyed by `color` stops by name (Q-HS4)', () => {
 // ── item 5 ───────────────────────────────────────────────────────────────────────────────
 describe('⛔ item 5 — a collection of `int` handed where one of `float` is declared refuses by name (Q-HS5)', () => {
   const Q = /declares `id` as a collection of .*\(Q-HS5\)/
-  it('a single `method m(array<float> id)` on an `array<int>` receiver (method form and name form)', () => {
+  // ⭐⭐ W6-U1 CAPTURED (#4836, `vw-w6-receivers-get-int` U04 / `-pick-int` U08): a METHOD declared on `array<float>`
+  // compiles and runs on an `array<int>` receiver. ⚰️ This rail asserted the refusal; it now asserts the run.
+  it('a single `method m(array<float> id)` on an `array<int>` receiver runs (method form and name form)', () => {
     const M = 'method m(array<float> id) =>\n    id.size() + 1\nvar array<int> a = array.new<int>()\n'
     for (const call of ['a.m()', 'm(a)']) {
-      const r = refusal(`${head()}${M}plot(${call})\n`)
-      expect(r.guard, call).toBe('runtime:udt-method')
-      expect(r.message, call).toMatch(Q)
-      expect(r.message, call).toMatch(/`array<float>` and is handed one of `array<int>`/)
+      const [v] = run(`${head()}${M}plot(${call})\n`)
+      expect(v, call).toEqual(per(() => 1))
     }
   })
   it('a plain function `f(array<float> id)` given an `array<int>`', () => {

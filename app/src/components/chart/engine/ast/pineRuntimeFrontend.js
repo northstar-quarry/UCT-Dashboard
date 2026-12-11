@@ -11553,9 +11553,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               try { got = exprType(args[k], scope) } catch { got = null }
               // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-get-int` U04, `vw-w6-receivers-pick-int` U08, #4836): a METHOD
               // declared on `array<float>` compiles and runs on an `array<int>` RECEIVER. Served for exactly that: the
-              // receiver (argument 0) of a method, an `int` collection where `float` is declared. Any other pairing
-              // (a plain function's parameter, `float` where `int` is declared) keeps the refusal (Q-HS5).
-              const intToFloatRecv = k === 0 && methodDecls.has(node.name)
+              // receiver (argument 0) of a method, an `array<int>` where `array<float>` is declared. Any other pairing
+              // (a plain function's parameter, a matrix / map, `float` where `int` is declared) keeps the refusal (Q-HS5).
+              const intToFloatRecv = k === 0 && methodDecls.has(String(node.name).split('#')[0]) && !!want && want.kind === 'array'
                 && numWordsIn(want).replace(/float/g, 'int') === numWordsIn(got) && /float/.test(numWordsIn(want))
               if (!intToFloatRecv && collectionNumWordsConflict(want, got)) {
                 const g = methodDecls.has(node.name) ? 'runtime:udt-method' : 'runtime:function'

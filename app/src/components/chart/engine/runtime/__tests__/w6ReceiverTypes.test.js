@@ -214,21 +214,18 @@ describe('⛔ 5. what still refuses, by name', () => {
     const r = refusal('type A\n    float a = 1\nmethod m(A x) =>\n    1\nm(float y) =>\n    2\nplot(A.new().m())\n')
     expect(r.guard).toBe('runtime:udt-method')
   })
-  it('W6-U1 — a script\'s overload beside a built-in member that takes the same call', () => {
-    const r = refusal('method clear(array<string> id) =>\n    array.size(id) * 0\nmethod clear(array<bool> id) =>\n    array.size(id) * 0 + 1\n'
-      + 'var array<bool> f = array.new<bool>()\nf.push(true)\nf.clear()\nplot(f.size())\n')
-    expect(r.guard).toBe('runtime:udt-method')
-    expect(r.message).toMatch(/built-in member of a `array<bool>` that takes this call.*W6-U1/)
+  // ⭐⭐ W6-U1 CAPTURED (#4836, `vw-w6-receivers-*`): a script's method beats a built-in member on a receiver whose type
+  // is known and that the declaration fits (U03 / U04), and an `array<int>` runs the `array<float>` overload (U08).
+  // ⚰️ The two rails here asserted the refusals that capture lifts; they now assert what it shows.
+  it('W6-U1 — a script\'s overload beside a built-in member that takes the same call: the script\'s runs', () => {
+    expect(run('method clear(array<string> id) =>\n    array.size(id) * 0\nmethod clear(array<bool> id) =>\n    array.size(id) * 0 + 7\n'
+      + 'var array<bool> f = array.new<bool>()\nf.push(true)\nplot(f.clear() + f.size())\n')[0]).toEqual(Array(N).fill(8))
   })
-  it('N2 — an overload whose receiver holds numbers: an `array<int>` never runs the `array<float>` one', () => {
+  it('N2 — an `array<int>` receiver runs the `array<float>` overload (U08), as an `array<float>` does', () => {
     const OV = 'method clr(array<string> id) =>\n    array.size(id) * 0 + 1\nmethod clr(array<float> id) =>\n    array.size(id) * 0 + 2\n'
     for (const decl of ['var array<int> a = array.new<int>()', 'var array<float> a = array.new<float>()']) {
-      const r = refusal(`${OV}${decl}\nplot(a.clr())\n`)
-      expect(r.guard, decl).toBe('runtime:udt-method')
-      expect(r.message, decl).toMatch(/one number type \(W6-U1\)/)
+      expect(run(`${OV}${decl}\nplot(a.clr())\n`)[0], decl).toEqual(Array(N).fill(2))
     }
-    const r = refusal('method m(float x) =>\n    x * 0 + 1\nmethod m(string x) =>\n    str.length(x) * 0 + 2\nx = 1.5\nplot(x.m())\n')
-    expect(r.message).toMatch(/one number type \(W6-U1\)/)
   })
   it('two declarations on the SAME receiver type say so (Pine then reads the other arguments)', () => {
     const r = refusal('type P\n    float x = 0\nmethod b(P p, float d) =>\n    p.x\nmethod b(P p, string d) =>\n    p.x\nplot(P.new().b(1))\n')
