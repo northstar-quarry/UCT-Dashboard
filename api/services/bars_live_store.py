@@ -2693,7 +2693,7 @@ def _settle_pass_gated(now: Optional[datetime], repair_stop: Optional[Callable[[
     """settle_pass with the gate ALREADY HELD by the caller; releases it. `repair_stop`: see `_settle_pass`."""
     try:
         try:
-            return _settle_pass(now, repair_stop=repair_stop)
+            return _settle_pass(now, **({"repair_stop": repair_stop} if repair_stop is not None else {}))
         finally:
             if _settle.get("running"):
                 _settle.update(running=False, finished_at=time.time(), ended="error")
