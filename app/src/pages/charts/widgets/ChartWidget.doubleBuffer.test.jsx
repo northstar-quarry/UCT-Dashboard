@@ -234,7 +234,7 @@ const shadowsShown = () => document.querySelectorAll('[data-db-layer="shadow"]')
 test("W16 four linked charts: four hidden layers; without the board's count, or on a 4 GB device, two", async () => {
   const one = async (props, expected, why) => {
     const { unmount } = render(<Wrap many={4} {...props} />)
-    await settle(); await settle()
+    for (let k = 0; k < 10; k++) await settle(500)   // (each hidden layer is set to its row in a lane of its own, one after another)
     expect(document.querySelectorAll('[data-db-layer="front"]').length, 'NON-VACUITY: four charts').toBe(4)
     expect(dbm.shadowsHeld(wrapStore), why).toBe(expected)
     expect(shadowsShown(), `${why} (hidden layers on the page)`).toBe(expected)
