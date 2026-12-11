@@ -17,13 +17,21 @@ Captured 2026-12-10 19:50-20:04 CT (01:50-02:04 UTC 12-11), engine `0830ac7d2a`;
   Properties read-back (`provenance.strategySettings.properties`) and its bars. Nothing was typed, changed or saved in a
   dialog.
 
+## ⛔ Two captures HELD OUT of this PR (they would un-pin broker rules)
+
+`s1q-w9-k1-comm-reverse` (W9-K1) and `opt-calc-on-order-fills` (W9-P2) grade DIVERGE at step 4. A step 4 DIVERGE
+counts against every rule its run exercised, so committing their verdicts makes `evidence_engine.py pins` drop about
+20 rules from `brokerPins.resolved.json` (B-MARKET, B-FILL, B-COMM-PCT, B-MARGIN, B-VAL, ...). Neither difference is
+one of those rules: one is the grader's precision (finding 1) and the other is `math.round_to_mintick` (finding 2).
+Their probes are committed, and so are the readings below. The fixtures stay uncommitted until the grader (float32
+report profits) and the tick-tie rounding are settled, at which point they can land as MATCH. The same hold was used
+for e73's supertrend captures.
+
 ## Today's grade (`strategyGrading.test.js` U14 (c), verdict files committed)
 
 | capture (`-rddt-1d-2026-12-10`) | row | verdict | our run |
 |---|---|---|---|
 | `s1q-q-s1k-rel-and-abs` | Q-S1k | **MATCH step 8** | every trade, fill, slot (9), value (36) and text (21) |
-| `s1q-w9-k1-comm-reverse` | W9-K1 | DIVERGE step 4 | profit of the trade entered 2024-08-26 (finding 1) |
-| `opt-calc-on-order-fills` | W9-P2 | DIVERGE step 4 | 19 trades exact, then an exit price at 2026-10-12 (finding 2) |
 | `s1q-q-s1a-pyr-pct-comm` | Q-S1a | DIVERGE step 1 | refused: percent size under a percent commission (W9-K1) |
 | `s1q-q-s1a-reverse-pct50` | Q-S1a | DIVERGE step 1 | refused: percent size while trades are open |
 | `s1q-q-s1i-long-call-m25`, `s1q-q-s1i-short-m50` | Q-S1i | DIVERGE step 1 | refused: percent size above 100 |

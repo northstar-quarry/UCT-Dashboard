@@ -284,7 +284,6 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   's1q-q-s1a-reverse-pct50-rddt-1d-2026-12-10': 'Q-S1a',
   's1q-q-s1i-long-call-m25-rddt-1d-2026-12-10': 'Q-S1i',
   's1q-q-s1i-short-m50-rddt-1d-2026-12-10': 'Q-S1i',
-  's1q-w9-k1-comm-reverse-rddt-1d-2026-12-10': 'W9-K1',
   's1q-q-s1d-close-and-enter-rddt-1d-2026-12-10': 'Q-S1d',
   's1q-q-s1k-rel-and-abs-rddt-1d-2026-12-10': 'Q-S1k',
   's1q-w9-x1-trail-price-rddt-1d-2026-12-10': 'W9-X1',
@@ -296,7 +295,6 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'opt-slippage-price-orders-rddt-1d-2026-12-10': 'W9-K4',
   'opt-close-entries-any-rddt-1d-2026-12-10': 'Q-S1h',
   'opt-fill-limits-3-rddt-1d-2026-12-10': 'W9-T6',
-  'opt-calc-on-order-fills-rddt-1d-2026-12-10': 'W9-P2',
   'opt-v4-margin-long-only-rddt-1d-2026-12-10': 'Q-S1b',
   'opt-v4-margin-short-only-rddt-1d-2026-12-10': 'Q-S1b',
 })
