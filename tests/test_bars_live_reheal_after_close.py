@@ -258,11 +258,12 @@ def test_each_pass_drops_its_own_undo_rows_of_more_than_a_week_and_says_what_is_
     rb._log_changes("NEW", "5", {}, [6], "pm-reheal")
     sq._conn().execute("UPDATE reseal_changes SET at=? WHERE sym='NEW'", (now - 6.9 * 86400,))
     sq._conn().commit()
+    rb._log_changes("LAST", "5", {}, [7], "reseal")                   # (the newest row is never trimmed)
     sq.put_bars("META", "5", [_bar(t)])
     _cover("META", "5")
     vendor["rows"][("META", "5")] = [_bar(t, v=90000)]
     vendor["clock"]["t"] = float(_ts(16, 46))
     out = bls.reheal_pass(1005, _at(16, 46))
     assert [(r[0], r[1]) for r in sq._conn().execute("SELECT sym, ts FROM reseal_changes ORDER BY id")] == [
-        ("OLD", 1), ("OLD", 2), ("NEW", 6), ("META", t)]
-    assert out["undo_held"] == 4 == bls.status()["reheal"]["last"]["undo_held"]
+        ("OLD", 1), ("OLD", 2), ("NEW", 6), ("LAST", 7), ("META", t)]
+    assert out["undo_held"] == 5 == bls.status()["reheal"]["last"]["undo_held"]
