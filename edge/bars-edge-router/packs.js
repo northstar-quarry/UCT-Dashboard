@@ -21,9 +21,12 @@
  *   * ONLY what the origin marked `immutable` with a positive max-age, answered 200 without Set-Cookie, is kept: a 404
  *     for a shard not yet published (no-store) never is. The copy lives at most the route's cap (`capS`): a day for a
  *     DATE-keyed pack (a new date is a new URL every session), 30 days for the CONTENT-keyed earnings pack.
- *   * The member's browser gets the origin's own Cache-Control, unchanged (the URL is immutable either way).
- *   * The body is kept as the origin's content, DECODED (reading a fetched body decodes its Content-Encoding), and is
- *     served without a Content-Encoding: Cloudflare compresses it for the browser as it does any JSON answer.
+ *   * On a miss the member gets the origin's answer streamed UNTOUCHED (never teed or read here); the copy is filled
+ *     afterwards (waitUntil) from a second origin read piped straight into the Cache API, one fill per key per isolate.
+ *   * The copy is the origin's content DECODED (the runtime decodes a fetched body as it is read) and is served without
+ *     a Content-Encoding: Cloudflare compresses it for the browser as it does any JSON answer. A hit's browser gets the
+ *     origin's own Cache-Control.
+ *   * A Range read, or a shard path spelled with percent-escapes, is not a shard: the origin's, untouched, never kept.
  *   * Manifests and every other pack path (`manifest`, `changed`, the admin boards) are NOT shards: forwarded untouched,
  *     exactly as before the route existed.
  *
@@ -84,7 +87,8 @@ export async function handlePack(request, { classify, strip, cache, waitUntil, f
       status: 404, headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
   }
-  const route = packShardOf(url);
+  // a Range read is a slice, never the shard: it is the origin's, untouched, and never meets or fills the copy
+  const route = request.headers.has("range") ? null : packShardOf(url);
   // a manifest, `changed`, an admin board, a shard URL with a query: exactly what it was before the route existed
   if (!route) return fetchImpl(request);
 
@@ -115,25 +119,52 @@ export async function handlePack(request, { classify, strip, cache, waitUntil, f
     return res;
   }
 
+  // ⛔ (review of #4861, M1) THE MEMBER'S ANSWER IS STREAMED UNTOUCHED: never teed, never read here. A tee buffers a
+  // whole DECODED shard (est. 6-9 MB) per miss while the member's line is slower than the cache write, and a morning
+  // burst of misses in one isolate could pass its 128 MB and take the `/api/bars` reads in flight with it.
   const r = await fetchImpl(out, { cache: "no-store" });
-  const cc = r.headers.get("cache-control") || "";
-  const keep = r.status === 200 && !r.headers.has("set-cookie") && r.body ? Math.min(immutableMaxAge(cc), route.capS) : 0;
-  if (keep <= 0) {
-    const res = new Response(r.body, r);
+  const res = new Response(r.body, r);
+  if (keepableFor(r, route) <= 0) {
     res.headers.set("X-Pack-Edge", "miss");
     return res;
   }
-  // the body as read (decoded): one branch to the member, one to the copy
-  const [toMember, toCopy] = r.body.tee();
-  const type = r.headers.get("content-type") || "application/json";
-  const stored = new Response(toCopy, { status: 200, headers: {
-    "content-type": type,
-    "cache-control": `public, s-maxage=${keep}, max-age=${keep}`,
-    "x-pack-browser-cc": cc,
-    "x-pack-stored-at": String(Math.floor(now() / 1000)),
-  } });
-  const put = Promise.resolve().then(() => cache.put(key, stored)).catch(() => {});
-  if (waitUntil) waitUntil(put); else await put;
-  return new Response(toMember, { status: 200, headers: {
-    "content-type": type, "vary": "Accept-Encoding", "cache-control": cc, "x-pack-edge": "miss-stored" } });
+  // The copy is filled AFTER the answer, from a SECOND origin read piped straight into the cache: ONE fill per key in
+  // flight in this isolate (a burst of first looks at one shard is one extra origin read, not one per member).
+  if (FILLING.has(key.url)) {
+    res.headers.set("X-Pack-Edge", "miss-filling");
+    return res;
+  }
+  FILLING.add(key.url);
+  const fill = fillCopy(new Request(out), { key, route, cache, fetchImpl, now })
+    .catch(() => {}).finally(() => FILLING.delete(key.url));
+  if (waitUntil) waitUntil(fill); else await fill;
+  res.headers.set("X-Pack-Edge", "miss-fill");
+  return res;
 }
+
+/** The shards being filled in THIS isolate, by key: at most one fill per key in flight. */
+const FILLING = new Set();
+
+/** The keepable lifetime (s) of one origin answer for `route`: 200, no Set-Cookie, marked immutable; else 0. */
+function keepableFor(r, route) {
+  if (r.status !== 200 || r.headers.has("set-cookie") || !r.body) return 0;
+  return Math.min(immutableMaxAge(r.headers.get("cache-control")), route.capS);
+}
+
+/** One origin read piped straight into the copy (never buffered here), when that answer is keepable too. */
+async function fillCopy(out, { key, route, cache, fetchImpl, now }) {
+  const r = await fetchImpl(out, { cache: "no-store" });
+  const keep = keepableFor(r, route);
+  if (keep <= 0) {
+    try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ }
+    return;
+  }
+  // the body as the runtime reads it (decoded), so the copy carries no Content-Encoding
+  await cache.put(key, new Response(r.body, { status: 200, headers: {
+    "content-type": r.headers.get("content-type") || "application/json",
+    "cache-control": `public, s-maxage=${keep}, max-age=${keep}`,
+    "x-pack-browser-cc": r.headers.get("cache-control") || "",
+    "x-pack-stored-at": String(Math.floor(now() / 1000)),
+  } }));
+}
+

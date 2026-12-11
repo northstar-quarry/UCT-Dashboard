@@ -85,13 +85,13 @@ test("immutable max-age: only an answer the origin marked immutable, with a posi
   assert.equal(immutableMaxAge(null), 0);
 });
 
-test("an entitled miss fills this Worker's copy under the INTERNAL key; the next entitled read is a hit, no origin", async () => {
+test("an entitled miss fills this Worker's copy under the INTERNAL key (a second, background read); the next entitled read is a hit, no origin", async () => {
   for (const u of SHARDS) {
     const cache = memCache();
     const b = bg();
     const o = origin();
     const r1 = await handlePack(new Request(u), { ...ENTITLED, cache, fetchImpl: o.fetchImpl, waitUntil: b.waitUntil });
-    assert.equal(r1.headers.get("x-pack-edge"), "miss-stored", u);
+    assert.equal(r1.headers.get("x-pack-edge"), "miss-fill", u);
     assert.equal(await r1.text(), PAID_BODY);
     assert.equal(r1.headers.get("cache-control"), IMMUTABLE);
     assert.equal(r1.headers.get("content-encoding"), null);
@@ -102,8 +102,8 @@ test("an entitled miss fills this Worker's copy under the INTERNAL key; the next
     assert.equal(await r2.text(), PAID_BODY);
     assert.equal(r2.headers.get("cache-control"), IMMUTABLE, "the browser gets the origin's own header");
     for (const h of ["x-pack-browser-cc", "x-pack-stored-at"]) assert.equal(r2.headers.get(h), null, h);
-    assert.equal(o.calls.length, 1, u);
-    assert.equal(o.calls[0].init.cache, "no-store");
+    assert.equal(o.calls.length, 2, u);                                       // the member's read, then the fill's
+    assert.ok(o.calls.every((c) => c.init.cache === "no-store"), u);
   }
 });
 
@@ -164,7 +164,7 @@ test("⛔ ENTITLEMENT: the copy is only ever looked up under the internal key; a
   const b = bg();
   const o = origin();
   const r = await handlePack(new Request(BARS), { ...ENTITLED, cache, fetchImpl: o.fetchImpl, waitUntil: b.waitUntil });
-  assert.equal(r.headers.get("x-pack-edge"), "miss-stored");
+  assert.equal(r.headers.get("x-pack-edge"), "miss-fill");
   assert.equal(await r.text(), PAID_BODY);
   assert.equal(packKeyOf(new URL(BARS)).url, `${PACK_KEY_ORIGIN}/api/barspack/2026-12-10/007`);
   assert.ok(!new URL(PACK_KEY_ORIGIN).hostname.endsWith("uctintelligence.com"), "never a zone key");
@@ -231,7 +231,7 @@ test("⛔ through the routed Worker: only a VERIFIED member or service token mee
     const ctx = { waitUntil: (p) => jobs.push(p) };
     const get = (headers) => worker.fetch(new Request(BARS, { headers }), env, ctx);
     const first = await get({ cookie: `uct_session=s1; uct_chart_edge=${member}` });
-    assert.equal(first.headers.get("x-pack-edge"), "miss-stored");
+    assert.equal(first.headers.get("x-pack-edge"), "miss-fill");
     assert.equal(seen[0].cookie, "uct_session=s1");                       // the edge cookie never reaches the origin
     await Promise.all(jobs.splice(0));
     const hit = await get({ cookie: `uct_chart_edge=${member}` });
@@ -253,5 +253,105 @@ test("⛔ through the routed Worker: only a VERIFIED member or service token mee
   } finally {
     globalThis.fetch = realFetch;
     globalThis.caches = realCaches;
+  }
+});
+
+
+// ── review of #4861 (2026-12-11): the member's answer untouched, one fill per key, Range and escaped paths ─────────
+
+test("M1: the member's miss answer is the origin's, streamed UNTOUCHED (never teed, its Content-Encoding kept); the copy is decoded content", async () => {
+  const realTee = ReadableStream.prototype.tee;
+  let tees = 0;
+  ReadableStream.prototype.tee = function (...a) { tees += 1; return realTee.apply(this, a); };
+  try {
+    const cache = memCache();
+    const b = bg();
+    const calls = [];
+    const fetchImpl = async (req, init) => {
+      calls.push(init);
+      return new Response(PAID_BODY, { status: 200, headers: { "content-type": "application/json", "cache-control": IMMUTABLE,
+                                                                  "content-encoding": "gzip", "x-origin-mark": "1" } });
+    };
+    const r = await handlePack(new Request(BARS), { ...ENTITLED, cache, fetchImpl, waitUntil: b.waitUntil });
+    assert.equal(r.headers.get("x-pack-edge"), "miss-fill");
+    assert.equal(r.headers.get("content-encoding"), "gzip", "the origin's own encoding, untouched");
+    assert.equal(r.headers.get("x-origin-mark"), "1");
+    assert.equal(await r.text(), PAID_BODY);
+    await b.settle();
+    assert.equal(tees, 0, "nothing was teed");
+    assert.equal(calls.length, 2);
+    const stored = [...cache.m.values()][0];
+    assert.equal(stored.headers.get("content-encoding"), null, "the copy carries no Content-Encoding");
+  } finally {
+    ReadableStream.prototype.tee = realTee;
+  }
+});
+
+test("M1: ONE fill per key in flight: a burst of first looks is one extra origin read, then hits", async () => {
+  const cache = memCache();
+  const b = bg();
+  const o = origin();
+  const opts = { ...ENTITLED, cache, fetchImpl: o.fetchImpl, waitUntil: b.waitUntil };
+  const [r1, r2, r3] = await Promise.all([handlePack(new Request(BARS), opts), handlePack(new Request(BARS), opts),
+                                          handlePack(new Request(BARS), opts)]);
+  assert.deepEqual([r1, r2, r3].map((r) => r.headers.get("x-pack-edge")).sort(), ["miss-fill", "miss-filling", "miss-filling"]);
+  await b.settle();
+  assert.equal(o.calls.length, 4, "three member reads + ONE fill");
+  assert.equal(cache.m.size, 1);
+  assert.equal((await handlePack(new Request(BARS), opts)).headers.get("x-pack-edge"), "hit");
+  assert.equal(o.calls.length, 4);
+});
+
+test("M1: a fill whose own read is not keepable stores nothing and releases its key", async () => {
+  const cache = memCache();
+  const b = bg();
+  let n = 0;
+  const fetchImpl = async () => {
+    n += 1;
+    const status = n === 2 ? 503 : 200;                                      // the FILL's read fails
+    return new Response(PAID_BODY, { status, headers: { "content-type": "application/json", "cache-control": IMMUTABLE } });
+  };
+  const opts = { ...ENTITLED, cache, fetchImpl, waitUntil: b.waitUntil };
+  assert.equal((await handlePack(new Request(BARS), opts)).headers.get("x-pack-edge"), "miss-fill");
+  await b.settle();
+  assert.equal(cache.m.size, 0);
+  assert.equal((await handlePack(new Request(BARS), opts)).headers.get("x-pack-edge"), "miss-fill", "the key was released");
+  await b.settle();
+  assert.equal(cache.m.size, 1);
+});
+
+test("a Range read passes through UNTOUCHED and never meets or fills the copy", async () => {
+  const cache = memCache();
+  const b = bg();
+  await handlePack(new Request(BARS), { ...ENTITLED, cache, fetchImpl: origin().fetchImpl, waitUntil: b.waitUntil });
+  await b.settle();
+  assert.equal(cache.m.size, 1, "a copy exists");
+  const seen = [];
+  const req = new Request(BARS, { headers: { range: "bytes=0-99", cookie: "uct_session=s" } });
+  const r = await handlePack(req, { ...ENTITLED, cache, waitUntil: b.waitUntil,
+    fetchImpl: async (q, init) => { seen.push({ q, init }); return new Response("partial", { status: 206, headers: { "cache-control": IMMUTABLE } }); } });
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get("x-pack-edge"), null);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].q, req);
+  assert.equal(seen[0].init, undefined);
+  await b.settle();
+  assert.equal(cache.m.size, 1);
+});
+
+test("a shard path spelled with percent-escapes is not a shard: it passes through and is never stored", async () => {
+  for (const p of ["/api/barspack/2026-12-10/%30%30%37", "/api/barspack/2026%2D12%2D10/007", "/api/earningspack/ab12/%35",
+                   "/api/intradaypack/2026-12-10/%64elta"]) {
+    const cache = memCache();
+    const b = bg();
+    const seen = [];
+    const req = new Request(Z + p);
+    const r = await handlePack(req, { ...ENTITLED, cache, waitUntil: b.waitUntil,
+      fetchImpl: async (q, init) => { seen.push({ q, init }); return new Response(PAID_BODY, { status: 200, headers: { "cache-control": IMMUTABLE } }); } });
+    assert.equal(r.headers.get("x-pack-edge"), null, p);
+    assert.equal(seen.length, 1, p);
+    assert.equal(seen[0].q, req, p);
+    await b.settle();
+    assert.equal(cache.m.size, 0, p);
   }
 });

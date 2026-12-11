@@ -142,9 +142,12 @@ render/service header) is answered from THIS Worker's own copy (`X-Pack-Edge: hi
 internal host (`https://bars-pack.internal/<path>`): no client URL can name that key and no zone request can look it up, so
 removing the route leaves nothing reachable. On a miss the origin answers with the member's session and the copy is kept
 only when the origin marked the answer `immutable` with a positive max-age, 200, no Set-Cookie (`miss-stored`; `miss`
-otherwise), for at most a day (date-keyed packs) or 30 days (the content-keyed earnings pack). The body is kept decoded
-and served without Content-Encoding (Cloudflare compresses JSON for the browser); the browser gets the origin's own
-Cache-Control. Anything else (anonymous, lapsed or forged token, non-GET) goes to the origin uncached (`X-Pack-Edge:
+otherwise), for at most a day (date-keyed packs) or 30 days (the content-keyed earnings pack). ⛔ The member's miss
+answer is the origin's, streamed UNTOUCHED (never teed or read: a tee buffered a whole decoded shard, est. 6-9 MB, per
+miss); the copy is filled AFTER it (`waitUntil`) from a second origin read piped straight into the Cache API, ONE fill per
+key per isolate (`X-Pack-Edge: miss-fill`, `miss-filling` while one runs). The copy is decoded content served without
+Content-Encoding (Cloudflare compresses JSON for the browser); a hit's browser gets the origin's own Cache-Control. A
+Range read or a percent-escaped shard path is not a shard: the origin's, untouched, never kept. Anything else (anonymous, lapsed or forged token, non-GET) goes to the origin uncached (`X-Pack-Edge:
 origin`): its own gate answers. Manifests, `changed` and the admin boards pass through untouched. The earnings pack is
 `private` at the origin and needs no change: the Worker, not the zone, keeps the copy, and its bytes take no member input
 (`tests/test_edge_pack_reads.py`). The edge cookie gains three paths (`api/chart_edge_token.py PACK_COOKIE_PATHS`).
@@ -156,6 +159,11 @@ ignored by the origin; without the cookie a member's read is not entitled at the
 of a barspack shard shows `X-Pack-Edge: hit`; an anonymous `curl` shows `X-Pack-Edge: origin` and the origin's 401; a
 manifest has no `X-Pack-Edge`. **Undo:** `npx wrangler@4.166.0 rollback <previous version id>` (the routes go with it; the
 copies sit on an internal key nothing else reads). The cookie paths may stay.
+⛔ **A bad copy, and any same-date republish (review of #4861, L1/L2):** the copies live under `bars-pack.internal`, which
+no URL purge can name, so a wrong shard stays until its cap runs out (a day; 30 days for the earnings pack) unless the
+zone is purged with **Purge Everything**. A barspack or intradaypack REPUBLISHED under the same date (a repair after the
+morning build) must be followed by Purge Everything, or members keep the earlier shard for up to a day (their browsers
+already hold it a year: `immutable`). The earnings pack's version is a content hash, so a republish is a new URL.
 
 **Rails:** `packs.test.mjs` (the routed-Worker case needs `--import ./test-support/extensionless.mjs`),
 `tests/test_edge_pack_reads.py`, `tests/test_chart_edge_token.py`.
