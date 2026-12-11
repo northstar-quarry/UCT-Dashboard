@@ -102,7 +102,8 @@ def test_dry_lists_the_session_its_distribution_and_whether_the_settle_would_wri
     d = out["distribution"][str(DAY)]
     assert (d["compared"], d["over_threshold"], d["over_bound"], d["split"], d["quiet"]) == (3, 1, 1, 0, 0)
     assert d["p99"] == pytest.approx(BLOCK / (192_000 + BLOCK), abs=1e-6) and d["median"] < 0.01
-    assert out["would_write"] == [{"sym": "KO", "ymd": DAY, "vendor_bars": 192, "would_write": 1}]
+    assert out["would_write"] == [{"sym": "KO", "ymd": DAY, "vendor_bars": 192, "would_write": 1,
+                                   "blocks": [[_ts(4, 0) + 60 * 300, BLOCK]]}]
 
 
 def test_on_settles_the_flagged_session_again_5m_1m_and_its_derived_bars(store, monkeypatch):
@@ -145,9 +146,10 @@ def test_a_ticker_with_a_split_in_the_window_is_skipped(store, monkeypatch):
 def test_differences_immaterial_bars_can_hold_are_not_flagged(store, monkeypatch):
     monkeypatch.setenv("BARS_LATE_VOLUME_ABS", "100")
     monkeypatch.setenv("BARS_LATE_VOLUME_REL", "0.0001")
-    read, _ = _market({"ZZ": (10, 10.1, 9.9, 10, 192_000 + 20_000)})
-    pairs, _d = lv.check([DAY], read)
-    assert {p["sym"] for p in pairs} == {"KO"}, "20,000 shares fit in 192 bars the settle would leave (2% + 100 each)"
+    read, _ = _market({"ZZ": (10, 10.1, 9.9, 10, 192_000 + 20_037)})
+    pairs, _d, bounded = lv.check([DAY], read)
+    assert {p["sym"] for p in pairs} == {"KO"}, "20,037 shares fit in 192 bars the settle would leave (2% + 100 each)"
+    assert [b["sym"] for b in bounded] == ["ZZ"]
     monkeypatch.setenv("BARS_LATE_VOLUME_BOUND", "0")
     assert {p["sym"] for p in lv.check([DAY], read)[0]} == {"KO", "ZZ"}
 
@@ -158,7 +160,7 @@ def test_ranked_round_lot_blocks_first_then_by_relative_size(store, monkeypatch)
     _day("MID")
     read, _ = _market({"BLK": (10, 10.1, 9.9, 10, 1_920_000 + 500_000), "BIG": (10, 10.1, 9.9, 10, 192_000 + 1_234_567),
                        "MID": (10, 10.1, 9.9, 10, 192_000 + 300_001)})
-    pairs, _d = lv.check([DAY], read)
+    pairs, _d, _b = lv.check([DAY], read)
     assert [p["sym"] for p in pairs] == ["KO", "BLK", "BIG", "MID"]
     assert [p["block"] for p in pairs] == [True, True, False, False] and pairs[0]["rel"] > pairs[1]["rel"]
 
@@ -195,4 +197,46 @@ def test_a_session_without_a_proven_answer_concludes_nothing(store, monkeypatch)
 
     def read(ymd):
         raise ValueError(f"{ymd}: not the whole market's answer")
-    assert lv.check([DAY], read) == ([], {})
+    assert lv.check([DAY], read) == ([], {}, [])
+
+
+# ── follow-up review of #4823: a block is never hidden by the bound; a failed read is not remembered ───────────────────
+
+SPY_BAR = 300_000                                                  # 192 bars: 57.6M shares; the bound ~1.17M
+
+
+def test_a_spy_sized_block_is_flagged_despite_the_bound(store, monkeypatch):
+    _day("SPYB", v=SPY_BAR)
+    read, _ = _market({"SPYB": (10, 10.1, 9.9, 10, 192 * SPY_BAR + 453_200)})
+    assert 453_200 < lv.immaterial_bound(192 * SPY_BAR, 192), "NON-VACUITY: the bound alone would hide it"
+    pairs, _d, _b = lv.check([DAY], read)
+    spyb = [p for p in pairs if p["sym"] == "SPYB"]
+    assert spyb and spyb[0]["block"] and spyb[0]["dv"] == 453_200
+
+
+def test_a_block_in_one_5m_bar_is_found_where_the_days_total_is_not_round(store, monkeypatch):
+    monkeypatch.setenv("BARS_LATE_VOLUME", "dry")
+    _day("SPYC", v=SPY_BAR)
+    rows = _five(SPY_BAR)
+    rows[100]["v"] += 453_200                                      # the block, in one bar
+    rows[7]["v"] += 37                                             # and late odd lots elsewhere
+    ko_rows = _five(1000)
+    ko_rows[60]["v"] += BLOCK
+    monkeypatch.setattr(bls, "_fetch", lambda sym, mult, frm, to: [dict(b) for b in
+                                                                    (rows if sym == "SPYC" else ko_rows)])
+    read, _ = _market({"SPYC": (10, 10.1, 9.9, 10, 192 * SPY_BAR + 453_237)})
+    out = lv.tick(NOW, read=read)
+    got = json.loads((store / "bars_late_volume_2026-12-10.json").read_text())["pairs"]
+    spyc = [p for p in got if p["sym"] == "SPYC"]
+    assert out["promoted_blocks"] == 1 and spyc and spyc[0]["block_bars"] == [[_ts(4, 0) + 100 * 300, 453_200]]
+    d = out["distribution"][str(DAY)]
+    assert d["bound_removed"] == 1 and d["bound_largest"] == [{"sym": "SPYC", "dv": 453_237}]
+
+
+def test_a_re_settle_whose_read_failed_is_asked_again(store, monkeypatch):
+    monkeypatch.setenv("BARS_LATE_VOLUME", "1")
+    monkeypatch.setattr(bls, "_settle_one", lambda *a: (0, 0, 0, False, 0.0))     # no answer from the vendor
+    monkeypatch.setattr(bls, "_settle_rederive", lambda *a: None)
+    read, _ = _market()
+    assert lv.tick(NOW, read=read)["resettled"]["unanswered"] == 1
+    assert lv.tick(NOW + timedelta(days=1), read=read)["flagged"] == 1, "not remembered as quiet"
