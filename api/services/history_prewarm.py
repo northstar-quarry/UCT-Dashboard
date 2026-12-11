@@ -37,8 +37,8 @@ def _svc_headers() -> dict:
       Worker checks. The route now runs the Worker (edge/bars-edge-router/bars_history.js), and only an entitled read
       meets the zone's cache: a bearer the edge cannot verify goes to the origin with the cache BYPASSED, so without
       this token the sweep would still get its answers but would stock nothing, which is the sweep's whole purpose.
-      Minted per request (it lives 120 s); absent when `CHART_EDGE_SECRET` is unset (then nothing is stocked, and
-      nothing is refused either).
+      Minted per request (it lives 120 s); absent when `CHART_EDGE_SECRET` is unset on THIS service (the worker), and
+      then `prewarm_pass` skips the sweep (2026-12-11: it ran for days without one, every read an uncached origin build).
     """
     from api.bars_auth import bars_service_headers
     h = bars_service_headers()
@@ -160,15 +160,36 @@ def _wait_for_seed_build(sleep=time.sleep, clock=time.monotonic, max_wait=None) 
             _log.info("[history_prewarm] a seed build is running: the sweep waits for it")
             told = True
         sleep(_SEED_WAIT_STEP)
-    return clock() - t0
+    # ⛔ (2026-12-11) ONLY A REAL WAIT IS A WAIT. With no build running the loop breaks at once, yet `clock() - t0` is
+    # a few microseconds, never 0: the sweep read that as "waited" and re-read the sealed boundary before EVERY symbol,
+    # an uncached `/api/bars-history/SPY?tf=W|M` origin read each (~27k a day at ~236 ms, Cloudflare 2026-12-11).
+    # A wait that never slept is no wait.
+    return clock() - t0 if told else 0.0
+
+
+#: The Worker's answer header (edge/bars-edge-router/bars_history.js): "history-cache" when the edge proved the read
+#: entitled and sent it through the zone's cache, "history-origin" when it went to the origin with the cache BYPASSED.
+_EDGE_HEADER = "x-bars-edge"
+_EDGE_STOCKS = "history-cache"
 
 
 def prewarm_pass() -> dict:
-    """One full sweep of the universe × D/W/M through Cloudflare. Returns counts."""
+    """One full sweep of the universe × D/W/M through Cloudflare. Returns counts.
+
+    ⛔ (2026-12-11) NO EDGE TOKEN, NO SWEEP. Without `X-Chart-Edge-Token` the Worker cannot prove the read entitled
+    and forwards it to the origin with the cache bypassed: every read is an uncached origin build (Cloudflare cache
+    status DYNAMIC) that stocks nothing. Measured 2026-12-11: ~65k such reads a day, because `CHART_EDGE_SECRET` was set
+    on web but not on the worker service, where this sweep runs. A pass that can only load the origin is skipped, loudly.
+    """
     syms = _universe()
-    stats = {"symbols": len(syms), "requests": 0, "ok": 0, "hit": 0, "miss": 0, "err": 0}
+    stats = {"symbols": len(syms), "requests": 0, "ok": 0, "hit": 0, "miss": 0, "err": 0, "stocked": 0, "dynamic": 0}
     if not syms:
         _log.warning("[history_prewarm] empty universe — nothing to warm")
+        return stats
+    if "X-Chart-Edge-Token" not in _svc_headers():
+        _log.error("[history_prewarm] no edge token (CHART_EDGE_SECRET is unset on this service): every read would "
+                   "bypass the edge cache and stock nothing, so the sweep is SKIPPED")
+        stats["skipped"] = "no_edge_token"
         return stats
     t0 = time.time()
     seed_deadline = time.monotonic() + _SEED_WAIT_MAX       # one bound for the whole sweep, however many waits
@@ -197,6 +218,10 @@ def prewarm_pass() -> dict:
                         stats["hit"] += 1
                     else:
                         stats["miss"] += 1
+                    if cf == "DYNAMIC":
+                        stats["dynamic"] += 1
+                    if (r.headers.get(_EDGE_HEADER) or "").lower() == _EDGE_STOCKS:
+                        stats["stocked"] += 1   # the edge took it as entitled: the answer met the zone's cache
                 except Exception:
                     stats["err"] += 1
                 time.sleep(_PACE)
@@ -205,6 +230,10 @@ def prewarm_pass() -> dict:
     if syms and not stats["ok"]:
         # A pass that warmed nothing is a failure, never a quiet "complete" (it read as one for weeks).
         _log.error("[history_prewarm] sweep warmed NOTHING (no boundary, or every answer refused): %s", stats)
+    elif not stats["stocked"]:
+        # Answered, but the edge sent every read to the origin uncached: the token did not verify there (a
+        # CHART_EDGE_SECRET that differs from the Worker's), so the sweep stocked nothing either.
+        _log.error("[history_prewarm] sweep stocked NOTHING: the edge did not accept the sweep's token: %s", stats)
     else:
         _log.info("[history_prewarm] sweep complete in %ss: %s", stats["secs"], stats)
     return stats
