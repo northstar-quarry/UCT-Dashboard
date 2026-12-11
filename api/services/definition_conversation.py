@@ -16669,6 +16669,18 @@ _BARE_SETTING = re.compile(r"^\W*(?:to\s+|at\s+|use\s+)?-?\d+(?:\.\d+)?\s*(?:%|p
                            r"candles?|x|times|atr|sd|std)?\W*$", re.I)
 _NAME_STOP = frozenset({"the", "and", "with", "for", "from", "over", "under", "line", "lines", "indicator", "script",
                         "study", "pasted", "your", "my", "new", "show", "plot", "chart", "price", "pane", "on", "of"})
+#: ⭐⭐ (2026-12-11) a follow-up that opens with a verb that changes a RULE of what is on screen
+_EDIT_OPEN = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+|just\s+)*(?:allow|stop|merge|flag|cap|"
+    r"limit|keep|ignore|require|exclude|skip|wait|start|end|count|filter|combine|split|cut|clip|trim|treat|let|"
+    r"tighten|loosen|relax|lag|lead|delay|anchor|reanchor|re-anchor|recalculate|recount|sort|group|dedupe|"
+    r"deduplicate)\b", re.I)
+#: ... or answers the door's own question ("ok then just make your best guess", "your call", "go ahead")
+_ANSWER_CUE = re.compile(r"\b(?:best\s+guess|your\s+call|go\s+ahead|you\s+(?:choose|decide|pick)|whatever\s+you\s+"
+                         r"think|sounds\s+good|do\s+that|do\s+it)\b", re.I)
+_HAS_NUMBER = re.compile(r"\d")
+#: a follow-up this short that carries a number ("flag above 2", "8-25%") is a setting of the script on screen
+SHORT_EDIT_WORDS = 8
 CARRIED_ASK_REPLY = ("Is this a change to “{name}”, or a new indicator? Nothing changed yet. Say “change it to …” to "
                      "change this script, or “a new indicator: …” to start a new one.")
 PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet, so nothing changed. Describe the "
@@ -16833,6 +16845,13 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_EDIT
         if _names_another_indicator(words, chart, can_add):
             return CARRIED_NEW
+        if _EDIT_OPEN.match(words) or _ANSWER_CUE.search(words) or (_HAS_NUMBER.search(words)
+                                                                   and len(words.split()) <= SHORT_EDIT_WORDS):
+            # ⭐⭐ (2026-12-11, 1,200-idea eval "follow-up not applied": drawing_set-026 "allow 8-25%", -028 "stop at
+            # 50%", -030 "merge adjacent boxes", session_seasonal-024 "flag above 2", wild-001 "ok then just make your
+            # best guess") a short follow-up that names nothing else and opens with a rule verb, carries a number, or
+            # answers the door's own question is about the script on screen: never the change-or-new question
+            return CARRIED_EDIT
         return CARRIED_ASK
     except Exception:                              # noqa: BLE001 -- the edit, as before
         logger.exception("[converse] the carried-intent read failed")
