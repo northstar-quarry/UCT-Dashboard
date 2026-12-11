@@ -40,3 +40,11 @@ reference's "The default is 100" is not what TradingView runs). For comparison v
 (`w9-q-s1b-defaults-v5/-v6`).
 
 Not covered: a v4 strategy that states only ONE of the two margins (is the other 0 or 100?).
+
+## Today's grade (committed verdict files, `strategyGrading.test.js` U14 (c))
+
+- `w9-q-s1b-v4-shape-c/-d/-e`, `s1b-v4-margin-g1/-g3/-g4/-g5`: EXPECTED-REFUSAL step 1 (`runtime:strategy-unsettled`,
+  D12: a v4 shape other than title + overlay with no margin). These are the rows the read-back above would unlock.
+- `s1b-v4-margin-g2/-g6/-g7/-g8`: DIVERGE step 1, `runtime:strategy-option`: our run refuses an option these probes
+  state (currency EUR / slippage / close_entries_rule / backtest_fill_limits_assumption, calc_on_order_fills),
+  not the margin.

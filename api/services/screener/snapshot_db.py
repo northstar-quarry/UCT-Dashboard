@@ -316,6 +316,11 @@ COLUMNS = [
     # behind, never a guessed 0. Additive: ALTER-added on init, NULL until the next build.
     "eps_surprise_last", "eps_beat_streak", "insider_buys_30d", "insider_buy_value_30d",
     "fund_net_adds",
+    # ⭐ EARNINGS RECORD COLUMNS (2026-12-10), the same one pass over the held earnings copies: the newest report's
+    # sales surprise (REAL, percent) and sales beat streak (INTEGER); the next quarter's consensus growth on the
+    # year-ago quarter, EPS and sales (REAL, percent); the company's guided EPS for it against the consensus (REAL,
+    # percent). NULL when the copy has no figure, never a guessed 0. Additive: ALTER-added on init.
+    "sales_surprise_last", "sales_beat_streak", "eps_growth_next_q", "sales_growth_next_q", "guide_eps_vs_est",
     # ⭐ HELD-STORE COLUMNS (2026-11-23). Four writers, one per store, each a `_read_market_source` peer read
     # ONCE per build (`store_columns`): OSCR's IV rank and IV percentile (REAL, 0-100) from the IV rank build's
     # full per-symbol map; GRPS's industry group rank, how many industries it ranked, and the places moved over 4
@@ -457,7 +462,7 @@ _INT = {"uct_composite", "rs_rank", "inside_bar_run", "higher_lows_run",
         # Volume & volatility: a signed day count, a count and an age in sessions.
         "ad_net_25", "pocket_pivots_20", "days_since_pocket_pivot",
         # Beats, insiders & funds: a count of quarters, a count of filings, a signed count of funds.
-        "eps_beat_streak", "insider_buys_30d", "fund_net_adds",
+        "eps_beat_streak", "insider_buys_30d", "fund_net_adds", "sales_beat_streak",
         # Held-store columns: GRPS's place, the industries ranked, the places moved; the days to the next
         # ex-dividend date; EEHSC's up / down (0/1) and their net (-1 / 0 / +1). The IV pair and the short
         # interest change are REAL.

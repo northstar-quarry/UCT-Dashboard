@@ -57,11 +57,14 @@ PICTURE_FIDELITY_RULE = (
     "colour changes with which line is on top (or with the trend), compute that colour per bar, and a ribbon of several "
     "lines fills each gap between neighbours in its own colour. (b) A series the picture labels with a higher timeframe "
     "(a weekly, a 4h, 'MTF', 'HTF') is READ on that timeframe (JavaScript `bar.tf` / `bar.symbol(t, src, tf)` with the "
-    "code in `timeframes`; Pine `request.security`), never recomputed on the chart's own bars. (c) A divergence is a "
+    "code in `timeframes`; Pine `request.security`), never recomputed on the chart's own bars; a timeframe the "
+    "picture names that is not above THIS chart's own is read from the chart's own bars (or the nearest higher one) "
+    "and the reply says which. (c) A divergence is a "
     "segment from one pivot to the next on the oscillator (and, when the picture shows it, on price), drawn where "
     "price and the oscillator disagree, with its small label at the second pivot's bar. (d) Every label and box text "
     "sits at the bar it describes (a pivot's bar; a box's text at its middle bar), never at a fixed or first bar. "
-    "(e) A table keeps the picture's look: each cell's background and text colour as shown. (f) Build ONLY the parts "
+    "(e) A table keeps the picture's look: each cell's background and text colour as shown, written with one small "
+    "cell helper so the table code stays short. (f) Build ONLY the parts "
     "the picture shows (and what the member asked for): never add signals, markers, labels or tables the picture does "
     "not show")
 

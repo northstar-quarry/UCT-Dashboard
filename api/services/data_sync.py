@@ -1915,6 +1915,29 @@ def _ensure_old_grid_fn(conn) -> None:
                          deterministic=True)
 
 
+_MERGE_BEHIND_SQL = "SELECT COALESCE(MIN(ts), 0) FROM snap.ohlcv WHERE ticker=? AND tf=?"
+
+
+def _period_before(tf: str, key: int) -> int:
+    """The D / W / M key before `key`: the session, the week's Friday, the month's 1st (0: `key` is no date)."""
+    from api.services.date_bar_keys import key_ok
+    try:
+        d = _dt.date(int(key) // 10000, int(key) // 100 % 100, int(key) % 100)
+    except ValueError:
+        return 0
+    if tf == "W":
+        d -= _dt.timedelta(days=7)
+    elif tf == "M":
+        d = (d.replace(day=1) - _dt.timedelta(days=1)).replace(day=1)
+    else:
+        d -= _dt.timedelta(days=1)
+        for _ in range(10):
+            if key_ok("D", d.isoformat()):
+                break
+            d -= _dt.timedelta(days=1)
+    return int(d.strftime("%Y%m%d"))
+
+
 def _ensure_spike_keys(conn) -> None:
     """`temp._spike_keys` (ticker, tf, ts): what the spike repair changed in this store. Once a connection."""
     made = conn.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='spike_repaired_keys'").fetchone()
@@ -1942,6 +1965,14 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     interior = (tf in _MERGE_INTRADAY_TFS
                 and not _merge_split_near(ticker, window_floor)
                 and _merge_basis_agrees(conn, ticker, tf, mx, window_floor))
+    if tf in _DATE_KEYED_TFS:
+        oldest = conn.execute(_MERGE_BEHIND_SQL, (ticker, tf)).fetchone()[0]
+        if oldest > mx and _period_before(tf, oldest) > mx:
+            # ⛔ A DELTA HOLDS THE LAST DAYS ONLY (`_delta_cutoffs`). Where a whole period lies between our newest row and
+            # its oldest, that period is in neither: adding its rows would leave a hole behind a series that then looks
+            # up to date (2026-12-10, see bars_fetch._delta_days). The day's base, or the next read's own delta, brings
+            # the series whole.
+            return 0, 0
     floor = window_floor if interior else mx
     # Bar contract `history_rev`: THE store rule (`bars_sqlite._history_keys`) judges the
     # rows this merge is about to write below the local tail (hole fills + corrections) —

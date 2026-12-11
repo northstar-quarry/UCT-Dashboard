@@ -366,6 +366,110 @@ def test_it_runs_before_the_first_print_of_the_splits_day(tk):
     assert all(abs(r[4] / want[r[0]] - 1) < 1e-5 for r in _rows("SMU", "60"))
 
 
+def closes(v, monkeypatch, over):
+    """The vendor's adjusted daily closes, with `over` = [(factor, which days)] on top."""
+    real = sa._daily
+
+    def daily(sym, frm, to, adjusted=True):
+        out = real(sym, frm, to, adjusted)
+        for f, pick in over:
+            out = {k: c * f if pick(k) else c for k, c in out.items()}
+        return out
+    monkeypatch.setattr(sa, "_daily", daily)
+
+
+@pytest.mark.parametrize("ratio,jump,kept", [
+    (2.0, 1.92, False),                            # LAB: a 2-for-1 never made
+    (2.0, 1.43, False), (2.0, 1.25, True),         # a 43% day could be either; a 25% one cannot
+    (0.5, 1.997, False),                           # GCTK: adjusted for twice
+    (0.1, 0.47, True), (0.1, 0.37, False),         # GNS, down by half the day of its 1-for-10
+    (0.1, 3.9, True), (0.1, 4.1, False),
+])
+def test_the_price_must_run_on_across_the_split(tk, monkeypatch, ratio, jump, kept):
+    t, v = tk
+    monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), ratio)])
+    last = {b["t"]: b["c"] for b in t["D"]}
+    was, on = last[key(DAYS[44])], last[key(EX)]
+    closes(v, monkeypatch, [(jump * was / on, lambda k: k >= key(EX))])
+    for tf in ("D", "60"):
+        spoil(t, tf, f=ratio)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    res = check()
+    if kept:
+        assert not res["refused"] and res["rows"]["60"] and right(t, "60") == []
+    else:
+        assert list(res["refused"]) == ["split"] and EX.isoformat() in res["refused"]["split"] and res["rows"] == {}
+        assert {tf: _rows("SMU", tf) for tf in ALL} == before
+
+
+def test_every_split_of_the_window_must_have_been_made_and_none_before_it(tk, monkeypatch):
+    t, v = tk
+    closes(v, monkeypatch, [(1 / 3.0, lambda k: k < key(DAYS[20]))])                     # the first one was not
+    for tf in ("D", "60"):
+        spoil(t, tf)
+    ev = [(DAYS[20].isoformat(), 3.0), (EX.isoformat(), R)]
+    monkeypatch.setattr(sa, "_events", lambda sym, today: ev)
+    assert list(check()["refused"]) == ["split"]
+    assert sa.never_made("SMU", ev, DAYS[-1])[0] == DAYS[20].isoformat()
+    both = [(DAYS[10].isoformat(), 3.0), *ev]                                         # (nor is the newest alone asked)
+    assert sa.never_made("SMU", both, DAYS[-1])[0] == DAYS[20].isoformat()
+    assert sa.never_made("SMU", ev, DAYS[20] + timedelta(days=sa.WINDOW_DAYS + 1)) is None, "too old to be asked about"
+    assert sa.never_made("SMU", [(DAYS[0].isoformat(), 2.0)], DAYS[-1])[1].startswith("the vendor has no bar before")
+
+
+def test_a_split_not_traded_since_is_applied_and_taken_back_if_it_was_never_made(tk, monkeypatch):
+    """LAB at dawn, and that evening."""
+    t, v = tk
+    monkeypatch.setattr(sa, "PAUSE_S", 0.02)
+    for tf in ("D", "60"):
+        spoil(t, tf)
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k < key(EX)})
+    dawn = check(today=EX)
+    assert not dawn["refused"] and dawn["rows"]["60"] and _rows("SMU", "60") != before["60"]
+    sa._logged("OTHER", "D", 10 ** 13, 1)
+    old = int((datetime(EX.year, EX.month, EX.day, tzinfo=ET) - timedelta(days=9)).timestamp() * 1000)
+    sa._logged("SMU", "D", old, 1)                                    # a split before it, rightly applied
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c / (R if k >= key(EX) else 1) for k, c in real(s, a, b, adj).items()})
+    assert sa._written("SMU", EX.isoformat())
+    assert check(write=False)["refused"] and _rows("SMU", "60") != before["60"], "dry takes nothing back"
+    res = check()
+    assert list(res["refused"]) == ["split"] and res["rows"] == {}
+    assert {tf: _rows("SMU", tf) for tf in ALL} == before
+    left = sa._db(lambda c: c.execute("SELECT ticker, at_ms FROM split_auto_log WHERE undone IS NULL").fetchall())
+    assert sorted(tuple(r) for r in left) == [("OTHER", 10 ** 13), ("SMU", old)] and sa.left_alone() == set()
+
+
+def test_what_could_not_be_taken_back_is_said(tk, monkeypatch):
+    _t, v = tk
+    closes(v, monkeypatch, [(6.0, lambda k: k >= key(EX))])
+    monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), 6.0)])
+    monkeypatch.setattr(sa, "_written", lambda s, d: [(1, "SMU", "60")])
+    monkeypatch.setattr(bs, "undo_split_basis", lambda *a: {"status": "unavailable"})
+    assert check()["refused"]["undo"] == "SMU:60:unavailable"
+
+
+def test_a_refused_daily_stops_the_rest_of_the_ticker(tk):
+    """Its intraday alone would be put on another scale than its daily."""
+    t, _v = tk
+    for tf in ("5", "60"):
+        spoil(t, tf)
+    bs.put_bars("SMU", "D", [{**b, "h": b["h"] * 9, "c": b["c"] * 1.7} if b["t"] < key(EX) else b for b in t["D"]])
+    before = {tf: _rows("SMU", tf) for tf in ALL}
+    res = check()
+    assert set(res["refused"]) == set(ALL) and res["rows"] == {} and "daily" in res["refused"]["60"]
+    assert {tf: _rows("SMU", tf) for tf in ALL} == before
+
+
+def test_a_refused_hourly_stops_nothing_else(tk):
+    t, _v = tk
+    spoil(t, "5")
+    bs.put_bars("SMU", "60", [{**b, "h": b["h"] * 9, "c": b["c"] * 1.7} if b["t"] < start_of(EX) else b for b in t["60"]])
+    res = check()
+    assert list(res["refused"]) == ["60"] and right(t, "5") == []
+
+
 def test_a_series_that_cannot_be_proven_is_refused_whole(tk):
     t, v = tk
     spoil(t, "60")

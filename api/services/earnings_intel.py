@@ -95,7 +95,7 @@ _log = logging.getLogger(__name__)
 # period (they landed one quarter early: MMC, BK, SNDK, COST printed one quarter twice);
 # a feed that reports in another currency than its estimates (TSM: USD history, TWD
 # consensus) is scaled; growth never crosses EPS bases; four forward quarters.
-_KIND = "earnings_intel_v14"
+_KIND = "earnings_intel_v16"
 _STALE_MAX = 45 * 86400
 # A build that came back without its quarterly series is held only this
 # long, and never written to disk, so a transient provider failure costs
@@ -519,7 +519,8 @@ def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> l
 
 _RANGE = (("eps_low", "epsLow"), ("eps_high", "epsHigh"), ("eps_analysts", "numAnalystsEps"),
           ("revenue_low", "revenueLow"), ("revenue_high", "revenueHigh"),
-          ("revenue_analysts", "numAnalystsRevenue"))
+          ("revenue_analysts", "numAnalystsRevenue"), ("ebitda_estimate", "ebitdaAvg"),
+          ("net_income_estimate", "netIncomeAvg"))
 
 
 def _add_ranges(sym: str, estimates: list) -> None:
@@ -543,6 +544,44 @@ def _add_ranges(sym: str, estimates: list) -> None:
             v = src.get(theirs)
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 e[ours] = v
+
+
+#: How an estimate has moved: what it read on earlier builds, oldest first, per quarter ahead.
+_TRAIL = "earnings_estimate_trail"
+_TRAIL_STEP_DAYS, _TRAIL_POINTS = 5, 24
+
+
+def _add_revisions(sym: str, estimates: list, today: date | None = None) -> None:
+    """`eps_30d` / `eps_90d`: the consensus about that long ago, where one was read. Kept from this
+    module's own builds; the S&P 500's is older than that, in the Estimate history store."""
+    today = today or date.today()
+    held = snap_store.get(_TRAIL, sym)
+    trail = dict(held[0]) if held and isinstance(held[0], dict) else {}
+    old: dict = {}
+    try:
+        from api.services import estimate_history as eh
+        if eh.is_enabled():
+            old = eh.eps_points(sym, [str(e.get("period_end") or "")[:10] for e in estimates])
+    except Exception as e:  # noqa: BLE001 -- a revision is an extra
+        _log.debug("estimate history read failed for %s: %s", sym, e)
+    keep: dict = {}
+    for e in estimates:
+        v, key = e.get("eps_estimate"), f"{e['fiscal_year']}-{e['fiscal_quarter']}"
+        if v is None or e.get("converted"):
+            continue
+        points = {str(d): x for d, x in trail.get(key) or []}
+        for days, name in ((30, "eps_30d"), (90, "eps_90d")):
+            near = [(abs((today - date.fromisoformat(d)).days - days), x)
+                    for d, x in [*points.items(), *(old.get(str(e.get("period_end") or "")[:10]) or [])] if x is not None]
+            best = min(near, default=None)
+            if best and best[0] <= days // 4:
+                e[name] = best[1]
+        last = max(points, default=None)
+        if last is None or (today - date.fromisoformat(last)).days >= _TRAIL_STEP_DAYS:
+            points[today.isoformat()] = v
+        keep[key] = sorted(points.items())[-_TRAIL_POINTS:]
+    if keep and keep != trail:
+        snap_store.put(_TRAIL, sym, keep, 400 * 86400)
 
 
 # ── one currency per column ─────────────────────────────────────────────────
@@ -640,7 +679,8 @@ def _rescale_estimates(estimates: list, scale: dict | None, full: dict) -> bool:
         if ("eps_low" not in e and "revenue_low" not in e) if near else 0.4 <= rev / last <= 2.5:
             continue
         e["revenue_estimate"] = rev / scale["rev"]
-        for k, by in (("revenue_low", "rev"), ("revenue_high", "rev"), ("eps_low", "eps"), ("eps_high", "eps")):
+        for k, by in (("revenue_low", "rev"), ("revenue_high", "rev"), ("ebitda_estimate", "rev"),
+                      ("net_income_estimate", "rev"), ("eps_low", "eps"), ("eps_high", "eps")):
             if e.get(k) is not None:
                 e[k] = e[k] / scale[by] if scale.get(by) else None
         e["eps_estimate"] = (e["eps_estimate"] / scale["eps"]
@@ -691,12 +731,61 @@ def _annual(sym: str) -> dict:
             "estimates": [r for r in out if r["estimate"]]}
 
 
+def _one_basis(annual: dict, quarters: list) -> None:
+    """A reported year's EPS on the basis its estimates are on: the sum of its four adjusted quarters.
+
+    The filed year is GAAP, and a GAAP year under an adjusted estimate is a growth rate of nothing
+    (AMD: 2.65 filed, 4.17 adjusted, 8.08 expected, which read +205%). The filed figure stays beside
+    it as `eps_gaap`. A year whose four quarters have landed is a result, whatever the feed calls it."""
+    by_year: dict = {}
+    for q in quarters:
+        by_year.setdefault(q["fiscal_year"], []).append(q)
+
+    def whole(fy, field):
+        got = [q.get(field) for q in by_year.get(fy, [])]
+        return round(sum(got), 4) if len(got) == 4 and None not in got else None
+
+    for part in ("reported", "estimates"):
+        for r in list(annual[part]):
+            fy = r["fiscal_year"]
+            eps = whole(fy, "eps_actual") if all(
+                q.get("eps_basis") == "consensus_comparable" for q in by_year.get(fy, [])) else None
+            if part == "estimates":
+                sales = whole(fy, "revenue_actual")
+                if eps is None or sales is None:
+                    continue
+                r = {k: r[k] for k in ("fiscal_year", "label")}
+                r.update(estimate=False, eps=eps, revenue=sales, eps_basis="consensus_comparable")
+                annual["estimates"] = [e for e in annual["estimates"] if e["fiscal_year"] != fy]
+                annual["reported"] = [r] + annual["reported"]
+            elif eps is not None:
+                r.setdefault("eps_gaap", r.get("eps"))          # a held year carries both already
+                r["eps"], r["eps_basis"] = eps, "consensus_comparable"
+            else:
+                r["eps_basis"] = "gaap"
+    prev = None
+    for r in sorted(annual["reported"] + annual["estimates"], key=lambda r: r["fiscal_year"]):
+        if prev is not None:
+            r["rev_yoy_pct"], r["rev_yoy_note"] = _yoy(r.get("revenue"), prev.get("revenue"))
+            if (r.get("eps_basis") == "gaap") != (prev.get("eps_basis") == "gaap"):
+                r["eps_yoy_pct"], r["eps_yoy_note"] = None, "basis_differs"
+            else:
+                r["eps_yoy_pct"], r["eps_yoy_note"] = _yoy(r.get("eps"), prev.get("eps"))
+            r["yoy_basis"] = "vs_estimate" if r["estimate"] and prev["estimate"] else "vs_actual"
+        prev = r
+
+
 def _annual_detail(rows: list, statements: dict, cal: FiscalCalendar | None) -> None:
     """Margins, cash flow and share count on each reported year, from the filed statements."""
     if not cal:
         return
     cash = _cash_by_period(statements, "annual")
     by_year = {}
+    equity = {}
+    for p in ((statements or {}).get("balance") or {}).get("annual") or []:
+        fy = cal.resolve(str(p.get("period") or "")[:10]).get("fiscal_year") if p.get("period") else None
+        if fy:
+            equity[fy] = (p.get("values") or {}).get("equity")
     for p in ((statements or {}).get("income") or {}).get("annual") or []:
         period = str(p.get("period") or "")
         fy = cal.resolve(period[:10]).get("fiscal_year") if len(period) >= 10 else None
@@ -705,6 +794,10 @@ def _annual_detail(rows: list, statements: dict, cal: FiscalCalendar | None) -> 
             rev, ni = v.get("revenue"), v.get("net_income")
             by_year[fy] = {**_profit(v, cash.get(period)), **(
                 {"net_margin_pct": round(ni / rev * 100, 2)} if rev and rev > 0 and ni is not None else {})}
+            # On the equity the year began and ended with. Below zero at either end it says nothing (MCD).
+            ends = [equity.get(fy), equity.get(fy - 1)]
+            if ni is not None and all(e is not None and e > 0 for e in ends):
+                by_year[fy]["roe_pct"] = round(ni / (sum(ends) / 2) * 100, 1)
     for r in rows:
         r.update(by_year.get(r["fiscal_year"], {}))
 
@@ -718,6 +811,8 @@ def _growth_rates(reported: list) -> dict:
         for n in (3, 5):
             a = (by.get(last) or {}).get(field)
             b = (by.get(last - n) or {}).get(field) if last else None
+            if name == "eps" and (by.get(last) or {}).get("eps_basis") != (by.get((last or 0) - n) or {}).get("eps_basis"):
+                b = None
             out[f"{name}_cagr_{n}y_pct"] = (round(((a / b) ** (1 / n) - 1) * 100, 1)
                                             if a and b and a > 0 and b > 0 else None)
     return out
@@ -875,6 +970,8 @@ def _build(sym: str) -> dict:
         # period end. Actuals prefer tier 1 (consensus-comparable), then tier 2.
         combined["eps_basis"] = row.get("eps_basis") or base.get("eps_basis")
         combined["net_margin_pct"] = base.get("net_margin_pct")
+        if row.get("eps_basis") == "consensus_comparable" and base.get("eps_actual") is not None:
+            combined["eps_gaap"] = base["eps_actual"]
         combined["period_end"] = base.get("period_end") or row.get("period_end")
         combined["reported"] = True
         for k in ("eps_actual", "revenue_actual"):
@@ -958,12 +1055,29 @@ def _build(sym: str) -> dict:
         e["double_triple"] = bool(e["eps_triple"] and e["rev_triple"])
     estimates.reverse()          # furthest-out first, reading down to the present
 
+    if not scale:                 # converted into dollars, they are not the figures filed
+        try:
+            from api.services import earnings_sec
+            earnings_sec.mark(sym, quarters)
+        except Exception as e:  # noqa: BLE001 -- a check is an extra
+            _log.debug("SEC check failed for %s: %s", sym, e)
     annual = _annual(sym)
-    _annual_detail(annual["reported"], statements, cal)
     for part in ("reported", "estimates"):
         if not annual[part] and held:
             annual[part] = (held.get("annual") or {}).get(part) or []
+    if not scale:                 # converted quarters and the filed year are in two currencies
+        _one_basis(annual, ordered)
+    _annual_detail(annual["reported"], statements, cal)
+    _add_revisions(sym, estimates)
+    try:
+        from api.services import earnings_guidance
+        earnings_guidance.attach(sym, estimates)
+        if not scale:
+            earnings_guidance.attach(sym, annual["estimates"], annual=True)
+    except Exception as e:  # noqa: BLE001 -- guidance is an extra
+        _log.debug("guidance failed for %s: %s", sym, e)
     summary = _summarize(quarters[:_SUMMARY_QUARTERS], estimates)
+    summary["roe_pct"] = next((r["roe_pct"] for r in annual["reported"][:1] if r.get("roe_pct") is not None), None)
     summary.update(_growth_rates(annual["reported"]))
 
     # ── the scheduled date is a FACT, independent of forecast placement ──────
@@ -1037,6 +1151,7 @@ def _build(sym: str) -> dict:
             "eps_basis": ("consensus-comparable (provider adjusted)" if tier1
                           else "GAAP diluted, as reported"),
             "retrieved_at": time.time(),
+            "sales_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("sales_checked")),
             "quarters_returned": len(quarters),
             "quarters_available": len(merged),
             "fiscal_calendar": cal_desc,
@@ -1112,6 +1227,15 @@ def _summarize(quarters: list, estimates: list) -> dict:
         else:
             break
 
+    def strong(key):
+        """Latest results in a row that grew 25% or more on the year before."""
+        n = 0
+        for q in rep:
+            if q.get(key) is None or q[key] < 25 or q.get(key.replace("_pct", "_note")):
+                break
+            n += 1
+        return n or None
+
     scored = [q for q in rep if q.get("eps_beat") is not None]
     rev_scored = [q for q in rep if q.get("rev_beat") is not None]
 
@@ -1134,6 +1258,7 @@ def _summarize(quarters: list, estimates: list) -> dict:
         "double_beat_scored": streak_scored or None,
         "eps_accel_quarters": eps_n, "eps_trend": eps_dir,
         "rev_accel_quarters": rev_n, "rev_trend": rev_dir,
+        "eps_25_quarters": strong("eps_yoy_pct"), "rev_25_quarters": strong("rev_yoy_pct"),
         "next_report_date": (dated or {}).get("report_date"),
         "next_report_label": (dated or nearest or {}).get("label"),
         "next_eps_estimate": (dated or nearest or {}).get("eps_estimate"),

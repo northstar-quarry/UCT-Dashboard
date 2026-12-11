@@ -111,13 +111,18 @@ export async function loadEarningsPack() {
 }
 
 // ── a result that landed while the page was open ──
-const CHANGED_MS = 30 * 1000
+const CHANGED_MS = 15 * 1000
 let _changed = new Map()   // sym -> when the server rebuilt it (its record's own retrieved_at)
 let _since = 0
+let _flash = {}          // sym -> the quarter only the newswire has so far
+let _flashText = '{}'
 const _listeners = new Set()
 
 /** When the server last rebuilt `sym` on a report, 0 when it has not. */
 export const earningsChangedAt = (sym) => _changed.get((sym || '').toUpperCase()) || 0
+
+/** The preliminary quarter for `sym`, from the newswire, or undefined. The same object until it moves. */
+export const earningsFlash = (sym) => _flash[(sym || '').toUpperCase()]
 
 /** Called whenever a company has reported. Returns the way to stop. */
 export function onEarningsChanged(fn) {
@@ -130,7 +135,10 @@ export async function checkEarningsChanged() {
   let m
   try { m = await getJson(`/api/earningspack/changed?since=${_since}`) } catch { return }
   const rows = Object.entries(m?.changed || {})
-  if (!rows.length) return
+  const flash = m?.flash || {}
+  const text = JSON.stringify(flash)
+  if (!rows.length && text === _flashText) return
+  if (text !== _flashText) { _flash = flash; _flashText = text }
   for (const [sym, at] of rows) {
     _changed.set(sym, at)
     if (at > _since) _since = at
@@ -152,5 +160,5 @@ export function initEarningsPack() {
 /** Test seam. */
 export function __resetEarningsPack() {
   _records = new Map(); _memo = new Map(); _version = null; _started = false
-  _changed = new Map(); _since = 0; _listeners.clear()
+  _changed = new Map(); _since = 0; _listeners.clear(); _flash = {}; _flashText = '{}'
 }
