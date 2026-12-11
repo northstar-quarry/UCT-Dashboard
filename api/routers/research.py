@@ -728,7 +728,8 @@ def research_snapshot(sym: str, _get=None, response=None):
             # browser and, for an entitled member, by the edge's shared cache (edge/bars-edge-router/reference.js).
             # An empty one (a provider that has not answered, or not a ticker) is never kept.
             from api.services import reference_cache
-            reference_cache.allow(response, reference_cache.RESEARCH_SNAPSHOT_S)
+            reference_cache.allow(response, reference_cache.RESEARCH_SNAPSHOT_S,
+                                  reference_cache.RESEARCH_SNAPSHOT_EDGE_STALE_S)
         return mark_if_empty(snap, sym, empty)
     except Exception as exc:
         _logger.warning("research snapshot failed for %s: %s", sym, exc)
