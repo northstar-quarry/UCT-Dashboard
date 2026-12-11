@@ -53,7 +53,11 @@ export function deriveCustomTf(all, spec) {
 // aggregation of a series is kept under its OLDEST row (the same object across a tick's new array; a history joined in front,
 // or rewritten, has another and starts over), and the next array of the series builds on it when it can prove the result is
 // the full resample's, byte for byte. Anything else aggregates everything, as before.
+// ⛔ ROWS ARE NEVER MUTATED (the store's rows are frozen, data/barStore/reducer.js freezeBar; legacy copies too, adapter
+// `_freezeRows`): a row the same object in two arrays holds the same values, which is what lets the closed buckets be reused.
+// The buckets built here are frozen in development and test builds, so a reader writing to a shared one throws in a test.
 const _wmLast = new WeakMap()   // the series' oldest row -> { W: { daily, out, clean }, M: ... }
+const _freezeBuckets = (() => { try { return !import.meta.env?.PROD } catch { return false } })()
 function _wmAggregate(daily, tf) {
   const head = daily[0]
   const memo = head && typeof head === 'object' ? _wmLast.get(head) : null
@@ -61,6 +65,7 @@ function _wmAggregate(daily, tf) {
   let out = p ? resampleDailyIncremental(p.daily, p.out, daily, tf, p.clean) : null
   const clean = out ? true : dailyRowsClean(daily)
   if (!out) out = resample(daily, 'D', tf)
+  if (_freezeBuckets && Array.isArray(out)) for (const b of out) if (b && !Object.isFrozen(b)) Object.freeze(b)
   if (head && typeof head === 'object' && Array.isArray(out)) {
     const m = memo || {}
     m[tf] = { daily, out, clean }

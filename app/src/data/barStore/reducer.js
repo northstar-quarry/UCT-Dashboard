@@ -179,6 +179,8 @@ function toBar(r, tf, extra) {
   return v == null ? { t, o, h, l, c, v: 0, vu: true, ...extra } : { t, o, h, l, c, v: _vol(v), ...extra }
 }
 
+// ⛔ ROWS ARE NEVER MUTATED (2026-12-12, the incremental W/M aggregation and every memo filed by a row's identity rely on it):
+// a changed bar is a NEW frozen object, in every build
 const freezeBar = (b) => (Object.isFrozen(b) ? b : Object.freeze(b))
 
 /** store bar → liveBarMerge chart shape (time stays UNIX — see header). */
