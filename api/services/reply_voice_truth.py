@@ -16,6 +16,8 @@ lane has answered), so one pass covers the formula, Pine and JavaScript lanes, f
      (`reply_claims.drawn_claims` / `cut_claims`): never a "correction" sentence after it.
   3. THE SETTINGS ARE THE BUILD'S (cluster 5): a script reply that calls a length or a spacing a setting while the
      program declares no number input says what is fixed in the code instead (`reply_claims.settings_claims`).
+  4. WHAT WAS LEFT OUT OR APPROXIMATED IS SAID (cluster 6): one "Not included / approximated:" line for a pasted
+     script opened as it came while a change was asked, and for numbers read from a picture (`reply_voice_disclose`).
 
 If those cuts leave the reply describing nothing, the description is read off the build itself (`described_build`).
 Pure functions of their arguments; ⛔ NEVER RAISES (the result as it came).
@@ -131,6 +133,13 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
                 if line and line not in said:
                     said = (line + " " + said).strip()
                     notes["described_from_build"] = True
+        # ⭐⭐ (cluster 6) what was left out or approximated, in one plain line (`reply_voice_disclose`)
+        from api.services import reply_voice_disclose
+        items = reply_voice_disclose.items_for({**out, "reply": said}, message, lane=lane, built=built, working=base,
+                                               picture=picture)
+        if items:
+            notes["disclosed"] = len(items)
+            said = reply_voice_disclose.with_disclosures(said, items)
         if said != reply:
             _said(out, said)
             if isinstance(trace, dict):
