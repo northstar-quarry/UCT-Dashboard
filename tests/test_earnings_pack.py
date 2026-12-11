@@ -375,3 +375,15 @@ def test_the_coverage_report_is_for_admins(client):
     app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
     r = TestClient(app).get("/api/earningspack/coverage")
     assert r.status_code == 200 and r.json() == {"report": None, "history": []}
+
+
+def test_the_report_night_board_is_for_admins_and_reads_a_day(client):
+    from fastapi.testclient import TestClient
+    from api.middleware.auth_middleware import require_admin
+    app = client.app
+    assert client.get("/api/earningspack/tonight").status_code in (401, 403)
+    app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
+    c = TestClient(app)
+    assert c.get("/api/earningspack/tonight?day=2026-12-10").json()["day"] == "2026-12-10"
+    assert c.get("/api/earningspack/tonight?day=soon").status_code == 400
+    assert c.get("/api/earningspack/tonight").json()["reports"] == 0

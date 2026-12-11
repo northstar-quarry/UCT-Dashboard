@@ -40,8 +40,14 @@ WHO SEES IT WHEN. /api/bars at once (the edge keeps an answer 5 s); an open char
 history behind a daily chart after midnight ET (its URL names the last session); a device's copies at its next
 answer (history_rev of D, W and M rose, `_moved`) or with the next night's packs; the browser's saved copies with their next daily update (`recent_fills`, barspack), or their first answer.
 
+THE DAY BESIDE A HOLE is often one kept as it stood in mid-session (USO 2026-07-22: 132.60, 2.1 M shares; the vendor's
+131.68 and 6.7 M): the last refresh before the hole. It has its own switch and its own list (`frozen_day`): replaced by
+the vendor's row only where that row opens where ours does and holds all of ours inside it, on more volume, SETTLED_DAYS
+or more after it, and where the hole itself was not refused. Days with no hole beside them are not looked at.
+
 ONE SWITCH: BARS_DAILY_HOLES = "dry" (default: reads, counts, logs and lists; writes nothing) | "1" | "0".
 BARS_DAILY_HOLES_ONLY = "XLP,EWY": only those; empty or unset = all.
+BARS_DAILY_FROZEN = "dry" (default) | "1" | "0": the days beside a hole, where the one above runs at all.
 
 BY HAND, on the pod (`python -m api.services.bars_daily_holes ...`):
   report               the last night's list: each ticker, what was (or would be) added, and what was refused
@@ -67,6 +73,8 @@ _ET = ZoneInfo("America/New_York")
 SESSIONS = max(5, int(os.environ.get("BARS_DAILY_HOLES_SESSIONS", "200")))
 READS = max(1, int(os.environ.get("BARS_DAILY_HOLES_READS", "260")))
 NEIGHBOURS = 3
+SAME = 0.0005                    # ...and the same price, to this much
+FROZEN = "D*"                    # (daily_holes_log's name for a replaced day)
 AGREE = 0.005                    # our close is the vendor's, to this much
 BEGUN = "*"                      # (daily_holes_log's name for the beginning of a write)
 NARROWER = 0.001                 # our day's range is the vendor's, to this much
@@ -94,9 +102,9 @@ _DDL = ("CREATE TABLE IF NOT EXISTS daily_holes_log (at_ms INTEGER NOT NULL, tic
 _status: dict = {"running": False, "ended": None}
 
 
-def mode() -> str:
+def mode(name: str = "BARS_DAILY_HOLES") -> str:
     """"off" | "dry" | "on"."""
-    v = os.environ.get("BARS_DAILY_HOLES", "dry").strip().lower()
+    v = os.environ.get(name, "dry").strip().lower()
     return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
 
 
@@ -323,14 +331,60 @@ def judge(sym: str, runs: list, market: Market) -> tuple:
     return add, none, refused, unfinished
 
 
-def period_plan(sym: str, add: dict, leave: Sequence[int] = ()) -> dict:
+def frozen_day(ours: tuple, theirs: tuple) -> Optional[bool]:
+    """Is our (o, h, l, c, v) the vendor's day as it stood in mid-session? False: it is the vendor's, whole. None: neither,
+    and nothing is said of it."""
+    o, h, l, c, v = (float(x or 0) for x in ours)
+    o2, h2, l2, c2, v2 = (float(x or 0) for x in theirs)
+    if min(o, h, l, c, o2, h2, l2, c2) <= 0:
+        return None
+    if all(abs(a / b - 1.0) <= SAME for a, b in ((o, o2), (h, h2), (l, l2), (c, c2))) and abs(v - v2) <= 0.02 * v2:
+        return False
+    return True if abs(o / o2 - 1.0) <= AGREE and h <= h2 * (1 + SAME) and l >= l2 * (1 - SAME) and v < v2 else None
+
+
+def beside(found: dict, cal: Sequence[int]) -> dict:
+    """{ticker: {the stored sessions right beside a hole}}: the holes found tonight, and the ones this job filled."""
+    from api.services import bars_sqlite
+    out = {s: {d for _h, b, a in runs for d in (b[0], a[0])} for s, runs in found.items()}
+    try:
+        rows = bars_sqlite._conn().execute("SELECT ticker, ts FROM daily_holes_log WHERE tf='D' AND undone IS NULL").fetchall()
+    except Exception:  # noqa: BLE001 - no table: it never wrote
+        rows = []
+    filled: dict = {}
+    for s, d in rows:
+        filled.setdefault(s, set()).add(int(d))
+    for s, days in filled.items():
+        held = _held(s, cal[0])
+        for i, d in enumerate(held):
+            if d not in days and ((i and held[i - 1] in days) or (i + 1 < len(held) and held[i + 1] in days)):
+                out.setdefault(s, set()).add(d)
+    return out
+
+
+def _thaw(sym: str, at_ms: int, days: dict) -> int:
+    """Replace `days` ({YYYYMMDD: (our row, the vendor's)}): their weeks and months first (as `_write`), then the days, by
+    compare-and-set, logged (`bars_fetch._wm_write`, the one such write of a dated row). How many days."""
+    from api.services import bars_fetch as bf
+    if _rows(sym, sorted(days)) != {d: x[0] for d, x in days.items()}:
+        return 0                                         # no longer as they were judged
+    _write_periods(sym, at_ms, period_plan(sym, {d: x[1] for d, x in days.items()}, over=True))
+    _db(lambda c: c.executemany("INSERT OR REPLACE INTO daily_holes_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                                [(at_ms, sym, FROZEN, d, *days[d][1]) for d in days]))             # named for `undo`
+    n = bf._wm_write(sym, "D", [dict(zip("ohlcv", days[d][1]), t=_iso(d)) for d in sorted(days)],
+                     [(d, *days[d][0]) for d in sorted(days)], at_ms)
+    _moved(sym, _oldest(days))
+    return n
+
+
+def period_plan(sym: str, add: dict, leave: Sequence[int] = (), over: bool = False) -> dict:
     """{tf: ([periods to add], [(period, the stored row it replaces)])}: W and M of the filled sessions, from the daily
-    WITH them. Never the period in progress, nor one before the stored series begins, nor one holding a day of `leave`.
-    READ-ONLY."""
+    WITH them (`over`: in place of the stored ones). Never the period in progress, nor one before the stored series
+    begins, nor one holding a day of `leave`. READ-ONLY."""
     from api.services import bars_corrections, bars_fetch as bf
     rows = {int(r[0]): tuple(r) for r in bf.read_newest(sym, "D", 60000) or []}
     for d, b in add.items():
-        rows.setdefault(d, (d, *b))
+        rows[d] = (d, *b) if over or d not in rows else rows[d]
     served = bf._fmt_sqlite_bars([rows[k] for k in sorted(rows)], "D", sym)
     out = {}
     for tf, resample in (("W", bf._resample_weekly_iso), ("M", bf._resample_monthly_iso)):
@@ -341,7 +395,7 @@ def period_plan(sym: str, add: dict, leave: Sequence[int] = ()) -> dict:
         keys = {bf._wm_key_of(tf, d) for d in add} - {bf._wm_key_of(tf, d) for d in leave}
         last = bf._wm_key_of(tf, int(served[-1]["t"].replace("-", "")))
         left = bf._wm_reverted_keys(sym, tf)
-        new, over = [], []
+        new, changed = [], []
         for p in resample(served, sym):
             k = int(p["t"].replace("-", ""))
             if k not in keys or not min(held) < k < last or k in left:
@@ -349,9 +403,9 @@ def period_plan(sym: str, add: dict, leave: Sequence[int] = ()) -> dict:
             if k not in held:
                 new.append(p)
             elif bf._wm_differs(held[k], p):
-                over.append((p, held[k]))
-        if new or over:
-            out[tf] = (new, over)
+                changed.append((p, held[k]))
+        if new or changed:
+            out[tf] = (new, changed)
     return out
 
 
@@ -382,27 +436,33 @@ def _moved(sym: str, oldest: int) -> None:
 def _write(sym: str, at_ms: int, add: dict, leave: Sequence[int] = ()) -> dict:
     """The weeks and months of what is to be added, then the days (logged first; a bar that landed meanwhile wins).
     {tf: rows}."""
-    from api.services import bars_fetch as bf, bars_sqlite
-
-    def put(tf: str, bars: list) -> None:
-        _db(lambda c: c.executemany("INSERT OR REPLACE INTO daily_holes_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                                    [(at_ms, sym, tf, int(b["t"].replace("-", "")), b["o"], b["h"], b["l"], b["c"],
-                                      int(b["v"] or 0)) for b in bars]))
-        bars_sqlite.put_bars(sym, tf, bars, date_tf=True, on_conflict="ignore")
-
     # first: cut short, `undo` still finds what weeks and months this rewrote
     _db(lambda c: c.execute("INSERT OR REPLACE INTO daily_holes_log VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL)",
                             (at_ms, sym, BEGUN, min(add))))
-    out = {"D": len(add)}
-    for tf, (new, over) in period_plan(sym, add, leave).items():
-        if new:
-            put(tf, new)
-        if over:
-            bf._wm_write(sym, tf, [p for p, _r in over], [r for _p, r in over], at_ms)
-        out[tf] = len(new) + len(over)
-    put("D", [dict(zip("ohlcv", add[d]), t=_iso(d)) for d in sorted(add)])
+    out = dict(_write_periods(sym, at_ms, period_plan(sym, add, leave)), D=len(add))
+    _add(sym, at_ms, "D", [dict(zip("ohlcv", add[d]), t=_iso(d)) for d in sorted(add)])
     _moved(sym, _oldest(add))
     return out
+
+
+def _add(sym: str, at_ms: int, tf: str, bars: list) -> None:
+    """Log, then add (a bar that landed meanwhile wins)."""
+    from api.services import bars_sqlite
+    _db(lambda c: c.executemany("INSERT OR REPLACE INTO daily_holes_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                                [(at_ms, sym, tf, int(b["t"].replace("-", "")), b["o"], b["h"], b["l"], b["c"],
+                                  int(b["v"] or 0)) for b in bars]))
+    bars_sqlite.put_bars(sym, tf, bars, date_tf=True, on_conflict="ignore")
+
+
+def _write_periods(sym: str, at_ms: int, plan: dict) -> dict:
+    """What `period_plan` found, written. {tf: rows}."""
+    from api.services import bars_fetch as bf
+    for tf, (new, over) in plan.items():
+        if new:
+            _add(sym, at_ms, tf, new)
+        if over:
+            bf._wm_write(sym, tf, [p for p, _r in over], [r for _p, r in over], at_ms)
+    return {tf: len(new) + len(over) for tf, (new, over) in plan.items()}
 
 
 def _oldest(days) -> int:
@@ -415,7 +475,7 @@ def recent_fills(days: int = 30) -> dict:
     from api.services import bars_sqlite
     try:
         return {s: _iso(d) for s, d in bars_sqlite._conn().execute(
-            "SELECT ticker, MIN(ts) FROM daily_holes_log WHERE tf='D' AND undone IS NULL AND at_ms>=? GROUP BY ticker",
+            "SELECT ticker, MIN(ts) FROM daily_holes_log WHERE tf IN ('D', 'D*') AND undone IS NULL AND at_ms>=? GROUP BY ticker",
             (int((time.time() - days * 86400) * 1000),)).fetchall()}
     except Exception:  # noqa: BLE001 - no table: it never wrote
         return {}
@@ -436,15 +496,15 @@ def undo(syms: Sequence[str] = ()) -> dict:
         if not want or sym in want:
             runs.add((int(at_ms), sym))
             oldest[sym] = min(oldest.get(sym, 99999999), int(r[0]))
-            if tf != BEGUN:
+            if tf not in (BEGUN, FROZEN):
                 by.setdefault((sym, tf), {})[int(r[0])] = tuple(r)
     out = {"removed": 0, "kept": 0, "restored": 0, "tickers": sorted({s for _a, s in runs})}
     _save(sorted({*_left(), *out["tickers"], *want}), _LEFT_FILE)            # first: a pass asks before each write
     for at_ms, sym in sorted(runs, reverse=True):
-        for tf in ("W", "M"):
+        for tf in ("D", "W", "M"):                       # (D: the frozen days)
             out["restored"] += bf.wm_undo(sym, tf, at_ms)["restored"]
-        _db(lambda c, k=(time.time(), at_ms, sym, BEGUN): c.execute(
-            "UPDATE daily_holes_log SET undone=? WHERE at_ms=? AND ticker=? AND tf=?", k))
+        _db(lambda c, k=(time.time(), at_ms, sym, BEGUN, FROZEN): c.execute(
+            "UPDATE daily_holes_log SET undone=? WHERE at_ms=? AND ticker=? AND tf IN (?, ?)", k))
     for (sym, tf), rows in sorted(by.items()):
         gone = bars_sqlite.delete_rows_if_unchanged(sym, tf, rows, before_commit=lambda c, keys, _s=sym, _t=tf: c.executemany(
             "UPDATE daily_holes_log SET undone=? WHERE ticker=? AND tf=? AND ts=?", [(time.time(), _s, _t, k) for k in keys]))
@@ -535,13 +595,47 @@ def quiet(now: datetime) -> bool:
                 or bars_night_fill._state.get("running") or bars_vendor_check._state.get("running"))
 
 
+def _key(now: datetime) -> list:
+    return [now.astimezone(_ET).date().isoformat(), mode(), mode("BARS_DAILY_FROZEN"), sorted(only())]
+
+
 def due(now: datetime) -> bool:
     if mode() == "off" or not quiet(now):
         return False
     st = _load()
-    key = [now.astimezone(_ET).date().isoformat(), mode(), sorted(only())]
+    key = _key(now)
     return st.get("night") != key or not (st.get("done") or st.get("attempts", 0) >= ATTEMPTS
                                           or time.time() - float(st.get("last_at") or 0) < RETRY_S)
+
+
+def _frozen(sym: str, days: Sequence[int], market: Market, whole: dict, how: str, at_ms: int) -> Optional[dict]:
+    """The days of `days` (beside a hole) kept in mid-session: listed, and replaced where `how` is "on". None: none. One
+    that is the vendor's already goes to `whole` and is not asked about again."""
+    ours = _rows(sym, days) if days else {}
+    theirs = {d: market.bar(d, sym) for d in ours}
+    found = {}
+    for d, row in ours.items():
+        x = frozen_day(row, theirs[d]) if theirs[d] else None
+        if x is False:
+            whole.setdefault(sym, []).append(d)
+        elif x:
+            found[d] = (row, theirs[d])
+    if not found:
+        return None
+    t = {"mode": how, "days": [[_iso(d), list(found[d][0]), list(found[d][1])] for d in sorted(found)],
+         "periods": {tf: [[p["t"], None, [p[k] for k in "ohlcv"]] for p in new]
+                     + [[p["t"], list(r[1:6]), [p[k] for k in "ohlcv"]] for p, r in over]
+                     for tf, (new, over) in period_plan(sym, {d: x[1] for d, x in found.items()}, over=True).items()}}
+    if how == "on" and sym not in _left():
+        t["wrote"] = _thaw(sym, at_ms, found)
+    _log.info("[daily-frozen] %s", _frozen_line(sym, t))
+    return t
+
+
+def _frozen_line(sym: str, t: dict) -> str:
+    return f"{sym} {'replaced' if t.get('wrote') else 'to replace'}: " + ", ".join(
+        f"{d} {a[3]:g} / {a[4]:.0f} sh (vendor {b[3]:g} / {b[4]:.0f})" for d, a, b in t["days"]) + "".join(
+        f" | {tf}: {len(p)} remade" for tf, p in t["periods"].items())
 
 
 def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float = 0.002) -> dict:
@@ -552,7 +646,7 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
     how = mode()
     read = read or (lambda d: shared_session(d, today.isoformat()))
     st = _load()
-    key = [today.isoformat(), how, sorted(only())]
+    key = _key(now)
     st.update(night=key, done=False, last_at=time.time(), attempts=st.get("attempts", 0) + 1 if st.get("night") == key else 1)
     _save(st)
     _status.update(running=True, ended=None)
@@ -575,6 +669,16 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
         for hole, _b, _a in runs:
             for d in hole:
                 missing.setdefault(d, set()).add(s)
+    thaw = mode("BARS_DAILY_FROZEN")
+    whole = st["whole"] = {s: ds for s, ds in (st.get("whole") or {}).items() if max(ds) >= cal[0]}
+    cold = {}                                            # the days beside a hole, not yet known to be the vendor's
+    if thaw != "off":
+        cold = {s: {d for d in ds if cal[0] <= d and d not in whole.get(s, ())}
+                for s, ds in beside(found, cal).items() if s not in _left()}
+        for s, ds in cold.items():
+            for d in ds:
+                missing.setdefault(d, set()).add(s)
+        need = sorted({*need, *(d for ds in cold.values() for d in ds)}, reverse=True)
     market, ended, errors, reads = Market(missing), "done", 0, 0
     for d in need:
         if reads >= READS:
@@ -601,7 +705,7 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
         _log.warning("[daily-holes] %d sessions answered with under %d%% of the usual tickers: not read", short,
                      100 * MARKET_SHARE)
     old = int((today - timedelta(days=SETTLED_DAYS)).strftime("%Y%m%d"))
-    at_ms, n = int(time.time() * 1000), {"tickers": 0, "sessions": 0, "refused": 0, "failed": 0, "untraded": 0}
+    at_ms, n = int(time.time() * 1000), {"tickers": 0, "sessions": 0, "refused": 0, "failed": 0, "untraded": 0, "frozen": 0}
     for sym in sorted(found):
         if not quiet(clock()):
             ended = "out of time"
@@ -641,6 +745,23 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
             n["failed"] += 1
             ended = "some failed" if ended == "done" else ended
             _log.warning("[daily-holes] %s: %s", sym, type(e).__name__)
+    st["frozen"] = {}
+    for sym in sorted(cold):
+        if not quiet(clock()):
+            ended = "out of time"
+            break
+        if known.get(sym, {}).get("refused") or known.get(sym, {}).get("waits"):
+            continue                                     # its hole was refused: so is the day beside it
+        try:
+            t = _frozen(sym, sorted(d for d in cold[sym] if d <= old and market.read(d)), market, whole,
+                        "dry" if wait and thaw == "on" else thaw, at_ms + 1)       # (its own undo step)
+            if t:
+                st["frozen"][sym] = t
+                n["frozen"] += len(t["days"])
+        except Exception as e:  # noqa: BLE001
+            n["failed"] += 1
+            ended = "some failed" if ended == "done" else ended
+            _log.warning("[daily-frozen] %s: %s", sym, type(e).__name__)
     if wait and how == "on" and ended in ("done", "read cap"):
         ended = f"waiting for the list of {' and '.join(wait)}"
     st["tickers"] = {s: t for s, t in known.items() if t["mode"] == how and (t["day"] > cut or t.get("wrote"))}
@@ -649,8 +770,9 @@ def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float =
     _publish(today.isoformat(), how, st["tickers"])
     _status.update(running=False, ended=ended, reads=reads, found=len(found), **n)
     _log.warning("[daily-holes] %s %s: %d tickers with a hole in the last %d sessions; %d sessions %s in %d tickers, %d "
-                 "tickers refused; %d the vendor has none of either; %d reads%s", today, how, len(found), len(cal), n["sessions"],
-                 "added" if how == "on" else "to add", n["tickers"], n["refused"], n["untraded"], reads,
+                 "tickers refused; %d the vendor has none of either; %d frozen days beside a hole (%s); %d reads%s", today, how, len(found), len(cal), n["sessions"],
+                 "added" if how == "on" else "to add", n["tickers"], n["refused"], n["untraded"], n["frozen"],
+                 thaw, reads,
                  "" if ended == "done" else f" ({ended})")
     return dict(n, ended=ended, reads=reads, found=len(found))
 
@@ -690,6 +812,9 @@ def start(server: str = "bars-api", building: Optional[Callable[[], object]] = N
                 now = datetime.now(_ET)
                 if due(now):
                     run(now)
+                # (2026-12-11) late-reported volume, by the same shared read (bars_late_volume; off: nothing)
+                from api.services import bars_late_volume
+                bars_late_volume.tick(now)
             except Exception as e:  # noqa: BLE001
                 _status.update(running=False)
                 _log.warning("[daily-holes] loop error: %s", type(e).__name__)
@@ -703,6 +828,7 @@ def _cli(argv: Sequence[str]) -> int:
         st = _load()
         print(st.get("night"), "done" if st.get("done") else "not done")
         print("\n".join(line(s, t) for s, t in sorted((st.get("tickers") or {}).items())))
+        print("\n".join(["days beside a hole:"] + [_frozen_line(s, t) for s, t in sorted((st.get("frozen") or {}).items())]))
     elif cmd == "undo" and syms:
         print(json.dumps(undo(() if syms == ["ALL"] else syms), indent=1))
     else:

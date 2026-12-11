@@ -1132,6 +1132,11 @@ def _build(sym: str) -> dict:
             earnings_press.mark(sym, quarters)
         except Exception as e:  # noqa: BLE001 -- a check is an extra
             _log.debug("press release check failed for %s: %s", sym, e)
+    try:                          # after every repair: what is shown now, against what was shown first
+        from api.services import earnings_first
+        earnings_first.note(sym, quarters)
+    except Exception as e:  # noqa: BLE001 -- a mark is an extra
+        _log.debug("first-figure check failed for %s: %s", sym, e)
     annual = _annual(sym)
     for part in ("reported", "estimates"):
         if not annual[part] and held:

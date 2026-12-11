@@ -120,6 +120,7 @@
         "api/routers/cot.py",
         "api/routers/desk.py",
         "api/routers/desktop_events.py",
+        "api/routers/earningspack_router.py",
         "api/routers/education.py",
         "api/routers/entity_master_admin.py",
         "api/routers/hub_reports.py",

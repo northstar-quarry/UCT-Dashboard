@@ -17730,7 +17730,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 again = js(keep=keep)
                 if again.get("ok"):
                     return again
-            return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
+            # (diag class D) a BUILT formula answer stands, its false sentence dropped; one that built nothing does not
+            # hide the timeout (2026-12-11: since #4528 the registry names more lane limits, e.g. "a streak of labels")
+            return result if lane_limit and result.get("disposition") == "change" else written
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
         return written if js_said_why(written) and not lane_limit else no_room_for_script(result)

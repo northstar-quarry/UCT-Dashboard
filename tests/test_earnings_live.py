@@ -361,3 +361,23 @@ def test_past_the_tick_bound_the_rest_are_still_counted(night, monkeypatch):
     el.tick(AT)
     f = el.freshness(_fresh_day())
     assert (f["reports"], f["not_caught"]) == (30, 25)
+# ── the report-night board ──────────────────────────────────────────────────
+def test_the_board_joins_the_newswire_the_vendor_and_the_table():
+    from api.services import earnings_flash as ef
+    day = "2026-12-10"
+    t0 = datetime(2026, 12, 10, 16, 5, tzinfo=el._ET).timestamp()
+    snap.put(el._FRESH, day, {"AAA": [t0, t0 + 60], "BBB": [t0 + 120, t0 + 520], "CCC": [t0 + 30, None]}, 900)
+    snap.put(ef._KIND, ef._KEY, {"AAA": {"at": t0 - 600, "q": {}}, "DDD": {"at": t0 - 60, "q": {}},
+                                 "OLD": {"at": t0 - 86400, "q": {}}}, 900)
+    b = el.board(day)
+    assert b["reports"] == 4 and set(b["late"]) == {"BBB", "CCC"}
+    rows = {r["symbol"]: r for r in b["rows"]}
+    assert rows["AAA"] == {"symbol": "AAA", "newswire": "15:55:00", "vendor": "16:05:00", "table": "16:06:00",
+                           "lag_s": 60, "late": False}
+    assert rows["BBB"]["lag_s"] == 400 and rows["CCC"]["table"] is None
+    assert rows["DDD"] == {"symbol": "DDD", "newswire": "16:04:00", "vendor": None, "table": None, "lag_s": None, "late": False}
+    assert [r["symbol"] for r in b["rows"]][:2] == ["BBB", "CCC"]          # latest vendor time first
+
+
+def test_an_empty_night_is_an_empty_board():
+    assert el.board("2026-12-10") == {"day": "2026-12-10", "reports": 0, "late": [], "rows": []}
