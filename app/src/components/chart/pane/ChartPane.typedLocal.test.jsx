@@ -16,9 +16,10 @@ const heldRows = vi.fn(() => 0)
 const poolWarm = vi.fn()
 const deepJoined = vi.fn(() => Promise.resolve(true))
 const deepPending = vi.fn(() => false)
-vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), deviceWarm: (...a) => deviceWarm(...a), devicePaints: (...a) => devicePaints(...a) }))
+vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), deviceWarm: (...a) => deviceWarm(...a), devicePaints: (...a) => devicePaints(...a), heldPaints: (...a) => heldPaints(...a) }))
 const deviceWarm = vi.fn(() => Promise.resolve(true))
 const devicePaints = vi.fn(() => true)
+const heldPaints = vi.fn(() => false)
 const deviceOn = vi.hoisted(() => ({ v: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => deviceOn.v }))
 vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => legacyWarm(...a) }))
@@ -47,7 +48,8 @@ const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTyp
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 beforeEach(() => {
   search.props.length = 0; published.length = 0; deviceOn.v = true; standing.v = null
-  for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints]) m.mockReset()
+  for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints, heldPaints]) m.mockReset()
+  heldPaints.mockImplementation(() => false)
   deviceWarm.mockImplementation(() => Promise.resolve(true)); devicePaints.mockImplementation(() => true); heldRows.mockImplementation(() => 0)
 })
 afterEach(() => { cleanup() })
@@ -237,4 +239,68 @@ test('the device store off: the search is not offered the lane (CONTROL: on, it 
   deviceOn.v = false
   pane()
   expect(chartSearch().onTypedLocal).toBeNull()
+})
+
+// ⭐ (2026-12-11, the typed-ticker render probe: 31 of 198 typed Enters on four linked charts found the hidden layers on
+// another row, 22 a ticker whose chart held a copy SAVED this session) THE SETTLED-TEXT LANE NAMES AT ONCE WHAT THE STORE
+// HOLDS AND THE SWITCH PAINTS (prefetch.heldPaints), without waiting for its warm; and only what is typed now.
+//   CP-H1 a 5m pane: the held copy paints and covers: named in the intent's own call, the warm still out; not when the
+//         rule refuses it (a copy behind the clock: prefetch heldPaints, its own tests), when it is short of the view, or
+//         on a D chart (its own lane)
+//   CP-H2 AKA (its warm out) -> AKAM (named at once): AKA's warm landing afterwards names nothing
+//   CP-H3 a changed text whose top is not named takes the standing name back at once; an emptied text (`[]`) too
+const intraday = () => render(<ChartPane sym="NVDA" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
+test('CP-H1 the held copy paints and covers: named at once, the warm still out; refused, short, or a D chart: not', async () => {
+  const need = viewNeed(null, '5')
+  heldRows.mockImplementation(() => need)
+  storeWarm.mockImplementation(() => new Promise(() => {}))
+  heldPaints.mockImplementation((s) => s === 'AMD')
+  intraday()
+  chartSearch().onTypedCandidates(['AMD'])
+  expect(published).toEqual([['NVDA', 'AMD']])
+  expect(heldPaints).toHaveBeenCalledWith('AMD', '5', expect.anything())
+  chartSearch().onTypedCandidates(['TSLA'])         // the rule refuses TSLA's copy
+  expect(published.filter(([, s]) => s === 'TSLA')).toEqual([])
+  heldRows.mockImplementation(() => need - 1)
+  heldPaints.mockImplementation(() => true)
+  chartSearch().onTypedCandidates(['MSFT'])         // short of the view
+  expect(published.filter(([, s]) => s === 'MSFT')).toEqual([])
+  cleanup(); search.props.length = 0; published.length = 0; standing.v = null
+  heldRows.mockImplementation(() => need)
+  pane()                                            // a D chart
+  chartSearch().onTypedCandidates(['AMD'])
+  expect(published.filter(([, s]) => s === 'AMD')).toEqual([])
+})
+
+test('CP-H2 AKA, its warm out, then AKAM named at once: AKA landing afterwards names nothing', async () => {
+  const need = viewNeed(null, '5')
+  heldRows.mockImplementation(() => need)
+  let landAka
+  storeWarm.mockImplementation((s) => (s === 'AKA' ? new Promise((r) => { landAka = r }) : new Promise(() => {})))
+  lakeJoined.mockImplementation(() => Promise.resolve(true))
+  heldPaints.mockImplementation((s) => s === 'AKAM')
+  intraday()
+  chartSearch().onTypedCandidates(['AKA', 'AKAM'])
+  expect(published, 'NON-VACUITY: AKA is not named at once').toEqual([])
+  chartSearch().onTypedCandidates(['AKAM'])
+  expect(published).toEqual([['NVDA', 'AKAM']])
+  landAka('network'); await flush(); await wait(20)
+  expect(published.filter(([, s]) => s === 'AKA'), 'the prefix took the layer from the longer name').toEqual([])
+  expect(standing.v).toBe('AKAM')
+})
+
+test('CP-H3 a changed text takes the standing name back at once; an emptied one too', async () => {
+  const need = viewNeed(null, '5')
+  heldRows.mockImplementation(() => need)
+  storeWarm.mockImplementation(() => new Promise(() => {}))
+  heldPaints.mockImplementation((s) => s === 'NVDS' || s === 'AMD')
+  intraday()
+  chartSearch().onTypedCandidates(['NVDS'])
+  expect(published).toEqual([['NVDA', 'NVDS']])
+  chartSearch().onTypedCandidates(['NVDL'])         // changed: NVDL's copy is not in
+  expect(published.at(-1), 'the changed text left NVDS held').toEqual(['NVDA', null])
+  chartSearch().onTypedCandidates(['AMD'])
+  expect(published.at(-1)).toEqual(['NVDA', 'AMD'])
+  chartSearch().onTypedCandidates([])               // Backspace to nothing
+  expect(published.at(-1), 'the emptied text left AMD held').toEqual(['NVDA', null])
 })

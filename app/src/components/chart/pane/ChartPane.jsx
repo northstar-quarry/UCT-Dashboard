@@ -77,7 +77,7 @@ import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { publishTypedNext, typedNextFor } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal } from '../typedLocal'
-import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints } from '../../../data/barStore/prefetch'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
@@ -1341,6 +1341,8 @@ function ChartPane({
   if (!typedLocalRef.current) {
     typedLocalRef.current = createTypedLocal({
       deviceWarm: storeDeviceWarm, devicePaints: storeDevicePaints,
+      // (2026-12-11) ...or the copy the store holds is one the switch paints (a saved copy, an answer: prefetch.heldPaints)
+      heldPaints: storeHeldPaints,
       // the second and third names: the device client's BACKGROUND lane. Through prefetch.deviceWarm, which hydrates a
       // key the registry does not hold BEFORE the device read makes its entry (review of #3723, A: going to
       // persist.refreshDevice directly made an empty entry that hid a deep memory copy from Enter's decision)
@@ -1368,7 +1370,8 @@ function ChartPane({
     const tf = effectiveTf
     const ext = extOnRef.current
     const topU = String((Array.isArray(list) ? list : []).find((x) => x && String(x).toUpperCase() !== String(center || '').toUpperCase()) || '').toUpperCase()
-    if (topU) typedTextRef.current = { top: topU, at: Date.now() }
+    // (2026-12-11) ...and a text with no completions (`[]`: emptied) is the newest text too: nothing older is named after it
+    if (topU || (Array.isArray(list) && !list.length)) typedTextRef.current = { top: topU, at: Date.now() }
     typedLocalRef.current.report(list, {
       center, tf, showExtended: ext,
       covers: (s) => {
@@ -1377,6 +1380,7 @@ function ChartPane({
       },
       // the same chart symbol, and this is still the newest typed text's top name on either lane
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
+      standing: typedNextFor,
     })
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
@@ -1430,6 +1434,22 @@ function ChartPane({
       } catch { return false }
     }
     const dateTf = effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M'
+    // ⭐ (2026-12-11, the typed-ticker render probe on four linked charts: 31 of 198 typed Enters found the hidden layers on
+    // another row, all over 60 ms; 22 a ticker whose chart held a copy SAVED this session, so the warm below had not settled
+    // by Enter and nothing was named) NAMED AT ONCE WHEN WHAT THE STORE HOLDS PAINTS: an intraday copy the switch paints
+    // as it is (prefetch.heldPaints: a saved copy, an answer, a device copy; never one the flip's own rules hold back) and
+    // covering the view. The warm's later name is the same name (the layer holds it: no restart).
+    // ...and WHAT IS TYPED NOW: a name standing for another text is taken back at once, whatever lane gave it.
+    let early = false
+    if (!dateTf) {
+      try { early = !_typedViewWindow(paintMemberRef.current, effectiveTf) && covers() && storeHeldPaints(s, effectiveTf, { showExtended: extOnRef.current }) === true } catch { early = false }
+    }
+    if (live()) {
+      let was = null
+      try { was = typedNextFor(center) } catch { was = null }
+      if (early) publishTypedNext(center, s)
+      else if (was && was !== typedU) publishTypedNext(center, null)
+    }
     Promise.resolve(warm).then((r) => {
       if (!live()) return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
@@ -1481,6 +1501,8 @@ function ChartPane({
       return
     }
     const syms = Array.isArray(list) ? list.filter(Boolean) : []
+    // (2026-12-11) the text was emptied, or no ticker starts with it (the search tells `[]`): the names it gave are taken back
+    if (!syms.length) { withdrawTyped(); return }
     // (after #2947: charts at any date) at a date, an intraday chart reads the window ending there: the pool warms THAT key
     let viewWindow = null
     try { viewWindow = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { viewWindow = null }
