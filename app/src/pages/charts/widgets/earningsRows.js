@@ -60,9 +60,15 @@ export const quartersCurrency = intel => intel?.quarters_currency ?? intel?.curr
 // symbol on EPS: EPS sources do not all state a currency, so a "$" would be a guess.
 export const epsIn = (v, ccy) => isForeignCurrency(ccy) ? fmtEps(v).replace('$', '') : fmtEps(v)
 export const salesIn = (v, ccy) => relabelDollarText(fmtSales(v), ccy)
-/** Sales to the hundredth of a million, where a rounded figure would hide the difference (a revision). */
+// Sales to the nearest $10K at any size ("$320.94M", "$391.03512B"), where a rounded figure
+// would hide the difference (a revision). Through the shared formatter: one unit grammar.
+const EXACT_SALES_TIERS = [
+  { at: 1e12, suffix: 'T', decimals: 8 },
+  { at: 1e9, suffix: 'B', decimals: 5 },
+  { at: 1e6, suffix: 'M', decimals: 2 },
+]
 export const exactSalesIn = (v, ccy) => relabelDollarText(
-  `${v < 0 ? '−' : ''}$${(Math.abs(v) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`, ccy)
+  formatCompact(v, { tiers: EXACT_SALES_TIERS, prefix: '$', trim: true, fixedUnit: true, promote: false }), ccy)
 
 /** A growth percentage. Four figures and up compress to "+1.4K%" so the column
  *  never has to widen for a hypergrowth quarter. */

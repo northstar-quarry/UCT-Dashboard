@@ -496,11 +496,18 @@ OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_R
 #: state_machine-021 at 500, event_memory-011 the 4th test never reached) or counting bars for events (stats_table-002);
 #: a mark on every bar of a run (alerts-021, alerts-026, multi_part-021); named states shown only as a colour
 #: (state_machine-026, -028, -029).
+#: ⭐ (2026-12-11, class-slice blind grade) two regressions of the first wording, fixed in it: "a later stage can fall
+#: back" made a trade machine's Extended fall back to Triggered (state_machine-004, forward-only asked); a label on every
+#: change where the member named the one stage to label (state_machine-009); and a Rally Attempt that never expired
+#: (state_machine-003).
 STATE_EXIT_RULE = (
     "EVERY STATE HAS A WAY OUT. Each state or held level a build keeps (a stage, a regime, Extended, Topping, an "
     "active breakout level, a pivot) leaves by the exit the member named or, when none was named, the one a trader "
-    "assumes (a newer breakout or pivot of the same kind replaces the held one; a later stage can fall back to the one "
-    "before it; an extended state ends when price returns to its average): no state or level stays frozen for years. "
+    "assumes (a newer breakout or pivot of the same kind replaces the held one; stages that form a CYCLE, such as market "
+    "stages 1 to 4, move on to the next stage when its condition holds; a TRADE's or setup's stages move only FORWARD and "
+    "end on their stop, target or reset, then return to the start, never falling back a stage; a stage that must be "
+    "followed within N bars (a follow-through day on day 4 to 7 of a rally attempt) expires back to the start when N "
+    "bars pass without it): no state or level stays frozen for years. "
     "A regime with N named states can reach all N (a three-state hysteresis keeps Neutral between its two bands, never "
     "a two-state toggle), and a bull/bear machine is built for BOTH sides unless the member names one.")
 COUNT_RULE = (
@@ -517,7 +524,8 @@ ONSET_RULE = (
 STATE_NAME_RULE = (
     "NAMED STATES ARE SHOWN BY NAME. A build with named states draws a label (or a text marker) naming the new state "
     "on the bar it changes, besides any colour for the state's span, and the legend or reply says which colour is which "
-    "state. A colour, a line level or a number code (1, 2, 3) alone never names a state.")
+    "state. A colour, a line level or a number code (1, 2, 3) alone never names a state. When the member says which "
+    "states get a label or a mark (\"label only the Resumed bar\"), only those do.")
 RULES += (STATE_EXIT_RULE, COUNT_RULE, ONSET_RULE, STATE_NAME_RULE)   # (2026-12-11) 1,200 set A class #7
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #12 "build every requested part", 19 FAIL items) two shapes of a part
