@@ -5,7 +5,8 @@
 //   O2 the next key cancels the text's gate (false), and the next text has its own
 //   O3 Enter on the text opens its gate at once
 //   O4 the measurement key sets the holds
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
+//   G8 (review of #4891) choosing a name told under the text (CRW typed, the CRWD row clicked) OPENS its gate, never cancels
+import { render, screen, fireEvent, cleanup, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_ORIGIN_HOLD_MS, TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_CANDIDATES_DEBOUNCE_MS, makeOriginGate } from './SymbolSearch'
 
@@ -129,5 +130,20 @@ describe('the typed text\'s origin gate', () => {
     const s = watch(gateOf(onTypedIntent, 'CRBG'))
     await wait(40)
     expect(s.v, 'an exact ticker: 20 ms').toBe(true)
+  })
+
+  it("G8 choosing a completion row told under the text opens the text's gate: the warm running for it is not aborted", async () => {
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    const { input, onTypedIntent, onTypedCandidates, onSymbolChange } = await openSearch()
+    fireEvent.change(input, { target: { value: 'crw' } })
+    const row = await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    const told = [...onTypedIntent.mock.calls, ...onTypedCandidates.mock.calls.map((c) => [c[0] && c[0][0], c[1]])].filter((c) => c[0] === 'CRWD' && c[1] && c[1].originGate)
+    expect(told.length, 'NON-VACUITY: CRWD was told under the text').toBeGreaterThan(0)
+    const s1 = watch(told[0][1].originGate)
+    fireEvent.click(row)
+    await wait(0)
+    expect(onSymbolChange, 'NON-VACUITY: the row was chosen').toHaveBeenCalledWith('CRWD')
+    expect(s1.v, "the text's gate opened, not cancelled").toBe(true)
   })
 })
