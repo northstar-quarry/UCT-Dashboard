@@ -647,7 +647,8 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant read another series in place of the one you named, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-01, lane D2) a Breadth Library read not served right now (`breadth_published.library_refusal`)
     "envelope:data-read-breadth": (
-        "the assistant read a breadth series that is not served to a formula right now, so nothing was offered to apply"),
+        "this needs a breadth series UCT is not serving right now, so nothing changed. Asking again will not help until "
+        "it is served; I can build it on UCT's own universe instead"),
     # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
     "envelope:data-read-symbol": (
         "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
@@ -7257,6 +7258,11 @@ def check_capability_claims(envelope: Mapping[str, Any]) -> None:
     said = " ".join(t if isinstance(t, str) else str((t or {}).get("untrusted_text") or "") if isinstance(t, Mapping)
                     else "" for t in texts)
     found = capability_registry.false_limits(said, "formula")
+    # ⭐⭐ (2026-12-11, canary breadth-004) "NYSE new highs are not served right now" is TRUE while that family is down: the
+    # registry read it as "UCT has no new highs", and the repair built on the unserved read or cut the honest sentence
+    if found:
+        down = [re.compile(rf"\b{p}\b", re.I) for p in unserved_breadth_families()]
+        found = [c for c in found if c.get("kind") != "data" or not any(rx.search(c["sentence"]) for rx in down)]
     if not found:
         return
     # ⭐⭐ (2026-12-11, lane L: stats_table-004, stats_table-018) A DECLINE IS NOT ARGUED WITH WHEN A SCRIPT CAN BUILD IT.
@@ -7363,7 +7369,7 @@ def check_undeclared_limit(envelope: Mapping[str, Any], message: Any, view: Any 
     the JavaScript lane, which wrote a second indicator beside the bench. A decline that names nothing a formula lacks
     gets one repair: make the edit here, or name the need. Never for data UCT does not serve, nor a question."""
     if (_SCRIPT_LANES.get() != "bench" or _SOFT_SINK.get() is not None or envelope.get("disposition") != "unsupported"
-            or declares_beyond_formula(envelope) or _asks_unheld_data(message)
+            or declares_beyond_formula(envelope) or declares_unserved(envelope) or _asks_unheld_data(message)
             or conversation_preflight.is_advisory(message)
             or bench_needs_a_script({"disposition": "unsupported"}, {}, message, view)):      # the door knows why already
         return
@@ -7884,7 +7890,8 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 why = _breadth_refusal(node.get("value")) if entry.get("family") == "breadth_library" else None
                 if why:
                     raise _Refused("envelope:data-read-breadth", f"{where}: sym {node['value']}: {why}. Build it "
-                                   "without that read, or say it is not served right now.", member=why)
+                                   "without that read, or say it is not served right now.",
+                                   member=f"{str(entry.get('words') or node['value']).split(' (')[0]} ({node['value']})")
             else:
                 # ⭐⭐ (lane D2, 2026-12-01) an economic series that is NOT a read (PIT class L or X, not shown to members,
                 # unknown) is refused BY NAME, never built and left to draw nothing
@@ -18045,6 +18052,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
+    if stopped_by_unserved(result, trace):
+        trace["unserved_stands"] = True              # (2026-12-11) no lane reads what UCT is not serving right now
+        return result
     if out_of_time(result):
         return core_retry(result)
     if second_indicator_ask(result) is not None:
@@ -18846,10 +18856,72 @@ def gap_notes(message: Any) -> Dict[str, str]:
     return {"gap_definition": GAP_RULE} if isinstance(message, str) and _GAP_WORD.search(message) else {}
 
 
+#: The breadth universes whose whole family can be out of service at once, as a member says them.
+_BREADTH_UNIVERSES = {"NYSE": "NYSE", "NASDAQ": "Nasdaq", "US": "all US-listed"}
+UNSERVED_FAMILY_RULE = (
+    "UCT is not serving these breadth families right now, so no lane reads them, whatever the request calls them. When "
+    "the request is for one: where UCT's own universe has the same COUNT of the same thing (new highs, new lows, "
+    "advancing, declining issues), build that and say in the first sentence of `reply` that the named exchange's breadth "
+    "is not being served right now and that this counts UCT's own universe, so its numbers differ; otherwise answer "
+    "`unsupported`, say exactly that it is not being served right now, and write `note` as \"Not served: \" then its "
+    "prefix (\"Not served: NYSE\"). Never say UCT does not have it")
+_DECLARED_UNSERVED = re.compile(r"^\s*not\s+served\s*:\s*([A-Za-z]+)", re.I)
+
+
+def unserved_breadth_families() -> Dict[str, str]:
+    """⭐⭐ (2026-12-11, canary A0 breadth-004, lane L) ``{prefix: member's name}`` of each Breadth Library universe with NO
+    series served right now (the exchange authority down, a universe not published): a FACT about the server, read from the
+    serving gate itself. `unserved_named` finds a series by its full catalogue name only, so "new highs minus new lows on
+    the NYSE" was written on NYSE reads, refused, declined, and handed to a lane that cannot read them either. Never
+    raises ({})."""
+    try:
+        served: Dict[str, bool] = {}
+        for ticker, entry in formula_data_reads().items():
+            prefix = ticker.split(":")[0]
+            if entry.get("family") == "breadth_library" and prefix in _BREADTH_UNIVERSES and not served.get(prefix):
+                served[prefix] = _breadth_refusal(ticker) is None
+        return {p: _BREADTH_UNIVERSES[p] for p in sorted(served) if not served[p]}
+    except Exception:                              # noqa: BLE001 -- a fact we could not read is no fact
+        logger.exception("[converse] the unserved breadth families could not be read")
+        return {}
+
+
+def unserved_family_notes() -> Dict[str, Any]:
+    """``{"not_served_right_now": {...}}`` while a breadth family is out of service, {} otherwise."""
+    down = unserved_breadth_families()
+    return {"not_served_right_now": {"series": [f"every {p}:* breadth series ({w} stocks)" for p, w in down.items()],
+                                     "rule": UNSERVED_FAMILY_RULE}} if down else {}
+
+
+#: the gates that refuse a read because UCT is not serving it right now: no lane reads it, so none is asked to
+UNSERVED_READ_GATES = frozenset({"envelope:data-read-breadth", "envelope:data-read-unserved"})
+
+
+def declares_unserved(envelope: Any) -> bool:
+    """Did the formula lane name, in `note`, a breadth family that the serving gate agrees is down right now?"""
+    note = envelope.get("note") if isinstance(envelope, Mapping) else None
+    said = _DECLARED_UNSERVED.match(note) if isinstance(note, str) else None
+    return bool(said) and said.group(1).upper() in unserved_breadth_families()
+
+
+def stopped_by_unserved(result: Any, trace: Optional[Mapping[str, Any]]) -> bool:
+    """Did the formula turn build nothing because a read it needs is not served right now (a gate of
+    `UNSERVED_READ_GATES` this turn, or the family the formula lane named in `note`), with no need declared that another lane holds? Never raises."""
+    if not isinstance(result, Mapping) or result.get("disposition") == "change" or declares_beyond_formula(result.get("envelope")):
+        return False
+    if declares_unserved(result.get("envelope")):
+        return True
+    gates = {result.get("gate")} | {r.get("gate") for r in (trace or {}).get("refusals") or () if isinstance(r, Mapping)}
+    return bool(gates & UNSERVED_READ_GATES)
+
+
 def unserved_named_script_facts(message: Any) -> str:
     """What a SCRIPT lane (Pine, JavaScript) is told when the words name a catalogue read that is not served right now:
     the same fact and rule the formula turn is given (`unserved_named`, `UNSERVED_NAMED_RULE`). '' for any other."""
     gap = f" A RULE FOR THIS REQUEST: {GAP_RULE}." if gap_notes(message) else ""
+    down = unserved_family_notes().get("not_served_right_now")
+    if down:
+        gap += f" NOT SERVED RIGHT NOW (a fact): {'; '.join(down['series'])}. Rule: {down['rule']}."
     named = unserved_named(message)
     if not named:
         return gap
@@ -19517,6 +19589,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         notes = {**notes, "not_served_named": {"series": [f"{n['name']} ({n['ticker']}): {n['why']}"
                                                           for n in named_unserved], "rule": UNSERVED_NAMED_RULE}}
         trace["unserved_named"] = len(named_unserved)
+    notes = {**notes, **unserved_family_notes()}                    # ⭐⭐ (2026-12-11) a breadth family out of service
     notes = {**notes, **_catalogue.markets_not_served_notes(message)}   # ⭐⭐ (T265 / T277) a market UCT serves no
                                                                         # bars for: a FACT and its rule, never a refusal
     notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
