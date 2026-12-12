@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) the door's check reads a company's earnings as the chart places them.",
+ "mutants": [
+  {
+   "id": "DE-1",
+   "mutant": "the report day carries an after-close report a session early",
+   "file": "api/services/door_earnings_reads.py",
+   "from": "    placed = ads.place_financial(field, bars, read[\"gaps\"], days)\n",
+   "to": "    field = {**field, \"points\": [{**p, \"knownFrom\": p[\"periodEnd\"]} for p in field[\"points\"]]}\n    placed = ads.place_financial(field, bars, read[\"gaps\"], days)\n",
+   "rail": "python -m pytest tests/test_door_earnings_reads.py -q -p no:cacheprovider -k \"test_THE_REPORT_DAY\"",
+   "expectRed": "test_THE_REPORT_DAY"
+  },
+  {
+   "id": "DE-2",
+   "mutant": "the gap starts from the report day's own close",
+   "file": "api/services/door_earnings_reads.py",
+   "from": "bisect.bisect_left(days, d) - 1\n",
+   "to": "bisect.bisect_left(days, d)\n",
+   "rail": "python -m pytest tests/test_door_earnings_reads.py -q -p no:cacheprovider -k \"test_THE_GAP\"",
+   "expectRed": "test_THE_GAP"
+  },
+  {
+   "id": "DE-3",
+   "mutant": "figures not in hand read as blank",
+   "file": "api/services/door_earnings_reads.py",
+   "from": "        raise NotSupplied(\"the figures are not in hand\")\n",
+   "to": "        return [None] * len(bars)\n",
+   "rail": "python -m pytest tests/test_door_earnings_reads.py -q -p no:cacheprovider -k \"test_NOT_IN_HAND\"",
+   "expectRed": "test_NOT_IN_HAND"
+  },
+  {
+   "id": "DE-4",
+   "mutant": "daily figures are handed to an hourly chart",
+   "file": "api/services/door_self_verify.py",
+   "from": "if (r := der.read_of(d))} if tf == \"D\" else {}",
+   "to": "if (r := der.read_of(d))}",
+   "rail": "python -m pytest tests/test_door_earnings_reads.py -q -p no:cacheprovider -k \"test_THE_CHECK\"",
+   "expectRed": "test_THE_CHECK"
+  },
+  {
+   "id": "DE-5",
+   "mutant": "a document on its way is not a named skip",
+   "file": "api/services/door_self_verify.py",
+   "from": "return _skip(v, \"supply-missing\", str(why)[:120])",
+   "to": "given = {}",
+   "rail": "python -m pytest tests/test_door_earnings_reads.py -q -p no:cacheprovider -k \"test_A_DOCUMENT\"",
+   "expectRed": "test_A_DOCUMENT"
+  }
+ ]
+}
