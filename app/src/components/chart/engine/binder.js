@@ -118,7 +118,7 @@ import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundament
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle } from './presentation'
-import { splitGapRuns, hasPitLineage, isConnectedPool, valueAtFor } from './gapRuns'
+import { splitGapRuns, hasPitLineage, isConnectedPool, runsFrom, sameRun, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -3754,18 +3754,29 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // a style, pane or visibility change can never leave an old run behind.
       const carried = (b.from && Array.isArray(b.from.runSeries)) ? b.from.runSeries : []
       const carriedData = (b.from && Array.isArray(b.from.runData)) ? b.from.runData : []
-      const wanted = holdPicture ? [] : (split ? split.runs : [])
+      // ⭐⭐ (2026-12-12) ONLY THE RUNS THE WINDOW SHOWS, AND ONLY THE ONES THAT CHANGED. An opening range is one run a day: 385 a
+      // plot on 30,000 5-minute bars, every one set again on every tick of the newest bar (seconds of a blocked page).
+      const wanted = holdPicture || !split ? [] : runsFrom(split.runs, ctx.plotWindowFrom)
       const runSeries = []
       const runData = []
+      const kept = new Set()
       if (holdPicture) {
         // ⭐ HOST WORKER — and its run series are carried as they are (see `holdPicture`)
         runSeries.push(...carried)
         runData.push(...carriedData)
       } else if (wanted.length) {
         const ropts = runSeriesOptions(p.options)
+        // a run is found again by the bar it starts on, whatever runs came or went before it; what no run claims is reused
+        const heldAt = new Map()
+        carriedData.forEach((d, k) => { if (d && d.length && carried[k]) heldAt.set(d[0].time, k) })
+        const claimed = wanted.map((w) => { const k = heldAt.get(w[0].time); return k === undefined ? -1 : k })
+        const taken = new Set(claimed)
+        const spare = carried.map((_s, k) => k).filter((k) => !taken.has(k))
         for (let k = 0; k < wanted.length; k++) {
-          let rs = carried[k] || null
-          const same = !!rs && carriedData[k] === wanted[k]
+          const from = claimed[k] >= 0 ? claimed[k] : (spare.length ? spare.shift() : -1)
+          let rs = from >= 0 ? carried[from] : null
+          if (rs) kept.add(rs)
+          const same = !!rs && sameRun(carriedData[from], wanted[k])
           if (rs) {
             if (b.from.paneIndex !== paneIndex) attempt(() => rs.moveToPane(paneIndex))
             if (!sameOptions(b.from.runOptions, ropts)) attempt(() => rs.applyOptions(ropts))
@@ -3779,7 +3790,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           runData.push(wanted[k])
         }
       }
-      if (!holdPicture) for (let k = wanted.length; k < carried.length; k++) attempt(() => chart.removeSeries(carried[k]))
+      if (!holdPicture) for (const rs of carried) if (!kept.has(rs)) attempt(() => chart.removeSeries(rs))
 
       next.push({
         markerLayer,

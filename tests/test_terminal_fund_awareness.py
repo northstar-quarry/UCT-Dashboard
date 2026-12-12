@@ -177,3 +177,40 @@ def test_cold_boot_every_fund_aware_route_behaves_as_for_a_company(cold, monkeyp
     monkeypatch.setattr(research_people, "_insider_roles", lambda s, f=None: dict(empty))
     assert "not_applicable" not in research_people.people("SPY")
     assert built == [("ei", "SPY"), ("rtg", "SPY"), ("fin", "SPY"), ("ppl", "SPY")]
+
+
+# ── an index (VIX): no earnings, answered at once; never a company that shares the symbol ──
+@pytest.fixture
+def indexed(monkeypatch):
+    from api.services import earnings_intel, earnings_pack
+    snap_store = earnings_pack.snap_store
+    monkeypatch.setattr(tsi, "_BY_SYM", {"VIX": {"type": "index"}, "CEX": {"type": "index"}})
+    held = {"listing": (["CEX", "NVDA"], 10, 999)}
+    monkeypatch.setattr(snap_store, "get", lambda kind, key: held.get("listing")
+                        if kind == earnings_pack._UNIVERSE_KIND else None)
+    monkeypatch.setattr(earnings_pack, "_named", lambda: set())
+    built = []
+    monkeypatch.setattr(earnings_intel, "get_earnings", lambda s: built.append(s) or {"ticker": s, "quarters": [1]})
+    return held, built
+
+
+def test_an_index_reports_no_earnings_and_builds_nothing(indexed):
+    from api.routers import fundamentals as fund_route
+    _, built = indexed
+    d = _app(fund_route.router).get("/api/earnings-intel/VIX").json()
+    assert d["not_applicable"] == "index" and d["quarters"] == [] and built == []
+
+
+def test_an_index_symbol_a_listed_company_shares_is_still_built(indexed):
+    from api.routers import fundamentals as fund_route
+    _, built = indexed
+    d = _app(fund_route.router).get("/api/earnings-intel/CEX").json()
+    assert "not_applicable" not in d and built == ["CEX"]
+
+
+def test_with_no_listing_held_an_index_is_built_as_before(indexed):
+    from api.routers import fundamentals as fund_route
+    held, built = indexed
+    held.pop("listing")
+    d = _app(fund_route.router).get("/api/earnings-intel/VIX").json()
+    assert "not_applicable" not in d and built == ["VIX"]

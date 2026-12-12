@@ -145,6 +145,42 @@
    "to": "    const def = definitionOnChart(pane, true)\n    if (!def) return { ok: false, skip: 'pine-refused' }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
    "expectRed": "on a 5-minute chart the check reads what the chart draws there"
+  },
+  {
+   "id": "F17",
+   "mutant": "every run is set again on a tick",
+   "file": "app/src/components/chart/engine/gapRuns.js",
+   "from": "  if (a === b) return true\n  if (!a || !b",
+   "to": "  if (a === b) return true\n  if (a || !b",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/gapRunsCost.test.js",
+   "expectRed": "a tick of the newest bar sets the newest run only"
+  },
+  {
+   "id": "F18",
+   "mutant": "a changed run is left as it was",
+   "file": "app/src/components/chart/engine/gapRuns.js",
+   "from": "if (keys.length !== Object.keys(q).length || keys.some((k) => !Object.is(p[k], q[k]))) return false",
+   "to": "if (keys.length !== Object.keys(q).length) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/gapRunsCost.test.js",
+   "expectRed": "a run that changed is set again"
+  },
+  {
+   "id": "F19",
+   "mutant": "the runs behind the window are drawn",
+   "file": "app/src/components/chart/engine/gapRuns.js",
+   "from": "  return runs.filter((r) => !(r[r.length - 1].time < from))",
+   "to": "  return runs",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/gapRunsCost.test.js",
+   "expectRed": "only the runs the window reaches are drawn"
+  },
+  {
+   "id": "F20",
+   "mutant": "a dropped run stays on the chart",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "for (const rs of carried) if (!kept.has(rs)) attempt(",
+   "to": "for (const rs of carried) if (false) attempt(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/gapRunsCost.test.js",
+   "expectRed": "a window that moves on drops the runs behind it"
   }
  ]
 }
