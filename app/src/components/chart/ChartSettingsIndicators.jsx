@@ -53,7 +53,7 @@ import OptionsSourcePicker from './OptionsSourcePicker'
 import { Fragment, cloneElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  readEnabled, indTarget, signTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
+  NOT_WIRED, readEnabled, indTarget, signTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
   fieldsForInstance, sectionize, initialCollapsed, evalActiveWhen,
   visiblePresets, isPlotHidden, textInputCommit, textInputDraft,
 } from './indicatorRegistry'
@@ -90,6 +90,8 @@ import useFundamentalsCatalog from './engine/useFundamentalsCatalog'
 import useEconomicCatalog from './engine/useEconomicCatalog'
 import UIcon from '../ui/UIcon'
 import Switch from '../ui/Switch'
+import DrawnThings from './DrawnThings'
+import { drawnSummary, sampleKind } from './engine/drawnEntries'
 // ⛔ NOT A SECOND SEARCH. `useSymbolDiscovery` is the SAME hook `SourceField`'s
 // picker uses — same two endpoints, same debounce, same abort discipline, same
 // facade adapters — so "what does QQQ match" has one answer on both surfaces.
@@ -120,8 +122,7 @@ import { LINE_WIDTH_CHOICES, LINE_STYLE_CHOICES } from './engine/presentation'
 import { tfLabel } from './timeframes'
 import { CLEAN } from './engine/repaintVerdict'
 // ⭐ UCT SIGNATURE (owner 11-15, the approved Chart Settings Lab). The tab's look lives in its OWN
-// module; `modalStyles` is the window's, used here only for the shared "Soon" tag.
-import modalStyles from './ChartSettingsModal.module.css'
+// module.
 import ui from './ChartSettingsIndicators.module.css'
 import { kindOf as definitionKindOf, copyVerdict } from './builder/definitionActions'
 import { SEED_MAX } from './builder/agentSeams'
@@ -160,13 +161,12 @@ const Icon = ({ name, size = 15, className }) => (
     <path d={PATHS[name]} />
   </svg>
 )
-const SOON = 'Coming soon'
 
 /**
  * ⭐⭐ (2026-12-02) "CHANGE IT IN PLAIN WORDS", OPEN WHERE THE CONVERSATION CAN CHANGE IT. The words go to the one
  * Modify door (`definitionDoors.modify(defId, {seed})`): the studio opens on this indicator (a formula as its working
  * definition, a saved script as its working script) and SENDS them as the first turn. Where that door is not open (a
- * built-in, a read-only chart, a member without the studio) it stays the "Soon" placeholder it was.
+ * built-in, a read-only chart, a member without the studio) there is no bar.
  */
 // Loaded when this tab opens, never with the chart. Not `lazy`: React holds a lazy fallback for 300 ms, and the rows
 // then arrived a third of a second after the panel they belong to (measured).
@@ -183,25 +183,12 @@ function FormulaNumbers(props) {
   return NumbersView ? <NumbersView {...props} /> : null
 }
 
-export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDescId, Icon }) {
+export function PlainWordsBar({ name, onSend = null, styles, Icon }) {
   const Glyph = Icon
   const [text, setText] = useState('')
   // ⭐ (review of #3762, L9) words the door did not send stay in the bar, with the reason beside them
   const [notSent, setNotSent] = useState(null)
-  if (typeof onSend !== 'function') {
-    return (
-      <label className={`${styles.aiBar} ${styles.soon}`} title={SOON}>
-        <Glyph name="spark" size={14} className={styles.spark} />
-        <input type="text" disabled aria-disabled="true" title={SOON} aria-describedby={soonDescId}
-          placeholder="Change it in plain words, e.g. “dashed, 150 days”"
-          aria-label={`Change ${name} in plain words (coming soon)`} />
-        <span className={`${modalStyles.soonTag} ${styles.aiSoon}`}>Soon</span>
-        <button type="button" className={styles.iconBtn} disabled aria-disabled="true" aria-label="Apply (coming soon)" title={SOON} aria-describedby={soonDescId}>
-          <Glyph name="send" size={14} />
-        </button>
-      </label>
-    )
-  }
+  if (typeof onSend !== 'function') return null   // a control that does nothing is not shown
   const words = text.trim()
   const send = () => {
     if (!words) return
@@ -246,7 +233,7 @@ import { applyInstanceStylePreset, presetOutputsOf, PRESET_MENU } from './instan
 import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
   plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
-  plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES,
+  plotPrecisionOverride, plotHiddenByMember, plotColorOverride, PLOT_PRECISION_CHOICES,
   plotValueFormatOverride, PLOT_VALUE_FORMAT_CHOICES } from './engine/presentation'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
@@ -262,7 +249,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceTable, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -456,7 +443,6 @@ export default function ChartSettingsIndicators({
   // ⭐ The prefix for each catalogue result's state id (`aria-describedby`).
   const resultIdBase = useId()
   useEffect(() => { if (!NumbersView) loadNumbers().catch(() => {}) }, [])
-  const soonDescId = `${resultIdBase}-soon`
   // 'active' — what the chart draws, plus the ways in.
   // 'browse'  — the catalogue, entered by focusing/typing in search or picking a
   //             category, left by Back, Escape or clearing the box.
@@ -2369,14 +2355,12 @@ export default function ChartSettingsIndicators({
     // `Type / Period / Offset` while the engine MA's read `Source / Period /
     // Type / Display`. Two different editors, for one concept.
     //
-    // ⛔ NOT DELETED — DEMOTED. They still render, still disabled, still carrying
-    // their reason to a screen reader, at the END of Appearance where an
-    // unavailable option belongs. Removing them would be a functional change made
-    // for a visual reason, and the owner asked for an audit rather than a cull.
-    const inert = shown.filter((f) => !!f.disabled)
-    const live = shown.filter((f) => !f.disabled)
+    // ⛔ AND NOT SHOWN AT ALL SINCE 2026-12-12 (owner): until then they stood disabled at the end of
+    // Appearance. The stored value is kept as it is.
+    // (a setting the document LOCKS is disabled too: it is shown, read-only, with its reason)
+    const live = shown.filter((f) => f.disabled !== NOT_WIRED)
     const core = live.filter((f) => !isLook(f))
-    const look = [...live.filter(isLook), ...inert]
+    const look = live.filter(isLook)
 
     // ⭐⭐ AND THE ONE MEMBER CONCEPT GETS ONE ORDER. Declaration order is the
     // definition author's, which is right for everything else and wrong here: the
@@ -3022,21 +3006,14 @@ export default function ChartSettingsIndicators({
         }} />
     ) : null)
     const hasMore = doorKind !== 'other'
+    // ⭐⭐ LAYOUT A (owner's pick, 2026-12-12): one entry per thing it draws, its settings behind it (`DrawnThings`)
+    const drawn = drawnEntriesOf(row, def, instForDoors)
+    // why settings are locked, said once for all of them
+    const lockNotes = [...new Set(core.map((f) => f.disabled).filter(Boolean))].map((why) => <div key={why} className={styles.insNote}>{why}</div>)
+    const lookRow = (plotStyle || []).find((el) => el.props['data-field'] === '__lookPreset__') || null
+    const drawnRows = [signColors, look.map((f) => renderField(row, f)), appearance, (plotStyle || []).filter((el) => el !== lookRow)]
+    const summary = def && /^u_/.test(String(def.id || '')) ? drawnSummary(drawn.map((e) => e.sample.kind).filter((k) => k !== 'background')) : ''
     const where = readOnly.filter((f) => f.key === '__where__')
-    const soonSquare = (label, checked) => (
-      <button type="button" className={`${styles.soft} ${checked ? styles.softOn : ''}`} disabled aria-disabled="true"
-        aria-label={`${label} (coming soon)`} title={SOON} aria-describedby={soonDescId} data-soon-control="">
-        <span className={styles.softKnob} />
-      </button>
-    )
-    const soonField = (label, ctl, { lead = false } = {}) => (
-      <div key={label} className={`${styles.insField} ${styles.soonRow} ${lead ? styles.leadField : ''}`} data-soon="" title={SOON}>
-        {lead && ctl}
-        <span className={styles.insFieldLabel}>{label}<span className={modalStyles.soonTag}>Soon</span></span>
-        {!lead && <span className={styles.insFieldCtl}>{ctl}</span>}
-      </div>
-    )
-
     return (
       <div className={styles.insPanel} id={inspectorDomId(row.id)} data-inspector-for={row.id}>
         <div className={styles.edTop}>
@@ -3055,8 +3032,8 @@ export default function ChartSettingsIndicators({
             <span className={styles.insHeadSub}>
               {/* ⛔ THE KIND ONLY WHEN IT ADDS SOMETHING: `RSI 14` over `Relative Strength Index`
                   explains the abbreviation; `Volume` over `Volume` is furniture. */}
-              {showKind && <span className={styles.insHeadKind}>{kind}</span>}
-              {showKind && paneWord && ' · '}
+              {(summary || showKind) && <span className={styles.insHeadKind}>{summary || kind}</span>}
+              {(summary || showKind) && paneWord && ' · '}
               {paneWord}
               {!on && ' · hidden'}
             </span>
@@ -3127,7 +3104,7 @@ export default function ChartSettingsIndicators({
         </div>
 
         {/* ─── UCT INTELLIGENCE: change it in plain words — the Modify door, with the words sent (`PlainWordsBar`) ── */}
-        <PlainWordsBar key={def ? def.id : row.id} name={meta.name} styles={styles} modalStyles={modalStyles} soonDescId={soonDescId} Icon={Icon}
+        <PlainWordsBar key={def ? def.id : row.id} name={meta.name} styles={styles} Icon={Icon}
           onSend={canModify ? (words) => definitionDoors.modify(def.id, { seed: words }) : null} />
 
         {/* ⭐ WHOLE-ROW TOGGLING (owner 11-15, as on every Chart Settings row): a click anywhere on
@@ -3146,58 +3123,32 @@ export default function ChartSettingsIndicators({
                 {preset}
                 {readOnly.filter((f) => f.key === '__source__').map(renderReadOnly)}
                 {renderCoreFields(row, def, core)}
+                {lockNotes}
                 {formulaNumbers(true)}
               </div>
             </section>
           )}
           {!(preset || core.length > 0 || readOnly.some((f) => f.key === '__source__')) && formulaNumbers(false)}
 
-          {/* ─── STYLE — how it is drawn ───────────────────────────────────── */}
-          {(look.length > 0 || (plotStyle && plotStyle.length > 0) || appearance
-            || (signColors && signColors.length > 0)) && (
-            <section className={styles.insSection} data-section="appearance">
-              <div className={styles.insSectionLabel}>Style</div>
+          {/* ─── WHAT IT DRAWS — one entry per line, marker and table ──────── */}
+          <DrawnThings key={`drawn:${row.id}`} def={def} entries={drawn} rows={drawnRows} label={row.label} styles={styles} Icon={Icon}
+            look={lookRow && <span className={styles.drawnLook} data-field="__lookPreset__">{lookRow.props.children[1]}</span>}
+            idBase={`ins-drawn-${resultIdSafe(row.id)}`}
+            tables={instForDoors ? { inst: instForDoors,
+              onWrite: (home, field, v) => commitWrite(setInstanceTable(settings, row.instanceId, home, field, v)) } : null} />
+
+          {/* ─── ON THE CHART — where it draws ─────────────────────────────── */}
+          {(display || where.length > 0 || pinScale || timeframe || visibility) && (
+            <section className={styles.insSection} data-section="chart">
+              <div className={styles.insSectionLabel}>On the chart</div>
               <div className={styles.card}>
-                {/* ⭐ A signed histogram's Up / Down pair sits where its single colour would. */}
-                {signColors}
-                {look.map((f) => renderField(row, f))}
-                {/* stroke before geometry: Line style / width above Plot style */}
-                {appearance}
-                {plotStyle}
+                {display || where.map(renderReadOnly)}
+                {pinScale}
+                {timeframe}
+                {visibility}
               </div>
             </section>
           )}
-
-          {/* ─── ON THE CHART — where it draws, and how it is labelled ─────── */}
-          <section className={styles.insSection} data-section="chart">
-            <div className={styles.insSectionLabel}>On the chart</div>
-            <div className={styles.card}>
-              {display || where.map(renderReadOnly)}
-              {pinScale}
-              {soonField('Legend name', (
-                <input type="text" className={styles.insText} disabled aria-disabled="true" value={meta.name} readOnly
-                  aria-label="Legend name (coming soon)" title={SOON} aria-describedby={soonDescId} />
-              ))}
-              {soonField('Show in the legend', soonSquare('Show in the legend', true), { lead: true })}
-              {soonField('Value on the price scale', soonSquare('Value on the price scale', false), { lead: true })}
-            </div>
-          </section>
-
-          {/* ─── CALCULATION — which bars compute it ───────────────────────── */}
-          {timeframe && (
-            <section className={styles.insSection} data-section="calculation">
-              <div className={styles.insSectionLabel}>Calculation</div>
-              <div className={styles.card}>{timeframe}</div>
-            </section>
-          )}
-
-          {/* ─── SHOW ON — which chart timeframes draw it ──────────────────── */}
-          <section className={styles.insSection} data-section="showOn">
-            <div className={styles.insSectionLabel}>Show on</div>
-            <div className={styles.card}>
-              {visibility || soonField('Timeframes', <span className={styles.insFieldValue}>All timeframes</span>)}
-            </div>
-          </section>
         </div>
       </div>
     )
@@ -3776,8 +3727,8 @@ export default function ChartSettingsIndicators({
    * pane has nothing to draw in front of, and a toggle that changes nothing is a
    * control that lies.
    *
-   * ⛔ OFFSET IS SHOWN, DISABLED — EXACTLY AS IT HAS ALWAYS BEEN. The overlay editor
-   * listed it as "Coming soon"; this project does not change offset semantics.
+   * ⛔ A DECLARED `offset` HAS NO ROW: nothing draws it yet, and a setting that does nothing is not
+   * shown (owner, 2026-12-12). A stored one is kept as it is.
    */
   const appearanceControls = useCallback((row) => {
     if (!row || !row.instanceId || !row.engineOwned) return null
@@ -3834,20 +3785,6 @@ export default function ChartSettingsIndicators({
         </div>,
       )
     }
-    if (declared.includes('offset')) {
-      const why = 'Coming soon'
-      const whyId = `ind-why-${row.id}-offset`
-      out.push(
-        <div key="offset" className={styles.insField} data-field="offset" data-measure="compact" title={why}>
-          <span className={`${styles.insFieldLabel} ${styles.indLabelOff}`}>Offset</span>
-          <span id={whyId} className="sr-only">{why}</span>
-          <span className={styles.insFieldCtl}>
-            <input type="number" className={styles.indNum} value={Number(pres.offset) || 0}
-              disabled aria-disabled="true" aria-describedby={whyId} title={why} readOnly />
-          </span>
-        </div>,
-      )
-    }
     return out.length ? out : null
   }, [settings, registry, commitWrite])
 
@@ -3893,7 +3830,7 @@ export default function ChartSettingsIndicators({
     return (
       <Fragment key="visibility">
         <div className={styles.insField} data-field="__visibility__" data-measure="wide">
-          <span className={styles.insFieldLabel}>Timeframes</span>
+          <span className={styles.insFieldLabel}>Show on</span>
           <span className={styles.insFieldCtl}>
             <select
               className={styles.indSelect}
@@ -3963,6 +3900,45 @@ export default function ChartSettingsIndicators({
    * `resolveSignColors` falls through to `cs.candles`, so switching UCT Chart
    * Theme repaints these bars with no migration and no stale hex.
    */
+  /** What an indicator draws, one entry each (`DrawnThings`): its name, how it looks now, and its own eye where a member may
+   *  hide it alone (an indicator drawing one thing is hidden by the eye at the top). */
+  const drawnEntriesOf = (row, def, inst) => {
+    if (!def || !Array.isArray(def.plots)) return []
+    const declared = declaredFor(def)
+    const refs = (p) => p.$refs || {}
+    const plots = def.plots.filter((p) => p && p.hidden !== true && !isPlotHidden(def, p, declared)
+      && (p.style !== 'hlines' || refs(p).color))
+    const titles = plotTitlesOf(def)
+    const mayHide = inst && row.engineOwned ? plots.filter((p) => availableStyles(p, {}).length > 0) : []
+    const seen = new Map()
+    return plots.map((p) => {
+      const base = titles.get(p.key) || p.label || 'Plot'
+      const n = (seen.get(base) || 0) + 1
+      seen.set(base, n)
+      const set = (field) => (refs(p)[field] && row.values ? row.values[refs(p)[field]] : undefined)
+      const sign = inst ? resolveSignColors(inst, p, (settings && settings.candles) || null) : null
+      const rule = p.colorMode && !sign && Array.isArray(p.palette) ? p.palette.filter((c) => typeof c === 'string') : []
+      const style = inst ? resolvePlotStyle(inst, p, {}) : null
+      const hidden = !!inst && plotHiddenByMember(inst, p)
+      const pres = (inst && inst.presentation) || {}
+      return {
+        id: p.key, name: n > 1 ? `${base} ${n}` : base, hidden,
+        sample: {
+          kind: p.style === 'hlines' ? 'line' : sampleKind(style, p),
+          color: (sign && sign.up) || (inst && plotColorOverride(inst, p)) || rule[0] || set('color') || p.color,
+          down: (sign && sign.down) || rule[1],
+          width: (inst && plotLineWidthOverride(inst, p)) || set('width') || pres.lineWidth || p.width,
+          dash: (inst && plotLineStyleOverride(inst, p)) || set('lineStyle') || pres.lineStyle || p.lineStyle || (p.style === 'hlines' ? 'dashed' : null),
+          shape: ((pres.plots || {})[p.key] || {}).markerShape || (p.marker && p.marker.shape),
+        },
+        onShown: mayHide.length > 1 && mayHide.includes(p) ? (show) => {
+          const next = setInstancePlotLook(settings, row.instanceId, p.key, 'hidden', show ? null : true, registry)
+          if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+        } : null,
+      }
+    })
+  }
+
   const signColorControl = useCallback((row) => {
     if (!row || !row.instanceId || typeof colorSwatch !== 'function') return null
     const def = registry && typeof registry.getDefinition === 'function'
@@ -4564,8 +4540,6 @@ export default function ChartSettingsIndicators({
   return (
     <div className={styles.indTab} ref={tabRootRef} data-mode={mode} data-view={editing ? 'editor' : 'list'}
       data-narrow={narrow ? 'true' : undefined}>
-      {/* the one description every "Soon" control points at */}
-      <span id={soonDescId} hidden>{SOON}</span>
       {headSlot ? createPortal(headAction, headSlot) : <div className={styles.headSlot}>{headAction}</div>}
 
       <div className={styles.listView} data-testid="chart-structure" hidden={editing || undefined}>
@@ -4629,14 +4603,6 @@ export default function ChartSettingsIndicators({
           {!isArrange && arrangeable.length > 1 && (
             <button type="button" className={styles.footBtn} data-testid="arrange-enter" data-guide="indicators.arrange"
               onClick={enterArrange}>Arrange panes</button>
-          )}
-          {/* Indicator sets (save as a set · use on new charts · apply a set) — Soon, unless the
-              templates flag is on, where the bar above already does it. */}
-          {!isArrange && !templatesOn && (
-            <button type="button" className={`${styles.footBtn} ${styles.soonRow}`} disabled aria-disabled="true"
-              aria-label="Indicator sets (coming soon)" title={SOON} aria-describedby={soonDescId} aria-haspopup="menu">
-              Indicator sets<Icon name="chev" size={12} /><span className={modalStyles.soonTag}>Soon</span>
-            </button>
           )}
         </div>
       </div>
