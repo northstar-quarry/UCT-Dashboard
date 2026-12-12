@@ -519,7 +519,12 @@
  *  `vendorHarness/mkLookMarkers.test.js`. RULING D12c: a Pine v4 strategy that states neither margin runs at margin 0
  *  (16 of 16 shapes read back 0 / 0; s1b-v4-margin-g1/g3/g4/g5 and w9-q-s1b-v4-shape-d now MATCH); one margin stated alone
  *  stays refused. W9-K1: a trade's report profit is compared at float32 precision (TradingView stores it so). */
-export const SCRIPT_ENGINE_VERSION = 105
+/** 106 = (fix/block-local-deep-history, #5018) A BLOCK LOCAL READ TWO OR MORE BARS BACK IS REFUSED BY NAME. #4949 drew
+ *  `x[k]` in a block that skips bars as k RUNS back; TradingView reads k BARS back, a skipped bar carrying the last run's
+ *  value (our probe `vw-block-local-deep`, RDDT and SPY daily from the listing: the runs reading is wrong on 173 of 325
+ *  RDDT runs at k = 2, 255 at 3, 307 at 5; the bars reading on none). `x[1]` is the same under both and stays drawn. The
+ *  number rises so a script saved under the wrong rule is translated again. Rail: runtime/__tests__/w3nBlockLocalRunsBack.test.js. */
+export const SCRIPT_ENGINE_VERSION = 106
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
