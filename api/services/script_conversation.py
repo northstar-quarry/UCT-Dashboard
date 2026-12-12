@@ -416,20 +416,35 @@ NOT_BUILT_LINE = reply_voice.NOT_INCLUDED_LINE
 ESTIMATES_LINE = "Estimates, not read values: {what}."
 
 
+#: an item of UCT's own lists is at most this long
+ITEM_MAX = 140
+#: words no phrase ends on
+_DANGLING = re.compile(r"(?:[\s,;:(]+(?:a|an|the|of|for|with|and|or|to|by|in|on|at|from|as|than|is|are|its|their|that|which|because|standing|so|but))+$", re.I)
+
+
+def whole_item(text: str, limit: int = ITEM_MAX) -> str:
+    """``text`` within ``limit``, ended where a CLAUSE ends. ⚰️ (2026-12-12, 7 saved replies and 6 of the round's ideas) cut at a whole
+    word it read "each bar's whole volume is placed at its average of high, low and close, standing in for the."."""
+    if len(text) <= limit:
+        return text
+    head = text[:limit + 1]
+    end = max(head.rfind(mark) for mark in (", ", "; ", ": ", " ("))
+    if end <= 40:
+        space = head.rfind(" ")
+        end = space if space > 40 else limit
+    return _DANGLING.sub("", head[:end].rstrip(" ,;:(")).rstrip(" ,;:(")
+
+
 def not_built_of(answer: Any, key: str = "not_built") -> List[str]:
     """The tool answer's `not_built` (or ``key``) parts, cleaned: strings only, at most four, each one line, no
-    trailing stop, cut at a whole word (2026-12-09, communication audit D8: never mid-word)."""
+    trailing stop, ended at a whole clause (`whole_item`)."""
     items = answer.get(key) if isinstance(answer, dict) else None
     if not isinstance(items, list):
         return []
     out = []
     for it in items[:4]:
         if isinstance(it, str):
-            t = re.sub(r"\s+", " ", it).strip().rstrip(".;")
-            if len(t) > 140:
-                cut = t[:140]
-                space = cut.rfind(" ")
-                t = (cut[:space] if space > 40 else cut).rstrip(" ,;:(")
+            t = whole_item(re.sub(r"\s+", " ", it).strip().rstrip(".;"))
             if t:
                 out.append(t)
     return out
