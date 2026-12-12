@@ -456,6 +456,19 @@ def _typed_in(meta: Any, bars: List[Mapping[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+#: a drawing the program may make when its event comes
+_DRAWS_RX = re.compile(r"\bbar\s*\.\s*(?:label|line|box|table)\s*\(")
+
+
+def blank_on_probe(problem: Any, source: Any) -> bool:
+    """Does this `output_problem` say only that the program was BLANK on our made-up bars? ⭐⭐ (2026-12-12, the 300 round:
+    state_machine-023) "after an earnings gap up, mark Drift" waits for an event those 160 bars never hold: a sound program
+    was refused, the turn ended with nothing and the member read "I ran out of time". A program with no output and no drawing
+    call at all is still a problem: nothing in it can ever draw."""
+    said = str(problem or "")
+    return "no number on any of UCT's" in said or ("draws nothing when UCT runs" in said and bool(_DRAWS_RX.search(str(source or ""))))
+
+
 def output_problem(meta: Any, columns: Any, drawings: int, n: int) -> Optional[str]:
     """⭐⭐ (2026-12-10, picture round 5) A PROGRAM THAT RUNS BUT DRAWS NOTHING: no output and no drawing, or a
     line / histogram / area / step output with no number on any probe bar (NaN, or nothing, everywhere). The
@@ -1717,6 +1730,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             scale = None
             if problem is None and not answered:
                 problem, scale = program_check(source)
+                if blank_on_probe(problem, source):
+                    # the chart's OWN bars decide (`verified`, below): blank there too, the program is sent back once and, if
+                    # no better one comes, ships saying so; where that run cannot be made, the reply says it is untested
+                    trace["js"]["blank_on_probe"] = True
+                    problem = None
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
             # ⭐⭐ (2026-12-10, DOOR_SPEC=check) A SPEC REPAIR IS KEPT ONLY WHEN IT PASSES THE CHECK AND RUNS
