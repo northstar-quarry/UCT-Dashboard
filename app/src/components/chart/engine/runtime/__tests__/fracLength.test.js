@@ -67,7 +67,7 @@ describe('⛔ what no capture proves still refuses', () => {
   }
   it.each([
     [6, 'ta.stdev(close, len / 2)'], [6, 'ta.lowest(close, len / 2)'], [4, 'rma(close, len / 2)'], [6, 'ta.sma(close, len * 0.5)'],
-    [6, 'ta.sma(close, 4.5)'], [6, 'ta.sma(close, len / 2 * 3)'], [6, 'ta.sma(close, 1 / len)'], [6, 'close[-len / 2]'],
+    [6, 'ta.sma(close, 4.5)'], [6, 'ta.sma(close, len / 2 * 3)'], [6, 'ta.sma(close, (len + 1) / 2 / 2)'], [6, 'ta.sma(close, 1 / len)'], [6, 'close[-len / 2]'],
   ])('Pine v%s: %s', (version, call) => { expect(guard(version, call)).toEqual([true, true]) })
   it.each([[6, 'ta.sma(close, len / 2)'], [3, 'sma(close, len / 2)'], [4, 'close[len / 2 + 1]']])('CONTROL: Pine v%s: %s is served', (version, call) => {
     expect(guard(version, call)).toEqual([false, false])
