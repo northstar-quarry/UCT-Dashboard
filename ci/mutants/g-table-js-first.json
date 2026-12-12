@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) a table that walks the past is JavaScript first.",
+ "mutants": [
+  {
+   "id": "TW-1",
+   "mutant": "the owner's table spends the formula call first",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if walks and not door_answers_by_name",
+   "to": "        if False and not door_answers_by_name",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_that_walks_the_past.py",
+   "expectRed": "THE_CASE"
+  },
+  {
+   "id": "TW-2",
+   "mutant": "a table of latest values goes to JavaScript",
+   "file": "api/services/output_budget.py",
+   "from": "([\"many\"] if parts_asked(text) >= MANY_CELLS else [])",
+   "to": "[\"many\"]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_that_walks_the_past.py",
+   "expectRed": "CONTROL"
+  },
+  {
+   "id": "TW-3",
+   "mutant": "an ask with no table is read as one",
+   "file": "api/services/output_budget.py",
+   "from": "        if not _TABLE_WORD.search(text):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_that_walks_the_past.py",
+   "expectRed": "CONTROL"
+  },
+  {
+   "id": "TW-4",
+   "mutant": "a formula asked for by name is written in JavaScript",
+   "file": "api/services/definition_conversation.py",
+   "from": "        walks = [] if named_formula or not js_open",
+   "to": "        walks = [] if not js_open",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_that_walks_the_past.py",
+   "expectRed": "named_formula"
+  },
+  {
+   "id": "TW-5",
+   "mutant": "a JavaScript decline ends the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if (written.get(\"ok\") and not says_formula_only(written)) or not another_call_fits():",
+   "to": "            if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_that_walks_the_past.py",
+   "expectRed": "decline_goes_on"
+  },
+  {
+   "id": "TW-6",
+   "mutant": "a long table of latest values spends the formula call first",
+   "file": "api/services/output_budget.py",
+   "from": "([\"many\"] if parts_asked(text) >= MANY_CELLS else [])",
+   "to": "[]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_that_walks_the_past.py",
+   "expectRed": "history_walked"
+  }
+ ]
+}
