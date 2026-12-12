@@ -1374,6 +1374,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
     from api.services.definition_conversation import door_create
+    from api.services.script_conversation import first_draft_noted
+    messages = first_draft_noted(messages)             # (2026-12-12) a first build's repair round is no edit
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
     msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
                       tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
