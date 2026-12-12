@@ -118,7 +118,15 @@ def test_THE_GATE_lets_the_true_sentence_stand_only_while_the_family_is_down(mon
     assert e.value.gate == "envelope:false-limit"
 
 
-def test_THE_CASE_on_the_bench_the_declared_decline_is_not_argued_with(conv, clean_env, model, lane, down):
-    client = model([declines("Not served: NYSE", SAID, 1), js_writes()])
+@pytest.mark.parametrize("note", ["Not served: NYSE", None])
+def test_THE_CASE_on_the_bench_the_true_decline_is_not_argued_with(conv, clean_env, model, lane, down, note):
+    """(canary A2m breadth-004, "Nasdaq") said in the reply alone or declared in the note, one call is enough."""
+    client = model([declines(note, SAID, 1), js_writes()])
     ask(conv, "switch it to the NYSE", bench())
     assert tools_called(client) == [dc.TOOL_NAME]
+
+
+def test_CONTROL_us_is_a_family_only_in_capitals(monkeypatch):
+    monkeypatch.setattr(dc, "_breadth_refusal", lambda t: "down")
+    assert dc.names_a_family_down("The US count is down.") and dc.names_a_family_down("Nasdaq highs")
+    assert not dc.names_a_family_down("Tell us which one you want.")
