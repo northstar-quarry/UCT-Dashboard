@@ -1231,6 +1231,9 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         "skipped": {k: stats.get(k, 0) for k in ("no_bars", "stale", "old_grid", "inexact", "error", "incomplete")},
         "short": stats["short"],
     }
+    fixes = ffseed_known_wrong.feed_at() if tf in GATED_TFS else None
+    if fixes:
+        entry["site_fixes"] = fixes                        # bars-api writes a bar only once its pack says it holds it
     if stats.get("known_wrong"):
         entry["skipped"]["known_wrong"] = stats["known_wrong"]
     if stats.get("quiet"):
@@ -2417,6 +2420,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     else:
         log.warning("[ffseed] FFSEED_INTRADAY_BACKFILL=0: nothing proves 5m/15m/30m/60m complete, "
                     "those timeframes will be refused")
+    ffseed_known_wrong.fetch()
     from api.services import ffseed_parallel
     with ffseed_parallel.nightly_packs():
         m = build_and_publish(asof=asof)

@@ -3596,6 +3596,7 @@ def _settle_loop() -> None:
             _ymd_due = _vcheck.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _vcheck.run(_ymd_due)
+            _vcheck.tick()                                # and those it found before, once the device packs hold them
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 

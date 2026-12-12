@@ -8,10 +8,12 @@ from datetime import date, timedelta
 import pytest
 
 from api.services import bars_fetch, bars_live_store as bls, bars_night_fill as nf, bars_sqlite, bars_vendor_check as vc
-from api.services import split_auto
+from api.services import data_sync, ffseed_known_wrong as kw, split_auto
+from api.services.ffseed_known_wrong import FEED_KEY
 from tests.test_bars_night_fill import AT, D0, D1, NIGHT, env, everything, five, seed, stored, ts  # noqa: F401 -- fixture
 
 TEN = ts(10, 20)
+R2: dict = {}
 END = ts(20, 0)
 
 
@@ -31,6 +33,9 @@ def sq(env, monkeypatch):
     monkeypatch.setattr(vc, "REST", 0.0)
     monkeypatch.setattr(vc, "RETRY_S", 0.0)
     monkeypatch.setattr(bls, "_universe", lambda: [])
+    R2.clear()
+    monkeypatch.setattr(data_sync, "get_bytes", R2.get)
+    monkeypatch.setattr(data_sync, "put_bytes", lambda key, data, kind: R2.update({key: data}) is None)
     v["by"], v["reads"] = {}, []
 
     def read(sym, lo, hi, minutes=5, take=None):
@@ -61,8 +66,22 @@ def found(sym="XYZ"):
     return {tf: [r[0] for r in rows] for tf, rows in vc.check(sym, END, [0]).items()}
 
 
-def run(now=AT, splits=frozenset()):
-    return vc.run(NIGHT, clock=lambda: now, splits=lambda first: set(splits))
+def built(*tfs, at=None):
+    """The worker's build of the packs (of `tfs`, or of all) took the list that is published."""
+    if FEED_KEY in R2:
+        at = kw._parse(R2[FEED_KEY])[0] if at is None else at
+        R2["ffseed/latest.json"] = json.dumps({"build": "B", "site_fixes": 9e9, "tfs": {
+            "D": {"key": "x"}, **{tf: {"key": "x", "site_fixes": at} if not tfs or tf in tfs else {"key": "old"}
+                                  for tf in vc.TFS}}}).encode()
+
+
+def run(now=AT, splits=frozenset(), night=NIGHT):
+    """The night's check, the packs built with what it found, and the bars written."""
+    out = vc.run(night, clock=lambda: now, splits=lambda first: set(splits))
+    built()
+    vc._looked[0] = 0.0
+    vc.tick(lambda: now)
+    return out
 
 
 DAY = five(D0) + five(D1)
@@ -391,11 +410,11 @@ def test_undo_puts_back_exactly_and_it_is_not_done_again(sq, monkeypatch):
     assert out == {"tickers": ["AAA", "BBB"], "restored": 4, "kept": 0}
     assert vc.left_alone() == {"AAA", "BBB"} and vc.undo() == {"tickers": [], "restored": 0, "kept": 0}
     v["reads"].clear()
-    out = vc.run(NIGHT + 1, clock=lambda: AT, splits=lambda f: set())
+    out = run(night=NIGHT + 1)
     assert out["ended"] == "done" and out["skipped"] == {"left alone": 2} and v["reads"] == []
     assert everything(s) == was, "the next night leaves them alone"
     vc.resume(["AAA"])
-    vc.run(NIGHT + 4, clock=lambda: AT, splits=lambda f: set())
+    run(night=NIGHT + 4)
     assert stored(s, "AAA", "60")[ts(9, 30)][4] != 5 and stored(s, "BBB", "60")[ts(9, 30)][4] == 5
 
 
@@ -421,9 +440,10 @@ def test_a_bar_that_changed_while_it_was_judged_is_not_written(sq, monkeypatch):
         spoil(s, "AAA", "60", ts(9, 30), v=777)
         return got
     monkeypatch.setattr(vc, "check", late)
-    assert run()["wrong_bars"] == 1
+    assert run()["wrong_bars"] == 2
     assert stored(s, "AAA", "60")[ts(9, 30)][4] == 777 and stored(s, "AAA", "5")[TEN][3] != 1.5
-    assert s._conn().execute("SELECT COUNT(*) FROM vendor_check_log").fetchone()[0] == 1
+    assert s._conn().execute("SELECT tf, wrote IS NULL, undone IS NULL FROM vendor_check_bars ORDER BY tf").fetchall() == [
+        ("5", 0, 1), ("60", 1, 0)], "the other is given up"
 
 
 def test_a_write_that_fails_leaves_neither_row_nor_log(sq, monkeypatch):
@@ -431,9 +451,10 @@ def test_a_write_that_fails_leaves_neither_row_nor_log(sq, monkeypatch):
     damaged(sq, "AAA")
     was = everything(s)
     monkeypatch.setattr(bars_sqlite, "bump_series_revs", lambda *a, **k: 1 / 0)
-    run()
-    tables = {r[0] for r in s._conn().execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert everything(s) == was and "vendor_check_log" not in tables
+    with pytest.raises(ZeroDivisionError):
+        run()
+    assert everything(s) == was
+    assert s._conn().execute("SELECT COUNT(*) FROM vendor_check_bars WHERE wrote IS NULL AND undone IS NULL").fetchone()[0] == 2
 
 
 def test_by_hand(sq, capsys):
@@ -445,6 +466,275 @@ def test_by_hand(sq, capsys):
     assert vc._cli(["undo", "ALL"]) == 0 and everything(s) == was
     assert vc._cli(["resume", "AAA"]) == 0 and vc.left_alone() == set()
     assert vc._cli(["leave", "zzz"]) == 0 and vc.left_alone() == {"ZZZ"}
+
+
+# ---- the device packs first ---------------------------------------------------------------------------------------
+
+def feed():
+    """{(tf, ticker): rows} of the list the worker reads."""
+    return {k: json.loads(x) for k, x in kw._parse(R2[FEED_KEY])[1].items()}
+
+
+def tick(now=AT):
+    vc._looked[0] = 0.0
+    return vc.tick(lambda: now)
+
+
+def check_only(night=NIGHT):
+    return vc.run(night, clock=lambda: AT, splits=lambda first: set())
+
+
+def test_nothing_is_written_until_the_packs_hold_it(sq):
+    s, _v = sq
+    damaged(sq, "AAA")
+    was = everything(s)
+    check_only()
+    assert tick() == 0 and everything(s) == was, "no build yet"
+    for other in (b'{"build": "old"}', b'{"tfs": {"5": {}, "60": {}}}', b'{"tfs": []}', b'{"tfs": {"5": {"site_fixes": "x"}}}'):
+        R2["ffseed/latest.json"] = other
+        assert tick() == 0
+    built(at=vc._planned() - 1)
+    assert tick() == 0, "a build with an older list"
+    R2["ffseed/latest.json"] = b"not json"
+    assert tick() == 0 and everything(s) == was
+    built()
+    assert tick() == 2 and found("AAA") == {} and tick() == 0
+
+
+def test_one_timeframe_whose_pack_was_not_published_waits(sq):
+    s, _v = sq
+    damaged(sq, "AAA")
+    check_only()
+    built("60", "15")
+    assert tick() == 1 and found("AAA") == {"5": [TEN]}
+    assert tick() == 0 and vc._planned()
+    m = json.loads(R2["ffseed/latest.json"])
+    m["tfs"]["5"]["site_fixes"] = vc._planned() - 1
+    R2["ffseed/latest.json"] = json.dumps(m).encode()
+    assert tick() == 0, "its pack holds an older list"
+    built()
+    assert tick() == 1 and found("AAA") == {}
+
+
+def test_a_bar_that_has_changed_since_is_listed_no_more(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB", "CCC")
+    want = stored(s, "AAA", "5")
+    put(sq, "ZZZ", DAY)
+    right = stored(s, "ZZZ", "5")[TEN]
+    vc.run(NIGHT, clock=lambda: AT, splits=lambda first: set())
+    assert len(feed()) == 6
+    spoil(s, "AAA", "5", TEN, c=1.7)                                     # planned, and now a third thing
+    spoil(s, "BBB", "5", TEN, **dict(zip("ohlcv", right)))               # planned, and already right
+    vc.publish()
+    assert {k for k in feed() if k[0] == "5"} == {("5", "BBB"), ("5", "CCC")}
+    assert feed()[("5", "BBB")] == [[TEN, list(want[TEN][:4]), list(right)]]
+    built()
+    assert tick() == 4
+    vc.publish()
+    assert {k for k in feed() if k[0] == "5"} == {("5", "CCC")}, "AAA and BBB were given up"
+    spoil(s, "CCC", "5", TEN, **dict(zip("ohlcv", want[TEN])))           # written, and since put back as it was
+    vc.publish()
+    assert not [k for k in feed() if k[0] == "5"]
+    spoil(s, "CCC", "5", TEN, **dict(zip("ohlcv", right)))
+    vc.publish()
+    assert [k for k in feed() if k[0] == "5"] == [("5", "CCC")]
+    spoil(s, "CCC", "5", TEN, v=1)                                       # written, and changed since
+    s.delete_rows("CCC", "60", [ts(9, 30)])                              # written, and gone
+    vc.publish()
+    assert not [k for k in feed() if k[1] == "CCC"]
+
+
+def test_a_ticker_left_alone_is_neither_planned_nor_listed(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB")
+    run()                                                                # (both written)
+    for sym in ("AAA", "BBB"):
+        spoil(s, sym, "60", ts(10, 30), v=5)
+    check_only(NIGHT + 1)
+    vc.leave(["AAA"])
+    vc.publish()
+    assert len(feed()[("60", "BBB")]) == 2 and len(feed()[("60", "AAA")]) == 1, "what is written stands"
+    with pytest.raises(vc.Skip):
+        vc.plan("AAA", NIGHT + 2, {"60": [(ts(9, 30), (ts(9, 30), 1, 1, 1, 1, 1), (2, 2, 2, 2, 2))]})
+    n = s._conn().execute("SELECT COUNT(*) FROM vendor_check_bars WHERE ticker='AAA' AND night>?", (NIGHT + 1,)).fetchone()[0]
+    assert n == 0
+
+
+def test_dropping_what_is_planned(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB", "CCC")
+    run(splits={"BBB", "CCC"})                                           # AAA is written
+    fixed = [r for r in everything(s) if r[0] == "AAA"]
+    check_only(NIGHT + 1)
+    assert {k[1] for k in feed()} == {"AAA", "BBB", "CCC"}
+    assert vc.drop(["bbb"]) == {"dropped": 2, "published": True} and {k[1] for k in feed()} == {"AAA", "CCC"}
+    assert vc._cli(["drop"]) == 2 and vc._cli(["drop", "ALL"]) == 0 and {k[1] for k in feed()} == {"AAA"}
+    built()
+    was = everything(s)
+    assert tick() == 0 and everything(s) == was and [r for r in was if r[0] == "AAA"] == fixed
+    assert vc.left_alone() == set() and vc.drop() == {"dropped": 0, "published": True}
+    check_only(NIGHT + 4)
+    assert {k[1] for k in feed()} == {"AAA", "BBB", "CCC"}, "it may find them again"
+
+
+def test_a_plan_or_a_drop_that_fails_changes_nothing(sq):
+    s, _v = sq
+    damaged(sq, "AAA")
+    check_only()
+    rows = s._conn().execute("SELECT * FROM vendor_check_bars").fetchall()
+    assert len(rows) == 2
+    with pytest.raises(Exception):
+        vc.plan("AAA", object(), vc.check("AAA", END, [0]))
+    with pytest.raises(Exception):
+        vc._drop("no such column = ?", (1,))
+    assert not s._conn().in_transaction
+    assert s._conn().execute("SELECT * FROM vendor_check_bars").fetchall() == rows
+    built()
+    assert tick() == 2
+
+
+def test_the_packs_own_rules(sq):
+    """Its copies of the packs' builder, which bars-api never loads."""
+    from api.services import ffseed
+    assert vc.SEED_MANIFEST == f"{ffseed.PREFIX}/latest.json"
+    half, full = (2026, 11, 27), (2026, 12, 10)
+    for d in (half, full):
+        for hm in ((4, 0), (9, 25), (9, 30), (12, 59), (13, 0), (15, 55), (16, 0), (19, 55)):
+            assert vc._regular(ts(*hm, d)) == ffseed.is_rth_bar(ts(*hm, d)), (d, hm)
+    assert [vc._regular(ts(13, 0, d)) for d in (half, full)] == [False, True]
+
+
+def test_when_they_are_written(sq, monkeypatch):
+    s, _v = sq
+    damaged(sq, "AAA")
+    check_only()
+    built()
+    was = everything(s)
+    assert tick(AT.replace(hour=12)) == 0 and everything(s) == was, "not in the daytime"
+    for value in ("dry", "0"):
+        monkeypatch.setenv("BARS_VENDOR_CHECK", value)
+        assert tick() == 0 and everything(s) == was
+    monkeypatch.setenv("BARS_VENDOR_CHECK", "1")
+    vc._looked[0] = vc.time.time()
+    assert vc.tick(lambda: AT) == 0, "it looked a moment ago"
+    vc._looked[0] = vc.time.time() - vc.LOOK_S - 1
+    assert vc.tick(lambda: AT) == 2
+
+
+def test_a_long_check_writes_what_the_packs_hold_meanwhile(sq):
+    s, _v = sq
+    damaged(sq, "AAA")
+    check_only()
+    built()
+    damaged(sq, "BBB")
+    check_only(NIGHT + 1)
+    assert found("AAA") == {} and found("BBB") != {}
+
+
+def test_the_list_for_the_packs(sq):
+    s, v = sq
+    rows = DAY + [{"t": ts(17, 0), "o": 78, "h": 78, "l": 78, "c": 78, "v": 5000}]
+    put(sq, "AAA", rows)
+    put(sq, "BBB", rows)
+    new = {tf: stored(s, "AAA", tf) for tf in vc.TFS}
+    spoil(s, "AAA", "5", TEN, c=77.5, l=77.0)
+    spoil(s, "AAA", "5", ts(17, 0), v=9)
+    spoil(s, "AAA", "60", ts(9, 30), v=5)
+    old = {tf: stored(s, "AAA", tf) for tf in vc.TFS}
+    assert run()["wrong_bars"] == 3
+    assert feed() == {("5", "AAA"): [[TEN, list(old["5"][TEN][:4]), list(new["5"][TEN])]],
+                      ("60", "AAA"): [[ts(9, 30), list(old["60"][ts(9, 30)][:4]), list(new["60"][ts(9, 30)])]]}
+
+
+def test_a_bar_found_twice_is_listed_from_both(sq):
+    s, _v = sq
+    put(sq, "AAA", DAY)
+    right = stored(s, "AAA", "5")[TEN]
+    spoil(s, "AAA", "5", TEN, c=77.5, l=77.0)
+    one = stored(s, "AAA", "5")[TEN]
+    run()
+    spoil(s, "AAA", "5", TEN, c=77.6, l=77.1)
+    two = stored(s, "AAA", "5")[TEN]
+    run(night=NIGHT + 1)
+    assert feed() == {("5", "AAA"): [[TEN, list(one[:4]), list(right)], [TEN, list(two[:4]), list(right)]]}
+
+
+def test_a_bar_massive_changed_since_is_listed_as_it_now_is(sq):
+    s, v = sq
+    put(sq, "AAA", DAY)
+    right = stored(s, "AAA", "5")[TEN]
+    spoil(s, "AAA", "5", TEN, c=77.5, l=77.0)
+    one = stored(s, "AAA", "5")[TEN]
+    run()
+    v["by"]["AAA"][5] = [{**b, "c": b["c"] - 0.05} if b["t"] == TEN else b for b in v["by"]["AAA"][5]]
+    run(night=NIGHT + 1)
+    now = stored(s, "AAA", "5")[TEN]
+    assert now != right and [x for x in feed()[("5", "AAA")] if x[0] == TEN] == [
+        [TEN, list(one[:4]), list(now)], [TEN, list(right[:4]), list(now)]]
+
+
+def test_at_four_in_the_morning_the_rest_wait(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB")
+    check_only()
+    built()
+    hours = iter([AT, AT, AT + timedelta(hours=6, minutes=1)])
+    vc._looked[0] = 0.0
+    assert vc.tick(lambda: next(hours)) == 2
+    assert found("AAA") == {} and found("BBB") != {} and vc._planned()
+    assert tick() == 2 and found("BBB") == {}, "till the next evening"
+
+
+def test_what_was_planned_and_not_written_is_planned_anew(sq):
+    s, v = sq
+    damaged(sq, "AAA")
+    check_only()
+    s.put_bars("AAA", "60", [dict(v["by"]["AAA"][15][0], t=1)])          # (some other bar)
+    r = bars_fetch._resample_derived("60", v["by"]["AAA"][15])
+    s.put_bars("AAA", "60", [b for b in r if b["t"] == ts(9, 30)])       # put right by something else
+    check_only(NIGHT + 1)
+    assert list(feed()) == [("5", "AAA")]
+    built()
+    assert tick() == 1
+
+
+def test_undo_drops_what_was_planned_and_tells_the_packs(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB")
+    was = everything(s)
+    check_only()
+    assert {k[1] for k in feed()} == {"AAA", "BBB"}
+    assert vc.undo(["aaa"]) == {"tickers": ["AAA"], "restored": 0, "kept": 0}
+    assert {k[1] for k in feed()} == {"BBB"}
+    vc.undo()
+    assert feed() == {}
+    built()
+    assert tick() == 0 and everything(s) == was and vc.left_alone() == {"AAA", "BBB"}
+
+
+def test_a_list_that_cannot_be_published_writes_nothing(sq, monkeypatch):
+    s, _v = sq
+    damaged(sq, "AAA")
+    was = everything(s)
+    monkeypatch.setattr(data_sync, "put_bytes", lambda *a: False)
+    run()
+    assert everything(s) == was
+
+
+def test_a_dry_night_publishes_nothing(sq, monkeypatch):
+    damaged(sq, "AAA")
+    monkeypatch.setenv("BARS_VENDOR_CHECK", "dry")
+    run()
+    assert R2 == {}
+
+
+def test_the_settle_loop_writes_them(sq, monkeypatch):
+    import inspect
+    body = inspect.getsource(bls._settle_loop)
+    assert body.index("_vcheck.run(_ymd_due)") < body.index("_vcheck.tick()")
+    tick_line = next(x for x in body.splitlines() if "_vcheck.tick()" in x)
+    assert len(tick_line) - len(tick_line.lstrip()) == 12, "every minute, not only after a run"
 
 
 # ---- the night ---------------------------------------------------------------------------------------------------
@@ -514,8 +804,7 @@ def test_an_undo_while_it_runs_stops_it(sq, monkeypatch):
         vc.leave(["AAA"])
         return got
     monkeypatch.setattr(vc, "check", late)
-    out = run()
-    assert out["skipped"] == {"left alone": 1}
+    run()
     assert [r for r in everything(s) if r[0] == "AAA"] == [r for r in was if r[0] == "AAA"]
     assert [r for r in everything(s) if r[0] == "BBB"] != [r for r in was if r[0] == "BBB"]
 
@@ -529,7 +818,7 @@ def test_one_ticker_cannot_go_past_tonights_share(sq, monkeypatch):
     assert out["wrong_bars"] == 1 and out["skipped"] == {"the rest another night": 1}
     assert len(set(everything(s)) - set(was)) == 1 and vc.due(AT) is None
     assert "AAA" not in vc._load()["checked"]["on"], "so it comes first the next night"
-    vc.run(NIGHT + 1, clock=lambda: AT, splits=lambda f: set())
+    run(night=NIGHT + 1)
     assert found("AAA") == {}
 
 
@@ -588,7 +877,7 @@ def test_tonights_share(sq, monkeypatch):
     v["reads"].clear()
     monkeypatch.setattr(vc, "MAX_CALLS", 100)
     monkeypatch.setattr(vc, "MAX_ROWS", 1)
-    vc.run(NIGHT + 1, clock=lambda: AT, splits=lambda f: set())
+    run(night=NIGHT + 1)
     assert {r[0] for r in v["reads"]} == {"CCC"}, "the next night starts with the one not reached"
 
 
