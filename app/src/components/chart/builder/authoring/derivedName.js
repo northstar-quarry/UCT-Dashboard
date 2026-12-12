@@ -504,10 +504,10 @@ export function derivedDefName(model, mode = 'plain') {
 }
 
 /** The P2 formula-derived definition name (also what older saves stored). */
-function formulaDefName(model, mode = 'plain') {
+function formulaDefName(model, mode = 'plain', ramps = true) {
   // ⭐ PHASE 5 — a colour rule's / cloud's hidden column is not part of the name
   // (found in the sandbox flow: "EMA 50 · EMA 50 > EMA 50[1]", "EMA 10 · EMA 30 +1").
-  const helpers = helperKeysOfRows(model && model.rows)
+  const helpers = helperKeysOfRows(model && model.rows, { ramps })
   const rows = (model && Array.isArray(model.rows) ? model.rows : []).filter((r) => r && r.ast && !helpers.has(r.key))
   if (!rows.length) return ''
   const primary = rows.find((r) => r.key === model.scanKey) || rows[0]
@@ -586,7 +586,7 @@ export function namingSnapshot(model) {
   return {
     name: model.name,
     nameAuto: model.name === derivedDefName(model) || model.name === derivedDefName(model, 'legacy')
-      || OLDER_WORDINGS.some((w) => model.name === formulaDefName(model, w)),
+      || OLDER_WORDINGS.some((w) => model.name === formulaDefName(model, w) || model.name === formulaDefName(model, w, false)),
     libraryTitle: libraryTitleOf(model),
     rows,
     // ⭐⭐ (2026-12-02, variety set) each row's maths as it stood, so a change that only TOOK OUTPUTS AWAY is known

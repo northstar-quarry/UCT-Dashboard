@@ -13,6 +13,7 @@
 //
 // ⛔ PURE PROPS: the conversation hook owns the change. Nothing here parses or applies on its own.
 
+import { shownPlotLabel } from '../../engine/labelText'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { outputTreeOf } from '../../engine/outputType'
 import { printFormula } from '../../engine/ast/pine'
@@ -33,7 +34,7 @@ export function codeLines(def) {
       const tree = outputTreeOf(def, p.key)
       text = tree ? printFormula(collapseExpansions(tree)) : null
     } catch { text = null }
-    if (text) out.push({ key: p.key, label: p.label || (def.meta && def.meta.name) || p.key, text })
+    if (text) out.push({ key: p.key, label: (p.label && shownPlotLabel(def, p)) || (def.meta && def.meta.name) || p.key, text })
   }
   return out
 }

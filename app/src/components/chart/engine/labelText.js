@@ -62,3 +62,58 @@ export function untruncatedLabel(def, label) {
   const name = def && def.meta && def.meta.name
   return isChipCut(name, label) ? String(name).trim() : label
 }
+
+/**
+ * ⭐⭐ (2026-12-12, fix lane U: "RSI 14 · (RSI 14 minus 30) divided by 40") IS THIS OUTPUT A COLUMN UCT MADE TO COLOUR
+ * SOMETHING? A rule's hidden column (`<line>_cs`, `<line>_c`, `<line>_fc`, `candles_cs`, `background_cs`), read by the
+ * line, the cloud or the paint it colours. It means nothing to a member, so it is in no name, no alert list and no
+ * picker. ⛔ A yes/no the member asked for ("Squeeze on") is not one, even when it only colours: it has a name of theirs.
+ */
+export function isInternalColumn(def, plot) {
+  if (!def || !plot || plot.hidden !== true || typeof plot.key !== 'string') return false
+  const mode = `column:${plot.key}`
+  const plots = Array.isArray(def.plots) ? def.plots : []
+  return plots.some((p) => p && ((p.colorMode === mode && (plot.key === `${p.key}_cs` || plot.key === `${p.key}_c`))
+    || (p.fill && p.fill.colorMode === mode && plot.key === `${p.key}_fc`)))
+    || ((plot.key === 'candles_cs' || plot.key === 'background_cs')
+      && (Array.isArray(def.paints) ? def.paints : []).some((p) => p && p.colorMode === mode))
+}
+
+/** The indicator's name without the part an internal column left in it (names made from the formula counted a colour
+ *  scale's column as a second output until 2026-12-12). Display only, as `shownPlotLabel` is. */
+export function shownIndicatorName(def, name) {
+  if (typeof name !== 'string' || !name.includes(' · ')) return name
+  const more = / \+(\d+)$/.exec(name)
+  const parts = (more ? name.slice(0, more.index) : name).split(' · ')
+  const internal = new Set((Array.isArray(def && def.plots) ? def.plots : []).filter((p) => isInternalColumn(def, p)).map((p) => p.label))
+  const kept = parts.filter((t, i) => i === 0 || !internal.has(t))
+  return kept.length === parts.length ? name : kept.join(' · ') + (more ? more[0] : '')
+}
+
+/** Pine-translated maths by any door (`definitionSemantics.isPineImport`, restated: this file stays import-free). */
+const fromPine = (meta) => !!meta && (meta.recurrenceOrigin === 'pine'
+  || String((meta.importedFrom && meta.importedFrom.dialect) || '').toLowerCase() === 'pine')
+
+/**
+ * ⭐⭐ (2026-12-12, fix lane U: "RSI with", "Ease of", "ATR Extensio") THE LABEL TO SHOW FOR ONE OUTPUT, everywhere a
+ * member reads it: settings, stat pickers, the conversation, the door's own sentences.
+ *
+ * ⛔ DISPLAY ONLY. The first output of a formula indicator is STORED with the chip cut of the indicator's name, and that
+ * stored text is the sign it follows the name: written whole, an older document no longer rebuilds to itself and the
+ * member's next edit of it is refused (#4906, withdrawn). So it is undone where it is read, for saved indicators too.
+ *
+ * The first output alone shows the whole name; beside others, the name's first part ("RSI 14 above 70 · RSI 14" names
+ * plot 1 "RSI 14 above 70"). Anything else is shown as stored. ⛔ Only a formula indicator of UCT's own: a script's or a
+ * Pine import's plot title may equal the cut by chance ("Volume" in "Volume Spike Finder") and is the author's.
+ * The server's twin is `api/services/plot_label_text.py`; `tests/fixtures/authoring/shown_plot_labels.json` holds the two
+ * equal, case by case.
+ */
+export function shownPlotLabel(def, plot) {
+  const stored = (plot && typeof plot.label === 'string' && plot.label) || (plot && plot.key) || ''
+  const compute = (def && def.compute) || {}
+  if (compute.kind !== 'ast' || compute.runtimeObjects || fromPine(def.meta)) return stored
+  const plots = (Array.isArray(def.plots) ? def.plots : []).filter((p) => p && p.style !== 'hlines' && !isInternalColumn(def, p))
+  if (!plots.length || plots[0].key !== plot.key || !isChipCut(def.meta && def.meta.name, stored)) return stored
+  const whole = String(def.meta.name).trim()
+  return plots.length === 1 ? shownIndicatorName(def, whole) : whole.split(' · ')[0].trim() || stored
+}

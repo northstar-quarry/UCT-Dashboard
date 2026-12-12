@@ -21,6 +21,7 @@
 // ⛔ EVERY OUTPUT, NEVER PLOT 1. `outputsOf(def)` walks them all, and a document
 // with one supported and one refused output reads `partial`, never "all good".
 
+import { shownPlotLabel } from '../engine/labelText'
 import { outputsOf, OUTPUT_TYPES, isTruthType } from '../engine/outputType'
 import { evaluability, LANES, STATUS } from '../engine/evaluability'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
@@ -115,7 +116,7 @@ export function intentReadback(def, intent, { ctx = {}, requestedKey = null } = 
     const plot = plots.find((p) => p && p.key === o.key)
     return Object.freeze({
       key: o.key,
-      label: (plot && plot.label) || o.key,
+      label: (plot && shownPlotLabel(def, plot)) || o.key,
       type: o.type,
       words: typeWords(o.type),
       lane,

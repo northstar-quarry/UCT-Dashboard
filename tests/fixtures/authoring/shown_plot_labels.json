@@ -1,0 +1,417 @@
+[
+ {
+  "case": "one output wears the whole name",
+  "def": {
+   "meta": {
+    "name": "Ease of Movement 14"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Ease of",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Ease of Movement 14"
+ },
+ {
+  "case": "a mid-word cut",
+  "def": {
+   "meta": {
+    "name": "ATR Extension Gauge"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "ATR Extensio",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "ATR Extension Gauge"
+ },
+ {
+  "case": "a guide line is not a second output",
+  "def": {
+   "meta": {
+    "name": "ATR Extension Gauge"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "ATR Extensio",
+     "style": "line"
+    },
+    {
+     "key": "p1",
+     "label": "Levels",
+     "style": "hlines"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "ATR Extension Gauge"
+ },
+ {
+  "case": "beside others, the first part of the name",
+  "def": {
+   "meta": {
+    "name": "RSI 14 above 70 · RSI 14"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "RSI 14",
+     "style": "line"
+    },
+    {
+     "key": "p1",
+     "label": "RSI 14",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "RSI 14 above 70"
+ },
+ {
+  "case": "the cut saved before separators were trimmed",
+  "def": {
+   "meta": {
+    "name": "RSI 28 · RSI 28 > 70"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "RSI 28 ·",
+     "style": "line"
+    },
+    {
+     "key": "p1",
+     "label": "x",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "RSI 28"
+ },
+ {
+  "case": "a label of its own is kept",
+  "def": {
+   "meta": {
+    "name": "ATR Extension Gauge"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Stretch",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Stretch"
+ },
+ {
+  "case": "a short name is not a cut",
+  "def": {
+   "meta": {
+    "name": "RSI 14"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "RSI 14",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "RSI 14"
+ },
+ {
+  "case": "a script's own title is the author's",
+  "def": {
+   "meta": {
+    "name": "Volume Spike Finder"
+   },
+   "compute": {
+    "kind": "script"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Volume",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Volume"
+ },
+ {
+  "case": "a Pine import's title is the author's",
+  "def": {
+   "meta": {
+    "name": "Volume Spike Finder",
+    "recurrenceOrigin": "pine"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Volume",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Volume"
+ },
+ {
+  "case": "a Builder Apply import's title too",
+  "def": {
+   "meta": {
+    "name": "Volume Spike Finder",
+    "importedFrom": {
+     "dialect": "pine"
+    }
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Volume",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Volume"
+ },
+ {
+  "case": "only the first output follows the name",
+  "def": {
+   "meta": {
+    "name": "Ease of Movement 14"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Mine",
+     "style": "line"
+    },
+    {
+     "key": "p1",
+     "label": "Ease of",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p1",
+  "shown": "Ease of"
+ },
+ {
+  "case": "a colour scale's column is in no name",
+  "def": {
+   "meta": {
+    "name": "RSI 14 · (RSI 14 minus 30) divided by 40"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "rsi",
+     "label": "RSI 14",
+     "style": "line",
+     "colorMode": "column:rsi_cs"
+    },
+    {
+     "key": "rsi_cs",
+     "label": "(RSI 14 minus 30) divided by 40",
+     "style": "line",
+     "hidden": true
+    }
+   ]
+  },
+  "key": "rsi",
+  "shown": "RSI 14",
+  "name": "RSI 14",
+  "internal": [
+   "rsi_cs"
+  ]
+ },
+ {
+  "case": "and the count of the other outputs stays",
+  "def": {
+   "meta": {
+    "name": "RSI 14 · (RSI 14 minus 30) divided by 40 +1"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "rsi",
+     "label": "RSI 14",
+     "style": "line",
+     "colorMode": "column:rsi_cs"
+    },
+    {
+     "key": "rsi_cs",
+     "label": "(RSI 14 minus 30) divided by 40",
+     "style": "line",
+     "hidden": true
+    },
+    {
+     "key": "e",
+     "label": "EMA 9",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "rsi",
+  "shown": "RSI 14",
+  "name": "RSI 14 +1",
+  "internal": [
+   "rsi_cs"
+  ]
+ },
+ {
+  "case": "a yes/no the member asked for is theirs, though it only colours",
+  "def": {
+   "meta": {
+    "name": "Momentum · Squeeze on"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "m",
+     "label": "Mine",
+     "style": "line",
+     "colorMode": "column:sq"
+    },
+    {
+     "key": "sq",
+     "label": "Squeeze on",
+     "style": "line",
+     "hidden": true
+    }
+   ]
+  },
+  "key": "m",
+  "shown": "Mine",
+  "name": "Momentum · Squeeze on",
+  "internal": []
+ },
+ {
+  "case": "the background's and a cloud's columns are internal",
+  "def": {
+   "meta": {
+    "name": "Trend"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "a",
+     "label": "A",
+     "style": "line",
+     "fill": {
+      "with": "b",
+      "colorMode": "column:a_fc"
+     }
+    },
+    {
+     "key": "a_fc",
+     "label": "a colour rule",
+     "hidden": true,
+     "style": "line"
+    },
+    {
+     "key": "background_cs",
+     "label": "background colour rule",
+     "hidden": true,
+     "style": "line"
+    }
+   ],
+   "paints": [
+    {
+     "kind": "bgcolor",
+     "colorMode": "column:background_cs"
+    }
+   ]
+  },
+  "key": "a",
+  "shown": "A",
+  "name": "Trend",
+  "internal": [
+   "a_fc",
+   "background_cs"
+  ]
+ },
+ {
+  "case": "a column the member can see is theirs, whatever its key",
+  "def": {
+   "meta": {
+    "name": "Trend"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "v",
+     "label": "V",
+     "style": "line",
+     "colorMode": "column:v_c"
+    },
+    {
+     "key": "v_c",
+     "label": "Up",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "v",
+  "shown": "V",
+  "name": "Trend",
+  "internal": []
+ }
+]
