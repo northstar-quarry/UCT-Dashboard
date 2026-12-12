@@ -112,7 +112,7 @@ describe('what stops a run', () => {
   })
   it('its work is said as its work, the same at any clock, and is not tried again', async () => {
     const loop = 'indicator({ outputs: { n: {} }, compute() { for (;;) {} } })'
-    expect(() => runScript(Q, loop, { bars: bars(5) }, { deadlineMs: 600000, ticks: 50 }))
+    expect(() => runScript(Q, loop, { bars: bars(5) }, { deadlineMs: 20000, ticks: 50 }))
       .toThrow(expect.objectContaining({ code: 'script:work-limit', message: expect.stringMatching(/far more work/) }))
     let calls = 0
     const c = createJsWorkerClient({ factory: () => thread((m) => { calls += 1; return { id: m.id, error: { code: 'script:work-limit', message: 'w' } } }) })
