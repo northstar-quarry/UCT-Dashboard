@@ -21,6 +21,7 @@
 // settings through the chart's one persist path and hands the read-back to
 // `confirmIndicatorMutation`; nothing here claims a save it did not see.
 
+import { shownPlotLabel } from '../engine/labelText'
 import { addInstance, removeInstance, setInstanceHidden, findInstance, groupMemberIds, setInstanceInput, setIndicatorInput, checkInstanceInput, inputSpecOf,
   setInstanceAppearance, setInstancePlotStyle, setInstanceCandleColor, setInstanceDisplayTarget, duplicateInstance, isValidColorValue,
   setInstanceVisibility, setInstanceDotSize, dotPlotsOf, instanceDotSizeReading } from '../engine/instanceControls'
@@ -841,8 +842,8 @@ function colorTargetsOf(view, inst, def) {
     if (!(style === 'histogram' || (!style && plot.style === 'histogram'))) continue
     const sign = resolveSignColors(inst, plot, candles)
     if (!sign) continue
-    out.push({ target: 'sign:up', plotKey: plot.key, label: `Up color · ${plot.label || plot.key}`, current: sign.up ?? null })
-    out.push({ target: 'sign:down', plotKey: plot.key, label: `Down color · ${plot.label || plot.key}`, current: sign.down ?? null })
+    out.push({ target: 'sign:up', plotKey: plot.key, label: `Up color · ${shownPlotLabel(def, plot)}`, current: sign.up ?? null })
+    out.push({ target: 'sign:down', plotKey: plot.key, label: `Down color · ${shownPlotLabel(def, plot)}`, current: sign.down ?? null })
   }
   return out
 }
@@ -874,7 +875,7 @@ export function styleOptionsOf(cs, registry, instanceId) {
     // ⭐ 2a-12: `null` for a definition that draws no dots; else the instance-level word and the outputs it covers
     dotSize: dotPlotsOf(def).length
       ? { current: instanceDotSizeReading(inst, def), options: Object.keys(DOT_SIZES),
-          plots: dotPlotsOf(def).map((p) => ({ plotKey: p.key, label: p.label || p.key, current: storedDotSize(inst, p) || DEFAULT_DOT_SIZE })) }
+          plots: dotPlotsOf(def).map((p) => ({ plotKey: p.key, label: shownPlotLabel(def, p), current: storedDotSize(inst, p) || DEFAULT_DOT_SIZE })) }
       : null,
   }
 }
