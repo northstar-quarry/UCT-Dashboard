@@ -18,7 +18,7 @@
 //      nothing while both charts share the anchor (the anchor frames the switch before any lock)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
-  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, boardShadowCap, BOARD_SHADOWS_MAX, BOARD_SHADOWS_MIN_DEVICE_GB, MAX_SHADOWS_MEASURE_KEY, __resetShadowCapForTests, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
+  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, boardShadowCap, BOARD_SHADOWS_MAX, BOARD_SHADOWS_MIN_DEVICE_GB, BIG_BOARD_SHADOWS_MAX, BIG_BOARD_MIN_DEVICE_GB, MAX_SHADOWS_MEASURE_KEY, __resetShadowCapForTests, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
   TOUCH_TIER_QUERY, nextShadowSym,
 } from './doubleBuffer'
 import * as nf from './neighborFrames'
@@ -217,7 +217,7 @@ describe('F2b (2026-12-11) a board of up to four charts gives each its own', () 
   afterEach(() => { localStorage.removeItem(MAX_SHADOWS_MEASURE_KEY); __resetShadowCapForTests() })
   it('the cap by the charts on the board and the memory of the device', () => {
     const big = { deviceMemory: 8 }, none = {}, small = { deviceMemory: BOARD_SHADOWS_MIN_DEVICE_GB }
-    expect([null, 1, 2, 3, 4, 5, 8].map((n) => boardShadowCap(n, big))).toEqual([2, 2, 2, 3, 4, 2, 2])
+    expect([null, 1, 2, 3, 4, 5, 8].map((n) => boardShadowCap(n, big))).toEqual([2, 2, 2, 3, 4, 5, 8])
     expect([3, 4].map((n) => boardShadowCap(n, none)), 'no memory reported: not limited by it').toEqual([3, 4])
     expect([3, 4].map((n) => boardShadowCap(n, small))).toEqual([2, 2])
     expect(BOARD_SHADOWS_MAX).toBe(4)
@@ -230,9 +230,34 @@ describe('F2b (2026-12-11) a board of up to four charts gives each its own', () 
     expect(got.map((r) => typeof r)).toEqual(['function', 'function', 'function', 'function', 'object'])
     expect(shadowsHeld(board)).toBe(4)
     const eight = {}
-    expect([{}, {}, {}].map((o) => typeof acquireShadow(eight, o, { charts: 8 }))).toEqual(['function', 'function', 'object'])
+    const nav = globalThis.navigator
+    vi.stubGlobal('navigator', { ...nav, deviceMemory: 4 })
+    try {
+      expect([{}, {}, {}].map((o) => typeof acquireShadow(eight, o, { charts: 8 })), 'a board of eight on a 4 GB device keeps two').toEqual(['function', 'function', 'object'])
+    } finally { vi.unstubAllGlobals() }
     const unknown = {}
     expect([{}, {}, {}].map((o) => typeof acquireShadow(unknown, o)), 'CONTROL no count: two').toEqual(['function', 'function', 'object'])
+  })
+})
+
+describe('F2c (2026-12-11) a board of 5 to 8 charts gives each its own on an 8 GB device, or in the desktop app when none is reported', () => {
+  afterEach(() => { localStorage.removeItem(MAX_SHADOWS_MEASURE_KEY); __resetShadowCapForTests(); vi.unstubAllGlobals() })
+  it('the cap by the device memory, the desktop app and the board size', () => {
+    expect(BIG_BOARD_SHADOWS_MAX).toBe(8)
+    expect(BIG_BOARD_MIN_DEVICE_GB).toBe(8)
+    const eightGb = { deviceMemory: 8 }, fourGb = { deviceMemory: 4 }, none = {}
+    expect([5, 6, 8].map((n) => boardShadowCap(n, eightGb, { desktop: false })), '8 GB: one per chart').toEqual([5, 6, 8])
+    expect([5, 8].map((n) => boardShadowCap(n, fourGb, { desktop: true })), 'under 8 GB, even the desktop app: two').toEqual([2, 2])
+    expect([5, 8].map((n) => boardShadowCap(n, none, { desktop: true })), 'none reported, the desktop app: one per chart').toEqual([5, 8])
+    expect([5, 8].map((n) => boardShadowCap(n, none, { desktop: false })), 'none reported, a browser: two').toEqual([2, 2])
+    expect([9, 12, 16].map((n) => boardShadowCap(n, eightGb, { desktop: true })), 'past 8 charts: two (unmeasured)').toEqual([2, 2, 2])
+    expect([3, 4].map((n) => boardShadowCap(n, none, { desktop: false })), 'CONTROL boards of 3-4 unchanged').toEqual([3, 4])
+  })
+  it('eight owners on a board of eight on an 8 GB device; a ninth refused', () => {
+    vi.stubGlobal('navigator', { ...globalThis.navigator, deviceMemory: 8 })
+    const board = {}
+    const got = Array.from({ length: 9 }, () => typeof acquireShadow(board, {}, { charts: 8 }))
+    expect(got).toEqual([...Array(8).fill('function'), 'object'])
   })
 })
 
