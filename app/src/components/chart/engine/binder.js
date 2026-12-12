@@ -132,6 +132,7 @@ import { computeLaneOf, COMPUTE_LANE } from './computeLane'
 import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighborFrames'
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
+import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
 import { runtimeFormingIdsOf } from './runtimeKill'
@@ -1842,8 +1843,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
         const rsig = `rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
-          + markSig
-        const rset = attempt(() => rlayer.set(rstate, rsig, {
+          + markSig + tablesSig(inst)
+        noteTables(inst.instanceId, rstate)
+        const rset = attempt(() => rlayer.set(withTablesPlaced(rstate, inst), rsig, {
           liveIds: rIds,
           createdBars: rBars,
           lane: 'runtime',
@@ -2037,7 +2039,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         familiesAll: (built.value.run.withheldBy || {})['objects:collector-all'] || null,
         why: runHalfWhy ? { ...(hostWhy || {}), [RUN_HALF_WHY_KEY]: runHalfWhy } : hostWhy,
       })
-      if (!attempt(() => layer.set(hstate, sig + markSig, meta)).ok) markersCleared()
+      noteTables(inst.instanceId, hstate)
+      if (!attempt(() => layer.set(withTablesPlaced(hstate, inst), sig + markSig + tablesSig(inst), meta)).ok) markersCleared()
     }
     for (const [id, layer] of objectLayers) {
       if (alive.has(id)) continue

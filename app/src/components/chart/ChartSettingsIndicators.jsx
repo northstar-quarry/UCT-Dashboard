@@ -89,6 +89,7 @@ import useFundamentalsCatalog from './engine/useFundamentalsCatalog'
 import useEconomicCatalog from './engine/useEconomicCatalog'
 import UIcon from '../ui/UIcon'
 import Switch from '../ui/Switch'
+import TableRows from './TableRows'
 // ⛔ NOT A SECOND SEARCH. `useSymbolDiscovery` is the SAME hook `SourceField`'s
 // picker uses — same two endpoints, same debounce, same abort discipline, same
 // facade adapters — so "what does QQQ match" has one answer on both surfaces.
@@ -246,7 +247,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceTable, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3146,6 +3147,10 @@ export default function ChartSettingsIndicators({
             <div className={styles.card}>
               {display || where.map(renderReadOnly)}
               {pinScale}
+              {instForDoors && (
+                <TableRows inst={instForDoors} label={row.label} styles={styles}
+                  onWrite={(home, field, v) => commitWrite(setInstanceTable(settings, row.instanceId, home, field, v))} />
+              )}
               {soonField('Legend name', (
                 <input type="text" className={styles.insText} disabled aria-disabled="true" value={meta.name} readOnly
                   aria-label="Legend name (coming soon)" title={SOON} aria-describedby={soonDescId} />
