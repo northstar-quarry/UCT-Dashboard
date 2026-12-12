@@ -36,6 +36,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from api.services import bars_window
+
 logger = logging.getLogger(__name__)
 
 #: the most bars a check runs on, by timeframe (daily: about one year). Small on purpose: the budget is 1.5 s p95.
@@ -623,7 +625,7 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
-            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds")}
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked")}
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}
@@ -1025,6 +1027,11 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         own_exchange = read_exchange(sym)
         if own_exchange:
             payload = {**payload, "chartExchange": own_exchange}
+        if lane == "pine":
+            # ⭐⭐ (2026-12-12, canary strategy-008) the window the chart hands a strategy's broker run
+            # (`/api/pine/history-window`): without it every Pine strategy read "the chart refuses to draw it"
+            payload = {**payload, "strategyWindowBars": bars_window.STRATEGY_HISTORY_WINDOW_BARS,
+                       "listingDepthBars": bars_window.HISTORY_WINDOW_BARS}
         answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf, "cut": cut,
                           "rerunMs": int(RERUN_SKIP_S * 1000)})
         if answer and (answer.get("runtimeError") or answer.get("skip") in COMPUTE_THREW):
