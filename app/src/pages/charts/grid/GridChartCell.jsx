@@ -26,6 +26,7 @@ import ChartDayGain from '../widgets/ChartDayGain'
 import ChartMarketClock from '../widgets/ChartMarketClock'
 import { useFlagged } from '../../../hooks/useFlagged'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
+import { alertRefusal, REFUSAL_MS } from '../../../lib/priceAlert'
 import useHeaderStatItems from '../../../components/chart/pane/useHeaderStatItems'
 import ChartMetaRow from '../../../components/chart/pane/ChartMetaRow'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
@@ -337,7 +338,7 @@ function GridChartCell({
   const closeCtx = useCallback(() => setCtxMenu(null), [])
   useEffect(() => {
     if (!ctxToast) return undefined
-    const t = setTimeout(() => setCtxToast(null), 1800)
+    const t = setTimeout(() => setCtxToast(null), ctxToast.length > 60 ? REFUSAL_MS : 1800)
     return () => clearTimeout(t)
   }, [ctxToast])
   const handleBarContextMenu = useCallback((p) => {
@@ -353,9 +354,11 @@ function GridChartCell({
     const price = ctxMenu?.price
     if (!Number.isFinite(price) || !sym) { closeCtx(); return }
     const dir = (Number.isFinite(ctxMenu?.currentPrice) && price < ctxMenu.currentPrice) ? 'below' : 'above'
-    try { createAlert(sym, price, dir); setCtxToast(`Alert set: ${sym} ${dir} $${price.toFixed(2)}`) }
-    catch { setCtxToast('Could not set alert') }
     closeCtx()
+    // "Set" is the server's answer, never ours: it refuses a symbol it cannot check, and says why.
+    Promise.resolve(createAlert(sym, price, dir))
+      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} $${price.toFixed(2)}`))
+      .catch(() => setCtxToast('Could not set alert'))
   }, [ctxMenu, sym, createAlert, closeCtx])
 
   return (

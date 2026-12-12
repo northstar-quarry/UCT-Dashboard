@@ -130,7 +130,8 @@ test('real bundle: a run-wide stop is sealed too, with the digest of its refusal
 // barOpenInstant's number branch; the chart's ISO-date branch cannot cross this wire). So the
 // door accepts every spelling below, and this rail pins what each one MEANS to the run:
 //   seconds at the 09:30 ET open   the chart's own reading of a daily bar (barOpenInstant)
-//   seconds at UTC midnight        read as 19:00 ET the PREVIOUS day: every clock built-in is a day early
+//   seconds at UTC midnight        a daily bar's own date (`engine/barDateKey.js`, #4988): how a cash index's bars are
+//                                  keyed. ⚰️ Until 2026-12-12 it read as 19:00 ET the previous day, one day early
 //   YYYYMMDD ints                  below the 1990 unit floor: every clock built-in is na
 //   milliseconds                   read as seconds: a far-future instant, plausible-looking garbage
 test('real bundle: a daily bar time is read as unix seconds verbatim; the door accepts any finite spelling', async () => {
@@ -159,7 +160,7 @@ test('real bundle: a daily bar time is read as unix seconds verbatim; the door a
     got[name] = ['dow', 'dom'].map((k) => Array.from(CODEC.decodeColumn(b64Bytes(r.columns[k]), 3)).map((x) => (Number.isNaN(x) ? 'na' : x)))
   }
   assert.deepEqual(got.open, [[2, 3, 4], [5, 6, 7]], 'the 09:30 ET open: Mon-Wed, the 5th-7th (Pine dayofweek: 1 = Sunday)')
-  assert.deepEqual(got.utcMidnight, [[1, 2, 3], [4, 5, 6]], 'UTC midnight is the previous New York evening: one day early')
+  assert.deepEqual(got.utcMidnight, [[2, 3, 4], [5, 6, 7]], 'UTC midnight on a daily chart is that UTC date, never the evening before')
   assert.deepEqual(got.yyyymmdd, [['na', 'na', 'na'], ['na', 'na', 'na']], 'YYYYMMDD is below the unit floor: na, never a guess')
   assert.notDeepEqual(got.ms, got.open, 'milliseconds are read as seconds: wrong, and not refused')
 })

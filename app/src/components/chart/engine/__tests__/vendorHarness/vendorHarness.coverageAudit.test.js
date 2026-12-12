@@ -560,8 +560,10 @@ describe('CAP3 — Q-RT5a vw-rt5-arm-draw-block-history, NYSE:RDDT 1D from the l
     expect(col3(c, 'B01_block_local_prev_exec')).toEqual(want)
     expect(col3(c, 'B00_bar_index_CONTROL')).toEqual(c.bars.rows.map((_, i) => i))
   }, T)
-  it('door (RT5 merged): still refused by name (pine:drawing) — the ternary-arm label is a named refusal this capture is the evidence for', () => {
-    expect(grade('vw-rt5-arm-draw-block-history-rddt-1d-2026-10-03', 'runtime').v.reason).toMatch(/pine:drawing/)
+  // ⭐ W3N-D1d (2026-12-12): its last refusal was the block local's `bx[1]`, served now one RUN of the block back
+  it('door: served bar by bar, and all four items agree: the 308 arm labels, their handle, B01 and the control', () => {
+    const { v } = grade('vw-rt5-arm-draw-block-history-rddt-1d-2026-10-03', 'runtime')
+    expect([v.verdict, v.reason]).toEqual(['MATCH', 'all 4 items agree'])
   }, T)
 })
 

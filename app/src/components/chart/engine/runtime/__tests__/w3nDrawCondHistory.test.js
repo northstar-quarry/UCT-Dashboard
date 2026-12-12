@@ -129,7 +129,6 @@ describe('W3W4-D1 - everything else keeps runtime:conditional-history by name', 
     ['ta.stdev', ['if close > open', '    label.new(bar_index, ta.stdev(close, 3), "x")']],
     ['ta.highest', ['if close > open', '    label.new(bar_index, ta.highest(high, 3), "x")']],
     ['ta.change in a block', ['if close > open', '    label.new(bar_index, ta.change(close), "x")']],
-    ['a block local [1]', ['if close > open', '    bx = bar_index', '    label.new(bar_index, bx[1], "x")']],
     ['sma in a loop body', ['for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.sma(close, 3) + i, "x")']],
     ['sma in a function body', ['f(x) =>', '    ta.sma(x, 3)', 'if close > open', '    label.new(bar_index, f(close), "x")']],
     // a binding made in ONE block, read in ANOTHER: its history is the first block's runs, not the second's
@@ -145,7 +144,7 @@ describe('W3W4-D1 - everything else keeps runtime:conditional-history by name', 
 // ⭐ L4d — THE GATE IS PER SHAPE NOW (`DRAWING_HISTORY_WITNESSED`, W3N-D1 graded 2026-11-15:
 // a/b/c MATCH, d DIVERGE; rails with the vendor digests in `l4dDrawingHistory.test.js`). The
 // product build serves sma / ema / rma in a block and refuses a block local's `[1]` by name.
-describe('L4d - the per-shape gate: sma / ema / rma served in the product build, a block local [1] refused', () => {
+describe('L4d - the per-shape gate: sma / ema / rma and a block local [1] served in the product build', () => {
   const bars = barsOf(CAPS.rddt)
   it.each([
     ['ta.sma', 'ta.sma(close, 3)'], ['ta.ema', 'ta.ema(close, 3)'], ['ta.rma', 'ta.rma(close, 4)'],
@@ -153,8 +152,9 @@ describe('L4d - the per-shape gate: sma / ema / rma served in the product build,
   ])('%s builds with product options (W3N-D1a/b/c)', (_n, expr) => {
     expect(refusal(bars, ['if close > open', `    label.new(bar_index, ${expr}, "x")`])).toBeNull()
   })
-  it('a block local [1] refuses runtime:conditional-history (W3N-D1d: the vendor reads the previous RUN)', () => {
-    expect(refusal(bars, ['if close > open', '    bx = bar_index', '    label.new(bar_index, bx[1], "x")'])).toBe(R4)
+  // ⭐⭐ (2026-12-11) served as the previous RUN (`blockLocalRunsBack`, graded in `w3nBlockLocalRunsBack.test.js`)
+  it('a block local [1] builds (W3N-D1d: the vendor reads the previous RUN, which is what is served)', () => {
+    expect(refusal(bars, ['if close > open', '    bx = bar_index', '    label.new(bar_index, bx[1], "x")'])).toBeNull()
   })
 })
 
