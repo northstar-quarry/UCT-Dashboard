@@ -37,6 +37,18 @@ describe('sparkPack', () => {
     expect(await sparkPack(t + SPARK_RETRY_MS * 9)).toMatchObject({ asof: '2026-12-09' })
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
   })
+
+  it('TERM-033: a load that threw is logged with its cause, and still resolves null (never rejects)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      globalThis.fetch.mockRejectedValueOnce(new Error('no line'))
+      await expect(sparkPack()).resolves.toBeNull()
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0][0])).toMatch(/\[sparkPack\].*no line/)
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
 
 describe('decodeSpark', () => {

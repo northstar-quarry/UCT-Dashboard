@@ -58,6 +58,7 @@ def pasted_unchanged(reply: Any, message: Any) -> Optional[str]:
         head = message[:m.start()] if m else ""
         if not head.strip() or _JUST_IMPORT.match(head) or not _CHANGE_ASKED.search(head):
             return None
+        head = re.sub(r"(?<=[.!?])\s+", "; ", head.strip()).replace("?;", ";").replace(".;", ";")   # one sentence in the quote
         first = head[:1].lower() + head[1:] if head[:1].isupper() and not head[1:2].isupper() else head
         return f"the change you asked for (\"{_clip(first)}\"): this is your script exactly as you pasted it"
     except Exception:                                  # noqa: BLE001

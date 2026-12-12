@@ -16,7 +16,7 @@
 // Synthetic shapes only; no licence-held script text.
 import { describe, it, expect } from 'vitest'
 
-import { translatePine, ENUM_NA_SENTENCE, ENUM_NAMED_CALL_SENTENCE, LEGACY_BARS_SIGN_SENTENCE } from '../../ast/pine.js'
+import { translatePine, ENUM_NA_SENTENCE, ENUM_NAMED_CALL_SENTENCE, LEGACY_BARS_SIGN_SENTENCE, LEGACY_BARS_SIGN_WITNESS, legacyBarsSignUnstated } from '../../ast/pine.js'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { probeObjectRuntime } from '../runtimeColumns.js'
 import { memberInputTranslation } from '../../../builder/builderInputs.js'
@@ -223,22 +223,31 @@ describe('⛔ item 1 — the runtime lane withholds the family by the same sente
 // ── item 2 ───────────────────────────────────────────────────────────────────────────────
 // W34-I6c: the v4 sign is cited from https://www.tradingview.com/pine-script-reference/v4/#fun_highestbars
 // and the translator's vendor-measured re-route. No v1-v3 reference text is held.
-describe('⛔ item 2 — v1-v3 bare `highestbars` / `lowestbars` refuse by name on every lane', () => {
+// ⭐ Q-HS2 CAPTURED (2026-12-11): v1, v2 and v3 read the v4 sign on every bar of AMEX:SPY 1D
+// (`LEGACY_BARS_SIGN_WITNESS`; graded MATCH for v2 / v3 by the vendor harness on both lanes). Served, never refused.
+describe('⭐ item 2 — v1-v3 bare `highestbars` / `lowestbars` take the captured v4 sign on every lane', () => {
   for (const v of [1, 2, 3]) {
+    it(`v${v}: a capture witnesses the sign`, () => {
+      expect(typeof LEGACY_BARS_SIGN_WITNESS[v]).toBe('string')
+      expect(legacyBarsSignUnstated('highestbars', v)).toBe(false)
+      expect(legacyBarsSignUnstated('lowestbars', v)).toBe(false)
+    })
     for (const fn of ['highestbars', 'lowestbars']) {
-      it(`v${v} \`${fn}\`: the translator (host lane and door) refuses`, () => {
-        const t = translatePine(`${head(v, 'study')}plot(${fn}(${fn === 'highestbars' ? 'high' : 'low'}, 5))\n`, { strict: true })
-        expect(t.ok).toBe(false)
-        const r = t.outputs[0].refusal
-        expect(r.guard).toBe('pine:builtin')
-        expect(r.message).toContain(LEGACY_BARS_SIGN_SENTENCE)
+      it(`v${v} \`${fn}\`: the translator (host lane and door) serves it`, () => {
+        expect(translatePine(`${head(v, 'study')}plot(${fn}(${fn === 'highestbars' ? 'high' : 'low'}, 5))\n`, { strict: true }).ok).toBe(true)
       })
     }
-    it(`v${v}: the runtime lane's own window over a runtime series refuses by the same sentence`, () => {
-      const r = refusal(`${head(v, 'study')}var float x = 0.0\nx := x + close\nplot(highestbars(x, 5))\n`)
-      expect(r.message).toContain(LEGACY_BARS_SIGN_SENTENCE)
+    it(`v${v}: the runtime lane serves the v4 sign (non-positive), exactly as v4`, () => {
+      const src = (ver) => `${head(ver, 'study')}var float x = 0.0\nx := x + close\nplot(highestbars(x, 3))\n`
+      const [h] = run(src(v))
+      expect(h.every((x) => Number.isNaN(x) || x <= 0)).toBe(true)
+      expect(h.map((x) => (Number.isNaN(x) ? 'na' : x + 0))).toEqual(run(src(4))[0].map((x) => (Number.isNaN(x) ? 'na' : x + 0)))
     })
   }
+  it('🔴 CONTROL: a v1-v3 version no capture names is still refused by the sentence', () => {
+    expect(legacyBarsSignUnstated('highestbars', 0)).toBe(true)
+    expect(LEGACY_BARS_SIGN_SENTENCE).toMatch(/Q-HS2/)
+  })
   it('CONTROL v4: the stated v4 rule is served (non-positive), on the runtime lane', () => {
     const [h] = run(`${head(4, 'study')}var float x = 0.0\nx := x + close\nplot(highestbars(x, 3))\n`)
     expect(h.every((v) => Number.isNaN(v) || v <= 0)).toBe(true)

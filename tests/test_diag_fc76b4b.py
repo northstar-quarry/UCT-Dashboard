@@ -155,12 +155,26 @@ def test_generic_MUTANT_the_ship_path_uses_the_description(monkeypatch):
     assert "EMA" not in sc.described_script(PINE)          # the reader is what puts the outputs in
 
 
+#: the 600-idea eval's own build for drawing_set-012 (c22de4), the script the follow-up was asked of
+DS012_SOURCE = "//@version=5\nindicator(\"Opening Range Boxes\", overlay=true, max_boxes_count=500)\nmins = input.int(30, \"Opening minutes\", minval=1, maxval=240)\nbcol = input.color(color.blue, \"Box colour\")\nvar box b = na\nvar int ds = na\nvar float oh = na\nvar float ol = na\nvar int sb = na\nif timeframe.isintraday and session.isfirstbar_regular\n    ds := time\n    sb := bar_index\n    oh := high\n    ol := low\n    b := box.new(bar_index, high, bar_index, low, border_color=bcol, bgcolor=color.new(bcol, 85))\ninRange = timeframe.isintraday and not na(ds) and session.ismarket and time - ds < mins * 60000\nif inRange and not na(b)\n    oh := math.max(oh, high)\n    ol := math.min(ol, low)\n    box.set_lefttop(b, sb, oh)\n    box.set_rightbottom(b, bar_index, ol)\nplot(timeframe.isintraday ? oh : na, \"Opening range high\", color=color.new(color.gray, 100))\n"
+
+
 def test_EACH_and_EVERY_point_at_the_scripts_own_parts():
     """(2026-12-11, 1,200-idea eval class #15, drawing_set-012) "extend each box to session close" after an opening-range
     box script was asked "a change, or a new indicator?"; "each" / "every" / "both" point at the script's parts."""
     from api.services import definition_conversation as dc
-    prior = {"lane": "pine", "name": "Opening Range Boxes",
-             "source": '//@version=5\nindicator("Opening Range Boxes", overlay=true)\nvar box b = na\nplot(close)\n'}
+    prior = {"lane": "pine", "name": "Opening Range Boxes", "source": DS012_SOURCE}
     assert dc.carried_intent("extend each box to session close", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_EDIT
     assert dc.carried_intent("make every label bigger", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_EDIT
     assert dc.carried_intent("show bollinger bands", prior, {"sym": "SPY", "tf": "5"}) == dc.CARRIED_NEW   # CONTROL
+
+
+#: (2026-12-11, 1,200-idea eval "follow-up not applied") the set-A follow-ups the door met with the change-or-new
+#: question, with no call, though each changes the script on screen
+NOT_APPLIED = ["allow 8-25%", "stop at 50%", "merge adjacent boxes", "flag above 2", "ok then just make your best guess",
+               "keep only the last 3 zones", "require two closes above it"]
+
+
+@pytest.mark.parametrize("words", NOT_APPLIED)
+def test_A_SHORT_RULE_CHANGE_or_an_answer_is_the_scripts_edit(conv, words):
+    assert conv.carried_intent(words, CARRIED, CHART) == conv.CARRIED_EDIT

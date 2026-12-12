@@ -58,6 +58,11 @@ import { matchName } from '../nl/match'
 import { whenVisible } from '../frames'
 // C1-178: as app.js NAV_DELAY_MS — the receipt is on screen before Ask AI leaves Charts
 const ASK_AI_DELAY_MS = 900
+// the timeframe a chart shows when none is stored (ChartWidget/usePressedTf: `opts.tf || 'D'`)
+const DEFAULT_TF = 'D'
+// T-001: was this stored opts key ABSENT before the change? Only when the host reports it (`absent`: the keys of the chart's
+// stored opts it does not have); a host that does not report it restores as before.
+const wasAbsent = (before, k) => Array.isArray(before?.absent) && before.absent.includes(k)
 import { readFavoriteTools, writeFavoriteTools } from '../../components/chart/drawToolFavorites'
 import { normalizeDock } from '../../pages/charts/widgets/chartDock'
 import { replayDone, replaySig, replayContext, bareExitFast, exitGuard, isCutoffExit, replayStopped } from './chartReplay'
@@ -494,6 +499,8 @@ export const chartKind = {
     if (!snap) return false
     if ('settings' in patch && !sameJson(snap.stored, patch.settings)) return false
     if ('tf' in patch && snap.tf !== patch.tf) return false
+    // T-001: an Undo that puts keys back ABSENT has landed only once the chart's stored opts lack them again
+    if (Array.isArray(patch.unset) && Array.isArray(snap.absent) && patch.unset.some(k => !snap.absent.includes(k))) return false
     if ('symbol' in patch && snap.symbol !== patch.symbol) return false
     if ('goto' in patch && !viewAt(snap.view, patch.goto)) return false
     if ('replay' in patch && (snap.replay ?? null) !== patch.replay) return false
@@ -514,15 +521,29 @@ export const chartKind = {
     // C1-178: Ask AI opens a page; nothing on the chart changed, and leaving the page has no Undo (as app.open)
     if ('askAi' in item.patch && Object.keys(item.patch).length === 1) return null
     const p = {}
-    if ('settings' in item.patch) p.settings = item.before.stored ?? null
-    if ('tf' in item.patch) p.tf = item.before.tf
+    // T-001: the stored opts are put back EXACTLY. A key the chart did not store before (`before.absent`) is removed again
+    // (`unset`), never written as the value it showed: a timeframe never pinned to the default 'D' it showed (a later default
+    // still reaches it), a settings blob / watermark position never written as null. Only while the value it showed is the
+    // one an absent key shows (a timeframe pressed but not yet stored shows another: it is written as before).
+    const unset = []
+    if ('settings' in item.patch) {
+      p.settings = item.before.stored ?? null
+      if (wasAbsent(item.before, 'settings') && item.before.stored == null) unset.push('settings')
+    }
+    if ('tf' in item.patch) {
+      p.tf = item.before.tf
+      if (wasAbsent(item.before, 'tf') && item.before.tf === DEFAULT_TF) unset.push('tf')
+    }
     if ('symbol' in item.patch) p.symbol = item.before.symbol
     // Undo a date jump = jump back to where the right edge was. When that edge was never read there
     // is no Undo for the change — and the receipt says why (chart.goToDate's undoNote, F6).
     if ('goto' in item.patch) { if (item.before.view?.rightMs == null) return null; p.goto = item.before.view.rightMs }
     // Undo a replay = the cutoff as it was (off → clear it: every bar is back)
     if ('replay' in item.patch) p.replay = item.before.replay ?? null
-    if ('watermarkPos' in item.patch) p.watermarkPos = item.before.watermarkPos ?? null
+    if ('watermarkPos' in item.patch) {
+      p.watermarkPos = item.before.watermarkPos ?? null
+      if (wasAbsent(item.before, 'watermarkPos') && item.before.watermarkPos == null) unset.push('watermarkPos')
+    }
     if ('volPanePref' in item.patch) p.volPanePref = item.before.volPanePref ?? null
     if ('favoriteTools' in item.patch) p.favoriteTools = item.before.favoriteTools || []
     // chartFeatures.*: the RAW opts.dock snapshot before (a removed panel's own width, the strip's height, its tab) — never a
@@ -540,6 +561,7 @@ export const chartKind = {
       else if (op === 'replay' && item.patch.viewDo.back) p.viewDo = { op, ...item.patch.viewDo.back }
       else return null
     }
+    if (unset.length) p.unset = unset
     return p
   },
   // ⭐ round 3 (pl-exec): Undo is FIELD-SCOPED. A change is stale only when what IT touched (its timeframe, its ticker, the
@@ -554,7 +576,10 @@ export const chartKind = {
     if (sameJson(settingsOutside(now, keys), settingsOutside(item.patch.settings, keys))) return p
     const back = { ...(now || {}) }
     for (const k of keys) { if (item.before.stored && k in item.before.stored) back[k] = item.before.stored[k]; else delete back[k] }
-    return { ...p, settings: back }
+    // T-001: a blob written over the chart as it is now is never removed (only the exact blob it replaced can be absent)
+    const unset = (p.unset || []).filter(k => k !== 'settings')
+    const { unset: _drop, ...rest } = p
+    return { ...rest, settings: back, ...(unset.length ? { unset } : {}) }
   },
   fingerprint: (snap) => JSON.stringify([snap.stored ?? null, snap.tf, snap.symbol]),
   // ⛔ F6: a date jump's Undo is stale once the member has moved the view since — scrolling back

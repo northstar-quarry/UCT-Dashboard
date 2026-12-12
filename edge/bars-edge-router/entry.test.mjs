@@ -88,11 +88,15 @@ test("wrangler.json: the production routes, bindings and variables, so a deploy 
     // 2026-11-29: the deep-history route, so only an entitled read meets the zone's cache (bars_history.js)
     "uctintelligence.com/api/bars-history/*",
     "uctintelligence.com/api/bars/*",
+    // 2026-12-11: the device-pack shards (packs.js): the Worker's own copy, answered to an entitled read only
+    "uctintelligence.com/api/barspack/*",
     // 2026-12-01 (e0b376d962, 9ff0e8ce23): the per-symbol reference reads (reference.js), live since that day's deploy
     "uctintelligence.com/api/chart/markers/*",
     // 2026-12-08: the two PAID per-symbol reads, gated by the token's signed class (reference.js GATE_PAID)
     "uctintelligence.com/api/delisted/*",
+    "uctintelligence.com/api/earningspack/*",                        // 2026-12-11, packs.js
     "uctintelligence.com/api/hist/*",
+    "uctintelligence.com/api/intradaypack/*",                        // 2026-12-11, packs.js
     "uctintelligence.com/api/research/snapshot/*",
     "uctintelligence.com/api/seed/*",
     "uctintelligence.com/api/single-stock-etfs/*",

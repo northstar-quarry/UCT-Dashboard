@@ -44,6 +44,8 @@ log = logging.getLogger(__name__)
 
 # ── Config (env-overridable) ─────────────────────────────────────────────────
 _PREFIX = "intradaypack"
+#: The tickers the manifest names for a browser's presence probe (app barsPackClient PRESENCE_SAMPLE).
+PRESENCE_SAMPLE = 64
 PACK_FORMAT = 1
 # TFs packed. 5m + 60m to start (60m is already prewarmed full-universe; 5m is the
 # long-tail gap). Comma list, e.g. "5,15,60".
@@ -170,6 +172,7 @@ def build(num_shards: int = NUM_SHARDS, tickers: list[str] | None = None,
     manifest_shards: list[dict] = []
     delta_tickers: dict[str, dict] = {}
     included: set = set()
+    presence: set = set()   # (2026-12-12) tickers carrying a 5m series: the browser's presence sample
     total_tickers = 0
     total_bars = 0
     newest_session = 0
@@ -193,6 +196,8 @@ def build(num_shards: int = NUM_SHARDS, tickers: list[str] | None = None,
                     newest_session = max(newest_session, _bar_session_ymd(bars[-1]))
             if entry:
                 payload[sym] = entry
+                if "5" in entry:
+                    presence.add(sym)
             if dentry:
                 delta_tickers[sym] = dentry
         if not payload:
@@ -229,6 +234,8 @@ def build(num_shards: int = NUM_SHARDS, tickers: list[str] | None = None,
         "depth": {tf: _depth(tf) for tf in _TFS},
         "num_shards": num_shards,
         "ticker_count": total_tickers,
+        # (2026-12-12) the tickers a browser's presence probe asks for by name: PRESENCE_SAMPLE built 5m series, sorted
+        "sample": sorted(presence)[:PRESENCE_SAMPLE],
         "bar_count": total_bars,
         "newest_session": newest_session,   # YYYYMMDD of the newest intraday session packed
         "shards": manifest_shards,
