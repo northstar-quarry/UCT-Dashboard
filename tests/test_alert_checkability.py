@@ -298,6 +298,18 @@ def test_levels_passed_while_nobody_watched_are_one_notice_per_member(db, told):
     assert ev.run_cycle(lambda _s: rows, time.time())["triggered"] == 0 and told == []
 
 
+def test_a_later_notice_names_only_alerts_not_told_before(db, told, monkeypatch):
+    """More armed symbols than one check takes: the next check's notice is about the others, each alert told once."""
+    monkeypatch.setattr(ev, "MAX_SYMBOLS_PER_CYCLE", 2)
+    names = ["AAPL", "AMD", "MSFT", "NVDA", "SPY"]
+    for s in names:
+        _aged("u1", s, 100.0)
+    for _ in range(6):
+        ev.run_cycle(lambda syms: {s: {"price": 250.0, "prev_close": 249.0} for s in syms}, time.time())
+    bells = [t[3] for t in told if t[0] == "bell"]
+    assert len(bells) == 3 and sorted(s for s in names for b in bells if f"{s} was" in b) == names
+
+
 def test_an_alert_set_today_past_its_own_level_is_told_as_one_fire(db, told):
     wls.create_alert("u1", "AAPL", 100.0, "above")
     ev.run_cycle(lambda _s: {"AAPL": {"price": 250.0, "prev_close": 249.0}}, time.time())
