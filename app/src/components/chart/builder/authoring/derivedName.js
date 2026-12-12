@@ -522,8 +522,11 @@ function formulaDefName(model, mode = 'plain', ramps = true) {
 const notPrimary = (model, row) => !!model.scanKey && model.scanKey !== row.key
 /** Two or more rows the chart draws as lines (not hidden, not a helper, not a marker or a background). */
 const LINE_STYLES = new Set(['line', 'step', 'area', 'histogram', 'columns', 'stepline'])
+// ⭐⭐ (2026-12-11, dev set A, fix lane U: alerts-025's 10-day average read "Two Closes", the indicator's name, beside its
+// "2 closes below" arrows) …and a line beside a MARKER output is one of several too: the legend lists both, so the line
+// needs a name of its own, never the indicator's
 const severalLines = (model, helpers) => (model.rows || []).filter((r) => r && !r.hidden && !helpers.has(r.key)
-  && LINE_STYLES.has(r.style || 'line')).length >= 2
+  && (LINE_STYLES.has(r.style || 'line') || r.style === 'markers')).length >= 2
 
 // ⭐ 2026-11-18 (ruling) — A TITLE THAT NAMES A CHECKED LIBRARY INDICATOR IS A CLAIM ABOUT THE
 // FORMULA. "Kaufman Adaptive Moving Average" over a formula edited until it is no longer that

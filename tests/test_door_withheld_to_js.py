@@ -98,3 +98,42 @@ def test_THE_DOOR_hands_a_withheld_pine_build_to_the_javascript_lane(conv, clean
         assert tools_called(client) == [sc.TOOL_NAME, sjs.TOOL_NAME] and r["turn"] == "js"
     else:                                                                       # CONTROL: a clean Pine build stands
         assert tools_called(client) == [sc.TOOL_NAME] and r["turn"] != "js"
+
+
+# ⭐⭐ (2026-12-11, 600 set A strategy-002, event_memory-005, house_gallery-004, fix lane G) THE HAND-OFF IS EVERY SCRIPT
+# ROUTE'S, keyed on the script AS SHIPPED: a strategy ask (its own route) whose Pine the chart still refuses after the
+# lane's one repair went out over an empty pane.
+STRATEGY_ASK = "write a strategy that buys when the 20 EMA crosses above the 50 EMA and sells on the cross back"
+
+
+def test_THE_RULE_what_the_members_chart_cannot_draw_as_shipped():
+    for tags in (["chart-refuses:runtime:interpret:steps"], ["chart-refuses:budget:lookback"], ["drawings-lost"],
+                 ["drawings-none"], ["runtime-error"], [dsv.PAINT_WITHHELD], ["plots-flat", "chart-refuses:pine:state"]):
+        assert dsv.chart_cannot_draw(tags), tags
+    for tags in ([], None, ["plots-flat"], ["never-fires", "lookahead"], ["part-offered"]):      # CONTROL: it draws
+        assert not dsv.chart_cannot_draw(tags), tags
+
+
+@pytest.mark.parametrize("code,key", [("chart-refuses", "runtime:interpret:bind-time-text"), ("drawings-lost", ""),
+                                      (None, "")])
+def test_THE_DOOR_hands_a_strategy_build_the_chart_cannot_draw_to_the_javascript_lane(conv, clean_env, model, lane,
+                                                                                      monkeypatch, code, key):
+    refused = code is not None
+    from api.services import definition_conversation as dcv
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    from tests.test_door_pine_decline_to_js import js_writes, tools_called
+    from tests.test_door_r6_lane_a import pine_writes
+    found = [dsv.Finding(code, key, "the chart refuses to draw it")] if refused else []
+    monkeypatch.setattr(dsv, "verify_pine", lambda *a, **k: dsv.Verdict(ran=True, findings=list(found)))
+    assert dcv.asks_for_strategy(STRATEGY_ASK)
+    writes = [pine_writes(PLAIN_BG), pine_writes(PLAIN_BG), js_writes()] if refused else [pine_writes(PLAIN_BG)]
+    client = model(writes)
+    r = conv.converse(STRATEGY_ASK, user_id="u1", view=empty_view(0), chart={"sym": "AAPL", "tf": "D"}, admin=True,
+                      accepts=ACCEPTS_JS)
+    assert r["ok"] is True
+    if refused:
+        # the Pine lane's one repair first (a refusal a rewrite may fix), then the JavaScript lane's build stands
+        assert tools_called(client) == [sc.TOOL_NAME, sc.TOOL_NAME, sjs.TOOL_NAME] and r["turn"] == "js"
+    else:                                                                       # CONTROL: a clean Pine build stands
+        assert tools_called(client) == [sc.TOOL_NAME] and r["turn"] != "js"

@@ -41,6 +41,10 @@ GATE = "envelope:compared-with-itself"
 #: the look-back as a first attempt writes it: inside a window each close is read at its own bar, so this is `x > x`
 ITSELF = env(0, [{"op": "create", "name": "Bars since a higher close", "placement": "pane", "outputs": [
     {"key": "back", "tree": call("barssince", op(">", CLOSE, CLOSE), num(250))}]}])
+#: (2026-12-12, #4890) the answers the hand-over and the record are measured with hold the asked "at most 250 bars": a
+#: build without it is itself a finding (`door_self_verify.missing_conditions`), which these tests are not about
+GOOD_250 = GOOD.replace('plot(ta.atr(14), "ATR")', 'plot(ta.barssince(close > close[1]) <= 250 ? 1 : na, "Back")')
+PATCH_250 = json.loads(json.dumps(A_PATCH).replace('"value": 50', '"value": 250'))
 DECLINES = env(0, [], disposition="unsupported",
                reply="A formula here cannot look back for the bar that closed above today's close. I can plot how many of the last 250 closes were above it.")
 
@@ -98,12 +102,12 @@ def _text(sent):
 
 
 def test_a_formula_turn_that_declines_on_its_repair_call_is_followed_by_a_script(conv, clean_env, model, lane):
-    client = model([emits(ITSELF), emits(DECLINES), writes()])
+    client = model([emits(ITSELF), emits(DECLINES), writes(GOOD_250)])
     r = conv.converse(WORDS, user_id="u1", view=empty_view(0), chart=CHART, admin=True, accepts=ACCEPTS)
     assert [c["tools"][0]["name"] for c in client.calls] == [conv.TOOL_NAME, conv.TOOL_NAME, sc.TOOL_NAME]
     # the repair call was told the exit, and took it
     assert dc.WHICH_BAR_EXIT.strip() in _text(client.calls[1]["messages"])
-    assert r["ok"] is True and r["turn"] == "script" and r["script"]["pine"] == GOOD
+    assert r["ok"] is True and r["turn"] == "script" and r["script"]["pine"] == GOOD_250
     assert r["refused_attempts"] == [{"attempt": 1, "gate": GATE}]
 
 
@@ -135,7 +139,7 @@ def test_a_turn_refused_twice_names_both_attempts_and_one_never_refused_names_no
     r = conv.converse(WORDS, user_id="u1", view=empty_view(0), chart=CHART, admin=False, accepts=ACCEPTS)
     assert r["ok"] is False and r["gate"] == GATE
     assert r["refused_attempts"] == [{"attempt": 1, "gate": GATE}, {"attempt": 2, "gate": GATE}]
-    model([emits(A_PATCH)])
+    model([emits(PATCH_250)])
     r = conv.converse(WORDS, user_id="u3", view=empty_view(0), chart=CHART, admin=False, accepts=ACCEPTS)
     assert r["ok"] is True and r["attempts"] == 1 and "refused_attempts" not in r
 

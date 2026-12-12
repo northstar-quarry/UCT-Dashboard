@@ -175,8 +175,9 @@ export const INTERNAL = "That didn't work on our side and nothing was changed. T
 // ⭐ 2026-11-18 (ruling): a whole turn passed its wall-clock ceiling (`TURN_CEILING_S` in the door).
 // The member is told what happened, by name; the door's `internal:timeout` reason is this sentence.
 // ⭐⭐ (2026-12-09, communication audit D10) in the first person with a way forward: a retry of a turn that ran out of
-// time likely runs out again, so the member is told to ask for the main part first.
-export const TOOK_TOO_LONG = "I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll build that, then add the rest."
+// time likely runs out again, so the member is told to ask for the main part first. (2026-12-12) Most timed-out requests HAVE
+// one part, and a second try can get through: that is what is said, and the dock's button sends it again.
+export const TOOK_TOO_LONG = "I ran out of time building that, so nothing changed. Try it again: a second try can get through."
 
 /**
  * The member sentence for a refused conversation turn, or the server's own reason
@@ -206,6 +207,9 @@ export function chartRefusalWords(guard, text = '') {
   return sym ? `${sym} cannot be read from this chart.` : 'a symbol it reads cannot be read from this chart.'
 }
 
+/** The door's gates for a script that was WRITTEN and refused, beside `script:*`, whose reason is always shown. */
+const SCRIPT_REFUSED_GATES = ['model:js-shape', 'converse:js-rounds']
+
 export function memberRefusal(gate, reason = '', extra = {}) {
   const g = String(gate || '')
   // The hourly window says how long is left (`Retry-After`). "Wait a minute" was wrong
@@ -227,7 +231,9 @@ export function memberRefusal(gate, reason = '', extra = {}) {
   if (g === 'converse:too-large' && reason) return reason
   // ⭐⭐ (2026-12-09, communication audit D10) a refused build whose server sentence is already the member's (first
   // person, with a way forward: `definition_conversation.member_voice`) is said as it is; any other is the generic line
-  if (/^(envelope|named):/.test(g) && /^(?:I|My) /.test(String(reason || ''))) return String(reason)
+  // ⭐ (2026-12-12) …and on the two gates of a script our checks refused ("I wrote a script for this, but it did not pass my
+  // checks"), whose reason was replaced by the generic line. Named one by one: `model:no-tool` and its like stay generic
+  if ((/^(envelope|named):/.test(g) || SCRIPT_REFUSED_GATES.includes(g)) && /^(?:I|My) /.test(String(reason || ''))) return String(reason)
   if (/^(envelope|model|schema|converse):/.test(g)) return MODEL
   return reason || MODEL
 }

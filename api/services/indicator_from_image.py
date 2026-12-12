@@ -114,17 +114,20 @@ IMAGE_TOKENS_WORST: int = 4784
 
 #: The most this call's fixed prompt can bill: its bytes (system, tool schema, framing of the user turn) at an
 #: ASSUMED 2 bytes a token, plus `budget.FRAMING_TOKENS`.
-#: RE-MEASURED 2026-11-16: the request is 35,732 bytes (it was 33,166 when this was first pinned; the function
-#: table in the prompt grows with the engine), so the bound is 17,866 + 4,000 = 21,866 tokens. Pinned at 23,000:
-#: 1,134 tokens of headroom, about 2,270 more bytes of prompt (6%) before the test fails again. That is about
-#: $0.344 a call, against the $0.453 a token per byte reserves.
-#: ⚠️ MEMBER-FACING: at $0.344 a member's `MEMBER_VISION_USD` holds TWO worst-case reservations, where at the
-#: old $0.332 it held three. It only bites on calls that time out (a call that answers settles at its real,
+#: RE-MEASURED 2026-12-12: the request is 38,200 bytes (35,732 on 2026-11-16, 33,166 when this was first pinned; the
+#: function table in the prompt grows with the engine), so the bound is 19,100 + 4,000 = 23,100 tokens. Pinned at
+#: 24,000: 900 tokens of headroom, about 1,800 more bytes of prompt (5%) before the test fails again. That is about
+#: $0.349 a call, against the $0.469 a token per byte reserves.
+#: The table is not shortened for a picture: the prompt carries the concierge's one spelling of the vocabulary, the same
+#: list the tool schema enforces (`system_prompt`), and the functions a picture cannot tell apart (`accum2`..`accum4`,
+#: the Pine twins) are about 500 of the bound's tokens.
+#: ⚠️ MEMBER-FACING, unchanged by this pin: at $0.349 a member's `MEMBER_VISION_USD` holds TWO worst-case
+#: reservations (as at $0.344; three at the first $0.332), and the $4 lane holds eleven (as before). It only bites on calls that time out (a call that answers settles at its real,
 #: far smaller cost). Raising the member figure is the owner's decision. ⛔ The 2 is a conservative assumption, not a measurement: no live call is allowed
 #: here, so no provider token count exists. 3 bytes a token left only 45 tokens of slack and held only at
 #: 2.3 bytes a token or more, so it was not a proven bound. Replace it with a count if one is ever made.
 #: `tests/test_vision_spend_containment.py` fails if the prompt outgrows it.
-PROMPT_TOKENS_WORST: int = 23_000
+PROMPT_TOKENS_WORST: int = 24_000
 
 #: One member's hard daily ceiling on the $4 interactive lane. A fixed figure on purpose: as a fraction of the
 #: lane it would rise whenever the lane did. Without it, one member's timeouts could drain the lane for everyone.

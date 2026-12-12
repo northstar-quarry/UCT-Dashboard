@@ -1324,11 +1324,20 @@ def name_halves(payload: dict) -> None:
     payload["period_months"] = months
     if months != 6:
         return
+    renamed = {}
     for q in [*quarters, *(payload.get("estimates") or [])]:
         fq = q.get("fiscal_quarter")
         if fq in (2, 4) and q.get("fiscal_year"):
-            q["label"] = f"FY{q['fiscal_year']} H{fq // 2}"
+            half = f"FY{q['fiscal_year']} H{fq // 2}"
+            if q.get("label"):
+                renamed[q["label"]] = half
+            q["label"] = half
             q["period_months"] = 6
+    # The share-price reactions were read off the quarters before they were renamed: each
+    # carries the period's old label, which is how the table finds a row's reaction.
+    for e in (payload.get("reaction") or {}).get("events") or []:
+        if e and e.get("quarter") in renamed:
+            e["quarter"] = renamed[e["quarter"]]
     s = payload.get("summary") or {}
     lab = s.get("next_report_label")
     if isinstance(lab, str) and lab.endswith((" Q2", " Q4")):

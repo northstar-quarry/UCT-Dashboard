@@ -101,7 +101,14 @@ export function metaOf(def) {
     }
     const type = p.style === 'histogram' ? 'histogram' : p.style === 'markers' ? 'marker'
       : LINE_STYLES.has(p.style || 'line') ? 'line' : 'other'
-    outputs[p.key] = { type, label, hidden: p.hidden === true }
+    const out = { type, label, hidden: p.hidden === true }
+    // ⭐ (2026-12-11, lane V) a mark's label, for the door's overlap advice (`door_self_verify.check_labels_overlap`):
+    // its text, whether a number is written beside it (`textFrom`), and its side of the bar
+    const mk = type === 'marker' && p.marker && typeof p.marker === 'object' ? p.marker : null
+    if (mk && typeof mk.text === 'string' && mk.text) out.text = mk.text
+    if (mk && typeof mk.textFrom === 'string' && mk.textFrom) out.textFrom = true
+    if (mk && typeof mk.position === 'string') out.position = mk.position
+    outputs[p.key] = out
   }
   for (const e of Array.isArray(def.events) ? def.events : []) {
     if (e && typeof e.key === 'string' && !outputs[e.key]) {
@@ -125,18 +132,32 @@ export function symbolOf({ sym, exchange } = {}) {
   return typeof exchange === 'string' && exchange.trim() ? { ticker, exchange: exchange.trim() } : { ticker }
 }
 
+/** ⭐⭐ (2026-12-12, canary session_seasonal-023) THE DEFINITION AS THE CHECK COMPUTES IT: every output shown. A signal that
+ *  only tints the bars or the background is a HIDDEN output its paint reads, and `computeHeadless` lists what is drawn: the
+ *  check got no column for it and read the build as empty. `metaOf` is given the real definition and keeps the real flag. */
+export function checkedOf(def) {
+  return Array.isArray(def.plots) && def.plots.some((p) => p && p.hidden === true)
+    ? { ...def, plots: def.plots.map((p) => (p && p.hidden === true ? { ...p, hidden: false } : p)) } : def
+}
+
+/** A run's columns `{key: (number|null)[]}`: its outputs and events. ⛔ The ONE reader of a check's run, for the three ways
+ *  the check computes a build (this file's, and `doorVerifyDrawings.js`' bar-by-bar and data-fed runs). */
+export function columnsFrom(out) {
+  const columns = {}
+  for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
+  return columns
+}
+
 /** The run's columns `{key: (number|null)[]}`, or a skip naming the engine's refusal code. */
 export function columnsOf(def, bars, { sym, tf, exchange } = {}) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf, symbol: symbolOf({ sym, exchange }), events: true })
+    out = computeHeadless(checkedOf(def), bars, { tf, symbol: symbolOf({ sym, exchange }), events: true })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
   if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
-  const columns = {}
-  for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
-  return { columns }
+  return { columns: columnsFrom(out) }
 }
 
 const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())

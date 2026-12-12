@@ -31,6 +31,8 @@ import re
 import time
 from typing import Any, Dict, List, Mapping, Optional
 
+from api.services import capped_call
+
 logger = logging.getLogger(__name__)
 
 FLAG = "PICTURE_RENDER_COMPARE"
@@ -253,9 +255,12 @@ def compare(picture: Mapping[str, str], result: Any, chart: Any, *, user_id: Any
             trace["picture_compare_skipped"] = "cap"
             return None
         from api.services.engine import _get_anthropic_client
-        left = dconv.turn_seconds_left()
-        timeout = COMPARE_TIMEOUT_S if left is None else max(3.0, min(COMPARE_TIMEOUT_S, left - dconv.TURN_MARGIN_S))
-        client = _get_anthropic_client().with_options(max_retries=0, timeout=timeout)
+
+        def send(**request: Any) -> Any:             # each ask is cut to what the turn has left when it is made
+            left = dconv.turn_seconds_left()
+            timeout = COMPARE_TIMEOUT_S if left is None else max(3.0, min(COMPARE_TIMEOUT_S, left - dconv.TURN_MARGIN_S))
+            return _get_anthropic_client().with_options(max_retries=0, timeout=timeout).messages.create(**request)
+
         effort = {"output_config": {"effort": COMPARE_EFFORT}} if dc.door_effort_kwargs() else {}
         png, colours = drawn
         ask = "First: the target picture. Second: UCT's render. List the differences." + ("" if colours else NO_COLOURS)
@@ -264,20 +269,24 @@ def compare(picture: Mapping[str, str], result: Any, chart: Any, *, user_id: Any
                                                        "data": base64.b64encode(png).decode("ascii")}})
         call_started = time.monotonic()
         try:
-            msg = client.messages.create(model=dc.MODEL, max_tokens=COMPARE_MAX_TOKENS, system=SYSTEM, tools=[tool()],
-                                         tool_choice={"type": "tool", "name": TOOL_NAME},
-                                         messages=[{"role": "user", "content": content}], **effort)
+            from api.services import door_call_shape
+            msg = door_call_shape.create(send, dict(
+                model=dc.MODEL, max_tokens=COMPARE_MAX_TOKENS, system=SYSTEM, tools=[tool()],
+                tool_choice={"type": "tool", "name": TOOL_NAME}, messages=[{"role": "user", "content": content}], **effort),
+                dconv.turn_seconds_left)
         finally:
             dconv.note_call_seconds(time.monotonic() - call_started)
         usage = getattr(msg, "usage", None)
         ins = int(getattr(usage, "input_tokens", 0) or 0)
         outs = int(getattr(usage, "output_tokens", 0) or 0)
-        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, ins, outs)
+        spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL), ins, outs)
         dc._record_spend(user_id, market_date, spent)
         calls.append({"input_tokens": ins, "output_tokens": outs, "cache_read_tokens": 0, "cache_creation_tokens": 0,
                       "usd": round(spent, 6), "picture_compare": True})
         got = next((getattr(b, "input", None) for b in (getattr(msg, "content", None) or [])
                     if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == TOOL_NAME), None)
+        if capped_call.is_cut(msg):                  # a fragment is not an answer
+            got = None
         if not isinstance(got, Mapping):
             trace["picture_compare_skipped"] = "unread"
             return None

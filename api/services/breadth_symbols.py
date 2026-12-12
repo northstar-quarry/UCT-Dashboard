@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date as _date, datetime, timedelta
 from typing import Optional
 
+from api.services import held_only
 from api.services.breadth_daily_ohlc import ohlc_is_observed as _ohlc_is_observed
 from api.services.breadth_universes import DEFAULT_UNIVERSE
 
@@ -812,6 +813,11 @@ def latest_quotes(syms: list[str]) -> dict:
         hist = []
     live_map = _live_map()
     today = _et_today()
+    try:
+        from api.services import breadth_live
+        in_session = bool(breadth_live._session_started())
+    except Exception:  # noqa: BLE001
+        in_session = False
 
     out = {}
     for s in wanted:
@@ -857,6 +863,10 @@ def latest_quotes(syms: list[str]) -> dict:
             "volume": 0,
             "breadth": True,
         }
+        # ⛔ (2026-12-12) AN EARLIER SESSION'S VALUE, SERVED DURING THIS ONE (no live read is held). Right for a watchlist
+        # cell; an alert check must not fire on it: yesterday's 55 is not today crossing 50.
+        if lv is None and in_session and today is not None and dvals[0][0] != today:
+            out[s]["stale"] = True
     return out
 
 
@@ -1417,6 +1427,8 @@ def _disk_load(sym: str) -> Optional[dict]:
 
 def _kick_series_refresh(sym: str, metric: str,
                          universe: str = DEFAULT_UNIVERSE) -> None:
+    if held_only.active():
+        return
     key = sym
     with _bg_lock:
         if key in _bg_inflight or len(_bg_inflight) >= 8:
@@ -1513,6 +1525,8 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional
             if not current or now - disk.get("saved_at", 0) > _SEALED_TTL:
                 _kick_series_refresh(sym, metric, universe)
             tier = "breadth-disk"
+        elif held_only.active():
+            daily = []                      # not held: never built while a check waits
         else:
             from api.services import single_flight
             daily = single_flight.run("breadth-build:" + sym,

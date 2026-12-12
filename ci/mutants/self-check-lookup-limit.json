@@ -1,0 +1,77 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "H1",
+      "mutant": "the live breadth engine is started behind the check",
+      "file": "api/services/breadth_live_universes.py",
+      "from": "    if held_only.active():\n        return False\n",
+      "to": "",
+      "rail": "python -m pytest -q tests/test_self_check_lookup_limit.py",
+      "expectRed": "nothing_is_started_behind_it"
+    },
+    {
+      "id": "H2",
+      "mutant": "a stale breadth series is rebuilt behind the check",
+      "file": "api/services/breadth_symbols.py",
+      "from": "    if held_only.active():\n        return\n",
+      "to": "",
+      "rail": "python -m pytest -q tests/test_self_check_lookup_limit.py",
+      "expectRed": "nothing_is_started_behind_it"
+    },
+    {
+      "id": "H3",
+      "mutant": "a breadth series not held is built while the member waits",
+      "file": "api/services/breadth_symbols.py",
+      "from": "        elif held_only.active():\n            daily = []                      # not held: never built while a check waits\n",
+      "to": "",
+      "rail": "python -m pytest -q tests/test_self_check_lookup_limit.py",
+      "expectRed": "not_held_is_never_built"
+    },
+    {
+      "id": "H4",
+      "mutant": "cloud storage is asked",
+      "file": "api/services/data_sync.py",
+      "from": "    if held_only.active():\n        return None  ",
+      "to": "    if False:\n        return None  ",
+      "rail": "python -m pytest -q tests/test_self_check_lookup_limit.py",
+      "expectRed": "cloud_storage_is_never_asked"
+    },
+    {
+      "id": "H5",
+      "mutant": "the vendor chain runs for an exchange",
+      "file": "api/services/ticker_meta.py",
+      "from": "    if held_only.active():\n        return {} ",
+      "to": "    if False:\n        return {} ",
+      "rail": "python -m pytest -q tests/test_self_check_lookup_limit.py",
+      "expectRed": "asks_nobody"
+    },
+    {
+      "id": "H6",
+      "mutant": "the limit is per symbol, not for all",
+      "file": "api/services/door_self_verify.py",
+      "from": "        self.left -= time.monotonic() - began\n",
+      "to": "",
+      "rail": "python -m pytest -q tests/test_self_check_lookup_limit.py",
+      "expectRed": "stops_at_its_limit_across"
+    },
+    {
+      "id": "H7",
+      "mutant": "a hung read holds the member",
+      "file": "api/services/door_self_verify.py",
+      "from": "        t.join(self.left)\n",
+      "to": "        t.join(5)\n",
+      "rail": "python -m pytest -q tests/test_self_check_lookup_limit.py",
+      "expectRed": "does_not_hold_the_member"
+    },
+    {
+      "id": "H8",
+      "mutant": "the lookup is not marked held-only",
+      "file": "api/services/door_self_verify.py",
+      "from": "                with held_only.reading():\n                    box.append(fn(*args))\n",
+      "to": "                box.append(fn(*args))\n",
+      "rail": "python -m pytest -q tests/test_self_check_lookup_limit.py",
+      "expectRed": "stale_market_indicator"
+    }
+  ]
+}

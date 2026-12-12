@@ -30,6 +30,15 @@ describe('a counted undo', () => {
     expect(undoStepsOf(words)).toBe(n)
     expect(isUndoAsk(words)).toBe(true)
   })
+  // (2026-12-11, REPORT-1200 edit_followup-001) "undo that last change" went to the writer, which rebuilt it from memory
+  it.each(['undo that last change', 'undo my last edit', 'undo the change', 'revert the previous edit'])(
+    '"%s" is an undo of one, restoring the exact previous version', (words) => {
+      expect(undoStepsOf(words)).toBe(1)
+      const { b, c } = three()
+      const out = localTurn(c, words, { gateCtx: GATE })
+      expect(out.ok).toBe(true)
+      expect(out.state.working).toEqual(b.working)
+    })
   it('CONTROL: an edit that names a number is no undo', () => {
     for (const w of ['undo the 5% and use 8% instead', 'change the two EMAs to SMAs', 'add two changes to the colours']) {
       expect(undoStepsOf(w)).toBe(0)
@@ -40,7 +49,7 @@ describe('a counted undo', () => {
     const out = localTurn(c, 'Undo the last two changes', { gateCtx: GATE })
     expect(out).toMatchObject({ ok: true, changed: true })
     expect(out.state.working).toBe(a.working)
-    expect(out.entries[0].lines[0]).toBe('Went back 2 changes.')
+    expect(out.entries[0].lines[0]).toMatch(/^Went back 2 changes: .+ as (?:it was|they were)/)
   })
   it('more than there are: back to the first build, never an empty bench, and that is said', () => {
     const { a, c } = three()

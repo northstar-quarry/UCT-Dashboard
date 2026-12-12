@@ -116,6 +116,27 @@ export function splitGapRuns(points) {
   return { primary, runs, count: bounds.length }
 }
 
+/** The runs that reach `from`, a bar time (`plotWindow.js`: the first row a line is drawn from; null or undefined is every
+ *  row). A run the window cuts through stays whole. Times that cannot be ordered against it are kept. */
+export function runsFrom(runs, from) {
+  if (from === null || from === undefined) return runs
+  return runs.filter((r) => !(r[r.length - 1].time < from))
+}
+
+/** Is run `b` the very points run `a` already drew? */
+export function sameRun(a, b) {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const p = a[i]
+    const q = b[i]
+    if (p === q) continue
+    const keys = Object.keys(p)
+    if (keys.length !== Object.keys(q).length || keys.some((k) => !Object.is(p[k], q[k]))) return false
+  }
+  return true
+}
+
 /**
  * The value a gap-breaking binding holds at one bar's time, for the legend.
  *

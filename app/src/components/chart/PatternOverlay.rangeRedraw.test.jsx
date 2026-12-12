@@ -142,4 +142,17 @@ describe('PatternOverlay: who redraws on a range change', () => {
     await act(async () => { vis.set('visible') })
     expect(m.commits() - before).toBe(0)
   })
+
+  it('R8 (2026-12-12) a price scale that moved alone redraws an overlay that draws, and not one that draws nothing', async () => {
+    let top = 1000
+    const primitives = []
+    const scaled = { priceToCoordinate: (p) => top - p * 10, coordinateToPrice: (y) => (top - y) / 10, attachPrimitive: (p) => primitives.push(p), detachPrimitive: () => {} }
+    const at = (detections) => render(<PatternOverlay chart={chart} series={scaled} containerRef={containerRef} detections={detections} enabled />).container
+    const drawn = at([htfDetection]); const empty = at([])
+    const ys = () => [...drawn.querySelectorAll('svg [y1], svg [y]')].map((n) => n.getAttribute('y1') ?? n.getAttribute('y')).join(',')
+    const before = ys(); expect(before).not.toBe('')
+    top = 900
+    await act(async () => { for (const p of primitives) for (const v of p.paneViews()) v.renderer().draw() })
+    expect(ys()).not.toBe(before); expect(empty.querySelector('svg')).toBeNull()
+  })
 })

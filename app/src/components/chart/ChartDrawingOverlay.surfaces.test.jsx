@@ -280,7 +280,8 @@ describe('the seven Model Book / surface override props still reach their decisi
     // and it stayed put; switch daily→weekly and it went on claiming 25 bars
     // while spanning five. Nothing writes it and nothing reads it now.
     // (2026-12-02) the bars through the render box (StockChart.closureChains: no closure captures them)
-    expect(SRC).toContain('measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })')
+    // (2026-12-12) the bar spacing asked at the frame's first measurement (ChartDrawingOverlay.barSpacing.test.jsx)
+    expect(SRC).toContain('measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })')
     expect(SRC).not.toContain('drawingData.barCount =')
     expect(SRC).not.toContain('drawing.barCount')
   })
