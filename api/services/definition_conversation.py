@@ -17772,7 +17772,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 return written
             trace["handed_to_formula"] = True
             return formula_turn()
-        named_built_in, beyond = customised_built_in_read(words, chart)
+        # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: lane_specific-001) A FORMULA THE MEMBER NAMES IS THE FORMULA LANE'S
+        # FIRST. "Write me this as a simple formula only, no script: ..." went to the Pine lane (its "script" is a script
+        # word, `sc.wants_script`, read with no regard for the "no"), which answered with the formula as TEXT and built
+        # nothing. Named formula skips the script-first routes below; the formula lane's own hand-offs (a decline it
+        # cannot hold) are unchanged.
+        named_formula = asks_for_formula(words)
+        if named_formula:
+            trace["named_formula"] = True
+        named_built_in, beyond = (None, None) if named_formula else customised_built_in_read(words, chart)
         if named_built_in is not None:
             # (review of #3886, B2) the model decides only what the door's readers did not settle: a part they SAW beyond
             # the built-in is built, with no built-in facts and no `use_built_in` honoured
@@ -17786,8 +17794,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # breakout setup that counts each stage's bars" thought past the 60 s bound and the member got nothing
         from api.services import output_budget
         # ⭐⭐ (2026-12-07 speed4) so does a MANY-PART RULE ask (`output_budget.many_part_rule_ask`)
-        if ((sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
-             or output_budget.many_part_rule_ask(words))
+        if (not named_formula and (sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
+                                   or output_budget.many_part_rule_ask(words))
                 and not door_answers_by_name(words, chart, can_add)
                 and not formula_lane_holds_recipe(words, chart) and not asks_an_event_read(words, chart)):
             # ⭐⭐ (2026-12-04, capability matrix A0766) A UCT SERIES BY NAME IS THE JAVASCRIPT LANE'S FIRST: a Pine script
@@ -18361,6 +18369,24 @@ def asks_for_pine(message: Any) -> bool:
     try:
         return (isinstance(message, str) and _NAMES_PINE.search(message) is not None
                 and _DECLINES_PINE.search(message) is None)
+    except Exception:                              # noqa: BLE001 -- the ordinary routing decides
+        return False
+
+
+_NAMES_FORMULA = re.compile(
+    r"\b(?:formula|formulas)\s+only\b|\bonly\s+(?:as\s+)?a\s+formula\b"
+    r"|\b(?:no|not\s+an?|without\s+an?|instead\s+of\s+an?|rather\s+than\s+an?)\s+(?:pine\s+|js\s+|javascript\s+)?script\b"
+    r"|\b(?:as|in|with|using)\s+(?:an?\s+)?(?:(?:simple|plain|single|one-line|chart)\s+)?formula\b", re.I)
+_DECLINES_FORMULA = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:an?\s+)?formula\b",
+                               re.I)
+
+
+def asks_for_formula(message: Any) -> bool:
+    """⭐⭐ (2026-12-11, 600-idea dev set A, lane L) Does the member name the formula lane ("as a simple formula", "formula
+    only", "no script")? A negated mention ("not as a formula") names nothing. Never raises (False)."""
+    try:
+        return (isinstance(message, str) and _NAMES_FORMULA.search(message) is not None
+                and _DECLINES_FORMULA.search(message) is None)
     except Exception:                              # noqa: BLE001 -- the ordinary routing decides
         return False
 
