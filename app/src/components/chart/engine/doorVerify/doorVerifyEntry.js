@@ -100,7 +100,14 @@ export function metaOf(def) {
     }
     const type = p.style === 'histogram' ? 'histogram' : p.style === 'markers' ? 'marker'
       : LINE_STYLES.has(p.style || 'line') ? 'line' : 'other'
-    outputs[p.key] = { type, label, hidden: p.hidden === true }
+    const out = { type, label, hidden: p.hidden === true }
+    // ⭐ (2026-12-11, lane V) a mark's label, for the door's overlap advice (`door_self_verify.check_labels_overlap`):
+    // its text, whether a number is written beside it (`textFrom`), and its side of the bar
+    const mk = type === 'marker' && p.marker && typeof p.marker === 'object' ? p.marker : null
+    if (mk && typeof mk.text === 'string' && mk.text) out.text = mk.text
+    if (mk && typeof mk.textFrom === 'string' && mk.textFrom) out.textFrom = true
+    if (mk && typeof mk.position === 'string') out.position = mk.position
+    outputs[p.key] = out
   }
   for (const e of Array.isArray(def.events) ? def.events : []) {
     if (e && typeof e.key === 'string' && !outputs[e.key]) {

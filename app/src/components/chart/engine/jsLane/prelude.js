@@ -50,7 +50,15 @@ function __pack(hex) {
 var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
 var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step", "barcolor", "arrow"];
 // ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
-function __checkOutputs(outs) {
+// (2026-12-11, dev set A, fix lane U: volatility_regime-005 declared "Choppy level" 61.8 and drew its guide at a
+// literal 61.8, so the setting moved nothing) A LEVEL CAN BE A SETTING: an hline's price names a declared number input
+// (price: "hi"), and the guide line follows that setting on the chart (the stored plot's levels read "$hi").
+var __NUM_INPUTS = ["int", "float", "number"];
+function __levelInput(price, inputs) {
+  return typeof price === "string" && !!inputs && Object.prototype.hasOwnProperty.call(inputs, price)
+    && !!inputs[price] && __NUM_INPUTS.indexOf(String(inputs[price].type)) >= 0;
+}
+function __checkOutputs(outs, inputs) {
   var keys = Object.keys(outs);
   for (var q = 0; q < keys.length; q++) {
     var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
@@ -61,7 +69,9 @@ function __checkOutputs(outs) {
     if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "histogram"))) {
       __refuse("script:output", who + ": barColor: true colours a line or a histogram bar by bar; this output is a " + t);
     }
-    if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price))) __refuse("script:output", who + ": an hline needs price: <a number>");
+    if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price)) && !__levelInput(od.price, inputs)) {
+      __refuse("script:output", who + ": an hline needs price: <a number>, or the name of a declared number input (price: 'level') so the line follows that setting");
+    }
     if (t === "fill") {
       var bt = od.between;
       if (!Array.isArray(bt) || bt.length !== 2 || bt[0] === bt[1]) __refuse("script:output", who + ": a fill needs between: [<edge>, <edge>], two different outputs or built-in series");
@@ -87,7 +97,7 @@ function indicator(def) {
   if (typeof def.compute !== "function") throw new Error("indicator() needs a compute(bar) function");
   if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
-  __checkOutputs(def.outputs);
+  __checkOutputs(def.outputs, def.inputs);
   __def = def;
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
