@@ -42,7 +42,7 @@
    "id": "FC-5",
    "mutant": "the registry has no words for a guide line, so 'a flat zero line can't be plotted' is not judged",
    "file": "api/data/capabilities.json",
-   "from": "   \"words\": \"\\\\b(?:flat|zero|guide|horizontal|reference|threshold|constant)\\\\s+(?:level\\\\s+)?lines?\\\\b|\\\\bhlines?\\\\b\",",
+   "from": "   \"words\": \"\\\\b(?:flat|zero|guide|horizontal|reference|threshold)\\\\s+(?:level\\\\s+)?lines?\\\\b|\\\\bhlines?\\\\b\",",
    "to": "   \"words\": \"\\\\bno-such-guide-word\\\\b\",",
    "rail": "python -m pytest tests/test_door_flip_classes.py -q -p no:cacheprovider -k \"test_THE_REGISTRY\"",
    "expectRed": "test_THE_REGISTRY_a_guide_line_is_never_a_limit"

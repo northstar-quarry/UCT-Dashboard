@@ -200,7 +200,9 @@ def drawing_topics() -> List[Dict[str, Any]]:
          "pine": _cell(YES if "obj:polyline" in adm else NO, "polyline.new is not admitted on this runtime")},
         # ⭐ (2026-12-11, flip study house_gallery-011: "a flat zero line can't be plotted") a fixed guide line
         {"id": "guide_lines", "feature": "a fixed guide line (zero, 70 and 30, a threshold)",
-         "words": r"\b(?:flat|zero|guide|horizontal|reference|threshold|constant)\s+(?:level\s+)?lines?\b|\bhlines?\b",
+         # NOT "constant line": "can't draw dotted lines, but a constant line can" names it as the WAY OUT, and the
+         # false-limit gate reads the sentence's "can't" against it (test_door_variety_refusals_dec2, stoch chart2)
+         "words": r"\b(?:flat|zero|guide|horizontal|reference|threshold)\s+(?:level\s+)?lines?\b|\bhlines?\b",
          "formula": _cell(YES if "set_levels" in f["ops"] else NO,
                           f"set_levels: at most {f['max_levels']} fixed levels, or a constant output"),
          "js": yn(h["`hline`"], "an `hline` output at any price"),
