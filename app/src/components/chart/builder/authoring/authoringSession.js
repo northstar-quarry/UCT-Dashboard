@@ -38,6 +38,7 @@ import { outputNamer, slotWords } from './readback'
 import { soleCueName, memberCueNames, derivedRowName } from './derivedName'
 import { settingPatch, settingRefusal } from './derivedSettings'
 import { renamePatch, withMemberName } from './memberNamePatch'
+import PATCH_SCHEMA from './patchSchema.json'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
 import { scriptOfDefinition, isUndoAsk, undoStepsOf, scriptUndoEntry } from './workingScript'
@@ -548,13 +549,19 @@ export function stackFlipOn(next, prev) {
   return Object.freeze({ ...next, history: [...prev.history, snapshot].slice(-HISTORY_MAX) })
 }
 
-/** The longest description of its own work the dock shows from the assistant. */
-export const SAID_MAX = 400
+/** ⭐⭐ (2026-12-12, canary BASE + BATCH: 122 of 148 formula replies were shown cut mid-sentence) THE MEMBER READS THE WHOLE
+ *  REPLY. The limit was 400 characters (2026-11-16, when replies were one sentence); a formula's reply is 500 to 600 now, so
+ *  its end (what can be changed, the next step, UCT's own check) was never seen, while a script's reply was shown whole. The
+ *  limit is the contract's own, which the door already keeps: nothing it sends is cut here. */
+export const SAID_MAX = PATCH_SCHEMA.properties.reply.maxLength
 
 /** The assistant's description of a change, as plain bounded text; '' when there is none. */
 export function saidOf(reply) {
   const t = typeof reply === 'string' ? reply.replace(/\s+/g, ' ').trim() : ''
-  return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX - 1).trimEnd()}…` : t
+  if (t.length <= SAID_MAX) return t
+  const head = t.slice(0, SAID_MAX)
+  const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('? '), head.lastIndexOf('! '))
+  return end > 0 ? head.slice(0, end + 1) : `${head.slice(0, SAID_MAX - 1).trimEnd()}…`       // at a sentence, never inside one
 }
 
 /**
