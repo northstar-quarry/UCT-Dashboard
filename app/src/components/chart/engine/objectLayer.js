@@ -23,6 +23,7 @@
 // scheduler. A host that cannot provide them gets no drawings and no error —
 // the columns, the legend and the scan are untouched.
 import { paintObjects, layoutTables, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
+import { splitOverlay } from './objectPriceMap.js'
 import { renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
 import { registerTableLayer, restackTables, TABLE_STACK_GAP } from './objectTableStack'
@@ -35,6 +36,14 @@ const PHONE_MAX = 640
 
 /** Both side margins the adapter reserves — `TABLE_MARGIN` on each side. */
 const TABLE_MARGIN_TOTAL = 16
+
+/** Two paints of one state, reported as one. */
+function sumOfPaints(a, b) {
+  const add = (x, y) => Object.fromEntries([...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].map((k) => [k, ((x || {})[k] || 0) + ((y || {})[k] || 0)]))
+  const box = a.bbox && b.bbox ? { x0: Math.min(a.bbox.x0, b.bbox.x0), y0: Math.min(a.bbox.y0, b.bbox.y0), x1: Math.max(a.bbox.x1, b.bbox.x1), y1: Math.max(a.bbox.y1, b.bbox.y1) } : a.bbox || b.bbox
+  return { ...a, drawn: add(a.drawn, b.drawn), skipped: add(a.skipped, b.skipped), bbox: box,
+    ...(a.labelOverflowRight || b.labelOverflowRight ? { labelOverflowRight: Math.max(a.labelOverflowRight || 0, b.labelOverflowRight || 0) } : {}) }
+}
 
 /**
  * @param {object} host
@@ -243,9 +252,11 @@ export function createObjectLayer(host) {
     if (!ctx) return
     if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     if (ctx.clearRect) ctx.clearRect(0, 0, w, h)
-    stats = paintObjects(ctx, state, {
-      timeToX: map.timeToX, priceToY: map.priceToY, width: w, height: h, rightInset: map.rightInset,
-    })
+    const at = { timeToX: map.timeToX, width: w, height: h, rightInset: map.rightInset }
+    const [own, over] = map.over ? splitOverlay(state) : [state, null]
+    stats = paintObjects(ctx, own, { ...at, priceToY: map.priceToY, band: map.band })
+    // `force_overlay`: on the price chart, by the candles' scale, whatever pane the indicator is in
+    if (over) stats = sumOfPaints(stats, paintObjects(ctx, over, { ...at, priceToY: map.over.priceToY, band: map.over.band }))
     // ⭐ (owner ruling 2026-11-24, "room for labels") a label at the newest bar that runs under the price scale: the
     // host widens the right gap by that much (`labelRoom.js`). ⛔ Wrapped: the drawings never fail for it.
     if (typeof host.onLabelOverflow === 'function') {

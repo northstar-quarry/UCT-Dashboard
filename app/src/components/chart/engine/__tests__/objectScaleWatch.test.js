@@ -35,6 +35,11 @@ describe('a drawing follows the price scale', () => {
     b.top = 51; b.paint(); w.stop(); await told(); expect(b.primitives).toHaveLength(0)
     expect(moved).toHaveBeenCalledTimes(0)   // stopped between the chart's paint and the call
   })
+  it('follows two scales at once, and drops only the one no longer read', async () => {
+    const moved = vi.fn(); const a = seriesAt(360); const b = seriesAt(50); const w = createScaleWatch(moved); w.follow(a, b)
+    b.top = 51; b.paint(); await told(); expect(moved).toHaveBeenCalledTimes(1)
+    const kept = a.primitives[0]; w.follow(a); expect([a.primitives[0] === kept, b.primitives.length]).toEqual([true, 0])
+  })
   it('a series that cannot carry one, or is gone, never throws', () => {
     const w = createScaleWatch(() => {}); expect(() => w.follow({})).not.toThrow()
     const s = seriesAt(1); w.follow(s); s.detachPrimitive = () => { throw new Error('gone') }; expect(() => w.stop()).not.toThrow()

@@ -147,8 +147,9 @@ import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
 import { createObjectLayer } from './chart/engine/objectLayer'
 import { createScaleWatch } from './chart/engine/objectScaleWatch.js'
+import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { makeRoomForLabels } from './chart/labelRoom'
-import { resolvePlacement, resolvePreset, objectPriceHost } from './chart/engine/placement'
+import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
 // ⚠️ `engineOwnedDefIds` is NOT imported here any more (B5 Task 4). It is not
 // dead — it keeps its own suite in `engine/instances.test.js` — but StockChart's
@@ -15133,8 +15134,9 @@ function StockChartBody({
             let pane = null
             let mainPane = null
             // ⭐ PIN TO SCALE — an instance on a scale of its own ("No scale", or a 3-07 own scale)
-            // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'.
-            let priceHost = series
+            // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'. One in a
+            // pane of its own places them there, by that pane's scale (`objectPriceMap.js`).
+            let maps = { own: { toY: (p) => series.priceToCoordinate(p), band: null }, over: null, follow: [series] }
             try {
               const rectOf = (lwPane) => {
                 const pel = lwPane?.getHTMLElement?.()
@@ -15148,13 +15150,15 @@ function StockChartBody({
               const shown = mine.find((b) => b.series.options?.()?.visible !== false) || mine[0]
               mainPane = rectOf(series.getPane?.())
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
-              priceHost = objectPriceHost(mine, series)
-            } catch { pane = null; mainPane = null; priceHost = series }
-            // …and follows that scale: a paint is owed whenever it moves (`objectScaleWatch.js`)
-            scaleWatch.follow(priceHost)
+              maps = drawingMaps(mine, series, rectOf)
+            } catch { pane = null; mainPane = null }
+            // …and follows those scales: a paint is owed whenever one moves (`objectScaleWatch.js`)
+            scaleWatch.follow(...maps.follow)
             return {
               timeToX: (t) => ts.timeToCoordinate(adjustTime(t)),
-              priceToY: (p) => priceHost.priceToCoordinate(p),
+              priceToY: maps.own.toY,
+              band: maps.own.band,
+              over: maps.over ? { priceToY: maps.over.toY, band: maps.over.band } : null,
               width: el ? el.clientWidth : 0,
               height: el ? el.clientHeight : 0,
               rightInset,

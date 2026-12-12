@@ -421,7 +421,9 @@ export function paintObjects(ctx, state, m) {
   if (clipped) {
     ctx.save()
     ctx.beginPath()
-    ctx.rect(0, 0, plotRight, height)
+    // …and to the pane the drawings are in, where the host names it: never over the pane beside it
+    if (m.band) ctx.rect(0, m.band.top, plotRight, m.band.height)
+    else ctx.rect(0, 0, plotRight, height)
     ctx.clip()
   }
   /** How far right an `extend`ed edge runs — the pane, never a guess. */
@@ -583,7 +585,7 @@ export function paintObjects(ctx, state, m) {
     if (!p) { skipped.label += 1; continue }
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
     const y = p.y !== null ? p.y
-      : (lb.yloc === 'abovebar' ? height * 0.12 : height * 0.88)
+      : (m.band ? m.band.top : 0) + (m.band ? m.band.height : height) * (lb.yloc === 'abovebar' ? 0.12 : 0.88)
     const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
     const g = LABEL_GEOMETRY[word]

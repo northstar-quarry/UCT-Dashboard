@@ -10,35 +10,38 @@
 
 const keyOf = (s) => { try { return `${s.coordinateToPrice(0)}|${s.coordinateToPrice(200)}` } catch { return 'gone' } }
 
-/** Calls `onMoved` when the price scale of the followed series is no longer the one last painted with. */
+/** Calls `onMoved` when the price scale of a followed series is no longer the one last painted with. */
 export function createScaleWatch(onMoved) {
-  let at = null
+  let at = []
   let owed = false
   const tell = () => {
     if (owed) return
     owed = true
-    queueMicrotask(() => { owed = false; if (at) onMoved() })
+    queueMicrotask(() => { owed = false; if (at.length) onMoved() })
   }
-  const drop = () => {
-    if (at) { try { at.series.detachPrimitive(at.primitive) } catch { /* the series is gone, and the primitive with it */ } }
-    at = null
+  const drop = (f) => { try { f.series.detachPrimitive(f.primitive) } catch { /* the series is gone, and the primitive with it */ } }
+  const watch = (series) => {
+    const mine = { series, key: keyOf(series) }
+    const look = () => {
+      const key = keyOf(series)
+      if (key === mine.key) return
+      mine.key = key
+      tell()
+    }
+    const views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: look }) }]
+    mine.primitive = { paneViews: () => views }
+    try { series.attachPrimitive(mine.primitive); return mine } catch { return null }
   }
   return {
-    /** The series the drawings were just placed by: its scale as of now is what later paints are compared with. */
-    follow(series) {
-      if (at && at.series === series) { at.key = keyOf(series); return }
-      drop()
-      const mine = { series, key: keyOf(series) }
-      const look = () => {
-        const key = keyOf(series)
-        if (key === mine.key) return
-        mine.key = key
-        tell()
-      }
-      const views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: look }) }]
-      mine.primitive = { paneViews: () => views }
-      try { series.attachPrimitive(mine.primitive); at = mine } catch { at = null }
+    /** The series the drawings were just placed by: their scales as of now are what later paints are compared with. */
+    follow(...want) {
+      for (const f of at) if (!want.includes(f.series)) drop(f)
+      at = want.map((series) => {
+        const had = at.find((f) => f.series === series)
+        if (had) had.key = keyOf(series)
+        return had || watch(series)
+      }).filter(Boolean)
     },
-    stop: drop,
+    stop() { at.forEach(drop); at = [] },
   }
 }
