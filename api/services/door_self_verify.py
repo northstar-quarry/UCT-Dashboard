@@ -32,11 +32,12 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from api.services import bars_window
+from api.services import bars_window, held_only
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,9 @@ SUPPLY_MAX_KEYS = 8
 #: the skips a lint still speaks on: the build was not run only because of a read this check cannot supply
 LINT_ON_SKIPS = ("declares-reads", "supply-missing")
 SUPPLY_LEAD = 60
+#: (2026-12-12) ONE check's whole lookup of other symbols and exchanges, every symbol and both runs together. Past it what is
+#: not in hand is not checked: the member waits on the answer, never on a lookup (canary breadth-004 spent 65 s here).
+LOOKUP_LIMIT_S = 3.0
 CONFIRM_INTRADAY_CAP = 1500
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
@@ -872,6 +876,37 @@ def exchanges_of(lane: str, keys: Sequence[str]) -> Dict[str, str]:
     return {k: e for k, e in found.items() if e}
 
 
+class Lookup:
+    """What one check reads besides the chart's own bars: from held data only (``held_only``), and within ``LOOKUP_LIMIT_S``
+    in all. A read still running at the limit is left to its own daemon thread and answers nothing; nothing is asked after."""
+
+    def __init__(self, limit: Optional[float] = None) -> None:
+        self.left = LOOKUP_LIMIT_S if limit is None else limit
+
+    def ask(self, default: Any, fn: Any, *args: Any) -> Any:
+        if self.left <= 0:
+            return default
+        box: List[Any] = []
+
+        def read() -> None:
+            try:
+                with held_only.reading():
+                    box.append(fn(*args))
+            except Exception:                          # noqa: BLE001 -- not read: not checked
+                logger.warning("door_self_verify: a lookup failed", exc_info=True)
+
+        began = time.monotonic()
+        t = threading.Thread(target=read, name="door-lookup", daemon=True)
+        t.start()
+        t.join(self.left)
+        self.left -= time.monotonic() - began
+        if t.is_alive():
+            self.left = 0.0
+            logger.warning("door_self_verify: the lookup of other symbols stopped at its limit (%s)", args[:1])
+            return default
+        return box[0] if box else default
+
+
 def confirm_cap(tf: str) -> int:
     return CONFIRM_CAP.get(tf, CONFIRM_INTRADAY_CAP)
 
@@ -1052,7 +1087,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
         cut = LOOKAHEAD_CUT if not live and len(rows) > 2 * LOOKAHEAD_CUT else 0
         # ⭐⭐ (2026-12-11) the chart's own exchange, as the chart binds its symbol (`doorVerifyDrawings.symbolOf`)
-        own_exchange = read_exchange(sym)
+        lookup = Lookup()
+        own_exchange = lookup.ask(None, read_exchange, sym)
         if own_exchange:
             payload = {**payload, "chartExchange": own_exchange}
         if lane == "pine":
@@ -1078,12 +1114,12 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
             other = {}
             for key in needs:
-                got = read_other(key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
+                got = lookup.ask([], read_other, key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
             if len(other) == len(needs):
                 supplied_keys = list(other)
-                exchanges = exchanges_of(lane, supplied_keys)
+                exchanges = lookup.ask({}, exchanges_of, lane, supplied_keys)
                 answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf,
                                   "cut": 0, "otherBars": other, "exchanges": exchanges}) or answer
             else:
@@ -1116,7 +1152,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             if len(longer) > len(rows):
                 extra = {}
                 if supplied_keys:
-                    extra["otherBars"] = {k: dve.chart_bars(read_other(k, tf, len(longer) + SUPPLY_LEAD))
+                    extra["otherBars"] = {k: dve.chart_bars(lookup.ask([], read_other, k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
                     extra["exchanges"] = exchanges
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
