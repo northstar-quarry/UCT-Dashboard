@@ -17636,8 +17636,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # ledger (`parts_review`), as a picture build is against the picture's
         worded_script, worded_js = script, js
 
-        def script(refused=None, keep=None, built_in=None):
-            out = worded_script(refused, keep, built_in)
+        def script(refused=None, keep=None, built_in=None, words=words):      # (the bench's lines ride in the words)
+            out = worded_script(refused, keep, built_in, words)
             if refused is not None or pine_prior is not None:
                 return out
             return parts_review(out, lambda note, prior: sc.script_turn(
