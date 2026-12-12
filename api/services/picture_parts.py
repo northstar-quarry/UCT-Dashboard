@@ -350,6 +350,62 @@ BREAKS_SAID = ("true when this part is a stepped level drawn as separate flat se
 PLAN_FLAGS = ("switches", "breaks")
 
 
+#: ⭐⭐ (2026-12-11, picture-018: the pane's legend read "WaveTrend Momentum (Expo)"; one sample of three rebuilt it as an
+#: EMA 9/21 difference) THE PICTURE'S OWN NAME FOR ITSELF. The plan call reads the indicator's title off its legend, word
+#: for word; a title that names an indicator in UCT's checked library (`named_indicators`) hands every lane that
+#: indicator's checked definition as the build's core (`named_note`). The title is read, never guessed: a picture with
+#: no legend, or a legend naming nothing in the library, changes nothing.
+TITLE_CHARS = 80
+TITLE_SAID = ("the indicator's own title as the picture's legend shows it (the text at the top-left of its pane or on "
+              "the chart), copied word for word; '' when no title is shown. Never a name you infer from the look.")
+
+
+def named_of_title(title: Any) -> Optional[Dict[str, str]]:
+    """The checked library entry a picture's legend title names, as ``{"id", "name", "title"}``, or None. The longest
+    library spelling found in the title as whole words wins; an entry not cleared to build (`named_indicators.passes`)
+    is never named. Never raises."""
+    try:
+        text = re.sub(r"[^a-z0-9%]+", " ", str(title or "").lower()).strip()
+        if not text:
+            return None
+        from api.services import named_indicators as ni
+        best = None
+        for spelling, entry_id in ni.phrases():
+            words = re.sub(r"[^a-z0-9%]+", " ", str(spelling).lower()).strip()
+            if len(words) < 3 or not re.search(rf"(?:^| ){re.escape(words)}(?: |$)", text):
+                continue
+            if best is None or len(words) > len(best[0]):
+                best = (words, entry_id)
+        e = ni.entry(best[1]) if best else None
+        if e is None or not ni.passes(e):
+            return None
+        return {"id": e["id"], "name": e["name"], "title": re.sub(r"\s+", " ", str(title)).strip()[:TITLE_CHARS]}
+    except Exception:                              # noqa: BLE001 -- a picture without a name builds as before
+        return None
+
+
+def named_note(plan: Any) -> str:
+    """The checked definition of the indicator the picture's legend names, for every lane's picture turn ("" when the
+    legend names none)."""
+    try:
+        named = plan.get("named") if isinstance(plan, Mapping) else None
+        if not isinstance(named, Mapping):
+            return ""
+        from api.services import named_indicators as ni
+        e = ni.entry(named.get("id"))
+        if e is None:
+            return ""
+        at = ni.defaults(e)
+        formulas = "; ".join(f"{o['label']} = {ni.formula_at(o['formula'], at)}" for o in e["outputs"])
+        numbers = ", ".join(f"{p['label']} {ni.number_text(p['default'])}" for p in e["params"])
+        return (f" THE PICTURE NAMES ITSELF: its legend reads \"{named.get('title')}\", which is {e['name']}. Build its core "
+                f"on UCT's checked definition of {e['name']} ({formulas}; settings {numbers}, or the numbers the picture "
+                f"shows), with the picture's own colouring and extra parts on top of it. Never a stand-in (a moving-average "
+                f"difference, another oscillator) under its name.")
+    except Exception:                              # noqa: BLE001
+        return ""
+
+
 def plan_tool() -> Dict[str, Any]:
     return {"name": PLAN_TOOL_NAME,
             "description": "List the parts of the indicator in the picture, before anything is built.",
@@ -365,6 +421,8 @@ def plan_tool() -> Dict[str, Any]:
                                                 "items": {"type": "string", "maxLength": 12},
                                                 "description": "higher timeframes the picture's parts are read on "
                                                                "(its labels say W, D, 4h, MTF...), or []"},
+                                 "title": {"type": "string", "maxLength": TITLE_CHARS,
+                                           "description": TITLE_SAID},
                                  "not_held": {"type": "array", "maxItems": NOT_HELD_MAX,
                                               "items": {"type": "string", "maxLength": PART_CHARS},
                                               "description": "data the picture shows that is on the NOT HELD list"}}}}
@@ -382,7 +440,8 @@ PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, no
                "bar, never a tag on the axis. In `timeframes` list any higher timeframe a part is drawn on (a legend or label "
                "naming W, D, 4h, 1h, 'MTF' or 'HTF'); [] when none is shown. Mark a part `switches` when its colour changes "
                "with the trend or a condition, and `breaks` when it is a stepped level drawn as separate flat segments "
-               "with gaps where it changes.")
+               "with gaps where it changes. In `title` copy the indicator's own title from its legend word for word "
+               "('' when none is shown).")
 
 
 def plan_ask() -> str:
@@ -436,8 +495,9 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
                     if isinstance(n, str) and n.strip()][:NOT_HELD_MAX]
         tfs = [re.sub(r"\s+", "", str(t))[:12] for t in got.get("timeframes") or []
                if isinstance(t, str) and t.strip()][:3]
+        named = named_of_title(got.get("title"))
         trace["picture_plan"] = {"kinds": sorted({p["kind"] for p in parts}), "not_held": len(not_held),
-                                 "timeframes": len(tfs)}
+                                 "timeframes": len(tfs), **({"named": named["id"]} if named else {})}
         flagged = {}
         for raw in got.get("parts") or []:          # (round 7) the looks read with each part, kept by its words
             if isinstance(raw, Mapping):
@@ -445,7 +505,8 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
                 flagged[key] = {f: True for f in PLAN_FLAGS if raw.get(f) is True}
         return {"parts": [{"part": p["part"], "kind": p["kind"], **flagged.get(p["part"], {})} for p in parts],
                 "not_held": not_held,
-                "timeframes": tfs}
+                "timeframes": tfs,
+                **({"named": named} if named else {})}
     except Exception as exc:                       # noqa: BLE001 -- the ordinary routes answer
         import logging
         logging.getLogger(__name__).warning("[converse:picture] parts call failed: %s", type(exc).__name__)
@@ -471,11 +532,11 @@ def plan_text(plan: Any) -> str:
     """The parts read off the picture, for the script lane's picture note ("" when there is no plan)."""
     parts = plan.get("parts") if isinstance(plan, Mapping) else None
     if not parts:
-        return ""
+        return named_note(plan)
     tfs = plan.get("timeframes") or []
     return (" THE PICTURE'S PARTS, read before this build (build each, core first, list them in `parts`, and add "
             "nothing else): " + "; ".join(f"{p['part']} ({p['kind']}{_looks(p)})" for p in parts) + "."
-            + (f" Read on a higher timeframe in the picture: {', '.join(tfs)}." if tfs else ""))
+            + (f" Read on a higher timeframe in the picture: {', '.join(tfs)}." if tfs else "") + named_note(plan))
 
 
 NOT_HELD_LINE = "The picture also shows {what}, which UCT does not hold, so that part is not drawn; the rest is."

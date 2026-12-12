@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-11, visual quality): a background shade the door writes is drawn at ONE opacity -- the colour's own alpha, floored at SIGNAL_BG_MIN_OPACITY, or the house SIGNAL_BG_OPACITY for an opaque colour -- never the two multiplied (4% shades graded invisible on dev set A).",
+  "mutants": [
+    {
+      "id": "BG-1",
+      "mutant": "the colour's own alpha is multiplied by the default again (the bug)",
+      "file": "app/src/components/chart/builder/authoringIntent.js",
+      "from": "  return { colorUp: exact.slice(0, 7), opacity: Math.round(Math.max(SIGNAL_BG_MIN_OPACITY, own) * 1e4) / 1e4 }",
+      "to": "  return { colorUp: colour, opacity: SIGNAL_BG_OPACITY }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/signalBgAlpha.test.js",
+      "expectRed": "THE FINDING"
+    },
+    {
+      "id": "BG-2",
+      "mutant": "no floor: a 4% shade stays invisible",
+      "file": "app/src/components/chart/builder/authoringIntent.js",
+      "from": "Math.max(SIGNAL_BG_MIN_OPACITY, own)",
+      "to": "own",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/signalBgAlpha.test.js",
+      "expectRed": "THE FLOOR"
+    },
+    {
+      "id": "BG-3",
+      "mutant": "signalPaintsFor stops asking signalBgPaintOf",
+      "file": "app/src/components/chart/builder/authoringIntent.js",
+      "from": "      colorUp: bg.colorUp, colorDown: NO_PAINT, opacity: bg.opacity })",
+      "to": "      colorUp: bgcolor, colorDown: NO_PAINT, opacity: SIGNAL_BG_OPACITY })",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/signalBgAlpha.test.js",
+      "expectRed": "THE FINDING"
+    },
+    {
+      "id": "BG-4",
+      "mutant": "an opaque colour loses the house translucency",
+      "file": "app/src/components/chart/builder/authoringIntent.js",
+      "from": "  if (!exact || exact.length !== 9) return { colorUp: colour, opacity: SIGNAL_BG_OPACITY }",
+      "to": "  if (!exact || exact.length !== 9) return { colorUp: colour, opacity: 1 }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/signalBgAlpha.test.js",
+      "expectRed": "CONTROL: an opaque colour"
+    },
+    {
+      "id": "BG-5",
+      "mutant": "the floor overrides a strong shade the member asked for",
+      "file": "app/src/components/chart/builder/authoringIntent.js",
+      "from": "Math.max(SIGNAL_BG_MIN_OPACITY, own)",
+      "to": "SIGNAL_BG_MIN_OPACITY",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/signalBgAlpha.test.js",
+      "expectRed": "strong shade"
+    }
+  ]
+}
