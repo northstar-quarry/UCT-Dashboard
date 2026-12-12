@@ -644,8 +644,8 @@ function columnColour(holder, base, cx, part, forPaint) {
   }
   if (holder.colorUp !== undefined && holder.colorDown !== undefined) {
     cx.helpers.add('uct_on')
-    const up = lit(holder.colorUp)
-    const down = lit(holder.colorDown)
+    const up = entry(holder.colorUp)
+    const down = entry(holder.colorDown)
     const unknown = cx.semantics2 ? none : down
     return `(na(${col}) ? ${unknown} : uct_on(${col}) ? ${up} : ${down})`
   }

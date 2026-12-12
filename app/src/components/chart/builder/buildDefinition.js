@@ -15,7 +15,7 @@ import { astHash } from '../engine/ast/parse'
 // this form built without it would be refused at its own save door.
 import { freshnessFor } from '../engine/ast/freshness'
 import { BUILDER_INPUTS, chromeInputKeys, chromeInputsFor } from './builderInputs'
-import { hasPaletteInputs, paletteInputKey } from './paletteInputs'
+import { hasPaletteInputs, storedRuleColours } from './paletteInputs'
 import { treesHash, worstRepaint, stalestFreshness } from '../engine/ast/trees'
 import { chipName } from '../engine/labelText'
 import { NEW_LINE_FLAG, rowIsNewLine } from '../engine/lineIdentity'
@@ -253,14 +253,13 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // colours (a mode with nothing to alternate between draws one flat colour
       // while registering happily), so a half-set row must not reach it.
       ...(r.colorMode && r.colorUp && r.colorDown
-        ? { colorMode: r.colorMode, colorUp: r.colorUp, colorDown: r.colorDown }
+        ? { colorMode: r.colorMode, ...(hasPaletteInputs(r) ? storedRuleColours(r, i) : { colorUp: r.colorUp, colorDown: r.colorDown }) }
         : {}),
       // ⭐⭐ …or a PALETTE: the named column holds which entry each bar uses (an
       // N-way Pine colour chain). Same all-or-none rule: mode and palette travel
       // together or neither does.
       ...(r.colorMode && !r.colorUp && Array.isArray(r.colorPalette) && r.colorPalette.length >= 2
-        ? { colorMode: r.colorMode, colorPalette: hasPaletteInputs(r)
-          ? r.colorPalette.map((_c, n) => `$${paletteInputKey(r, i, n)}`) : r.colorPalette.slice() }
+        ? { colorMode: r.colorMode, ...storedRuleColours(r, i) }
         : {}),
       // ⭐⭐ C37 — …or a GRADIENT: the named column holds the bar's position
       // between two static colours. Mode and endpoints travel together or

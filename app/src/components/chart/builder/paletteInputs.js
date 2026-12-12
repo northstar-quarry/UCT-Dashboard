@@ -21,40 +21,52 @@ const refKey = (v) => (typeof v === 'string' && v.startsWith('$') && v.length > 
 /** The input key of palette entry `n` (0-based) of the row at `index`. */
 export const paletteInputKey = (row, index, n) => `${index === 0 ? 'colorState' : `${row.key}ColorState`}${n + 1}`
 
-/** Does this row store its palette as inputs? */
-export const hasPaletteInputs = (row) => !!(row && Array.isArray(row.colorPalette) && isObj(row.paletteInputs)
-  && Array.isArray(row.paletteInputs.labels) && row.paletteInputs.labels.length === row.colorPalette.length)
+/** The colours a rule draws a line in, in order: a state palette, or a two-colour rule's up and down. Else null. */
+export const ruleColoursOf = (x) => (!x || !x.colorMode ? null
+  : Array.isArray(x.colorPalette) ? x.colorPalette
+    : typeof x.colorUp === 'string' && typeof x.colorDown === 'string' ? [x.colorUp, x.colorDown] : null)
+
+/** Does this row store its rule's colours as inputs? */
+export const hasPaletteInputs = (row) => !!(row && isObj(row.paletteInputs) && Array.isArray(row.paletteInputs.labels)
+  && ruleColoursOf(row) && row.paletteInputs.labels.length === ruleColoursOf(row).length)
 
 /** The colour inputs of a row's states, in order; [] when it stores none. */
 export function paletteInputsOf(row, index) {
   if (!hasPaletteInputs(row)) return []
-  return row.colorPalette.map((color, n) => ({
+  return ruleColoursOf(row).map((color, n) => ({
     key: paletteInputKey(row, index, n), type: 'color', label: row.paletteInputs.labels[n], default: color,
   }))
 }
 
-/** A stored plot's palette as colours: every `$key` read off its input's default. Literal entries are returned as they are. */
-export function paletteColours(plot, inputs) {
-  const pal = plot && plot.colorPalette
-  if (!Array.isArray(pal)) return pal
+/** The same colours written back into the two fields' own shape. */
+const asFields = (x, colours) => (Array.isArray(x.colorPalette) ? { colorPalette: colours } : { colorUp: colours[0], colorDown: colours[1] })
+
+/** The rule fields a row is STORED with: references to its inputs, or its colours as they are. */
+export const storedRuleColours = (row, index) => asFields(row, hasPaletteInputs(row)
+  ? ruleColoursOf(row).map((_c, n) => `$${paletteInputKey(row, index, n)}`) : ruleColoursOf(row).slice())
+
+/** A stored plot with its rule's `$key` colours read off their inputs' defaults; a literal plot is returned as it is. */
+export function withRuleColours(plot, inputs) {
+  const colours = ruleColoursOf(plot)
+  if (!colours || !colours.some(refKey)) return plot
   const byKey = new Map((Array.isArray(inputs) ? inputs : []).map((s) => [s && s.key, s]))
-  return pal.map((v) => {
+  return { ...plot, ...asFields(plot, colours.map((v) => {
     const spec = refKey(v) && byKey.get(refKey(v))
     return spec && typeof spec.default === 'string' ? spec.default : v
-  })
+  })) }
 }
 
-/** The row fields a stored plot with palette inputs restores to; {} for a literal palette (the read fallback). */
+/** The row fields a stored plot with palette inputs restores to; {} for literal colours (the read fallback). */
 export function paletteRowFields(plot, inputs) {
-  const pal = plot && plot.colorPalette
-  if (!Array.isArray(pal) || !pal.length) return {}
+  const colours = ruleColoursOf(plot)
+  if (!colours || !colours.length) return {}
   const byKey = new Map((Array.isArray(inputs) ? inputs : []).map((s) => [s && s.key, s]))
   // the read fallback: a literal entry, or a name no input declares, is not this shape
-  if (!pal.every((v) => byKey.has(refKey(v)))) return {}
+  if (!colours.every((v) => byKey.has(refKey(v)))) return {}
   const full = !refKey(plot.color)
   return {
-    colorPalette: paletteColours(plot, inputs),
-    paletteInputs: { labels: pal.map((v) => String(byKey.get(refKey(v)).label || refKey(v))), full },
+    ...asFields(plot, ruleColoursOf(withRuleColours(plot, inputs))),
+    paletteInputs: { labels: colours.map((v) => String(byKey.get(refKey(v)).label || refKey(v))), full },
     ...(full && typeof plot.color === 'string' ? { color: plot.color } : {}),
   }
 }

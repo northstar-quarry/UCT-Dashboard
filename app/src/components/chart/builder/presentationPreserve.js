@@ -60,7 +60,7 @@ export function restorableRowFields(p, inputs = null) {
   const out = {}
   const mode = typeof p.colorMode === 'string' ? p.colorMode : null
   if (mode && typeof p.colorUp === 'string' && typeof p.colorDown === 'string') {
-    Object.assign(out, { colorMode: mode, colorUp: p.colorUp, colorDown: p.colorDown })
+    Object.assign(out, { colorMode: mode, colorUp: p.colorUp, colorDown: p.colorDown }, paletteRowFields(p, inputs))
   } else if (mode && Array.isArray(p.colorPalette) && p.colorPalette.length >= 2) {
     Object.assign(out, { colorMode: mode, colorPalette: p.colorPalette.slice() }, paletteRowFields(p, inputs))
   } else if (mode && isObj(p.colorGradient)

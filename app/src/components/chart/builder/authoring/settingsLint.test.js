@@ -85,6 +85,37 @@ describe('a line coloured by state', () => {
     expect(d.inputs.slice(0, 2).map((s) => s.label)).toEqual(['Colour: above 10', 'Colour: above 7 and Close above Open'])
   })
 
+  it('a condition too long to read is called by the line it is, else numbered', () => {
+    const long = '(close - sma(close, 50)) / atr(high, low, close, 14) > highest(close, 20) / lowest(close, 55)'
+    const d = run(null, [RSI, { ...STATES, states: [{ color: '#F23645', when: P(long) }] }])
+    expect(d.inputs.slice(0, 2).map((s) => s.label)).toEqual(['Colour: state 1', 'Colour: otherwise'])
+    const n = run(null, [{ ...RSI, outputs: [...RSI.outputs, { key: 'sq', label: 'Squeeze on', tree: P(long), hidden: true }] },
+      { ...STATES, states: [{ color: '#F23645', when: P(long) }] }])
+    expect(n.inputs.find((s) => s.key === 'colorState1').label).toMatch(/Squeeze on$/)
+  })
+
+  // (a condition is called by the label its own line wears)
+  it.each([
+    ['sign', {}, ['above zero', 'below zero']], ['rising', {}, ['rising', 'not rising']], ['condition', { when: 'up' }, [null, 'otherwise']],
+  ])('⭐ a two-colour rule (%s) has its two colours as settings, kept through reopen and changed per instance', (rule, extra, words) => {
+    const d = run(null, [{ ...RSI, outputs: [...RSI.outputs, { key: 'up', label: 'Uptrend', tree: P('rsi(close, 14) > highest(high, 30)[1]'), hidden: true }] },
+      { op: 'set_color_rule', output: 'r', rule, up: '#089981', down: '#F23645', ...extra }])
+    expect(d.inputs.slice(0, 2).map((s) => [s.key, s.label.split(': ')[1], s.default])).toEqual([['colorState1', words[0] || plot(d, 'up').label, '#089981'], ['colorState2', words[1], '#F23645']])
+    expect(keys(d)).not.toContain('color')
+    expect(fidelityResidual(d, modelOf(d))).toEqual([])
+    expect(plotColorRule(d, plot(d))).toMatchObject({ rule, up: '#089981', down: '#F23645' })
+    const v = validateDefinition(d)
+    expect(v.errors || []).toEqual([])
+    expect(resolvePlotForInstance(plot(v.def), { colorState2: '#0000FF' })).toMatchObject({ colorUp: '#089981', colorDown: '#0000FF' })
+    expect(plotColorEditable(v.def, plot(v.def))).toBe(false)
+  })
+
+  it('CONTROL: a histogram coloured by its sign keeps the control the panel already has', () => {
+    const d = run(null, [RSI, { op: 'set_style', output: 'r', style: 'histogram' }, { op: 'set_color_rule', output: 'r', rule: 'sign', up: '#089981', down: '#F23645' }])
+    expect(plot(d)).toMatchObject({ colorUp: '#089981', colorDown: '#F23645' })
+    expect(keys(d)).not.toContain('colorState1')
+  })
+
   it('the New formula window restores the same row', () => {
     const d = run(null, [RSI, STATES])
     expect(restorableRowFields(plot(d), d.inputs)).toMatchObject({ colorPalette: ['#F23645', '#FF9800', '#787B86'], paletteInputs: { full: true } })

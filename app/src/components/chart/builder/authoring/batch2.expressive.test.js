@@ -22,7 +22,9 @@ import { plotColorRule, paintStatesOf } from './colorRules'
 import { derivedDefName } from './derivedName'
 import { symTickersOf } from '../../engine/otherSymbols'
 import { validateDefinition } from '../../engine/defSchema'
-import { paletteColours as storedColours } from '../paletteInputs'
+import { ruleColoursOf, withRuleColours } from '../paletteInputs'
+
+const storedColours = (plot, inputs) => ruleColoursOf(withRuleColours(plot, inputs))
 
 const P = (src) => { const r = parseFormula(src); if (!r.ok) throw new Error(`${src}: ${r.error}`); return r.ast }
 const C = 'uct.authoring.patch/1'

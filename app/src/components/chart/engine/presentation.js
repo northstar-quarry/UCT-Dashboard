@@ -638,7 +638,7 @@ export const isPlotColor = (v) => typeof v === 'string' && HEX_COLOR_RE.test(v)
 /** Does ONE output's colour belong to no setting (so the member's choice is stored per output)? */
 export function plotColorEditable(def, plot) {
   if (!plot || typeof plot.key !== 'string' || !plot.key) return false
-  if (plot.$refs && (plot.$refs.color || plot.$refs.colorPalette)) return false   // (lane U) its colours are its states' settings
+  if (plot.$refs && (plot.$refs.color || plot.$refs.colorPalette || plot.$refs.colorUp)) return false   // (lane U) its colours are its states' settings
   return !(typeof plot.color === 'string' && plot.color.startsWith('$'))
 }
 

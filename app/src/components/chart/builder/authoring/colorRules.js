@@ -18,7 +18,7 @@ import { outputTreeOf } from '../../engine/outputType'
 import { declaredInputs } from '../../engine/ast/lint'
 import { STATES_SUFFIX, PAINT_STATE_KEYS, statesFrom, decomposeStateTree, RELATION_WORDS, decomposeRampTree } from './colorStates'
 import { describeTree, conditionWords } from './expansionWords'
-import { paletteColours } from '../paletteInputs'
+import { ruleColoursOf, withRuleColours } from '../paletteInputs'
 
 export const COLOR_HELPER_SUFFIX = '_c'
 export const FILL_HELPER_SUFFIX = '_fc'
@@ -96,8 +96,7 @@ function statesWithWords(def, read) {
   return { ...read, states: read.states.map((s) => ({ ...s, words: words(s) })) }
 }
 
-const STATE_LABEL_MAX = 72
-const clipLabel = (t) => (t.length <= STATE_LABEL_MAX ? t : `${t.slice(0, 42).trimEnd()} … ${t.slice(-26).trimStart()}`)
+const STATE_WORDS_MAX = 44
 /** A state's condition in short words; the coloured line's own maths is not spelled out again ("above 70"). */
 function stateWords(cond, owner, nameOf) {
   const own = (n) => (n && owner && sameTree(n, owner) ? { type: 'series', name: 'the value' }
@@ -114,21 +113,32 @@ function stateWords(cond, owner, nameOf) {
 export function settlePaletteInputs(rows, { fresh = new Set(), nameOf }) {
   const at = (k) => rows.find((r) => r && r.key === k) || null
   for (const row of rows) {
-    const helper = at(`${row.key}${STATES_SUFFIX}`)
-    const states = Array.isArray(row.colorPalette) && helper && row.colorMode === `column:${helper.key}`
-      ? statesFrom({ helperTree: helper.ast, palette: row.colorPalette, ownerTree: row.ast }) : null
-    if (!states || !(row.paletteInputs || fresh.has(row.key))) { delete row.paletteInputs; continue }
-    const words = (s) => (s.relation ? RELATION_WORDS[s.relation] : stateWords(s.when, row.ast, nameOf))
+    const colours = ruleColoursOf(row)
+    const helper = colours && String(row.colorMode).startsWith('column:') ? at(row.colorMode.slice('column:'.length)) : null
+    const states = colours && helper && helper.key === `${row.key}${STATES_SUFFIX}` && Array.isArray(row.colorPalette)
+      ? statesFrom({ helperTree: helper.ast, palette: colours, ownerTree: row.ast }) : null
+    const rising = helper && helper.key === `${row.key}${COLOR_HELPER_SUFFIX}`
+    // a histogram coloured by its sign already has its two colours in the panel (`presentation.resolveSignColors`)
+    const pair = colours && !Array.isArray(row.colorPalette) && (row.colorMode === 'sign' ? row.style !== 'histogram' : !!helper)
+    if (!(states || pair) || !(row.paletteInputs || fresh.has(row.key))) { delete row.paletteInputs; continue }
+    // a condition another line of the indicator IS is called by that line's name; one too long to read is numbered
+    const said = (tree, n) => {
+      const named = rows.find((r) => r !== row && r.label && r.ast && sameTree(r.ast, tree))
+      const words = named ? named.label : stateWords(tree, row.ast, nameOf)
+      return words.length <= STATE_WORDS_MAX ? words : `state ${n + 1}`
+    }
+    const words = states
+      ? [...states.states.map((s, n) => (s.relation ? RELATION_WORDS[s.relation] : said(s.when, n))), ...(states.otherwise !== undefined ? ['otherwise'] : [])]
+      : row.colorMode === 'sign' ? ['above zero', 'below zero'] : rising ? ['rising', 'not rising'] : [said(helper.ast, 0), 'otherwise']
     const head = row.label ? `${row.label} colour` : 'Colour'
-    const said = [...states.states.map((s) => `${head}: ${words(s)}`), ...(states.otherwise !== undefined ? [`${head}: otherwise`] : [])]
     const seen = new Map()
-    const labels = said.map((t) => {
-      const c = clipLabel(t)
-      seen.set(c, (seen.get(c) || 0) + 1)
-      return seen.get(c) > 1 ? `${c} (${seen.get(c)})` : c
+    const labels = words.map((w) => {
+      const t = `${head}: ${w}`
+      seen.set(t, (seen.get(t) || 0) + 1)
+      return seen.get(t) > 1 ? `${t} (${seen.get(t)})` : t
     })
-    row.paletteInputs = { labels, full: states.otherwise !== undefined }
-    if (fresh.has(row.key)) helper.settingless = true
+    row.paletteInputs = { labels, full: states ? states.otherwise !== undefined : true }
+    if (fresh.has(row.key) && helper && (states || rising)) helper.settingless = true
   }
 }
 
@@ -145,12 +155,13 @@ export function paintStatesOf(def, helpers = helpersOfDefinition(def)) {
 }
 
 /** A plot's colour rule in the conversation's words (definition-level). */
-export function plotColorRule(def, plot, helpers = helpersOfDefinition(def)) {
-  if (!plot || !plot.colorMode) return null
+export function plotColorRule(def, stored, helpers = helpersOfDefinition(def)) {
+  if (!stored || !stored.colorMode) return null
+  const plot = withRuleColours(stored, def && def.inputs)
   // ⭐ BATCH 2 — up to four condition-driven colours (`colorStates.js`).
   const sk = `${plot.key}${STATES_SUFFIX}`
   if (plot.colorMode === `column:${sk}` && helpers.get(sk) && helpers.get(sk).kind === 'states') {
-    const read = statesWithWords(def, statesFrom({ helperTree: outputTreeOf(def, sk), palette: paletteColours(plot, def.inputs),
+    const read = statesWithWords(def, statesFrom({ helperTree: outputTreeOf(def, sk), palette: plot.colorPalette,
       ownerTree: outputTreeOf(def, plot.key) }))
     if (read) return { rule: 'states', ...read }
   }

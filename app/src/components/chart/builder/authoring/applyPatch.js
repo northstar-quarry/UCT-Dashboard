@@ -1117,6 +1117,7 @@ const OPS = {
       Object.assign(row, { colorMode: `column:${w.key}`, colorUp: op.up, colorDown: op.down })
     }
     if (oldKey && oldKey !== (row.colorMode || '').slice('column:'.length)) dropHelper(st, oldKey, i)
+    if (needsColours) st.paletteSet.add(row.key)      // (lane U) its two colours become settings (`settlePaletteInputs`)
     st.touched.add(row.key)
     st.changes.push({ op: i, kind: op.rule === 'none' ? 'color-rule-removed' : 'color-rule-set', output: row.key,
       rule: op.rule, ...(needsColours ? { up: op.up, down: op.down } : {}), ...(op.when ? { when: op.when } : {}), from: was })
