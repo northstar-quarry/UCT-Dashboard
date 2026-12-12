@@ -2,8 +2,8 @@
 //
 // ─── SLICE 2 — THE BROWSER'S COPY OF THE CONVERSATION PRE-FLIGHT ─────────────
 //
-// An explicit request for ANOTHER SYMBOL or ANOTHER TIMEFRAME is unsupported in
-// conversational authoring however it is phrased. Caught here, the member gets
+// An other-symbol spelling that also names an index / commodity is unsupported in
+// conversational authoring however it is phrased (another TIMEFRAME is not refused here since 2026-12-11). Caught here, the member gets
 // the answer at once and no request leaves the browser (no model call, no cost).
 //
 // ⛔ A LATENCY / COST SHORTCUT, NOT A BOUNDARY. The server runs the SAME rules
@@ -33,10 +33,6 @@ const SERVED_INDEX_READS = new Set([...(DATA_READS_UCT.reads || [])
   .map((r) => String((r && r.ticker) || '').toUpperCase())
   .filter((t) => t.startsWith('CBOE:') || t.startsWith('INDEX:')).map((t) => t.slice(t.indexOf(':') + 1)),
   ...((DATA_READS_UCT.reads || []).some((r) => r && r.ticker === 'FRED:DTWEXBGS') ? ['DXY'] : [])])
-// ⭐ PHASE 5 — the calculation ladder, ranked (D/W/M above every intraday code).
-const RANK = { D: 10000, W: 50000, M: 210000 }
-const rankOf = (code) => (code in RANK ? RANK[code] : Number(code.slice(0, -1)))
-const LADDER = CROSS.calculationTimeframes.map((c) => (c in RANK ? c : `${c}m`))
 
 const NOT_TICKERS = new Set([
   ...RULES.notTickers.map((w) => w.toUpperCase()),
@@ -53,12 +49,6 @@ const RE = {
   compare: new RegExp(RULES.compareCue, 'i'),
   directCue: () => new RegExp(RULES.useCue, 'g'),            // case-SENSITIVE: the ticker as typed
   ticker: () => new RegExp(RULES.tickerToken, 'g'),
-  tfNum: () => new RegExp(RULES.tfNumeric, 'gi'),
-  tfWord: () => new RegExp(RULES.tfWord, 'gi'),
-  after: new RegExp(RULES.tfContextAfter, 'i'),
-  minuteLetterAfter: new RegExp(RULES.tfMinuteLetterAfter, 'i'),
-  before: new RegExp(RULES.tfContextBefore, 'i'),
-  habit: new RegExp(RULES.tfContextHabit, 'i'),
   possessive: () => new RegExp(RULES.possessiveTicker, 'g'),  // case-SENSITIVE
   adjacent: () => new RegExp(RULES.adjacentTicker, 'g'),      // case-SENSITIVE
   // ⭐ P3: "CAN SLIM" is a method, not ticker CAN (space or hyphen between words)
@@ -174,34 +164,6 @@ export function otherSymbolNamed(message, chart = null) {
   return otherSymbol(message, normSym(c.sym))
 }
 
-function wantedTimeframe(message) {
-  const hits = []
-  for (const m of message.matchAll(RE.tfNum())) {
-    const n = Number(m[1])
-    if (!(n > 0)) continue
-    // ⭐⭐ (2026-12-06 exam class E) a capital M is months, never minutes ("the 6M high"); the server reads it the same way
-    // (`conversation_preflight._wanted_timeframe`)
-    if (m[2] === 'M') continue
-    const unit = m[2].toLowerCase()
-    // ⭐⭐ (2026-12-07 diag 262168a) a bare lowercase m is ambiguous ("the 6m high"): minutes only when the words say so
-    // ("5m bars", "use the 5m"); otherwise the model reads it (`conversation_preflight._wanted_timeframe` holds the same)
-    if (unit === 'm' && !(RE.minuteLetterAfter.test(message.slice(m.index + m[0].length))
-      || RE.before.test(message.slice(0, m.index)))) continue
-    hits.push([m.index, m.index + m[0].length, unit.startsWith('m') ? `${n}m` : `${n * 60}m`])
-  }
-  for (const m of message.matchAll(RE.tfWord())) {
-    const code = { daily: 'D', weekly: 'W', monthly: 'M', hourly: '60m' }[m[1].toLowerCase()]
-    hits.push([m.index, m.index + m[0].length, code])
-  }
-  hits.sort((a, b) => a[0] - b[0] || a[1] - b[1])
-  for (const [start, end, code] of hits) {
-    // ⭐⭐ (2026-12-05) a timeframe in what the member says they usually do is context, not the ask (`tfContextHabit`)
-    if (RE.habit.test(message.slice(0, start))) continue
-    if (RE.after.test(message.slice(end)) || RE.before.test(message.slice(0, start))) return code
-  }
-  return null
-}
-
 /**
  * @param {string} message
  * @param {{sym?: string, tf?: string}|null} chart
@@ -211,7 +173,6 @@ export function preflight(message, chart = null) {
   if (typeof message !== 'string' || !message.trim()) return null
   const c = chart && typeof chart === 'object' ? chart : {}
   const chartSym = normSym(c.sym)
-  const chartTf = normTf(c.tf)
 
   // ⭐ P3: a QUESTION is never intercepted — about another symbol or another
   // timeframe alike. Only the model can answer it (the server refuses a CHANGE
@@ -224,21 +185,8 @@ export function preflight(message, chart = null) {
     return { gate: GATE_SYMBOL_AMBIGUOUS, detail: other,
       reason: RULES.copy[GATE_SYMBOL_AMBIGUOUS].replaceAll('{symbol}', other) }
   }
-  // ⭐ PHASE 5: a HIGHER timeframe is authorable; LOWER, or off the ladder, is not.
-  if (chartTf) {
-    const wanted = wantedTimeframe(message)
-    if (wanted && wanted !== chartTf) {
-      if (rankOf(wanted) < rankOf(chartTf)) {
-        return {
-          gate: GATE_TIMEFRAME, detail: wanted,
-          reason: RULES.copy[GATE_TIMEFRAME].replaceAll('{wanted}', tfWords(wanted)).replaceAll('{chart}', tfWords(chartTf)),
-        }
-      }
-      if (!LADDER.includes(wanted)) {
-        return { gate: GATE_TIMEFRAME, detail: wanted,
-          reason: RULES.copy[`${GATE_TIMEFRAME}:ladder`].replaceAll('{wanted}', tfWords(wanted)) }
-      }
-    }
-  }
+  // ⭐⭐ (2026-12-11, lane L) NO TIMEFRAME IS REFUSED HERE (the server's `conversation_preflight.check` holds the
+  // same): a word-matched "lower than the chart" / "off the ladder" refusal answered servable asks with no model call.
+  // The model reads a named timeframe; the post-call gates (applyPatch, the server's scope check) bound what is built.
   return null
 }

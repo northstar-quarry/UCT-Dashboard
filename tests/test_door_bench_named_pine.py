@@ -38,7 +38,7 @@ def pine_writes(reply="The RSI(14), as a Pine indicator."):
 
 
 def declined(reply="A formula cannot write Pine. Want it handed over?"):
-    return emits(env(1, [], disposition="unsupported", reply=reply))
+    return emits(env(1, [], disposition="unsupported", reply=reply, note="Needs a script: kept_list: the median"))
 
 
 def test_THE_CASE_the_bench_is_written_in_pine(conv, clean_env, model, lane):

@@ -145,8 +145,9 @@
         "sym": "SPY",
         "tf": "W"
       },
-      "gate": "unsupported:other-timeframe",
-      "dec5": "a timeframe the member asks for is still the ask"
+      "gate": null,
+      "dec5_was": "a timeframe the member asks for is still the ask",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "on the 5 minute timeframe",
@@ -154,8 +155,9 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "gate": "unsupported:other-timeframe",
-      "p5": "LOWER than the daily chart -- still refused"
+      "gate": null,
+      "p5_was": "LOWER than the daily chart -- still refused",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "use weekly RSI while chart is daily",
@@ -172,8 +174,9 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "gate": "unsupported:other-timeframe",
-      "p5": "LOWER than the daily chart -- still refused"
+      "gate": null,
+      "p5_was": "LOWER than the daily chart -- still refused",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "use the hourly chart",
@@ -181,8 +184,9 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "gate": "unsupported:other-timeframe",
-      "p5": "LOWER than the daily chart -- still refused"
+      "gate": null,
+      "p5_was": "LOWER than the daily chart -- still refused",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "switch to the 15 minute bars",
@@ -190,8 +194,9 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "gate": "unsupported:other-timeframe",
-      "p5": "LOWER than the daily chart -- still refused"
+      "gate": null,
+      "p5_was": "LOWER than the daily chart -- still refused",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "on the 5 minute timeframe",
@@ -622,8 +627,9 @@
         "sym": "AAPL",
         "tf": "5m"
       },
-      "gate": "unsupported:other-timeframe",
-      "p5": "LOWER than the chart -- refused"
+      "gate": null,
+      "p5_was": "LOWER than the chart -- refused",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "use the 2 hour bars",
@@ -631,8 +637,9 @@
         "sym": "AAPL",
         "tf": "5m"
       },
-      "gate": "unsupported:other-timeframe",
-      "p5": "off the calculation ladder -- refused"
+      "gate": null,
+      "p5_was": "off the calculation ladder -- refused",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "use weekly RSI",
@@ -640,8 +647,9 @@
         "sym": "AAPL",
         "tf": "M"
       },
-      "gate": "unsupported:other-timeframe",
-      "p5": "weekly is LOWER than a monthly chart -- refused"
+      "gate": null,
+      "p5_was": "weekly is LOWER than a monthly chart -- refused",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "Add SPY RSI above 50 and QQQ RSI above 50",
@@ -658,8 +666,9 @@
         "sym": "AAPL",
         "tf": "5"
       },
-      "gate": "unsupported:other-timeframe",
-      "p5": "the app's bare-minute chart code ('5') -- LOWER, refused"
+      "gate": null,
+      "p5_was": "the app's bare-minute chart code ('5') -- LOWER, refused",
+      "dec11": "a named timeframe reaches the model (lane L, 2026-12-11): the word-matched timeframe refusal answered servable asks; the post-call scope gates bound what is built"
     },
     {
       "message": "Show the daily EMA 20 on this chart",
