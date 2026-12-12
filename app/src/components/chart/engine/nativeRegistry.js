@@ -181,7 +181,7 @@ import { serverColumnsFor, notifyColumnsLanded, scalarsFor, customTfDepthSignatu
 // `computeSignature` carries the benchmark tail's version into the binder's memo.
 import { definitionHasLiveTail, liveTailSignature } from './liveTail'
 import { runtimeKillOf, runtimeNotGradedOf, runtimeSourceHash, runtimeFormingRefusalOf, RUNTIME_FORMING_GUARD, runtimeFormingIdsOf, runtimeFormingCutSentenceOf } from './runtimeKill'
-import { withOvernightTail, withTailRecord } from './runtime/overnightTail.js'
+import { withOvernightTail, withTailRecord, runtimeOvernightOf } from './runtime/overnightTail.js'
 import { formingReasonOf } from './formingReason.js'
 import { HOST_KNOWN_DIVERGENCE_STAMP } from './hostKnownDivergence'
 import { HELD_DIVERGENCE_STAMP } from './heldWithholds'
@@ -3184,7 +3184,10 @@ function withRunHalf(def, out, bars, inputs, ctx) {
   if (asked.pending) return answered('pending', asked.pending, asked.waitingFor || null)
   const { cols, runBars, runCtx, cut } = asked
   const served = () => {
-    if (cut) withNewestBarHeld(res, bars.length, cut)
+    // the colours of the same script may be held already (`withRuntimeColours`): one sentence names both
+    const coloursHeld = cut && ((runtimeOvernightOf(res) || {}).rows || []).some((r) => r.code === RUNTIME_FORMING_GUARD)
+    if (cut) withNewestBarHeld(res, bars.length, coloursHeld ? runtimeFormingCutSentenceOf({
+      source: ro.source, newestBarIsForming: ctx.newestBarIsForming, part: 'both' }) : cut)
     return answered('served', null)
   }
   const payload = cols && typeof cols === 'object' ? cols[RUNTIME_OBJECTS_KEY] : null

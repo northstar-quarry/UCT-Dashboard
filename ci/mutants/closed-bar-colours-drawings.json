@@ -33,7 +33,7 @@
    "id": "CB4",
    "mutant": "the held drawings are not said",
    "file": "app/src/components/chart/engine/nativeRegistry.js",
-   "from": "    if (cut) withNewestBarHeld(res, bars.length, cut)\n    return answered('served', null)",
+   "from": "    if (cut) withNewestBarHeld(res, bars.length, coloursHeld ? runtimeFormingCutSentenceOf({\n      source: ro.source, newestBarIsForming: ctx.newestBarIsForming, part: 'both' }) : cut)\n    return answered('served', null)",
    "to": "    return answered('served', null)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx",
    "expectRed": "CLOSED-BAR HISTORY only"
@@ -55,6 +55,15 @@
    "to": "typeof source === 'string'",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyOnlyClosedBars.test.js",
    "expectRed": "a tick that moves only the newest bar"
+  },
+  {
+   "id": "CB7",
+   "mutant": "colours and drawings each say their own sentence",
+   "file": "app/src/components/chart/engine/runtime/overnightTail.js",
+   "from": ".filter((r) => !record || r.code !== record.code)",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx",
+   "expectRed": "says it in one sentence"
   }
  ]
 }

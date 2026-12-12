@@ -17,6 +17,7 @@ import { render, screen, cleanup } from '@testing-library/react'
 
 import { memberPaneDefinition } from './memberPaneDefinition'
 import { chartClockReport } from '../../engine/astColumns'
+import { setChartClockNotes, chartClockNotesFor, onChartClockChange, resetChartClockNotes } from '../../engine/chartClockNotice'
 import * as registry from '../../engine/nativeRegistry'
 import { createBinder } from '../../engine/binder'
 import { addInstance } from '../../engine/instanceControls'
@@ -437,6 +438,39 @@ describe('⭐⭐ the bind draws the run\'s drawings only where every gate passes
       latchRuntimeAdmission(runtimeSourceHash(SRC), { admitted: true })
       expect(runHalfOf(bind(def, undefined, { ...CTX, newestBarIsForming: true }))).toEqual({ state: 'served', code: null })
     } finally {
+      __resetRuntimeAdmission()
+      __allowEveryRuntimeScriptForTests()
+    }
+  })
+
+  it('a script whose colours AND drawings wait for the forming bar says it in one sentence, once, whatever the ticks', () => {
+    const both = [...SRC.split(LF), 'hi = ta.highest(high, 3)[1]', 'lo = ta.lowest(low, 3)[1]', 'var int trend = 1', 'trend := close > hi ? 1 : close < lo ? -1 : trend',
+      'b = ta.barssince(trend == 1 and trend[1] == -1)', 's = ta.barssince(trend == -1 and trend[1] == 1)',
+      'barcolor(b < s ? color.green : b > s ? color.red : na)'].join(LF)
+    setRunHalfObjectEvidence([{ sha256: runtimeSourceHash(both), captures: [
+      { capture: 'a', verdict: 'MATCH', objectsV2: true, runtimeOn: true },
+      { capture: 'b', verdict: 'MATCH', objectsV2: true, runtimeOn: true }] }])
+    const def = install(door(both).definition)
+    expect([!!def.compute.runtimeColours, !!def.compute.runtimeObjects]).toEqual([true, true])
+    setRuntimeAllowList([])
+    setRuntimeCapabilityAdmission(true)
+    resetChartClockNotes()
+    let published = 0
+    const off = onChartClockChange(() => { published += 1 })
+    try {
+      latchRuntimeAdmission(runtimeSourceHash(both), { admitted: true, historyOnly: true, historyOnlyIds: ['realtime-state'] })
+      for (const c of [99, 100, 101]) {
+        const ticked = [...BARS.slice(0, -1), { ...BARS[BARS.length - 1], c }]
+        const cols = registry.computeFor(def, ticked, undefined, { ...CTX, newestBarIsForming: true })
+        expect(runHalfOf(cols)).toEqual({ state: 'served', code: null })
+        expect(cols[def.compute.runtimeColours.keys[0]]).toBeInstanceOf(Float64Array)
+        setChartClockNotes('i1', 'plots', chartClockReport(cols).withheld)
+      }
+      expect(chartClockNotesFor(['i1']).map((n) => n.reason)).toEqual([expect.stringContaining('so its colours and drawings are shown as of the last finished bar')])
+      expect(published).toBe(1)
+    } finally {
+      off()
+      resetChartClockNotes()
       __resetRuntimeAdmission()
       __allowEveryRuntimeScriptForTests()
     }
