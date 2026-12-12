@@ -1,10 +1,9 @@
 """⭐⭐ (2026-12-01) A JAVASCRIPT INDICATOR'S DAILY, INTRADAY AND UCT DATA READS ON THE SERVER: the formula lane's own.
 
 * ``bar.tf('D')`` is the formula lane's daily read, ``tf(close, 'D')`` (``tf(sym('SPY', close), 'D')`` for another
-  symbol, the formula lane's own placement); ``bar.tf('60')`` its intraday read, ``tf(close, '60')``. The alert lane holds
-  no daily bars beside an alert's own and does not resample intraday bars, so it refuses a FORMULA reading either by
-  name; a script declaring one is refused at admission by the very same code (``daily-read:unsupplied``,
-  ``interpret:timeframe``), never armed on a read that answers nothing.
+  symbol, the formula lane's own placement); ``bar.tf('60')`` its intraday read, ``tf(close, '60')``. The alert lane supplies
+  the daily read (2026-12-12, ``alert_daily_supply``) and does not resample intraday bars, so it refuses a FORMULA reading
+  those by name; a script declaring one is refused at admission by the very same code (``interpret:timeframe``).
 * ``bar.data(id)`` is the formula lane's ``sym(<id>, close)``: on the alert's own bars, timeframe and symbol it is the
   chart's own column number for number (``tests/fixtures/ast/unit8_server_families_parity.json``, WRITTEN by the browser
   engine), late bars withheld exactly as a formula plot's. A family the server does not supply refuses the script by the
@@ -72,13 +71,12 @@ def test_the_script_timeframes_are_the_formula_lanes_codes_from_the_one_bounds_f
 
 
 @pytest.mark.parametrize("symbols", [[], ["SPY"]], ids=["own", "other"])
-def test_a_daily_read_is_refused_at_admission_by_the_formula_lanes_own_code(symbols):
-    gate = _formula_gate(ssl.read_tree(symbols[0] if symbols else "", "D", "close"))
-    assert "daily-read:unsupplied" in str(gate)
-    with pytest.raises(aus.AdmissionRefused) as exc:
-        aus._admit_script_definition({"def_id": DEF_ID}, DEF_ID, _doc(symbols=symbols, timeframes=["D"]), [], {}, tf="5")
-    assert exc.value.gate == gate.gate == "withheld"
-    assert "daily-read:unsupplied" in str(exc.value) and "|D|" in str(exc.value)
+def test_a_daily_read_is_taken_as_a_formulas_is(symbols):
+    """(2026-12-12) supplied at evaluation (``tests/test_alert_daily_reads.py`` holds its numbers)."""
+    fns = aus._script_read_fns(DEF_ID, _doc(symbols=symbols, timeframes=["D"]))
+    daily = [k for k, f in fns.items() if f.reads_daily is not None]
+    assert daily and all("|D|" in k for k in daily)
+    assert fns[daily[-1]].daily_why([], {}, "D", "AAPL")[0] == aus.DAILY_READ_ON_DAYS
 
 
 @pytest.mark.parametrize("code", ["30", "60", "120", "240"])

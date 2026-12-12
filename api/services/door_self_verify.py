@@ -511,7 +511,7 @@ def _sparse(col: Any) -> bool:
 #: what makes a formula's value present on some bars only BY ITS OWN RULE
 _PICKS_BARS = frozenset({"?:", "&&", "||", "!", ">", ">=", "<", "<=", "==", "!=", "na", "valuewhen", "valuewhenOccurrence",
                          "barssince", "accum", "accum2", "accum3", "accum4", "vwapAnchor", "vwapAnchorDev", "pivothigh",
-                         "pivotlow", "crossOver", "crossUnder", "cumSince"})
+                         "pivotlow", "crossOver", "crossUnder", "crossAny", "cumSince"})
 
 
 def plain_read(lane: str, built: Any, key: str) -> bool:
@@ -573,10 +573,15 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
     out: List[Finding] = []
     edges = _fill_edges(meta)
     for key, spec in _outputs(meta).items():
-        if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+        # (2026-12-12) a step that is blank on every bar is found as a line's is.
+        # Nothing else is asked of one: a stop or an event's level is there for some bars only, and level while it is
+        stepped = spec.get("type") == "step"
+        if (spec.get("type", "line") not in LINE_TYPES and not stepped) or spec.get("hidden"):
             continue
         vals = _finite(columns.get(key))
         name = _label(key, spec)
+        if stepped and vals:
+            continue
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
         elif _sparse(columns.get(key)):

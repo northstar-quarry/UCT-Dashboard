@@ -465,6 +465,7 @@ KNOWN_UNPURGED = {
     "users": "the account row; `_cascade_delete_user` deletes it last",
     # -- not a member: an operator, a prospect, or a public author --
     "admin_todos": "AMBIGUOUS: an admin's to-do list; `created_by` is the admin's email",
+    "support_saved_replies": "NOT MEMBER: staff-written answer templates of the support inbox, admins only; `created_by` is the admin's id",
     "waitlist": "AMBIGUOUS: a pre-signup email (no member id); may equal a member's email",
     "ltr_call_requests": "AMBIGUOUS: a sales-call request (name, phone, email); no member id",
     "team_members": "NOT MEMBER: The Desk's staff roster (desk_store), keyed by staff email",

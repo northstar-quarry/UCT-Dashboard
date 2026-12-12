@@ -293,7 +293,7 @@ const gapDef = (sparse) => ({
     legend: { decimals: 2 }, ...(sparse === undefined ? {} : { sparse }) }],
 })
 
-function fakeBind(def) {
+function fakeBind(def, column = GAP_LOW) {
   const fake = createFakeChart()
   const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
   const bars = Array.from({ length: 60 }, (_, i) => ({ t: 1700000000 + i * 60, o: 50, h: 51, l: 49, c: 50, v: 1 }))
@@ -302,7 +302,7 @@ function fakeBind(def) {
     instances: [{ instanceId: 'inst:gap:1', defId: 'gap', inputs: {} }],
     registry: {
       getDefinition: () => def,
-      computeFor: () => ({ gapLow: GAP_LOW }),
+      computeFor: () => ({ gapLow: column }),
       hasAnyFinite: () => true,
       columnKeys: (d) => d.plots.map((p) => p.key),
     },
@@ -339,6 +339,31 @@ describe('row 42 — a definition that asks for breaks draws one series per valu
     const { sets } = fakeBind(gapDef(undefined))
     expect(sets).toHaveLength(1)
     expect(valuedTimes(sets[0])).toHaveLength(17)
+  })
+})
+
+describe('a JavaScript indicator: gaps break its lines, and points that stand alone stay joined', () => {
+  const js = (sparse, style = 'line') => { const d = gapDef(sparse); return { ...d, compute: { kind: 'script', source: '' }, plots: [{ ...d.plots[0], style }] } }
+  const at = (bars) => Float64Array.from({ length: 60 }, (_, i) => (bars.includes(i) ? 50 + (i % 7) : NaN))
+  const pieces = (def, column) => fakeBind(def, column).sets.map((d) => valuedTimes(d).length).sort((a, b) => a - b)
+  it.each(['line', 'stepline', 'area'])('a %s with two stretches of values is two lines, nothing joined across the blank', (style) => {
+    expect(pieces(js(undefined, style))).toEqual([7, 10])
+  })
+  it('a zigzag (points with blanks between) stays one line', () => {
+    expect(pieces(js(), at([4, 11, 19, 30, 44, 58]))).toEqual([6])
+  })
+  it('a zigzag whose last two pivots are neighbours stays one line', () => {
+    expect(pieces(js(), at([4, 11, 19, 30, 44, 45]))).toEqual([6])
+  })
+  it('a stop that shows for a single bar between two stretches is still broken', () => {
+    expect(pieces(js(), at([3, 4, 5, 6, 7, 20, 40, 41, 42, 43]))).toEqual([1, 4, 5])
+  })
+  it('what the definition says wins, either way', () => {
+    expect(pieces(js(false))).toEqual([17])
+    expect(pieces(js(true), at([4, 11, 19]))).toEqual([1, 1, 1])
+  })
+  it('CONTROL: the same values from Pine or a formula stay joined, as TradingView draws them', () => {
+    expect(pieces({ ...gapDef(undefined), compute: { kind: 'ast' } })).toEqual([17])
   })
 })
 

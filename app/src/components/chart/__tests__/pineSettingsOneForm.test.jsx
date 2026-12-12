@@ -109,9 +109,11 @@ describe('⭐⭐ the Inspector\'s Inputs ARE the model\'s Inputs (TradingView\'s
     // not a drawn plot reads it. On RS Rating: `out5Color` / `out5Width`.
     const inert = hiddenPlotOnlyInputKeys(def)
     expect([...inert].sort(), 'RS Rating\'s undrawn plot\'s own colour / width, by name').toEqual(['out5Color', 'out5Width'])
-    expect(look.map((f) => f.key)).toEqual(model.style.map((f) => f.key).filter((k) => !inert.has(k)))
+    // (layout A lists them line by line, so the set is compared, and each one's line below)
+    expect(look.map((f) => f.key).sort()).toEqual(model.style.map((f) => f.key).filter((k) => !inert.has(k)).sort())
     expect(model.inputs.some((f) => inert.has(f.key)), 'the difference never reaches Inputs').toBe(false)
-    expect(look.map((f) => f.label)).toEqual(expect.arrayContaining(['RS Line width', '1st MA on RS Line width', '2nd MA on RS Line width']))
+    const lineOf = (f) => `${inspector().querySelector(`[data-field="${f.key}"]`).closest('[role="group"]')?.getAttribute('aria-label')}: ${f.label}`
+    expect(look.map(lineOf)).toEqual(expect.arrayContaining(['RS Line: Width', '1st MA on RS Line: Width', '2nd MA on RS Line: Width']))
   })
 
   it('a Pine tooltip rides to the Inspector (it was dropped)', () => {
@@ -131,13 +133,15 @@ describe('⭐⭐ a plot\'s style row is named as TradingView names it, never by 
     const titles = plotTitlesOf(def)
     for (const r of rows) {
       const key = r.getAttribute('data-field').slice('__style__:'.length)
-      const text = r.querySelector('[class*="insFieldLabel"]').textContent.trim()
+      // layout A: the row is "Style" inside the entry that carries the plot's name
+      const text = r.closest('[role="group"]').getAttribute('aria-label')
       expect(text, `the row for ${key}`).not.toMatch(/out\d/)
-      expect(text).toBe(`${titles.get(key)} style`)
+      expect(text).toBe(titles.get(key))
+      expect(r.querySelector('[class*="insFieldLabel"]').textContent.trim()).toBe('Style')
       expect(r.querySelector('select').getAttribute('aria-label')).not.toMatch(/out\d/)
     }
-    expect(rows.map((r) => r.querySelector('[class*="insFieldLabel"]').textContent.trim()))
-      .toEqual(expect.arrayContaining(['RS Line style', '1st MA on RS Line style', '2nd MA on RS Line style']))
+    expect(rows.map((r) => r.closest('[role="group"]').getAttribute('aria-label')))
+      .toEqual(expect.arrayContaining(['RS Line', '1st MA on RS Line', '2nd MA on RS Line']))
   })
 
   it('every accessible name is distinct on RS Rating', () => {
@@ -146,7 +150,7 @@ describe('⭐⭐ a plot\'s style row is named as TradingView names it, never by 
     expect(new Set(names).size).toBe(names.length)
   })
 
-  it('⭐ two UNTITLED plots both read "Plot style" (TradingView\'s "Plot"); a screen reader still tells them apart', () => {
+  it('⭐ two UNTITLED plots read "Plot" and "Plot 2" (TradingView\'s "Plot"); a screen reader tells them apart too', () => {
     const TWO = '//@version=5\nindicator("Two plots")\nplot(ta.sma(close, 10), "A")\nplot(ta.sma(close, 20))\nplot(ta.sma(close, 30))\n'
     const minted = memberPaneDefinition({ source: TWO, id: 'u_oneform02', name: 'Two plots' })
     expect(minted.ok, minted.reason).toBe(true)
@@ -159,8 +163,7 @@ describe('⭐⭐ a plot\'s style row is named as TradingView names it, never by 
       fireEvent.click([...document.body.querySelectorAll('[data-structure-row]')].find((r) => /Two plots/.test(r.textContent || '')))
       const rows = [...inspector().querySelectorAll('[data-field^="__style__:"]')]
       expect(rows).toHaveLength(3)
-      expect(rows.map((r) => r.querySelector('[class*="insFieldLabel"]').textContent.trim()))
-        .toEqual(['A style', 'Plot style', 'Plot style'])
+      expect(rows.map((r) => r.closest('[role="group"]').getAttribute('aria-label'))).toEqual(['A', 'Plot', 'Plot 2'])
       const names = rows.map((r) => r.querySelector('select').getAttribute('aria-label'))
       expect(names).toEqual(['Two plots A plot style', 'Two plots Plot plot style', 'Two plots Plot 2 plot style'])
     } finally {

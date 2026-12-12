@@ -359,6 +359,8 @@ export function createObjectLayer(host) {
       draw()
     },
     tables: () => tables,
+    /** The picture it holds (`drawingAnchor.js` fits a pane to it). */
+    state: () => state,
     stats: () => stats,
     tableStats: () => tableStats,
     clear() {
