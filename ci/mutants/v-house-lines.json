@@ -1,0 +1,141 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) A new line starts out drawn for what it is: steps, a line at 0, the usual oscillator lines.",
+  "mutants": [
+    {
+      "id": "HL-1",
+      "mutant": "a styled line is second-guessed",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "if (op.style !== undefined) st.newLines.delete(row.key)",
+      "to": "if (false) st.newLines.delete(row.key)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "a new line starts as steps"
+    },
+    {
+      "id": "HL-2",
+      "mutant": "levels asked for are overruled",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "!st.created || st.levelsAsked ||",
+      "to": "!st.created ||",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "keeps what the patch said"
+    },
+    {
+      "id": "HL-3",
+      "mutant": "an edit gives a made indicator lines",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "!st.created || st.levelsAsked",
+      "to": "st.levelsAsked",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "already made is not given"
+    },
+    {
+      "id": "HL-4",
+      "mutant": "the usual lines beside the member's own threshold",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "if (lines.length > 1 && m.rows.some(",
+      "to": "if (false && m.rows.some(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "keeps what the patch said"
+    },
+    {
+      "id": "HL-5",
+      "mutant": "a ratio gets a line at 0",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "(kindOf(scaled[0]) === 'ratio' && b.value === scaled[1])",
+      "to": "true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "not "
+    },
+    {
+      "id": "HL-6",
+      "mutant": "a band is read by its sign",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "return k !== null && k !== 'sum' && k === kindOf(b)",
+      "to": "return true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "not "
+    },
+    {
+      "id": "HL-7",
+      "mutant": "an average of weekly closes over days reads as steps",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "return kinds.includes('moves') ? 'moves'",
+      "to": "return false ? 'moves'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "is steps where nothing else"
+    },
+    {
+      "id": "HL-8",
+      "mutant": "the Guide lines switch does nothing",
+      "file": "app/src/components/chart/engine/pool.js",
+      "from": "inst.presentation.guideLines === false ? []",
+      "to": "false ? []",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "takes them off"
+    },
+    {
+      "id": "HL-9",
+      "mutant": "a shade keeps its ink",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "const SHADE_ALPHA = 0x17",
+      "to": "const SHADE_ALPHA = 0xFF",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "is a faint tint"
+    },
+    {
+      "id": "HL-10",
+      "mutant": "a neutral state is shaded",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "< 24) return `#${m[1]}00`",
+      "to": "< 0) return `#${m[1]}00`",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "nothing for a neutral grey"
+    },
+    {
+      "id": "HL-11",
+      "mutant": "the member's strength is overruled",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "!asksForStrength(st.ctx.memberWords)",
+      "to": "true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "strength the member names"
+    },
+    {
+      "id": "HL-12",
+      "mutant": "an old background is faded by an edit",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "had.has(JSON.stringify(p))",
+      "to": "false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "not faded by another edit"
+    },
+    {
+      "id": "HL-13",
+      "mutant": "no range for a bounded reading",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "if (range) m.placement",
+      "to": "if (false) m.placement",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "shows its whole range"
+    },
+    {
+      "id": "HL-14",
+      "mutant": "the axis reads 120 again",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "def.compute.kind === 'ast' ? RANGE_BAND : PANE_BAND",
+      "to": "def.compute.kind === 'ast' ? PANE_BAND : PANE_BAND",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "too thin to label 120"
+    },
+    {
+      "id": "HL-15",
+      "mutant": "an RSI with its lines is no longer the one already saved",
+      "file": "app/src/components/chart/builder/authoring/sameMaths.js",
+      "from": "!(isObj(p) && p.style === 'hlines')",
+      "to": "true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/agentAuthoring.sameMathsAs.test.js",
+      "expectRed": "lists a saved definition with the same maths"
+    }
+  ]
+}

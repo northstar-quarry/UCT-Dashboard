@@ -93,8 +93,11 @@ def test_a_script_document_is_scannable_under_its_own_handle():
 
 @pytest.mark.parametrize("doc, gate", [
     (_doc(plots=[{"key": "a", "style": "line"}, {"key": "b", "style": "line"}]), "tree"),
-    (_doc(data=["BREADTH:NH"]), "cadence"),
+    (_doc(data=["ECON:USCORECPINSA"]), "cadence"),            # a UCT read no scan has
+    (_doc(data=["BREADTH:NH"]), "cadence"),                   # not a UCT read at all
     (_doc(symbols=["SPY"]), "symbol"),
+    (_doc(timeframes=["D"]), "cadence"),                      # a formula scan refuses `tf(…, 'D')` and '60' the same way
+    (_doc(timeframes=["W", "60"]), "cadence"),
     (_doc(timeframes=["Q"]), "symbol"),
 ])
 def test_the_door_refuses_by_gate(doc, gate):

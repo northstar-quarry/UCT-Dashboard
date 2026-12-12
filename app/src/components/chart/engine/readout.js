@@ -93,8 +93,9 @@
 // no React, no LWC, no DOM, and crucially NO SOURCE GRAMMAR, which is the thing
 // `sourceStemOf` below refuses to import and says why. See its header for why one
 // naming rule is shared and the other is deliberately spelled twice.
+import { nameAtNumbers, withNumbers } from './numberSettings.js'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
-import { untruncatedLabel } from './labelText'
+import { shownIndicatorName, untruncatedLabel } from './labelText'
 import { semanticName, namesItselfSemantically } from './semanticName'
 import { formatFundamentalValue, fundamentalFormatOfInstance } from './fundamentalFormat'
 import { tfLabel } from '../timeframes'
@@ -309,7 +310,7 @@ function chipLabel(def, plot, inputs, displayName) {
   // ⭐ SLICE 2 — a user definition's `shortName` is the builder's 12-character
   // chip CUT of its name; the strip shows the whole name (CSS ellipsis + the full
   // name in the chip's title do any truncating, visually). Natives are untouched.
-  const name = untruncatedLabel(def, (def.meta && def.meta.shortName) || def.id)
+  const name = nameAtNumbers(shownIndicatorName(def, untruncatedLabel(def, (def.meta && def.meta.shortName) || def.id)), inputs)
   const params = (def.meta && def.meta.legendParams) || []
   if (!params.length) return name
   const declared = new Map((def.inputs || []).map(i => [i.key, i.default]))
@@ -1020,7 +1021,7 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   // two different periods and two different colours on one chart.
   const inputsFor = (_defId, instanceId) => {
     const inst = byId.get(instanceId)
-    return (inst && inst.inputs) || null
+    return (inst && withNumbers(inst).inputs) || null
   }
   // ⭐ THE STORED DISPLAY NAME, BY INSTANCE — the same per-instance read
   // `inputsFor` makes, for the same reason: two copies of one definition can
@@ -1028,6 +1029,9 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   const displayFor = (_defId, instanceId) => legendName(byId.get(instanceId))
   return chipsFrom(entries, seriesData, registry, inputsFor, displayFor, instances, opts)
 }
+
+/** The chip of an indicator that only draws carries no plot's key. */
+export const PANE_NAME_KEY = 'pane-name'
 
 /**
  * The chips the LEGEND renders — one per *(live instance, chip-declaring plot)*.
@@ -1096,12 +1100,30 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     // SuperTrend says nothing). At least one chip per instance always survives,
     // so a hidden instance still has its chip to be shown from.
     const start = out.length
-    pushInstanceChips(inst)
+    if (!pushPaneName(inst)) pushInstanceChips(inst)
     const mine = out.splice(start)
     const kept = mine.filter((c) => !(c.sparse === true && c.value == null))
     out.push(...(kept.length ? kept : mine.slice(0, 1)).map((c) => { const o = { ...c }; delete o.sparse; return o }))
   }
   return withInstanceSuffixes(out)
+
+  /** ⭐ (2026-12-12) A MEMBER'S INDICATOR THAT ONLY DRAWS IS STILL NAMED IN ITS PANE. A chip comes from a plotted value, so
+   *  one that draws lines, boxes or a table and plots nothing had a pane with no name: nothing to recognise it by, and no
+   *  way to hide, open or remove it from its corner. It gets its name and no value. ⚰️ A Pine script of drawings
+   *  had a chip from its placeholder plot, hidden by design, so it read as switched off. ⛔ Only in a pane of its own, and
+   *  only where no plot the member can see says anything about a legend (a declared `hide` is an answer).
+   *  @returns {boolean} named, so its plots' chips are not asked */
+  function pushPaneName(inst) {
+    if (!inst || typeof inst.instanceId !== 'string' || inst.deleted === true || typeof inst.hiddenBy === 'string') return false
+    const def = get(inst.defId)
+    const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
+    if (!def || !String(def.id).startsWith('u_') || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false
+    if (((inst.placement && inst.placement.target) || (def.placement && def.placement.target)) !== 'pane') return false
+    const label = chipLabel(def, { key: PANE_NAME_KEY }, inputs, legendName(inst))
+    out.push({ defId: def.id, plotKey: PANE_NAME_KEY, instanceId: inst.instanceId, label, text: label, value: null,
+      decimals: DEFAULT_DECIMALS, compact: false, hidden: inst.hidden === true, ...(inst.hidden === true ? {} : { computed: true }) })
+    return true
+  }
 
   function pushInstanceChips(inst) {
     if (!inst || typeof inst !== 'object' || typeof inst.instanceId !== 'string') return
@@ -1117,7 +1139,7 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     const def = get(inst.defId)
     if (!def) return
     const instHidden = inst.hidden === true
-    const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
+    const inputs = withNumbers(inst).inputs || {}
 
     for (const rawPlot of (def.plots || [])) {
       const plot = withMemberLegend(rawPlot, inst)

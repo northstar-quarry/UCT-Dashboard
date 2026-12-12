@@ -15,7 +15,7 @@ consumers:
   * ``claims(text, lane)``: every sentence of a reply that says UCT cannot do / draw / serve something, judged against
     the registry: ``true-limit`` (a NOT-served entry, or no lane draws it), ``lane-limit`` (this lane's own limit that
     another lane does not have: the formula lane hands the turn to the script lanes), or ``false-limit`` (this lane
-    draws it, or UCT serves the data): the repair loop is asked to build it (``repair_note``).
+    draws it, or UCT serves the data): kept in the trace only (2026-12-12), never a repair.
 
 Never raises out of a check: a registry that cannot be read judges nothing (every claim stands as written).
 """
@@ -26,7 +26,7 @@ import json
 import logging
 import pathlib
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +35,6 @@ LANES = ("formula", "pine", "js")
 LANE_WORDS = {"formula": "a formula", "pine": "a Pine script", "js": "a JavaScript indicator"}
 YES, LIMITED, NO = "yes", "limited", "no"
 TRUE_LIMIT, LANE_LIMIT, FALSE_LIMIT = "true-limit", "lane-limit", "false-limit"
-#: the gate a formula attempt's false limit is refused under (`definition_conversation.check_capability_claims`)
-GATE = "envelope:false-limit"
 
 
 @functools.lru_cache(maxsize=1)
@@ -228,29 +226,35 @@ def lane_limits(text: Any, lane: str) -> List[Dict[str, Any]]:
     return [c for c in claims(text, lane) if c["verdict"] == LANE_LIMIT and c["lane"] == lane]
 
 
+# ── what a request NEEDS of its lane (2026-12-11) ────────────────────────────────────────────────────────────────────
+def needs() -> List[Dict[str, Any]]:
+    """The registry's declared needs, each with the lanes that hold it ([] when the registry cannot be read)."""
+    return [n for n in (registry() or {}).get("needs") or [] if isinstance(n, Mapping) and n.get("id")]
+
+
+def capable_lanes(need_id: Any) -> Tuple[str, ...]:
+    """The lanes that hold the need, () for an id the registry does not know."""
+    need = next((n for n in needs() if n["id"] == need_id), None)
+    return tuple(k for k in LANES if need is not None and (need.get(k) or {}).get("status") == YES)
+
+
+def beyond(lane: str, need_id: Any) -> bool:
+    """Is this a declared need ``lane`` does not hold and another lane does?"""
+    able = capable_lanes(need_id)
+    return bool(able) and lane not in able
+
+
+def need_gates(lane: str) -> frozenset:
+    """The door's gates that say a request needs something ``lane`` does not hold and another lane does."""
+    return frozenset(g for n in needs() if beyond(lane, n["id"]) for g in n.get("gates") or ())
+
+
+def needs_text(lane: str) -> str:
+    """The needs ``lane`` does not hold, as "`id` (what it is)", for its instructions and its repairs."""
+    return "; ".join(f"`{n['id']}` ({n['what']})" for n in needs() if beyond(lane, n["id"]))
+
+
 def trace_entry(items: List[Mapping[str, Any]]) -> List[Dict[str, str]]:
     """What the trace keeps of claims: short, no member text beyond the sentence's first 160 characters."""
     return [{"verdict": str(c["verdict"]), "topic": str(c["topic"]), "lane": str(c["lane"]),
              "sentence": str(c["sentence"])[:160]} for c in items]
-
-
-def repair_note(items: List[Mapping[str, Any]], lane: str) -> str:
-    """The repair turn's detail for false limits: each sentence, why it is false, and the order to build it."""
-    parts = [f"\"{str(c['sentence'])[:160]}\" is false: {c['detail']}" for c in items]
-    if lane == "pine" and all(c.get("kind") == "data" for c in items):
-        return ("THE CAPABILITY REGISTRY SAYS THIS IS NOT A LIMIT: " + "; ".join(parts) + ". Where this Pine script "
-                "cannot read it, say that a formula or a JavaScript indicator reads it; never tell the member UCT does "
-                "not have it. Build the rest as asked.")
-    how = {"formula": "write the ops that build it",
-           "js": "write the program that builds it (list any read in data: [...] and read it with bar.data)",
-           "pine": "write the script that builds it"}.get(lane, "build it")
-    return ("THE CAPABILITY REGISTRY SAYS THIS IS NOT A LIMIT: " + "; ".join(parts) + f". Build what the member asked: "
-            f"{how}, and never tell the member UCT cannot do it.")
-
-
-def held_note(items: List[Mapping[str, Any]]) -> str:
-    """The honest line a reply carries when a false data limit is cut on the last attempt."""
-    said = [c for c in items if c.get("kind") == "data"]
-    if said:
-        return "UCT does serve " + "; ".join(str(c["detail"])[len("UCT serves "):] for c in said) + "."
-    return ""

@@ -537,6 +537,8 @@ def _store_ttl(payload: dict) -> int:
     meta = payload.get("meta") if isinstance(payload, dict) else None
     if not isinstance(meta, dict) or meta.get("source") != SOURCE_LICENSED:
         return _TTL
+    if _quarters(payload) < THIN_QUARTERS:
+        return _DUE_TTL           # a thin answer: the filings are asked again tomorrow
     rows = (payload.get("income") or {}).get("quarterly") or []
     newest = rows[0] if rows and isinstance(rows[0], dict) else {}
     ended = _iso(newest.get("reported_period") or newest.get("period"))
@@ -557,6 +559,14 @@ def _unavailable(sym: str) -> dict:
                      "build_calls": _LICENSED_CALLS}}
 
 
+#: Fewer quarters of income than this from FMP, and the SEC's filings are asked too.
+THIN_QUARTERS = 4
+
+
+def _quarters(payload: dict) -> int:
+    return len(((payload or {}).get("income") or {}).get("quarterly") or [])
+
+
 def _build_first(sym: str) -> tuple:
     """(payload, hold): FMP first, Yahoo Finance only for a ticker FMP holds
     nothing for. `hold` says what the caller may do with the answer:
@@ -568,7 +578,21 @@ def _build_first(sym: str) -> tuple:
     """
     licensed, state = _build_licensed(sym)
     if licensed is not None:
-        return licensed, {"ok": "keep", "half": "retry"}.get(state, "brief")
+        hold = {"ok": "keep", "half": "retry"}.get(state, "brief")
+        if _quarters(licensed) >= THIN_QUARTERS:
+            return licensed, hold
+        # FMP holds a quarter or two of a company the SEC has years of (CHRN 2026-12-12: FMP 1
+        # quarter, its 10-Qs 22): the filings, when they hold more quarters.
+        edgar = _edgar_snapshot(sym)
+        if edgar.get("state") == "ok":
+            out = _build_edgar(sym, edgar)
+            if out is not None and _quarters(out) > _quarters(licensed):
+                out["meta"]["licensed_quarterly_periods"] = _quarters(licensed)
+                return out, ("brief" if edgar.get("stale") else "keep")
+        elif edgar.get("state") in ("pending", "unavailable"):
+            return licensed, "brief"      # asked again once the filings are read
+        licensed.setdefault("meta", {})["filings_checked"] = True   # they hold no more: not asked hourly
+        return licensed, hold
     if state == "error":
         return _unavailable(sym), "retry"
     # FMP holds nothing for this ticker: the company's own filings (SEC EDGAR,
@@ -612,6 +636,12 @@ def _edgar_rows(edgar: dict, basis: str, stmt: str) -> list:
     return rows
 
 
+def _month_end_day(month) -> str | None:
+    """"MM-DD", the last day of `month` (February as 28), the shape `fiscal_year_end` has; None for none."""
+    import calendar
+    return f"{month:02d}-{calendar.monthrange(2025, month)[1]:02d}" if month in range(1, 13) else None
+
+
 def _build_edgar(sym: str, edgar: dict) -> dict | None:
     """The payload from SEC EDGAR's company facts, the shape every other source
     has. None when it carries no statement rows."""
@@ -631,9 +661,13 @@ def _build_edgar(sym: str, edgar: dict) -> dict | None:
         "cik": edgar.get("cik"),
         "currency": edgar.get("currency"),
         "units": "reporting currency, absolute (EPS per share)",
-        "fiscal_year_end": (inc_a[0]["period"][5:] if inc_a else None),
+        # No 10-K yet (a new listing): the month its 10-Qs say the year ends, so its quarters can be placed.
+        "fiscal_year_end": (inc_a[0]["period"][5:] if inc_a
+                            else _month_end_day(edgar.get("year_end_month"))),
         "annual_periods": len(inc_a),
         "quarterly_periods": len(inc_q),
+        # Present on every copy built since the year end is read from the 10-Qs (None: they disagree).
+        "year_end_from_10q": edgar.get("year_end_month"),
         "reported_keys": sorted({k for spec in es.STATEMENTS.values() for k, *_ in spec}),
         "calculated_in_client": ["gross_margin", "operating_margin", "ebitda_margin",
                                  "net_margin", "fcf_margin", "yoy", "cagr"],
@@ -778,6 +812,24 @@ def _schedule_refresh(sym: str) -> None:
             _refreshing.discard(sym)
 
 
+#: A stored copy older than this, of a shape an earlier build made, is built again (served meanwhile).
+_OUTDATED_AFTER_S = 3600
+
+
+def _outdated(payload: dict, age: float) -> bool:
+    """A stored copy built before the filings were asked for what it lacks: an FMP answer of under
+    THIN_QUARTERS quarters (CHRN: 1, its 10-Qs 22), or an SEC copy with no 10-K built before the year
+    end was read from its 10-Qs (SWRD, GBC). Each is built again, once, behind the response."""
+    if age <= _OUTDATED_AFTER_S:
+        return False
+    meta = (payload or {}).get("meta") or {}
+    if meta.get("source") == SOURCE_LICENSED:
+        return _quarters(payload) < THIN_QUARTERS and not meta.get("filings_checked")
+    if meta.get("source") == SOURCE_EDGAR:
+        return not meta.get("fiscal_year_end") and "year_end_from_10q" not in meta
+    return False
+
+
 def get_statements(ticker: str) -> dict:
     """Statements for a ticker, shared across every user of the app.
 
@@ -805,7 +857,7 @@ def get_statements(ticker: str) -> dict:
         payload, age, ttl = stored
         if isinstance(payload, dict) and not payload.get("error"):
             payload.setdefault("meta", {})["age_seconds"] = int(age)
-            if age <= ttl:
+            if age <= ttl and not _outdated(payload, age):
                 # memory holds it for 12 hours at most, however long the stored copy is good
                 cache.set(ck, payload, max(60, int(min(ttl - age, _TTL))))
                 return payload

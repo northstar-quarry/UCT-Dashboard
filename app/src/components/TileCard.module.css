@@ -95,8 +95,8 @@
    fallbacks here are the THEME TOKENS those names derive from, never Graphite literals: a TileCard read anywhere else
    (the Terminal reaches it) gets the theme's own inks (terminalReachableContrast). */
 .sig {
-  background: var(--set-card, #17181b);
-  border: 1px solid var(--set-edge, #26282c);
+  background: var(--set-card, var(--bg-surface));
+  border: 1px solid var(--set-edge, var(--border));
   border-radius: 12px;
   overflow: visible;
   height: auto;
