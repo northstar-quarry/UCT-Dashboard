@@ -60,8 +60,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       } else plots.push({ ...base, ...style })
     } else if (o.type === 'area' || o.type === 'step') {
       // (2026-12-07, visual plan step 3) a shaded area under the value, or a stepped line, as the formula lane draws them
-      plots.push(o.type === 'area' ? { ...base, style: 'area', ...(o.width ? { width: o.width } : {}) }
-        : { ...base, style: 'stepline', width: o.width || 2, ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })
+      const step = { style: 'stepline', width: o.width || 2, ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) }
+      if (o.type === 'area') plots.push({ ...base, style: 'area', ...(o.width ? { width: o.width } : {}) })
+      // (2026-12-12) a step is a line drawn in steps, so it takes a colour by bar as a line does (a stop, a grade)
+      else if (o.barColor === true) plots.push({ ...base, ...step, ...packed(`${key}__color`) }, hidden(`${key}__color`, `${label} colour`))
+      else plots.push({ ...base, ...step })
     } else if (o.type === 'marker') {
       // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
       const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}

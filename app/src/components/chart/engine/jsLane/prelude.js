@@ -66,8 +66,8 @@ function __checkOutputs(outs, inputs) {
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
-    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "histogram"))) {
-      __refuse("script:output", who + ": barColor: true colours a line or a histogram bar by bar; this output is a " + t);
+    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "step" || t === "histogram"))) {
+      __refuse("script:output", who + ": barColor: true colours a line, a step or a histogram bar by bar; this output is a " + t);
     }
     if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price)) && !__levelInput(od.price, inputs)) {
       __refuse("script:output", who + ": an hline needs price: <a number>, or the name of a declared number input (price: 'level') so the line follows that setting");
@@ -566,7 +566,7 @@ function __run(IN) {
       return;
     }
     if (val !== null && typeof val === "object") {
-      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number, or declare barColor: true on a line or histogram and return { value, color }");
+      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number, or declare barColor: true on a line, step or histogram and return { value, color }");
       out[key][__i] = typeof val.value === "boolean" ? (val.value ? 1 : 0) : __num(val.value);
       out[key + "__color"][__i] = __pack(__colour(val.color, who + ".color") || __colour(od.color, who + ".color"));
       return;

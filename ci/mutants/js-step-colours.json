@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) a stepped line takes a colour by bar, as a line does.",
+ "mutants": [
+  {
+   "id": "SC-1",
+   "mutant": "the sandbox refuses a coloured step again",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "t === \"line\" || t === \"step\" || t === \"histogram\"))",
+   "to": "t === \"line\" || t === \"histogram\"))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneStepColour.test.js",
+   "expectRed": "draws the same values and colours as the line"
+  },
+  {
+   "id": "SC-2",
+   "mutant": "the step is drawn in one colour",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "else if (o.barColor === true) plots.push({ ...base, ...step,",
+   "to": "else if (false) plots.push({ ...base, ...step,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneStepColour.test.js",
+   "expectRed": "draws the same values and colours as the line"
+  }
+ ]
+}
