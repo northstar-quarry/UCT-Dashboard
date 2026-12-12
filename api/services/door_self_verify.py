@@ -232,10 +232,6 @@ UNFINISHED = ("ceiling", "error", "engine:no-answer")
 SELF_CHECK_UNFINISHED_LINE = "I couldn't test this one on your chart's bars, so check that the signals look right."
 
 
-#: the verdict of a build answered before its check was made (`kept_build`): the member is told it was not tested
-NOT_CHECKED = Verdict(skipped="ceiling")
-
-
 def unfinished(verdict: Any) -> bool:
     """Was this check meant to run, and did it not finish?"""
     return isinstance(verdict, Verdict) and not verdict.ran and verdict.skipped in UNFINISHED

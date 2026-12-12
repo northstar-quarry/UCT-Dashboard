@@ -1017,7 +1017,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
 
     def ship(answer: Any, reply: str, pine: str, held: bool = False) -> Dict[str, Any]:
         """The script the member is answered with (a new one, or the changed working script). ``held`` (`kept_build`): the
-        same answer written with no further model call and no new run on the chart's bars."""
+        same answer written with no further model call."""
         nonlocal cost_usd
         if other_read_repaired:
             trace["script"]["other_read"]["still_reads"] = (
@@ -1146,7 +1146,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             said = said_with_line(said, pine_authoring.UNCONFIRMED_LINE.format(
                 names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
         # ⭐⭐ (2026-12-07, self-verification) the script as shipped, run on the chart's own bars: one factual line
-        verdict = (verdicts.get(pine) or door_self_verify.NOT_CHECKED) if held else verified(pine)
+        verdict = verified(pine)
         trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
         checked = door_self_verify.line_for(verdict)
         if checked and checked not in said:
@@ -1164,7 +1164,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
 
     def hold(answer: Any, reply: str, pine: str) -> None:
-        kept_build.hold(lambda: kept_build.restored(trace, "script", lambda: ship(answer, reply, pine, held=True)), "pine")
+        kept_build.hold(lambda: kept_build.restored(trace, "script", lambda: ship(answer, reply, pine, held=True)), "pine",
+                        verified(pine))
 
     logged: Dict[str, int] = {}                     # (2026-12-12) the trace keys already there, for the repair log
     while attempts < MAX_SCRIPT_CALLS:
@@ -1351,7 +1352,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra(), prior=prior)
         from api.services import definition_conversation as _dct
         hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
-        if problem is None:                        # ⭐⭐ (2026-12-12) it is valid: no later call of the turn may lose it
+        if problem is None:                        # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
             hold(answer, reply, pine)
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
@@ -1425,10 +1426,6 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if (problem is None and not verify_repaired and fallback is None and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
             verdict = verified(pine)
-            if kept_build.does_not_run(verdict):
-                kept_build.let_go("pine")
-            else:
-                hold(answer, reply, pine)          # with what the run on the chart's bars showed
             # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
             found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                      + door_self_verify.missing_conditions(pine, message, (door_self_verify.chart_of(chart) or (None, None))[1]))

@@ -20,10 +20,10 @@
   },
   {
    "id": "K3",
-   "mutant": "a closed turn keeps holding",
+   "mutant": "closing the turn does nothing",
    "file": "api/services/kept_build.py",
-   "from": "    if box is None or box.get(\"closed\"):\n        return\n    try:",
-   "to": "    if box is None:\n        return\n    box.pop(\"closed\", None)\n    try:",
+   "from": "            box[\"closed\"] = True",
+   "to": "            pass",
    "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_closed_turn"
   },
   {
@@ -36,11 +36,11 @@
   },
   {
    "id": "K5",
-   "mutant": "a lane lets go of another lane's build",
+   "mutant": "a build that failed on the chart's bars replaces one that ran",
    "file": "api/services/kept_build.py",
-   "from": "            if (box.get(\"kept\") or (None, None))[1] == lane:",
-   "to": "            if True:",
-   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_newest_hold_wins"
+   "from": " or does_not_run(checked) or not enabled():",
+   "to": " or not enabled():",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_newest_build_that_ran"
   },
   {
    "id": "K6",
@@ -60,10 +60,10 @@
   },
   {
    "id": "K8",
-   "mutant": "the JavaScript lane holds nothing once its program runs",
+   "mutant": "the JavaScript lane holds nothing",
    "file": "api/services/script_js_conversation.py",
-   "from": "            if problem is None:                    # ⭐⭐ (2026-12-12) it runs: no later call of the turn may lose it",
-   "to": "            if False:",
+   "from": "                hold(answer, reply, source)\n",
+   "to": "                pass\n",
    "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_program_sent_back_for_its_reply"
   },
   {
@@ -84,19 +84,43 @@
   },
   {
    "id": "K11",
-   "mutant": "a program that fails on the chart stays held",
+   "mutant": "the JavaScript lane never says how its check went",
    "file": "api/services/script_js_conversation.py",
-   "from": "                    kept_build.let_go(\"js\")",
-   "to": "                    pass",
+   "from": "                            verified(source))\n",
+   "to": "                            None)\n",
    "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_program_that_fails_on_the_charts_bars"
   },
   {
    "id": "K12",
    "mutant": "a finished formula is never held",
    "file": "api/services/definition_conversation.py",
-   "from": "            kept_build.hold(lambda: answered(None), \"formula\")",
+   "from": "            kept_build.hold(lambda: result, \"formula\", own_run)",
    "to": "            pass",
    "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_finished_formula_outlives"
+  },
+  {
+   "id": "K13",
+   "mutant": "the switch does not turn it off",
+   "file": "api/services/kept_build.py",
+   "from": "    return os.environ.get(SWITCH, \"\").strip() != \"0\"",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_switch_turns_it_off"
+  },
+  {
+   "id": "K14",
+   "mutant": "a stand-in is held as it was, never as it is told",
+   "file": "api/services/kept_build.py",
+   "from": "            box[\"kept\"] = (dict(built), lane)\n\n\ndef close",
+   "to": "            pass\n\n\ndef close",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_stand_in_is_held_as_it_is_told"
+  },
+  {
+   "id": "K15",
+   "mutant": "the Pine lane holds nothing",
+   "file": "api/services/script_conversation.py",
+   "from": "            hold(answer, reply, pine)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_pine_script_sent_back"
   }
  ]
 }

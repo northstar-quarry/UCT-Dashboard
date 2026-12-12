@@ -1375,6 +1375,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str,
     if done.wait(ceiling):
         return box["result"]
     cancelled.set()
+    kept_build.close(kept)
     logger.error("[converse] a turn passed its %.0f s ceiling: the member was answered and their slot freed",
                  ceiling)
     return None
@@ -18005,6 +18006,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["capability_claims"] = named
         result = (without_lookback_limit(result) if lookback_limit
                   else result if stand_in else without_lane_limit(result))
+        if result.get("ok") and result.get("disposition") == "change":
+            kept_build.hold_again(result, "formula")      # (2026-12-12) the stand-in as it is now told, never as it was
     if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
         return result
     # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
@@ -19963,14 +19966,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 **({"verified": facts} if facts else {}),
             }
 
-        # ⭐⭐ (2026-12-12) a patch that passed every gate is held before the last check, a spec repair or a second indicator
-        if turn == "patch" and envelope.get("disposition") == "change":
-            kept_build.hold(lambda: answered(None), "formula")
         own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
         door_self_verify.trace_skip(trace, own_run)       # (2026-12-10) a skip is counted and traced, never silent
         result = answered(own_run)
-        if kept_build.does_not_run(own_run):
-            kept_build.let_go("formula")
+        # ⭐⭐ (2026-12-12) a checked patch that passed every gate is held before a spec repair, a second indicator or a script
+        if turn == "patch" and envelope.get("disposition") == "change":
+            kept_build.hold(lambda: result, "formula", own_run)
         # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
         # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
         # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.

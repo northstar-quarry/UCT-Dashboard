@@ -5,9 +5,10 @@ making it ran out the turn, and the member read "I ran out of time" (R04: 3 of 3
 the first program when the LANE gets to end; nothing covered a turn cut at its ceiling, nor a repair made with no
 fallback set, nor a build finished in one lane before another lane's call.
 
-* Each lane HOLDS its whole answer here the moment its build passes every gate that can refuse it (`hold`), before any
-  optional repair, second indicator or check on the chart. A later hold replaces an earlier one of the same turn.
-* A build whose run on the chart's own bars FAILED is let go (`let_go`): the member never gets one that does not run.
+* Each lane HOLDS its whole answer here once its build passed every gate that can refuse it AND its check on the chart's
+  own bars was made (`hold`), before any optional repair or second indicator. A build that failed on those bars
+  (`does_not_run`) is never held, so it never replaces one that ran either; the newest held build is the one answered.
+* A formula that stands in for what a script draws is held again once its reply says so.
 * The turn's end (`definition_conversation._bounded_turn`) asks `answer`: a turn cut at its ceiling, or one whose last
   call failed for a reason that says nothing about the build (`FAILED_GATES`), is answered with the held build. An answer
   that built something, asked something or declined stands as it is.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import os
 import threading
 from typing import Any, Callable, Dict, Mapping, Optional
 
@@ -24,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 _BOX: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar("door_kept_build", default=None)
 _LOCK = threading.Lock()
+SWITCH = "DOOR_KEEP_BUILD"
 
 #: the ends of a turn that say nothing about the build it already had: no time, no answer, a malformed LATER answer, the
 #: day's spend, the door's own error. Never a ruling on the request (an unserved symbol, data nobody holds, a decline).
@@ -39,10 +42,16 @@ def open_turn(box: Optional[Dict[str, Any]]) -> None:
     _BOX.set(box)
 
 
-def hold(make: Callable[[], Any], lane: str) -> None:
-    """Hold the whole answer ``make()`` returns. A lane's held answer is the one it would ship with no further call."""
+def enabled() -> bool:
+    """On unless `DOOR_KEEP_BUILD` is "0" (the switch back to answering a cut turn with its timeout)."""
+    return os.environ.get(SWITCH, "").strip() != "0"
+
+
+def hold(make: Callable[[], Any], lane: str, checked: Any) -> None:
+    """Hold the whole answer ``make()`` returns: the one the lane would ship with no further call. ``checked`` is the
+    build's own check on the chart's bars (`door_self_verify.Verdict`)."""
     box = _BOX.get()
-    if box is None or box.get("closed"):
+    if box is None or box.get("closed") or does_not_run(checked) or not enabled():
         return
     try:
         built = make()
@@ -54,13 +63,21 @@ def hold(make: Callable[[], Any], lane: str) -> None:
         logger.exception("[converse] a finished build could not be held (%s)", lane)
 
 
-def let_go(lane: str) -> None:
-    """This lane's held build does not run on the chart (another lane's stands)."""
+def hold_again(built: Mapping[str, Any], lane: str) -> None:
+    """The same lane's held build with its reply rewritten; nothing when that lane holds none."""
     box = _BOX.get()
+    if box is None:
+        return
+    with _LOCK:
+        if not box.get("closed") and (box.get("kept") or (None, None))[1] == lane:
+            box["kept"] = (dict(built), lane)
+
+
+def close(box: Optional[Dict[str, Any]]) -> None:
+    """The turn is over for the member: its thread may run on, and holds nothing more."""
     if box is not None:
         with _LOCK:
-            if (box.get("kept") or (None, None))[1] == lane:
-                box.pop("kept", None)
+            box["closed"] = True
 
 
 def restored(trace: Dict[str, Any], key: str, make: Callable[[], Any]) -> Any:
@@ -87,8 +104,8 @@ def answer(result: Any, box: Optional[Dict[str, Any]], trace: Optional[Dict[str,
     closed: a thread still running past the ceiling holds nothing more."""
     if box is None:
         return result
+    close(box)
     with _LOCK:
-        box["closed"] = True
         kept = box.get("kept")
     failed = result is None or (isinstance(result, Mapping) and not result.get("ok")
                                 and result.get("gate") in FAILED_GATES)
