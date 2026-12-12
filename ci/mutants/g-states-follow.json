@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) states are judged on the longer history; a look-ahead finding is not repeated for a hidden helper.",
+ "mutants": [
+  {
+   "id": "SF-1",
+   "mutant": "the short year's state finding is said",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return [f for f in findings if f.code != \"state-stuck\"] + [f for f in (again or []) if f.code == \"state-stuck\"]",
+   "to": "    return list(findings)",
+   "rail": "python -m pytest tests/test_door_verify_state_stuck.py -q -p no:cacheprovider -k \"test_THE_RULE\"",
+   "expectRed": "test_THE_RULE"
+  },
+  {
+   "id": "SF-2",
+   "mutant": "a plotted number is judged as a state",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if spec.get(\"type\") not in STATE_COLOUR_TYPES or spec.get(\"hidden\"):\n            continue\n        coloured",
+   "to": "        if spec.get(\"hidden\"):\n            continue\n        coloured",
+   "rail": "python -m pytest tests/test_door_verify_state_stuck.py -q -p no:cacheprovider -k \"test_THE_UNPROVEN_RULES\"",
+   "expectRed": "test_THE_UNPROVEN_RULES"
+  },
+  {
+   "id": "SF-3",
+   "mutant": "a hidden helper repeats the drawn line's look-ahead",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return drawn or hidden\n",
+   "to": "    return drawn + hidden\n",
+   "rail": "python -m pytest tests/test_door_verify_state_stuck.py -q -p no:cacheprovider -k \"test_A_HIDDEN_HELPER\"",
+   "expectRed": "test_A_HIDDEN_HELPER"
+  },
+  {
+   "id": "SF-4",
+   "mutant": "a hidden output's own look-ahead is lost",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return drawn or hidden\n",
+   "to": "    return drawn\n",
+   "rail": "python -m pytest tests/test_door_verify_state_stuck.py -q -p no:cacheprovider -k \"test_CONTROL_a_hidden_output\"",
+   "expectRed": "test_CONTROL_a_hidden_output"
+  }
+ ]
+}
