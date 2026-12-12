@@ -23,8 +23,11 @@ export function sortRows(rows, def, entries) {
   const owners = inputOwners(def)
   const by = new Map(entries.map((e) => [e.id, { ...e, rows: [], more: [] }]))
   const shared = []
+  const marks = entries.filter((e) => e.sample && e.sample.kind === 'marker')
   for (const row of flat(rows)) {
-    const own = ownerOf(row.props['data-field'], def, owners)
+    // one size for every marker: its marker's own when there is one
+    const own = row.props['data-field'] === '__dotSize__' && marks.length === 1 ? { entry: marks[0].id, label: 'Size' }
+      : ownerOf(row.props['data-field'], def, owners)
     const entry = own && by.get(own.entry)
     if (!entry || (own.shown && !entry.onShown)) { shared.push(row); continue }
     if (own.shown) continue                                  // the entry's eye is this switch

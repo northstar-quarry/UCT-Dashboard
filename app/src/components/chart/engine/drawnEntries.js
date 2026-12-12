@@ -31,8 +31,8 @@ export function inputOwners(def) {
 const WORDS = Object.freeze({ style: 'Style', lineStyle: 'Line style', lineWidth: 'Width', opacity: 'Opacity', precision: 'Decimals',
   valueFormat: 'Number format', markerShape: 'Shape', markerPosition: 'Where', markerText: 'Text', sign: 'Above zero',
   signdn: 'Below zero', tableShown: 'Shown', tablePlace: 'Position' })
-const REF_WORDS = Object.freeze({ color: 'Colour', width: 'Width', lineWidth: 'Width', lineStyle: 'Line style', opacity: 'Opacity',
-  upColor: 'Up colour', downColor: 'Down colour', bodyUp: 'Up colour', bodyDown: 'Down colour' })
+const REF_WORDS = Object.freeze({ color: 'Color', width: 'Width', lineWidth: 'Width', lineStyle: 'Line style', opacity: 'Opacity',
+  upColor: 'Up color', downColor: 'Down color', bodyUp: 'Up color', bodyDown: 'Down color' })
 /** Rarely changed: behind "More" in the entry. */
 const MORE = new Set(['precision', 'valueFormat'])
 

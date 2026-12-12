@@ -305,6 +305,7 @@ describe('THE EDITOR IS SIZED TO ITS VALUES, and the empty state says what is on
 
     // ⛔ EVERY FIELD IS A DIRECT CHILD OF ITS SECTION, in declaration order — no
     // wrapper between the section and the row, which is what a pairing layer was.
+    // (layout A, 2026-12-12) except in "What it draws", where a row sits in the entry of the line it belongs to.
     for (const section of ['core', 'appearance']) {
       const sec = inspector().querySelector(`[data-section="${section}"]`)
       // ⭐ UCT Signature: a section is a label over ONE card, and every field is a direct child
@@ -312,7 +313,7 @@ describe('THE EDITOR IS SIZED TO ITS VALUES, and the empty state says what is on
       const card = sec.querySelector('[class*="card"]')
       for (const f of sec.querySelectorAll('[data-field]')) {
         expect(f.parentElement, `${f.getAttribute('data-field')} is nested in a row wrapper`)
-          .toBe(card)
+          .toBe(section === 'core' ? card : f.closest('[role="group"]'))
       }
     }
   })
@@ -932,13 +933,13 @@ describe('ONE MEMBER-FACING MOVING AVERAGE, over two persistence implementations
     const { cs } = withMA(base(), 'close')
     show(cs); openTab()
     // "Pin to scale" (2026-11-26): an average on price has TradingView's Same as price / No scale choice.
-    const CORE = ['Source', 'Period', 'Type', 'Pane', 'Pin to scale', 'Timeframe', 'Timeframes']
+    const CORE = ['Source', 'Period', 'Type', 'Pane', 'Pin to scale', 'Timeframe', 'Show on']
 
     select(/^EMA 9$/)
     expect(coreOf().map((r) => r.split(' = ')[0])).toEqual(CORE)
     expect(coreOf()).toEqual(expect.arrayContaining(['Period = 9', 'Type = EMA', 'Timeframe = Chart']))
     // ⭐ Visibility ("Show on · Timeframes") is read with the other behavioural rows.
-    expect(coreOf()).toContain('Timeframes = All timeframes')
+    expect(coreOf()).toContain('Show on = All timeframes')
     expect(inspector().querySelector('[data-section="visibility"]')).toBeNull()
 
     select(/^SMA 50$/)
@@ -951,7 +952,7 @@ describe('ONE MEMBER-FACING MOVING AVERAGE, over two persistence implementations
     select(/^EMA 9$/)
     expect(labelsOf('appearance'), 'the default and added averages show different Appearance')
       .toEqual(look)
-    expect(look).toEqual(['Color', 'Draw above candles', 'Line style', 'Line width', 'Plot style'])
+    expect(look).toEqual(['Color', 'Draw above candles', 'Line style', 'Width', 'Style'])
   })
 
   it('⭐ ONE VOCABULARY FOR THE TYPE — never `Exponential` beside `EMA`', () => {
@@ -1030,7 +1031,7 @@ describe('ONE MEMBER-FACING MOVING AVERAGE, over two persistence implementations
     }
     select(/^EMA 9$/)
     expect(labelsOf('core')).not.toContain('Offset')
-    expect(labelsOf('appearance')).toContain('Line width')
+    expect(labelsOf('appearance')).toContain('Width')
   })
 
   it('⭐ THE AVERAGE APPEARANCE — Overlap, Line style, Line width — on every average, and it writes', () => {
@@ -1042,7 +1043,7 @@ describe('ONE MEMBER-FACING MOVING AVERAGE, over two persistence implementations
     show(cs, seen); openTab()
     select(/^EMA 9$/)
     expect(labelsOf('appearance')).toEqual(expect.arrayContaining(
-      ['Color', 'Draw above candles', 'Line style', 'Line width']))   // UCT Signature wording
+      ['Color', 'Draw above candles', 'Line style', 'Width']))   // UCT Signature wording
 
     fireEvent.change(inspector().querySelector('[data-field="lineWidth"] select'), { target: { value: '3' } })
     const ema9 = seen.cs.indicatorInstances.find((i) => i.instanceId === 'ovl:0')
