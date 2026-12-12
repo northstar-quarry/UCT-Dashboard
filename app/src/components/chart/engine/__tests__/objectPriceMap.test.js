@@ -5,6 +5,8 @@ import { toRenderState } from '../objectRenderState.js'
 import { buildRuntimeIr } from '../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../runtime/lowerIr.js'
 import { execute } from '../runtime/vm.js'
+import { upgradeKindOf } from '../../builder/memberPane/savedScriptUpgrade.js'
+import { SCRIPT_ENGINE_VERSION, withEngineStamp } from '../scriptEngineVersion.js'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition.js'
 
 const pane = (i) => ({ i, paneIndex: () => i })
@@ -45,6 +47,7 @@ describe('what asked for the price chart goes there', () => {
   })
   it('a strategy\'s trade marks stand on the price chart; a state with neither is handed back as it is', () => {
     const [own, over] = splitOverlay({ ...state, tradeMarkers: [{ id: 'm' }] }); expect([own.tradeMarkers.length, over.tradeMarkers.length]).toEqual([0, 1])
+    const [, only] = splitOverlay({ lines: [{ id: 1 }], labels: [], boxes: [], tradeMarkers: [{ id: 'm' }] }); expect(only.tradeMarkers).toHaveLength(1)
     const plain = { lines: [{ id: 1 }], labels: [], boxes: [], fills: [], tables: [], tradeMarkers: [] }
     expect(splitOverlay(plain)[0]).toBe(plain); expect(splitOverlay(plain)[1]).toBeNull()
   })
@@ -61,6 +64,13 @@ describe('what asked for the price chart goes there', () => {
     const of = (more) => { const s = toRenderState(live(more), { bars, tf: 'D' }); return [s.lines, s.labels, s.boxes].flat().map((o) => o.overlay) }
     expect(of({ force_overlay: true })).toEqual([true, true, true]); expect(of({})).toEqual([undefined, undefined, undefined])
   })
+  it('a script saved before this is translated again, and its drawing keeps the price chart', () => {
+    const source = '//@version=6\nindicator("t")\nr = ta.rsi(close,14)\nplot(r)\nif ta.crossunder(r, 40)\n    label.new(bar_index, low, "L", force_overlay=true)\n'
+    const now = memberPaneDefinition({ source, id: 'u_000000000001', name: 'x' }).definition
+    const row = (v) => ({ def_id: 'u_000000000001', version: 3, pine_source: source, definition: withEngineStamp(now, v) })
+    expect(upgradeKindOf(row(105))).toBe('retranslate'); expect(upgradeKindOf(row(SCRIPT_ENGINE_VERSION))).not.toBe('retranslate')
+    expect(SCRIPT_ENGINE_VERSION).toBeGreaterThan(105); expect(now.objects.ops[0].props.force_overlay).toEqual({ v: 'const', value: true })
+  })
   it('…and the run-in-full lane carries it, named or in its place, true only', () => {
     const bars = [1, 2, 3].map((t) => ({ t: t * 86400, o: 1, h: 2, l: 1, c: 2, v: 1 }))
     const run = (body) => {
@@ -75,34 +85,27 @@ describe('what asked for the price chart goes there', () => {
   })
 })
 
-describe('what cannot reach the pane is not painted, and the count says what does', () => {
+describe('the count says what stands in the pane, and nothing is painted outside it', () => {
   const band = { top: 100, height: 50 }
   const paint = (state, b = band) => {
     const calls = []; const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? (t) => ({ width: 6 * t.length }) : (...a) => calls.push([k, ...a])), set: () => true })
     const r = paintObjects(ctx, { boxes: [], lines: [], labels: [], fills: [], tables: [], ...state }, { timeToX: (t) => t, priceToY: (p) => p, width: 400, height: 300, rightInset: 50, ...(b ? { band: b } : {}) })
-    return { r, n: (k) => calls.filter((c) => c[0] === k), calls }
+    return { r, n: (k) => calls.filter((c) => c[0] === k) }
   }
-  const line = (id, x1, y1, x2, y2, more) => ({ id, x1, y1, x2, y2, color: '#fff', width: 1, ...more })
-  it('a line in the pane is painted, one above it or left of the plot is not, and all three are drawn', () => {
-    const { r, n } = paint({ lines: [line(1, 10, 120, 90, 130), line(2, 10, 5, 90, 8), line(3, -900, 120, -800, 130), line(4, 10, -400, 90, 900)] })
-    expect(n('moveTo')).toHaveLength(2); expect(r.drawn.line).toBe(4); expect(r.inPane).toEqual({ time: 3, pane: 2 })
-  })
-  it('a label whose body reaches in from outside is painted', () => {
-    const label = (id, x, y) => ({ id, x, y, yloc: 'price', text: 'a long enough word', style: 'label_left', color: '#123456', size: 'normal' })
-    const { r, n } = paint({ labels: [label(1, -30, 120), label(2, -3000, 120), label(3, 50, 120), label(4, 50, 4000)] })
-    expect(n('fillText')).toHaveLength(2); expect(r.drawn.label).toBe(4); expect(r.inPane).toEqual({ time: 2, pane: 1 })
-  })
-  it('a box over the whole pane is painted though no corner is in it; one under it is not', () => {
+  const line = (id, x1, y1, x2, y2) => ({ id, x1, y1, x2, y2, color: '#fff', width: 1 })
+  it('of the drawings whose time is in view, how many reach the pane: lines, labels, and a box over the whole of it', () => {
+    expect(paint({ lines: [line(1, 10, 120, 90, 130), line(2, 10, 5, 90, 8), line(3, -900, 120, -800, 130), line(4, 10, -400, 90, 900)] }).r.inPane).toEqual({ time: 3, pane: 2 })
+    const label = (id, x, y) => ({ id, x, y, yloc: 'price', text: 'a', style: 'label_left', color: '#123456', size: 'normal' })
+    expect(paint({ labels: [label(1, -30, 120), label(2, 50, 120), label(3, 50, 4000)] }).r.inPane).toEqual({ time: 2, pane: 1 })
     const box = (id, top, bottom) => ({ id, left: 10, right: 60, top, bottom, bgcolor: '#123456', border_color: '#fff', border_width: 1 })
-    const { r, n } = paint({ boxes: [box(1, 0, 300), box(2, 200, 290)] })
-    expect(n('fillRect')).toHaveLength(1); expect(r.inPane).toEqual({ time: 2, pane: 1 })
+    expect(paint({ boxes: [box(1, 0, 300), box(2, 200, 290)] }).r.inPane).toEqual({ time: 2, pane: 1 })
   })
   it('everything is clipped to the pane, and a label with no price sits inside it', () => {
     const { n } = paint({ labels: [{ id: 1, x: 20, y: null, yloc: 'abovebar', text: 'x', style: 'none', size: 'small' }] })
     expect(n('rect')[0]).toEqual(['rect', 0, 100, 350, 50]); const y = n('fillText')[0][3]; expect(y).toBeGreaterThan(80); expect(y).toBeLessThan(115)
   })
-  it('a host that names no pane is painted whole, with no count', () => {
-    const { r, n } = paint({ lines: [line(1, 10, 5, 90, 8), line(2, -900, 120, -800, 130)] }, null)
-    expect(n('moveTo')).toHaveLength(2); expect(r.inPane).toBeUndefined()
+  it('a host that names no pane gets the whole plot and no count', () => {
+    const { r, n } = paint({ lines: [line(1, 10, 5, 90, 8)] }, null)
+    expect(n('rect')[0]).toEqual(['rect', 0, 0, 350, 300]); expect(r.inPane).toBeUndefined()
   })
 })

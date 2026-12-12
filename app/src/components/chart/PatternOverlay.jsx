@@ -64,7 +64,7 @@
 import { useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { BoardVisibilityContext, forwardWhileShown } from './boardVisibility'
 import { flushSync } from 'react-dom'
-import { createScaleWatch } from './engine/objectScaleWatch.js'
+import { createScaleWatch } from './priceScaleWatch.js'
 import TrendlinePair from './patternShapes/TrendlinePair'
 import Neckline from './patternShapes/Neckline'
 import CupCurve from './patternShapes/CupCurve'
@@ -709,7 +709,7 @@ export default function PatternOverlay({
     }
   }, [chart, containerRef, forceRedraw, measure, boardVisibility])
 
-  // …and when only the price scale moved: a drawing stands at its price (`engine/objectScaleWatch.js`)
+  // …and when only the price scale moved: a drawing stands at its price (`priceScaleWatch.js`)
   useEffect(() => {
     if (!chart || !series) return undefined
     const watch = createScaleWatch(() => {

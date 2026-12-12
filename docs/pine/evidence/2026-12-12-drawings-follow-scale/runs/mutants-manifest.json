@@ -4,58 +4,58 @@
   {
    "id": "SW-1",
    "mutant": "the scale is never looked at",
-   "file": "app/src/components/chart/engine/objectScaleWatch.js",
+   "file": "app/src/components/chart/priceScaleWatch.js",
    "from": "if (key === mine.key) return",
    "to": "return",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-2",
    "mutant": "every chart paint repaints the drawings",
-   "file": "app/src/components/chart/engine/objectScaleWatch.js",
+   "file": "app/src/components/chart/priceScaleWatch.js",
    "from": "if (key === mine.key) return",
    "to": "",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-3",
    "mutant": "only the top of the scale is read",
-   "file": "app/src/components/chart/engine/objectScaleWatch.js",
+   "file": "app/src/components/chart/priceScaleWatch.js",
    "from": "|${s.coordinateToPrice(200)}",
    "to": "",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-4",
    "mutant": "a paint just made is owed again",
-   "file": "app/src/components/chart/engine/objectScaleWatch.js",
+   "file": "app/src/components/chart/priceScaleWatch.js",
    "from": "if (at && at.series === series) { at.key = keyOf(series); return }",
    "to": "if (at && at.series === series) return",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-5",
    "mutant": "the old series keeps its watcher",
-   "file": "app/src/components/chart/engine/objectScaleWatch.js",
+   "file": "app/src/components/chart/priceScaleWatch.js",
    "from": "      drop()\n      const mine",
    "to": "      at = null\n      const mine",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-6",
    "mutant": "two moves in one chart paint paint twice",
-   "file": "app/src/components/chart/engine/objectScaleWatch.js",
+   "file": "app/src/components/chart/priceScaleWatch.js",
    "from": "if (owed) return\n",
    "to": "",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-7",
    "mutant": "a stopped watcher still calls",
-   "file": "app/src/components/chart/engine/objectScaleWatch.js",
+   "file": "app/src/components/chart/priceScaleWatch.js",
    "from": "if (at) onMoved()",
    "to": "onMoved()",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-8",
@@ -63,7 +63,7 @@
    "file": "app/src/components/chart/engine/objectLayer.js",
    "from": "try { host.onClear() }",
    "to": "try { noop() }",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-9",
@@ -71,7 +71,7 @@
    "file": "app/src/components/chart/engine/objectLayer.js",
    "from": "if (frame) cancel(frame)\n      draw()",
    "to": "draw()",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-11",
@@ -79,7 +79,7 @@
    "file": "app/src/components/chart/engine/objectLayer.js",
    "from": "if (!state) { wipe(); return }",
    "to": "if (!state) return",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectScaleWatch.test.js"
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
   },
   {
    "id": "SW-12",

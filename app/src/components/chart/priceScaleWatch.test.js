@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createScaleWatch } from '../objectScaleWatch.js'
-import { createObjectLayer } from '../objectLayer.js'
+import { createScaleWatch } from './priceScaleWatch.js'
+import { createObjectLayer } from './engine/objectLayer.js'
 
 /** A series whose chart paints its primitives, as the library does. */
 const seriesAt = (top) => {
@@ -77,7 +77,7 @@ describe('a drawing follows the price scale', () => {
       mapping: () => ({ timeToX: (t) => t, priceToY: (p) => 200 + p, band: { top: 200, height: 80 }, over: { priceToY: (p) => p, band: { top: 0, height: 190 } }, width: 400, height: 300 }) })
     const line = (id, x1, more) => ({ id, x1, x2: x1 + 5, y1: 10, y2: 12, color: '#fff', width: 1, ...more })
     layer.set({ lines: [line(1, -500), line(2, 20), line(3, 40, { overlay: true })], labels: [], boxes: [], fills: [], polylines: [], tables: [] }, 'a'); next()
-    expect(at).toEqual([[20, 210], [40, 10]])
+    expect(at).toEqual([[-500, 210], [20, 210], [40, 10]])
     const canvas = box.querySelector('canvas'); expect(canvas.getAttribute('data-uct-objects-in-pane')).toBe('2/2')
     expect(layer.stats().drawn.line).toBe(3); expect(JSON.parse(canvas.getAttribute('data-uct-objects-probe')).rawX).toBe(40)
   })
