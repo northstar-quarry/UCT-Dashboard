@@ -807,6 +807,9 @@ def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trac
         trace["scope"] = ("undeclared" if edit_scope.declared_of(answer) is None else [f["part"] for f in past])
     if past:
         said = said_with_line(said, edit_scope.shipped_line(past), cap)
+    marks = edit_scope.marks_past_the_cap(prior.get("source"), new, lane) if message is not None else []
+    if marks:                                           # (never told as done) a "last N" the marks still run past
+        said = said_with_line(said, edit_scope.unlimited_marks_line(marks, new, lane), cap)
     kept, total = kept_lines(prior.get("source"), new)
     if not total:
         return str(said or "")

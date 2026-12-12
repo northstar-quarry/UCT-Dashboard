@@ -111,6 +111,7 @@ def test_a_change_a_check_required_may_say_so_only_after_a_check_sent_it_back():
 #: canary A0 multi_part-027, cut to what matters: the label list is capped, the marker is a per-bar output
 CAPPED = """indicator({
   name: 'Earnings gap', pane: 'price', inputs: { maxLab: { type: 'int', default: 40, label: 'Max labels' } },
+  data: ['EV-FRD-D0'],
   outputs: { gap: { type: 'value', label: 'Gap' }, er: { type: 'marker', label: 'Earnings bar', color: '#f0b90b' } },
   compute(bar) {
     const isEr = bar.data('EV-FRD-D0') === 0
@@ -149,6 +150,17 @@ def test_THE_FINDING_a_last_N_edit_that_leaves_the_marks_is_found(lane_, src, ol
     # CONTROL: an edit to anything but the limit, and a build with no marks, say nothing
     assert es.marks_past_the_cap(src, src.replace("'Gap'", "'Jump'").replace('"Gap"', '"Jump"'), lane_) == []
     assert es.marks_past_the_cap(after, after, lane_) == []
+
+
+def test_at_the_door_a_limit_the_marks_still_run_past_is_said_never_claimed_done(conv, clean_env, model, lane):
+    after = CAPPED.replace("default: 40", "default: 4")
+    said = [_answers(writes_js(after, reply="Only the last 4 earnings labels are kept."), [_d("maxLab", "logic", "the last 4")])
+            for _ in range(4)]
+    client = model(said)
+    r = conv.converse("only show the last 4 earnings", user_id="u1", view=empty_view(0), chart=CHART, admin=True,
+                      accepts=ACCEPTS_JS, script={"lane": "js", "source": CAPPED, "name": "Earnings gap"})
+    assert r["ok"] is True and "`er` still marks every one" in str(client.calls[1]["messages"][-1]), r
+    assert 'The limit does not reach "Earnings bar": every older one is still marked.' in r["reply"]
 
 
 def test_CONTROL_a_limit_edit_with_the_marks_in_it_says_nothing():

@@ -105,8 +105,8 @@
    "id": "SD-12",
    "mutant": "a last-N edit that leaves the marks is never sent back",
    "file": "api/services/script_conversation.py",
-   "from": "    if marks:",
-   "to": "    if False:",
+   "from": "    if marks:\n        return edit_scope.cap_repair_text(marks, message)",
+   "to": "    if False:\n        return edit_scope.cap_repair_text(marks, message)",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"last_N_edit\"",
    "expectRed": "test_THE_FINDING_a_last_N_edit_that_leaves_the_marks_is_found"
   },
@@ -145,6 +145,15 @@
    "to": "_PUT_BACK = frozenset(OP_KIND)",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"never_put_back\"",
    "expectRed": "test_CONTROL_what_is_never_put_back"
+  },
+  {
+   "id": "SD-17",
+   "mutant": "marks still past the limit ship with nothing said",
+   "file": "api/services/script_conversation.py",
+   "from": "    if marks:                                           # (never told as done) a \"last N\" the marks still run past",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"never_claimed_done\"",
+   "expectRed": "test_at_the_door_a_limit_the_marks_still_run_past_is_said_never_claimed_done"
   }
  ]
 }

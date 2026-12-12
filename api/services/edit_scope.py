@@ -362,6 +362,15 @@ def marks_past_the_cap(before: Any, after: Any, lane: str) -> List[str]:
         return []
 
 
+def unlimited_marks_line(marks: List[str], after: Any, lane: str) -> str:
+    """What the member is told when the edit ships with `marks_past_the_cap`: by each mark's own label."""
+    parts, names = parts_of(after, lane), []
+    for m in marks[:MAX_SAID]:
+        label = re.search(r"\blabel : ([\"'`])(.*?)\1", (parts.get(m) or {}).get("text") or "")
+        names.append(f"\"{label.group(2) if label else m}\"")
+    return f"The limit does not reach {' and '.join(names)}: every older one is still marked."
+
+
 def cap_repair_text(marks: List[str], message: Any) -> str:
     """What the one repair call is told of `marks_past_the_cap`."""
     names = ", ".join(f"`{m}`" for m in marks[:4])
