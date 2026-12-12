@@ -63,7 +63,8 @@ def test_a_change_turn_is_recorded_as_shape_with_no_words(store, conv, model):
 
 
 def test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words(store, conv, model):
-    e = env(0, [], disposition="unsupported", reply=f"Tables are not drawable. {SECRET}")
+    # a TRUE limit: tables are drawn now, so "Tables are not drawable" is a false one and costs the turn a repair
+    e = env(0, [], disposition="unsupported", reply=f"I could not build that one. {SECRET}")
     model([emits(e)])
     conv.converse(f"Build me an earnings table in the bottom right {SECRET}", user_id="u1",
                   view=empty_view(0), admin=True)

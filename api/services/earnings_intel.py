@@ -95,7 +95,7 @@ _log = logging.getLogger(__name__)
 # period (they landed one quarter early: MMC, BK, SNDK, COST printed one quarter twice);
 # a feed that reports in another currency than its estimates (TSM: USD history, TWD
 # consensus) is scaled; growth never crosses EPS bases; four forward quarters.
-_KIND = "earnings_intel_v17"
+_KIND = "earnings_intel_v18"
 _STALE_MAX = 45 * 86400
 # A build that came back without its quarterly series is held only this
 # long, and never written to disk, so a transient provider failure costs
@@ -1146,6 +1146,7 @@ def _build(sym: str) -> dict:
         try:
             from api.services import earnings_sec
             earnings_sec.mark(sym, quarters)
+            earnings_sec.mark_eps(sym, quarters)
             earnings_sec.rounded_from_year(ordered, annual.get("reported"))
         except Exception as e:  # noqa: BLE001 -- a check is an extra
             _log.debug("SEC check failed for %s: %s", sym, e)
@@ -1259,6 +1260,7 @@ def _build(sym: str) -> dict:
             "retrieved_at": time.time(),
             "sales_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("sales_checked")),
             "eps_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("eps_checked") or q.get("eps_gaap_checked")),
+            "eps_filed_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("eps_filed_checked")),
             "quarters_returned": len(quarters),
             "quarters_available": len(merged),
             "fiscal_calendar": cal_desc,

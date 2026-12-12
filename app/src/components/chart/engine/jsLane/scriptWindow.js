@@ -1,0 +1,77 @@
+// app/src/components/chart/engine/jsLane/scriptWindow.js
+//
+// ⭐⭐ (2026-12-12, lane V) A LONG CHART RUNS A JAVASCRIPT INDICATOR ON ITS NEWEST BARS, AND SAYS WHERE IT STARTS.
+//
+// The sandbox reads at most `SCRIPT_WINDOW_BARS` bars a run, and the chart handed it every bar it held: a daily chart of a
+// stock listed 20 years ago (AAPL: 11,588 bars) or a deep intraday chart was refused WHOLE (`script:too-many-bars`), so an
+// indicator drawn on the first 600 bars disappeared when the older bars landed. Now the run takes the newest bars it may
+// read, its columns and drawings are put back on the candles they were computed for, and the chart says where they start.
+// ⭐ THE VALUES HOLD STILL WHILE OLDER BARS LOAD: past the window the newest bars are the same bars, so the same run
+// answers (`scriptColumns.js`'s memo is keyed on the bars' content).
+// ⛔ NEVER SILENT: every answer that left bars out carries its note (`scriptWindowNoteOf`).
+// (This module imports no sandbox: it is in the registry's graph, which a worker built as one file also imports.)
+import { columnErrors, withColumnErrors } from '../astColumns.js'
+import { runtimeObjectsOf, withRuntimeObjects } from '../runtime/runtimeObjects.js'
+
+/** The most bars one run reads (`jsSandbox.js::MAX_BARS` and `script_server_lane.MAX_BARS` are the same number). */
+export const SCRIPT_WINDOW_BARS = 5000
+export const SCRIPT_WINDOW_CODE = 'script:newest-bars'
+const NOTE_KEY = '__scriptWindowNote'
+
+const _slices = new WeakMap()      // bars array -> its newest SCRIPT_WINDOW_BARS (one array per chart array: memos key on it)
+/** The bars a run reads: all of them, or the newest `SCRIPT_WINDOW_BARS`. */
+export function scriptWindowOf(bars) {
+  if (bars.length <= SCRIPT_WINDOW_BARS) return bars
+  let s = _slices.get(bars)
+  if (!s || s[s.length - 1] !== bars[bars.length - 1]) { s = bars.slice(-SCRIPT_WINDOW_BARS); _slices.set(bars, s) }
+  return s
+}
+
+/** A bar's day as a member reads it ("Jan 3, 2007"): a D/W/M bar's own date, an intraday bar's New York day. */
+export function barDayText(t) {
+  const iso = typeof t === 'string' ? Date.parse(t.slice(0, 10)) : null
+  const ms = iso !== null ? iso : (t < 1e11 ? t * 1000 : t)
+  if (!Number.isFinite(ms)) return null
+  return new Intl.DateTimeFormat('en-US', { timeZone: iso !== null ? 'UTC' : 'America/New_York', year: 'numeric', month: 'short', day: 'numeric' }).format(ms)
+}
+
+export function scriptWindowSentence(t) {
+  const day = barDayText(t)
+  return `This JavaScript indicator is calculated from ${day || 'a later bar'}: the newest ${SCRIPT_WINDOW_BARS.toLocaleString('en-US')} bars on this chart. `
+    + 'Nothing is drawn before that, and a running total or count starts there.'
+}
+
+const BAR_KEYS = Object.freeze({ label: ['x'], box: ['left', 'right'], line: ['x1', 'x2'] })
+function shifted(payload, by) {
+  return { ...payload, live: payload.live.map((o) => {
+    const props = { ...o.props }
+    for (const k of BAR_KEYS[o.family] || []) if (typeof props[k] === 'number') props[k] += by
+    return { ...o, props, createdBar: typeof o.createdBar === 'number' ? o.createdBar + by : o.createdBar }
+  }) }
+}
+
+const _widened = new WeakMap()     // a run's columns -> the last chart they were put back on
+/** A run's answer over `win` (the newest bars of `bars`) put back on `bars`: each value on the candle it was computed for,
+ *  nothing before the window, drawings moved by the same count. An answer with no column (computing, refused) is itself. */
+export function onChartBars(cols, win, bars) {
+  const by = bars.length - win.length
+  const drawn = runtimeObjectsOf(cols)
+  if (by <= 0 || (!Object.keys(cols).length && !drawn)) return cols
+  const hit = _widened.get(cols)
+  if (hit && hit.by === by && hit.first === win[0]) return hit.out
+  let out = {}
+  for (const [k, col] of Object.entries(cols)) {
+    const wide = new Float64Array(bars.length).fill(NaN)
+    wide.set(col, by)
+    out[k] = wide
+  }
+  const errs = columnErrors(cols)
+  if (Object.keys(errs).length) out = withColumnErrors(out, { ...errs })
+  if (drawn) withRuntimeObjects(out, shifted(drawn, by))
+  Object.defineProperty(out, NOTE_KEY, { value: { code: SCRIPT_WINDOW_CODE, reason: scriptWindowSentence(win[0].t) }, enumerable: false })
+  _widened.set(cols, { by, first: win[0], out })
+  return out
+}
+
+/** The note an answer over the newest bars carries (`{code, reason}`), or null. */
+export const scriptWindowNoteOf = (cols) => (cols && cols[NOTE_KEY]) || null
