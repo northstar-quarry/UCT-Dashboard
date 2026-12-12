@@ -1740,10 +1740,43 @@ export const BARSTATE_MODES = Object.freeze([BARSTATE_MODE_CALENDAR, BARSTATE_MO
  */
 export const DAILY_SESSION_OPEN_ET_MINUTE = 9 * 60 + 30
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
-export function barOpenInstant(t, tf) {
-  if (typeof t === 'number') return Number.isFinite(t) && t >= VWAP_MIN_INSTANT ? t : null
-  if ((tf !== 'D' && tf !== 'W' && tf !== 'M') || typeof t !== 'string') return null
-  const m = ISO_DATE_RE.exec(t)
+
+/** ⭐⭐ (2026-12-12) THE ONE RULE FOR WHAT A DAILY, WEEKLY OR MONTHLY BAR'S DATE IS: its ISO date (`'YYYY-MM-DD'`, what every
+ *  source but one serves), or, for a bar stamped at MIDNIGHT UTC exactly, that UTC date — how `api/index_bars.py` keys a
+ *  cash index's daily, weekly and monthly bars. Null for any other `t` (an instant, read as itself) and on every intraday
+ *  chart, where 00:00 UTC is a real 19:00 / 20:00 New York bar.
+ *  ⚰️ SPX, NDX, VIX: the number passed as an INSTANT and was read in New York, the evening BEFORE, so on an index's own
+ *  daily chart a Friday bar answered `dayofweek` Thursday, `year` turned a bar late and `hour` said 19 — in formulas, Pine
+ *  scripts and the alerts on both — and a history reaching before 1990 blanked every date field (the number floor).
+ *  ⛔ A `YYYYMMDD` int read as seconds is never one of these: a multiple of 86,400 ends in 00, and no day is 00.
+ *  `ast/interpret.js::barDays` reads the same dates for a weekly or monthly read (rail: `dailyBarDate.test.js`). Python
+ *  twin: `indicator_compute.bar_date_key`. */
+export function barDateKey(t, tf) {
+  if (tf !== 'D' && tf !== 'W' && tf !== 'M') return null
+  if (typeof t === 'string') return ISO_DATE_RE.test(t) ? t : null
+  if (typeof t !== 'number' || !Number.isInteger(t) || t % 86400 !== 0) return null
+  const d = new Date(t * 1000)
+  return Number.isFinite(d.getTime()) && d.getUTCFullYear() >= 1000 && d.getUTCFullYear() <= 9999 ? d.toISOString().slice(0, 10) : null
+}
+
+/** ⛔ …EXCEPT IN A MARKET THAT TRADES EVERY DAY, whose daily bar really opens at 00:00 UTC (TradingView's BITSTAMP:BTCUSD,
+ *  captured): a daily series holding a weekend bar at midnight UTC keeps its instants. Our own crypto bars carry dates
+ *  (`api/crypto_bars.py`), so this reads a series from elsewhere. An index has no weekend bar. */
+export function keepsMidnightInstants(bars, tf) {
+  if (tf !== 'D' || !Array.isArray(bars)) return false
+  for (let i = 0; i < bars.length; i++) {
+    const t = bars[i] ? bars[i].t : undefined
+    if (typeof t !== 'number' || t % 86400 !== 0) return false
+    const dow = new Date(t * 1000).getUTCDay()
+    if (dow === 0 || dow === 6) return true
+  }
+  return false
+}
+
+export function barOpenInstant(t, tf, midnightInstants = false) {
+  const key = midnightInstants && typeof t === 'number' ? null : barDateKey(t, tf)
+  if (key === null) return typeof t === 'number' && Number.isFinite(t) && t >= VWAP_MIN_INSTANT ? t : null
+  const m = ISO_DATE_RE.exec(key)
   if (!m) return null
   const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3])
   const back = new Date(Date.UTC(y, mo - 1, d))
@@ -1792,8 +1825,9 @@ const CLOCK_FIRST_STANDARD_DAY = 18831119
 export function barOpenInstants(bars, tf) {
   const length = bars && bars.length ? bars.length : 0
   const opens = new Float64Array(length)
+  const instants = keepsMidnightInstants(bars, tf)
   for (let i = 0; i < length; i++) {
-    const t = barOpenInstant(bars[i] ? bars[i].t : undefined, tf)
+    const t = barOpenInstant(bars[i] ? bars[i].t : undefined, tf, instants)
     if (t === null) return null
     opens[i] = t
   }
@@ -1893,8 +1927,9 @@ export function computePeriodCalendar(bars, tf) {
     }
     return hit
   }
+  const instants = keepsMidnightInstants(bars, tf)
   for (let i = 0; i < length; i++) {
-    const t = barOpenInstant(bars[i] ? bars[i].t : undefined, tf)
+    const t = barOpenInstant(bars[i] ? bars[i].t : undefined, tf, instants)
     // `barOpenInstant` is the gate; what passed it is read without the floor
     const p = t === null ? null : etClockRead(t)
     if (!p) return null

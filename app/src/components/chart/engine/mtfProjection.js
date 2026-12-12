@@ -40,6 +40,8 @@
  * own: a holiday is simply a day with no bar, a short week is a week with four.
  */
 
+import { barDateKey } from '../indicators.js'
+
 // ─── dates ──────────────────────────────────────────────────────────────────
 
 const ET_FMT = (() => {
@@ -51,6 +53,17 @@ const ET_FMT = (() => {
 })()
 
 const _etDateByHour = new Map()
+
+/** ⭐⭐⭐ (2026-12-12) THE DATE OF ONE BAR OF A `tf` SERIES. A daily, weekly or monthly bar's is `indicators.js::barDateKey`'s:
+ *  its ISO date, or the UTC date of a cash index's MIDNIGHT UTC stamp (SPX, NDX, VIX, RUT: `api/index_bars.py`); any
+ *  other time is read in New York (`etDateOf`).
+ *  ⚰️ LOOK-AHEAD, LIVE: the stamp was read in New York, the evening BEFORE, so an index's daily bar was filed one day early
+ *  and counted as finished while its day was still trading. On an intraday index chart every value calculated on daily
+ *  bars was that day's OWN close from its first bar: VIX, 2026-12-11, 5 minutes: 23.25 (that day's close) where 26.23
+ *  (12-10's) was the last one known. ⛔ So no reader here dates a bar without its timeframe. */
+function barDateOf(t, tf) {
+  return barDateKey(t, tf) ?? etDateOf(t)
+}
 
 /** The America/New_York calendar date ('YYYY-MM-DD') of a bar time: an ISO string
  *  (D/W/M bars), a YYYYMMDD integer (the store's format), or unix seconds. */
@@ -129,7 +142,7 @@ const INTRADAY_MINUTES = { 1: 1, 5: 5, 15: 15, 30: 30, 60: 60 }
  *  Friday; the period began on its Monday, and that is the date that decides which
  *  month had already closed when it opened. */
 function chartRefDate(t, chartTf) {
-  const iso = etDateOf(t)
+  const iso = barDateOf(t, chartTf)
   if (!iso) return null
   return chartTf === 'W' ? weekKeyOf(iso) : iso
 }
@@ -178,7 +191,7 @@ export function projectFrameColumns(frameBars, columns, frame, chartBars, chartT
 function dwmIndices(fb, frame, chartBars, chartTf) {
   const m = fb.length
   const fk = new Array(m)
-  for (let j = 0; j < m; j++) fk[j] = periodKeyOf(etDateOf(fb[j] && fb[j].t), frame)
+  for (let j = 0; j < m; j++) fk[j] = periodKeyOf(barDateOf(fb[j] && fb[j].t, frame), frame)
   const n = chartBars.length
   const at = new Int32Array(n).fill(-1)
   let stale = false

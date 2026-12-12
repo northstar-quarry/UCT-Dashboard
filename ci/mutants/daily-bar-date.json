@@ -1,0 +1,95 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "L1",
+      "mutant": "THE LOOK-AHEAD: an index's daily bar is dated in New York again",
+      "file": "app/src/components/chart/engine/mtfProjection.js",
+      "from": "  return barDateKey(t, tf) ?? etDateOf(t)\n",
+      "to": "  return etDateOf(t)\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyLookahead.rail.test.js",
+      "expectRed": "LOOK-AHEAD"
+    },
+    {
+      "id": "L2",
+      "mutant": "the frame's bars are dated without their timeframe",
+      "file": "app/src/components/chart/engine/mtfProjection.js",
+      "from": "periodKeyOf(barDateOf(fb[j] && fb[j].t, frame), frame)",
+      "to": "periodKeyOf(etDateOf(fb[j] && fb[j].t), frame)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyLookahead.rail.test.js",
+      "expectRed": "never its own day"
+    },
+    {
+      "id": "L3",
+      "mutant": "every bar shows its own day's value (the projection's strict rule)",
+      "file": "app/src/components/chart/engine/mtfProjection.js",
+      "from": "fk[j + 1] !== null && fk[j + 1] < ck) j++",
+      "to": "fk[j + 1] !== null && fk[j + 1] <= ck) j++",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyLookahead.rail.test.js",
+      "expectRed": "LOOK-AHEAD"
+    },
+    {
+      "id": "L4",
+      "mutant": "JS: a midnight stamp is an instant again",
+      "file": "app/src/components/chart/indicators.js",
+      "from": "  if (typeof t !== 'number' || !Number.isInteger(t) || t % 86400 !== 0) return null\n",
+      "to": "  if (typeof t !== 'string') return null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
+      "expectRed": "Friday is Friday"
+    },
+    {
+      "id": "L5",
+      "mutant": "JS: an intraday bar at 00:00 UTC is read as a date",
+      "file": "app/src/components/chart/indicators.js",
+      "from": "  if (tf !== 'D' && tf !== 'W' && tf !== 'M') return null\n  if (typeof t === 'string') return ISO",
+      "to": "  if (typeof t === 'string') return ISO",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
+      "expectRed": "an intraday bar at 00:00 UTC"
+    },
+    {
+      "id": "L6",
+      "mutant": "Python: a midnight stamp is an instant again",
+      "file": "api/services/indicator_compute.py",
+      "from": "or float(t) % 86400 != 0:",
+      "to": "or True:",
+      "rail": "python -m pytest -q tests/test_daily_bar_date.py",
+      "expectRed": "test_friday_is_friday"
+    },
+    {
+      "id": "L7",
+      "mutant": "Python: an intraday bar at 00:00 UTC is read as a date",
+      "file": "api/services/indicator_compute.py",
+      "from": "    if tf not in (\"D\", \"W\", \"M\") or isinstance(t, bool):\n        return None\n    if isinstance(t, str):\n        return t if",
+      "to": "    if isinstance(t, bool):\n        return None\n    if isinstance(t, str):\n        return t if",
+      "rail": "python -m pytest -q tests/test_daily_bar_date.py",
+      "expectRed": "nothing_else_is_a_date"
+    },
+    {
+      "id": "L8",
+      "mutant": "a drawing past an index's last bar misses the chart's slot",
+      "file": "app/src/components/chart/engine/objectRenderState.js",
+      "from": "      return dated ? Date.UTC(p.y, p.m - 1, p.d) / 1000 : iso\n",
+      "to": "      return iso\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
+      "expectRed": "past the last bar"
+    },
+    {
+      "id": "L9",
+      "mutant": "a market that trades every day is read as dates",
+      "file": "app/src/components/chart/indicators.js",
+      "from": "    if (dow === 0 || dow === 6) return true\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
+      "expectRed": "trades every day"
+    },
+    {
+      "id": "L10",
+      "mutant": "Python: a market that trades every day is read as dates",
+      "file": "api/services/indicator_compute.py",
+      "from": "        if (int(t) // 86400 + 3) % 7 >= 5:\n            return True\n",
+      "to": "",
+      "rail": "python -m pytest -q tests/test_daily_bar_date.py",
+      "expectRed": "trades_every_day"
+    }
+  ]
+}
