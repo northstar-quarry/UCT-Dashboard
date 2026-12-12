@@ -1,4 +1,4 @@
-"""The door's check reads a company's earnings as the chart draws them (`door_earnings_reads`): the chart's own
+"""The door's check reads the figures only the chart reads as the chart draws them (`door_chart_reads`): the chart's own
 JavaScript (`pineFinancial.js`) is run on the same reports and bars, value by value."""
 import json
 import math
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from api.services import ast_data_supply as ads
-from api.services import door_earnings_reads as der
+from api.services import door_chart_reads as der
 from api.services import door_self_verify as dsv
 from api.services import pine_financial_uct as pfu
 from api.services.rth_calendar import is_trading_day
@@ -22,6 +22,11 @@ SERIES = {"EV-FRD-D0": ("UCT_EARNINGS_DAYS_SINCE", "report_day", "daysSince"),
           "EV-FRL-D0": ("UCT_LATEST_EARNINGS_DAYS_SINCE", "latest_report_day", "daysSince"),
           "EV-FRG-D0": ("UCT_EARNINGS_GAP_PCT", "report_gap", "gap"),
           "EV-FRA-D0": ("UCT_EARNINGS_EPS_ACTUAL", "report_eps_actual", None)}
+#: a figure in force for a session only, with a hole, and one carried (the next report's days, an analyst rating)
+OTHERS = {"EV-FNE-D0": ("UCT_NEXT_EARNINGS_DAYS", [{"knownFrom": "2026-06-01", "v": 12, "staleFrom": "2026-06-02"},
+                                                   {"knownFrom": "2026-08-03", "v": 88, "staleFrom": "2026-08-05"}]),
+          "EV-FAR-D0": ("UCT_ANALYST_RATING", [{"knownFrom": "2026-01-05", "v": 4}, {"knownFrom": "2026-03-02", "v": None},
+                                               {"knownFrom": "2026-03-20", "v": 2}])}
 
 
 def _bars(first="2025-12-01", last="2026-09-30", without=()):
@@ -42,6 +47,7 @@ def _doc(symbol="ACME"):
     for field, series, _ in SERIES.values():
         points = pfu.report_points(series, {"state": "ok", "rows": rows}, hours)
         fields[f"{field}:D"] = {"state": "ok", "points": points}
+    fields.update({f"{field}:D": {"state": "ok", "points": points} for field, points in OTHERS.values()})
     return {"state": "ready", "familyState": "ok", "symbol": symbol, "fields": fields}
 
 
@@ -83,7 +89,7 @@ BARS = {"whole": _bars(), "a hole on the session after a report": _bars(without=
 def test_EVERY_VALUE_is_the_one_the_chart_places():
     doc, cases, names = _doc(), [], []
     for which, bars in BARS.items():
-        for did, (field, series, derive) in SERIES.items():
+        for did, (field, series, derive) in [*SERIES.items(), *((d, (f, "", None)) for d, (f, _) in OTHERS.items())]:
             names.append((which, did))
             cases.append({"field": doc["fields"][f"{field}:D"], "bars": bars, "derive": derive,
                           "latestOnly": series == "latest_report_day"})
@@ -116,8 +122,8 @@ def test_THE_GAP_is_the_first_open_after_over_the_last_close_before():
     assert math.isclose(_on("EV-FRG-D0", "2026-01-30"), (at["2026-01-30"]["o"] / at["2026-01-28"]["c"] - 1) * 100)
 
 
-def test_ONLY_the_symbols_own_earnings_reads():
-    assert all(der.read_of(d) for d in SERIES)
+def test_ONLY_the_symbols_own_reads_the_alert_lane_does_not_answer():
+    assert all(der.read_of(d) for d in [*SERIES, *OTHERS, "EV-FLS-D0"])
     assert [d for d in ("EV-FRD-D0@NVDA", "EV-FRA-DB1", "FRED:DGS10", "US:A50", "EV-FIV-D0", "") if der.read_of(d)] == []
 
 

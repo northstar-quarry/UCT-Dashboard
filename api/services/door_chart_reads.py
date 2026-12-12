@@ -1,14 +1,15 @@
-"""A COMPANY'S EARNINGS READS, FOR THE DOOR'S OWN CHECK OF A SCRIPT.
+"""THE FIGURES ONLY THE CHART READS, FOR THE DOOR'S OWN CHECK OF A SCRIPT.
 
-The chart places ``EV-FRD-D0`` (days since a report), ``EV-FRL-D0`` (since the latest one), ``EV-FRG-D0`` (the gap after
-it) and the reported / expected EPS from the financial document the server sends it. The alert lane does not read them
-(``ast_data_supply.SERVER_FINANCIAL_STORES``), so a script that declares one was never run on the member's own bars before
-it was shown (22 of 29 skipped checks in the rig logs of 2026-12-12). This module answers those reads from the same
-document, placed by the same rules, for that check only: alerts, scans and backtests keep theirs.
+The chart places a company's earnings reads (``EV-FRD-D0`` days since a report, ``EV-FRG-D0`` the gap after it,
+``EV-FNE-D0`` days to the next one ...), its analyst, news, dark pool and options level reads from ONE financial document
+the server sends it. The alert lane does not read those fields (``ast_data_supply.SERVER_FINANCIAL_STORES``), so a script
+that declares one was never run on the member's own bars before it was shown (22 of 29 skipped checks in the rig logs of
+2026-12-12 were earnings reads). This module answers them from the same document, placed by the same rules, for that check
+only: alerts, scans and backtests keep theirs.
 
 Read-only and without a wait: the held copy or nothing. A read it cannot answer raises ``NotSupplied`` and the check is
 skipped by name, as before. The rules are ports of ``pineFinancial.js`` (``deriveReportField``, ``deriveDaysSince``);
-``tests/test_door_earnings_reads.py`` runs both on the same bars.
+``tests/test_door_chart_reads.py`` runs both on the same bars.
 """
 from __future__ import annotations
 
@@ -17,7 +18,6 @@ import math
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-STORE = "earnings_reports"
 #: Calendar days a hole is looked for across (``deriveReportField``'s bound).
 _GAP_DAYS = 15
 
@@ -27,16 +27,18 @@ class NotSupplied(Exception):
 
 
 def read_of(ticker: Any) -> Optional[Dict[str, Any]]:
-    """``{field, gaps, derive}`` of an earnings read on the chart's OWN symbol, else None (another symbol's, a report
-    back, and every other family stay the alert lane's to answer or refuse)."""
+    """``{field, gaps, derive}`` of a document read on the chart's OWN symbol that the alert lane does not answer, else
+    None (another symbol's, a report back, and every other family stay that lane's to answer or refuse)."""
     from api.services import ast_data_supply as ads
     from api.services import pine_data_catalog as cat
     t = str(ticker or "").strip().upper()
     r = ads.read_of(t)
     if not r or r.get("family") != "financial" or not (t.endswith("-D0") or t.endswith("-D1")):
         return None
+    if ads.financial_read_of(t) is not None:
+        return None
     spec = (cat.families(None)["financial"].get("fields") or {}).get(r.get("field"))
-    if not isinstance(spec, Mapping) or spec.get("store") != STORE:
+    if not isinstance(spec, Mapping):
         return None
     return {"field": r["field"], "gaps": t.endswith("1"), "derive": spec.get("derive")}
 
