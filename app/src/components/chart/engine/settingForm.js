@@ -13,7 +13,7 @@
 //     are drawn (`ordinaryForm.formOfSource`, the one way a script is rebuilt in this app), under the same id, plots and settings.
 // ⛔ A value that cannot be applied is refused BY NAME, never drawn as the old one under the new setting.
 // ⛔ The server cannot rebuild a script: an alert on a copy with one changed is refused there (`alert_user_series.py`).
-import { blockStatements, lexPine } from './ast/pine.js'
+import { blockStatements, lexPine, parseWholeExpression } from './ast/pine.js'
 import { ORDINARY_PENDING, formOfSource } from './ordinaryForm.js'
 
 export const SCRIPT_SETTING_GUARD = 'setting:script-input'
@@ -32,25 +32,67 @@ export function withScriptInputs(def) {
   return add.length ? { ...def, inputs: [...(Array.isArray(def.inputs) ? def.inputs : []), ...add] } : def
 }
 
+const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
+const isInputCall = (toks, i) => !!toks[i] && toks[i].kind === 'ident' && /^input(\.\w+)?$/.test(String(toks[i].value)) && isP(toks[i + 1], '(')
+/** The default of the input call whose name is token `i`: its place and kind, or null when it is not one token (or a signed one). */
+function defaultOfCall(toks, i) {
+  let at = i + 2
+  if (toks[at] && toks[at].value === 'defval' && isP(toks[at + 1], '=')) at += 2
+  const last = isP(toks[at], '-') ? at + 1 : at
+  const end = toks[last + 1]
+  return toks[last] && end && (isP(end, ',') || isP(end, ')')) ? { from: toks[at].index, to: end.index, kind: toks[last].kind } : null
+}
+
+/** ⭐ The inputs written INSIDE another call (`ta.rsi(close, input.int(14, "Length"))`), which have no variable to be named by: each with
+ *  its place among the script's input calls (`call`). Only a titled number or switch: anything else has no word to show. */
+function inlineInputs(source) {
+  const out = []
+  let toks
+  try { toks = lexPine(source).tokens } catch { return out }
+  let call = -1
+  for (let i = 0; i < toks.length; i += 1) {
+    if (!isInputCall(toks, i)) continue
+    call += 1
+    if (isP(toks[i - 1], '=') && toks[i - 2] && toks[i - 2].kind === 'ident' && !isP(toks[i - 3], '(') && !isP(toks[i - 3], ',')) continue   // `name = input…`
+    let depth = 0
+    let j = i + 1
+    for (; j < toks.length; j += 1) { if (isP(toks[j], '(')) depth += 1; else if (isP(toks[j], ')')) { depth -= 1; if (!depth) break } }
+    let node = null
+    try { node = parseWholeExpression(toks.slice(i, j + 1)) } catch { node = null }
+    const args = (node && node.args) || []
+    const arg = (name, at) => { const a = args.find((x) => x && x.name === name) || (at === undefined ? null : args.filter((x) => x && !x.name)[at]); return a ? a.value : null }
+    const num = (v) => (v && v.type === 'number' ? v.value : undefined)
+    const span = defaultOfCall(toks, i)
+    const text = span ? source.slice(span.from, span.to).replace(/\s+/g, '') : ''
+    const title = arg('title', 1)
+    const label = title && title.type === 'string' ? String(title.value).trim() : ''
+    const value = /^(true|false)$/.test(text) ? text === 'true' : Number(text)
+    if (!label || text === '' || (typeof value === 'number' && !Number.isFinite(value))) continue
+    const type = typeof value === 'boolean' ? 'bool' : toks[i].value === 'input.int' || (toks[i].value === 'input' && Number.isInteger(value) && !text.includes('.')) ? 'int' : 'float'
+    const limits = Object.fromEntries([['min', num(arg('minval'))], ['max', num(arg('maxval'))], ['step', num(arg('step'))]].filter(([, v]) => v !== undefined))
+    out.push({ key: `${KEY}call${call}`, name: `call${call}`, call, type, label, default: value, ...limits })
+  }
+  return out
+}
+
 /** `key = input*( <default>`: where the default stands in `source`, or null when it is not one token on one such line. */
-function defaultSpan(source, key) {
+function defaultSpan(source, key, call) {
+  if (Number.isInteger(call)) {
+    let n = -1
+    try {
+      const { tokens: all } = lexPine(source)
+      for (let i = 0; i < all.length; i += 1) if (isInputCall(all, i)) { n += 1; if (n === call) return defaultOfCall(all, i) }
+    } catch { /* unreadable */ }
+    return null
+  }
   let found = null
   const { tokens, indents } = lexPine(source)
-  const p = (t, v) => t && t.kind === 'punct' && t.value === v
   const visit = (list) => {
     for (const st of list || []) {
       const toks = st.header || []
       for (let i = 0; i + 3 < toks.length; i += 1) {
-        const named = toks[i].kind === 'ident' && toks[i].value === key && p(toks[i + 1], '=') && toks[i + 2].kind === 'ident'
-          && (toks[i + 2].value === 'input' || String(toks[i + 2].value).startsWith('input.')) && p(toks[i + 3], '(')
-        if (!named) continue
-        let at = i + 4
-        if (toks[at] && toks[at].value === 'defval' && p(toks[at + 1], '=')) at += 2
-        const minus = p(toks[at], '-')
-        const last = minus ? at + 1 : at
-        const end = toks[last + 1]
-        found = found || !end || !(p(end, ',') || p(end, ')')) ? false
-          : { from: toks[at].index, to: end.index, kind: toks[last].kind }
+        if (!(toks[i].kind === 'ident' && toks[i].value === key && isP(toks[i + 1], '=') && isInputCall(toks, i + 2))) continue
+        found = found ? false : defaultOfCall(toks, i + 2) || false
       }
       if (st.sub && st.sub.length) visit(st.sub)
     }
@@ -71,7 +113,7 @@ const textOf = (spec, v) => {
 export function withInputValue(source, spec, value) {
   const src = String(source || '').replace(/\r\n?/g, '\n')
   const next = textOf(spec, value)
-  const span = next === null ? null : defaultSpan(src, spec.name)
+  const span = next === null ? null : defaultSpan(src, spec.name, spec.call)
   return span ? src.slice(0, span.from) + next + src.slice(span.to) : null
 }
 
@@ -108,6 +150,7 @@ export function foldedInputsOf(source, specs, declared, manifest) {
       : spec.type === 'session' ? { ...base, type: 'string' } : base
     if (withInputValue(source, entry, spec.default) !== null) out.push(entry)
   }
+  for (const entry of inlineInputs(String(source || '').replace(/\r\n?/g, '\n'))) if (withInputValue(source, entry, entry.default) !== null) out.push(entry)
   return out
 }
 

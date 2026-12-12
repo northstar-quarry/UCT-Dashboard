@@ -86,6 +86,24 @@ describe('a changed setting', () => {
   })
 })
 
+describe('an input written inside another call', () => {
+  const INLINE = '//@version=6\nindicator("RSI 14")\nplot(ta.rsi(close, input.int(14, "Length", minval=2)), "RSI")\nplot(ta.sma(close, input.int(5, title="Smooth")), "S", display=display.none)\n'
+  it('is a setting under its title, and a changed one draws what typing it in draws', async () => {
+    registerScriptReader(async () => INLINE, () => {})
+    const def = install(INLINE)
+    const len = def.inputs.find((i) => i.label === 'Length')
+    expect(len).toMatchObject({ type: 'int', default: 14, min: 2 })
+    expect(def.inputs.filter((i) => i.label === 'Length')).toHaveLength(1)
+    const want = { [len.key]: 21 }
+    columns(def, want); await settle(); columns(def, want); await settle()
+    expect(values(columns(def, want))).toEqual(values(columns(install(INLINE.replace('input.int(14', 'input.int(21'), 'u_00000000set2'), {})))
+  })
+  it('CONTROL: one with no title has no word to show, and is left alone', () => {
+    const def = install('//@version=6\nindicator("X")\nplot(ta.rsi(close, input.int(14)), "RSI")\n')
+    expect((def.meta.scriptInputs || [])).toEqual([])
+  })
+})
+
 describe('colours', () => {
   const COLOURS = `//@version=6
 indicator("Tint", overlay=true)
