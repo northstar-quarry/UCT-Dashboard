@@ -538,7 +538,11 @@
  *  value; this lane answered from its runs or from every bar (136 or 383 where TradingView has 354). A constant `k` was refused
  *  already (#5018). None of 1,141 repository scripts and 59 built ones changes; 167 of 167 host parity cases keep their digests.
  *  Rail: engine/runtime/__tests__/blockNameInALoop.test.js. */
-export const SCRIPT_ENGINE_VERSION = 108
+/** 109 = (fix/pivots-in-own-function) A PIVOT INSIDE A SCRIPT'S OWN FUNCTION, CALLED IN AN `if`, IS REFUSED, on the runtime lane:
+ *  `f(x) => ta.pivothigh(x, 2, 2)` called in a block drew a wrong value on 745 of 8,526 SPY bars (`ta.pivotlow` 484, `ta.stoch` and
+ *  `ta.cross` one or two). It stops by name there, and is drawn as before where the call runs on every bar.
+ *  Rail: runtime/__tests__/ownFunctionPivotInAnIf.test.js. */
+export const SCRIPT_ENGINE_VERSION = 109
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

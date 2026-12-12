@@ -4165,7 +4165,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // a call to such a function. Body-local `[k]` (held per site, vendor-pinned
   // `skipped-callsite-history-spy-1d-2026-09-08`) and carried state (stepped
   // per invocation) are the call site's already.
-  const fnCondUnsafe = (fn) => !!(fn && (fn.rt5Lex || fn.condUnsafeCalls
+  // ⛔ (2026-12-12) and one that calls a built-in captured answering otherwise there. ⚰️ LIVE FAULT: a script's own
+  // `f(x) => ta.pivothigh(x, 2, 2)` called in an `if` drew a wrong value on 745 of 8,526 SPY bars (`ta.pivotlow` 484,
+  // `ta.stoch` and `ta.cross` one or two). The marks stand beside the functions, never in them: the program a saved
+  // script is compared by does not change. Rail: runtime/__tests__/ownFunctionPivotInAnIf.test.js.
+  const OWN_FN_WRONG = new Set(['pivothigh', 'pivotlow', 'stoch', 'cross'])
+  const ownFnWrong = new WeakSet()
+  const callsWrongThere = (st, toks, arrow) => {
+    const all = [...toks.slice(arrow + 1)]
+    const collect = (list) => { for (const x of list || []) { all.push(...(x.header || [])); collect(x.sub) } }
+    collect(st && st.sub)
+    return all.some((t, k) => {
+      if (!t || t.kind !== 'ident' || !isPunct(all[k + 1], '(')) return false
+      const v = String(t.value)
+      return !fnByName.has(v) && OWN_FN_WRONG.has(v.startsWith('ta.') ? v.slice(3) : v)
+    })
+  }
+  const fnCondUnsafe = (fn) => !!(fn && (fn.rt5Lex || fn.condUnsafeCalls || ownFnWrong.has(fn)
     || (fn.windowLocals || []).some((w) => FINITE_WINDOW[w.fn] && FINITE_WINDOW[w.fn].na !== 'skip')))
   // Any per-site state at all: in a LOOP every one of them runs several times a
   // bar, which no capture has witnessed.
@@ -17623,6 +17639,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // WS-C / R4: what a conditional (or looped) call of THIS function reads
       // through the functions it calls, propagated the same way.
       const called = callSites.slice(sitesBefore).map((cs) => functions[cs.fn])
+      if (callsWrongThere(st, toks, arrow)) ownFnWrong.add(record)
       record.condUnsafeCalls = called.some(fnCondUnsafe)
       record.anyHistoryCalls = called.some(fnAnyHistory)
     } finally {
