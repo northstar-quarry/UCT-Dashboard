@@ -1075,6 +1075,12 @@ def _build(sym: str) -> dict:
         earnings_sec.repeats(sym, ordered, filed=not scale, annual=None if scale else annual.get("reported"))
     except Exception as e:  # noqa: BLE001 -- a repair is an extra
         _log.debug("repeat check failed for %s: %s", sym, e)
+    if not scale:                 # a quarter the feed left without sales: the filed figure (before growth reads it)
+        try:
+            from api.services import earnings_sec
+            earnings_sec.fill(sym, ordered)
+        except Exception as e:  # noqa: BLE001 -- a repair is an extra
+            _log.debug("SEC fill failed for %s: %s", sym, e)
     for q in quarters:
         q["label"] = fiscal_label(q.get("fiscal_year"), q.get("fiscal_quarter"))
 
