@@ -1083,6 +1083,12 @@ def _closed_value_for(alert: dict, address: str, judged: list, params: dict):
     return series[-1] if series else None
 
 
+def _no_bars_ever(alert: dict) -> Optional[str]:
+    """(2026-12-12) "Yet" is a promise: on a symbol this lane never holds bars for, the sentence that says so instead."""
+    from api.services import alert_checkability
+    return alert_checkability.note(alert.get("sym"), alert_checkability.BARS, alert.get("tf"))
+
+
 def diagnose(alert: dict, bars: Optional[list]) -> tuple[bool, Optional[str]]:
     """WHY does this alert produce no value? ``(is_fault, detail)``.
 
@@ -1131,6 +1137,9 @@ def diagnose(alert: dict, bars: Optional[list]) -> tuple[bool, Optional[str]]:
         return True, (f"{raw!r} is not an indicator this chart can evaluate — "
                       "this alert can never fire")
     if not bars:
+        why = _no_bars_ever(alert)
+        if why:
+            return True, why
         return True, ("no bars are stored for this symbol and timeframe yet, "
                       "so nothing can be computed")
 
@@ -1240,6 +1249,9 @@ def _diagnose_user(alert: dict, bars: Optional[list]) -> Optional[tuple[bool, Op
     if not aus.is_user_address(raw):
         return None
     if not bars:
+        why = _no_bars_ever(alert)
+        if why:
+            return True, why
         return True, ("no bars are stored for this symbol and timeframe yet, "
                       "so nothing can be computed")
     params = ev._parse_params(alert)

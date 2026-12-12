@@ -7,6 +7,7 @@ import useSWR from 'swr'
 import { useFlagged } from '../hooks/useFlagged'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../lib/priceAlert'
 import useTagColors from '../hooks/useTagColors'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from './mobile/Sheet'
@@ -137,6 +138,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
   const { createAlert, deleteAlert, getAlertsForSym, hasAlert } = useWatchlistAlerts()
   const isTouch = useIsTouch()
   const [showAlert, setShowAlert] = useState(false)
+  const [alertRefused, setAlertRefused] = useState(null)
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
   const [showAddList, setShowAddList] = useState(false)
@@ -425,9 +427,15 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
               <button
                 className={styles.alertSet}
                 disabled={!alertPrice || parseFloat(alertPrice) <= 0}
-                onClick={() => { createAlert(sym, parseFloat(alertPrice), alertDir); setAlertPrice(''); setShowAlert(false); onClose() }}
+                onClick={async () => {
+                  const refused = alertRefusal(await createAlert(sym, parseFloat(alertPrice), alertDir))
+                  setAlertRefused(refused)
+                  if (refused) return
+                  setAlertPrice(''); setShowAlert(false); onClose()
+                }}
               >Set</button>
             </div>
+            {alertRefused && <div role="alert" className={styles.alertRefused}>{alertRefused}</div>}
             {getAlertsForSym(sym).map(a => (
               <div key={a.id} className={styles.alertItem}>
                 <span>{a.direction} ${a.target_price.toFixed(2)}</span>

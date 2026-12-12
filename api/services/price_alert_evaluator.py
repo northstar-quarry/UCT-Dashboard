@@ -135,16 +135,31 @@ def default_fetch_prices(symbols: list[str]) -> dict:
 
     out: dict = {}
     missing: list[str] = []
+    # (2026-12-12) UCT's own breadth values are computed here (`breadth_tip`, every 2 s in the session) and read as the
+    # page check reads them, so an alert on UCTA50 no longer waits for somebody to have it on screen. A failure of that
+    # read never costs the stocks their check.
+    breadth = [tk for tk in symbols if breadth_symbols.is_breadth_symbol(tk)]
+    if breadth:
+        try:
+            out.update(breadth_symbols.latest_quotes(breadth))
+        except Exception as e:  # noqa: BLE001
+            _logger.warning("[price-alert-eval] breadth values unavailable: %s: %s", type(e).__name__, e)
     for tk in symbols:
-        if breadth_symbols.is_breadth_symbol(tk):
-            continue  # no market-data provider; the request path still serves these
+        if tk in breadth:
+            continue
         hit = lp.cache.get(lp._px_key(tk))
         if hit is not None:
             out[tk] = hit
         else:
             missing.append(tk)
-    if not missing:
-        return out
+    if missing:
+        out.update(_fetch(missing)[0])
+    return out
+
+
+def _fetch(tickers: list[str]) -> tuple[dict, list]:
+    """`({ticker: row}, held back)` from the vendor. RAISES whenever it did not answer."""
+    from api.routers import live_prices as lp
     try:
         client = lp._get_client()
     except Exception as e:  # noqa: BLE001
@@ -157,7 +172,7 @@ def default_fetch_prices(symbols: list[str]) -> dict:
         lp._FETCH_STATUS.last = None
         lp._SUPPRESS_EXVOL_WARM.on = True
         try:
-            fetched = lp._fetch_snapshots(client, missing, lp._detect_session())
+            fetched = lp._fetch_snapshots(client, tickers, lp._detect_session())
         finally:
             lp._SUPPRESS_EXVOL_WARM.on = False
         st = getattr(lp._FETCH_STATUS, "last", None) or {}
@@ -165,8 +180,27 @@ def default_fetch_prices(symbols: list[str]) -> dict:
         lp._MASSIVE_SEM.release()
     if not st.get("answered"):
         raise RuntimeError("vendor snapshot degraded or empty (not answered)")
-    out.update(fetched)
-    return out
+    return fetched, list(st.get("held_back") or [])
+
+
+#: Asked beside every unknown symbol: an answer that does not price it says nothing about the other one.
+CONTROL_SYMBOL = "SPY"
+
+
+def price_exists(sym: str) -> bool | None:
+    """Does the price service list ``sym``? None when it did not say: no answer, an answer that held the symbol back, or one
+    that could not price `CONTROL_SYMBOL` either. ⛔ An outage is never "no such symbol"."""
+    from api.routers import live_prices as lp
+    if lp.cache.get(lp._px_key(sym)) is not None:
+        return True
+    try:
+        rows, held_back = _fetch(list(dict.fromkeys([sym, CONTROL_SYMBOL])))
+    except Exception as e:  # noqa: BLE001
+        _logger.info("[price-alert-eval] %s not looked up: %s: %s", sym, type(e).__name__, e)
+        return None
+    if sym in rows:
+        return True
+    return None if sym in held_back or CONTROL_SYMBOL not in rows else False
 
 
 def _count(report: dict) -> None:
@@ -221,7 +255,9 @@ def run_cycle(fetch_prices, now: float) -> dict:
             report["skipped"] = "no_armed_alerts"
             return report
         started = _monotonic()
+        from api.services.watchlist_alert_service import prev_close_of
         prices: dict = {}
+        prev: dict = {}
         for i in range(0, len(symbols), BATCH_SIZE):
             if i and _monotonic() - started >= MAX_CYCLE_SEC:
                 report["deadline_hit"] = True
@@ -241,20 +277,24 @@ def run_cycle(fetch_prices, now: float) -> dict:
                 # Closed-market rows replay the last close; same rule as live_prices.
                 if closed or price is None:
                     continue
+                if isinstance(info, dict) and info.get("stale"):
+                    continue  # a breadth value of an earlier session, read during this one
+                own = isinstance(info, dict) and info.get("breadth")
                 # An empty row reads 0.0, which would fire every "below" alert at $0.00.
                 try:
-                    if not float(price) > 0:
-                        continue
+                    if not own and not float(price) > 0:
+                        continue  # (a breadth series may really be 0 or negative)
                 except (TypeError, ValueError):
                     continue
                 prices[sym] = price
+                prev[sym] = prev_close_of(info)
         report["fetched"] = len(prices)
         if report["error"] and not prices:
             return report  # fired nothing; next cycle retries
         if prices:
             from api.services.watchlist_alert_service import check_alerts_against_prices
             reports: list = []
-            triggered = check_alerts_against_prices(prices, reports=reports)
+            triggered = check_alerts_against_prices(prices, reports=reports, prev_closes=prev)
             report["triggered"] = len(triggered)
             bad = [r for r in reports if r.get("channels_failed")]
             if triggered:
