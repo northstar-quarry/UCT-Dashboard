@@ -38,7 +38,35 @@ export function withScriptInputs(def) {
   const locked = !!(def && def.meta && def.meta.scriptInputsLocked)
   const add = entriesOf(def).filter((s) => !have.has(s.key)).map((s) => ({ ...s, fromSource: s.key,
     ...(locked ? { locked: OWNER_ONLY } : {}) }))
-  return add.length ? { ...def, inputs: [...(Array.isArray(def.inputs) ? def.inputs : []), ...add] } : def
+  if (!add.length) return def
+  return { ...def, inputs: inScriptOrder([...(Array.isArray(def.inputs) ? def.inputs : []), ...add], def.meta.scriptInputOrder) }
+}
+
+/** The inputs as the script declares them, after the ones that are not the script's (a line's colour and width), which keep their places.
+ *  ⚰️ The folded ones stood at the end: "Bars back" under five others, though the script asks for it first. */
+function inScriptOrder(inputs, order) {
+  if (!Array.isArray(order) || !order.length) return inputs
+  const at = new Map(order.map((k, i) => [k, i]))
+  const own = inputs.filter((i) => i && at.has(i.key)).sort((a, b) => at.get(a.key) - at.get(b.key))
+  return [...inputs.filter((i) => !(i && at.has(i.key))), ...own]
+}
+
+/** The keys of a document's settings in the order the script declares them: a name the document keys by itself, by a folded length's
+ *  parameter (`names`: key -> the script's variable), or by this module. */
+export function scriptInputOrder(source, inputs, names) {
+  const byName = new Map()
+  for (const i of inputs || []) if (i && i.key) byName.set(i.name || names.get(i.key) || i.key, i.key)
+  const out = []
+  let toks
+  try { toks = lexPine(String(source || '').replace(/\r\n?/g, '\n')).tokens } catch { return out }
+  let call = -1
+  for (let i = 0; i < toks.length; i += 1) {
+    if (!isInputCall(toks, i)) continue
+    call += 1
+    const key = byName.get(isP(toks[i - 1], '=') && toks[i - 2] ? toks[i - 2].value : null) || byName.get(`call${call}`)
+    if (key && !out.includes(key)) out.push(key)
+  }
+  return out
 }
 
 const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v

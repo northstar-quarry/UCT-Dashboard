@@ -63,7 +63,7 @@ import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamilies
 import { hostLaneCostOf } from '../../engine/hostLaneCost'
 import { sameDrawnSurface } from './costRoute'
 import { projectMemberDocument } from '../../engine/memberDocumentProjection'
-import { foldedInputsOf } from '../../engine/settingForm'
+import { foldedInputsOf, scriptInputOrder } from '../../engine/settingForm'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 // ⭐ ENGINE 53 — the run half's door reads the store's cap as the save door counts it.
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
@@ -1942,9 +1942,13 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // ⛔ A SETTING NEVER COSTS A SCRIPT ITS FORMULAS: a record the install door refuses, or that alone would take the document past
   // the store's cap, is left out, not the document.
   const recorded = (doc) => {
-    const scriptInputs = foldedInputsOf(source, runtimeInputSpecsOf(source), projectMemberDocument(doc).inputs, doc.compute && doc.compute.paramManifest)
+    const declared = projectMemberDocument(doc).inputs
+    const manifest = (doc.compute && doc.compute.paramManifest) || {}
+    const scriptInputs = foldedInputsOf(source, runtimeInputSpecsOf(source), declared, manifest)
     if (!scriptInputs.length) return doc
-    const out = { ...doc, meta: { ...doc.meta, scriptInputs } }
+    const order = scriptInputOrder(source, [...declared, ...scriptInputs],
+      new Map((declared || []).filter((i) => i && i.fromParam && manifest[i.fromParam]).map((i) => [i.key, manifest[i.fromParam].sourceName])))
+    const out = { ...doc, meta: { ...doc.meta, scriptInputs, scriptInputOrder: order } }
     if (storedBytesOf(out) > DOCUMENT_BYTE_BUDGET && storedBytesOf(doc) <= DOCUMENT_BYTE_BUDGET) return doc
     return hostInstallRefusalOf(out, rows) && !hostInstallRefusalOf(doc, rows) ? doc : out
   }

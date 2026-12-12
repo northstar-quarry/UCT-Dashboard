@@ -55,6 +55,15 @@ describe('every declared input is a setting', () => {
   })
 })
 
+describe("the script's own order", () => {
+  it('a length the formulas hold, a level, a folded one and one written inside a call stand as the script declares them', () => {
+    const def = install('//@version=6\nindicator("Order")\nback = input.int(3, "Bars back")\nlen = input.int(14, "Length")\nlvl = input.float(50, "Level")\nsrc = input.source(close, "Source")\nr = ta.rsi(src, len)\nplot(r - r[back], "Change")\nplot(ta.sma(r, input.int(5, "Smooth")), "Slow")\nhline(lvl, "Level line")\n')
+    const own = def.inputs.map((i) => i.label).filter((l) => ['Bars back', 'Length', 'Level', 'Source', 'Smooth'].includes(l))
+    expect(own).toEqual(['Bars back', 'Length', 'Level', 'Source', 'Smooth'])
+    expect(fieldsForInstance(def, null).inputs.map((f) => f.label).filter((l) => own.includes(l))).toEqual(own.filter((l) => l !== 'Level'))
+  })
+})
+
 describe('a script variable named like a word of the formula language', () => {
   it('does not refuse the indicator', () => {
     const def = install('//@version=6\nindicator("X", overlay=true)\nln = input.int(5, "Bars back")\nplot(close[ln], "Then")\n')
