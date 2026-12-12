@@ -26,8 +26,13 @@ export const LEVELS_PLOT_KEY = 'levels'
  *  ⛔ NOT SUBSTITUTABLE AND DELIBERATELY UNTUNABLE: a guide with a colour input
  *  is a settings row for a dashed line, which is three controls of noise for a
  *  reference the member already chose by typing the number. */
-const LEVELS_GUIDE = Object.freeze({
-  color: 'rgba(255,255,255,0.12)', width: 1, lineStyle: 'largeDashed', role: 'context',
+/*  ⭐⭐ (2026-12-11, lane V) READABLE ON EITHER THEME. It was `rgba(255,255,255,0.12)`: 12% white, which on the dark
+ *  chart (#131722) is a contrast of about 1.4 and on the light chart is no line at all. Dev set A graded the member's
+ *  own reference level "very faint" on four builds (house_gallery-006 / -012, volume-006, breadth-006). The guide is
+ *  now Pine's own `hline` default colour, #787B86 (opaque grey), which reads at about 4:1 on both backgrounds and is
+ *  still a quiet dashed line beside a data series. A level the member typed is a line they asked to SEE. */
+export const LEVELS_GUIDE = Object.freeze({
+  color: '#787B86', width: 1, lineStyle: 'largeDashed', role: 'context',
 })
 
 /** The default placement — its own pane, at the height every authored formula
