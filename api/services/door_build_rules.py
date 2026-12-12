@@ -632,28 +632,23 @@ NUMBER_FORMAT_RULE = (
 
 RULES += (CLUTTER_RULE, NUMBER_FORMAT_RULE)   # (2026-12-11) 1,200 set A aesthetics
 
-#: ⭐⭐ (2026-12-11, lane V; attribution of #4870) ONSET_RULE and CLUTTER_RULE are about what the member asks for NOW.
-#: Read as license to tidy, they thinned signals on edits that never asked: multi_timeframe-013 ("to keep the chart
-#: readable it now marks only the first...", 117 fires to 9) and edit_followup-005 ("make the dots larger and use
-#: squares" took "Squeeze off" from 217 fires to 4). What a signal MEANS is logic, never a style fix.
-SIGNAL_KEEP_RULE = (
-    "NEVER CHANGE WHAT A SIGNAL MEANS TO TIDY THE CHART. The first-bar and readability rules apply only to a mark the "
-    "member asks for in this message. On an edit, every mark, label and drawing the member did not ask to change keeps "
-    "its condition, and so fires on exactly the same bars, as before. If a mark looks crowded, keep it as it is and say "
-    "in the reply that it can mark only the first bar of each run if the member wants that.")
-RULES += (SIGNAL_KEEP_RULE,)   # (2026-12-11) lane V, onset/clutter never rewrite a signal
-
-
 #: ⭐⭐ (2026-12-12) THE ONE EDIT RULE, said once at the head of the block every lane reads. A door that thinks follows the
 #: prompt more literally than the forced call did: on the auto call shape Opus 5 took a pasted script's
 #: `if barstate.islast` out and added a hidden plot in 5 of 6 runs, citing the rules for WRITING a script (forced: 0 of 6).
 #: Those rules are about what this message asks for. It is stated here, not repeated per rule or per lane.
+#: It holds lane V's SIGNAL_KEEP_RULE (#4924, attribution of #4870): ONSET_RULE and CLUTTER_RULE, read as license to tidy,
+#: thinned signals on edits that never asked: multi_timeframe-013 ("to keep the chart readable it now marks only the
+#: first...", 117 fires to 9) and edit_followup-005 ("make the dots larger and use squares" took "Squeeze off" from 217
+#: fires to 4). What a signal MEANS is logic, never a style fix.
 EDIT_SCOPE_RULE = (
     "WHAT THESE RULES APPLY TO. Every build, drawing and writing rule in these instructions, above or below, is for what "
     "the member asks for IN THIS MESSAGE: a new build, or the part an edit adds or changes. On an edit (a follow-up, a "
     "saved indicator, or a script the member pasted) everything they did not ask about stays as it is: its condition "
     "and so the exact bars it fires on, its values, settings, style and structure, and when it is drawn (an "
-    "`if barstate.islast` of theirs stays). Add nothing they did not ask for, a hidden plot, a setting or a label "
+    "`if barstate.islast` of theirs stays). NEVER CHANGE WHAT A SIGNAL MEANS TO TIDY THE CHART: the first-bar and "
+    "readability rules apply only to a mark the member asks for in this message, and every other mark, label and drawing "
+    "fires on exactly the same bars as before. If one looks crowded, keep it as it is and say in the reply that it can "
+    "mark only the first bar of each run if the member wants that. Add nothing they did not ask for, a hidden plot, a setting or a label "
     "included, even where a rule would have built it differently; a better way goes in the reply as an offer. The one "
     "exception: UCT's check refused the build without it. Then make the smallest change that passes and say so.")
 
