@@ -52,6 +52,17 @@ describe('a label above or below its bar', () => {
     const [[downTop, downEnd]] = bodies(state(label(0, 'abovebar'))); const [[upTop, upEnd]] = bodies(state(label(0, 'belowbar')))
     expect(downEnd).toBeLessThan(500 - 110 - BAR_GAP); expect(upTop).toBeGreaterThan(500 - 90 + BAR_GAP); expect(upEnd - upTop).toBeCloseTo(downEnd - downTop)
   })
+  it.each(['label_up', 'label_down', 'label_left', 'label_right', 'label_center', 'label_lower_left', 'label_upper_right'])('%s stands clear of its bar on the side it was asked for', (style) => {
+    const [[, end]] = bodies(state(label(0, 'abovebar', { style }))); const [[top]] = bodies(state(label(0, 'belowbar', { style })))
+    expect(end).toBeLessThanOrEqual(500 - 110 - BAR_GAP); expect(top).toBeGreaterThanOrEqual(500 - 90 + BAR_GAP)
+  })
+  it('CONTROL: an upward pointer keeps pointing up, off the far side of its body', () => {
+    const s = state(label(0, 'abovebar', { style: 'label_up' })); const [[top]] = bodies(s)
+    expect(tips(s)[0][1]).toBeLessThan(top)
+  })
+  it('CONTROL: at a price of its own, an upward pointer still hangs its body below that price', () => {
+    const s = state(label(0, 'price', { y: 105, style: 'label_up' })); expect(tips(s)[0][1]).toBe(395); expect(bodies(s)[0][0]).toBeGreaterThan(395)
+  })
   it('several on one side of one bar stand outside each other, in the order drawn; the other side and the next bar do not move', () => {
     const b = bodies(state(label(0, 'abovebar'), { ...label(0, 'abovebar'), id: 7 }, { ...label(0, 'abovebar', { text: 'two\nlines' }), id: 8 }, label(0, 'belowbar'), label(1, 'abovebar')))
     expect(b[1][1]).toBeLessThan(b[0][0]); expect(b[2][1]).toBeLessThan(b[1][0])
