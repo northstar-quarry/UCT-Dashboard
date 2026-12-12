@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { drawingHost, drawingMaps, splitOverlay } from '../objectPriceMap.js'
 import { paintObjects } from '../objectCanvas.js'
+import { spreadLabels } from '../objectLabelSpread.js'
 import { toRenderState } from '../objectRenderState.js'
 import { buildRuntimeIr } from '../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../runtime/lowerIr.js'
@@ -50,6 +51,14 @@ describe('what asked for the price chart goes there', () => {
     const [, only] = splitOverlay({ lines: [{ id: 1 }], labels: [], boxes: [], tradeMarkers: [{ id: 'm' }] }); expect(only.tradeMarkers).toHaveLength(1)
     const plain = { lines: [{ id: 1 }], labels: [], boxes: [], fills: [], tables: [], tradeMarkers: [] }
     expect(splitOverlay(plain)[0]).toBe(plain); expect(splitOverlay(plain)[1]).toBeNull()
+  })
+  it('the labels of an own pane have no candles to stand clear of, and stay inside that pane', () => {
+    const bars = [{ h: 5, l: 1 }]
+    const [own, over] = splitOverlay({ ...state, labelBars: bars }); expect([own.labelBars, over.labelBars]).toEqual([[], bars])
+    expect(splitOverlay({ lines: [], labels: [{ id: 1 }], boxes: [], labelBars: bars })[0].labelBars).toEqual([])
+    const two = [{ x0: 0, x1: 30, y0: 105, y1: 120, dir: -1 }, { x0: 10, x1: 40, y0: 105, y1: 120, dir: -1 }]
+    expect(spreadLabels(two, { top: 0, height: 300 })[0].dy).toBe(-17)
+    expect(spreadLabels(two, { top: 100, height: 300 })[0].dy).toBe(0)      // no room above inside the pane: it keeps its place
   })
   it('Pine\'s force_overlay reaches the drawing, true only, and only where it is written', () => {
     const src = (x) => `//@version=6\nindicator("t")\nr = ta.rsi(close,14)\nplot(r)\nif ta.crossunder(r, 40)\n    label.new(bar_index, low, "L"${x})\n    line.new(bar_index, low, bar_index + 1, low${x})\n    box.new(bar_index, high, bar_index + 1, low${x})\n`

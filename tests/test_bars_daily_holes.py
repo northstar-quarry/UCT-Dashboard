@@ -390,7 +390,8 @@ def test_a_session_is_read_once_a_day_for_both_servers(env, monkeypatch):
 
 
 @pytest.mark.parametrize("kept", [b"not gzip", gzip.compress(b"{}"), gzip.compress(json.dumps(
-    {"read": "2026-12-10", "bars": {"XLP": [1, 1, 1, 1, 1]}}).encode())])
+    {"read": "2026-12-10", "bars": {"XLP": [1, 1, 1, 1, 1]}}).encode())],
+    ids=["not-gzip", "no-read-day", "one-symbol"])                  # gzip holds the time, so an unnamed id changes every second
 def test_a_copy_that_cannot_be_read_or_is_not_the_market_is_read_again(env, monkeypatch, kept):
     _sq, v = env
     monkeypatch.setattr(dh, "MARKET", 2)

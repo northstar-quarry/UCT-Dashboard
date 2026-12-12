@@ -225,7 +225,7 @@ class ScanRefused(Exception):
     GATE rather than to the prose — prose gets edited, a gate does not.
     """
 
-    def __init__(self, gate: str, detail: str) -> None:
+    def __init__(self, gate: str, detail: str, passing: bool = False) -> None:
         if gate not in GATES:
             raise ValueError(
                 f"{gate!r} is not one of this module's gates {GATES}. The set is "
@@ -233,6 +233,9 @@ class ScanRefused(Exception):
             )
         self.gate = gate
         self.detail = detail
+        #: true for a reason that can end by itself (a series UCT is not serving right now): the sweep asks again
+        #: the next night instead of remembering it
+        self.passing = passing
         super().__init__(f"[gate:{gate}] {detail}")
 
 

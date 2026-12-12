@@ -1,0 +1,38 @@
+//@version=5
+indicator("UCTPROBE_VW_CROSS_WHOLE_V5", overlay = false)
+
+// PROVENANCE: written 2026-12-12 for the Pine parity programme. `ta.cross(a, b)` against `ta.crossover or ta.crossunder` on
+// series that are whole numbers, where a tie (a == b) on a bar is common. Every bar, no block.
+// CAPTURE: NYSE:RDDT 1D from the listing, then AMEX:SPY 1D. No inputs.
+
+r = math.round(ta.rsi(close, 14))
+p = math.round(close)
+q = math.round(ta.sma(close, 5))
+s = ta.cum(close > open ? 1 : -1)
+d = math.round(ta.ema(close, 8) - ta.ema(close, 21))
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(ta.cross(r, 50) ? 1 : 0, "C01_cross")
+plot(ta.crossover(r, 50) ? 1 : 0, "O01_over")
+plot(ta.crossunder(r, 50) ? 1 : 0, "U01_under")
+plot(r == 50 ? 1 : 0, "E01_tie")
+plot(r - 50, "D01_diff")
+plot(ta.cross(p, q) ? 1 : 0, "C02_cross")
+plot(ta.crossover(p, q) ? 1 : 0, "O02_over")
+plot(ta.crossunder(p, q) ? 1 : 0, "U02_under")
+plot(p == q ? 1 : 0, "E02_tie")
+plot(p - q, "D02_diff")
+plot(ta.cross(s, ta.highest(s, 5)[1]) ? 1 : 0, "C03_cross")
+plot(ta.crossover(s, ta.highest(s, 5)[1]) ? 1 : 0, "O03_over")
+plot(ta.crossunder(s, ta.highest(s, 5)[1]) ? 1 : 0, "U03_under")
+plot(s == ta.highest(s, 5)[1] ? 1 : 0, "E03_tie")
+plot(s - ta.highest(s, 5)[1], "D03_diff")
+plot(ta.cross(d, 0) ? 1 : 0, "C04_cross")
+plot(ta.crossover(d, 0) ? 1 : 0, "O04_over")
+plot(ta.crossunder(d, 0) ? 1 : 0, "U04_under")
+plot(d == 0 ? 1 : 0, "E04_tie")
+plot(d - 0, "D04_diff")
+plot(ta.cross(close, open) ? 1 : 0, "C05_cross")
+plot(ta.crossover(close, open) ? 1 : 0, "O05_over")
+plot(ta.crossunder(close, open) ? 1 : 0, "U05_under")
+plot(close == open ? 1 : 0, "E05_tie")
+plot(close - open, "D05_diff")

@@ -30,7 +30,7 @@ def bench():
 
 
 def declined(reply=DECLINE):
-    return emits(env(1, [], disposition="unsupported", reply=reply))
+    return emits(env(1, [], disposition="unsupported", reply=reply, note="Needs a script: kept_list: the median of the returns"))
 
 
 def js_declines():
@@ -40,8 +40,11 @@ def js_declines():
 
 
 def test_THE_RULE_reads_the_disposition():
-    assert dc.bench_needs_a_script({"ok": True, "disposition": "unsupported"}, {}, ASK)
-    assert not dc.bench_needs_a_script({"ok": True, "disposition": "unsupported"}, {}, "add the order book depth")
+    need = {"envelope": {"note": "Needs a script: kept_list: the median"}}
+    assert dc.bench_needs_a_script({"ok": True, "disposition": "unsupported", **need}, {}, ASK)
+    assert not dc.bench_needs_a_script({"ok": True, "disposition": "unsupported", **need}, {}, "add the order book depth")
+    # (2026-12-11, the capable-lane rule) a decline that declares no need stays with the bench
+    assert not dc.bench_needs_a_script({"ok": True, "disposition": "unsupported"}, {}, ASK)
     assert not dc.bench_needs_a_script({"ok": True, "disposition": "answer"}, {}, ASK)
     assert not dc.bench_needs_a_script({"ok": False, "disposition": "unsupported", "gate": "x"}, {}, ASK)
 

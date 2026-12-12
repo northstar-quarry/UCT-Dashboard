@@ -47,6 +47,8 @@
 // says why, rather than inventing a pane and a scale — a second source of truth
 // for placement is exactly the drift Task 6 exists to prevent.
 
+import { labelSpacingOn } from './objectLabelSpread.js'
+import { withNumbers } from './numberSettings.js'
 import {
   planBindings,
   firstBindNeedsSetData,
@@ -89,6 +91,7 @@ import { startLatchedOf } from './runtime/startLatched.js'
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
+import { anchorOptions, drawingsRange, needsScale } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -1019,8 +1022,8 @@ function guideSpecs(plot, LineStyle) {
  * so the guide lands in the same visual place either way.
  *
  * An instance whose every plot is hidden has no series left to hang a guide
- * on; its guides are dropped there, which is the same thing that already
- * happens to an instance that draws nothing at all — not a new failure mode.
+ * on: its guides are RETURNED, `instanceId -> guides`, for the series its drawings
+ * keep in their pane (`syncDrawingAnchors`); one that draws nothing has none.
  *
  * `bind` is `pool.js`'s own fresh array for this one pass — nobody else holds
  * a reference to its entries — so mutating `heir`'s two guide fields in place
@@ -1030,6 +1033,7 @@ function guideSpecs(plot, LineStyle) {
  * two ever looks at it again, so there is nothing left to clear.
  */
 function reassignOrphanedGuides(bind) {
+  const left = new Map()
   const byInstance = new Map()
   for (const b of bind) {
     const group = byInstance.get(b.instanceId)
@@ -1040,10 +1044,11 @@ function reassignOrphanedGuides(bind) {
     const carrier = group.find((b) => b.guides && b.guides.length)
     if (!carrier || !(carrier.plot && plotHiddenAt(carrier.plot, carrier.def, carrier.inst && carrier.inst.inputs))) continue
     const heir = group.find((b) => b !== carrier && !(b.plot && plotHiddenAt(b.plot, b.def, b.inst && b.inst.inputs)))
-    if (!heir) continue                       // nothing visible left to carry it
+    if (!heir) { left.set(carrier.instanceId, carrier.guides); continue }
     heir.guides = carrier.guides
     heir.guideSig = carrier.guideSig
   }
+  return left
 }
 
 /** Swallow a renderer throw for ONE call. The shipped code wraps every LWC call
@@ -1817,8 +1822,12 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           attempt(() => rlayer.set(null, '')); continue
         }
         const rstate0 = attempt(() => toRenderState(payload.live,
-          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion })).value
+          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText })).value
         if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
+        if (labelSpacingOn(def, inst) && rstate0.labels.length) {
+          rstate0.labelSpacing = true
+          if (def.placement && def.placement.target === 'price') rstate0.labelBars = bars
+        }
         let rstate = rstate0
         let rIds = payload.live.map((o) => o.id)
         let rBars = payload.live.map((o) => o.createdBar)
@@ -1842,7 +1851,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ the run half drew this instance's drawings on this chart: say so (`servedByRun`)
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
-        const rsig = `rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
+        const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
           + markSig
         const rset = attempt(() => rlayer.set(rstate, rsig, {
           liveIds: rIds,
@@ -2438,7 +2447,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const adjustTime = typeof ctx.adjustTime === 'function' ? ctx.adjustTime : (t) => t
     const plan = ctx.plan || {}
     const planMode = plan.fresh ? 'fresh' : plan.incr ? 'incr' : plan.noop ? 'noop' : 'fresh'
-    const instances = Array.isArray(ctx.instances) ? ctx.instances : []
+    const instances = (Array.isArray(ctx.instances) ? ctx.instances : []).map(withNumbers)   // `numberSettings.js`
     if (nf) lastPrepCtx = ctx
     // one chart time per bar, shared by every series and fill of this pass (null: each converts its own)
     const nfTimes = nf ? chartTimesFor(bars, adjustTime) : null
@@ -3098,7 +3107,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     // HAND-BACK (W1b.5, minor 4): reassign a hidden carrier's guides onto its
     // instance's first VISIBLE plot BEFORE the hidden-plot skip below ever
     // sees them — see `reassignOrphanedGuides`.
-    reassignOrphanedGuides(bind)
+    const guidesLeft = reassignOrphanedGuides(bind)
     if (nf) lastPlanBindings = bind
 
     // ── 3. Free first, so a create later in the pass can reuse the slot the
@@ -3851,7 +3860,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     if (nf) lastDrawRows = ctx.plotWindowFrom == null || !(drawStartOf() > 0) ? null : bars.length - drawStartOf()
 
     held = next
-
+    attempt(() => syncDrawingAnchors(ctx, instances, bars, adjustTime, guidesLeft))
 
     // ── PASS THREE (FLIP C ONLY): the panes get their heights ──
     //
@@ -3983,6 +3992,71 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    */
   function bindings() { return held.slice() }
 
+  /** ⭐⭐ (2026-12-12) instanceId → the invisible series of an indicator that has drawings in a pane and no series there
+   *  (`drawingAnchor.js`): `{series, times, shown, guides, range}`. Kept apart from `bindings()`: it has no value for a legend,
+   *  an end label or a live writer to read. */
+  const drawingAnchors = new Map()
+  /** `bindings()` and these: for a reader that asks only WHICH PANE an indicator is in, never for a value. */
+  function paneBindings() { return [...held, ...[...drawingAnchors].map(([instanceId, a]) => ({ instanceId, plotKey: null, series: a.series }))] }
+  function drawingAnchorOf(instanceId) { const a = drawingAnchors.get(instanceId); return a ? a.series : null }
+  const dropAnchor = (id) => {
+    const a = drawingAnchors.get(id)
+    if (a) attempt(() => chart.removeSeries(a.series))
+    drawingAnchors.delete(id)
+  }
+  function syncDrawingAnchors(ctx, instances, bars, adjustTime, guidesLeft) {
+    const keep = new Set()
+    for (const inst of instances) {
+      const id = inst && inst.instanceId
+      const layer = objectLayers.get(id)
+      if (!layer || inst.hidden === true || typeof layer.state !== 'function' || held.some((b) => b.instanceId === id && b.series)) continue
+      const had = drawingAnchors.get(id)
+      // a run in the worker, or a symbol switch: the picture is on its way, and the pane stays as it is meanwhile
+      if (!needsScale(layer.state()) && !had) continue
+      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      const placed = def ? attempt(() => ctx.resolvePlacement(inst, def, ctx)).value : null
+      const price = ctx.paneLayout && ctx.paneLayout.priceIndex > 0 ? ctx.paneLayout.priceIndex : 0
+      if (!placed || placed.paneIndex === price) continue
+      let a = had
+      if (!a) {
+        a = { series: null, times: '', shown: true, guides: '', handles: [], range: '' }
+        const ts = chart.timeScale()
+        a.rangeOf = () => drawingsRange(layer.state(), (t) => ts.timeToCoordinate(a.adjustTime(t)), ts.width())
+        a.adjustTime = adjustTime
+        const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
+        if (!made.ok || !made.value) continue
+        a.series = made.value
+        drawingAnchors.set(id, a)
+      }
+      keep.add(id)
+      a.adjustTime = adjustTime
+      attempt(() => { if (a.series.getPane().paneIndex() !== placed.paneIndex) a.series.moveToPane(placed.paneIndex) })
+      if (placed.scaleOptions) attempt(() => a.series.priceScale().applyOptions({ scaleMargins: placed.scaleOptions.scaleMargins }))
+      // its data is the chart's own times (a live tick that opens no bar writes nothing)
+      const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
+      if (times !== a.times) {
+        a.times = times
+        applySeriesData(a.series, bars.map((b) => ({ time: adjustTime(b.t), value: 0 })), bars)
+      }
+      const shown = ctx.indicatorsHidden !== true
+      if (shown !== a.shown) { a.shown = shown; attempt(() => a.series.applyOptions({ visible: shown })) }
+      const guides = guidesLeft.get(id) || []
+      const sig = JSON.stringify(guides)
+      if (sig !== a.guides) {
+        a.guides = sig
+        for (const h of a.handles) attempt(() => a.series.removePriceLine(h))
+        a.handles = guides.flatMap((g) => guideSpecs(g, LWC.LineStyle)).map((s) => attempt(() => a.series.createPriceLine(s)).value).filter(Boolean)
+      }
+      // new drawings: the scale is fitted again, unless the member holds it
+      const range = JSON.stringify(a.rangeOf())
+      if (range !== a.range) {
+        a.range = range
+        attempt(() => { const s = a.series.priceScale(); if (s.options().autoScale) s.applyOptions({ autoScale: true }) })
+      }
+    }
+    for (const id of [...drawingAnchors.keys()]) if (!keep.has(id)) dropAnchor(id)
+  }
+
   /** The last sync's `columnErrors` for one instance: `{plotKey: {guard, message}}`,
    *  `null` when its compute failed outright, `undefined` when it was not computed. */
   function columnErrorsOf(instanceId) { return lastColumnErrors.get(instanceId) }
@@ -4011,7 +4085,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const tf = base.tf
     const forming = row.newestBarIsForming ?? null
     const adjustTime = typeof base.adjustTime === 'function' ? base.adjustTime : (t) => t
-    const instances = Array.isArray(base.instances) ? base.instances : []
+    const instances = (Array.isArray(base.instances) ? base.instances : []).map(withNumbers)
     const secondary = base.secondary && typeof base.secondary.get === 'function' ? base.secondary : null
     const lowerTf = base.lowerTf && typeof base.lowerTf.get === 'function' ? base.lowerTf : null
     const getDef = (id) => registry.getDefinition(id)
@@ -4132,6 +4206,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
   /** ⭐ P1 HARDENING — teardown also lets go of the chart's visible-range listener. */
   function teardown() {
+    for (const id of [...drawingAnchors.keys()]) dropAnchor(id)
     releaseAll()
     if (unsubscribeObjectRange) { unsubscribeObjectRange(); unsubscribeObjectRange = null }
   }
@@ -4155,6 +4230,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    *  pane rebuild. What it was handed is forgotten with the picture (`drawnFrom` / `drawnSym`, a queued set, the run
    *  data a reused run series is compared against), so that pass sets every series again, never `same`-skips one. */
   function blankSeries() {
+    for (const a of drawingAnchors.values()) { a.times = ''; applySeriesData(a.series, []) }
     for (const b of held) {
       if (b && b.series) {
         pendingData.delete(b.series)
@@ -4170,5 +4246,5 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
   }
 
-  return { sync, teardown, bindings, columnErrorsOf, flushPendingData, pendingDataCount, prepare, blankSeries }
+  return { sync, teardown, bindings, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, blankSeries }
 }
