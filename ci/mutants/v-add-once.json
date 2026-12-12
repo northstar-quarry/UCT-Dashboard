@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) One press of Add to chart is one save, and the button says it is adding.",
+  "mutants": [
+    {
+      "id": "AO-1",
+      "mutant": "a second press saves again",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "    if (standInBusyRef.current) return\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+      "expectRed": "says it is adding"
+    },
+    {
+      "id": "AO-2",
+      "mutant": "the press shows nothing",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "{standInBusy ? 'Adding...' : 'Add to chart'}",
+      "to": "Add to chart",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+      "expectRed": "says it is adding"
+    },
+    {
+      "id": "AO-3",
+      "mutant": "a thrown save is silent",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "catch { setStandInProblem(failed) }",
+      "to": "catch { /* nothing */ }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+      "expectRed": "a save that fails"
+    },
+    {
+      "id": "AO-4",
+      "mutant": "a refused save says try again",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "[400, 413, 422].includes(res.status)",
+      "to": "false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+      "expectRed": "a save the store refuses says why"
+    },
+    {
+      "id": "AO-5",
+      "mutant": "the full-list refusal offers no way to the list",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "standInProblem.includes('your plan keeps at most')",
+      "to": "false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+      "expectRed": "opens the list to delete from"
+    }
+  ]
+}

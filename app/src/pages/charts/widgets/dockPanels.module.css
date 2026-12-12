@@ -845,7 +845,8 @@
 
 .etBody {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  padding: 0 0 10px; scrollbar-width: thin;
+  /* the voice orb floats over the panel's bottom-right corner (64px): the last lines must scroll clear of it */
+  padding: 0 0 76px; scrollbar-width: thin;
 }
 .etBody::-webkit-scrollbar { width: 8px; }
 .etBody::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 12%, transparent); border-radius: 4px; }
@@ -968,6 +969,9 @@
   color: var(--text-muted, #cfcac0); font-size: 10.5px; font-weight: 600; cursor: pointer;
 }
 .etMore:hover { color: var(--accent, #c9a84c); text-decoration: underline; }
+
+/* Sales the SEC filing reports under another definition: a quiet mark, the filed figure on hover. */
+.etFlag { margin-left: 2px; color: var(--text-muted, #cfcac0); font-size: 9px; vertical-align: super; }
 
 /* A twice-a-year reporter's latest half, from its own release: a line under the rows, not a row. */
 .etHalfNote {

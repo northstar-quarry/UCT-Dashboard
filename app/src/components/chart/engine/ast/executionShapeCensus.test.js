@@ -105,6 +105,8 @@ const CARRIED_SHAPE = {
   cummax: 'cumExtremeCol — ONE running max, na-in/na-out, the extreme HELD across the hole',
   cummin: 'cumExtremeCol — ONE running min, na-in/na-out, the extreme HELD across the hole',
   cumSince: 'cumSinceCol — ONE running total, reset where the condition fires',
+  cummaxSince: 'cumExtremeSinceCol — ONE running max, reset where the condition fires',
+  cumminSince: 'cumExtremeSinceCol — ONE running min, reset where the condition fires',
   cumFrom: 'barCumFrom — running sum from an anchor',
   vwap: 'computeVWAP — running Σpv / Σv',
   vwapOf: 'computeVWAP — the same running Σpv / Σv, weighting a bar price (H3)',

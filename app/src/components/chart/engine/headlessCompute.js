@@ -145,6 +145,11 @@ function supplyOf(def, otherBars, inputs, tf) {
   return secondary.size ? secondary : null
 }
 
+/** ⭐⭐ (2026-12-12) THE CONTEXT A RUN OF THIS MODULE BINDS, for a caller that also reads the document's DRAWINGS
+ *  (`hostObjects.js::hostObjectReaderOpts(headlessContextOf(def, opts))`): the same symbol, other-symbol supply,
+ *  exchanges and history its columns were computed with, so the two can never read different data. */
+export function headlessContextOf(def, opts) { return contextOf(def, opts || {}) }
+
 function contextOf(def, opts) {
   const ctx = {
     ...(typeof opts.tf === 'string' && opts.tf ? { tf: opts.tf } : {}),
@@ -154,6 +159,10 @@ function contextOf(def, opts) {
     ...(typeof opts.exchangeOf === 'function' ? { exchangeOf: opts.exchangeOf } : {}),
     historyFromListing: opts.historyFromListing === true,
     newestBarIsForming: opts.newestBarIsForming === true,
+    // ⭐⭐ (2026-12-12, canary strategy-008) the window a strategy's broker run starts from, as `binder.js` hands it
+    // (`historyWindowBars`, `listingDepthBars`). ⛔ No default here: a caller that states none keeps the VM's refusal.
+    ...(Number.isInteger(opts.historyWindowBars) && opts.historyWindowBars > 0 ? { historyWindowBars: opts.historyWindowBars } : {}),
+    ...(Number.isInteger(opts.listingDepthBars) && opts.listingDepthBars > 0 ? { listingDepthBars: opts.listingDepthBars } : {}),
   }
   let secondary = supplyOf(def, opts.otherBars, isObj(opts.inputs) ? opts.inputs : {}, opts.tf)
   // (the decision reads the document's own `symbol` against the chart's, `otherSymbols.js::financialDecision`)
@@ -230,6 +239,16 @@ function runtimeLane(def, rows, opts) {
     if (err && err.name === 'runtime.error') return refused(lane, RUNTIME_ERROR_GUARD, err.message)
     const code = (err && err.guard) || ENGINE_ERROR
     return refused(lane, code, (err && err.message) || err, err && err.limit ? { limit: err.limit } : {})
+  }
+  // ⭐⭐ (2026-12-11, lane G strategy-002) A PLOT THE RUN WITHHELD BY NAME IS REFUSED BY THAT NAME, as the host lane's
+  // (`hostRefusalOf`): a strategy whose broker refused stands in without it and withholds every output a broker value
+  // reaches (`runtimeColumns.js` `withheldByTaint`, a column error), and that was read here as a column the run never
+  // computed, an `engine-error`. ⛔ Still the whole definition's refusal (NEVER A PARTIAL RESULT, above).
+  const errors = columnErrors(out)
+  const withheldWhole = Object.keys((def.compute && def.compute.outputs) || {}).filter((k) => errors[k])
+  if (withheldWhole.length) {
+    const first = errors[withheldWhole[0]]
+    return refused(lane, first.guard || first.status || ENGINE_ERROR, String(first.message || ''), { plots: withheldWhole })
   }
   // every mapped plot computed, or the run is refused by name: a missing column is never a quiet gap
   const missing = Object.keys((def.compute && def.compute.outputs) || {}).filter((k) => !(out[k] && typeof out[k].length === 'number'))

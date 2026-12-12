@@ -49,6 +49,16 @@ def test_CONTROL_the_signed_distance_and_a_two_sided_ask_pass():
     dc.check_one_sided_distance(_env(C("abs", O("-", S("high"), S("low")))), "mark when the range is above 5")
 
 
+def test_CONTROL_the_size_of_a_STATE_is_no_distance_and_a_distance_inside_a_state_still_is():
+    """(canary state_machine-007, refused in 3 of 8 runs) +1 / 0 / -1 held from a one-sided distance: abs(state) < 1 is
+    "neutral", never a two-sided threshold."""
+    ask = "enter Uptrend when close is 2% above the 50 SMA, leave only when it falls 2% below; same for downtrend"
+    state = C("accum", N(0), O("+", S("self"), DIST), N(300))
+    dc.check_one_sided_distance(_env(O("<", C("abs", state), N(1))), ask)
+    with pytest.raises(dc._Refused):
+        dc.check_one_sided_distance(_env(C("accum", N(0), O(">", C("abs", DIST), N(2)), N(300))), ask)
+
+
 def test_the_one_sided_rule_is_in_the_check_list():
     import inspect
     assert "(check_one_sided_distance, message)" in inspect.getsource(dc.check_formula_shapes)

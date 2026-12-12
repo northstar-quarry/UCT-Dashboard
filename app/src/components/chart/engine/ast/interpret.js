@@ -999,6 +999,9 @@ function refuse(guard, detail) {
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
 export const MAX_RECURRENCE_STEPS = 12000000
+/** (2026-12-12) How many windows of a running value past that ceiling in the WORST case are walked before the rest is priced
+ *  from them (`runRecurrence`): enough to tell a value whose windows merge from one whose never do, at most 128 × 960 steps. */
+const STEP_SAMPLE = 128
 
 /** ⭐⭐ HEADLESS (Studio R6) — THE FORMULA LANE'S WHOLE-RUN EVALUATION CEILING, in the unit the
  *  evaluation counter counts (`opts.workSink`, at `evalNode` below: one node evaluated into its value),
@@ -3365,6 +3368,29 @@ function cumSinceCol(series, condition) {
   return out
 }
 
+/** ⭐⭐ (2026-12-12, canary session_seasonal-020) — `cummaxSince(source, condition)` / `cumminSince(source, condition)`:
+ *  the highest / lowest `source` from the most recent bar where `condition` was true (that bar included), starting fresh
+ *  on every such bar: "the year's high so far", "the lowest close since the gap". NO WINDOW, and an ordinary column, so
+ *  one can stand inside another (a year's worst drawdown is `cumminSince(close / cummaxSince(close, newyear) - 1,
+ *  newyear)`, which a windowed `accum` could neither reach back to nor nest). `cumSince`'s rules, word for word: `na`
+ *  before the first true bar; an `na` condition is not a restart; an `na` source draws nothing and the extreme is held.
+ *  Tagged `anchor_dependent` with it. Python twin: `ast_interpret._cum_extreme_since_col`. */
+export function cumExtremeSinceCol(series, condition, higher) {
+  const out = nan(series.length)
+  let anchored = false
+  let held = NaN
+  for (let i = 0; i < series.length; i++) {
+    const c = condition[i]
+    if (Number.isFinite(c) && c !== 0) { anchored = true; held = NaN }
+    if (!anchored) continue                // before the first anchor: no extreme
+    const v = series[i]
+    if (!Number.isFinite(v)) continue      // out[i] stays NaN AND the anchored extreme is held
+    if (Number.isNaN(held) || (higher ? v > held : v < held)) held = v
+    out[i] = held
+  }
+  return out
+}
+
 export const FINITE_WINDOW = Object.freeze({
   sma: { reduce: windowMean, span: (n) => n, na: NA.SKIP },
   wma: { reduce: windowWeightedMean, span: (n) => n, na: NA.FFILL },
@@ -4179,6 +4205,8 @@ export const FN = Object.freeze({
   cummax: (series) => cumExtremeCol(series, true),
   cummin: (series) => cumExtremeCol(series, false),
   cumSince: (series, condition) => cumSinceCol(series, condition),
+  cummaxSince: (series, condition) => cumExtremeSinceCol(series, condition, true),
+  cumminSince: (series, condition) => cumExtremeSinceCol(series, condition, false),
   wma: windowFn('wma'),
   // ⭐ HULL — `wma` THREE TIMES, and the two derived windows are computed HERE so
   // the manifest carries one period and the member writes one number. Alan Hull's
@@ -8357,8 +8385,8 @@ const BUILTIN_WITNESS_CODES = Object.freeze({
 
 /** ⭐⭐ e95 (unit 2) — THE FIRST BAR AN ANCHORED SUM RESETS ON: the first bar whose anchor is finite and not 0, the
  *  kernel's own reset test (`vwapAnchorAccumulate`), or `n` when it never fires. */
-function firstAnchorBar(anchor, n) {
-  for (let i = 0; i < n; i++) if (Number.isFinite(anchor[i]) && anchor[i] !== 0) return i
+function firstAnchorBar(anchor, n, from = 0) {
+  for (let i = from; i < n; i++) if (Number.isFinite(anchor[i]) && anchor[i] !== 0) return i
   return n
 }
 /** Table functions that carry state with no end (a value read once moves every later answer):
@@ -8381,6 +8409,11 @@ const WITNESS_CARRIED_CALLS = new Set(['ema', 'rma', 'rsi', 'atr', 'atrPine', 'a
  *  good (`ta.valuewhen`, `ta.cum`, a recurrence: re-review R1); under a DECAYING smoother it never
  *  does (review N1): past the reach that smoother is where it is over any source that starts on this
  *  chart, and is served the same.
+ *  ⭐⭐ (2026-12-12, canary session_seasonal-020) BARS BEFORE A FIRST KNOWN ANCHOR UNDER ANOTHER ANCHORED CALL'S SOURCE
+ *  (a year's worst drawdown: `cumminSince(close / cummaxSince(close, newyear) - 1, newyear)`) end at that call's OWN
+ *  next known reset, where it starts fresh, never carried for good: its memory ends there (`ANCHOR_RESET_CALLS`). The
+ *  reset must stand where its source is known again (`resetClears`). ⛔ Through its condition, or under any other call
+ *  that keeps a past bar's value for good, the gap is carried forever, as before.
  *  A site inside a read of other bars (`tf`, `tf_live`, `sym`, `ltf`) is not walked here: those
  *  nodes evaluate their child through `interpret` on their own bars, so this mask runs THERE, on the
  *  bars the site reads, and names its code in the same channel (review F5). A site that reads a
@@ -8394,19 +8427,25 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   // `unbounded`: under any call that carries state (a flat-window flag reaches every later bar);
   // `forever`: under one whose value a past bar sets for good (`valuewhenOccurrence`, `cum`, any
   // `series`-lookback call, a recurrence), where a left-edge flag reaches every later bar too
-  const stack = [[tree, false, false, false]]
+  // `hard`: `forever` for some reason other than standing in an anchored call's source; `resets`: those calls, outermost
+  // first, each with the source argument it was reached through
+  const stack = [[tree, false, false, false, false, []]]
   const seen = new Set()
   while (stack.length) {
-    const [node, nested, unbounded, forever] = stack.pop()
+    const [node, nested, unbounded, forever, hard, resets] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
-    if (node.type === 'call' && own(BUILTIN_WITNESS_CODES, node.name)) found.push({ node, nested, unbounded, forever })
+    if (node.type === 'call' && own(BUILTIN_WITNESS_CODES, node.name)) found.push({ node, nested, unbounded, forever, hard, resets })
     const into = nested || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === LTF
     const spec = node.type === 'call' && own(TABLE.functions, node.name) ? TABLE.functions[node.name] : null
     const keeps = !!(spec && (spec.lookback === SERIES_LOOKBACK || isStatefulCall(node)))
       && !WITNESS_CARRIED_CALLS.has(node.name)
     const open = unbounded || keeps || !!(spec && WITNESS_CARRIED_CALLS.has(node.name))
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open, forever || keeps])
+    const resetting = node.type === 'call' && ANCHOR_RESET_CALLS.includes(node.name)
+    if (Array.isArray(node.args)) node.args.forEach((a, k) => {
+      const source = resetting && k !== 1          // argument 1 is the condition (`cumSince(source, condition)`)
+      stack.push([a, into, open, forever || keeps, hard || (keeps && !source), source ? [...resets, { call: node, source: a }] : resets])
+    })
   }
   if (!found.length) return null
   const mask = new Float64Array(n)
@@ -8417,8 +8456,10 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars, for the per-bar channel (`sinkPerBar`)
   let vwapBars = null
-  for (const { node, nested, unbounded, forever } of found) {
+  for (const { node, nested, unbounded, forever, hard, resets } of found) {
     const args = node.args || []
+    let carried = forever
+    let outermost = node
     // ⭐⭐ e95 (unit 2) — AN ANCHORED VWAP, OFF THE LISTING: unknown before the first bar its anchor fires on this
     // chart (TradingView carries a total from an earlier anchor there), exact from it on (`ANCHOR_RESET_CALLS`).
     // ⛔ Fails closed where this pass cannot read the anchor on the chart's own bars — under another series' request
@@ -8434,7 +8475,15 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       // the chart's first bar (the built-in's `na(src[1])` restart, true on this chart's bar 0 and false on
       // TradingView's) or any other withheld read is NO KNOWN RESET, and the bars until the first known one are withheld
       const known = (tree) => toColumn(interpret(tree, bars, inputs, budget, scalars, { ...inner, withheldBarsSink: undefined }), n)
-      const first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n)
+      let first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n)
+      if (first < n && !hard && resets.length) {
+        // `resetClears`: innermost call outwards, the first known reset at or after the bar its source is known from
+        for (const { call, source } of [...resets].reverse()) {
+          first = firstAnchorBar(known(call.args[1]), n, first + Math.max(0, maxLookback(source) - maxLookback(outermost)))
+          outermost = call
+        }
+        carried = false
+      }
       codeAt = (i) => (i < first ? VWAP_BEFORE_FIRST_ANCHOR : null)
       if (!vwapBars) vwapBars = new Float64Array(n)
     } else {
@@ -8453,7 +8502,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
         codeAt = (i) => (flags[i] === 1 ? STOCH_FLAT_WINDOW : edge[i] === 1 ? STOCH_LEFT_EDGE : null)
       }
     }
-    const reach = Math.max(0, rootReach - maxLookback(node))
+    const reach = Math.max(0, rootReach - maxLookback(outermost))
     // ⛔ ONLY A FLAT-WINDOW FLAG IS CARRIED FOREVER BY A SMOOTHER THAT CARRIES STATE (review F4).
     // A LEFT-EDGE flag under a DECAYING smoother (`WITNESS_CARRIED_CALLS`: `ta.ema`, `ta.rma`, …)
     // reaches what the tree's own lookback reaches and no further (review N1): past it, the smoother
@@ -8473,7 +8522,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       if (code === STOCH_FLAT_WINDOW) lastFlat = unbounded && lastFlat !== -Infinity ? lastFlat : i
       else if (code) lastEdge = i
       const flatHeld = lastFlat !== -Infinity && (unbounded || i - lastFlat <= reach)
-      const edgeHeld = lastEdge !== -Infinity && (forever || i - lastEdge <= reach)
+      const edgeHeld = lastEdge !== -Infinity && (carried || i - lastEdge <= reach)
       if (flatHeld || edgeHeld) {
         mask[i] = 1; any = true
         if (isVwap) vwapBars[i] = 1
@@ -11414,14 +11463,30 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         warmup,
         bars: length,
         steps: length * warmup,
-        exceeded: length * warmup > MAX_RECURRENCE_STEPS,
+        exceeded: false,
       }
       opts.stepSink.push(stepRecord)
     }
-    if (length * warmup > MAX_RECURRENCE_STEPS) {
+    // ⭐⭐ (2026-12-12, canary session_seasonal-006) THE CEILING COUNTS THE STEPS ACTUALLY WALKED, as `runMultiState` does.
+    // ⚰️ It refused on `bars × warmup` before a step was taken, so a saved running value that drew on the first bars was
+    // REFUSED once full-depth bars arrived (30,000 × 900), though the merged windows below walk a few dozen steps a bar.
+    // ⛔ AND A HOPELESS ONE STILL COSTS NOTHING: past the ceiling in the worst case, the first `STEP_SAMPLE` windows are the
+    // only ones walked before the rest is priced from them, so a document of many such values cannot add up to a hang.
+    const tooManySteps = () => {
+      if (stepRecord) { stepRecord.walked = walked; stepRecord.exceeded = true }
       refuse('interpret:steps',
         `— ${node.name} over ${length} bars with a ${warmup}-bar warm-up is `
         + `${length * warmup} steps and the ceiling is ${MAX_RECURRENCE_STEPS}`)
+    }
+    const worstIsOver = length * warmup > MAX_RECURRENCE_STEPS
+    let walked = 0
+    let windows = 0
+    const priceWindow = () => {
+      windows += 1
+      if (walked > MAX_RECURRENCE_STEPS
+        // (asked before window STEP_SAMPLE + 1, so `walked` is exactly STEP_SAMPLE whole windows: one that never merges is
+        // priced `bars × warmup`, the very product this ceiling always refused)
+        || (worstIsOver && windows === STEP_SAMPLE + 1 && (walked / STEP_SAMPLE) * length > MAX_RECURRENCE_STEPS)) tooManySteps()
     }
 
     const isBind = (x) => !!x && typeof x === 'object' && x.type === 'series' && x.name === bind
@@ -11546,6 +11611,32 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // re-dispatched on the node's shape at every step: the shape is fixed for
     // the whole loop. A shared node remembers the step it last answered for
     // (`stepNo`), which is the one-step memo without a map per step.
+    /** ⭐⭐ (2026-12-12) ONE SPINE NODE'S STEP, its operator looked up ONCE: the very function `applyOpStep` / `POINTWISE` would
+     *  call, over its children, with no array made per step. Null for an arity or a name those two refuse, which then
+     *  refuse it as before, on the step. */
+    const columnOfKid = (x) => { const v = columns.get(sk(x)); return isColumn(v) ? v : null }
+    const directStep = (x, kids, isOp, pointwise) => {
+      const [a, b, c] = kids
+      if (isOp && x.name === '?:' && kids.length === 3) {
+        const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+        return (j, h) => pick(a(j, h), b(j, h), c(j, h))
+      }
+      if (isOp && own(UNARY, x.name)) { const f = UNARY[x.name]; return kids.length === 1 ? (j, h) => f(a(j, h)) : null }
+      if (isOp && own(BINARY, x.name) && kids.length === 2) {
+        // (the four arithmetic entries are the bare operators in every table `binary` can be: written out, they inline)
+        if (x.name === '+') return (j, h) => a(j, h) + b(j, h)
+        if (x.name === '-') return (j, h) => a(j, h) - b(j, h)
+        if (x.name === '*') return (j, h) => a(j, h) * b(j, h)
+        if (x.name === '/') return (j, h) => a(j, h) / b(j, h)
+        const f = binary[x.name]
+        return (j, h) => f(a(j, h), b(j, h))
+      }
+      if (isOp) return null
+      if (kids.length === 1) return (j, h) => pointwise(a(j, h))
+      if (kids.length === 2) return (j, h) => pointwise(a(j, h), b(j, h))
+      if (kids.length === 3) return (j, h) => pointwise(a(j, h), b(j, h), c(j, h))
+      return null
+    }
     let stepNo = 0
     const compiled = new Map()
     const compile = (x) => {
@@ -11568,11 +11659,11 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const n = kids.length
         const isOp = x.type === 'op'
         const pointwise = isOp ? null : POINTWISE[x.name]
-        const raw = (j, history) => {
+        const raw = directStep(x, kids, isOp, pointwise) || ((j, history) => {
           const values = new Array(n)
           for (let a = 0; a < n; a += 1) values[a] = kids[a](j, history)
           return isOp ? applyOpStep(x, values) : pointwise(...values)
-        }
+        })
         if (refs.get(k) > 1) {
           let at = -1
           let held
@@ -11966,18 +12057,119 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     const switched = switchedReal ? (testReadsState ? rangeSwitchedColumn() : switchedColumn()) : null
     /** The bounded window's value at bar `i >= warmup` — the definition above.
      *  A switched recurrence answers from its own column (C12s). */
+    // ⭐⭐ (2026-12-12) THE WINDOWS ARE RUN BY MERGING, AND THE ANSWER IS THE NAIVE ONE EXACTLY (`runMultiState`'s rule, over
+    // a running value and its lags). Two windows apply the same step to the same bars from different seeds, so from the
+    // first bar where one's values EQUAL the other's (`Object.is`: -0 and NaN are never confused) they are one trajectory,
+    // and it is already held. A value that starts fresh at an event, a high, a low, a count or a clamped stop merges
+    // within a few bars; one that never does is walked in full, as before. `held[t]` is the reference trajectory's value
+    // at bar t, good up to heldTo. Windows are asked in ascending order, so a window's seed bar is never before the held
+    // one's, and a lag reaching before the held seed needs no test of its own: the held seed itself was compared by then,
+    // and on both sides every older lag IS the seed.
+    let held = null
+    let cand = null
+    let heldTo = -2
+    const onHeld = (history, j) => {
+      if (j > heldTo) return false
+      for (let k = 0; k <= maxSelfLag; k++) if (!Object.is(history[k], held[j - k])) return false
+      return true
+    }
+    /** The same walk where the body reads only its previous value (no lag): one number is carried, not a list of them. */
+    const one = [NaN]
+    /** ⭐⭐ A RUNNING TOTAL, the one common shape whose windows need never merge, so the one worth a loop of its own:
+     *  `self + column`, or that under one `?:` whose test and other arm read no running value (it starts again on an event).
+     *  `{add, fresh, isFresh}` per bar: `fresh[j]` where `isFresh[j]`, else the value so far + `add[j]`. The `?:` is asked
+     *  once per bar, through the very function a step would call, which picks an arm or answers `na` and never blends. */
+    const total = (() => {
+      const addend = (x) => (x && x.type === 'op' && x.name === '+' && x.args.length === 2 && isBind(x.args[0]) ? columnOfKid(x.args[1]) : null)
+      const bare = addend(body)
+      if (bare) return { add: bare, fresh: null, isFresh: null }
+      if (!body || body.type !== 'op' || body.name !== '?:' || body.args.length !== 3) return null
+      const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+      const add = addend(body.args[2])
+      const test = columnOfKid(body.args[0])
+      const start = columnOfKid(body.args[1])
+      if (!add || !test || !start) return null
+      const fresh = new Float64Array(length)
+      const isFresh = new Float64Array(length)
+      for (let j = 0; j < length; j++) {
+        const carries = pick(test[j], 0, 1) === 1
+        isFresh[j] = carries ? 0 : 1
+        if (!carries) fresh[j] = pick(test[j], start[j], 0)
+      }
+      return { add, fresh, isFresh }
+    })()
+    const lastValueWindowAt = (i) => {
+      const from = i - warmup
+      let v = seed[from]
+      cand[from] = v
+      let j = from + 1
+      if (total) {
+        const { add, fresh, isFresh } = total
+        const till = Math.min(i, heldTo)
+        for (; j <= till; j++) {
+          v = isFresh !== null && isFresh[j] === 1 ? fresh[j] : v + add[j]
+          cand[j] = v
+          if (v === held[j] ? v !== 0 || Object.is(v, held[j]) : v !== v && held[j] !== held[j]) break
+        }
+      }
+      const metInTotal = total !== null && j <= Math.min(i, heldTo)
+      for (; !metInTotal && j <= i; j++) {
+        stepNo += 1
+        one[0] = v
+        v = stepBody(j, one)
+        cand[j] = v
+        if (j <= heldTo && Object.is(v, held[j])) break
+      }
+      if (j > i) {                       // never merged: this window is the trajectory held now
+        walked += warmup
+        const t = held
+        held = cand
+        cand = t
+        heldTo = i
+        return v
+      }
+      walked += j - from
+      for (j = heldTo + 1, v = held[heldTo]; j <= i; j++) {
+        stepNo += 1
+        one[0] = v
+        v = stepBody(j, one)
+        held[j] = v
+        walked += 1
+      }
+      if (heldTo < i) heldTo = i
+      return held[i]
+    }
     const windowAt = switched ? (i) => switched[i] : (i) => {
+      if (!held) { held = new Float64Array(length); cand = new Float64Array(length) }
+      priceWindow()
+      if (maxSelfLag === 0) return lastValueWindowAt(i)
       // ⭐ THE SEED FILLS EVERY LAG. Before a single step has run there is no "two
       // bars ago" to read, and the seed is the only defined value in scope — the
       // same initial condition Pine states by hand as `nz(x[1], x)`. ⛔ NOT zero: a
       // filter seeded at 0 spends its whole warm-up climbing back to price and
       // reports that climb as signal.
       const history = new Array(maxSelfLag + 1).fill(seed[i - warmup])
+      cand[i - warmup] = history[0]
+      let into = cand
       for (let j = i - warmup + 1; j <= i; j++) {
         stepNo += 1
+        walked += 1
         const next = stepBody(j, history)
         for (let k = maxSelfLag; k > 0; k--) history[k] = history[k - 1]
         history[0] = next
+        into[j] = next
+        if (into === held) { heldTo = j; continue }
+        if (!onHeld(history, j)) continue
+        if (i <= heldTo) return held[i]
+        // merged: carry on from the last bar the held trajectory knows, extending it
+        j = heldTo
+        for (let k = 0; k <= maxSelfLag; k++) history[k] = held[j - k]
+        into = held
+      }
+      if (into === cand) {
+        cand = held
+        held = into
+        heldTo = i
       }
       return history[0]
     }
@@ -12005,6 +12197,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // included: a bar below `warmup` whose reset lies inside the data is exact.
     if (switched) return switched
     for (let i = warmup; i < length; i++) out[i] = windowAt(i)
+    if (stepRecord) stepRecord.walked = walked
     return out
   }
 
