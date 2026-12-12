@@ -141,8 +141,8 @@
       "id": "VR-16",
       "mutant": "the breakout gate is never run at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart),\n",
-      "to": "              (check_event_words, message), (check_within_windows, message, chart),\n",
+      "from": "              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart)]\n",
+      "to": "              (check_event_words, message), (check_within_windows, message, chart)]\n",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"AT_THE_DOOR\"",
       "expectRed": "test_AT_THE_DOOR"
     },

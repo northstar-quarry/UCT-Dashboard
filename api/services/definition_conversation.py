@@ -705,9 +705,6 @@ GUARD_AUDIT: Mapping[str, str] = {
     "envelope:asked-twice": (
         "the assistant asked its question a second time instead of building with its first choice, so nothing was "
         "offered to apply"),
-    # ⭐⭐ (2026-12-10, capability registry) `check_capability_claims`: a limit the registry proves false
-    "envelope:false-limit": (
-        "the assistant said something cannot be done here that UCT does, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -6876,8 +6873,6 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "unasked-removal",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
-                                               # (2026-12-10, capability registry) a false limit's sentence is cut
-                                               "false-limit",
                                                # (2026-12-04, T077 + round 6) soft everywhere: an assumption's
                                                # sentence is cut, a label's real read is said (`PRIOR_LABEL_NOTE`)
                                                "prior-as-current"))
@@ -7170,26 +7165,18 @@ def check_reply_timeframe(envelope: Mapping[str, Any], chart: Any) -> None:
     raise refused
 
 
-def check_capability_claims(envelope: Mapping[str, Any]) -> None:
-    """⭐⭐ (2026-12-10, capability registry) A LIMIT IS SAID ONLY WHERE THE REGISTRY SAYS IT. A sentence of the reply (or
-    of an assumption) that says UCT cannot do, draw or serve something the formula lane draws or UCT serves
-    (`capability_registry.false_limits`: "UCT serves no new-lows count", "a table can't be drawn here") is refused for
-    its repair, which is told what the registry holds and to build it. A true limit (a NOT-served family: the order
-    book, a forecast, one fund's 13F book) and the formula's OWN limit that a script lane draws (handed to the script
-    lanes: `_lane_limit_sentences`) pass untouched. A WORDING gate: on the last attempt the false sentence is cut and
-    what UCT serves is said (`fail_soft`)."""
+def claimed_limits(envelope: Any) -> List[Dict[str, str]]:
+    """⭐⭐ (2026-12-12, fix lane G, gate audit on Opus 5.5) TRACE ONLY: each limit the reply or an assumption claims that the
+    capability registry reads as false (`capability_registry.false_limits`), so a false refusal can be seen in production.
+    It was a repair (`envelope:false-limit`): 13 hits in two canary arms, 13 of them true statements (a formula cannot hold
+    40 separate values; NYSE-only highs are not served), 39% of all repair time, and pushed turns ran out with nothing
+    built. A wrong claim is mended by the facts the model is given, never by a gate. Never raises."""
+    if not isinstance(envelope, Mapping):
+        return []
     texts = [envelope.get("reply")] + [a.get("text") for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
     said = " ".join(t if isinstance(t, str) else str((t or {}).get("untrusted_text") or "") if isinstance(t, Mapping)
                     else "" for t in texts)
-    found = capability_registry.false_limits(said, "formula")
-    if not found:
-        return
-    note = capability_registry.held_note(found)
-    refused = _Refused("envelope:false-limit", capability_registry.repair_note(found, "formula"),
-                       soft={"cut": [c["sentence"] for c in found], **({"note": note} if note else {})})
-    if _soft_refusal(refused):
-        return
-    raise refused
+    return capability_registry.trace_entry(capability_registry.false_limits(said, "formula"))
 
 
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, *, final: bool = False,
@@ -7205,9 +7192,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message),
               (check_reply_timeframe, chart),
               # ⭐⭐ (2026-12-02 variety set) a breakout's window, an event built as a state, a window one bar long
-              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart),
-              # ⭐⭐ (2026-12-10, capability registry) a limit the registry proves false is repaired, never shipped
-              (check_capability_claims,)]
+              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart)]
     out = repair_release_window(envelope, message, chart)   # (2026-12-07 ruling) N bars unless releases are named
     for _pass in range(3 if final else 1):
         before = out
@@ -19318,6 +19303,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.warning("[converse] the answer was refused for its size on attempt=%d: %s", attempts, oversize)
                 return _refusal(SIZE_GATE, oversize, **extra)
         candidate = _own_notes_only(candidate)             # the assistant may not sign a note as UCT's
+        limits_said = claimed_limits(candidate)            # (2026-12-12) seen in the trace, never a repair
+        if limits_said:
+            trace.setdefault("false_limit", []).extend(limits_said)
+            logger.info("[converse] attempt %d claims a limit the registry does not hold: %s", attempts,
+                        ",".join(sorted({c["topic"] for c in limits_said})))
         own_ops = copy.deepcopy(candidate.get("ops")) if isinstance(candidate, Mapping) else None   # (the replay guard's)
         raw_patches.append(_canonical_ops(own_ops))
         if wrapper:
@@ -19567,9 +19557,6 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if refused.gate == SELF_VERIFY_GATE:
                 verify_repaired = True
                 trace["verify_repaired"] = True
-            if refused.gate == capability_registry.GATE:
-                # ⭐⭐ (2026-12-10) a limit the registry proves false, flagged by attempt (the repair is told to build it)
-                trace.setdefault("false_limit", []).append(attempts)
             if refused.gate in SCHEMA_REPAIR_GATES:
                 # (diag a8476a4) WHICH field failed, by path only, at INFO
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))

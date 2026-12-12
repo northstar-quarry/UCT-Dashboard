@@ -14,8 +14,7 @@ What must stay true:
   * every lane's instructions carry the registry's one rendering, and the formula prompt says its colour cap is the
     formula's, never the chart's;
   * a reply sentence that says UCT cannot do / draw / serve something is judged against the registry: a false limit is
-    repaired (formula: `envelope:false-limit`, soft on the last attempt; JavaScript and Pine: one repair while a call
-    is left, flagged in the trace), the formula's own limit that a script draws hands the turn on, and a TRUE limit
+    flagged in the trace on every lane (2026-12-12: never a repair), the formula's own limit that a script draws hands the turn on, and a TRUE limit
     passes untouched (CONTROLS: the order book, a forecast, dark-pool prints trade by trade).
 """
 from __future__ import annotations
@@ -166,37 +165,24 @@ def _answer(reply):
     return {"contract": "uct.authoring.patch/1", "baseRevision": 0, "disposition": "answer", "ops": [], "reply": reply}
 
 
-def test_THE_GATE_a_formula_reply_with_a_false_limit_is_refused_for_its_repair():
-    with pytest.raises(dconv._Refused) as got:
-        dconv.check_capability_claims(_answer(NEW_LOWS))
-    assert got.value.gate == cr.GATE == "envelope:false-limit"
-    assert "UCTNL" in got.value.detail and "Build what the member asked" in got.value.detail
-    assert cr.GATE in dconv.SOFT_GATES and cr.GATE in dconv.GUARD_REFUSALS
+def test_A_FALSE_LIMIT_is_seen_in_the_trace_and_refuses_nothing():
+    """(2026-12-12) it was a repair: 13 hits on Opus 5.5, all 13 on true statements"""
+    seen = dconv.claimed_limits(_answer(NEW_LOWS))
+    assert [c["verdict"] for c in seen] == [cr.FALSE_LIMIT] and seen[0]["topic"]
+    dconv.check_formula_shapes(_answer(NEW_LOWS), "breadth regime with NH-NL", {"sym": "SPY", "tf": "D"})
+    assert "envelope:false-limit" not in dconv.GUARD_REFUSALS and "envelope:false-limit" not in dconv.SOFT_GATES
 
 
 @pytest.mark.parametrize("reply", TRUE + [CANDLES, "Added a 21 EMA."])
-def test_CONTROL_the_gate_lets_a_true_limit_and_the_formulas_own_limit_pass(reply):
-    dconv.check_capability_claims(_answer(reply))
-
-
-def test_THE_GATE_on_the_last_attempt_cuts_the_false_sentence_and_says_what_uct_serves():
-    reply = NEW_LOWS + " Say if you want a different threshold."
-    out = dconv.fail_soft(_answer(reply), dconv.check_capability_claims, final=True)
-    assert "no new-lows count" not in out["reply"] and "UCT does serve" in out["reply"] and "UCTNL" in out["reply"]
-    assert "Say if you want a different threshold." in out["reply"]
-
-
-def test_THE_GATE_runs_with_the_formula_shapes():
-    with pytest.raises(dconv._Refused) as got:
-        dconv.check_formula_shapes(_answer(NEW_LOWS), "breadth regime with NH-NL", {"sym": "SPY", "tf": "D"})
-    assert got.value.gate == cr.GATE
+def test_CONTROL_a_true_limit_and_the_formulas_own_limit_are_not_flagged(reply):
+    assert dconv.claimed_limits(_answer(reply)) == [] and dconv.claimed_limits(None) == []
 
 
 def test_THE_SOURCE_nh_nl_names_both_legs_of_the_breadth_line():
     assert {"UCTNH", "UCTNL"} <= set(dconv.phrase_reads("regime label from percent above 50 MA and NH-NL"))
 
 
-# ── the script lanes: one repair, flagged in the trace ────────────────────────────────────────────────────────────
+# ── the script lanes: flagged in the trace, no repair ────────────────────────────────────────────────────────────
 
 GOOD = ("indicator({ name: 'z', pane: 'price', outputs: { c: { type: 'barcolor', color: '#26a69a' } }, "
         "compute(bar) { return { c: bar.close > bar.open ? '#26a69a' : '#ef5350' } } })")
@@ -232,16 +218,11 @@ def _js(words, trace):
                        contract_id="uct.authoring.patch/1", trace=trace)
 
 
-def test_THE_JS_LANE_a_decline_with_a_false_limit_is_repaired_and_flagged(js_model):
-    js_model["answers"] += [{"disposition": "unsupported", "reply": CANDLES, "not_built": []},
-                            {"disposition": "unsupported", "reply": "UCT does not hold Level 2 order book data.",
-                             "not_built": []}]
+def test_THE_JS_LANE_a_decline_with_a_false_limit_is_flagged_and_costs_no_call(js_model):
+    js_model["answers"] += [{"disposition": "unsupported", "reply": CANDLES, "not_built": []}]
     trace: dict = {}
     _js("colour candles by z-score of the day's return, deep red to deep green", trace)
-    assert len(js_model["messages"]) == 2
-    note = js_model["messages"][1][-1]["content"][0]["content"]
-    assert note.startswith("[js:false-limit]") and "barcolor" in note and "Build what the member asked" in note
-    assert trace["js"]["false_limit"][0]["verdict"] == cr.FALSE_LIMIT
+    assert len(js_model["messages"]) == 1 and trace["js"]["false_limit"][0]["verdict"] == cr.FALSE_LIMIT
 
 
 def test_CONTROL_the_js_lane_lets_a_true_limit_stand(js_model):
@@ -270,16 +251,11 @@ def _pine(words, trace):
                           contract="uct.authoring.patch/1", trace=trace)
 
 
-def test_THE_PINE_LANE_a_decline_with_a_false_limit_gets_one_repair_and_is_flagged(pine_model):
-    pine_model["answers"] += [{"disposition": "unsupported", "reply": GRADIENT, "not_built": []},
-                              {"disposition": "unsupported", "reply": "UCT cannot predict tomorrow's close.",
-                               "not_built": []}]
+def test_THE_PINE_LANE_a_decline_with_a_false_limit_is_flagged_and_costs_no_call(pine_model):
+    pine_model["answers"] += [{"disposition": "unsupported", "reply": GRADIENT, "not_built": []}]
     trace: dict = {}
     _pine("pine volume histogram whose colour intensity follows relative volume", trace)
-    assert len(pine_model["messages"]) == 2
-    note = pine_model["messages"][1][-1]["content"][0]["content"]
-    assert note.startswith("THE CAPABILITY REGISTRY SAYS THIS IS NOT A LIMIT") and "Pine script" in note
-    assert trace["script"]["false_limit"][0]["verdict"] == cr.FALSE_LIMIT
+    assert len(pine_model["messages"]) == 1 and trace["script"]["false_limit"][0]["verdict"] == cr.FALSE_LIMIT
 
 
 def test_CONTROL_the_pine_lane_lets_a_true_limit_stand(pine_model):

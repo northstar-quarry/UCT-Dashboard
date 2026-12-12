@@ -127,9 +127,6 @@ def test_FAIL_SOFT_the_wording_gates_are_named_and_the_hard_ones_are_not():
                              "envelope:mixed-scale",
                              # (2026-12-07, self-verification) a new build that does not do what was asked on real bars
                              "envelope:self-verify",
-                             # (2026-12-10, capability registry) a limit the registry proves false: the sentence is
-                             # cut on the last attempt and what UCT serves is said
-                             "envelope:false-limit",
                              # (2026-12-11, REPORT-1200 follow-up edits) an add that took away something drawn: the
                              # build ships on the last attempt with a line saying what was taken away
                              "envelope:unasked-removal"}

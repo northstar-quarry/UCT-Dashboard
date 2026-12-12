@@ -981,7 +981,6 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     rewrite_repaired = False
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
     verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
-    limit_repaired = False          # ⭐⭐ (2026-12-10, capability registry) the one repair a false limit may cost
     spec_tried = None               # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
     verdicts: Dict[str, Any] = {}
 
@@ -1254,24 +1253,13 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             problem = cut
         # ⭐⭐ (2026-12-10, capability registry) A LIMIT IS SAID ONLY WHERE THE REGISTRY SAYS IT: a script (or a decline)
         # whose reply says something cannot be done that a Pine script here draws ("candles take at most four colours",
-        # "a gradient can only follow the line's own value") is flagged in the trace and gets ONE repair inside this
-        # turn's call limit, told what the registry holds and to build it. A true limit passes untouched.
-        if not answered and (declined or problem is None) and not limit_repaired and tool_use_id:
+        # "a gradient can only follow the line's own value") is flagged in the trace (2026-12-12: only there;
+        # `definition_conversation.claimed_limits` says why it is no longer a repair).
+        if not answered and (declined or problem is None):
             from api.services import capability_registry
             limits = capability_registry.false_limits(" ".join([reply] + not_built_of(answer)), "pine")
             if limits:
                 trace["script"]["false_limit"] = capability_registry.trace_entry(limits)
-                from api.services import definition_conversation as _dcl
-                if attempts < MAX_SCRIPT_CALLS and _dcl.another_call_fits():
-                    limit_repaired = True
-                    messages = messages + [
-                        {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
-                                                           "input": answer or {}}]},
-                        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id,
-                                                      "is_error": True,
-                                                      "content": capability_registry.repair_note(limits, "pine")}]},
-                    ]
-                    continue
         # ⭐⭐ (review of #3762, H2) FAIL-SOFT: the edit sent back for keeping too little was a VALID changed script. A
         # repair that declines, breaks, or comes back as the member's script unchanged never loses it: it is shipped,
         # with UCT's honest count of what it kept
