@@ -54,3 +54,33 @@ describe('a hidden output in the self-check', () => {
     expect([new Set(up).size, new Set(down).size, up[0] !== down[0]]).toEqual([1, 1, true])
   })
 })
+
+describe('a paint as an output of its own: what the chart paints on each bar', () => {
+  const painted = (channel) => {
+    const a = answer({ ...REQ, lane: 'formula', envelope: build('close > open', { op: 'set_paint', output: 'up', channel, color: '#089981' }) })
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    return a
+  }
+  it('a background a formula tints: 1 where it is painted, 0 where it is not', () => {
+    const a = painted('bgcolor')
+    expect(a.meta.outputs['up@bgcolor']).toEqual({ type: 'background', label: 'Close above Open', hidden: false })
+    expect(a.columns['up@bgcolor']).toEqual(UP)
+  })
+  it('bars it colours', () => {
+    const a = painted('barcolor')
+    expect(a.meta.outputs['up@barcolor']).toEqual({ type: 'barcolor', label: 'Close above Open', hidden: false })
+    expect(a.columns['up@barcolor']).toEqual(UP)
+  })
+  it('a script whose two colours are both seen: painted on every bar, 1 and 2, never "nothing" where its signal is 0', () => {
+    const source = ['//@version=5', 'indicator("t", overlay=true)', 'plot(close)', 'barcolor(close > open ? color.green : color.red)'].join('\n')
+    const a = answer({ ...REQ, lane: 'pine', source })
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    const key = Object.keys(a.meta.outputs).find((k) => k.endsWith('@barcolor'))
+    expect(a.columns[key]).toEqual(UP.map((u) => (u ? 1 : 2)))
+  })
+  it('a build that paints nothing lists no such output', () => {
+    const a = answer({ ...REQ, lane: 'formula', envelope: build('close > open') })
+    expect(Object.keys(a.meta.outputs)).toEqual(['line', 'up'])
+    expect(Object.keys(a.columns)).toEqual(['line', 'up'])
+  })
+})

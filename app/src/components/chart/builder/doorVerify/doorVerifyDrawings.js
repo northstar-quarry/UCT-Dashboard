@@ -204,7 +204,7 @@ function runtimeColumnsOf(def, bars, { sym, tf, exchange, historyWindowBars, lis
     const message = out && out.refusal && typeof out.refusal.message === 'string' ? out.refusal.message.slice(0, 300) : ''
     return { skip: (out && out.refusal && out.refusal.code) || 'refused', ...(message ? { why: message } : {}) }
   }
-  return { columns: columnsFrom(out) }
+  return { columns: columnsFrom(def, out) }
 }
 
 /** The run of a script the chart door hands to the runtime lane, in `doorVerifyEntry.answer`'s shape, or a skip. */
@@ -274,7 +274,7 @@ function suppliedColumns(def, bars, where, req) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
   if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
-  return { columns: columnsFrom(out) }
+  return { columns: columnsFrom(def, out) }
 }
 
 /** A build that reads other symbols: the keys it needs (no `otherBars` yet), or its run with them. null otherwise. */

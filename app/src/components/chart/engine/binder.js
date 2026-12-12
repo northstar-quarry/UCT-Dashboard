@@ -53,8 +53,8 @@ import {
   seriesOptionsForPlot,
   signColorsForPlot,
   columnColorsForPlot,
-  gradientPointColour,
   packedPointColour,
+  pointColour,
   withPackedTheme,
   effectiveColor,
   DEFAULT_MARKER_COLOR,
@@ -512,61 +512,6 @@ function toPointsInto(out, from, to, column, bars, adjustTime, signColors, colCo
     out[at] = { time, value: v }
   }
   return out
-}
-
-/**
- * ⭐⭐ R10 — THE ONE PLACE A PER-POINT COLOUR IS DECIDED, for a plot and for a
- * fill alike.
- *
- * `null` means "this bar has no colour of its own", and the two callers are
- * entitled to answer that differently because they are drawing different things:
- * a PLOT falls back to the series colour (an uncoloured point already means that
- * everywhere in this file), and a FILL draws NOTHING (R30 — an `na` bar is a gap,
- * never a guess). ⛔ What they must never differ on is WHICH bars have a colour
- * and WHICH colour it is; that is this function, and there is one of it.
- */
-function pointColour(colColors, condColumn, i, unknownNone = false) {
-  if (!colColors || !condColumn) return null
-  const c = condColumn[i]
-  // ⭐⭐ A PALETTE: the column is the entry's index. ⛔ An index outside the
-  // palette is a column this rule did not write — no colour, never a neighbour's.
-  // ⛔ AND A NaN INDEX STAYS NO COLOUR: an index names an ENTRY, and there is no
-  // entry called "unknown". Pine's `na`-takes-else rule for a palette's
-  // selectors is applied where the index is built (`pine.js::naSelectorTakesElse`
-  // makes each selector `t != 0`), so a Pine chain never writes one.
-  if (colColors.palette) {
-    if (!Number.isFinite(c)) return null
-    return (Number.isInteger(c) && c >= 0 && c < colColors.palette.length) ? colColors.palette[c] : null
-  }
-  // ⭐⭐ C37 — A GRADIENT: the column is the bar's position between the two
-  // endpoints, and the colour is the vendor-measured blend at that position.
-  // ⛔ A non-finite position is NO COLOUR (`gradientPointColour`), never an end.
-  if (colColors.gradient) return gradientPointColour(colColors.gradient, c)
-  // ⭐⭐ RT6 — A COLOUR THE RUN COMPUTED: the column IS the bar's colour; `na`
-  // (NaN) is no colour, and the caller says what that draws.
-  if (colColors.packed) return packedPointColour(colColors.packed, c)
-  // ⭐⭐ OWNER RULING 2 (2026-09-28) — AN `na` CONDITION TAKES THE ELSE BRANCH,
-  // AS PINE'S DOES. `cond ? up : down` with `cond` na is `down` in Pine, on a
-  // plot and a fill alike, and TradingView draws it that way.
-  //
-  // ⚰️ THIS RETURNED NULL (the series colour for a plot, nothing for a fill), on
-  // the reasoning that `na` is the author saying nothing and picking a side
-  // paints a warm-up bar "false". Pine does pick a side, and the vendor harness
-  // measured the cost: Trend Duration Forecast's HMA is `trend ? coloUP :
-  // coloDN` over a `var` state this engine holds as NaN for its 250-bar seed
-  // window, and on those bars TradingView drew coloDN (`#ec5610`) where we drew
-  // the pane's gold — 195 of 577 bars (RDDT 1D, 2026-09-28).
-  //
-  // ⭐⭐ P1 — …EXCEPT IN A DOCUMENT WHOSE UNKNOWN IS UNKNOWN (`meta.semantics: 2`,
-  // a native formula saved since P0G). There an unknown condition is NOT false —
-  // the evaluator refused to launder it to 0 — and painting the else colour
-  // would be the presentation layer laundering it after all ("the bar was
-  // false"). So `unknownNone` makes an unknown condition NO condition colour:
-  // a plot falls back to its series colour, a fill / bgcolor / barcolor draws
-  // nothing (`unknownColourRule`). ⛔ Pine translations and legacy documents are
-  // semantics 1 and keep owner ruling 2 byte for byte (vendor-measured).
-  if (!Number.isFinite(c)) return unknownNone ? null : colColors.down
-  return c !== 0 ? colColors.up : colColors.down
 }
 
 /**

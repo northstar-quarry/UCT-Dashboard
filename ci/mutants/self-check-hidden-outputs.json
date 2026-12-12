@@ -27,6 +27,24 @@
       "to": "    out = computeHeadless(def, bars, { tf: where.tf,",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.hidden.test.js",
       "expectRed": "reads another symbol"
+    },
+    {
+      "id": "H4",
+      "mutant": "an unseen colour counts as painted",
+      "file": "app/src/components/chart/engine/doorVerify/doorVerifyEntry.js",
+      "from": "    if (!isSeen(c)) return v === null ? null : 0\n",
+      "to": "    if (c === null) return v === null ? null : 0\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.hidden.test.js",
+      "expectRed": "1 where it is painted"
+    },
+    {
+      "id": "H5",
+      "mutant": "the raw signal is handed over as the paint",
+      "file": "app/src/components/chart/engine/doorVerify/doorVerifyEntry.js",
+      "from": "    return seen.indexOf(c) + 1\n",
+      "to": "    return v\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.hidden.test.js",
+      "expectRed": "two colours are both seen"
     }
   ]
 }

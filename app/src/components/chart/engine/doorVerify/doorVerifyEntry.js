@@ -25,6 +25,8 @@ import { applyTurn, newAuthoringState, openAuthoringState } from '../../builder/
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition.js'
 import { computeHeadless } from '../headlessCompute.js'
 import { computeLaneOf, COMPUTE_LANE } from '../computeLane.js'
+import { columnColorsForPlot, pointColour } from '../pool.js'
+import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES } from '../definitionSemantics.js'
 
 export const DOOR_VERIFY_ID = 'u_door-verify'
 
@@ -107,6 +109,10 @@ export function metaOf(def) {
       outputs[e.key] = { type: 'marker', label: (typeof e.label === 'string' && e.label) || e.key, hidden: false }
     }
   }
+  for (const p of paintedOutputsOf(def)) {
+    const label = (typeof p.of.label === 'string' && p.of.label) || (typeof p.of.title === 'string' && p.of.title) || p.cc.key
+    outputs[p.key] = { type: p.kind === 'barcolor' ? 'barcolor' : 'background', label, hidden: false }
+  }
   const pane = def.placement && def.placement.target === 'price' ? 'price' : 'pane'
   return { pane, outputs }
 }
@@ -132,11 +138,45 @@ export function checkedOf(def) {
     ? { ...def, plots: def.plots.map((p) => (p && p.hidden === true ? { ...p, hidden: false } : p)) } : def
 }
 
-/** A run's columns `{key: (number|null)[]}`: its outputs and events. ⛔ The ONE reader of a check's run, for the three ways
+/** ⭐⭐ (2026-12-12) EACH BAR COLOUR AND BACKGROUND AS AN OUTPUT OF ITS OWN, `<key>@bgcolor` / `<key>@barcolor`: a build whose
+ *  only picture is a tint was judged on a column nobody draws. What it holds is what the chart PAINTS, by the chart's own
+ *  rule (`pool.pointColour`): 0 nothing, 1, 2, 3… which of its colours, in the order they first appear; null where the
+ *  signal itself is unknown. ⛔ Never the raw signal: a 0 can be a colour (a two-colour paint, a palette's first entry).
+ *  ⛔ A paint with one fixed colour, or one its settings can switch off (`hiddenWhen`), is not listed. */
+function paintedOutputsOf(def) {
+  const byKey = new Map([...(Array.isArray(def.plots) ? def.plots : []), ...(Array.isArray(def.events) ? def.events : [])]
+    .filter((p) => p && typeof p.key === 'string').map((p) => [p.key, p]))
+  const out = new Map()
+  for (const paint of Array.isArray(def.paints) ? def.paints : []) {
+    const cc = paint && paint.hiddenWhen === undefined ? columnColorsForPlot(paint) : null
+    if (!cc || !byKey.has(cc.key)) continue
+    const key = `${cc.key}@${paint.kind}`
+    if (!out.has(key)) out.set(key, { key, cc, kind: paint.kind, of: byKey.get(cc.key) })
+  }
+  return [...out.values()]
+}
+
+/** Is this colour seen at all? (a css colour with no alpha left is not) */
+const isSeen = (c) => typeof c === 'string' && c !== 'transparent'
+  && !/^rgba\(.*,\s*0(\.0+)?\s*\)$/i.test(c) && !/^#(?:[0-9a-f]{6}00|[0-9a-f]{3}0)$/i.test(c)
+
+function paintedColumn({ cc }, signal, unknownNone) {
+  const seen = []
+  return signal.map((v, i) => {
+    const c = pointColour(cc, signal, i, unknownNone)
+    if (!isSeen(c)) return v === null ? null : 0
+    if (!seen.includes(c)) seen.push(c)
+    return seen.indexOf(c) + 1
+  })
+}
+
+/** A run's columns `{key: (number|null)[]}`: its outputs and events, then what its paints draw. ⛔ The ONE reader of a check's run, for the three ways
  *  the check computes a build (this file's, and `doorVerifyDrawings.js`' bar-by-bar and data-fed runs). */
-export function columnsFrom(out) {
+export function columnsFrom(def, out) {
   const columns = {}
   for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
+  const unknownNone = semanticsOf(def) === SEMANTICS_UNKNOWN_PROPAGATES
+  for (const p of paintedOutputsOf(def)) if (columns[p.cc.key]) columns[p.key] = paintedColumn(p, columns[p.cc.key], unknownNone)
   return columns
 }
 
@@ -149,7 +189,7 @@ export function columnsOf(def, bars, { sym, tf, exchange } = {}) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
   if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
-  return { columns: columnsFrom(out) }
+  return { columns: columnsFrom(def, out) }
 }
 
 const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
