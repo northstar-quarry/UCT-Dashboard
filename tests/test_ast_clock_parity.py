@@ -41,7 +41,9 @@ TF_FLAGS = ("isintraday", "isdaily", "isweekly", "ismonthly")
 #: predicate. Named here rather than folded into a count so that adding a seventh
 #: is a decision somebody makes rather than a number somebody bumps.
 BARSTATE_FLAGS = ("islast", "isfirst", "isrealtime", "isconfirmed", "ishistory",
-                  "islastconfirmedhistory")
+                  "islastconfirmedhistory",
+                  # (2026-12-11, RULING-ISNEW-CLOSED) 1 on history, blank on the newest bar
+                  "isnew")
 
 
 def _doc() -> dict:

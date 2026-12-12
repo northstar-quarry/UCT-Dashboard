@@ -469,7 +469,6 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // (only once the member has typed: the empty search's popular list is no intent)
     if (!open || !onTypedIntent || chip === 'economic' || chip === 'breadth' || !highlightedTicker || !query.trim()) return undefined
     if (!/^[A-Z0-9][A-Z0-9.^-]{0,11}$/.test(highlightedTicker) || highlightedTicker === String(sym || '').toUpperCase()) return undefined
-    if (lastIntentRef.current === highlightedTicker) return undefined
     // a row from an earlier answer (results land after the typing pause) is not the text's: it must complete what is typed
     if (!highlightedTicker.startsWith(query.trim().toUpperCase())) return undefined
     // ⛔ (2026-11-28) ONLY THE ROW ENTER WOULD OPEN: one the arrow keys moved to (handleInputKey: a keyboard-selected row
@@ -479,6 +478,12 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (!navByKbdRef.current || !(activeIdx > 0)) return undefined
     const t = setTimeout(() => {
       if (!openRef.current) return   // Enter (or a close) came first: nothing is reported after it
+      // ⛔ (review of #4794, one rule with #4891's submit) A NAME TOLD UNDER THIS TEXT, ARROWED ONTO, OPENS THE TEXT'S GATE, as
+      // Enter or a click on it would: the arrow is the member's choice (no text typed through), so the warm already running
+      // for it (CRW told CRWD, its unique completion) asks the origin now, and is kept, not replaced by a second warm
+      const og = originGateRef.current
+      if (og && toldUnderGateRef.current.gate === og && toldUnderGateRef.current.names.has(toldName(highlightedTicker, breadthAllRef.current))) og.open()
+      if (lastIntentRef.current === highlightedTicker) return   // told already: its warm is the one just released
       lastIntentRef.current = highlightedTicker
       try { onTypedIntent(highlightedTicker) } catch { /* a warm never breaks search */ }
     }, HIGHLIGHT_INTENT_MS)

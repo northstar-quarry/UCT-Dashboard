@@ -62,7 +62,7 @@
    "id": "FS8",
    "mutant": "the held copy is never used (EDGAR is read on every refresh)",
    "file": "api/services/pine_financial_more.py",
-   "from": "    if isinstance(held, dict) and now - float(held.get(\"fetchedAt\") or 0) < FILED_TTL_S:",
+   "from": "    if isinstance(held, dict) and held.get(\"cik\") and now - float(held.get(\"fetchedAt\") or 0) < FILED_TTL_S:",
    "to": "    if False:",
    "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
   },

@@ -175,7 +175,9 @@ STAGE_ORDER_RULE = (
 STAGE_REENTRY_RULE = (
     "AFTER A FAILURE A STATE MACHINE RETURNS TO ITS START STAGE and must pass every stage again in order: no stage is "
     "re-entered except through the stage the member named before it (after a failure, a new rally start comes before "
-    "a follow-through can confirm again). Keep the stage in ONE value and gate each transition on its predecessor.")
+    "a follow-through can confirm again). The START stage's own condition must happen AGAIN after the failure (a NEW "
+    "20-bar low after the red flip, never a low or an arming left over from before it), so clear every armed flag and "
+    "anchor on the failure bar. Keep the stage in ONE value and gate each transition on its predecessor.")
 #: (2026-12-11, gallery market-direction-ftd graded 58) "Using SPY daily bars" was read at the chart's own timeframe
 #: (`request.security("SPY", timeframe.period, ...)`) under a reply that said "SPY's own daily bars"
 OTHER_SYMBOL_TF_RULE = (
@@ -527,6 +529,32 @@ STATE_NAME_RULE = (
     "state. A colour, a line level or a number code (1, 2, 3) alone never names a state. When the member says which "
     "states get a label or a mark (\"label only the Resumed bar\"), only those do.")
 RULES += (STATE_EXIT_RULE, COUNT_RULE, ONSET_RULE, STATE_NAME_RULE)   # (2026-12-11) 1,200 set A class #7
+
+#: ⭐⭐ (2026-12-11, gallery blind grade b32a7a: market-direction-ftd 30, anchored-vwap-earnings 45) two classes.
+#: FTD: the distribution days of the earlier decline stayed in the 25-bar window, so every follow-through turned red on the
+#: next bar and red held through whole uptrends (`door_self_verify.check_states` finds the stuck state).
+STAGE_COUNTER_RULE = (
+    "A COUNTER OR WINDOW THAT BELONGS TO A STAGE RESTARTS WHEN THE STAGE IS ENTERED: count only the events since the "
+    "stage began (distribution days since the follow-through day, failed tests since the base started), never events "
+    "left over from the stage before; a rolling window inside a stage reads only bars since its start. Check the state "
+    "once built: a state the member described as one of several, that once entered almost never leaves, is a bug.")
+#: AVWAP: "VWAP from the latest earnings report" re-anchored at every report (a different indicator) and its fallback
+#: re-anchored at every new 63-bar volume high, unsaid
+ANCHOR_LATEST_RULE = (
+    "AN ANCHORED LINE FROM THE LATEST (most recent, last) EVENT IS ONE LINE from that one anchor: the bars before it hold "
+    "no value, and it never restarts at older events (re-anchoring at every event is a different indicator, built only "
+    "when the member asks for each event). A FALLBACK ANCHOR is single and fixed (the one largest-volume bar of the last "
+    "63, chosen once, never moving to each new high or tie) and the reply says when it is used. For a read that knows only "
+    "the LATEST event (UCT_LATEST_EARNINGS_DAYS_SINCE, EV-FRL-D0: empty until the latest report), the fallback fires only "
+    "when the symbol has NO report at all, decided on the LAST bar (the read is still empty there), never by a bar "
+    "count or before the report arrives: the bars before the report hold no value.")
+#: (2026-12-11, gallery best-of-5 bo5b AVWAP grades) one sample folded a hidden extra bar into the VWAP sum, another
+#: turned missing prices into 0 inside a fallback's back-fill
+RUNNING_SUM_RULE = (
+    "A RUNNING SUM (a VWAP, a cumulative volume or total) ADDS ONLY THE BARS IT DRAWS, from its anchor bar on: never a "
+    "bar before the anchor or a bar the line does not plot, never one bar twice. A missing price or volume stays "
+    "missing: skip that bar, never add it as 0.")
+RULES += (STAGE_COUNTER_RULE, ANCHOR_LATEST_RULE, RUNNING_SUM_RULE)   # (2026-12-11) gallery classes, FTD and AVWAP
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #12 "build every requested part", 19 FAIL items) two shapes of a part
 #: left out that the every-part rule did not reach: a follow-up adding one more of a kind got only one of its siblings'

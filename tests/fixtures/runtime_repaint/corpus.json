@@ -1347,7 +1347,7 @@
    "reads": [
     [
      "barstate.isnew",
-     "unbounded"
+     1
     ],
     [
      "request.security",
@@ -2404,7 +2404,7 @@
     ],
     [
      "barstate.isnew",
-     "unbounded"
+     1
     ],
     [
      "request.security_lower_tf",
