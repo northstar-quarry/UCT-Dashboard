@@ -707,11 +707,9 @@ GUARD_AUDIT: Mapping[str, str] = {
     "envelope:asked-twice": (
         "the assistant asked its question a second time instead of building with its first choice, so nothing was "
         "offered to apply"),
-    # ⭐⭐ (2026-12-10, capability registry) `check_capability_claims`: a limit the registry proves false
+    # ⭐⭐ (2026-12-11) `check_undeclared_limit`: an edit turned down with nothing named that stops it
     "envelope:undeclared-limit": (
         "the assistant turned down a change without naming what prevents it, so nothing was offered to apply"),
-    "envelope:false-limit": (
-        "the assistant said something cannot be done here that UCT does, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -7008,8 +7006,6 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "unasked-removal",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
-                                               # (2026-12-10, capability registry) a false limit's sentence is cut
-                                               "false-limit",
                                                # (2026-12-04, T077 + round 6) soft everywhere: an assumption's
                                                # sentence is cut, a label's real read is said (`PRIOR_LABEL_NOTE`)
                                                "prior-as-current"))
@@ -7302,38 +7298,20 @@ def check_reply_timeframe(envelope: Mapping[str, Any], chart: Any) -> None:
     raise refused
 
 
-def check_capability_claims(envelope: Mapping[str, Any]) -> None:
-    """⭐⭐ (2026-12-10, capability registry) A LIMIT IS SAID ONLY WHERE THE REGISTRY SAYS IT. A sentence of the reply (or
-    of an assumption) that says UCT cannot do, draw or serve something the formula lane draws or UCT serves
-    (`capability_registry.false_limits`: "UCT serves no new-lows count", "a table can't be drawn here") is refused for
-    its repair, which is told what the registry holds and to build it. A true limit (a NOT-served family: the order
-    book, a forecast, one fund's 13F book) and the formula's OWN limit that a script lane draws (handed to the script
-    lanes: `_lane_limit_sentences`) pass untouched. A WORDING gate: on the last attempt the false sentence is cut and
-    what UCT serves is said (`fail_soft`)."""
+def claimed_limits(envelope: Any) -> List[Dict[str, str]]:
+    """⭐⭐ (2026-12-12, fix lane G, gate audit on Opus 5.5) TRACE ONLY: each limit the reply or an assumption claims that the
+    capability registry reads as false (`capability_registry.false_limits`), so a false refusal can be seen in production.
+    It was a repair (`envelope:false-limit`): 13 hits in two canary arms, 13 of them true statements (a formula cannot hold
+    40 separate values; NYSE-only highs are not served), 39% of all repair time, and pushed turns ran out with nothing
+    built. A wrong claim is mended by the facts the model is given, never by a gate. Never raises."""
+    if not isinstance(envelope, Mapping):
+        return []
     texts = [envelope.get("reply")] + [a.get("text") for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
     said = " ".join(t if isinstance(t, str) else str((t or {}).get("untrusted_text") or "") if isinstance(t, Mapping)
                     else "" for t in texts)
-    found = capability_registry.false_limits(said, "formula")
-    # ⭐⭐ (2026-12-11, canary breadth-004) "NYSE new highs are not served right now" is TRUE while that family is down: the
-    # registry read it as "UCT has no new highs", and the repair built on the unserved read or cut the honest sentence
-    if found:
-        found = [c for c in found if c.get("kind") != "data" or not names_a_family_down(c["sentence"])]
-    if not found:
-        return
-    # ⭐⭐ (2026-12-11, lane L: stats_table-004, stats_table-018) A DECLINE IS NOT ARGUED WITH WHEN A SCRIPT CAN BUILD IT.
-    # "a table of the last 10 earnings reactions ... a formula can't" was refused here because a formula does draw a
-    # table (of latest values), and the repair wrote eight rows with two of the four columns, or spent the turn. A declared
-    # need (`declared_need`) is the registry's own answer; any other decline over a drawing is the script lane's to build.
-    if envelope.get("disposition") == "unsupported" and (
-            declares_beyond_formula(envelope)
-            or (_SCRIPT_LANES.get() == "new" and all(c.get("kind") == "drawing" for c in found))):
-        return
-    note = capability_registry.held_note(found)
-    refused = _Refused("envelope:false-limit", capability_registry.repair_note(found, "formula"),
-                       soft={"cut": [c["sentence"] for c in found], **({"note": note} if note else {})})
-    if _soft_refusal(refused):
-        return
-    raise refused
+    # ⭐⭐ (2026-12-11, canary breadth-004) "NYSE new highs are not served right now" is TRUE while that family is down
+    return capability_registry.trace_entry([c for c in capability_registry.false_limits(said, "formula")
+                                            if c.get("kind") != "data" or not names_a_family_down(c["sentence"])])
 
 
 #: A declared need in `note`: "Needs a script: event_table: the last 10 reactions".
@@ -7457,8 +7435,6 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_reply_timeframe, chart),
               # ⭐⭐ (2026-12-02 variety set) a breakout's window, an event built as a state, a window one bar long
               (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart),
-              # ⭐⭐ (2026-12-10, capability registry) a limit the registry proves false is repaired, never shipped
-              (check_capability_claims,),
               # ⭐⭐ (2026-12-11) an edit turned down with nothing named, and a reset too far back for a running value
               (check_undeclared_limit, message, view), (check_running_memory, chart, view)]
     out = repair_release_window(envelope, message, chart)   # (2026-12-07 ruling) N bars unless releases are named
@@ -11919,6 +11895,57 @@ def read_on_note(tree: Any, asked: Any) -> Optional[str]:
         return None
     code = str(tree.get("value"))
     return f"Read on {_TIMEFRAME_WORDS.get(code, code + '-minute')} bars."
+
+
+#: the assistant's rule for a name whose request says more than the name (``held_to`` "said")
+NAMED_OWN_RULE = ("a NAMED indicator the member's words may change. Where they ask for the standard one, copy each output's "
+                  "`tree` exactly (its `numbers` may be the member's). Where they describe their own rule or a change to "
+                  "it, build THEIR rule, label it by what it does, and say in `reply` how it differs")
+#: what a build of the member's own rule says beside a name UCT holds a checked formula for (``held_to`` "said")
+NAMED_OWN_RULE_NOTE = "This build does not use UCT's checked {name} formula."
+#: "the McGinley Dynamic, and a squeeze when ...": the second thing asked is its own clause, so the first is judged alone
+_NEXT_ASK = re.compile(r",?\s+(?:and|plus)\s+(?:also\s+)?(?:a|an|the)\b", re.I)
+
+
+def with_held_to(named: Any, terms: Any, message: Any) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-12, fix lane G, gate audit on Opus 5.5) WHICH NAMED ENTRIES A BUILD IS HELD TO. ``held_to`` is:
+
+      * "formula"  the request is the standard indicator and nothing more (its exact spelling, and only settings, a place,
+                   a ticker and polite words beside it: `bare_built_in_request`): the checked formula, or a repair;
+      * "said"     the name is spelled, and the member's words say more ("an ATR trailing stop that WIDENS in high-vol
+                   regimes"): their rule is built, and a build that is not the checked formula says so;
+      * "nothing"  the name was only read out of other words ("darker" as DeMarker, "super smooth" as Super Smoother).
+
+    The gate demanded the checked formula of all three: 4 of 4 hits on Opus 5.5 were the second kind, one a refusal."""
+    out: List[Dict[str, Any]] = []
+    for e in named or []:
+        exact = {str(x).strip().lower() for x in (e.get("name"), *(e.get("aliases") or ()), *(e.get("acronyms") or ()))
+                 if isinstance(x, str)}
+        wrote = [str(t.get("matched_as") or "") for t in terms or [] if isinstance(t, Mapping)
+                 and t.get("section") == named_indicators.SECTION and t.get("name") == e.get("id")]
+        spelled = any(w.strip().lower() in exact for w in wrote)
+        clauses = [c for c in _NEXT_ASK.split(message if isinstance(message, str) else "")
+                   if any(w.strip() and w.strip().lower() in c.lower() for w in wrote)]
+        bare = spelled and any(bare_built_in_request(c, e, w) for c in clauses for w in wrote)
+        out.append({**e, "held_to": "formula" if bare else "said" if spelled else "nothing"})
+    return out
+
+
+def check_named_held(envelope: Mapping[str, Any], view: Any, named: Any) -> Dict[str, Any]:
+    """`check_named` for the entries the request is held to, and the patch with a line for each spelled name its build
+    does not follow (`with_held_to`). An entry with no ``held_to`` is held to its formula."""
+    check_named(envelope, view, [e for e in named or [] if e.get("held_to", "formula") == "formula"])
+    notes = []
+    for e in named or []:
+        if e.get("held_to") != "said":
+            continue
+        try:
+            check_named(envelope, view, [e])
+        except _Refused:
+            notes.append(NAMED_OWN_RULE_NOTE.format(name=e["name"]))
+    said = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
+    notes = [n for n in notes if n not in said]
+    return _with_soft_notes(envelope, notes) if notes else dict(envelope)
 
 
 def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
@@ -17193,6 +17220,7 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     # teeth): only those may be built alone (`named_indicators.ribbon_whole`); a whole name asks for every line
     named = [{**e, "lines_asked": named_indicators.lines_named_in(message, e)}
              if named_indicators.lines_named_in(message, e) else e for e in named]
+    named = with_held_to(named, understanding.get("terms"), message)
     notes = _language_notes(understanding)
     if lengths_read:
         notes["lengths_not_a_name"] = [{"wrote": r["wrote"], "rule": LENGTHS_NOT_A_NAME_RULE} for r in lengths_read]
@@ -17207,9 +17235,12 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
         if term.get("rule") == NAMED_UNCHECKED_RULE:
             term["rule"] = NAMED_OWN_WORDS_RULE
     read_names = {e["name"]: named_indicators.formula_read(e) for e in built_in_reads}
-    for term in notes["matched_terms"] if read_names else ():
+    held_to = {e["name"]: e.get("held_to") for e in named}
+    for term in notes["matched_terms"]:
         if term.get("named_indicator") in read_names:
             term["rule"] = BUILT_IN_READ_RULE.format(read=read_names[term["named_indicator"]])
+        elif term.get("rule") == NAMED_RULE and held_to.get(term.get("named_indicator")) == "said":
+            term["rule"] = NAMED_OWN_RULE
     if discussed:
         notes["not_understood"] = []
         notes["not_in_vocabulary"] = [{"phrase": n.get("phrase"), "rule": NOT_IN_VOCABULARY_RULE}
@@ -20404,6 +20435,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.warning("[converse] the answer was refused for its size on attempt=%d: %s", attempts, oversize)
                 return _refusal(SIZE_GATE, oversize, **extra)
         candidate = _own_notes_only(candidate)             # the assistant may not sign a note as UCT's
+        limits_said = claimed_limits(candidate)            # (2026-12-12) seen in the trace, never a repair
+        if limits_said:
+            trace.setdefault("false_limit", []).extend(limits_said)
+            logger.info("[converse] attempt %d claims a limit the registry does not hold: %s", attempts,
+                        ",".join(sorted({c["topic"] for c in limits_said})))
         own_ops = copy.deepcopy(candidate.get("ops")) if isinstance(candidate, Mapping) else None   # (the replay guard's)
         raw_patches.append(_canonical_ops(own_ops))
         if wrapper:
@@ -20563,7 +20599,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)
             envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
             envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
-            check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
+            envelope = check_named_held(envelope, view, named)  # the standard one asked for is its checked formula
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)
             check_timeframe_claims(envelope, chart, view)       # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
@@ -20653,9 +20689,6 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if refused.gate == SELF_VERIFY_GATE:
                 verify_repaired = True
                 trace["verify_repaired"] = True
-            if refused.gate == capability_registry.GATE:
-                # ⭐⭐ (2026-12-10) a limit the registry proves false, flagged by attempt (the repair is told to build it)
-                trace.setdefault("false_limit", []).append(attempts)
             if refused.gate in SCHEMA_REPAIR_GATES:
                 # (diag a8476a4) WHICH field failed, by path only, at INFO
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))

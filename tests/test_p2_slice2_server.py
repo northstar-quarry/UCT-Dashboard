@@ -81,9 +81,7 @@ def test_CLARIFY_is_questions_with_no_ops(conv, model, http):
 
 
 def test_UNSUPPORTED_from_the_model_is_a_reply_with_no_ops(conv, model, http):
-    # (2026-12-10) a limit that is TRUE: since c6be783966 the capability registry's rail refuses a "UCT cannot" that
-    # the registry contradicts, and a formula now draws a table (`set_table`), so "tables are not something an
-    # indicator can draw" is sent back as `envelope:false-limit`
+    # (2026-12-10) a limit that is TRUE
     model([emits(env(1, [], disposition="unsupported",
                      reply="Placing an order with your broker is not something an indicator can do."))])
     body = http.post(ENDPOINT, json={"message": "place an order with my broker", "view": ema_view(1)}).json()

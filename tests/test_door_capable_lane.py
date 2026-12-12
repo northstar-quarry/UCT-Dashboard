@@ -144,17 +144,17 @@ def test_THE_CASE_a_table_of_past_events_goes_straight_to_a_script(conv, clean_e
     assert r["ok"] is True and r["turn"] == "js"
 
 
-def test_CONTROL_with_no_javascript_lane_a_false_limit_is_still_repaired(conv, clean_env, model, lane):
+def test_CONTROL_with_no_javascript_lane_a_false_limit_is_not_argued_with(conv, clean_env, model, lane):
     said = "A table can't be drawn by a formula."
     client = model([declines(None, said), declines(None, "No."), pine_writes()])
     ask(conv, "a table of the last close and the 14 RSI", accepts=["note.by", "offer"])
-    assert tools_called(client)[:2] == [dc.TOOL_NAME, dc.TOOL_NAME]
+    assert tools_called(client).count(dc.TOOL_NAME) == 1     # (2026-12-12, gate audit: 13 of 13 such repairs were wrong)
 
 
-def test_CONTROL_a_false_data_limit_is_still_repaired(conv, clean_env, model, lane):
+def test_A_FALSE_DATA_LIMIT_goes_to_the_script_lane_and_is_not_argued_with(conv, clean_env, model, lane):
     client = model([declines(None, "UCT serves no new-lows count."), declines(None, "No."), js_writes()])
     ask(conv, "plot the new highs minus the new lows")
-    assert tools_called(client)[:2] == [dc.TOOL_NAME, dc.TOOL_NAME]
+    assert tools_called(client)[:2] == [dc.TOOL_NAME, sjs.TOOL_NAME]
 
 
 # ── more coloured lines than the columns hold ────────────────────────────────────────────────────────────────────────

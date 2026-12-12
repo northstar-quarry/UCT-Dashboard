@@ -97,25 +97,23 @@ def test_CONTROL_while_served_the_net_series_is_read_in_one_call(conv, clean_env
     assert tools_called(client) == [dc.TOOL_NAME] and r["ok"] is True, r.get("reason")
 
 
-def test_CONTROL_a_false_limit_about_a_served_series_is_still_repaired(conv, clean_env, model, lane, down):
+def test_CONTROL_a_false_limit_about_a_served_series_goes_to_the_script_lane(conv, clean_env, model, lane, down):
     client = model([declines(None, "UCT serves no new-lows count."), declines(None, "No."), js_writes()])
     ask(conv, "plot new lows")
-    assert tools_called(client)[:2] == [dc.TOOL_NAME, dc.TOOL_NAME]
+    assert tools_called(client)[0] == dc.TOOL_NAME and tools_called(client).count(dc.TOOL_NAME) == 1
 
 
 TRUE_NOW = "UCT does not serve new 52-week highs for the NYSE right now."
 
 
-def test_THE_GATE_lets_the_true_sentence_stand_only_while_the_family_is_down(monkeypatch):
+def test_THE_TRACE_flags_the_sentence_only_while_the_family_is_served(monkeypatch):
     from api.services import capability_registry as reg
     assert [c["kind"] for c in reg.false_limits(TRUE_NOW, "formula")] == ["data"]      # the registry alone says false
     answer = {"disposition": "answer", "reply": TRUE_NOW}
     monkeypatch.setattr(dc, "_breadth_refusal", lambda t: "down" if str(t).startswith("NYSE:") else None)
-    dc.check_capability_claims(answer)
+    assert dc.claimed_limits(answer) == []
     monkeypatch.setattr(dc, "_breadth_refusal", lambda t: None)                         # CONTROL: served, so it is false
-    with pytest.raises(dc._Refused) as e:
-        dc.check_capability_claims(answer)
-    assert e.value.gate == "envelope:false-limit"
+    assert [c["verdict"] for c in dc.claimed_limits(answer)] == ["false-limit"]
 
 
 @pytest.mark.parametrize("note", ["Not served: NYSE", None])

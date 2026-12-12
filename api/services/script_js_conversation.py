@@ -1645,16 +1645,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
                 continue
             # ⭐⭐ (2026-12-10, capability registry) an answer that says something cannot be done that this lane draws, or
-            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace and
-            # gets its repair while a call is left, told what the registry holds and to build it
+            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace
+            # (2026-12-12: only there; `definition_conversation.claimed_limits` says why it is no longer a repair)
             from api.services import capability_registry
             limits = capability_registry.false_limits(" ".join([reply] + _not_built_texts(answer)), "js")
             if limits:
                 trace["js"]["false_limit"] = capability_registry.trace_entry(limits)
-                if extra_state["attempts"] < MAX_CALLS:
-                    messages = _with_repair(messages, tool_use_id, answer,
-                                            "[js:false-limit] " + capability_registry.repair_note(limits, "js"))
-                    continue
             # ⭐⭐ (2026-12-05, capability matrix sealed half) a read the member named by its catalogue name is the read
             # built, never another economic series in its place (`definition_conversation.named_read_substitute`): a
             # VALUE gate, hard. The repair while a call is left; on the last call the program is refused, never shipped
