@@ -1575,6 +1575,15 @@ DATA_READ_RELEASES_REPAIR = (
 #: date. `cumSince` carries from the reset itself. The thinking model writes `cumSince(x, isfirst || <a new year>)`, which
 #: starts a partial total at the first loaded bar under the same label: the same wrong number where the chart's bars
 #: begin after January (`mend_period_totals`, `check_period_reach`).
+#: ⭐⭐ (2026-12-12, canary stats_table-008 "longest recovery", found by lane V) a count restarted at each new low since a
+#: high is a count whose EVENT reads a running low, which the engine withholds on every chart. The low and its bar are kept
+#: as ONE number instead, whose event is the high alone. Exact against a hand count of all 383 recoveries of AAPL's history.
+RECOVERY_TIME_RULE = (
+    "TIME FROM A DRAWDOWN'S LOW BACK TO A NEW HIGH, with H = close >= highest(close, 252) and n = cumSince(1, H): the lowest "
+    "close since the high and its bar are one number, k = cumminSince(round(close * 10000) * 10000 - n, H), so a recovery is "
+    "r = offset 1 of (n + 1 - (10000 - mod(k, 10000))) bars on the bar it ends, Z = H && !(offset 1 of H), and the longest of "
+    "the last year is sum(Z, 252) == 0 ? 0 / 0 : highest(Z ? r : 0, 252), blank when none ended in it. Never cumSince over an event that reads cumminSince or "
+    "cummaxSince: it is blank on every chart. ")
 TOTAL_SINCE_RULE = (
     "A TOTAL THAT STARTS AGAIN on a new year, quarter, month, week or session, at each earnings report or at any other "
     "event E is cumSince(x, E): the total of x from the last bar E was true, that bar included (year to date volume is "
@@ -1583,10 +1592,15 @@ TOTAL_SINCE_RULE = (
     "loaded bar is not a year to date. THE HIGHEST OR LOWEST SINCE E is cummaxSince(x, E) / cumminSince(x, E) the same way, "
     "never an accum and never highest / lowest over a guessed length: this year's high is cummaxSince(high, year != offset 1 "
     "of year). These three may sit inside one another (E itself reads none of them): the largest drop from a high so far "
-    "this year, in percent, is 100 * cumminSince(close / cummaxSince(close, E) - 1, E). Since a DATE the member names, with D "
+    "this year, in percent, is 100 * cumminSince(close / cummaxSince(close, E) - 1, E). " + RECOVERY_TIME_RULE + "Since a DATE the member names, with D "
     "its number, E is time >= D && offset 1 of time < D. "
     "Before the first E on the chart each is blank, and `reply` says so in one clause. "
-    "ON A CHART BELOW A DAY a year's, quarter's or month's total, high or low is calculated on daily bars: add "
+    "ON A CHART BELOW A DAY a year's, quarter's or month's total of `volume`, high of `high` or low of `low` is the last "
+    "finished day's value off daily bars joined with today's so far, beside any other line: with Y = tf(year, D) == year, the "
+    "year's volume is (Y ? tf(cumSince(volume, year != offset 1 of year), D) : 0) + cumSince(volume, sessionfirst), and its "
+    "high is Y ? max(tf(cummaxSince(high, year != offset 1 of year), D), cummaxSince(high, sessionfirst)) : "
+    "cummaxSince(high, sessionfirst). Never for a value that means something else on a day's bar (a sum of each bar's move, a "
+    "count of bars, the highest close): that total, high or low is calculated on daily bars: add "
     "set_calculation_timeframe D, write it as on a daily chart, and say in `reply` that the line runs through "
     "the last finished day. That setting moves the WHOLE indicator and lines only: when the request also needs lines of the "
     "chart's own bars, or marks, this part is a second indicator (`note`). Only when the member asks for today's live bars "
@@ -9124,6 +9138,72 @@ def _counts_a_long_period(envelope: Mapping[str, Any], tf: Any) -> bool:
     return False
 
 
+#: the totals, highs and lows a day's bar holds exactly as its minute bars do: their value through yesterday, off daily bars,
+#: joins today's so far with nothing lost (a sum of each bar's move, or the highest close, is another number by day)
+_JOINS_TODAY = {("cumSince", "volume"), ("cummaxSince", "high"), ("cumminSince", "low")}
+
+
+def _through_today(fn: str, x: Any, cond: Any, reset: str) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-12; the engine lane's pattern, #4997) ``fn(x, <calendar reset>)`` on minute bars, whole: the value through
+    the last finished day off daily bars, while that day is of this period, joined with today's bars so far. None when the
+    two do not join exactly (`_JOINS_TODAY`)."""
+    if not (isinstance(x, Mapping) and x.get("type") == "series" and (fn, x.get("name")) in _JOINS_TODAY):
+        return None
+    ser = lambda n: {"type": "series", "name": n}                                     # noqa: E731
+    num = lambda v: {"type": "num", "value": v}                                       # noqa: E731
+    op = lambda n, *a: {"type": "op", "name": n, "args": list(a)}                     # noqa: E731
+    call = lambda n, *a: {"type": "call", "name": n, "args": list(a)}                 # noqa: E731
+    day = lambda t: {"type": "tf", "value": "D", "args": [t]}                         # noqa: E731
+    period = {"year": ser("year"), "month": op("+", op("*", ser("year"), num(12)), ser("month")),
+              "quarter": op("+", op("*", ser("year"), num(4)), call("floor", op("/", op("-", ser("month"), num(1)), num(3))))
+              }.get(_reset_word(reset, cond))
+    if period is None:
+        return None
+    same, before, today = op("==", day(period), period), day(call(fn, x, cond)), call(fn, x, ser("sessionfirst"))
+    if fn == "cumSince":
+        return op("+", op("?:", same, before, num(0)), today)
+    return op("?:", same, call("max" if fn == "cummaxSince" else "min", before, today), today)
+
+
+def _joined_with_today(envelope: Mapping[str, Any], tf: Any) -> Tuple[Mapping[str, Any], int]:
+    """Every long-period total, high or low of ``envelope`` that `_through_today` can write whole, written so; its own
+    sentences about a partial or minute-bar start go, and one line says what it holds."""
+    hits = [0]
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, Mapping) or node.get("type") == "tf":
+            return node
+        args, fn, x, cond = node.get("args") or [], None, None, None
+        if _is_call(node, tuple(_SINCE)) and len(args) == 2:
+            fn, x, cond = node["name"], args[0], args[1]
+        elif _is_call(node, (RUNNING_VALUE_FN,)) and len(args) == 3 and isinstance(args[1], Mapping) and args[1].get("name") == "?:":
+            cond, fresh, carried = (list(args[1].get("args") or []) + [None] * 3)[:3]
+            kind = carried.get("name") if isinstance(carried, Mapping) else None
+            rest = [a for a in carried.get("args") or [] if not _is_self(a)] if kind in ("+", "max", "min") else []
+            if len(rest) == 1 and rest[0] == fresh and len(carried["args"]) == 2:
+                fn, x = {"+": "cumSince", "max": "cummaxSince", "min": "cumminSince"}[kind], fresh
+        if fn and isinstance(cond, Mapping):
+            sides = cond.get("args") or [] if cond.get("name") == "||" else []
+            alone = [a for a in sides if not (isinstance(a, Mapping) and a.get("name") == "isfirst")]
+            cond = alone[0] if len(sides) == 2 and len(alone) == 1 else cond
+            reset = _calendar_reset(cond)
+            whole = _through_today(fn, x, cond, reset) if reset and _out_of_reach(reset, cond, tf) else None
+            if whole is not None:
+                hits[0] += 1
+                return whole
+        return {k: walk(v) for k, v in node.items()}
+
+    work = walk(envelope)
+    if not hits[0]:
+        return envelope, 0
+    work = _without_minute_bar_words(_without_minute_bar_words(work), _PARTIAL_START_WORDS)
+    if isinstance(work.get("reply"), str) and work["reply"].strip():
+        work = _with_soft_notes(work, ["It reads the finished days off daily bars and adds today so far."])
+    return work, hits[0]
+
+
 def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> Tuple[Any, int]:
     """``(answer, how many)``. ``accum(seed, E ? a : self + b, W)`` whose calendar reset E can be more than W bars back is
     written ``cumSince(E ? a : b, E)``: the same total, carried from the reset instead of W bars. The partial start
@@ -9135,12 +9215,14 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
         return candidate, 0
     tf = calculation_timeframe(candidate, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
     hits, moved, strict = [0], False, []
+    if ast_interpret.is_below_a_day(tf) and _counts_a_long_period(candidate, tf):
+        candidate, hits[0] = _joined_with_today(candidate, tf)
     if ast_interpret.is_below_a_day(tf) and _counts_a_long_period(candidate, tf) and _moves_to_daily(candidate, view):
         # ⭐⭐ (2026-12-12, coordinator's ruling; the product's binder checked over 60,000 values) daily bars reach the
         # reset: the whole indicator is calculated on them, and holds the total through the last finished day
         candidate = _without_minute_bar_words(
             {**candidate, "ops": [*candidate["ops"], {"op": "set_calculation_timeframe", "timeframe": "D"}]})
-        tf, hits[0], moved = "D", 1, True
+        tf, hits[0], moved = "D", hits[0] + 1, True
     per_day = _bars_per_day(tf)
 
     def reads_self(node: Any) -> bool:

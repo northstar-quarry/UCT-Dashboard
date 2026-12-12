@@ -7,6 +7,7 @@ indicator must stay on the chart's bars the line counts from the first loaded ba
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import math
 import pathlib
@@ -141,11 +142,12 @@ def test_THE_CASE_a_year_on_5_minute_bars_is_calculated_on_daily_bars(tree):
     assert dc.with_partial_totals_named(again, {"tf": "5"})["reply"] == again["reply"]                  # never twice
 
 
-def test_THE_CASE_a_years_high_on_5_minute_bars_is_calculated_on_daily_bars_too():
-    """An accum of 300 five-minute bars is four sessions' high; 300 daily bars hold the year."""
-    high = call("accum", ser("high"), op("?:", NEW_YEAR, ser("high"), call("max", ser("self"), ser("high"))), num(300))
+def test_THE_CASE_a_years_highest_close_on_5_minute_bars_is_calculated_on_daily_bars_too():
+    """An accum of 300 five-minute bars is four sessions' high; 300 daily bars hold the year. (The highest CLOSE: a day
+    has one, so it does not join with today's minute closes, as the high does.)"""
+    high = call("accum", ser("close"), op("?:", NEW_YEAR, ser("close"), call("max", ser("self"), ser("close"))), num(300))
     got, n = dc.mend_period_totals(patch(high), {"tf": "5"})
-    assert n and tree_of(got) == call("cummaxSince", ser("high"), NEW_YEAR) and got["ops"][-1] == DAILY_CALC
+    assert n and tree_of(got) == call("cummaxSince", ser("close"), NEW_YEAR) and got["ops"][-1] == DAILY_CALC
 
 
 MARK = {"op": "set_marker", "output": "v", "shape": "arrowUp"}
@@ -349,7 +351,7 @@ def test_a_high_or_low_kept_over_less_than_its_period_is_carried_from_the_reset(
 def test_the_partial_start_leaves_a_high_too_and_a_line_that_must_stay_is_named_a_high():
     strict, n = dc.mend_period_totals(patch(call("cummaxSince", ser("high"), PARTIAL)), {"tf": "D"})
     assert n == 1 and tree_of(strict) == call("cummaxSince", ser("high"), NEW_YEAR)
-    kept, _n = dc.mend_period_totals(patch(call("cummaxSince", ser("high"), NEW_YEAR), MARK), {"tf": "5"})
+    kept, _n = dc.mend_period_totals(patch(call("cummaxSince", ser("close"), NEW_YEAR), MARK), {"tf": "5"})
     out = dc.with_partial_totals_named(kept, {"tf": "5"})
     assert out["ops"][0]["outputs"][0]["label"] == out["ops"][0]["name"] == "High since the chart's first bar"
     assert "so the line is the high since the chart's first bar" in out["reply"]
@@ -392,3 +394,118 @@ def test_THE_RAIL_the_saved_browser_turn_takes_the_nested_drop_in_one_call(conv,
     r = conv.converse(q["message"], user_id="u1", admin=True, **{k: v for k, v in q.items() if k != "message"})
     assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
     assert r["envelope"]["ops"][0]["outputs"][0]["tree"] == DROP
+
+
+# ── the finished days off daily bars, joined with today (the engine lane's pattern, #4997) ───────────────────────────
+DAYS = []
+_d = dt.date(2023, 11, 1)
+while len(DAYS) < 320:
+    if _d.weekday() < 5:
+        DAYS.append(_d)
+    _d += dt.timedelta(days=1)
+DAILY = [{"t": d.isoformat(), "o": 10, "h": 50 + (i * 37) % 23, "l": 30 - (i * 31) % 19, "c": 40, "v": 100 + i} for i, d in enumerate(DAYS)]
+FROM = DAYS.index(dt.date(2025, 1, 1)) - 4
+MINUTES = [{"t": int(dt.datetime(d.year, d.month, d.day, 15, m, tzinfo=dt.timezone.utc).timestamp()), "o": 40,
+            "h": 45 + (j * 7 + m) % 31, "l": 25 - (j * 5 + m) % 17, "c": 40, "v": 7} for j, d in enumerate(DAYS[FROM:]) for m in (0, 5, 10)]
+KEY = {"year": lambda d: d.year, "month": lambda d: (d.year, d.month), "quarter": lambda d: (d.year, (d.month - 1) // 3)}
+E_OF = {"year": NEW_YEAR, "month": ser("monthfirst"),
+        "quarter": op("&&", ser("monthfirst"), op("||", op("||", *[op("==", ser("month"), num(m)) for m in (1, 4)]),
+                                                          op("||", *[op("==", ser("month"), num(m)) for m in (7, 10)])))}
+
+
+@pytest.mark.parametrize("period", ["year", "quarter", "month"])
+@pytest.mark.parametrize("fn,x,field,fold", [("cumSince", "volume", "v", sum), ("cummaxSince", "high", "h", max),
+                                             ("cumminSince", "low", "l", min)])
+def test_THE_NUMBERS_the_joined_form_is_the_finished_days_of_the_period_plus_today(period, fn, x, field, fold):
+    tree = dc._through_today(fn, ser(x), E_OF[period], "year" if period == "year" else "monthfirst")
+    got = ai.interpret(tree, MINUTES, {}, None, None, {"tf": "5", "chartClockSink": {}, "frames": {
+        "D": {"bars": DAILY, "symbols": {}, "newestFinal": True}}})
+    for i in range(3, len(MINUTES)):                                    # (the first loaded day's own start is not on the chart)
+        day = FROM + i // 3
+        before = [b[field] for b, d in zip(DAILY[:day], DAYS) if KEY[period](d) == KEY[period](DAYS[day])]
+        today = [b[field] for b in MINUTES[i - i % 3:i + 1]]
+        assert got[i] == pytest.approx(fold([*before, *today])), (period, fn, DAYS[day], i % 3)
+
+
+@pytest.mark.parametrize("tree,fn,x", [(rolled(fresh=ser("volume"), added=ser("volume")), "cumSince", "volume"),
+                                       (since(ser("volume")), "cumSince", "volume"), (since(ser("volume"), PARTIAL), "cumSince", "volume"),
+                                       (extreme("max", ser("high")), "cummaxSince", "high"), (extreme("min", ser("low")), "cumminSince", "low")])
+def test_THE_CASE_a_years_volume_high_or_low_on_5_minute_bars_is_whole_and_includes_today(tree, fn, x):
+    for ops in ((), (MARK,)):                                           # beside a mark of the chart's own bars, too
+        got, n = dc.mend_period_totals(patch(tree, *ops), {"tf": "5"})
+        assert n == 1 and tree_of(got) == dc._through_today(fn, ser(x), NEW_YEAR, "year") and DAILY_CALC not in got["ops"]
+        out = dc.with_partial_totals_named(got, {"tf": "5"})
+        assert out["ops"][0]["outputs"][0]["label"] == "YTD"                          # the whole year: its name is true
+        assert out["reply"].endswith("It reads the finished days off daily bars and adds today so far.")
+
+
+@pytest.mark.parametrize("tree,chart", [(since(ser("volume")), {"tf": "D"}), (since(ser("volume")), {"tf": "60"}),
+                                        (since(ser("volume"), ser("monthfirst")), {"tf": "5"}),
+                                        (since(ser("volume"), ser("sessionfirst")), {"tf": "1"})])
+def test_CONTROL_where_the_bars_reach_the_reset_it_is_read_on_them(tree, chart):
+    e = patch(tree)
+    assert dc.mend_period_totals(e, chart) == (e, 0)
+
+
+def test_CONTROL_a_sum_of_each_bars_move_never_joins_days_to_minutes():
+    """Close minus open by day is not the sum of it by 5-minute bar: such a total moves to daily bars whole."""
+    assert dc._through_today("cumSince", GAIN, NEW_YEAR, "year") is None
+    assert dc._through_today("cummaxSince", ser("close"), NEW_YEAR, "year") is None
+    got, _n = dc.mend_period_totals(patch(since()), {"tf": "5"})
+    assert got["ops"][-1] == DAILY_CALC
+
+
+def test_THE_DOOR_takes_the_joined_form_on_a_minute_chart(conv, clean_env, model):
+    from tests.test_p2_truth_server import empty_view
+    client = model([emits(patch(dc._through_today("cumSince", ser("volume"), NEW_YEAR, "year")))])
+    r = conv.converse("volume since the start of the year", user_id="u1", view=empty_view(0), chart={"sym": "SPY", "tf": "5"},
+                      admin=True)
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
+
+
+# ── the time from a drawdown's low back to a new high ────────────────────────────────────────────────────────────────
+def recovery(length):
+    h = op(">=", ser("close"), call("highest", ser("close"), num(length)))
+    n = call("cumSince", num(1), h)
+    k = call("cumminSince", op("-", op("*", call("round", op("*", ser("close"), num(10000))), num(10000)), n), h)
+    r = prev(op("-", op("+", n, num(1)), op("-", num(10000), call("mod", k, num(10000)))))
+    ended = op("&&", h, op("!", prev(h)))
+    return h, ended, r
+
+
+def test_THE_NUMBERS_recovery_time_equals_a_count_by_hand_where_a_count_on_a_running_low_is_blank():
+    closes = [round(100 + 9 * math.sin(i / 7) + 4 * math.sin(i / 2.3) + i * 0.03, 2) for i in range(500)]
+    bars = [{"t": 1_700_000_000 + i * 86400, "o": c, "h": c, "l": c, "c": c, "v": 1} for i, c in enumerate(closes)]
+    h, ended, r = recovery(20)
+    got, ends = ai.interpret(r, bars), ai.interpret(ended, bars)
+    low, want, was_high = None, {}, False
+    for i in range(19, len(closes)):
+        high = closes[i] >= max(closes[i - 19:i + 1])
+        if high and low is not None and not was_high:
+            want[i] = i - low
+        if high or (low is not None and closes[i] <= closes[low]):
+            low = i
+        was_high = high
+    assert len(want) > 10 and {i for i, v in enumerate(ends) if v} - {min(i for i, v in enumerate(ends) if v)} <= set(want) | {min(want)}
+    assert all(got[i] == want[i] for i in want)
+    blank = ai.interpret(call("cumSince", num(1), op("<=", ser("close"), call("cumminSince", ser("close"), h))), bars)
+    assert all(v is None for v in blank)                                  # CONTROL: the shape the rule warns against
+
+
+def test_THE_PROMPT_teaches_the_recovery_and_the_joined_year():
+    said = dc.system_prompt()
+    assert said.count(dc.RECOVERY_TIME_RULE) == 1 and "TIME FROM A DRAWDOWN'S LOW BACK TO A NEW HIGH" in said
+    assert "(Y ? tf(cumSince(volume, year != offset 1 of year), D) : 0) + cumSince(volume, sessionfirst)" in said
+
+
+def test_THE_RAIL_the_saved_browser_turn_takes_the_recovery_row_in_one_call(conv, clean_env, model):
+    q = json.loads((pathlib.Path(__file__).parent / "fixtures/door/recovery_time_browser_turn.json")
+                   .read_text(encoding="utf-8"))["request"]
+    _h, ended, r = recovery(252)
+    longest = op("?:", op("==", call("sum", ended, num(252)), num(0)), op("/", num(0), num(0)),
+                 call("highest", op("?:", ended, r, num(0)), num(252)))
+    answer = env(q["view"]["revision"], [{"op": "add_output", "key": "recov", "label": "Longest recovery, days", "tree": longest,
+                                          "hidden": True}], reply="The longest recovery of the last year, in trading days.")
+    client = model([emits(answer), emits(answer)])
+    r_ = conv.converse(q["message"], user_id="u1", admin=True, **{k: v for k, v in q.items() if k != "message"})
+    assert r_["ok"] is True and len(client.calls) == 1, (r_.get("gate"), r_.get("reason"), r_.get("diagnostic"))
