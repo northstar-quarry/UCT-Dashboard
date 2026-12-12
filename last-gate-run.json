@@ -1,10 +1,10 @@
 {
   "master_sha": null,
-  "gate_run_id": "48962784324",
+  "gate_run_id": "48964297470",
   "gate_conclusion": "failure",
   "promoted": "no",
   "production_head_after": null,
   "held_by_freeze": false,
   "decision": null,
-  "ts": "2026-12-12T10:44:29.614915Z"
+  "ts": "2026-12-12T11:00:49.133316Z"
 }
