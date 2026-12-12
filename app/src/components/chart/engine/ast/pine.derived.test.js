@@ -514,7 +514,8 @@ describe('🔴 the two that CANNOT be expressed, and say so by name', () => {
       // e95 unit 2: the anchored VWAP is reached only through Pine's `ta.vwap(source, anchor[, stdev_mult])`
       vwapAnchor: 'ta.vwap(hlc3, close > open)',
       // E1 (2026-12-02): the anchored running total takes its condition as the second argument
-      cumSince: 'cumSince(volume, close > open)' }
+      cumSince: 'cumSince(volume, close > open)', cummaxSince: 'cummaxSince(high, close > open)',
+      cumminSince: 'cumminSince(low, close > open)' }
     // ...and its band leg only through the three-value form, which is a statement, not a plot argument
     const HOST_BODY = { vwapAnchorDev: '[m, u, l] = ta.vwap(hlc3, close > open, 1)\nplot(u)' }
     for (const name of collisions) {

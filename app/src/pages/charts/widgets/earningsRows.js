@@ -35,7 +35,10 @@ export function fmtEps(v) {
 const SALES_TIERS = [
   { at: 1e12, suffix: 'T', decimals: 2 },
   { at: 1e9, suffix: 'B', decimals: 2 },
-  { at: 1e6, suffix: 'M', decimals: 0 },
+  // Under $100M a whole-million figure hides real change ($11M and $11.4M read the same) and
+  // disagrees with the release it sits beside ("$9.85M"): two decimals, as billions get. The
+  // cut is where two decimals would print "100.00M".
+  { at: 1e6, suffix: 'M', decimals: m => (m < 99_995_000 ? 2 : 0) },
   { at: 1e3, suffix: 'K', decimals: 0 },
 ]
 const GROWTH_TIERS = [{ at: 1000, suffix: 'K', decimals: 1 }]

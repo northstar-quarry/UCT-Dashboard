@@ -845,7 +845,8 @@
 
 .etBody {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  padding: 0 0 10px; scrollbar-width: thin;
+  /* the voice orb floats over the panel's bottom-right corner (64px): the last lines must scroll clear of it */
+  padding: 0 0 76px; scrollbar-width: thin;
 }
 .etBody::-webkit-scrollbar { width: 8px; }
 .etBody::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 12%, transparent); border-radius: 4px; }

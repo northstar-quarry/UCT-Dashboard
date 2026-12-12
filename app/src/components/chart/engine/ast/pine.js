@@ -1294,6 +1294,8 @@ export const PINE_CALL_SHAPES = Object.freeze({
   // walkers enforce, so a swapped pair refuses rather than summing a condition. No Pine script spells it (it is the
   // Create Indicator door's own); it is served on the host lane only (`PINE_INEXPRESSIBLE.cumSince` for a screen).
   cumsince: { table: 'cumSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  cummaxsince: { table: 'cummaxSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  cumminsince: { table: 'cumminSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   // ⭐⭐ `math.log` IS THE NATURAL LOG AND THIS TABLE CALLS IT `ln`, so the only
   // thing missing was the spelling. A shape renames through `shape.table`, which
   // is the mechanism this file's header already credits to a `PINE_NAME_ALIASES`
@@ -3184,6 +3186,12 @@ export const PINE_INEXPRESSIBLE = Object.freeze({
     + 'can enter, so on a screen it could answer differently for the same stock on the same day. A pane may draw it.',
   cummin: 'the lowest value so far over whatever history was loaded: with more history an earlier, lower value '
     + 'can enter, so on a screen it could answer differently for the same stock on the same day. A pane may draw it.',
+  cummaxSince: 'the highest value since the last bar a condition was true. Before the first such bar inside the loaded '
+    + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
+    + '"no match". A pane may draw it.',
+  cumminSince: 'the lowest value since the last bar a condition was true. Before the first such bar inside the loaded '
+    + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
+    + '"no match". A pane may draw it.',
   cumSince: 'a running total since the last bar a condition was true. Before the first such bar inside the loaded '
     + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
     + '"no match". A pane may draw it.',
