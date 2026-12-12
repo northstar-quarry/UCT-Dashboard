@@ -164,6 +164,36 @@ describe('the value language', () => {
     expect(screen.getByText('−9%').className).toMatch(/neg/)
   })
 
+  it('says in words what gold means, when gold is on screen', async () => {
+    mockApi({ intel: payload({
+      estimates: [],
+      quarters: [quarter(2026, 3, { eps_yoy_pct: 346 })],
+    }) })
+    render(<DockEarnings sym="MU" />)
+    const key = await screen.findByTestId('earnings-key')
+    expect(key.textContent).toMatch(/Gold growth of 100% or more/)
+    expect(key.textContent).not.toMatch(/sped up/)
+  })
+
+  it('says in words what the green row bar means, when one is on screen', async () => {
+    mockApi({ intel: payload({
+      estimates: [],
+      quarters: [quarter(2026, 3, { eps_yoy_pct: 60 }), quarter(2026, 2, { eps_yoy_pct: 40 }),
+                 quarter(2026, 1, { eps_yoy_pct: 20 })],
+    }) })
+    render(<DockEarnings sym="MU" />)
+    const key = await screen.findByTestId('earnings-key')
+    expect(key.textContent).toMatch(/EPS growth sped up two quarters in a row/)
+    expect(key.textContent).not.toMatch(/Gold/)
+  })
+
+  it('shows no key when neither mark is on screen', async () => {
+    mockApi()
+    render(<DockEarnings sym="MU" />)
+    await screen.findAllByText('+40%')
+    expect(screen.queryByTestId('earnings-key')).toBeNull()
+  })
+
   it('renders a swing through zero as words, never a percentage', async () => {
     mockApi({ intel: payload({
       estimates: [],

@@ -91,13 +91,14 @@ def universe(fetch=None) -> list[str]:
 
 
 def listed_company(sym: str) -> bool | None:
-    """Whether `sym` is a company this pack lists, from the listing already held (never a vendor
-    call, so a route can ask). None when no listing is held: then nobody can say it is not one."""
+    """Whether the vendor lists `sym` as an operating company, from the listing already held (never a
+    vendor call, so a route can ask). None when no listing is held: then nobody can say it is not one.
+    The app's own lists (`_named`) do not count: they hold what members chart, VIX among them
+    (measured 2026-12-12), so they cannot say a symbol is a company."""
     held = snap_store.get(_UNIVERSE_KIND, _UNIVERSE_KEY)
     if not held or not held[0]:
         return None
-    s = (sym or "").strip().upper()
-    return s in set(held[0]) or s in _named()
+    return (sym or "").strip().upper() in set(held[0])
 
 
 def _named() -> set:
