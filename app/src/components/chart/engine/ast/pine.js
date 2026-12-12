@@ -29513,6 +29513,14 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
           unsupportedProp(op.family, k, node)
           continue
         }
+        // ⭐ (2026-12-12) Pine takes only a constant here. `true` is carried, `false` is the default, and anything else is
+        // named, never guessed: a drawing in the wrong pane stands at another scale's prices.
+        if (k === 'force_overlay') {
+          const word = node && node.tok && node.tok.value   // the parser folds both words to a number
+          if (word === 'true') props[k] = { v: 'const', value: true }
+          else if (word !== 'false') unsupportedProp(op.family, k, node)
+          continue
+        }
         if (op.family === 'linefill' && (k === 'line1' || k === 'line2')) {
           const r = targetRef({ value: node })
           if (!r) { bad = true; break }
