@@ -106,3 +106,31 @@ export function readingLines(trees) {
   const own = trees.map((t) => { const k = oscillatorOf(t); return k ? OSCILLATOR_LINES[k] : signIsTheReading(t) ? [0] : null })
   return own[0] && own.every((l) => l && l.join() === own[0].join()) ? [...own[0]] : null
 }
+
+/** The whole range of a bounded reading, when every line of a new pane is read on the same one ("is 25 low?" needs the 0 and
+ *  the 100 on screen); else null. */
+const RANGES = Object.freeze({ rsi: [0, 100], stoch: [0, 100], stochPine: [0, 100], mfi: [0, 100], mfiPine: [0, 100], percentrank: [0, 100],
+  williamsR: [-100, 0] })
+const readingOf = (n) => (!n || typeof n !== 'object' ? null
+  : WRAPS.has(n.type) || (n.type === 'call' && SMOOTHS.has(n.name)) ? readingOf((n.args || [])[0])
+    : n.type === 'call' && Object.prototype.hasOwnProperty.call(RANGES, n.name) ? n.name : null)
+export function wholeRange(trees) {
+  const of = trees.map((t) => RANGES[readingOf(t)] || null)
+  return of.length && of[0] && of.every((r) => r && r.join() === of[0].join()) ? { min: of[0][0], max: of[0][1] } : null
+}
+
+/** A background shade is a tint under the candles: at most 9 % ink. Stronger ones turned a chart olive and brown (A2m canary
+ *  style_heavy-007), and were the writer's guess, not the member's wish. */
+const SHADE_ALPHA = 0x17
+/** Words that ask for a strength: the colour stays as it was given. */
+const STRENGTH = /\b(opacity|opaque|transparen\w*|translucen\w*|solid|strong\w*|bold|bright\w*|vivid|dark(er)?)\b/i
+export const asksForStrength = (words) => STRENGTH.test((Array.isArray(words) ? words : [words]).filter((w) => typeof w === 'string').join(' '))
+/** `colour` as a shade: the same hue, faint; a colour with no hue (the neutral state's grey) is no shade at all. */
+export function softShade(colour) {
+  const m = typeof colour === 'string' && /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(colour)
+  if (!m) return colour
+  const [r, g, b] = [0, 2, 4].map((k) => parseInt(m[1].slice(k, k + 2), 16))
+  if (Math.max(r, g, b) - Math.min(r, g, b) < 24) return `#${m[1]}00`
+  const alpha = Math.min(m[2] === undefined ? 255 : parseInt(m[2], 16), SHADE_ALPHA)
+  return `#${m[1]}${alpha.toString(16).padStart(2, '0').toUpperCase()}`
+}

@@ -73,6 +73,69 @@
       "to": "false ? []",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
       "expectRed": "takes them off"
+    },
+    {
+      "id": "HL-9",
+      "mutant": "a shade keeps its ink",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "const SHADE_ALPHA = 0x17",
+      "to": "const SHADE_ALPHA = 0xFF",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "is a faint tint"
+    },
+    {
+      "id": "HL-10",
+      "mutant": "a neutral state is shaded",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "< 24) return `#${m[1]}00`",
+      "to": "< 0) return `#${m[1]}00`",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "nothing for a neutral grey"
+    },
+    {
+      "id": "HL-11",
+      "mutant": "the member's strength is overruled",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "!asksForStrength(st.ctx.memberWords)",
+      "to": "true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "strength the member names"
+    },
+    {
+      "id": "HL-12",
+      "mutant": "an old background is faded by an edit",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "had.has(JSON.stringify(p))",
+      "to": "false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "not faded by another edit"
+    },
+    {
+      "id": "HL-13",
+      "mutant": "no range for a bounded reading",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "if (range) m.placement",
+      "to": "if (false) m.placement",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "shows its whole range"
+    },
+    {
+      "id": "HL-14",
+      "mutant": "the axis reads 120 again",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "def.compute.kind === 'ast' ? RANGE_BAND : PANE_BAND",
+      "to": "def.compute.kind === 'ast' ? PANE_BAND : PANE_BAND",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "too thin to label 120"
+    },
+    {
+      "id": "HL-15",
+      "mutant": "an RSI with its lines is no longer the one already saved",
+      "file": "app/src/components/chart/builder/authoring/sameMaths.js",
+      "from": "!(isObj(p) && p.style === 'hlines')",
+      "to": "true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/agentAuthoring.sameMathsAs.test.js",
+      "expectRed": "lists a saved definition with the same maths"
     }
   ]
 }

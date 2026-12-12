@@ -58,7 +58,7 @@ import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
 import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree } from './colorRules'
 import { FILL_DEFAULT_OPACITY } from '../../engine/fillPaint'
-import { changesOnlyOnHigherClose, readingLines } from './houseLines'
+import { asksForStrength, changesOnlyOnHigherClose, readingLines, softShade, wholeRange } from './houseLines'
 import { STYLE_PRESETS, STYLE_PRESET_NAMES, presetOps } from './stylePresets'
 import { tableProgram, tableSpecOf, tableSpecProblem, cellOutputKeys } from './tables'
 import {
@@ -1552,6 +1552,18 @@ function tableOnlyOnPrice(st, ops) {
  *  indicator is never restyled by an edit, and a level the patch set, a histogram's own base, or a condition of its own thresholds is enough. */
 function drawNewLinesForWhatTheyAre(st) {
   const m = st.model
+  // a background this patch put there is a faint tint, unless the member's words name a strength
+  if (Array.isArray(m.paints) && !asksForStrength(st.ctx.memberWords)) {
+    const had = new Set(((st.basePaints) || []).map((p) => JSON.stringify(p)))
+    m.paints = m.paints.map((p) => {
+      if (!p || p.kind !== 'bgcolor' || had.has(JSON.stringify(p))) return p
+      if (Number.isFinite(p.opacity)) return p           // a signal's own shade keeps its own rule (`signalBgPaintOf`)
+      const soft = { ...p }
+      for (const k of ['color', 'colorUp', 'colorDown']) if (typeof soft[k] === 'string' && soft[k] !== NO_PAINT) soft[k] = softShade(soft[k])
+      if (Array.isArray(soft.colorPalette)) soft.colorPalette = soft.colorPalette.map(softShade)
+      return soft
+    })
+  }
   const isNew = m.rows.filter((r) => st.newLines.has(r.key) && r.ast)
   for (const row of isNew) {
     if (row.hidden === true || row.marker || row.style !== 'line' || !isNumberLine(row) || !changesOnlyOnHigherClose(row.ast)) continue
@@ -1560,6 +1572,9 @@ function drawNewLinesForWhatTheyAre(st) {
     st.engineAssumptions.push({ output: row.key, source: 'engine',
       text: 'drawn as steps: it changes only when the higher timeframe closes' })
   }
+  // a new pane of a bounded reading shows all of its range, tall enough to read it
+  const range = st.created && !m.placement ? wholeRange(m.rows.filter((r) => isNumberLine(r) && !r.marker).map((r) => r.ast)) : null
+  if (range) m.placement = { target: 'pane', pane: { height: 0.28 }, scale: range }
   if (!st.created || st.levelsAsked || (m.levels && m.levels.length) || (m.placement && m.placement.target === 'price')) return
   const shown = m.rows.filter((r) => isNumberLine(r) && !r.marker)
   if (shown.some((r) => r.style === 'histogram' || r.style === 'baseline')) return
@@ -1602,6 +1617,7 @@ function runOps(input, ops, ctx) {
     // The row model BEFORE the patch — what a carried field's conflict is judged against.
     st.baseModel = plan.carry.length ? JSON.parse(JSON.stringify(st.model)) : null
   }
+  st.basePaints = st.model && st.model.paints ? clone(st.model.paints) : null
   for (let i = 0; i < ops.length; i += 1) {
     try {
       OPS[ops[i].op](st, clone(ops[i]), i)
