@@ -233,7 +233,7 @@ def test_a_failed_publish_is_retried_without_reading_the_vendor_again(world, mon
 
 def test_the_pass_asks_a_proven_series_again_only_when_told_to():
     """`complete_session(reask=...)`: a series proven for the session is asked again (and only then)."""
-    from tests.test_ffseed_intraday import AFTER, FakeStore, provider
+    from tests.test_ffseed_intraday import FakeStore, provider
     st, calls = FakeStore(), []
     kw = st.kw(provider(calls))
     intraday.complete_session(FRI, ["AAA", "BBB"], reread=(), **kw)
@@ -244,4 +244,3 @@ def test_the_pass_asks_a_proven_series_again_only_when_told_to():
     assert stats["tfs"]["5"]["current"] == 1 and stats["tfs"]["30"]["done"] == 1
     proven = intraday.known_complete(FRI, rev=st.rev)
     assert all(proven(s, tf) for s in ("AAA", "BBB") for tf in ffseed.GATED_TFS)
-    assert AFTER
