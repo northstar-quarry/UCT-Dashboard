@@ -1,0 +1,49 @@
+// @vitest-environment node
+// THE PIECE SWITCH ON THE PAGE (2026-12-12, client.js PIECES_KEY, piece.js). Only the member's own (URGENT) reads ask the
+// leader for the edge's piece, and only in a browser whose switch is on: '1' on, '0' off, anything else the default (off).
+import { describe, it, expect, vi } from 'vitest'
+import { createDeviceClient, piecesOn, PIECES_KEY, PIECES_DEFAULT } from './client'
+
+function manualWorker() {
+  const w = { onmessage: null, onerror: null, posted: [], terminate: vi.fn() }
+  w.postMessage = (m) => { w.posted.push(m) }
+  w.reads = () => w.posted.filter((m) => m.op === 'read')
+  return w
+}
+const boot = (opts = {}) => {
+  const w = manualWorker()
+  return { w, c: createDeviceClient({ makeWorker: () => w, afterPaint: () => {}, ...opts }) }
+}
+
+describe('the piece switch', () => {
+  it('is OFF by default; "1" on, "0" off, anything else the default', () => {
+    expect(PIECES_KEY).toBe('uct.deviceStore.piece')
+    expect(PIECES_DEFAULT).toBe(false)
+    const at = (v) => piecesOn({ read: () => v })
+    expect(at(null)).toBe(false)
+    expect(at('1')).toBe(true)
+    expect(at('0')).toBe(false)
+    expect(at('true')).toBe(false)
+    expect(piecesOn({ dflt: true, read: () => null })).toBe(true)
+    expect(piecesOn({ dflt: true, read: () => '0' })).toBe(false)
+    expect(piecesOn({ read: () => { throw new Error('no storage') } })).toBe(false)
+  })
+
+  it('on: an URGENT read carries piece: true; a background read never does', () => {
+    const { w, c } = boot({ pieces: () => true })
+    c.getBars('SMALL', '5', { urgent: true })
+    c.getBars('OTHER', '5')
+    const [u, b] = w.reads()
+    expect(u).toMatchObject({ sym: 'SMALL', tf: '5', urgent: true, piece: true })
+    expect(b.sym).toBe('OTHER')
+    expect(b.urgent).toBeUndefined()
+    expect(b.piece).toBeUndefined()
+  })
+
+  it('off (the default): no read carries piece', () => {
+    const { w, c } = boot()
+    c.getBars('SMALL', '5', { urgent: true })
+    expect(w.reads()[0].urgent).toBe(true)
+    expect(w.reads()[0].piece).toBeUndefined()
+  })
+})

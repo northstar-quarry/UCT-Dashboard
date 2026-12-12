@@ -98,6 +98,7 @@ import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/char
 import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot,
   ETH_TFS, ALL_SLOTS, ethSlot, isEthSlot, isSideSlot, packTfOf } from './tfs'
 import { _closeMismatch } from '../../utils/barsMerge'
+import { pieceFileOf, PIECE_TFS, PIECES_MAX, PIECES_MAX_BYTES, PIECE_TTL_MS, PIECE_WANTED } from './piece'
 
 export { STORED_TFS, DERIVED_TFS, SERVED_TFS } from './tfs'
 
@@ -321,6 +322,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   let wmNamed = null
   /** tf → { gen, build, handle, index, bytes, scratch, bad } */
   const live = new Map()
+  /** (2026-12-12, piece.js) ONE symbol's window from the edge, held like a one-row pack: `${tf}|${SYM}` → the held piece
+   *  ({index, handle, ..., build, proven, splits, at}), insertion order, at most PIECES_MAX / PIECES_MAX_BYTES. Read ONLY
+   *  where no held file can answer (_lookup → _orPiece); memory only, never written to disk. */
+  const pieces = new Map()
+  let pieceBytes = 0
   /** live.js overlay of today's bars (attachLive), or null */
   let overlay = null
   /** every symbol any held timeframe file names (the overlay keeps only these), rebuilt lazily */
@@ -419,12 +425,12 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     return !!splits && splits.session === next && today <= next
   }
   /** May the seed copy of `sym` (adjusted as of `asof`) be used today? See the split guard above. */
-  function _basisHolds(sym, asof) {
+  function _basisHolds(sym, asof, sp = splits) {
     const today = etDateLabel(Math.floor(now() / 1000))
     if (today <= asof) return true                       // still the as-of day: the seed's own basis
     const next = nextSessionISO(asof)
-    if (!splits || splits.session !== next || today > next) return false
-    return !splits.symbols.has(sym.replace(/\./g, '-'))
+    if (!sp || sp.session !== next || today > next) return false
+    return !sp.symbols.has(sym.replace(/\./g, '-'))
   }
   /**
    * ⛔ A SEED COPY THAT STOPS BEFORE ITS AS-OF SESSION'S LAST BUCKET IS NOT COMPLETE THROUGH THAT SESSION
@@ -510,20 +516,44 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     const M = live.get(String(tf))
     const X = ext && EXT_TFS.includes(String(tf)) ? live.get(extSlot(tf)) : null
-    if ((!M && !X) || typeof sym !== 'string') return { out: null, why: 'no-file' }
+    if ((!M && !X) || typeof sym !== 'string') return _orPiece(sym, tf, 'no-file')
     const inMain = M ? _rowName(M, sym) : null
     if (inMain != null) return _serve(M, inMain, tf)
     const inExt = X ? _rowName(X, sym) : null
-    if (inExt == null) return { out: null, why: X || !ext || !EXT_TFS.includes(String(tf)) ? 'missing' : 'no-ext-file' }
+    if (inExt == null) return _orPiece(sym, tf, X ? 'missing' : !ext || !EXT_TFS.includes(String(tf)) ? 'missing-ext-off' : 'no-ext-file')
     const r = _serve(X, inExt, tf)
     if (r.out) r.out.ext = true
     return { out: r.out, why: `ext:${r.why}` }
   }
-  /** The copy of `S`, a row of the held file `L` (a main or an ext pack of `tf`), and the rule that decided it. */
+  /** The held piece of `sym` at `tf` (piece.js), while it is younger than PIECE_TTL_MS; else null. */
+  function _pieceOf(sym, tf) {
+    if (!pieces.size || typeof sym !== 'string') return null
+    const P = pieces.get(`${tf}|${sym.toUpperCase()}`)
+    return P && now() - P.at < PIECE_TTL_MS ? P : null
+  }
+  /**
+   * ⭐ NO HELD FILE CAN ANSWER: THE EDGE'S PIECE, WHEN ONE IS HELD (2026-12-12, piece.js). `why` is the held files' answer:
+   * 'no-file' (no file of `tf` held), 'no-ext-file' (the main pack lacks the symbol and no ext pack of `tf` is held) or
+   * 'missing-ext-off' (the same, the page's ext packs switched off: it reads 'missing', as before). A HELD ext pack that
+   * lacks the symbol ('missing') is the build's own word that it is not published: never a piece. The piece is served by
+   * `_serve`, every rule of a held pack's row included; the answer is marked `piece` (and `ext` when it came from the ext
+   * pack), carries the piece's build, and its rule reads 'piece:<rule>'.
+   */
+  function _orPiece(sym, tf, why) {
+    const held = why === 'missing-ext-off' ? 'missing' : why
+    if (why === 'missing' || !PIECE_TFS.includes(String(tf))) return { out: null, why: held }
+    const P = _pieceOf(sym, String(tf))
+    if (!P) return { out: null, why: held }
+    const r = _serve(P, P.sym, String(tf))
+    if (r.out) { r.out.piece = true; r.out.build = P.build; if (P.pack === 'ext') r.out.ext = true }
+    return { out: r.out, why: `piece:${r.why}` }
+  }
+  /** The copy of `S`, a row of the held file `L` (a main or an ext pack of `tf`, or a held piece), and the rule that decided
+   *  it. A piece carries its own manifest's next-session split list (`L.splits`); a pack reads the engine's. */
   function _serve(L, S, tf) {
     const i = L.index.row.get(S)
     const asof = isoOfYmd(L.index.asof[i])
-    if (!_basisHolds(S, asof)) return { out: null, why: 'split' }
+    if (!_basisHolds(S, asof, L.splits === undefined ? splits : L.splits)) return { out: null, why: 'split' }
     let seed
     try { seed = _decodeRow(L, i) } catch { L.bad++; return { out: null, why: 'bad' } }
     if (!seed) return { out: null, why: 'bad' }
@@ -912,6 +942,39 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const L = live.get(String(tf)) || live.get(DERIVED_TFS[tf])
       return !!L && typeof sym === 'string' && L.index.row.has(sym.toUpperCase())
     },
+    /**
+     * (2026-12-12, piece.js) Hold ONE symbol's window from the edge: `entry` the piece's X-Ffseed-Entry header, `body` its
+     * bytes, `proven` the manifest's `complete.proven` for the pack it came from, `splits` that manifest's next-session list
+     * (none: no copy past the piece's as-of day, the split guard's fail-closed rule). True when held. A read consults it
+     * only where no held file can answer (_orPiece), so it never stands over a pack's row.
+     */
+    holdPiece(tf, sym, { entry, body, proven = false, splits: sp = null } = {}) {
+      const P = pieceFileOf(tf, sym, { entry, body, proven })
+      if (!P) return false
+      P.splits = _splitsOf({ splits: sp })
+      P.at = now()
+      const k = `${P.tf}|${P.sym}`
+      const old = pieces.get(k)
+      if (old) { pieces.delete(k); pieceBytes -= old.bytes }
+      pieces.set(k, P)
+      pieceBytes += P.bytes
+      while (pieces.size > PIECES_MAX || (pieceBytes > PIECES_MAX_BYTES && pieces.size > 1)) {
+        const [k0, P0] = pieces.entries().next().value
+        pieces.delete(k0)
+        pieceBytes -= P0.bytes
+      }
+      return true
+    },
+    /** Would a read of `sym` at `tf` take a piece: no held file can answer it ('no-file', 'no-ext-file', or the page's ext
+     *  packs off) and no fresh piece of it is held? A held ext pack that lacks it: no. */
+    pieceWanted(sym, tf, { ext = true } = {}) {
+      if (typeof sym !== 'string' || !PIECE_TFS.includes(String(tf)) || _pieceOf(sym, String(tf))) return false
+      const r = _lookup(sym, String(tf), { ext })
+      if (r.out) return false
+      return PIECE_WANTED.includes(r.why) || (r.why === 'missing' && !(ext && live.get(extSlot(tf))) && !live.get(String(tf))?.index.row.has(sym.toUpperCase()))
+    },
+    /** Diagnostics: the pieces held now. */
+    piecesHeld() { return pieces.size },
     buildOf(tf, ext = false) { return (ext ? live.get(extSlot(tf)) : (live.get(String(tf)) || live.get(DERIVED_TFS[tf])))?.build ?? null },
     info() {
       // (`ext`: the ext packs held, by timeframe; `tfs` is the main files only, as before)

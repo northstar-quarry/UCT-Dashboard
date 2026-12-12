@@ -49,6 +49,15 @@ ours, and every other miss seen, explained and owned.
 3. **Tickers outside the packs.** Intraday and daily packs hold about 3,500-3,600 symbols (W/M packs about 11,000);
    the universe is about 12,800. A typed or clicked obscure ticker goes to the network. Levers: pack shards at the
    edge (in build), prewarm (#4843), typed early-name (#4769).
+   Read 12-12 (the sweep device's `packs.json`, build 20261212T2131Z): the EXT packs add ~9,000-9,300 symbols per
+   intraday timeframe and D, so a desktop that has downloaded them holds ~12,600-12,900 symbols locally. What still
+   goes to the network: (a) a device without the ext packs (a new member before the downloads finish, ext packs removed
+   for room, phones and tablets where the store is off); (b) symbols in no pack (not proven by the build's gates);
+   (c) extended-hours mode (1,482 symbols). For (a) on a device with the store on: one symbol's piece from the edge
+   (`/api/seed/v1/<build>/<tf>/sym/<s-SYM>`, the same pack bytes), held by the device engine with every pack rule
+   (app/src/data/deviceStore/piece.js, `localStorage uct.deviceStore.piece = 1`, default off). A piece is 18 ms warm
+   at the edge and ~300 ms cold, against 60-990 ms for `/api/bars` on the same symbols, so a cold piece beats the
+   network only sometimes: prewarming the pieces at the edge after each build is what makes it a <= 60 ms path.
 4. **Main-thread cost on multi-chart.** 8-linked typed switches are at p50 59 ms: React render, layout effects and
    `setData` scale with the rows held. Next lever: view-sized rows and coalesced commits (perf/linked8-view).
 5. **Bars rewritten after the close.** Late prints and vendor aggregate replacements change closed live-built bars
