@@ -1646,7 +1646,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                  "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                               "disposition": "answer", "reply": said},
                  "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()},
-                None if picture else answer, lambda reply, line: _sc.said_with_line(reply, line, REPLY_MAX_CHARS))
+                None if picture else answer, lambda reply, line: _sc.said_with_line(reply, line, REPLY_MAX_CHARS), message)
 
         def hold(answer: Any, reply: str, source: str) -> None:
             kept_build.hold(lambda: kept_build.restored(trace, "js", lambda: ship(answer, reply, source, held=True)), "js",

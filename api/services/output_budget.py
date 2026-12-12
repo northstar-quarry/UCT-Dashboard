@@ -204,6 +204,11 @@ LATER_LINE = "Not added yet: {parts}."
 NEXT_PARTS_LABEL = "Add the rest"
 NEXT_PARTS_MESSAGE = "Add these to it, keeping everything it has now: {parts}."
 NEXT_PARTS_MAX_CHARS = 600
+#: ⭐⭐ (2026-12-12, the button test: "... and alerts on each") an ask that wanted alerts keeps wanting them for the parts the
+#: press adds: twice of three the added gap, relative volume and lunch parts had none, and the reply did not say so
+NEXT_PARTS_ALERTS = (" Give each added part its alert too, as first asked; any alert you cannot add goes in `not_built`, "
+                     "by the part's name.")
+_ASKS_ALERTS = re.compile(r"\balert(?:s|ed|ing)?\b|\bnotif(?:y|ication)", re.I)
 
 
 def big_ask(message: Any) -> bool:
@@ -228,16 +233,23 @@ def later_parts(answer: Any) -> List[str]:
     return out[:LATER_MAX]
 
 
-def next_parts(result: Dict[str, Any], answer: Any, with_line: Any) -> Dict[str, Any]:
+def next_parts(result: Dict[str, Any], answer: Any, with_line: Any, asked: Any = "") -> Dict[str, Any]:
     """A script build with the parts it left for later said in one plain line and offered as ONE press (the dock's
-    ``next_step`` button). Unchanged when it left none. ``with_line(reply, line)`` is the lane's own way to add UCT's line."""
+    ``next_step`` button). Unchanged when it left none. ``with_line(reply, line)`` is the lane's own way to add UCT's line; ``asked`` the member's words (an ask
+    for alerts carries into the press, `NEXT_PARTS_ALERTS`)."""
     parts = later_parts(answer)
     if not parts:
         return result
     said = with_line(result.get("reply"), LATER_LINE.format(parts=", ".join(parts)))
     env = result.get("envelope")
     return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {}),
-            "next_step": {"label": NEXT_PARTS_LABEL, "message": NEXT_PARTS_MESSAGE.format(parts=", ".join(parts))[:NEXT_PARTS_MAX_CHARS]}}
+            "next_step": {"label": NEXT_PARTS_LABEL, "message": _press(parts, asked)}}
+
+
+def _press(parts: List[str], asked: Any) -> str:
+    """The button's words: the parts, with the alerts the ask wanted, never cut through either (`NEXT_PARTS_MAX_CHARS`)."""
+    tail = NEXT_PARTS_ALERTS if isinstance(asked, str) and _ASKS_ALERTS.search(asked) else ""
+    return NEXT_PARTS_MESSAGE.format(parts=", ".join(parts))[:NEXT_PARTS_MAX_CHARS - len(tail)] + tail
 
 
 def many_part_rule_ask(message: Any) -> bool:

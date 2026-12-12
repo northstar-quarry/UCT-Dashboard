@@ -72,3 +72,19 @@ def test_the_press_is_an_edit_of_the_script_not_a_new_big_ask():
     import inspect
     src = inspect.getsource(dc._with_script_lane)
     assert src.index("if prior is not None:") < src.index('trace["big_ask_to_js"]')
+
+
+@pytest.mark.parametrize("asked, carried", [("... gap percent, relative volume and alerts on each", True),
+                                            ("... and notify me on each cross", True), (BIG, False), ("", False)])
+def test_an_ask_for_alerts_carries_into_the_press_and_an_alert_not_added_is_named(asked, carried):
+    out = ob.next_parts(dict(BUILT), {"later": ["gap percent", "lunch shading"]}, JOIN, asked)
+    msg = out["next_step"]["message"]
+    assert msg.startswith("Add these to it, keeping everything it has now: gap percent, lunch shading.")
+    assert (ob.NEXT_PARTS_ALERTS in msg) is carried and len(msg) <= ob.NEXT_PARTS_MAX_CHARS
+    long = ob.next_parts(dict(BUILT), {"later": [f"{k}" + "x" * 78 for k in range(12)]}, JOIN, asked)["next_step"]["message"]
+    assert len(long) <= ob.NEXT_PARTS_MAX_CHARS and long.endswith(ob.NEXT_PARTS_ALERTS) is carried
+
+
+def test_THE_LANE_hands_the_members_words_to_the_press():
+    import inspect
+    assert "REPLY_MAX_CHARS), message)" in inspect.getsource(sjs.js_turn)
