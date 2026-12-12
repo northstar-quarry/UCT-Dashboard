@@ -25,10 +25,19 @@ const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
 const entriesOf = (def) => (def && isObj(def.meta) && Array.isArray(def.meta.scriptInputs) ? def.meta.scriptInputs : [])
   .filter((s) => isObj(s) && typeof s.key === 'string' && s.key && typeof s.name === 'string' && s.default !== undefined)
 
+export const OWNER_ONLY = 'Only the indicator’s owner can change this.'
+/** ⭐ A copy whose script this member cannot read (shared with them): its settings stand, locked, with the reason. The mark
+ *  is this page's own and is never saved (`stripParamInputs`). */
+export function withScriptLock(def, readable) {
+  return readable !== false || !entriesOf(def).length ? def : { ...def, meta: { ...def.meta, scriptInputsLocked: true } }
+}
+
 /** The document with the inputs its formulas folded declared as settings (idempotent; a key already declared is left alone). */
 export function withScriptInputs(def) {
   const have = new Set(((def && def.inputs) || []).map((i) => i && i.key))
-  const add = entriesOf(def).filter((s) => !have.has(s.key)).map((s) => ({ ...s, fromSource: s.key }))
+  const locked = !!(def && def.meta && def.meta.scriptInputsLocked)
+  const add = entriesOf(def).filter((s) => !have.has(s.key)).map((s) => ({ ...s, fromSource: s.key,
+    ...(locked ? { locked: OWNER_ONLY } : {}) }))
   return add.length ? { ...def, inputs: [...(Array.isArray(def.inputs) ? def.inputs : []), ...add] } : def
 }
 
@@ -216,7 +225,7 @@ export function formForSettings(def, inputs) {
   const names = moved.map((s) => s.label || s.key).join(', ')
   const script = scriptOf(def)
   if (script === ORDINARY_PENDING) return { pending: true }
-  if (script === null) return { refused: `${names} can’t be changed here: only the script’s owner can change this setting` }
+  if (script === null) return { refused: `${names} can’t be changed here: only the indicator’s owner can change it` }
   let text = script
   for (const s of moved) { text = text === null ? null : withInputValue(text, s, inputs[s.key]) }
   const form = text === null ? null : formOfSource(text)

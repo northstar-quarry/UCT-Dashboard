@@ -107,6 +107,10 @@ export function withParamInputs(def) {
  *  written back. */
 export function stripParamInputs(def) {
   const projected = (i) => !!(i && (i.fromParam || i.fromRunHalf || i.fromSymbol || i.fromTimeframe || i.fromSource))
+  if (isObj(def) && isObj(def.meta) && def.meta.scriptInputsLocked) {
+    const { scriptInputsLocked: _page, ...meta } = def.meta
+    def = { ...def, meta }
+  }
   if (!isObj(def) || !Array.isArray(def.inputs) || !def.inputs.some(projected)) return def
   return { ...def, inputs: def.inputs.filter((i) => !projected(i)) }
 }

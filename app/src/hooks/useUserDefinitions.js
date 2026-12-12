@@ -37,6 +37,7 @@ import { META_KEY } from '../pages/screener/hooks/useScreenerMeta'
 import { withServedRowIdentities } from '../components/chart/engine/lineIdentity'
 // ⭐ SETTINGS PARITY (2a): the per-chart parameter settings are a load-time projection, never stored.
 import { stripParamInputs } from '../components/chart/engine/paramInputs'
+import { withScriptLock } from '../components/chart/engine/settingForm'
 import {
   SCRIPT_ENGINE_VERSION, withoutEngineStamp, withinPineSourceCap,
 } from '../components/chart/engine/scriptEngineVersion'
@@ -117,7 +118,8 @@ async function fetcher(url) {
 
 function hydrateRows(rows) {
   return rows.map((row) => (row && row.definition
-    ? withServedRowIdentities({ ...row, definition: hydrateGraphDocument(row.definition) })
+    // (a row with no script of its own is a copy this member cannot rebuild: its script settings stand locked)
+    ? withServedRowIdentities({ ...row, definition: withScriptLock(hydrateGraphDocument(row.definition), row.has_pine_source) })
     : row))
 }
 

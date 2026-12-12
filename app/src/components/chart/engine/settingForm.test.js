@@ -5,7 +5,8 @@ import { memberPaneDefinition } from '../builder/memberPane/memberPaneDefinition
 import * as registry from './nativeRegistry'
 import { columnErrors as columnErrorsOf } from './astColumns'
 import { registerOrdinaryFormBuilder } from './ordinaryForm'
-import { formForSettings, registerScriptReader, registryForSettings, withInputValue, withScriptInputs } from './settingForm'
+import { OWNER_ONLY, formForSettings, registerScriptReader, registryForSettings, withInputValue, withScriptInputs, withScriptLock } from './settingForm'
+import { fieldsForInstance } from '../indicatorRegistry'
 import { stripParamInputs } from './paramInputs'
 
 const SCRIPT = `//@version=6
@@ -131,6 +132,21 @@ plot(close, "Close", color = close > a ? up : dn)
   })
 })
 
+describe('a copy shared with the member', () => {
+  it('its script settings stand locked with the reason, and the mark is never saved', () => {
+    const b = memberPaneDefinition({ source: SCRIPT, id: 'u_00000000set1' })
+    const def = registry.installUserDefinitions([withScriptLock(b.definition, false)]).installed[0]
+    const mine = fieldsForInstance(def, null).inputs.filter((f) => String(f.key).startsWith('script_'))
+    expect(mine.map((f) => f.disabled)).toEqual([OWNER_ONLY, OWNER_ONLY])
+    expect(JSON.stringify(stripParamInputs(def))).not.toMatch(/scriptInputsLocked|Only the indicator/)
+  })
+  it('CONTROL: the member\'s own, or a row that does not say, is open', () => {
+    const { definition } = memberPaneDefinition({ source: SCRIPT, id: 'u_00000000set1' })
+    expect(withScriptLock(definition, true)).toBe(definition)
+    expect(withScriptLock(definition, undefined)).toBe(definition)
+  })
+})
+
 describe('a value that cannot be applied is refused by name, never drawn as the old one', () => {
   const said = (cols) => Object.values(columnErrorsOf(cols) || {}).map((e) => e.message)
   it('outside the author\'s limits', () => {
@@ -140,7 +156,7 @@ describe('a value that cannot be applied is refused by name, never drawn as the 
     registerScriptReader(async () => null, () => {})
     const def = install(SCRIPT)
     columns(def, { script_back: 12 }); await settle()
-    expect(said(columns(def, { script_back: 12 }))[0]).toMatch(/only the script’s owner can change/)
+    expect(said(columns(def, { script_back: 12 }))[0]).toMatch(/only the indicator’s owner can change/)
   })
   it('when the script does not build with it', async () => {
     registerOrdinaryFormBuilder(async () => ({ ok: false }), () => {})
