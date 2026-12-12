@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red. Round 8b (the 518f57 picture failures as general checks): where a level or zone stops (a close-through), zones cut from one candle, the picture's guide values and its number of lines, a side the picture does not show never demanded, a repair that makes the source checks worse not kept, a formula build missing a picture kind sent to JavaScript, the repair's reply a first description. The member's words outrank the picture: an ask to keep only the open (unfilled, unbroken) ones is checked on the run and carried into the one repair.",
+ "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red. Round 8b (the 518f57 picture failures as general checks): where a level or zone stops (a close-through), zones cut from one candle, the picture's guide values and its number of lines, a side the picture does not show never demanded, a repair that makes the source checks worse not kept, a formula build missing a picture kind sent to JavaScript, the repair's reply a first description. The member's words outrank the picture: an ask to keep only the open (unfilled, unbroken) ones is checked on the run and carried into the one repair. What the pictured indicator is, said first when the member asked; a picture repair is not the member's edit (never retitled).",
  "mutants": [
   {
    "id": "U1",
@@ -241,6 +241,38 @@
    "from": "    return bool(DROP_SPENT_ASKED.search(str(words or \"\")))",
    "to": "    return False",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_members_ask_to_keep_only_the_open_ones_is_read"
+  },
+  {
+   "id": "V19",
+   "mutant": "what the indicator is is never said",
+   "file": "api/services/picture_parts.py",
+   "from": "        said = f\"{line} {said}\".strip()",
+   "to": "        said = said",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_what_the_pictured_indicator_is_is_said_first"
+  },
+  {
+   "id": "V20",
+   "mutant": "the plan's what-it-is is never read",
+   "file": "api/services/picture_parts.py",
+   "from": "                **({\"what_it_is\": what} if what else {})}",
+   "to": "                }",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_parts_read_keeps_what_the_indicator_is"
+  },
+  {
+   "id": "V21",
+   "mutant": "a picture repair is sent as an edit",
+   "file": "api/services/definition_conversation.py",
+   "from": "                          \"name\": script.get(\"name\") or \"\", \"repair\": True})",
+   "to": "                          \"name\": script.get(\"name\") or \"\"})",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_picture_repair_is_sent_as_a_repair_not_an_edit"
+  },
+  {
+   "id": "V22",
+   "mutant": "the JS lane retitles a picture repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if prior and not prior.get(\"repair\"):",
+   "to": "            if prior:",
+   "rail": "python -m pytest tests/test_js_title_and_steps.py -q -p no:cacheprovider -W ignore -k test_THE_WIRE_a_picture_repair_never_retitles"
   }
  ]
 }

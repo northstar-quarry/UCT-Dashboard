@@ -1531,7 +1531,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
             from api.services import reply_claims
-            if prior:
+            # ⭐⭐ (round 8b) never after a picture repair (`repair`): it fixes the build, it is not the member's edit, and
+            # its changed lines retitled the program as their labels joined (518f57 picture-012)
+            if prior and not prior.get("repair"):
                 source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name)
                 name = name[:NAME_MAX_CHARS]
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the

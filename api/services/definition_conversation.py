@@ -15858,6 +15858,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             if picture is not None and isinstance(plan_read, Mapping):
                 from api.services import picture_parts as _pp
                 result = _pp.with_not_held(result, plan_read)
+                result = _pp.with_identified(result, plan_read, message)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
                 # block ends. The turn's own thread may still be inside a model call: what is
@@ -17292,7 +17293,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
             before = len(pp.source_findings(source, words, parts, plan))
             again = redo(pp.repair_note(missing, findings, words),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
-                          "name": script.get("name") or ""})
+                          "name": script.get("name") or "", "repair": True})
             again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
             if isinstance(again_script, Mapping):
                 repaired = {**again, "parts": again.get("parts") or parts}

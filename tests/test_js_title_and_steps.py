@@ -130,3 +130,16 @@ def test_THE_WIRE_loops_near_the_run_deadline_are_said(conv, clean_env, model, l
                     calls=[], revision=0, contract_id=dc.PATCH_CONTRACT)
     assert r["ok"] is True, (r.get("gate"), r.get("reason"))
     assert "600 steps on every bar" in r["reply"]
+
+
+def test_THE_WIRE_a_picture_repair_never_retitles_the_program(conv, clean_env, model, lane):
+    """(round 8b, 518f57 picture-012) a picture repair fixes the build; it is not the member's edit, so the title does
+    not follow it (its changed lines had retitled the program as their labels joined)."""
+    from api.services import definition_conversation as dc
+    from api.services import script_js_conversation as sjs
+    for repair, want in ((True, "Range 14"), (False, "Range 20")):
+        model([writes_js(RANGE_14.replace("default: 14", "default: 20"), name="Range 14")])
+        r = sjs.js_turn("fix it", user_id="u1", chart={"sym": "NVDA", "tf": "D"}, cap_usd=5.0, calls=[], revision=0,
+                        contract_id=dc.PATCH_CONTRACT,
+                        prior={"lane": "js", "source": RANGE_14, "name": "Range 14", "repair": repair})
+        assert r["ok"] is True and r["script"]["name"] == want, (repair, r.get("gate"), r["script"].get("name"))

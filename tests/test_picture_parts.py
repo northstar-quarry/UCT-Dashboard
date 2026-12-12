@@ -1164,3 +1164,32 @@ def test_the_members_ask_makes_the_build_run_and_rides_the_one_repair(monkeypatc
     dc.picture_review(first, asked, lambda note, prior: (notes.append(note), first)[1], trace={},
                       plan={"parts": []}, look=lambda built: ["kept filled gaps"])
     assert 'The member asked: "only keep gaps' in notes[0]
+
+
+def test_what_the_pictured_indicator_is_is_said_first_when_the_member_asked():
+    plan = {"parts": [], "what_it_is": "a trend cloud: a fill between a fast average and a slower baseline"}
+    built = {"ok": True, "reply": "It draws the cloud.", "envelope": {"reply": "It draws the cloud."}}
+    got = pp.with_identified(built, plan, "what is this indicator? build something like it")
+    assert got["reply"].startswith("This looks like a trend cloud: a fill between") and got["envelope"]["reply"] == got["reply"]
+    assert pp.with_identified(got, plan, "what is this?")["reply"] == got["reply"]           # said once
+    assert pp.with_identified(built, plan, "recreate this") is built                         # not asked
+    assert pp.with_identified(built, {"parts": []}, "what is this?") is built                 # nothing read
+    assert pp.with_identified({"ok": False}, plan, "what is this?") == {"ok": False}
+    assert "what_it_is" in pp.plan_tool()["input_schema"]["properties"]
+
+
+def test_the_parts_read_keeps_what_the_indicator_is(conv, clean_env, model, vision_on):
+    model([], plan={"parts": [{"part": "cloud", "kind": "fill"}], "not_held": [], "what_it_is": " a  trend cloud "})
+    got = pp.read_parts(PICTURE, user_id="u1", cap_usd=5.0, calls=[], trace={})
+    assert got["what_it_is"] == "a trend cloud"
+    model([], plan={"parts": [{"part": "cloud", "kind": "fill"}], "not_held": []})
+    assert "what_it_is" not in pp.read_parts(PICTURE, user_id="u1", cap_usd=5.0, calls=[], trace={})
+
+
+def test_a_picture_repair_is_sent_as_a_repair_not_an_edit(monkeypatch):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    first = {"ok": True, "turn": "js", "script": {"source": "x", "name": "Cloud"}, "parts": [], "reply": "C."}
+    priors = []
+    dc.picture_review(first, "recreate", lambda note, prior: (priors.append(prior), first)[1], trace={},
+                      plan={"parts": []}, look=lambda built: ["a finding"])
+    assert priors[0]["repair"] is True and priors[0]["name"] == "Cloud"

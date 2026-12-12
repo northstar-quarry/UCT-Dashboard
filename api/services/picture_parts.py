@@ -465,6 +465,12 @@ ENDS_SAID = ("ONLY for a level, segment, box or zone: where each one stops. 'cro
 CANDLE_EDGES_SAID = ("true when this zone's or box's top and bottom are one candle's own prices (its body and its wick, "
                      "its high or low), not a distance around a level")
 LEVEL_SAID = "ONLY for a horizontal guide line at a fixed value (an oscillator's 70, 50, 30 or 0): that value"
+#: ⭐⭐ (round 8b) WHAT THE PICTURED INDICATOR IS, in plain words by what it does (never a name, author or brand shown):
+#: said first when the member asked "what is this indicator?" (518f57 picture-012: the reply never said)
+WHAT_IT_IS_SAID = ("what kind of indicator this is, in one short plain phrase by what it does (\"a trend cloud: a fill "
+                   "between a fast average and a slower baseline, coloured by which is on top\"); never a name, author "
+                   "or brand shown in the picture")
+WHAT_IT_IS_CHARS = 200
 
 
 def plan_tool() -> Dict[str, Any]:
@@ -486,6 +492,8 @@ def plan_tool() -> Dict[str, Any]:
                                                     "candle_edges": {"type": "boolean",
                                                                      "description": CANDLE_EDGES_SAID},
                                                     "level": {"type": "number", "description": LEVEL_SAID}}}},
+                                 "what_it_is": {"type": "string", "maxLength": WHAT_IT_IS_CHARS,
+                                                "description": WHAT_IT_IS_SAID},
                                  "timeframes": {"type": "array", "maxItems": 3,
                                                 "items": {"type": "string", "maxLength": 12},
                                                 "description": "higher timeframes the picture's parts are read on "
@@ -514,7 +522,7 @@ PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, no
                "when a line is a smooth curve. For a level, segment, box or zone give `ends`: where each one stops (at the "
                "bar price closes through it, where the next one starts, or on to the newest bar); mark `candle_edges` "
                "when a zone's top and bottom are one candle's own body and wick; give a guide line's fixed value in "
-               "`level`.")
+               "`level`. In `what_it_is` say what kind of indicator it is, by what it does.")
 
 
 def plan_ask() -> str:
@@ -583,9 +591,11 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
                 lv = raw.get("level")
                 if isinstance(lv, (int, float)) and not isinstance(lv, bool) and raw.get("kind") == "line":
                     flagged[key]["level"] = lv
+        what = re.sub(r"\s+", " ", str(got.get("what_it_is") or "")).strip()[:WHAT_IT_IS_CHARS]
         return {"parts": [{"part": p["part"], "kind": p["kind"], **flagged.get(p["part"], {})} for p in parts],
                 "not_held": not_held,
-                "timeframes": tfs}
+                "timeframes": tfs,
+                **({"what_it_is": what} if what else {})}
     except Exception as exc:                       # noqa: BLE001 -- the ordinary routes answer
         import logging
         logging.getLogger(__name__).warning("[converse:picture] parts call failed: %s", type(exc).__name__)
@@ -631,6 +641,31 @@ def plan_text(plan: Any) -> str:
 
 
 NOT_HELD_LINE = "The picture also shows {what}, which UCT does not hold, so that part is not drawn; the rest is."
+
+#: ⭐⭐ (round 8b) the member asked what the pictured indicator IS
+WHAT_ASKED = re.compile(r"\bwhat(?:'s|\s+is|\s+are)\s+(?:this|that|these|those|it)\b|\bwhat\s+(?:indicator|study|tool)\b|"
+                        r"\bwhich\s+(?:indicator|study|tool)\b|\bidentify\b|\bwhat\s+am\s+i\s+looking\s+at\b|"
+                        r"\bwhat\s+does\s+(?:this|that|it)\s+(?:show|do|mean)\b", re.I)
+WHAT_IT_IS_LINE = "This looks like {what}."
+
+
+def with_identified(result: Any, plan: Any, words: Any) -> Any:
+    """⭐⭐ (round 8b) "what is this indicator?" answered first: the plan's `what_it_is` opens the reply of a turn whose
+    member asked, once. Never raises."""
+    try:
+        what = plan.get("what_it_is") if isinstance(plan, Mapping) else None
+        if (not what or not isinstance(result, Mapping) or not result.get("ok")
+                or not WHAT_ASKED.search(str(words or ""))):
+            return result
+        line = WHAT_IT_IS_LINE.format(what=str(what).strip().rstrip("."))
+        said = str(result.get("reply") or "")
+        if line in said:
+            return result
+        said = f"{line} {said}".strip()
+        env = result.get("envelope")
+        return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001
+        return result
 
 
 def with_not_held(result: Any, plan: Any) -> Any:

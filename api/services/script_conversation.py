@@ -1014,7 +1014,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         name = re.sub(r"\s+", " ", name).strip()[:pine_authoring.NAME_MAX_CHARS] if isinstance(name, str) else ""
         # ⭐⭐ (2026-12-06, Deepvue h2h item 3) the title and name follow a setting the edit moved (60-Day -> 120-Day)
         from api.services import reply_claims
-        if prior:
+        if prior and not prior.get("repair"):                  # (round 8b) a picture repair is not the member's edit
             pine, name = reply_claims.synced_title(prior.get("source"), prior.get("name"), pine, name)
         # ⭐⭐ (2026-12-06 diag fc76b4b, generic replies) an EMPTY reply over a script that built is described from the
         # script itself (title, what it draws, its settings, where), never the fixed sentence
