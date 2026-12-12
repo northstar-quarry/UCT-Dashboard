@@ -538,23 +538,20 @@ _SYMBOL_MAX_BARS = HISTORY_WINDOW_BARS
 
 def data_read_refusal(tickers: Sequence[str]) -> Optional[tuple]:
     """⭐⭐ E106 Unit 8 -- ``(code, sentence)`` when this lane cannot read the UCT data reads ``tickers`` at all
-    (``ast_data_supply.lane_refusal``), or None. ⛔ A ``bars`` venue read and a financial-door read in ONE plot are
-    refused too: the member's chart refuses that combination today (``other-symbol:unspelled``, railed in
-    ``serverFamiliesParity.test.js``), and an alert must never fire on a value the chart cannot show."""
+    (``ast_data_supply.lane_refusal``), or None.
+    ⚰️ (2026-12-12) A ``bars`` venue read and a financial-door read in ONE plot were refused here (``MIXED_DATA_VENUES``) only
+    because the chart refused them; the chart draws them now (#5074), and the parity fixture holds this lane to the chart's
+    column for that mix (``serverFamiliesParity.test.js``, case ``mixed_venues``)."""
     from api.services import ast_data_supply as _fds
     for t in tickers:
         why = _fds.lane_refusal(t)
         if why:
             return why
-    venues = {(_fds.read_of(t) or {}).get("venue") for t in tickers}
-    if "bars" in venues and len(venues) > 1:
-        return (MIXED_DATA_VENUES,
-                "it reads %s together: a UCT series and a symbol's own options or short data in one formula, which "
-                "the chart does not draw yet" % ", ".join("`sym('%s', …)`" % t for t in tickers))
     return None
 
 
-#: ⭐⭐ Unit 8 -- the code for a plot mixing the two data venues (see ``data_read_refusal``).
+#: ⚰️ Unit 8 -- the code a plot mixing the two data venues was refused by, until the chart drew the mix (2026-12-12). Kept so
+#: a stored refusal or a log line that names it still reads as a code; nothing raises it now.
 MIXED_DATA_VENUES = "data-read:mixed-venues"
 
 
