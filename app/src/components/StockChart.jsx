@@ -209,7 +209,8 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 // reader below (`readout.stampReadout`). The rows ride the chip's popover
 // header, a row's `card` opens a three-line About page in the same popover,
 // and Learn links resolve through the app's one Desk-video builder.
-import { scalarsFor, notifyColumnsLanded } from './chart/engine/serverCompute'
+import { scalarsFor } from './chart/engine/serverCompute'
+import { notifyColumnsLanded } from './chart/engine/serverCompute'
 import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
