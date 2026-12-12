@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A call written at the top of a script runs on every bar, wherever its value is read. Each gate broken once must turn the rail red.",
+  "mutants": [
+    {
+      "id": "T1",
+      "mutant": "a top-level `ta.barssince` / `ta.valuewhen` / `fixnan` is a macro again (the live fault)",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {",
+      "to": "          && (!readsSlot(value, scope) || drawnByHost())) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/topLevelCallInBlock.test.js",
+      "expectRed": "ta.barssince(hit)"
+    },
+    {
+      "id": "T2",
+      "mutant": "a drawing the host pass owns is asked of the plot build",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          try { return !readsSlot(value, scope) } finally { pastTwinSlots = false }",
+      "to": "          try { return false } finally { pastTwinSlots = false }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/topLevelCallInBlock.test.js",
+      "expectRed": "left to the host"
+    }
+  ]
+}
