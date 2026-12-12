@@ -21,24 +21,6 @@
    "expectRed": "test_A_SETTING_THE_PROGRAM"
   },
   {
-   "id": "FW-3",
-   "mutant": "a line held from a signal is not working",
-   "file": "api/services/door_self_verify.py",
-   "from": "            if _follows_events(columns.get(key), signals):",
-   "to": "            if False:",
-   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_LINE_HELD\"",
-   "expectRed": "test_A_LINE_HELD"
-  },
-  {
-   "id": "FW-4",
-   "mutant": "any signal excuses a line with missing data",
-   "file": "api/services/door_self_verify.py",
-   "from": "all({i - 1, i, i + 1} & starts for i in begins)",
-   "to": "any({i - 1, i, i + 1} & starts for i in begins)",
-   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_CONTROLS_a_line\"",
-   "expectRed": "test_CONTROLS_a_line"
-  },
-  {
    "id": "FW-5",
    "mutant": "a confirmed silence keeps the short run's numbers",
    "file": "api/services/door_self_verify.py",
@@ -46,6 +28,42 @@
    "to": "[f for f in findings",
    "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_CONFIRMED\"",
    "expectRed": "test_A_CONFIRMED"
+  },
+  {
+   "id": "FW-3",
+   "mutant": "a line's own gaps are called missing data",
+   "file": "api/services/door_self_verify.py",
+   "from": "if f.code != \"plots-sparse\" or plain_read(lane, built, f.key)]",
+   "to": "]",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_THE_VERDICT_keeps\"",
+   "expectRed": "test_THE_VERDICT_keeps"
+  },
+  {
+   "id": "FW-4",
+   "mutant": "a held line over a read is called a data series",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return reads and not names & _PICKS_BARS",
+   "to": "    return reads",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_LINES_OWN_RULE\"",
+   "expectRed": "test_A_LINES_OWN_RULE"
+  },
+  {
+   "id": "FW-6",
+   "mutant": "a line over the chart's own bars is called a data series",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return reads and not names & _PICKS_BARS",
+   "to": "    return not names & _PICKS_BARS",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_LINES_OWN_RULE\"",
+   "expectRed": "test_A_LINES_OWN_RULE"
+  },
+  {
+   "id": "FW-7",
+   "mutant": "a thin data series is never found",
+   "file": "api/services/door_self_verify.py",
+   "from": "if f.code != \"plots-sparse\" or plain_read(lane, built, f.key)]",
+   "to": "if f.code != \"plots-sparse\"]",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_THE_VERDICT_keeps\"",
+   "expectRed": "test_THE_VERDICT_keeps"
   }
  ]
 }

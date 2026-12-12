@@ -323,6 +323,8 @@ def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
     "latest event" anchor latched on the first), on every lane, ALSO when the run was skipped (a build that declares a
     data read is not run here, and the earnings anchor is exactly such a build): a lint is a finding like any other, so
     the lane's one repair carries it and the honest line says it. Never raises."""
+    # a line with almost no values is short of data only when it IS a data series (`plain_read`)
+    v.findings = [f for f in v.findings if f.code != "plots-sparse" or plain_read(lane, built, f.key)]
     try:
         if not v.ran and v.skipped not in LINT_ON_SKIPS:
             return v                                   # not checked here at all (no chart, no bars): nothing said
@@ -411,14 +413,41 @@ def _sparse(col: Any) -> bool:
     return not (warmup and len(at) >= SPARSE_MIN_VALUES)
 
 
-def _follows_events(col: Any, starts: set) -> bool:
-    """⭐⭐ (2026-12-12, canary A2m strategy-008, both runs) Is this line drawn ONLY from the build's own signals? "`Gap day low`
-    has a value on only 1 of 260 bars, so it is not working" was said of a stop line drawn while a trade is open: few
-    trades, few values, on purpose. Every unbroken run of its values begins on, or next to, a bar a signal fired on."""
-    col = list(col or [])
-    has = [isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in col]
-    begins = [i for i, on in enumerate(has) if on and (i == 0 or not has[i - 1])]
-    return bool(starts) and bool(begins) and all({i - 1, i, i + 1} & starts for i in begins)
+#: what makes a formula's value present on some bars only BY ITS OWN RULE
+_PICKS_BARS = frozenset({"?:", "&&", "||", "!", ">", ">=", "<", "<=", "==", "!=", "na", "valuewhen", "valuewhenOccurrence",
+                         "barssince", "accum", "accum2", "accum3", "accum4", "vwapAnchor", "vwapAnchorDev", "pivothigh",
+                         "pivotlow", "crossOver", "crossUnder", "cumSince"})
+
+
+def plain_read(lane: str, built: Any, key: str) -> bool:
+    """⭐⭐ (2026-12-12, canary strategy-008 on every arm) Is this output another series read as it comes (a formula over a
+    ``sym`` read that picks no bars)? Only such a line can be short of DATA. A line over the chart's own bars, or one with
+    a condition of its own, has a value wherever its rule gives one: "`Gap day low` has a value on only 5 of 1499 bars, so
+    it is not working" was said of a stop drawn while a trade is open, and every such warning read in the saved replies (a
+    Santa window, a price target, a point of control) was a rule's gaps. A script's line is never called one: its rule
+    cannot be read off it."""
+    if lane != "formula" or not isinstance(built, Mapping):
+        return False
+    tree = None
+    for o in built.get("ops") or []:
+        if not isinstance(o, Mapping):
+            continue
+        for m in (o.get("outputs") or []) if o.get("op") == "create" else [o]:
+            if isinstance(m, Mapping) and m.get("tree") and str(m.get("key") or m.get("output")) == key:
+                tree = m["tree"]
+    if tree is None:
+        return False
+    names, reads, stack = set(), False, [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, list):
+            stack.extend(n)
+        elif isinstance(n, Mapping):
+            reads = reads or n.get("type") == "sym"
+            if n.get("type") in ("op", "call"):
+                names.add(n.get("name"))
+            stack.extend(v for v in n.values() if isinstance(v, (list, Mapping)))
+    return reads and not names & _PICKS_BARS
 
 
 #: ⭐ (2026-12-11, gallery high-52w-proximity / market-direction-ftd on the JavaScript lane) outputs a check must not judge
@@ -441,7 +470,6 @@ def _fill_edges(meta: Mapping[str, Any]) -> set:
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
     edges = _fill_edges(meta)
-    signals = {i for k, s in _outputs(meta).items() if s.get("type") in EVENT_TYPES for i in _fired(columns.get(k))}
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
             continue
@@ -450,8 +478,6 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
         elif _sparse(columns.get(key)):
-            if _follows_events(columns.get(key), signals):
-                continue
             out.append(Finding("plots-sparse", key,
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
