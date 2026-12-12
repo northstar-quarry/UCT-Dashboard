@@ -76,6 +76,7 @@ from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read
 from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
+from api.services import door_call_times                         # (2026-12-12) the seconds of every call of a turn
 from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
 from api.services import trader_terms
@@ -1326,6 +1327,7 @@ def _door_create_once(shared: Any, **request: Any) -> Any:
     ends = time.monotonic() + wall
     fired = threading.Event()
     _TURN_BOUND_CALL.set(False)
+    door_call_times.streaming()
     with client.messages.stream(**request) as live:
         def cut() -> None:
             fired.set()
@@ -1339,6 +1341,7 @@ def _door_create_once(shared: Any, **request: Any) -> Any:
         cause: Optional[BaseException] = None
         try:
             for _event in live:
+                door_call_times.first_event()
                 if time.monotonic() >= ends:
                     fired.set()
                     break
@@ -1414,7 +1417,8 @@ def answer_size_problem(answer: Any) -> Optional[str]:
 _SIZED_FORMULA_KEYS = frozenset({"tree", "when"})
 
 
-def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str, Any]] = None,
+                  times: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
     """Run one turn on its own thread and wait at most `TURN_CEILING_S` for it. Its result, or None
     when the ceiling passed: `cancelled` is then set, so the turn makes no further model call, and
     whatever it goes on to conclude is discarded (a model call already in flight is paid for and
@@ -1430,6 +1434,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str,
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
         kept_build.open_turn(kept)
+        door_call_times.open_turn(times)
         try:
             box["result"] = run()
         except BaseException:                      # noqa: BLE001 -- a thread never raises out
@@ -16381,7 +16386,8 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
              browser_codes: Optional[str] = None,
              input_wrapper: Optional[str] = None,
              examples: Optional[int] = None, mended: Optional[str] = None,
-             house: Optional[List[Dict[str, Any]]] = None, routes: Optional[str] = None) -> Dict[str, Any]:
+             house: Optional[List[Dict[str, Any]]] = None, routes: Optional[str] = None,
+             times: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The turn's cost record: returned to the caller as ``usage`` and logged.
 
     ⭐⭐ (2026-12-10) ``house`` is the turn's HOUSE calls (`door_spec.house_calls`: the intent spec, behind DOOR_SPEC):
@@ -16415,6 +16421,8 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
         # ⭐⭐ (2026-12-12) which routes the turn took (`routes_of`): closed names, for the log and the count only
         "routes": routes,
         "conversation": None,
+        # ⭐ (2026-12-12) what each request really took, in seconds, the cut ones included (`door_call_times`)
+        "call_times": [dict(t) for t in times or []],
     }
     if house:
         usage["house_calls"] = len(house)
@@ -16580,6 +16588,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     ``conversation_id`` (optional, opaque) keys the per-conversation aggregate.
     """
     calls: List[Dict[str, Any]] = []
+    times: List[Dict[str, Any]] = []               # ⭐ every request sent, cut ones too (`door_call_times`)
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
@@ -16643,7 +16652,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
                                           carried=script, kept=refused_patch_rule(browser_refusal),
                                           picture=picture)),
-                cancelled, finished)
+                cancelled, finished, times)
             if result is None:
                 # ⭐ THE CEILING PASSED. The turn's own thread may still be inside a model call: what is recorded and
                 # written to from here on is a copy of what it had done so far, never its live objects.
@@ -16702,7 +16711,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    browser_codes=trace.get("browser_codes"),
                                    input_wrapper=trace.get("input_wrapper"),
                                    examples=trace.get("examples"), mended=trace.get("mended"), routes=routes_of(trace),
-                                   house=door_spec.house_calls(spec_handle))
+                                   house=door_spec.house_calls(spec_handle), times=_as_it_stood(times))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
     # ⭐⭐ (2026-12-11, picture round 6) what the picture review did, in counts and scores only (never a picture, never
