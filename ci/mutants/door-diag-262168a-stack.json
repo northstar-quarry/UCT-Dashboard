@@ -42,7 +42,7 @@
       "id": "ST-5",
       "mutant": "a script call is expected to take 1.5 x the call before it again",
       "file": "api/services/definition_conversation.py",
-      "from": "    return call_fits(*(kinds or (\"js\",)))",
+      "from": "    return call_fits(*(kinds or (\"js\",)), held=held)",
       "to": "    return turn_seconds_left() is None or turn_seconds_left() - TURN_MARGIN_S >= 1.5 * _TURN_LAST_CALL_S.get()",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
       "expectRed": "the_call_before_it_never_decides"

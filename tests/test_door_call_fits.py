@@ -44,6 +44,18 @@ def test_with_a_build_in_hand_a_further_call_must_be_likely_to_end(turn):
     assert not dc.another_call_fits() and dc.another_call_fits("formula_repair")
 
 
+def test_a_formula_the_compare_scores_low_is_rebuilt_with_the_time_it_takes(turn, monkeypatch):
+    """Picture R16, 3 of 3 runs: 59-61 s left at the compare and 55-58 s at the rebuild, which then took 28 s."""
+    formula = {"ok": True, "disposition": "change", "reply": "Built."}
+    script = {"ok": True, "turn": "js", "script": {"source": "x"}}
+    for left in (61, 55):
+        turn(left, picture=True, held=True)
+        out = dc.formula_picture_check(dict(formula), lambda _built: {"score": 32}, lambda: dict(script), trace={})
+        assert out.get("script"), left
+    turn(40, picture=True, held=True)                                        # CONTROL: no even chance of ending
+    assert not dc.formula_picture_check(dict(formula), lambda _built: {"score": 32}, lambda: dict(script), trace={}).get("script")
+
+
 def test_calls_made_one_after_the_other_are_added(turn):
     turn(34, held=True)
     assert dc.another_call_fits("js") and not dc.another_call_fits("compare", "js")

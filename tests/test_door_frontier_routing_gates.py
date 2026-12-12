@@ -126,7 +126,7 @@ def test_A_CONTROL_a_length_refusal_still_gets_its_repair(conv, model):
 def _route(monkeypatch, order, formula_result, js_result, room=True):
     monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: True)
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: True)
-    monkeypatch.setattr(dconv, "another_call_fits", lambda *_: room)
+    monkeypatch.setattr(dconv, "another_call_fits", lambda *_, **__: room)
     monkeypatch.setattr(sc, "script_turn", lambda *a, **k: order.append(("pine", a[0] if a else None))
                         or {"ok": False, "gate": "script:x"})
     monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: order.append(("js", a[0] if a else None)) or dict(js_result))
@@ -502,7 +502,7 @@ def _bench(monkeypatch, formula_result, pine=_pine, lane=True, script_refusal=No
     order = []
     monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: lane)
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: True)
-    monkeypatch.setattr(dconv, "another_call_fits", lambda *_: room)
+    monkeypatch.setattr(dconv, "another_call_fits", lambda *_, **__: room)
     monkeypatch.setattr(sc, "script_turn", lambda *a, **k: order.append(("pine", a[0], k.get("refused")))
                         or copy.deepcopy(pine(a[0], k.get("refused"))))
     monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: order.append(("js", a[0], None)) or {"ok": False})

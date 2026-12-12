@@ -152,7 +152,7 @@ def test_with_no_room_for_a_repair_the_missing_part_is_said_as_not_drawn(conv, c
         wrote.append(1)
         return real_call(messages)
     monkeypatch.setattr(sjs, "_call_model", call)
-    monkeypatch.setattr(dc, "another_call_fits", lambda *_: not wrote and real_fits())   # no room after the build
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: not wrote and real_fits())   # no room after the build
     r = ask(conv, image=PICTURE)
     assert len(client.calls) == 2
     assert pp.not_drawn_line([TABLE]) in r["reply"] and r["next_step"] == pp.next_step([TABLE])
@@ -482,7 +482,7 @@ def test_the_compare_is_flagged_bounded_and_says_its_differences(conv, clean_env
 
 def _review(monkeypatch, scores):
     seq = list(scores)
-    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     first = {"ok": True, "turn": "js", "script": {"source": ENDED, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
     second = {"ok": True, "turn": "js", "script": {"source": ENDED + " // v2", "name": "Gaps"}, "parts": [GAP],
               "reply": "Gaps v2."}
@@ -516,7 +516,7 @@ def test_a_picture_showing_both_sides_checks_the_scripts_own_direction_words():
 
 
 def test_the_one_repair_carries_the_missing_side(monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     one = ENDED.replace("'#26a69a'", "bullColor")
     first = {"ok": True, "turn": "js", "script": {"source": one, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
     notes, trace = [], {}
@@ -525,7 +525,7 @@ def test_the_one_repair_carries_the_missing_side(monkeypatch):
 
 
 def test_no_compare_is_made_when_its_repair_would_not_fit(monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda *_: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: False)
     made = []
     first = {"ok": True, "turn": "js", "script": {"source": ENDED, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
     dc.picture_review(first, "recreate this", lambda note, prior: first, trace={},
@@ -621,7 +621,7 @@ def test_only_a_picture_of_presence_settled_parts_can_skip_the_compare():
 
 
 def _review6(monkeypatch, plan, source, diff):
-    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     first = {"ok": True, "turn": "js", "script": {"source": source, "name": "R"}, "parts": [], "reply": "R."}
     second = {**first, "script": {"source": source + " // v2", "name": "R"}, "reply": "R v2."}
     notes, made, trace = [], [], {}
@@ -695,7 +695,7 @@ def test_an_object_output_is_repaired_before_it_ships(conv, clean_env, model, la
 
 
 def test_a_low_scoring_formula_build_of_a_picture_is_built_again_as_javascript(monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     built = {"ok": True, "disposition": "change", "envelope": {"ops": [{"op": "x"}]}, "reply": "A line."}
     js_out = {"ok": True, "turn": "js", "script": {"source": "indicator({})"}, "reply": "JS."}
     lo = {"differences": ["no zones"], "score": pc.REPAIR_BELOW_DEFAULT - 1}
@@ -813,7 +813,7 @@ def test_the_break_check_runs_only_for_a_picture_that_breaks_its_levels(monkeypa
 
 
 def test_the_looks_go_to_the_one_repair(monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     first = {"ok": True, "turn": "js", "script": {"source": _TWO, "name": "R"}, "parts": [], "reply": "R."}
     notes, trace = [], {}
     plan = {"parts": [{"part": "RSI line", "kind": "line", "switches": True}]}

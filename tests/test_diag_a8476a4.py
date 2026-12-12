@@ -59,7 +59,7 @@ GOOD = env(0, [], disposition="answer", reply="An answer; nothing changes.")
 
 def test_R_an_unfit_turn_still_repairs_a_schema_refusal(conv, clean_env, provider, monkeypatch, caplog):
     client = provider([emits(SCHEMA_BAD), emits(GOOD)])
-    monkeypatch.setattr(conv, "another_call_fits", lambda *_: False)
+    monkeypatch.setattr(conv, "another_call_fits", lambda *_, **__: False)
     with caplog.at_level(logging.INFO, logger="api.services.definition_conversation"):
         conv.converse("what does the 20 ema show", user_id="u1", view=empty_view(0),
                       chart={"sym": "MSFT", "tf": "D"}, admin=True)

@@ -25,7 +25,7 @@
    "mutant": "the JavaScript lane keeps the long rule for a refused program",
    "file": "api/services/script_js_conversation.py",
    "from": "            if not dconv.refused_repair_fits(\"js_repair\"):",
-   "to": "            if not dconv.call_fits(\"js\", \"js\"):",
+   "to": "            if not dconv.another_call_fits(\"js_repair\"):",
    "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no\"",
    "expectRed": "test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no"
   }

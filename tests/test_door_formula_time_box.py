@@ -64,7 +64,7 @@ def route(formula, message=ASK, accepts=("script", "js"), trace=None):
 
 
 def test_a_call_cut_at_the_box_hands_the_turn_to_the_javascript_lane(monkeypatch, lanes):
-    formula, caps = cut_at_the_box(monkeypatch, lanes, longest=33.0, left=50.0)      # 1.5 x 33 s would not "fit"
+    formula, caps = cut_at_the_box(monkeypatch, lanes, longest=33.0, left=24.0)      # a second under a script's share
     trace = {}
     assert route(formula, trace=trace)["ok"] and lanes == ["formula", "js"] and caps == [30.0]
     assert trace["formula_boxed"] == 30.0 and trace["handed_off"] is True

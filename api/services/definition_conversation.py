@@ -1130,12 +1130,12 @@ def note_call_seconds(seconds: Any) -> None:
         pass
 
 
-def another_call_fits(*kinds: str) -> bool:
+def another_call_fits(*kinds: str, held: Optional[bool] = None) -> bool:
     """Is there room in this turn for one more model call: a script lane's unless other ``kinds`` are named?
 
     ⭐⭐ (2026-12-07 diag 262168a) no call is stacked that cannot end inside the ceiling; ⭐⭐ (2026-12-12) judged by what THAT
     call takes (`call_fits`), never by the call before it. Otherwise the lane answers deterministically."""
-    return call_fits(*(kinds or ("js",)))
+    return call_fits(*(kinds or ("js",)), held=held)
 
 
 #: (2026-12-07 diag a8476a4) a schema repair: started by the same measured rule as every repair (`refused_repair_fits`)
@@ -17456,11 +17456,13 @@ def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str
     from api.services import picture_compare as pc
     try:
         if (not isinstance(result, Mapping) or not result.get("ok") or result.get("disposition") not in (None, "change")
-                or not callable(compare) or not another_call_fits("compare", "js")
+                or not callable(compare) or not another_call_fits("compare", "js", held=False)
                 or (cancelled is not None and cancelled.is_set())):
             return result
         diff = compare(result)
-        if not pc.low(diff) or not another_call_fits("js") or (cancelled is not None and cancelled.is_set()):
+        # ⭐ (2026-12-12, picture R16: 3 of 3) a formula the compare scores low is no build to protect: an even chance of the
+        # rebuild is worth the wait. Held to the 75th percentile, three rebuilds the judges liked (70-72) would not have started
+        if not pc.low(diff) or not another_call_fits("js", held=False) or (cancelled is not None and cancelled.is_set()):
             return result
         trace["picture_formula_to_js"] = {"score": diff.get("score")}
         written = js()

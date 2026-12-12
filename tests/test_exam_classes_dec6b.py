@@ -135,7 +135,7 @@ EMA_ONLY = '//@version=5\nindicator("EMA 20", overlay=true)\nplot(ta.ema(close, 
 
 
 def test_A_a_hint_repair_that_would_run_the_turn_long_is_not_started(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(dc, "soft_repair_fits", lambda *_: False)
+    monkeypatch.setattr(dc, "soft_repair_fits", lambda *_, **__: False)
     client = model([ew.writes(EMA_WITH_QQQ, reply="The 20 EMA.", name="EMA 20"),
                     ew.writes(EMA_ONLY, reply="The 20 EMA.", name="EMA 20")])
     r = ew.ask(conv, "write a pine script that plots the 20 EMA")

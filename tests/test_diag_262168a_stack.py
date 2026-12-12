@@ -68,7 +68,7 @@ def test_S_outside_a_bounded_turn_every_call_fits():
 def test_S_no_room_the_formula_answer_is_said_with_no_script_call(conv, clean_env, provider, lane, monkeypatch):
     client = provider([emits(env(0, [], disposition="unsupported", reply="A formula cannot hold that running state.")),
                        timed_out(httpx.ReadTimeout("read"))])
-    monkeypatch.setattr(conv, "another_call_fits", lambda *_: False)
+    monkeypatch.setattr(conv, "another_call_fits", lambda *_, **__: False)
     r = conv.converse("plot a line at the close when it is above its 20 average", user_id="u1", view=empty_view(0),
                       chart={"sym": "MSFT", "tf": "D"}, admin=True, accepts=["note.by", "offer", "script", "js"])
     assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME]
