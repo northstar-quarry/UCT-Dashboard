@@ -146,6 +146,7 @@ import { detectSwingPivots, sensitivityToParams } from './chart/swingPivots'
 import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
 import { createObjectLayer } from './chart/engine/objectLayer'
+import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { makeRoomForLabels } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset, objectPriceHost } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
@@ -210,6 +211,8 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 // header, a row's `card` opens a three-line About page in the same popover,
 // and Learn links resolve through the app's one Desk-video builder.
 import { scalarsFor } from './chart/engine/serverCompute'
+import { notifyColumnsLanded } from './chart/engine/serverCompute'
+import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
 import { serverDeclares, subscribeServerDefinitions } from './chart/engine/serverCompute'
@@ -2115,6 +2118,12 @@ const useChartBars = BARSTORE ? useBarSnapshotBars : useLegacyChartBars
 engineRegistry.registerRuntimeLaneLoader(() => (runtimePaneEnabled()
   ? import('./chart/engine/runtime/runtimeAsync.js').then((m) => m.ensureRuntimeLane())
   : Promise.reject(new Error('the runtime pane is switched off'))))
+
+// ⭐⭐ (2026-12-12) HOW SUCH A DOCUMENT GETS THE FORM A CHART WITHOUT THE LISTING DRAWS (`engine/ordinaryForm.js`): the
+// member door's own build of its script, in the door's worker, asked only when a chart needs it.
+registerOrdinaryFormBuilder(
+  (source) => import('./chart/builder/memberPane/memberDoorAsync').then((m) => m.doorBuildOnce({ source })).then((landed) => landed && landed.built),
+  () => notifyColumnsLanded('ordinary:form'))
 
 // ⚡ PRELOAD (perf/pine-runtime-chunk-preload) — the same lane, WARMED: its loader chunk imported
 // and its worker spawned (`runtimeAsync.warmRuntimeLane`), so a saved per-bar script is drawn without
@@ -15059,7 +15068,11 @@ function StockChartBody({
         // provide it draws no lines, labels or boxes and everything else — the
         // columns, the legend, the scan — is untouched. One canvas per INSTANCE,
         // because two copies of one indicator are two independent lifetimes.
-        createObjectLayer: (inst) => createObjectLayer({
+        createObjectLayer: (inst) => {
+          let layer = null
+          const scaleWatch = createScaleWatch(() => { if (layer) layer.repaint() })
+          layer = createObjectLayer({
+          onClear: scaleWatch.stop,
           instanceId: inst && inst.instanceId,
           container: chart.chartElement ? chart.chartElement() : null,
           // ⭐⭐ THE CHROME THIS HOST FLOATS OVER ITS OWN CHART, so a table
@@ -15130,6 +15143,8 @@ function StockChartBody({
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
               priceHost = objectPriceHost(mine, series)
             } catch { pane = null; mainPane = null; priceHost = series }
+            // …and follows that scale: a paint is owed whenever it moves (`priceScaleWatch.js`)
+            scaleWatch.follow(priceHost)
             return {
               timeToX: (t) => ts.timeToCoordinate(adjustTime(t)),
               priceToY: (p) => priceHost.priceToCoordinate(p),
@@ -15140,7 +15155,9 @@ function StockChartBody({
               mainPane,
             }
           },
-        }),
+          })
+          return layer
+        },
         plan: { noop: _noop, incr: _incr || _append, fresh: _freshChart },   // (an append writes update()s too: never spread)
         // ⭐⭐ (switch smoothness, 2026-11-20) a heavy pass may hand the indicator series it already drew their data
         // over several tasks (`binder.js`, `SERIES_DATA_DEFER_MIN_ROWS`): only while the candles are built from the

@@ -87,7 +87,7 @@
       "id": "E10",
       "mutant": "drawings withheld for want of history count as none",
       "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-      "from": "    const why = host.run.live.length ? null : unknownHere(host.run)",
+      "from": "    const why = host.run.live.length || !chartReachesListing(where.tf) ? null : unknownHere(host.run)",
       "to": "    const why = null",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.reader.test.js",
       "expectRed": "NOT CHECKED"
