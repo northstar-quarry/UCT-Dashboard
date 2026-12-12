@@ -1,6 +1,6 @@
 // ⭐⭐ (2026-12-12, fix lane U) A CUT NAME IS NEVER SHOWN, for saved indicators too, and the stored document is untouched.
 import { describe, it, expect } from 'vitest'
-import { shownPlotLabel, chipName } from './labelText'
+import { shownPlotLabel, shownIndicatorName, isInternalColumn, chipName } from './labelText'
 import { plotTitlesOf } from './pinePresentation'
 import { metaOf } from './doorVerify/doorVerifyEntry'
 import { outputNamer } from '../builder/authoring/readback'
@@ -13,7 +13,25 @@ describe('the label to show', () => {
   it.each(CASES.map((c) => [c.case, c]))('%s', (_n, c) => {
     const before = JSON.stringify(c.def)
     expect(shownPlotLabel(c.def, c.def.plots.find((p) => p.key === c.key))).toBe(c.shown)
+    expect(shownIndicatorName(c.def, c.def.meta.name)).toBe(c.name || c.def.meta.name)
+    expect(c.def.plots.filter((p) => isInternalColumn(c.def, p)).map((p) => p.key)).toEqual(c.internal || [])
     expect(JSON.stringify(c.def)).toBe(before)
+  })
+
+  it('⭐ a colour-graded RSI is named "RSI 14", and a name saved the old way follows its maths again on the next edit', () => {
+    const env = (n, ops) => ({ contract: 'uct.authoring.patch/1', baseRevision: n, ops, assumptions: [] })
+    const G = { gateCtx: { tf: 'D', symbol: 'AAPL' } }
+    const rsi = (n) => parseFormula(`rsi(close, ${n})`).ast
+    const d = applyPatch(null, env(0, [{ op: 'create', name: 'x', placement: 'pane', outputs: [{ key: 'rsi', tree: rsi(14) }] },
+      { op: 'set_color_states', output: 'rsi', ramp: { from: '#F23645', to: '#089981', low: 30, high: 70 } }]), G).definition
+    expect(d.meta.name).toBe('RSI 14')
+    expect(isInternalColumn(d, d.plots.find((p) => p.key === 'rsi_cs'))).toBe(true)
+    const old = { ...d, meta: { ...d.meta, name: 'RSI 14 · (RSI 14 minus 30) divided by 40' }, plots: d.plots.map((p) => (p.key === 'rsi_cs' ? { ...p, label: '(RSI 14 minus 30) divided by 40' } : p)),
+      inputs: d.inputs.map((i) => (i.key.startsWith('rsi_cs') ? { ...i, label: i.label.replace('rsi colour rule', '(RSI 14 minus 30) divided by 40') } : i)) }
+    expect(shownIndicatorName(old, old.meta.name)).toBe('RSI 14')
+    const r = applyPatch(old, env(1, [{ op: 'set_output_tree', output: 'rsi', tree: rsi(21) }]), G)
+    expect(r.status, JSON.stringify(r.errors)).toBe('applied')
+    expect(r.definition.meta.name).toBe('RSI 21')
   })
 
   it('⭐ the settings, the conversation and the door all read it, and the document still rebuilds to itself', () => {

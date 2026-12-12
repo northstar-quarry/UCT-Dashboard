@@ -60,7 +60,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 
 from api.services import listing_history
 from api.services.bars_window import HISTORY_WINDOW_BARS
-from api.services.plot_label_text import shown_plot_label
+from api.services.plot_label_text import is_internal_column, shown_indicator_name, shown_plot_label
 
 _logger_name = __name__
 
@@ -2810,7 +2810,7 @@ def _definition_label(definition: Mapping[str, Any], def_id: str) -> str:
     for key in ("name", "shortName"):
         value = meta.get(key)
         if isinstance(value, str) and value.strip():
-            return value.strip()
+            return shown_indicator_name(definition, value.strip())
     return str(def_id)
 
 
@@ -2953,7 +2953,8 @@ def user_catalog(user_id: Any) -> list[dict]:
             # (RULING K), because an unrailed correct behaviour is one refactor
             # away from being a wrong one.
             continue
-        pairs = _plots_of(definition)
+        # (2026-12-12) a column UCT made only to colour a line is offered no alert; one already armed on it still runs
+        pairs = [(p, k) for p, k in _plots_of(definition) if not is_internal_column(definition, p)]
         if is_runtime_document(definition):
             # ⭐ W5-T13 -- a runtime document lists the plots its run computes.
             outputs = set(runtime_output_keys(definition))

@@ -154,7 +154,7 @@ export function plotFillRule(def, plot, helpers = helpersOfDefinition(def)) {
 
 /** The helper columns of a Builder ROW MODEL (`{rows: [{key, ast, hidden, colorMode,
  *  fill}]}`): the same structural test as `helpersOfDefinition`, on rows. */
-export function helperKeysOfRows(rows) {
+export function helperKeysOfRows(rows, { ramps = true } = {}) {
   const out = new Set()
   const list = Array.isArray(rows) ? rows : []
   const at = (k) => list.find((r) => r && r.key === k) || null
@@ -171,6 +171,10 @@ export function helperKeysOfRows(rows) {
     const sk = `${o.key}${STATES_SUFFIX}`
     const s = at(sk)
     if (s && s.hidden === true && s.ast && o.colorMode === `column:${sk}` && decomposeStateTree(s.ast)) out.add(sk)
+    // ⭐ visual step 4 — a colour RAMP's position column (2026-12-12: left out, it was named as a second output,
+    // "RSI 14 · (RSI 14 minus 30) divided by 40")
+    if (ramps && s && s.hidden === true && s.ast && o.colorMode === `column:${sk}` && o.colorGradient
+      && decomposeRampTree(s.ast, o.ast)) out.add(sk)
   }
   // ⭐ BATCH 2 — the candles' / background's STATE column (a hidden row of its own)
   for (const key of Object.values(PAINT_STATE_KEYS)) {

@@ -63,6 +63,33 @@ export function untruncatedLabel(def, label) {
   return isChipCut(name, label) ? String(name).trim() : label
 }
 
+/**
+ * ⭐⭐ (2026-12-12, fix lane U: "RSI 14 · (RSI 14 minus 30) divided by 40") IS THIS OUTPUT A COLUMN UCT MADE TO COLOUR
+ * SOMETHING? A rule's hidden column (`<line>_cs`, `<line>_c`, `<line>_fc`, `candles_cs`, `background_cs`), read by the
+ * line, the cloud or the paint it colours. It means nothing to a member, so it is in no name, no alert list and no
+ * picker. ⛔ A yes/no the member asked for ("Squeeze on") is not one, even when it only colours: it has a name of theirs.
+ */
+export function isInternalColumn(def, plot) {
+  if (!def || !plot || plot.hidden !== true || typeof plot.key !== 'string') return false
+  const mode = `column:${plot.key}`
+  const plots = Array.isArray(def.plots) ? def.plots : []
+  return plots.some((p) => p && ((p.colorMode === mode && (plot.key === `${p.key}_cs` || plot.key === `${p.key}_c`))
+    || (p.fill && p.fill.colorMode === mode && plot.key === `${p.key}_fc`)))
+    || ((plot.key === 'candles_cs' || plot.key === 'background_cs')
+      && (Array.isArray(def.paints) ? def.paints : []).some((p) => p && p.colorMode === mode))
+}
+
+/** The indicator's name without the part an internal column left in it (names made from the formula counted a colour
+ *  scale's column as a second output until 2026-12-12). Display only, as `shownPlotLabel` is. */
+export function shownIndicatorName(def, name) {
+  if (typeof name !== 'string' || !name.includes(' · ')) return name
+  const more = / \+(\d+)$/.exec(name)
+  const parts = (more ? name.slice(0, more.index) : name).split(' · ')
+  const internal = new Set((Array.isArray(def && def.plots) ? def.plots : []).filter((p) => isInternalColumn(def, p)).map((p) => p.label))
+  const kept = parts.filter((t, i) => i === 0 || !internal.has(t))
+  return kept.length === parts.length ? name : kept.join(' · ') + (more ? more[0] : '')
+}
+
 /** Pine-translated maths by any door (`definitionSemantics.isPineImport`, restated: this file stays import-free). */
 const fromPine = (meta) => !!meta && (meta.recurrenceOrigin === 'pine'
   || String((meta.importedFrom && meta.importedFrom.dialect) || '').toLowerCase() === 'pine')
@@ -85,8 +112,8 @@ export function shownPlotLabel(def, plot) {
   const stored = (plot && typeof plot.label === 'string' && plot.label) || (plot && plot.key) || ''
   const compute = (def && def.compute) || {}
   if (compute.kind !== 'ast' || compute.runtimeObjects || fromPine(def.meta)) return stored
-  const plots = (Array.isArray(def.plots) ? def.plots : []).filter((p) => p && p.style !== 'hlines')
+  const plots = (Array.isArray(def.plots) ? def.plots : []).filter((p) => p && p.style !== 'hlines' && !isInternalColumn(def, p))
   if (!plots.length || plots[0].key !== plot.key || !isChipCut(def.meta && def.meta.name, stored)) return stored
   const whole = String(def.meta.name).trim()
-  return plots.length === 1 ? whole : whole.split(' · ')[0].trim() || stored
+  return plots.length === 1 ? shownIndicatorName(def, whole) : whole.split(' · ')[0].trim() || stored
 }

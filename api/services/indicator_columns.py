@@ -32,7 +32,7 @@ import re
 import time
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
-from api.services.plot_label_text import shown_plot_label
+from api.services.plot_label_text import shown_indicator_name, shown_plot_label
 
 FLAG = "INDICATOR_COLUMNS_ENABLED"
 TF = "D"
@@ -328,7 +328,7 @@ def indicator_name(row: Mapping[str, Any]) -> str:
     for k in ("name", "shortName"):
         v = meta.get(k)
         if isinstance(v, str) and v.strip():
-            return " ".join(v.split())
+            return shown_indicator_name(row.get("definition"), " ".join(v.split()))
     return str(row.get("def_id") or "")
 
 

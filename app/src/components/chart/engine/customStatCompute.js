@@ -30,7 +30,7 @@
 //
 // PURE apart from the registry it is handed (default: the shipped one). No React.
 
-import { shownPlotLabel } from './labelText'
+import { isInternalColumn, shownPlotLabel } from './labelText'
 import * as shippedRegistry from './nativeRegistry'
 import { evaluability, STATUS } from './evaluability'
 import { boundAtInputs } from './knobBind.js'
@@ -125,7 +125,7 @@ export function customStatOutputRefusal(savedDef, key, registry = shippedRegistr
 /** The outputs of `def` a header stat can show, in declaration order: `[{key, label}]`. */
 export function customStatOutputs(def, registry = shippedRegistry) {
   if (customStatDefRefusal(def, registry)) return []
-  const plots = (Array.isArray(def.plots) ? def.plots : []).filter((p) => p && typeof p.key === 'string')
+  const plots = (Array.isArray(def.plots) ? def.plots : []).filter((p) => p && typeof p.key === 'string' && !isInternalColumn(def, p))
   return plots.filter((p) => !customStatOutputRefusal(def, p.key, registry))
     .map((p) => ({ key: p.key, label: shownPlotLabel(def, p) }))
 }
