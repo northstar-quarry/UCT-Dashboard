@@ -76,6 +76,7 @@ import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer } from './markerPrimitive'
+import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
 // ⭐⭐ C3B — the object lifecycle, on the chart. Same injection discipline as the
@@ -91,7 +92,6 @@ import { startLatchedOf } from './runtime/startLatched.js'
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
-import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { anchorOptions, drawingsRange, needsScale } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
