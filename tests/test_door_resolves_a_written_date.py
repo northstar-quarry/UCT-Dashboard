@@ -78,6 +78,13 @@ def from_the_date(number):
     return created(op("?:", op("<", TIME, num(number)), op("/", num(0), num(0)), CLOSE))
 
 
+def stop_from_the_date(number):
+    """(2026-12-12, #4890) the same shape, holding the asked "2 times the 14 day ATR below the close": a build without
+    the member's numbers is itself a finding (`door_self_verify.missing_conditions`), which this date test is not about."""
+    stop = op("-", CLOSE, op("*", num(2), call("atr", num(14))))
+    return created(op("?:", op("<", TIME, num(number)), op("/", num(0), num(0)), stop))
+
+
 def refused_by(fn, *args):
     try:
         fn(*args)
@@ -225,7 +232,7 @@ def test_the_calendar_s_numbers_and_the_indicator_s_own_pass():
 
 def test_the_turn_carries_the_date_when_the_words_write_one_and_only_then(conv, clean_env, model, monkeypatch):
     monkeypatch.setattr(conv, "_now", lambda: (_ for _ in ()).throw(AssertionError("the clock was read")))
-    client = model([emits(from_the_date(JUNE_2))])
+    client = model([emits(stop_from_the_date(JUNE_2))])
     r = conv.converse(WORDS, user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
     sent = client.calls[0]["messages"][0]["content"]

@@ -92,3 +92,22 @@ def test_CONTROL_volume_stored_as_a_series_then_averaged():
     # and the s3 build, which never averaged volume, is still found
     s3 = "const v = bar.symbol('SPY', 'volume')\nconst upVol = v > pv\nconst ma = bar.ta.sma('spyC', 50)"
     assert [f.key for f in dsv.missing_conditions(s3, "volume above its 50-day average")] == ["volume-average"]
+
+
+# ── (2026-12-12, #4890 review) nothing built holds no condition; days are read as the chart's own bars ──
+
+@pytest.mark.parametrize("built", [[], {}, "", "   ", None])
+def test_CONTROL_nothing_built_is_never_missing_a_condition(built):
+    assert dsv.missing_conditions(built, "the 200 day simple average on volume above its 50-day average") == []
+
+
+@pytest.mark.parametrize("tf,length", [("W", 40), ("M", 10), ("60", 1300), ("4H", 325)])
+def test_THE_FINDING_a_number_of_days_built_as_the_charts_own_bars_is_held(tf, length):
+    built = {"ops": [{"op": "create", "outputs": [{"tree": f"sma(close, {length})"}]}]}
+    assert dsv.missing_conditions(built, "the 200 day simple average", tf) == []
+
+
+def test_CONTROL_on_a_daily_chart_the_days_are_the_bars():
+    built = {"ops": [{"op": "create", "outputs": [{"tree": "sma(close, 40)"}]}]}
+    assert [f.key for f in dsv.missing_conditions(built, "the 200 day simple average", "D")] == ["200 day"]
+    assert [f.key for f in dsv.missing_conditions(built, "the 200 day simple average")] == ["200 day"]
