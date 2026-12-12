@@ -14,8 +14,8 @@
       "id": "EX-2",
       "mutant": "the server sends no exchanges with the supply",
       "file": "api/services/door_self_verify.py",
-      "from": "\"cut\": 0, \"otherBars\": other, \"exchanges\": exchanges}) or answer",
-      "to": "\"cut\": 0, \"otherBars\": other}) or answer",
+      "from": "({\"otherBars\": other, \"exchanges\": exchanges} if other else {})",
+      "to": "({\"otherBars\": other} if other else {})",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_data_fed.py"
     },
     {

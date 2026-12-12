@@ -7095,7 +7095,8 @@ def arg_extreme_tie_mask(tree: Any, bars: List[dict],
 
 def _reads_recurrence_binding(tree: Any) -> bool:
     """Does this subtree read a recurrence's own binding (``self``)? Such a tree
-    has no column outside the recurrence that runs it."""
+    has no column outside the recurrence that runs it. A whole ``accum(...)`` inside it runs its own ``self`` and is a
+    column (2026-12-12, ``interpret.js::readsRecurrenceBinding``)."""
     stack = [tree]
     seen = set()
     while stack:
@@ -7107,7 +7108,8 @@ def _reads_recurrence_binding(tree: Any) -> bool:
             return True
         args = node.get("args")
         if isinstance(args, list):
-            stack.extend(args)
+            bodies = _body_args_of(node)
+            stack.extend(a for k, a in enumerate(args) if k not in bodies)
     return False
 # C45 -- the bar-index shift analysis lives in its own module (it catches its own
 # "not provable"; this file may hold no ``try``). Re-exported: one authority, one name.
@@ -7137,6 +7139,8 @@ def _first_anchor_bar(anchor: Sequence[float], n: int, start: int = 0) -> int:
 
 #: ``interpret.js::WITNESS_CARRIED_CALLS``.
 _WITNESS_CARRIED_CALLS = frozenset(("ema", "rma", "rsi", "atr", "atrPine", "adx", "plusDI", "minusDI", "macd"))
+#: ``interpret.js::SO_FAR_CALLS``: running highs and lows, served "so far, on the loaded bars".
+_SO_FAR_CALLS = frozenset(("cummax", "cummin"))
 
 
 def builtin_witness_mask(tree: Any, bars: List[dict],
@@ -7154,17 +7158,18 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
     # sets for good (``valuewhenOccurrence``, ``cum``, a recurrence) -- re-review R1
     # ``hard``: forever for another reason than standing in an anchored call's source; ``resets``: those calls, outermost
     # first, each with the source argument it was reached through (``interpret.js``, 2026-12-12)
-    stack = [(tree, False, False, False, False, ())]
+    # ``kept``: forever for a reason other than a running high / low served "so far" (``_SO_FAR_CALLS``)
+    stack = [(tree, False, False, False, False, (), False)]
     seen = set()
     functions = TABLE[FUNCTIONS_SECTION]
     while stack:
-        node, nested, unbounded, forever, hard, resets = stack.pop()
+        node, nested, unbounded, forever, hard, resets, kept = stack.pop()
         if not isinstance(node, dict) or id(node) in seen:
             continue
         seen.add(id(node))
         name = node.get("name")
         if node.get("type") == "call" and name in _BUILTIN_WITNESS_CODES:
-            found.append((node, nested, unbounded, forever, hard, resets))
+            found.append((node, nested, unbounded, forever, hard, resets, kept))
         into = nested or node.get("type") in ("sym", "tf", "tf_live", "ltf")
         spec = functions.get(name) if node.get("type") == "call" and isinstance(name, str) else None
         keeps = bool(spec is not None and (spec.get("lookback") == SERIES_LOOKBACK or _is_stateful_call(node))
@@ -7176,7 +7181,8 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             for k, a in enumerate(args):
                 source = resetting and k != 1          # argument 1 is the condition
                 stack.append((a, into, opened, forever or keeps, hard or (keeps and not source),
-                              resets + ((node, a),) if source else resets))
+                              resets + ((node, a),) if source else resets,
+                              kept or (keeps and name not in _SO_FAR_CALLS)))
     if not found:
         return None
     mask = [0] * n
@@ -7188,7 +7194,7 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
     def col_of(node: Any) -> List[float]:
         return _interpret_column(node, bars, inputs, budget, scalars, inner)
 
-    for node, nested, unbounded, forever, hard, resets in found:
+    for node, nested, unbounded, forever, hard, resets, kept in found:
         args = node.get("args") or []
         carried, outermost = forever, node
         name = node.get("name")
@@ -7217,6 +7223,8 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
                         gap = max(0, max_lookback(source) - max_lookback(outermost))
                         first = _first_anchor_bar(known(call["args"][1]), n, first + gap)
                         outermost = call
+                    carried = False
+                if first < n and not kept:
                     carried = False
             code_at = [VWAP_BEFORE_FIRST_ANCHOR if i < first else None for i in range(n)]
         elif _reads_recurrence_binding(node):
@@ -9227,7 +9235,8 @@ def _interpret_column(ast: Any, bars: List[dict],
             base = (opts or {}).get("tf")
             if base is not None:
                 rb, rc = _tf_rank(base), _tf_rank(code)
-                if rb is not None and rc is not None and rc <= rb:
+                # a formula's read of the chart's own week or month is the bar before (``interpret.js``, 2026-12-12)
+                if rb is not None and rc is not None and (rc < rb or (rc == rb and kind != "tf")):
                     _refuse("interpret:timeframe",
                             "%r is not above %r \u2014 a higher-timeframe read can only "
                             "look UP from the bars it was handed, and %r cannot be "
