@@ -268,7 +268,7 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     reportedOn: estimate ? null : fmtDateShort(q.report_date),
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
-    reaction: estimate ? null : moveCell(moves.get(q.label)),
+    reaction: estimate ? null : moveCell(moves.get(q.label) ?? moves.get(`d:${String(q.report_date || '').slice(0, 10)}`)),
     accelerating: !estimate && !q.preliminary && growth !== 'qoq' && accelerating(q, t),
     // A result opens into actual against estimate; an estimate into who expects what.
     expandable: !estimate || hasRange(q),
@@ -357,7 +357,10 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
   const rep = intel.quarters || []
   const ctx = {
     ccy: quartersCurrency(intel), growth, t: timeline(intel),
-    moves: new Map((intel.reaction?.events || []).filter(Boolean).map(e => [e.quarter, e.reaction_pct])),
+    // By label, and by report date: a record built before its halves were renamed holds the
+    // reactions under the quarter's old label ("FY2026 Q2" for the row "FY2026 H1").
+    moves: new Map((intel.reaction?.events || []).filter(Boolean).flatMap(e => [
+      [e.quarter, e.reaction_pct], [`d:${String(e.report_date || '').slice(0, 10)}`, e.reaction_pct]])),
   }
   if (flash) rows.push(quarterRow(flash, { ...ctx, estimate: false }))
   rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: false })))

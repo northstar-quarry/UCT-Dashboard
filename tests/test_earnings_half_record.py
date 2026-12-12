@@ -34,6 +34,15 @@ def test_a_twice_a_year_reporter_reads_as_halves():
     assert p["quarters"][0]["revenue_actual"] == 31.0e9            # the figures never move
 
 
+def test_the_reactions_are_named_as_the_halves_they_follow():
+    p = _payload(RIO, reaction={"events": [
+        {"quarter": "FY2025 Q2", "report_date": "2025-06-30", "reaction_pct": -4.5},
+        {"quarter": "FY2026 Q2", "report_date": "2026-07-30", "reaction_pct": 2.2}]})
+    ei.name_halves(p)
+    assert [e["quarter"] for e in p["reaction"]["events"]] == ["FY2025 H1", "FY2026 H1"]
+    assert [q["label"] for q in p["quarters"]][0] == p["reaction"]["events"][1]["quarter"]
+
+
 def test_a_quarterly_filer_stays_quarters():
     q = [_q(2026, 3, "2026-09-30"), _q(2026, 2, "2026-06-30"), _q(2026, 1, "2026-03-31")]
     p = _payload(q)

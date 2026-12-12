@@ -813,3 +813,16 @@ describe('sales the SEC files under another definition', () => {
     expect(plain.salesFlag).toBeNull()
   })
 })
+
+describe('a half-year reporter\'s reactions', () => {
+  it('finds the reaction by report date when the event still carries the quarter label', () => {
+    const intel = {
+      period_months: 6,
+      quarters: [{ fiscal_year: 2026, fiscal_quarter: 2, label: 'FY2026 H1', reported: true, report_date: '2026-07-28', eps_actual: 4.21 }],
+      reaction: { events: [{ quarter: 'FY2026 Q2', report_date: '2026-07-28', reaction_pct: 2.2 }] },
+    }
+    const row = buildRows(intel).find(r => r.kind === 'row')
+    expect(row.reaction).not.toBeNull()
+    expect(JSON.stringify(row.reaction)).toContain('2.2')
+  })
+})
