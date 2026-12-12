@@ -7261,8 +7261,7 @@ def check_capability_claims(envelope: Mapping[str, Any]) -> None:
     # ⭐⭐ (2026-12-11, canary breadth-004) "NYSE new highs are not served right now" is TRUE while that family is down: the
     # registry read it as "UCT has no new highs", and the repair built on the unserved read or cut the honest sentence
     if found:
-        down = [re.compile(rf"\b{p}\b", re.I) for p in unserved_breadth_families()]
-        found = [c for c in found if c.get("kind") != "data" or not any(rx.search(c["sentence"]) for rx in down)]
+        found = [c for c in found if c.get("kind") != "data" or not names_a_family_down(c["sentence"])]
     if not found:
         return
     # ⭐⭐ (2026-12-11, lane L: stats_table-004, stats_table-018) A DECLINE IS NOT ARGUED WITH WHEN A SCRIPT CAN BUILD IT.
@@ -7370,6 +7369,7 @@ def check_undeclared_limit(envelope: Mapping[str, Any], message: Any, view: Any 
     gets one repair: make the edit here, or name the need. Never for data UCT does not serve, nor a question."""
     if (_SCRIPT_LANES.get() != "bench" or _SOFT_SINK.get() is not None or envelope.get("disposition") != "unsupported"
             or declares_beyond_formula(envelope) or declares_unserved(envelope) or _asks_unheld_data(message)
+            or names_a_family_down(envelope.get("reply"))
             or conversation_preflight.is_advisory(message)
             or bench_needs_a_script({"disposition": "unsupported"}, {}, message, view)):      # the door knows why already
         return
@@ -18895,6 +18895,12 @@ def unserved_family_notes() -> Dict[str, Any]:
 
 #: the gates that refuse a read because UCT is not serving it right now: no lane reads it, so none is asked to
 UNSERVED_READ_GATES = frozenset({"envelope:data-read-breadth", "envelope:data-read-unserved"})
+
+
+def names_a_family_down(text: Any) -> bool:
+    """Does ``text`` name (NYSE, Nasdaq, US) a breadth family that the serving gate says is down right now?"""
+    return isinstance(text, str) and any(re.search(rf"\b{p}\b", text, 0 if p == "US" else re.I)
+                                         for p in unserved_breadth_families())
 
 
 def declares_unserved(envelope: Any) -> bool:
