@@ -1127,7 +1127,7 @@ def refused_repair_fits() -> bool:
     if left is None:
         return True
     expected = max(EXPECTED_SECOND_CALL_MIN_S, min(REPAIR_EXPECTED_MAX_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get()))
-    return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected
+    return left - TURN_MARGIN_S >= expected and left >= CALL_MIN_SECONDS
 
 
 def schema_fields(detail: Any) -> str:
