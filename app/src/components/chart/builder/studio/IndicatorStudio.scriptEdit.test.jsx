@@ -126,9 +126,9 @@ describe('a saved JavaScript indicator, reopened and changed by asking', () => {
 })
 
 describe('"Add to chart" on a new JavaScript indicator', () => {
-  async function built(onClose = vi.fn()) {
+  async function built(onClose = vi.fn(), extra = {}) {
     mount({ converse: vi.fn(async () => ({ ok: true, disposition: 'answer', turn: 'js', reply: 'Draws the stop.',
-      script: { source: jsSource(1), name: 'Stop line' }, notUnderstood: [], unavailable: [] })), onClose })
+      script: { source: jsSource(1), name: 'Stop line' }, notUnderstood: [], unavailable: [] })), onClose, ...extra })
     fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: 'draw my stop' } })
     await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
     return screen.findByTestId('create-indicator-standin-add')
@@ -147,12 +147,15 @@ describe('"Add to chart" on a new JavaScript indicator', () => {
     await act(async () => { finish({ ok: true, row: { def_id: 'u_00000000n002', version: 1, rev: 1 } }) })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
-  it('a save the store refuses says why, not "try again"', async () => {
+  it('a save the store refuses says why, not "try again", and opens the list to delete from', async () => {
     saveUserDefinition.mockImplementationOnce(async () => ({ ok: false, status: 400,
-      error: 'You have 50 saved indicators, and your plan keeps at most 50. Delete one in My Indicators, then save again.' }))
-    const add = await built()
+      error: 'You have 50 saved indicators, and your plan keeps at most 50. Delete one under Your indicators, then save again.' }))
+    const onOpenLibrary = vi.fn()
+    const add = await built(vi.fn(), { onOpenLibrary })
     await act(async () => { fireEvent.click(add) })
-    expect(screen.getByRole('alert').textContent).toBe('It was not saved: You have 50 saved indicators, and your plan keeps at most 50. Delete one in My Indicators, then save again.')
+    expect(screen.getByRole('alert').textContent).toBe('It was not saved: You have 50 saved indicators, and your plan keeps at most 50. Delete one under Your indicators, then save again.')
+    fireEvent.click(screen.getByTestId('create-indicator-open-yours'))
+    expect(onOpenLibrary).toHaveBeenCalledTimes(1)
   })
   it('a save that fails says so and can be pressed again', async () => {
     saveUserDefinition.mockImplementationOnce(async () => { throw new Error('offline') })

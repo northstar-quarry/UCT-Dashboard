@@ -169,7 +169,7 @@ class ToolkitLimitExceeded(ValueError):
         self.count = count
         super().__init__(
             f"You have {count} saved indicators, and your plan keeps at most "
-            f"{limits.max_definitions}. Delete one in My Indicators, then save again.")
+            f"{limits.max_definitions}. Delete one under Your indicators, then save again.")
 
 
 # ─── the shape ───────────────────────────────────────────────────────────────

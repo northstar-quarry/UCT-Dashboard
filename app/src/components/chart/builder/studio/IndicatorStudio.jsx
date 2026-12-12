@@ -841,6 +841,17 @@ export default function IndicatorStudio({
   const whyNotSaved = (res, kept) => (res && [400, 413, 422].includes(res.status) && res.error
     ? `It was not saved: ${plainText(res.error)}` : `It could not be saved just now, so ${kept}. Try again in a moment.`)
   const [standInBusy, setStandInBusy] = useState(false)
+  // the full-list refusal (`entitlements.ToolkitLimitExceeded`) names a place: one press goes there
+  const standInProblemLine = standInProblem ? (
+    <>
+      <p className={styles.popProblem} role="alert">{standInProblem}</p>
+      {onOpenLibrary && standInProblem.includes('your plan keeps at most') && (
+        <div className={styles.cardActions}>
+          <button type="button" className={styles.ghost} data-testid="create-indicator-open-yours" onClick={() => openDoor(onOpenLibrary)}>Open Your indicators</button>
+        </div>
+      )}
+    </>
+  ) : null
   const oneSave = useCallback(async (run, failed) => {
     if (standInBusyRef.current) return
     standInBusyRef.current = true
@@ -1049,7 +1060,7 @@ export default function IndicatorStudio({
                 disabled={busy || saving || besideBusy || !onChange} onClick={() => addBeside(js.definition)}>Add to chart</button>
             </div>
           )}
-          {standInProblem && (live || beside) && <p className={styles.popProblem} role="alert">{standInProblem}</p>}
+          {standInProblem && (live || beside) && standInProblemLine}
           {typeof js.source === 'string' && (
             <details className={styles.support}><summary>View code</summary><pre className={styles.code}>{js.source}</pre></details>
           )}

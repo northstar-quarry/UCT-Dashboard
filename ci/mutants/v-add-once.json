@@ -37,6 +37,15 @@
       "to": "false",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
       "expectRed": "a save the store refuses says why"
+    },
+    {
+      "id": "AO-5",
+      "mutant": "the full-list refusal offers no way to the list",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "standInProblem.includes('your plan keeps at most')",
+      "to": "false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+      "expectRed": "opens the list to delete from"
     }
   ]
 }
