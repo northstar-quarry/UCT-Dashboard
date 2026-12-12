@@ -227,6 +227,17 @@ def armed_groups() -> list[tuple[str, str]]:
     return sorted(seen)
 
 
+def daily_series_to_ask() -> list[str]:
+    """The daily series armed intraday alerts read and whose last finished day is not proven yet. Never raises."""
+    try:
+        from api.services import alert_daily_supply
+        from api.services import indicator_alert_service as _ias
+        return alert_daily_supply.stale_series(time.time(), _ias.list_active())
+    except Exception:
+        _logger.exception("[alert-bars] could not list the daily series armed alerts read")
+        return []
+
+
 # ─── the measurement ─────────────────────────────────────────────────────────
 
 def _et_midnight_epoch(yyyymmdd: int) -> Optional[float]:
@@ -498,6 +509,9 @@ def _refresh_one_owned(sym_up: str, tf: str, key: tuple[str, str],
                 "last_ts": last_ts}
 
     _mark_ok(key)
+    if tf == "D":
+        # the provider answered at `_t0` and its rows are stored: what `alert_daily_supply` reads as a finished day's proof
+        _bf._mark_tail_verified(sym_up, tf, _t0)
     try:
         new_last = _sqlite.get_last_ts(sym_up, tf)
     except Exception:
@@ -565,6 +579,9 @@ def refresh_armed_groups(groups: Optional[Iterable[tuple[str, str]]] = None, *,
     gap = MIN_GAP_SECONDS if min_gap is None else float(min_gap)
 
     wanted = list(groups) if groups is not None else armed_groups()
+    # (2026-12-12) and the daily series an armed intraday alert reads, once each new day (`alert_daily_supply`)
+    daily = daily_series_to_ask() if groups is None else []
+    wanted += [(t, "D") for t in daily if (t, "D") not in wanted]
     seen: set[tuple[str, str]] = set()
     normalised: list[tuple[str, str]] = []
     for g in wanted:
@@ -608,8 +625,8 @@ def refresh_armed_groups(groups: Optional[Iterable[tuple[str, str]]] = None, *,
         if time.monotonic() >= deadline:
             return {"sym": sym, "tf": tf, "status": "deadline", "rows": 0}
         try:
-            return refresh_one(sym, tf, min_interval=min_interval,
-                               attempts=attempts, backoff=backoff)
+            return refresh_one(sym, tf, min_interval=min_interval, attempts=attempts, backoff=backoff,
+                               force=tf == "D" and sym in daily)
         except Exception as e:  # belt: refresh_one already swallows
             _logger.exception("[alert-bars] refresh_one escaped for %s/%s", sym, tf)
             return {"sym": sym, "tf": tf, "status": "error", "rows": 0,

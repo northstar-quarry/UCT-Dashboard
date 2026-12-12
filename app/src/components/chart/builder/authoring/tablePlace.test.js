@@ -48,9 +48,8 @@ describe('the same for a JavaScript table, whose program names the corner', () =
   it('the carried program says nothing of it to the server', () => {
     expect(Object.keys(scriptOfDefinition({ compute: { kind: 'script', source: JS(5) }, meta: { name: 'x', tableCorner: 'free' } })).sort()).toEqual(['lane', 'name', 'source'])
   })
-  it('the chart picks the corner of a free one, the member\'s own setting before it', () => {
+  it('the chart picks the corner of a free one', () => {
     const d = (m) => ({ compute: { kind: 'script' }, meta: m }); expect(tablePositionOf(d({ tableCorner: 'free' }), {})).toBe('auto'); expect(tablePositionOf(d({}), {})).toBeNull()
-    expect(tablePositionOf(d({ tableCorner: 'free' }), { presentation: { tablePosition: 'bottom_left' } })).toBe('bottom_left')
   })
   it('a reply that names a corner is set right beside it', () => {
     expect(cornerLine({ tableCorner: 'free' }, 'The table is in the top right corner.')).toHaveLength(1); expect(cornerLine({ tableCorner: 'free' }, 'A table of returns.')).toEqual([]); expect(cornerLine({}, 'top right corner')).toEqual([])

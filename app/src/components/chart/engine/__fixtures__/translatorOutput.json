@@ -1,7 +1,8 @@
 {
  "engines": {
   "106": "46ece1736bb2d975",
-  "107": "2674d0b33bf100d0"
+  "107": "2674d0b33bf100d0",
+  "108": "9e3539770f1d5e32"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -1291,6 +1292,10 @@
   "probe/cross": [
    "refused:pine:state",
    "6e94b187286c9616"
+  ],
+  "probe/block-name-in-a-loop": [
+   "refused:pine:reassign",
+   "refused:runtime:conditional-history"
   ],
   "probe/block-local-history": [
    "refused:pine:state",

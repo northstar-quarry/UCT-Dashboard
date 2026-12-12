@@ -5,7 +5,8 @@ import { cornerFor, boxAt } from '../objectTableCorner.js'
 import { tableMarksOf } from '../objectTableMarks.js'
 import { withTableLook, tablePositionOf, tableRoomPx } from '../objectTableLook.js'
 import { buildTable, nameTable, tightenTable } from '../objectTableDom.js'
-import { setInstanceTablePosition } from '../instanceControls'
+import { setInstanceTable } from '../instanceControls'
+import { withTablesPlaced } from '../drawnTables.js'
 import { objectReaderFor } from '../objectColumns.js'
 import { beginObjects } from '../objectRuntime.js'
 import { parseFormula } from '../ast/parse'
@@ -68,13 +69,14 @@ describe('the edge', () => {
 })
 
 describe('the member places it', () => {
-  it('in settings, and back to as built', () => {
-    const def = { compute: { kind: 'script' } }
+  it('per table, in settings: the corner the chart picked gives way to the one the member picked, and comes back', () => {
+    const def = { compute: { kind: 'script' }, meta: { tableCorner: 'free' } }
+    const state = { tables: [{ id: 1, position: tablePositionOf(def), cells: [{ row: 0, col: 0, text: 'x' }] }] }
     const cs = { indicatorInstances: [{ instanceId: 'a', defId: 'd' }] }
-    const set = setInstanceTablePosition(cs, 'a', 'bottom_left')
-    expect(tablePositionOf(def, set.indicatorInstances[0])).toBe('bottom_left')
-    expect(setInstanceTablePosition(set, 'a', null)).toEqual(cs)
-    expect(tablePositionOf(def, { presentation: { tablePosition: 'nowhere' } })).toBeNull()
+    const set = setInstanceTable(cs, 'a', 'top_right', 'position', 'bottom_left')
+    expect(withTablesPlaced(state, set.indicatorInstances[0]).tables[0].position).toBe('bottom_left')
+    expect(withTablesPlaced(state, cs.indicatorInstances[0]).tables[0].position).toBe('auto')
+    expect(setInstanceTable(set, 'a', 'top_right', 'position', 'top_right')).toEqual(cs)
   })
 })
 

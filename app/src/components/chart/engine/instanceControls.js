@@ -90,6 +90,7 @@ import { PLOT_STYLES, resolvePlotStyle, DOT_SIZES, DEFAULT_DOT_SIZE, storedDotSi
 import { CALC_TIMEFRAMES, normalizeVisibility } from './instanceTimeframe'
 import { calcTimeframeCapability } from './calcTimeframeCapability'
 import { resolveToken } from '../designTokens'
+import { TABLE_PLACES, tableChoice } from './drawnTables'
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const FN_COLOR = /^(?:rgba?|hsla?)\(\s*[-+0-9.%\s,/]+\)$/i
@@ -1481,6 +1482,25 @@ export function setInstancePlotLineStyle(cs, instanceId, plotKey, lineStyle, reg
  * as `setInstancePlotLineStyle`. A width is refused where a setting owns it
  * (`plotLineWidthEditable`).
  */
+/** One table hidden (`hidden`) or moved (`position`); null is as drawn. `home` is where its author put it (`drawnTables.js`). */
+export function setInstanceTable(cs, instanceId, home, field, value) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || !TABLE_PLACES.includes(home)) return cs
+  const keep = field === 'hidden' ? value === true : field === 'position' && TABLE_PLACES.includes(value) && value !== home
+  if (!keep && !['hidden', 'position'].includes(field)) return cs
+  const was = tableChoice(inst, home)
+  if ((keep ? value : null) === (field === 'hidden' ? was.hidden || null : was.position)) return cs
+  const { [field]: _was, ...entry } = (inst.presentation && inst.presentation.tables && inst.presentation.tables[home]) || {}
+  if (keep) entry[field] = value
+  const { [home]: _home, ...tables } = (inst.presentation && inst.presentation.tables) || {}
+  if (Object.keys(entry).length) tables[home] = entry
+  const { tables: _tables, ...presentation } = inst.presentation || {}
+  if (Object.keys(tables).length) presentation.tables = tables
+  const { presentation: _pres, ...rest } = inst
+  const next = Object.keys(presentation).length ? { ...rest, presentation } : rest
+  return { ...cs, indicatorInstances: cs.indicatorInstances.map((i) => (i && i.instanceId === instanceId ? next : i)) }
+}
+
 /**
  * ⭐ visual step 16 — "Avoid label overlap", an OPT-IN per indicator (`presentation.avoidLabelOverlap`,
  * only `true` stored; off is the absent key, today's placement exactly: `engine/labelDeclutter.js`).
@@ -1555,24 +1575,6 @@ export function setInstanceTablePanel(cs, instanceId, on) {
       const presentation = { ...(i.presentation || {}) }
       if (on) delete presentation.tablePanel
       else presentation.tablePanel = false
-      if (Object.keys(presentation).length) return { ...i, presentation }
-      const { presentation: _drop, ...rest } = i
-      return rest
-    }),
-  }
-}
-
-/** ⭐ (2026-12-12) "Table position", per indicator (`objectTableLook.TABLE_PLACES`). Null puts it back as the indicator was built. */
-export function setInstanceTablePosition(cs, instanceId, place) {
-  const inst = findInstance(cs, instanceId)
-  if (!inst || ((inst.presentation && inst.presentation.tablePosition) || null) === (place || null)) return cs
-  return {
-    ...cs,
-    indicatorInstances: cs.indicatorInstances.map((i) => {
-      if (!i || i.instanceId !== instanceId) return i
-      const presentation = { ...(i.presentation || {}) }
-      if (place) presentation.tablePosition = place
-      else delete presentation.tablePosition
       if (Object.keys(presentation).length) return { ...i, presentation }
       const { presentation: _drop, ...rest } = i
       return rest

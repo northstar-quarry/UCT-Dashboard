@@ -122,7 +122,7 @@ import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundament
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle } from './presentation'
-import { splitGapRuns, hasPitLineage, isConnectedPool, runsFrom, sameRun, valueAtFor } from './gapRuns'
+import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -137,6 +137,7 @@ import { computeLaneOf, COMPUTE_LANE } from './computeLane'
 import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighborFrames'
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
+import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
 import { runtimeFormingIdsOf } from './runtimeKill'
@@ -1854,8 +1855,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
         const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}${tablePanelOn(def, inst) ? ':panel' : ''}${tablePositionOf(def, inst) || ''}`
-          + markSig
-        const rset = attempt(() => rlayer.set(rstate, rsig, {
+          + markSig + tablesSig(inst)
+        noteTables(inst.instanceId, rstate)
+        const rset = attempt(() => rlayer.set(withTablesPlaced(rstate, inst), rsig, {
           liveIds: rIds,
           createdBars: rBars,
           lane: 'runtime',
@@ -2050,7 +2052,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         familiesAll: (built.value.run.withheldBy || {})['objects:collector-all'] || null,
         why: runHalfWhy ? { ...(hostWhy || {}), [RUN_HALF_WHY_KEY]: runHalfWhy } : hostWhy,
       })
-      if (!attempt(() => layer.set(hstate, sig + markSig, meta)).ok) markersCleared()
+      noteTables(inst.instanceId, hstate)
+      if (!attempt(() => layer.set(withTablesPlaced(hstate, inst), sig + markSig + tablesSig(inst), meta)).ok) markersCleared()
     }
     for (const [id, layer] of objectLayers) {
       if (alive.has(id)) continue
@@ -3707,8 +3710,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐ 2026-10-01 — …or a plot that is blank BY DESIGN (`plots[].sparse`,
       // SuperTrend's two halves): lightweight-charts bridges whitespace on a
       // connected line, so each valued run is drawn as its own series instead.
-      const gapBreak = isConnectedPool(b.poolKey)
-        && (hasPitLineage(b.inst, instances) || (b.plot && b.plot.sparse === true))
+      // ⭐ 2026-12-12 — …or a JavaScript indicator's, where its values stand in stretches (`breaksAtGaps`).
+      const gapBreak = breaksAtGaps(b, instances, columns.get(b.key))
       // a split line's runs are split from EVERY bar (its run series stay whole); every other line's points are
       // built from the first bar it is handed (`drawStartOf`)
       const points = pointsFor(b, columns.get(b.key), gapBreak)
@@ -4187,7 +4190,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (!raw || isOhlcPayload(raw)) continue
       const k = pointsInputsOf(b, raw, (key) => cols.get(key), base.cs)
       // a gap-split line splits every bar (`sync`'s `gapBreak`)
-      const whole = isConnectedPool(b.poolKey) && (hasPitLineage(b.inst, instances) || (b.plot && b.plot.sparse === true))
+      const whole = breaksAtGaps(b, instances, raw)
       const from0 = whole ? 0 : start
       const had = preparedPoints.get(k.column)
       if (k.ohlc || (samePointsKey(had, k.column, bars, adjustTime, k) && (had.from || 0) <= from0)) continue
