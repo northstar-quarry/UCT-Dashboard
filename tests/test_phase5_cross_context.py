@@ -231,12 +231,13 @@ def test_P5_an_intraday_tf_inside_a_formula_is_authored_below_it_and_refused_by_
         with pytest.raises(conv._Refused) as exc:
             conv.check_intraday_reads(got, chart)
         assert exc.value.gate == "envelope:intraday-read-placement"
-    # ⛔ a code the schema never offers stays a schema fault
+    # ⛔ a code the schema never offers is refused by the timeframe's own name (2026-12-11, lane L: as a schema fault the
+    # member read "couldn't produce a valid change", never which timeframes can be read)
     bad = env(1, [{"op": "set_output_tree", "output": "value",
                    "tree": {"type": "tf", "value": "45", "args": [CLOSE]}}])
     with pytest.raises(conv._Refused) as exc:
         conv.check_envelope(bad, 1)
-    assert exc.value.gate == "envelope:schema"
+    assert exc.value.gate == "unsupported:timeframe"
 
 
 def test_P5_a_daily_tf_inside_a_formula_is_authored_below_a_day_and_refused_by_name_on_a_daily_chart(conv):
