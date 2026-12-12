@@ -724,16 +724,17 @@ function refusalWithNextStep(refusal, errors, working, gaps) {
  */
 /** ⭐⭐ (2026-12-10, picture round 2) a script answer's one planned follow-up (`converseClient.nextStepOf`), on its entry */
 function plannedStep(res) {
-  return res && res.nextStep ? { nextStep: res.nextStep } : {}
+  return { ...(res && res.nextStep ? { nextStep: res.nextStep } : {}), ...(res && res.couldBeNew === true ? { couldBeNew: true } : {}) }
 }
 
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null } = {}) {
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null, asNew = false } = {}) {
   // ⭐ (2026-12-01) `readings`: a pressed flip's own readings (`assumptionFlips.flipsOf`), sent with its message as G5 does
   // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
   // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
   // ⭐⭐ (2026-12-10) `image`: a picture of a chart for THIS turn (`picturePick.js`), sent with the turn and with every
   // repair of it (a script the sandbox refused, a patch this engine refused), as ConverseBox sends it
-  const carried = { ...(script ? { script } : {}), ...(image ? { image } : {}) }
+  // ⭐⭐ (2026-12-12) `asNew`: the words are settled as a new indicator (`useIndicatorConversation.makeSeparate`), repairs included
+  const carried = { ...(script ? { script } : {}), ...(image ? { image } : {}), ...(asNew ? { asNew: true } : {}) }
   const askedAt = Date.now()
   const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
