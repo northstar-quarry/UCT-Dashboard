@@ -28,6 +28,7 @@
 // naming a plot, the member has since removed is DROPPED and REPORTED in
 // `dropped` — removing the column is the member's explicit change.
 
+import { paletteRowFields, isSettinglessColumn } from './paletteInputs'
 import { FILL_STAMP_FIELD, fillStampSurvivesEdit } from '../engine/memberDocumentMigration'
 import { NEW_LINE_FLAG } from '../engine/lineIdentity'
 
@@ -54,18 +55,19 @@ const PRIOR_WINS = new Set(['legend'])
  * shaped exactly as `buildDefinition` reads it off a row — so a reopen-and-save
  * writes the same fields back.
  */
-export function restorableRowFields(p) {
+export function restorableRowFields(p, inputs = null) {
   if (!isObj(p)) return {}
   const out = {}
   const mode = typeof p.colorMode === 'string' ? p.colorMode : null
   if (mode && typeof p.colorUp === 'string' && typeof p.colorDown === 'string') {
     Object.assign(out, { colorMode: mode, colorUp: p.colorUp, colorDown: p.colorDown })
   } else if (mode && Array.isArray(p.colorPalette) && p.colorPalette.length >= 2) {
-    Object.assign(out, { colorMode: mode, colorPalette: p.colorPalette.slice() })
+    Object.assign(out, { colorMode: mode, colorPalette: p.colorPalette.slice() }, paletteRowFields(p, inputs))
   } else if (mode && isObj(p.colorGradient)
     && typeof p.colorGradient.from === 'string' && typeof p.colorGradient.to === 'string') {
     Object.assign(out, { colorMode: mode, colorGradient: { ...p.colorGradient } })
   }
+  if (isSettinglessColumn(p)) Object.assign(out, { settingless: true, color: p.color, width: p.width })
   if (Number.isFinite(p.opacity)) out.opacity = p.opacity
   if (isObj(p.fill) && typeof p.fill.with === 'string') out.fill = clone(p.fill)
   if (typeof p.fillColor === 'string') out.fillColor = p.fillColor

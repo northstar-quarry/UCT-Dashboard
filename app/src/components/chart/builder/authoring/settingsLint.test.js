@@ -1,0 +1,126 @@
+// ⭐⭐ (2026-12-12, dev set A, fix lane U) EACH COLOUR STATE IS ONE NAMED SETTING, and no setting is inert.
+import { describe, it, expect } from 'vitest'
+import { applyPatch } from './index'
+import { modelOf, buildFromModel, fidelityResidual } from './model'
+import { settingsFindings } from './settingsLint'
+import { plotColorRule } from './colorRules'
+import { restorableRowFields } from '../presentationPreserve'
+import { validateDefinition } from '../../engine/defSchema'
+import { validateUserDefinitions } from '../../engine/nativeRegistry'
+import { resolvePlotForInstance, columnColorsForPlot } from '../../engine/pool'
+import { plotColorEditable } from '../../engine/presentation'
+import { styleInputKeys } from '../../indicatorRegistry'
+import { parseFormula } from '../../engine/ast/parse'
+
+const P = (s) => parseFormula(s).ast
+const run = (def, ops) => {
+  const r = applyPatch(def, { contract: 'uct.authoring.patch/1', baseRevision: def ? 1 : 0, ops, assumptions: [] }, { gateCtx: { tf: 'D', symbol: 'AAPL' } })
+  expect(r.status, JSON.stringify(r.errors)).toBe('applied')
+  return r.definition
+}
+const RSI = { op: 'create', name: 'Heat', placement: 'pane', outputs: [{ key: 'r', tree: P('rsi(close, 14)') }] }
+const STATES = { op: 'set_color_states', output: 'r', otherwise: '#787B86',
+  states: [{ color: '#F23645', when: P('rsi(close, 14) > 70') }, { color: '#FF9800', when: P('rsi(close, 14) > 60') }] }
+const keys = (d) => d.inputs.map((s) => s.key)
+const plot = (d, k = 'r') => d.plots.find((p) => p.key === k)
+/** The document as it was stored before: literal palette, the gold `color`, the helper's own colour and width. */
+const oldOf = (d) => {
+  const m = modelOf(d)
+  m.rows.forEach((r) => { delete r.paletteInputs; delete r.settingless })
+  return buildFromModel(m)
+}
+
+describe('a line coloured by state', () => {
+  it('⭐ has one colour setting per state, named by its condition; no stray `color`, no helper setting', () => {
+    const d = run(null, [RSI, STATES])
+    expect(d.inputs.map((s) => [s.key, s.label, s.default])).toEqual([
+      ['colorState1', 'Colour: above 70', '#F23645'], ['colorState2', 'Colour: above 60', '#FF9800'],
+      ['colorState3', 'Colour: otherwise', '#787B86'], ['lineWidth', 'Line width', expect.any(Number)]])
+    expect(plot(d).colorPalette).toEqual(['$colorState1', '$colorState2', '$colorState3'])
+    expect(settingsFindings(d)).toEqual([])
+    expect(plotColorRule(d, plot(d))).toMatchObject({ rule: 'states', otherwise: '#787B86', states: [{ color: '#F23645' }, { color: '#FF9800' }] })
+  })
+
+  it('⭐ the member\'s pick recolours that state alone, through the chart\'s own bind path', () => {
+    const v = validateDefinition(run(null, [RSI, STATES]))
+    expect(v.errors || []).toEqual([])
+    const p = plot(v.def)
+    expect(columnColorsForPlot(p).palette).toEqual(['#F23645', '#FF9800', '#787B86'])
+    expect(columnColorsForPlot(resolvePlotForInstance(p, { colorState2: '#00FF00' })).palette).toEqual(['#F23645', '#00FF00', '#787B86'])
+    expect(styleInputKeys(v.def).has('colorState2')).toBe(true)
+    expect(plotColorEditable(v.def, p)).toBe(false)
+  })
+
+  it('without an "otherwise" the line keeps its own colour setting: a bar in no state wears it', () => {
+    const d = run(null, [RSI, { op: STATES.op, output: 'r', states: STATES.states }])
+    expect(keys(d)).toContain('color')
+    expect(plot(d).color).toBe('$color')
+    expect(settingsFindings(d)).toEqual([])
+  })
+
+  it('a second line takes its own keys, and its label is said', () => {
+    const d = run(null, [{ ...RSI, outputs: [...RSI.outputs, { key: 's', tree: P('rsi(close, 28)') }] },
+      { ...STATES, output: 's' }])
+    expect(d.inputs.find((s) => s.key === 'sColorState1').label).toBe('RSI 28 colour: RSI 14 above 70')
+    expect(keys(d)).not.toContain('sColor')
+    expect(validateUserDefinitions([d]).errors).toEqual([])
+  })
+
+  it('⭐ survives save, reopen and a later edit; a moved threshold moves its label; removing the states restores `color`', () => {
+    const d = run(null, [RSI, STATES])
+    expect(fidelityResidual(d, modelOf(d))).toEqual([])
+    const moved = run(d, [{ ...STATES, states: [{ color: '#F23645', when: P('rsi(close, 14) > 80') }, STATES.states[1]] }])
+    expect(moved.inputs[0].label).toBe('Colour: above 80')
+    const none = run(d, [{ op: 'set_color_states', output: 'r', states: [] }])
+    expect(keys(none)).toEqual(['color', 'lineWidth'])
+    expect(settingsFindings(none)).toEqual([])
+  })
+
+  it('the line\'s own maths is not spelled out again, and two states never share a name', () => {
+    const ext = '(close - sma(close, 50)) / atr(high, low, close, 14)'
+    const d = run(null, [{ ...RSI, outputs: [{ key: 'r', tree: P(ext) }] }, { ...STATES, states: [
+      { color: '#F23645', when: P(`${ext} > 10`) }, { color: '#FF9800', when: P(`${ext} > 7 && close > open`) }] }])
+    expect(d.inputs.slice(0, 2).map((s) => s.label)).toEqual(['Colour: above 10', 'Colour: above 7 and Close above Open'])
+  })
+
+  it('the New formula window restores the same row', () => {
+    const d = run(null, [RSI, STATES])
+    expect(restorableRowFields(plot(d), d.inputs)).toMatchObject({ colorPalette: ['#F23645', '#FF9800', '#787B86'], paletteInputs: { full: true } })
+    expect(restorableRowFields(plot(d, 'r_cs'), d.inputs).settingless).toBe(true)
+  })
+})
+
+describe('⛔ a document saved before (literal palette)', () => {
+  it('⭐ is rebuilt unchanged, keeps its settings through an unrelated edit, and converts only when its states are set', () => {
+    const old = oldOf(run(null, [RSI, STATES]))
+    expect(plot(old).colorPalette).toEqual(['#F23645', '#FF9800', '#787B86'])
+    expect(keys(old)).toEqual(['color', 'lineWidth', 'r_csColor', 'r_csWidth'])
+    expect(validateUserDefinitions([old]).errors).toEqual([])
+    expect(fidelityResidual(old, modelOf(old))).toEqual([])
+    const named = run(old, [{ op: 'rename_definition', name: 'Hot' }])
+    expect(named.inputs).toEqual(old.inputs)
+    expect(plot(named).colorPalette).toEqual(plot(old).colorPalette)
+    expect(keys(run(old, [STATES]))).toEqual(['colorState1', 'colorState2', 'colorState3', 'lineWidth'])
+  })
+  it('the lint names what was wrong with it', () => {
+    const found = settingsFindings(oldOf(run(null, [RSI, STATES]))).map((f) => `${f.code}:${f.key}`)
+    expect(found).toEqual(expect.arrayContaining(['unread-input:r_csColor', 'unread-input:r_csWidth']))
+  })
+})
+
+describe('settingsFindings', () => {
+  const doc = (extra, plots) => ({ compute: { kind: 'ast', ast: P('close') }, inputs: [{ key: 'hi', type: 'float', default: 70 }, ...extra], plots })
+  const line = { key: 'v', style: 'line', color: '$c' }
+  const c = { key: 'c', type: 'color', default: '#FF0000' }
+  it('⭐ a level drawn as a literal beside its input fails twice: unread, and repeated', () => {
+    const f = settingsFindings(doc([c], [line, { key: 'l', style: 'hlines', levels: [70] }]))
+    expect(f).toEqual([{ code: 'unread-input', key: 'hi' }, { code: 'literal-beside-input', key: 'hi', where: 'plots.l.levels' }])
+  })
+  it('⭐ a colour drawn as a literal beside its input fails', () => {
+    expect(settingsFindings(doc([c], [line, { key: 'l', style: 'hlines', levels: ['$hi'], color: '#ff0000' }])))
+      .toEqual([{ code: 'literal-beside-input', key: 'c', where: 'plots.l.color' }])
+  })
+  it('CONTROL: a level that names its input is clean', () => {
+    expect(settingsFindings(doc([c], [line, { key: 'l', style: 'hlines', levels: ['$hi'], color: '#888888' }]))).toEqual([])
+  })
+})

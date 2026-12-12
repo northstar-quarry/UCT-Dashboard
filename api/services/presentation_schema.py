@@ -715,6 +715,9 @@ def definition_colour_errors(definition: Mapping[str, Any]) -> list:
     if not isinstance(definition, Mapping):
         return out
 
+    colour_inputs = {inp.get("key") for inp in definition.get("inputs") or []
+                     if isinstance(inp, Mapping) and inp.get("type") == "color"}
+
     def check(path: str, value: Any) -> None:
         if isinstance(value, str) and not is_presentation_colour(value):
             out.append({"path": path, "code": "presentation-colour", "value": value,
@@ -729,6 +732,9 @@ def definition_colour_errors(definition: Mapping[str, Any]) -> list:
         pal = item.get("colorPalette")
         if isinstance(pal, list):
             for i, v in enumerate(pal):
+                # (2026-12-12, lane U) an entry may name a declared colour input, as `color` may: one setting per state
+                if fields is _PLOT_COLOUR_FIELDS and isinstance(v, str) and v.startswith("$") and v[1:] in colour_inputs:
+                    continue
                 check(f"{base}.colorPalette[{i}]", v)
         grad = item.get("colorGradient")
         if isinstance(grad, Mapping):

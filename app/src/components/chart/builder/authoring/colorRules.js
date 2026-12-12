@@ -18,6 +18,7 @@ import { outputTreeOf } from '../../engine/outputType'
 import { declaredInputs } from '../../engine/ast/lint'
 import { STATES_SUFFIX, PAINT_STATE_KEYS, statesFrom, decomposeStateTree, RELATION_WORDS, decomposeRampTree } from './colorStates'
 import { describeTree, conditionWords } from './expansionWords'
+import { paletteColours } from '../paletteInputs'
 
 export const COLOR_HELPER_SUFFIX = '_c'
 export const FILL_HELPER_SUFFIX = '_fc'
@@ -95,6 +96,42 @@ function statesWithWords(def, read) {
   return { ...read, states: read.states.map((s) => ({ ...s, words: words(s) })) }
 }
 
+const STATE_LABEL_MAX = 72
+const clipLabel = (t) => (t.length <= STATE_LABEL_MAX ? t : `${t.slice(0, 42).trimEnd()} … ${t.slice(-26).trimStart()}`)
+/** A state's condition in short words; the coloured line's own maths is not spelled out again ("above 70"). */
+function stateWords(cond, owner, nameOf) {
+  const own = (n) => (n && owner && sameTree(n, owner) ? { type: 'series', name: 'the value' }
+    : n && Array.isArray(n.args) ? { ...n, args: n.args.map(own) } : n)
+  return nameOf(own(cond)).replace(/^The value (?=above|below|at or|equals|not equal)/, '').replace(/The value/g, 'the value')
+}
+
+/**
+ * ⭐⭐ (lane U, `paletteInputs.js`) The settings of every line coloured by state, named by its conditions ("Extension
+ * colour: RSI 14 above 70"), re-derived after a patch so a moved threshold moves its label. `fresh`: the rows whose
+ * states this patch set; only those take the stored-as-inputs shape (a saved document is never converted by an
+ * unrelated change). `nameOf`: `derivedName.nameOfTree` (handed in: that module reads this one). IN PLACE.
+ */
+export function settlePaletteInputs(rows, { fresh = new Set(), nameOf }) {
+  const at = (k) => rows.find((r) => r && r.key === k) || null
+  for (const row of rows) {
+    const helper = at(`${row.key}${STATES_SUFFIX}`)
+    const states = Array.isArray(row.colorPalette) && helper && row.colorMode === `column:${helper.key}`
+      ? statesFrom({ helperTree: helper.ast, palette: row.colorPalette, ownerTree: row.ast }) : null
+    if (!states || !(row.paletteInputs || fresh.has(row.key))) { delete row.paletteInputs; continue }
+    const words = (s) => (s.relation ? RELATION_WORDS[s.relation] : stateWords(s.when, row.ast, nameOf))
+    const head = row.label ? `${row.label} colour` : 'Colour'
+    const said = [...states.states.map((s) => `${head}: ${words(s)}`), ...(states.otherwise !== undefined ? [`${head}: otherwise`] : [])]
+    const seen = new Map()
+    const labels = said.map((t) => {
+      const c = clipLabel(t)
+      seen.set(c, (seen.get(c) || 0) + 1)
+      return seen.get(c) > 1 ? `${c} (${seen.get(c)})` : c
+    })
+    row.paletteInputs = { labels, full: states.otherwise !== undefined }
+    if (fresh.has(row.key)) helper.settingless = true
+  }
+}
+
 /** ⭐ BATCH 2 — the candle / background states of a definition: `[{channel, states, otherwise?}]`. */
 export function paintStatesOf(def, helpers = helpersOfDefinition(def)) {
   const out = []
@@ -113,7 +150,7 @@ export function plotColorRule(def, plot, helpers = helpersOfDefinition(def)) {
   // ⭐ BATCH 2 — up to four condition-driven colours (`colorStates.js`).
   const sk = `${plot.key}${STATES_SUFFIX}`
   if (plot.colorMode === `column:${sk}` && helpers.get(sk) && helpers.get(sk).kind === 'states') {
-    const read = statesWithWords(def, statesFrom({ helperTree: outputTreeOf(def, sk), palette: plot.colorPalette,
+    const read = statesWithWords(def, statesFrom({ helperTree: outputTreeOf(def, sk), palette: paletteColours(plot, def.inputs),
       ownerTree: outputTreeOf(def, plot.key) }))
     if (read) return { rule: 'states', ...read }
   }
