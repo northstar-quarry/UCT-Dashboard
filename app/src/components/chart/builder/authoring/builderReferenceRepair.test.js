@@ -26,7 +26,7 @@ describe('the 2026-10-28 request, in the browser engine', () => {
       [{ slot: 'diff#0.0.0.1', text: 'The member’s 9.' }]))
     expect(result.status).toBe('applied')
     expect(state.working.placement.target).toBe('pane')
-    expect(state.working.plots.map((p) => p.key)).toEqual(['diff'])
+    expect(state.working.plots.map((p) => p.key)).toEqual(['diff', 'levels'])   // and a line at 0 (`houseLines.js`)
     expect(result.assumptions[0]).toMatchObject({ slot: 'diff#0.0.0.1', value: 9 })
   })
 

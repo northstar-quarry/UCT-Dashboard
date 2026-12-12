@@ -47,6 +47,7 @@
 // says why, rather than inventing a pane and a scale — a second source of truth
 // for placement is exactly the drift Task 6 exists to prevent.
 
+import { labelSpacingOn } from './objectLabelSpread.js'
 import { withNumbers } from './numberSettings.js'
 import {
   planBindings,
@@ -1818,8 +1819,12 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           attempt(() => rlayer.set(null, '')); continue
         }
         const rstate0 = attempt(() => toRenderState(payload.live,
-          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion })).value
+          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText })).value
         if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
+        if (labelSpacingOn(def, inst) && rstate0.labels.length) {
+          rstate0.labelSpacing = true
+          if (def.placement && def.placement.target === 'price') rstate0.labelBars = bars
+        }
         let rstate = rstate0
         let rIds = payload.live.map((o) => o.id)
         let rBars = payload.live.map((o) => o.createdBar)
@@ -1843,7 +1848,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ the run half drew this instance's drawings on this chart: say so (`servedByRun`)
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
-        const rsig = `rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
+        const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
           + markSig
         const rset = attempt(() => rlayer.set(rstate, rsig, {
           liveIds: rIds,

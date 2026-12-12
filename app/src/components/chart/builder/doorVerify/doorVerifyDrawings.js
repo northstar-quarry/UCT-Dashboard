@@ -33,6 +33,8 @@ import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermissio
 import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKill.js'
 import { isStrategyWindowDefinition } from '../../engine/strategyWindow.js'
 import { hostObjectReaderOpts, hostObjectRun } from '../../engine/hostObjects.js'
+import { toRenderState } from '../../engine/objectRenderState.js'
+import { drawnTexts } from '../../engine/objectTextContrast.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { definitionOnChart } from '../../engine/ordinaryForm.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
@@ -87,6 +89,22 @@ export function drawingReaderOpts(def, where, supply = {}) {
 function unknownHere(run) {
   const by = run && run.withheldBy ? run.withheldBy : {}
   return Array.isArray(by['objects:off-listing']) && by['objects:off-listing'].length ? 'objects:off-listing' : null
+}
+
+/** ⭐ (2026-12-12, lane V) the chart a member starts with (`chartDefaults.js`), which a script's texts are judged on. */
+export const DEFAULT_THEME = Object.freeze({ fg: '#706b5e', bg: '#17181a' })
+
+/** Every text the script leaves on the chart with the colour behind it (`objectTextContrast.js::drawnTexts`), drawn by the
+ *  chart's own render state (Pine's defaults included), or []. Never throws. */
+function textsOf(def, bars, where, supply) {
+  try {
+    const host = hostObjectRun(def, bars, drawingReaderOpts(def, where, supply))
+    if (!host || !host.run || !Array.isArray(host.run.live)) return []
+    const state = toRenderState(host.run.live, { bars, tf: where.tf, theme: DEFAULT_THEME, pineVersion: host.reader.program.pineVersion })
+    return drawnTexts(state, DEFAULT_THEME)
+  } catch {
+    return []
+  }
 }
 
 /** ⭐⭐ (2026-12-12, lane G's holiday boxes) CAN THE MEMBER'S CHART START AT THE SYMBOL'S LISTING ON THIS TIMEFRAME? Only a DAILY one
@@ -171,6 +189,7 @@ export function drawingsOf(source, bars, where = {}, supply = {}) {
       causes: causesOf(pane),
       ops,
       ...(ops > 0 ? liveOf(def, bars, where, supply) : { live: null }),
+      texts: ops > 0 ? textsOf(def, bars, where, supply) : [],
       withheld: withheldOf(def),
     }
   } catch {
@@ -328,7 +347,8 @@ export function suppliedAnswer(req, out) {
     if (full.skip) return { ok: false, skip: `supplied:${full.skip}`, why: full.why }
     // ⭐⭐ (2026-12-11, gallery market-direction-ftd) the supplied run keeps a Pine script's drawing facts, as a chart-only
     // run does (`answer`): the chart door's "is not drawn" disclosures were never read on a data-fed build
-    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where, supplyOf(req)) : undefined
+    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where, supplyOf(req))
+      : formulaDrawings(req, bars, where).drawings
     return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys,
       ...(drawings !== undefined ? { drawings } : {}) }
   } catch {
@@ -347,6 +367,16 @@ function withheldOnSkip(req, out) {
   } catch {
     return out
   }
+}
+
+/** (2026-12-12) What a FORMULA's own table, labels or boxes leave on the chart, `{ops, live}` as a Pine script's facts say
+ *  it, so the self-check's line names the table instead of "0 lines plot". `{}` for a build with no drawing program. A fact
+ *  for the words only: no finding reads it. */
+function formulaDrawings(req, bars, where) {
+  const built = definitionOf(req, where)
+  const def = built && built.definition
+  const ops = def && def.objects && Array.isArray(def.objects.ops) ? def.objects.ops.length : 0
+  return ops > 0 ? { drawings: { ops, ...liveOf(def, bars, where, supplyOf(req)) } } : {}
 }
 
 /** ⭐⭐ (2026-12-12, canary stats_table-008: a "Longest recovery" row with no number beside it, in 7 of 16 turns, described as if it
@@ -417,7 +447,8 @@ function withCells(req, out) {
   }
 }
 
-/** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`; for a formula, its table's `cells`. Never throws. */
+/** `doorVerifyEntry.answer`, and for a Pine script or a formula it computed, its `drawings`; for a formula, its table's `cells`.
+ *  Never throws. */
 export function answer(req) { return withCells(req, answerOf(req)) }
 
 function answerOf(req) {
@@ -441,9 +472,10 @@ function answerOf(req) {
   }
   if (out && out.ok === false) return withheldOnSkip(req, out)
   try {
-    if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
+    if (!out || out.ok !== true || !req || (req.lane !== 'pine' && req.lane !== 'formula')) return out
     const bars = Array.isArray(req.bars) ? req.bars : []
     const where = whereOf(req)
+    if (req.lane === 'formula') return { ...out, ...formulaDrawings(req, bars, where) }
     const drawings = drawingsOf(req.source, bars, where)
     const max = Number.isInteger(req.placed) && req.placed > 0 ? Math.min(req.placed, 1000) : 0
     if (max && drawings && drawings.ops > 0) {

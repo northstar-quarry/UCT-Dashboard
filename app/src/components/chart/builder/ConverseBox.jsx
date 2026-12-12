@@ -347,7 +347,7 @@ export default function ConverseBox({
   /** Run one envelope through the engine and report. */
   const applyEnvelope = useCallback((envelope, extra = {}) => {
     const cur = stateRef.current
-    const out = applyTurn(cur, envelope, { gateCtx })
+    const out = applyTurn(cur, envelope, { gateCtx, ...(typeof extra.words === 'string' ? { doorWords: extra.words } : {}) })
     const { result } = out
     if (result.status === 'refused') {
       const ops = Array.isArray(envelope && envelope.ops) ? envelope.ops : []
@@ -502,8 +502,8 @@ export default function ConverseBox({
       // member read "EMA 10 · EMA 21 +2" on the chart for "EMA 10/21 Trend". The host shows it in its
       // name field, where the member can change it before saving.
       applyEnvelope(offeredEnvelope(turn, words), turn.outcome === OUTCOMES.CHANGE
-        ? { updated: true, flips: (res && res.flips) || null }
-        : { reply: turn.reply, cards: (res && res.choice_cards) || null })
+        ? { updated: true, flips: (res && res.flips) || null, words }
+        : { reply: turn.reply, cards: (res && res.choice_cards) || null, words })
     } finally {
       setBusy(false)
     }
