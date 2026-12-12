@@ -50,7 +50,7 @@ import {
 import { CLOCK_REALTIME } from '../../indicators.js'
 import { clockColumnsOf } from '../clockMemo.js'
 // ⭐⭐ L1 — an imported library's exports are linked in as the script's own.
-import { importLinesOf, linkLibraries, remapLibraryLocation } from './pineLibraries.js'
+import { importLinesOf, linkLibraries, remapLibraryLocation } from './pineLibraries.js'
 import { linkBuiltinSources } from './pineBuiltinSources.js'
 import { versionAt, RUNTIME_ISLAND_FAMILIES, LIBRARY_VERSION } from './pineLibraryVersion.js'
 import { versionObjectDefaults } from '../objectDefaults.js'
