@@ -563,3 +563,22 @@ def test_a_reference_list_much_smaller_than_the_last_snapshot_is_refused(tmp_pat
     uni = barspack._universe()
     assert "S19499" in uni and "S19999" not in uni
     assert len(json.load(open(barspack._universe_snapshot_path()))) >= 19500
+
+
+def test_manifest_sample_is_sorted_and_names_only_built_daily_series(monkeypatch):
+    """(2026-12-12) a browser's presence probe asks for PRESENCE_SAMPLE `${sym}_D` keys by name: the manifest names
+    them, sorted (every browser asks the same keys), and only tickers the pack built a D series for."""
+    def bars(sym, tf, depth):
+        if sym.startswith("NOD") and tf == "D":
+            return []                                  # built W/M only: never a presence key
+        if sym.startswith("NONE"):
+            return []                                  # nothing built at all
+        return _synthetic_bars(sym, tf, 30)
+    monkeypatch.setattr(barspack, "_sanitized_bars", bars)
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    universe = [f"T{i:03d}" for i in range(99, -1, -1)] + ["NOD1", "NONE1", "A00"]   # out of order on purpose
+    m = barspack.build(depth=30, num_shards=8, tickers=universe, date="2026-08-14")["manifest"]
+    want = sorted([f"T{i:03d}" for i in range(100)] + ["A00"])[: barspack.PRESENCE_SAMPLE]
+    assert m["sample"] == want
+    assert "NOD1" not in m["sample"] and "NONE1" not in m["sample"]
