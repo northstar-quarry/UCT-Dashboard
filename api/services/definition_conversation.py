@@ -16530,8 +16530,13 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None, readings: Any = None, script: Any = None, working: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None, script: Any = None, working: Any = None,
+             as_new: Any = False) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ (2026-12-12) ``as_new`` is True when the member pressed "Make this a separate indicator instead": the same words, settled as a
+    new indicator. No script is carried, whatever the browser sent, and a script answer is marked `companion`, so it is added
+    beside the one it left. ``could_be_new: True`` on a script answer is what offers that press (`could_mean_new`).
 
     ⭐⭐ (2026-12-08) ``working`` is the browser's WHOLE working formula (untrusted, bounded by
     `door_self_verify.working_of`): an edit's patch is applied to it and run on the chart's bars like a new build.
@@ -16582,6 +16587,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
+    if as_new is True:
+        script, trace["as_new"] = None, True
     spec_handle = None                             # ⭐⭐ (2026-12-10) the turn's intent spec (`door_spec`), when switched on
     # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
     # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
@@ -16690,6 +16697,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                             picture=image is not None)
     result = without_dead_alert_offer(result, working)                 # ⭐⭐ (2026-12-12) never an alert that cannot be armed
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
+    if result.get("ok") and isinstance(result.get("script"), Mapping):
+        if as_new is True:
+            result = as_companion(result)
+        elif trace.get("could_be_new"):
+            result = {**result, "could_be_new": True}
     result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
                                    working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -17453,7 +17465,7 @@ CARRIED_ASK = "ask"
 _NEW_CUE = re.compile(
     r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
     r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
-    r"|\bsomething\s+else\b", re.I)
+    r"|\bsomething\s+else\b|\b(?:separate|different|unrelated)\s+(?:thing|idea|one|question|request)\b|^\W*next\s+(?:one|up|idea)\b", re.I)
 #: ⭐⭐ (2026-12-06 diag fc76b4b class B) the parts of price structure a script marks: "alert me on new swing highs"
 #: after a script build is a change of that script, never a new indicator
 _CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|breakouts?|breakdowns?|"
@@ -17504,7 +17516,7 @@ _EDIT_OPEN = re.compile(
     r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+|just\s+)*(?:allow|stop|merge|flag|cap|"
     r"limit|keep|ignore|require|exclude|skip|wait|start|end|count|filter|combine|split|cut|clip|trim|treat|let|"
     r"tighten|loosen|relax|lag|lead|delay|anchor|reanchor|re-anchor|recalculate|recount|sort|group|dedupe|"
-    r"deduplicate)\b", re.I)
+    r"deduplicate|expose)\b", re.I)
 #: ... or answers the door's own question ("ok then just make your best guess", "your call", "go ahead")
 _ANSWER_CUE = re.compile(r"\b(?:best\s+guess|your\s+call|go\s+ahead|you\s+(?:choose|decide|pick)|whatever\s+you\s+"
                          r"think|sounds\s+good|do\s+that|do\s+it)\b", re.I)
@@ -17631,15 +17643,115 @@ def _names_another_indicator(words: str, chart: Any, can_add: Any) -> bool:
         return False
 
 
+#: words that name nothing to draw or change
+_SAYS_NOTHING = re.compile(r"\b(?:something|anything|whatever|stuff)\b", re.I)
+
+
+#: a follow-up that asks for an indicator by that word ("I want a sector indicator", "make an indicator for ...")
+_AN_INDICATOR = re.compile(r"\ban?\s+(?:[\w%/.-]+\s+){0,4}?(?:indicator|study|oscillator|strategy)\b", re.I)
+
+
+#: a long request that goes on from the last one ("now only take it if ...", "also ...", "... as well")
+_GOES_ON = re.compile(r"^\s*(?:please\s+)?(?:now|also|and|but|then|ok(?:ay)?|plus|yes|no|only)\b|\b(?:as\s+well|instead|in\s+addition|"
+                      r"alongside|in\s+the\s+same\s+(?:script|indicator|study|one|pane))\b", re.I)
+#: a change verb that as often asks for something of its own ("mark days where ...", "make a ..."). An alert stays the
+#: script's own: it is added to the script, which keeps what it draws
+_MAKES_ITS_OWN = re.compile(r"^\s*(?:please\s+)?(?:mark|label|highlight|put|colou?r|shade|count|flag|"
+                            r"(?:make|create|give)\s+(?:me\s+)?(?:an?|\d+|two|three|four)\b)", re.I)
+#: the opening words that take the script itself as their object: "show it ...", "plot these ...", "draw the lines ..."
+_OPENS_ON_IT = re.compile(r"^\s*(?:\S+\s+){1,2}?(?:(?:it|them|itself|this|these|those)\b|(?:the|each|every|all|both|its|my|your)\s+(?:the\s+)?"
+                          r"(?:[a-z][a-z-]*\s+){0,2}?(?:script|indicator|study|lines?|plots?|labels?|colou?rs?|markers?|arrows?|shapes?|fills?|"
+                          r"tables?|box(?:es)?|dots?|bands?|settings?|inputs?|alerts?|title|background|histogram|columns?)\b)", re.I)
+
+
+#: "recreate this indicator", "build this", "I want this exact heatmap": another indicator, shown or pasted, made here
+_RECREATES = re.compile(r"^\s*(?:please\s+|now\s+|can\s+you\s+|could\s+you\s+)*(?:(?:re-?create|replicate|reproduce|re-?build|clone)\b|"
+                        r"(?:build|create|import)\s+(?:this|what\s+this)\b|i\s+want\s+this\s+exact\b)(?!.*\b(?:line|label|colou?r)s?\b)", re.I)
+
+
+#: an alert keeps to the script; so does a short pointer early in the words ("make it ...", "the line ...")
+_POINTS_EARLY = re.compile(r"^\s*(?:\S+\s+){0,3}?(?:it|its|them|this|these|those|that)\b", re.I)
+#: changes whose words cannot ask for anything else: a style, a size, taking something away
+_CLEAR_EDIT = re.compile(r"^\s*(?:please\s+)?(?:colou?r|shade|label|highlight|remove|delete|drop|hide|lose|rename|move|swap|switch|change|"
+                         r"replace|increase|decrease|raise|lower|thicken|thin|widen|narrow|undo|revert|reset|extend|show\s+as|use|let|make\s+the|actually|\d+)\b|"
+                         r"\b(?:thicker|thinner|bigger|smaller|larger|darker|lighter|brighter|bolder|dotted|dashed|looser|tighter|slower|faster)\b", re.I)
+
+
+def could_mean_new(words: Any) -> bool:
+    """(2026-12-12, coordinator ruling: generously) Words read as a change that could also have asked for an indicator of their own:
+    every change but the clear ones (a number, a colour or a size, taking something away, an undo, going on from the last request,
+    pointing at "it" or a part of the script). The answer then offers "Make this a separate indicator instead". Never raises (False)."""
+    try:
+        said = words.strip() if isinstance(words, str) else ""
+        if not said or said.endswith("?") or _BARE_SETTING.match(said) or undo_ask(said):
+            return False
+        if _GOES_ON.search(said) or _OPENS_ON_IT.match(said) or _POINTS_EARLY.match(said) or _CORRECTS.search(said) or _EDIT_CUE.search(said):
+            return False
+        if _CLEAR_EDIT.search(said) and len(said.split()) <= SHORT_EDIT_WORDS:
+            return False                           # (a long one may be a whole idea: "colour the candle white when ...")
+        return not _EDIT_OPEN.match(said) and not (_HAS_NUMBER.search(said) and len(said.split()) <= 3)
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+#: a table asked for whole ("table of this stock's return on each weekday"), never one added or changed
+_A_WHOLE_TABLE = re.compile(r"^\s*(?:please\s+)?(?:(?:show|make|build|create|give)\s+(?:me\s+)?)?(?:an?\s+)?(?:[\w%-]+\s+){0,2}?table\s*"
+                            r"(?::|\b(?:of|with|that|showing|listing|for)\b)", re.I)
+
+
+def _asks_for_its_own(words: str, prior: Mapping[str, Any]) -> bool:
+    """(2026-12-12, the blind test's "TRIX 15 with a 9 signal" and "Table of this stock's return on each weekday") a named indicator
+    the script on screen does not hold, or a whole table where it draws none, asked for with no word of change or of going on."""
+    source = str(prior.get("source") or "") + " " + str(prior.get("name") or "")
+    if _A_WHOLE_TABLE.match(words) and len(words.split()) > 4 and not _GOES_ON.search(words):
+        return re.search(r"\btable\b", source, re.I) is None
+    if (_GOES_ON.search(words) or _ANSWER_CUE.search(words) or _OPENS_ON_IT.match(words) or _POINTS_EARLY.match(words) or _CORRECTS.search(words)
+            or _ALERT_OPEN.match(words) or _EDIT_CUE.search(words) or _EDIT_OPEN.match(words) or _CHANGE_VERB.match(words) or words.endswith("?")):
+        return False
+    held = re.sub(r"[^a-z0-9]+", "", source.lower())
+    opening = " ".join(words.split()[:5]).lower()
+    for term in understand_turn(words, None).get("terms") or []:
+        name = str(term.get("matched_as") or "").lower() if isinstance(term, Mapping) else ""
+        if (term.get("section") in (("named_indicators",) if _PART_WORD.search(words) else ("named_indicators", "functions")) and len(name) > 2 and name in opening
+                and re.sub(r"[^a-z0-9]+", "", name.split()[0]) not in held):
+            return True
+    return False
+
+
+#: words that correct what is on screen wherever they stand: "make it react to ...", "the labels smaller", "medians, not means"
+_CORRECTS = re.compile(r"\b(?:make|turn|change|set|keep|move|put|let)\s+(?:it|them)\b(?!\s+(?:like|an?)\b)|\bshould\s+be\b|"
+                       r"\b(?:labels?|lines?|dots?|arrows?|text|boxes|markers?)\s+(?:smaller|bigger|larger|thicker|thinner|darker|lighter)\b|"
+                       r"^\s*[\w%-]+(?:\s+[\w%-]+)?,?\s+not\s+[\w%-]+(?:\s+[\w%-]+)?\W*$", re.I)
+
+
+def _whole_request(words: str, said: set, its_names: set) -> bool:
+    """⭐⭐ (2026-12-12, coordinator ruling: where it is unclear, a new indicator, which destroys nothing) Is this a request of its own,
+    said after a script: more than `SHORT_EDIT_WORDS` words that do not go on from the last one, do not take the script or a part
+    of it as their object, do not open by changing something, and do not say its name back? A pronoun further on stands for
+    something in the same sentence. 666 recorded FIRST asks typed after another script: 501 were taken for a change of it,
+    because one shared word ("days", "volume") or one "that" counted as pointing at it."""
+    if _ALERT_OPEN.match(words) or len(words.split()) <= SHORT_EDIT_WORDS or _GOES_ON.search(words) or _ANSWER_CUE.search(words) or _OPENS_ON_IT.match(words) \
+            or _CORRECTS.search(words):
+        return False
+    if (_CHANGE_VERB.match(words) or _EDIT_OPEN.match(words)) and not _MAKES_ITS_OWN.match(words):
+        return False
+    shared = len(said & its_names)
+    if _CHANGE_VERB.match(words):
+        return shared == 0                         # "mark the first zigzag turn after ...": about this script
+    return shared < 2 or 2 * shared < len(its_names)
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
     is the working artifact. EDIT: the words point at the script ("it", "the line", its name or title) or a part of
     it, open by changing something, are a bare setting, use an edit cue ("instead", "only") or the script's own words
     (input and plot titles, identifiers) when they name nothing else, or ask a question (answered about the script).
-    ASK, too, when the script's own words are the only pointer AND the words name another indicator. NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
-    (`_names_another_indicator`) that does not point at this script. ASK: anything else, a build verb over words nothing
-    recognises included: the member is asked which they mean, with no call. Never raises (EDIT when it cannot tell)."""
+    NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
+    (`_names_another_indicator`) or nothing recognises, or a whole request of its own (`_whole_request`).
+    ⭐⭐ (2026-12-12, coordinator ruling; 300 round session_seasonal-010 "change to 15 years", stats_table-018 "show 10") ANYTHING
+    ELSE IS A CHANGE OF THE ONE SCRIPT ON SCREEN. 27 saved follow-ups were met with "a change, or a new indicator?" and every
+    one was a change. ASK is left for words that say neither ("hmm", "draw something cool"). Never raises (EDIT when it cannot tell)."""
     try:
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
@@ -17651,20 +17763,28 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         names_it = bool(said & its_names)
         refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
                   or bool(_ALERT_OPEN.match(words)))
-        if _BARE_SETTING.match(words) or undo_ask(words):
+        if _BARE_SETTING.match(words) or undo_ask(words) or (_CORRECTS.search(words) and len(words.split()) <= 5):
             return CARRIED_EDIT
+        if _RECREATES.match(words) or _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
+            return CARRIED_NEW
+        if not names_it and _asks_for_its_own(words, prior):
+            return CARRIED_NEW
         if not refers and said & its_words:
-            # (re-review R3-2) a word the script uses, and nothing else pointing at it: when the words ALSO name
-            # another indicator ("show bollinger bands" beside an "Upper band"), the member is asked, with no call
-            if _names_another_indicator(words, chart, can_add):
-                return CARRIED_ASK
+            # (re-review R3-2) a word the script uses, and nothing else pointing at it: asked to BUILD another indicator by
+            # name ("show bollinger bands" beside an "Upper band") the words ask for that one; otherwise they change this one
+            # ("change to 15 years" beside a setting in years)
+            if _BUILD_VERB.match(words) and _names_another_indicator(words, chart, can_add):
+                return CARRIED_NEW
             refers = True
         if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
             # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
             refers = True
         if _BUILD_VERB.match(words) and not refers:
-            # (re-review R2-1) NEW only for an object the ordinary routes recognise; words nobody recognises are asked
-            return CARRIED_NEW if _names_another_indicator(words, chart, can_add) else CARRIED_ASK
+            # (re-review R2-1) NEW for an object the ordinary routes recognise, or one nobody recognises; "show 10" changes this one
+            if _SAYS_NOTHING.search(words):
+                return CARRIED_ASK
+            count_only = bool(_HAS_NUMBER.search(words)) and len(words.split()) <= 3          # "show 10", "show last 20"
+            return CARRIED_EDIT if count_only and not _names_another_indicator(words, chart, can_add) else CARRIED_NEW
         if refers or _CHANGE_VERB.match(words):
             # (a change verb that asks for another indicator by the door's own name is a new one: "add the RSI")
             if not refers and (door_answers_by_name(words, chart, can_add) or own_data_ask(words)):
@@ -17682,7 +17802,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             # best guess") a short follow-up that names nothing else and opens with a rule verb, carries a number, or
             # answers the door's own question is about the script on screen: never the change-or-new question
             return CARRIED_EDIT
-        return CARRIED_ASK
+        return CARRIED_ASK if len(_vocab_words(words)) < 2 or _SAYS_NOTHING.search(words) else CARRIED_EDIT
     except Exception:                              # noqa: BLE001 -- the edit, as before
         logger.exception("[converse] the carried-intent read failed")
         return CARRIED_EDIT
@@ -18384,6 +18504,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
             prior, prior_refusal = None, None
+        elif intent == CARRIED_EDIT and stand_in is not None and could_mean_new(message):
+            trace["could_be_new"] = True
     if prior_refusal is not None:
         return prior_refusal
     if not sc.lane_open(accepts, admin):
@@ -18777,6 +18899,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
             return handed_on(script(), strategy=True)
+        # ⭐⭐ (2026-12-12) "Make this a separate indicator instead": only a SCRIPT answer can stand beside the one on screen
+        # (`as_companion`); a formula would take its place in the window, and the old one would be gone
+        if trace.get("as_new"):
+            written = js() if js_open else handed_on(script())
+            if js_open and not written.get("ok") and not out_of_time(written) and another_call_fits():
+                written = script()
+            return written
         # ⭐⭐ (2026-12-04, capability matrix dev slice 2, B0030 / B0072) THE LANE THE MEMBER NAMES IS THE LANE THAT
         # ANSWERS: "plot the 20 SMA as crosses as a JavaScript indicator" went to the Pine lane, which wrote Pine and
         # told the member "this tool writes Pine only". Named JavaScript on a browser that runs it goes to the JavaScript
