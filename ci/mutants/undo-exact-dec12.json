@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Undo restores the exact prior version (canary A0 edit_followup-001): 'undo that last change' is read as an undo by the door and the browser alike, so the saved version is restored from history, never rebuilt from memory.",
+ "mutants": [
+  {
+   "id": "UE-1",
+   "mutant": "the door reads 'undo that last change' as an edit",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"(?:\\s+(?:it|(?:that|this|my|the)(?:\\s+(?:last|previous|latest|most\\s+recent))?(?:\\s+(?:change|edit|one|step))?|\"",
+   "to": "    r\"(?:\\s+(?:it|that|this|the\\s+(?:last|previous)\\s+(?:change|edit|one)|\"",
+   "rail": "python -m pytest tests/test_undo_exact_dec12.py -q -p no:cacheprovider -k \"test_THE_FINDING_undo_words\"",
+   "expectRed": "test_THE_FINDING_undo_words"
+  },
+  {
+   "id": "UE-2",
+   "mutant": "the browser reads other undo words than the door",
+   "file": "app/src/components/chart/builder/authoring/workingScript.js",
+   "from": "(?:\\s+(?:it|(?:that|this|my|the)(?:\\s+(?:last|previous|latest|most\\s+recent))?(?:\\s+(?:change|edit|one|step))?|to\\s+",
+   "to": "(?:\\s+(?:it|that|this|the\\s+(?:last|previous)\\s+(?:change|edit|one)|to\\s+",
+   "rail": "python -m pytest tests/test_undo_exact_dec12.py -q -p no:cacheprovider -k \"test_the_browser_reads_the_same_undo_words\"",
+   "expectRed": "test_the_browser_reads_the_same_undo_words"
+  }
+ ]
+}

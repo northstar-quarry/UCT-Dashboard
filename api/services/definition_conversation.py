@@ -16639,7 +16639,10 @@ CARRIED_NAME_MAX = 60
 #: A follow-up that only asks to go back ("undo", "undo that", "go back", "revert it", "put it back"): short, whole.
 _UNDO_ASK = re.compile(
     r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)"
-    r"(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|"
+    # ⭐⭐ (2026-12-11, REPORT-1200 edit_followup-001) "undo that last change", "undo my last edit": a determiner, an
+    # optional last/previous, an optional change/edit/step (the browser's `workingScript.UNDO_ASK` is this text)
+    r"(?:\s+(?:it|(?:that|this|my|the)(?:\s+(?:last|previous|latest|most\s+recent))?(?:\s+(?:change|edit|one|step))?|"
+    r"to\s+(?:the\s+)?(?:previous|last|earlier|old|"
     r"original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$", re.I)
 UNDO_REPLY = ("Nothing changed. The assistant does not rewrite a script from memory to undo a change: the version "
               "before it is the one above in this conversation, and going back is done in this window, not by asking.")
@@ -17651,8 +17654,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # ledger (`parts_review`), as a picture build is against the picture's
         worded_script, worded_js = script, js
 
-        def script(refused=None, keep=None, built_in=None):
-            out = worded_script(refused, keep, built_in)
+        def script(refused=None, keep=None, built_in=None, words=words):      # (the bench's lines ride in the words)
+            out = worded_script(refused, keep, built_in, words)
             if refused is not None or pine_prior is not None:
                 return out
             return parts_review(out, lambda note, prior: sc.script_turn(
