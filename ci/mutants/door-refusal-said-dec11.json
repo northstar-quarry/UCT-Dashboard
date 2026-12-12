@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A chart refusal is said in plain words (2026-12-11, set A g07 pine_edit-009 / drawing_set-014): the engine's own refusal reason goes only to the repair call; the member's line says what it means for them. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RS-1",
+   "mutant": "the member reads the engine's refusal text",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return REFUSED_SAID if f.code == \"chart-refuses\" else f.sentence",
+   "to": "    return f.sentence",
+   "rail": "python -m pytest tests/test_door_refusal_said.py -q -p no:cacheprovider -k \"never_reads_the_engines\"",
+   "expectRed": "test_THE_FINDING_the_member_never_reads_the_engines_refusal_text"
+  },
+  {
+   "id": "RS-2",
+   "mutant": "the off line ignores the member sentence",
+   "file": "api/services/door_self_verify.py",
+   "from": "{_where(facts)}: {member_sentence(plain[0])}.\"] if plain else []",
+   "to": "{_where(facts)}: {plain[0].sentence}.\"] if plain else []",
+   "rail": "python -m pytest tests/test_door_refusal_said.py -q -p no:cacheprovider -k \"never_reads_the_engines\"",
+   "expectRed": "test_THE_FINDING_the_member_never_reads_the_engines_refusal_text"
+  },
+  {
+   "id": "RS-3",
+   "mutant": "every finding is said as a refusal",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return REFUSED_SAID if f.code == \"chart-refuses\" else f.sentence",
+   "to": "    return REFUSED_SAID",
+   "rail": "python -m pytest tests/test_door_refusal_said.py -q -p no:cacheprovider -k \"said_as_found\"",
+   "expectRed": "test_CONTROL_any_other_finding_is_said_as_found"
+  }
+ ]
+}
