@@ -1,0 +1,123 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "cummaxSince / cumminSince (feat/running-extremes-since): the highest / lowest since the last bar a condition was true, no window, nestable, in both lanes. Every rule broken once must turn its rail red. And (both lanes) bars before a first known event, read inside another such call, end at that call's own next known reset.",
+  "mutants": [
+    {
+      "id": "S1",
+      "mutant": "JS: the event does not start the extreme fresh",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    if (Number.isFinite(c) && c !== 0) { anchored = true; held = NaN }",
+      "to": "    if (Number.isFinite(c) && c !== 0) anchored = true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
+      "expectRed": "starts fresh"
+    },
+    {
+      "id": "S2",
+      "mutant": "JS: a value is drawn before the first event",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    if (!anchored) continue                // before the first anchor: no extreme",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
+      "expectRed": "the kernel itself"
+    },
+    {
+      "id": "S3",
+      "mutant": "JS: the highest and the lowest are swapped",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  cummaxSince: (series, condition) => cumExtremeSinceCol(series, condition, true),",
+      "to": "  cummaxSince: (series, condition) => cumExtremeSinceCol(series, condition, false),",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
+      "expectRed": "high and low so far"
+    },
+    {
+      "id": "S4",
+      "mutant": "JS: a hole drops the extreme",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    if (!Number.isFinite(v)) continue      // out[i] stays NaN AND the anchored extreme is held",
+      "to": "    if (!Number.isFinite(v)) { held = NaN; continue }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
+      "expectRed": "a hole draws nothing"
+    },
+    {
+      "id": "S5",
+      "mutant": "Python: the event does not start the extreme fresh",
+      "file": "api/services/ast_interpret.py",
+      "from": "            anchored, top = True, NAN",
+      "to": "            anchored = True",
+      "rail": "python -m pytest -q tests/test_running_extremes_since.py",
+      "expectRed": "test_the_years_high_and_low_so_far"
+    },
+    {
+      "id": "S6",
+      "mutant": "Python: a value is drawn before the first event",
+      "file": "api/services/ast_interpret.py",
+      "from": "            continue                       # before the first anchor: no extreme",
+      "to": "            pass",
+      "rail": "python -m pytest -q tests/test_running_extremes_since.py",
+      "expectRed": "unknown_condition"
+    },
+    {
+      "id": "S7",
+      "mutant": "Python: an unknown condition restarts it",
+      "file": "api/services/ast_interpret.py",
+      "from": "        if isinstance(c, (int, float)) and math.isfinite(c) and c != 0:\n            anchored, top = True, NAN",
+      "to": "        if isinstance(c, (int, float)) and c != 0:\n            anchored, top = True, NAN",
+      "rail": "python -m pytest -q tests/test_running_extremes_since.py",
+      "expectRed": "unknown_condition"
+    },
+    {
+      "id": "S8",
+      "mutant": "JS: a gap under a running total for good is cleared too",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "      if (first < n && !hard && resets.length) {",
+      "to": "      if (first < n) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
+      "expectRed": "ends only where it is known to"
+    },
+    {
+      "id": "S9",
+      "mutant": "JS: the reset may stand where its source is still unknown",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "n, first + Math.max(0, maxLookback(source) - maxLookback(outermost)))",
+      "to": "n, first)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
+      "expectRed": "ends only where it is known to"
+    },
+    {
+      "id": "S10",
+      "mutant": "JS: the gap is still carried forever",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "        carried = false\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
+      "expectRed": "one stands inside another"
+    },
+    {
+      "id": "S11",
+      "mutant": "Python: the gap is still carried forever",
+      "file": "api/services/ast_interpret.py",
+      "from": "                    carried = False\n",
+      "to": "",
+      "rail": "python -m pytest -q tests/test_running_extremes_since.py",
+      "expectRed": "one_stands_inside_another"
+    },
+    {
+      "id": "S12",
+      "mutant": "Python: the reset may stand where its source is still unknown",
+      "file": "api/services/ast_interpret.py",
+      "from": "n, first + gap)",
+      "to": "n, first)",
+      "rail": "python -m pytest -q tests/test_running_extremes_since.py",
+      "expectRed": "gap_ends_only"
+    },
+    {
+      "id": "S13",
+      "mutant": "Python: the condition counts as the source",
+      "file": "api/services/ast_interpret.py",
+      "from": "                source = resetting and k != 1          # argument 1 is the condition",
+      "to": "                source = resetting",
+      "rail": "python -m pytest -q tests/test_running_extremes_since.py",
+      "expectRed": "gap_ends_only"
+    }
+  ]
+}

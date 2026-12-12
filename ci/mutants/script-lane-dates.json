@@ -23,7 +23,7 @@
   {
    "id": "SLD-3",
    "mutant": "the chart's sandbox hands an intraday bar's unix seconds to the prelude verbatim again",
-   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "file": "app/src/components/chart/engine/jsLane/packBars.js",
    "from": "  if (typeof t === 'number') return Number.isFinite(t) ? (t < 1e11 ? t * 1000 : t) : null",
    "to": "  if (typeof t === 'number') return Number.isFinite(t) ? t : null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTimeParity.test.js",
@@ -32,7 +32,7 @@
   {
    "id": "SLD-4",
    "mutant": "the chart's sandbox stops handing the prelude the bar's time (the payload drops barTimeMs)",
-   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "file": "app/src/components/chart/engine/jsLane/jsRun.js",
    "from": "      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, barTimeMs(b.t)]),",
    "to": "      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, b.t]),",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTimeParity.test.js",

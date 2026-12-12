@@ -81,6 +81,7 @@ from api.services import (ast_bind, ast_freshness, ast_lint, ast_table,
                           concept_vocabulary, scan_definition, user_definitions)
 from api.services.ast_budget import BudgetExceeded, check_budget
 from api.services.ast_interpret import TF_RESAMPLABLE, TableRefusal, interpret
+from api.services import capped_call
 from api.services.catalyst import cost_guard
 
 logger = logging.getLogger(__name__)
@@ -96,7 +97,20 @@ _ET = ZoneInfo("America/New_York")
 #: at the priciest known rate -- never $0, because a $0 estimate makes every cap
 #: unenforceable. Both readings keep the cap enforced; the named one keeps it
 #: honest.
-MODEL: str = os.environ.get("CONCIERGE_MODEL", "claude-opus-5")
+#: ⭐⭐ (2026-12-12) OPUS 5.5 ON THE AUTO CALL SHAPE, measured on 39 canary ideas x 2 runs, blind: strict PASS 52.6 -> 75.6
+#: against the forced Opus 5 door (95% interval +5 to +41), at a lower price per turn; a typical turn is about 6 s slower.
+#: ⛔ Opus 5.5 REJECTS a forced call, so the kill switch (`DOOR_CALL_SHAPE=forced`) brings back the model it ran with too:
+#: a switch that kept Opus 5.5 would refuse every turn. `CONCIERGE_MODEL`, when set, wins over both.
+DEFAULT_MODEL = "claude-opus-5-5"
+FORCED_DEFAULT_MODEL = "claude-opus-5"
+
+
+def _configured_model() -> str:
+    from api.services import door_call_shape
+    return os.environ.get("CONCIERGE_MODEL") or (DEFAULT_MODEL if door_call_shape.is_auto() else FORCED_DEFAULT_MODEL)
+
+
+MODEL: str = _configured_model()
 
 #: ⭐ 2026-11-23 -- THE GATE OF A MODEL THAT REJECTS THE FORCED TOOL CALL every assistant turn makes
 #: (`forced_tool_choice`: the table, its source, and why there is never a fall back to `tool_choice: auto`). The turn is
@@ -107,7 +121,9 @@ FORCED_TOOL_CHOICE_GATE = "internal:assistant-model"
 
 def forced_tool_choice_unsupported() -> bool:
     """Is the assistant's configured model one that rejects the forced tool call every assistant turn makes?"""
-    from api.services import forced_tool_choice
+    from api.services import forced_tool_choice, door_call_shape
+    if door_call_shape.is_auto():               # the auto shape makes no forced call (prototype, measure only)
+        return False
     return forced_tool_choice.rejects(MODEL)
 
 #: A ceiling on THINKING PLUS the tool call. Opus 5 thinks by default when
@@ -1891,7 +1907,8 @@ def _tool_input(msg: Any) -> Optional[dict]:
 #: HTTP statuses with which a provider refuses the ACCOUNT rather than the request: the key, the
 #: permission, the payment. Retrying cannot help and a person has to act.
 _ACCOUNT_STATUSES = frozenset({401, 402, 403})
-_ACCOUNT_WORDS = re.compile(r"credit balance|billing|payment|api[ _-]?key|authentication", re.I)
+_ACCOUNT_WORDS = re.compile(r"credit balance|billing|payment|api[ _-]?key|authentication|usage limits?|spend(ing)? (limit|cap)",
+                            re.I)                  # (2026-12-12) a spent limit is a 400 invalid_request_error too
 
 
 def model_failure_gate(exc: Optional[BaseException]) -> str:
@@ -2046,14 +2063,15 @@ def _call_model(messages: List[dict], kind: str = INDICATOR_KIND) -> Tuple[Any, 
     # timeout is preserved (see MAX_HTTP_RETRIES for why the count, not the
     # clock, is what moves).
     client = _get_anthropic_client().with_options(max_retries=MAX_HTTP_RETRIES)
-    msg = client.messages.create(
+    from api.services import door_call_shape
+    msg = door_call_shape.create(lambda **r: client.messages.create(**r), dict(
         model=MODEL,
         max_tokens=MAX_TOKENS,
         system=system_prompt(kind),
         tools=[anthropic_tool()],
         tool_choice={"type": "tool", "name": TOOL_NAME},
         messages=messages,
-    )
+    ))
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), \
         int(getattr(usage, "output_tokens", 0) or 0)
@@ -3899,12 +3917,14 @@ def propose(prompt: str, *, user_id: Any, bars: Optional[List[dict]] = None,
         if not (in_tokens or out_tokens):           # no usage: a real reply is never zero tokens
             spent = charge_unreported(None, user_id, market_date, MODEL, MAX_TOKENS, _request_for(messages, kind))
         else:
-            spent = cost_guard.record(market_date, f"concierge:{user_id}", MODEL,
+            from api.services import door_call_shape
+            spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, MODEL),
                                       in_tokens, out_tokens)
             _record_spend(user_id, market_date, spent)
         cost_usd += spent
 
-        tool_input = _tool_input(msg)
+        cut = capped_call.is_cut(msg)             # (2026-12-12) a fragment is not an answer, whatever it holds
+        tool_input = None if cut else _tool_input(msg)
         tree = (tool_input or {}).get("ast")
         # ⭐⛔ THE MODEL'S OWN REQUIRED SELF-REPORT, CHECKED BEFORE THE TREE IS
         # EVEN VALIDATED. Track E Golden Journey #4 live findings, 2026-09-05:
@@ -3923,6 +3943,9 @@ def propose(prompt: str, *, user_id: Any, bars: Optional[List[dict]] = None,
                     "not_understood": not_understood,
                     "unavailable": understanding["unavailable"]}
         try:
+            if cut:
+                raise _Refused("model:no-tool", "the answer stopped at the output limit before it was complete: write "
+                                                "the whole formula again, much shorter")
             if tool_input is None or tree is None:
                 raise _Refused("model:no-tool", "no formula tree in the answer")
             ast_obj, repaint = _validate(tree, bars, kind)

@@ -3121,7 +3121,7 @@ export function _developingBarISO(tf) {
   if (!(tf === 'D' || tf === 'W' || tf === 'M')) return null
   if (!tradingSessionTodayET()) return null
   try {
-    const iso = computeBarTime(tf, Date.now() / 1000)
+    const iso = computeBarTime(tf, serverNow() / 1000)
     return (typeof iso === 'string' && iso.length >= 10) ? iso : null
   } catch { return null }
 }
@@ -3164,7 +3164,7 @@ if (typeof window !== 'undefined') {
 // (rare tz edge case) just degrades to the short cache — never wrong data.
 function _etPeriodStartISO(tf) {
   try {
-    const et = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }))
+    const et = new Date(new Date(serverNow()).toLocaleString('en-US', { timeZone: 'America/New_York' }))
     if (tf === 'W') { const back = (et.getDay() + 6) % 7; et.setDate(et.getDate() - back) }
     else if (tf === 'M') { et.setDate(1) }
     const y = et.getFullYear(), m = String(et.getMonth() + 1).padStart(2, '0'), d = String(et.getDate()).padStart(2, '0')
@@ -7248,7 +7248,7 @@ function StockChartBody({
     // frozen at the RTH close, so keep the LEGEND on it too — don't fold the live
     // pre/post-market price into close/high/low (else the legend disagrees with the
     // frozen candle). D/W/M keys off sessionView; intraday off the EXT/RTH toggle.
-    const _nowExt = !isRthBar(Math.floor(Date.now() / 1000))
+    const _nowExt = !isRthBar(Math.floor(serverNow() / 1000))
     const _isDWMtf = ['D', 'W', 'M'].includes(resolvedTfRef.current)
     const _rthLock = _nowExt && (
       (_isDWMtf && sessionViewRef.current === 'regular')
@@ -11333,7 +11333,7 @@ function StockChartBody({
     // with its post-market prints, not spawn a new (empty) calendar-today bar.
     const _curSec = (marketSession === 'pre' || marketSession === 'post')
       ? anchorNoonSec(_extSess.anchorDate)
-      : Date.now() / 1000
+      : serverNow() / 1000
     const curTime = computeBarTime(resolvedTf, _curSec)
     return applySessionCandle(__heavy.filteredBars, { curTime, extAgg: sessionExtAgg, extPrice: sessionExtPrice, session: marketSession })
   }, [filteredBars, sessionCandleActive, resolvedTf, sessionExtAgg, sessionExtPrice, sessionExtReady, marketSession])
@@ -18050,7 +18050,7 @@ function StockChartBody({
       // display shift; r.time is Unix seconds).
       if (typeof r.time !== 'number') return
       const barDay = Math.floor(adjustTime(r.time) / 86400)
-      const nowDay = Math.floor(adjustTime(Math.floor(Date.now() / 1000)) / 86400)
+      const nowDay = Math.floor(adjustTime(Math.floor(serverNow() / 1000)) / 86400)
       if (barDay !== nowDay) return
       publishChartReadout(symRef.current, {
         price: r.close,

@@ -654,8 +654,8 @@ def test_a_DOWNGRADE_actually_SHRINKS_the_DEFINITION_COUNT_too(defs):
 
     with pytest.raises(ent.ToolkitLimitExceeded) as exc:
         svc.save("u1", "u_000000000002", _stored(2), limits=tight)
-    assert "definition count exceeds 1" in str(exc.value)
-    assert "'tight'" in str(exc.value)
+    assert "your plan keeps at most 1." in str(exc.value)
+    assert exc.value.limits.toolkit == "tight"
 
     # ⭐ AND THE UPGRADE UNDOES IT — a refusal that is unconditional is a bug, not
     # a plan.
@@ -671,9 +671,9 @@ def test_the_DEFAULT_toolkit_leaves_the_definition_cap_EXACTLY_where_it_was(defs
     assert ent.TOOLKITS["all"].max_definitions == svc.MAX_DEFINITIONS_PER_USER
 
     ent.check_definition_count(svc.MAX_DEFINITIONS_PER_USER - 1, None)
-    with pytest.raises(ValueError, match="definition count exceeds"):
+    with pytest.raises(ValueError, match="your plan keeps at most"):
         ent.check_definition_count(svc.MAX_DEFINITIONS_PER_USER, None)
-    with pytest.raises(ValueError, match="definition count exceeds"):
+    with pytest.raises(ValueError, match="your plan keeps at most"):
         ent.check_definition_count(svc.MAX_DEFINITIONS_PER_USER,
                                    ent.TOOLKITS["all"])
     # ⛔ AND IT IS A `ValueError`, so `_save_or_400` still turns it into a 400

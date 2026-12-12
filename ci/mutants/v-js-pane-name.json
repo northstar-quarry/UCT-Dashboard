@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) A JavaScript indicator's line is named, valued and tagged in its pane.",
+  "mutants": [
+    {
+      "id": "PN-1",
+      "mutant": "the default is not given at install",
+      "file": "app/src/components/chart/engine/nativeRegistry.js",
+      "from": "defs.push(withScriptReadings(def))",
+      "to": "defs.push(def)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "has a named row"
+    },
+    {
+      "id": "PN-2",
+      "mutant": "a plot that declares its own legend loses it",
+      "file": "app/src/components/chart/engine/jsLane/scriptReadings.js",
+      "from": "p.legend === undefined && ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "asked to stay out"
+    },
+    {
+      "id": "PN-3",
+      "mutant": "a guide or marker gets a row",
+      "file": "app/src/components/chart/engine/jsLane/scriptReadings.js",
+      "from": "READ_AS_VALUES.has(p.style)",
+      "to": "true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "has a named row"
+    },
+    {
+      "id": "PN-4",
+      "mutant": "a new object each time, so an unchanged list reinstalls",
+      "file": "app/src/components/chart/engine/jsLane/scriptReadings.js",
+      "from": "if (!made.has(def)) made.set",
+      "to": "made.set",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "installs as unchanged"
+    }
+  ]
+}
