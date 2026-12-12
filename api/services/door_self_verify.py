@@ -1207,7 +1207,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
-        "mixed-scale", "state-stuck", "lookahead", "drawings-none", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
+        "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest",
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "scale-mixed")},
@@ -1518,7 +1518,7 @@ def quiet_signals(v: "Verdict") -> None:
     quiet = [f for f in v.findings if f.code == "never-fires" and f.sessions]
     if quiet:
         v.findings = [f for f in v.findings if f not in quiet]
-        v.facts = {**v.facts, "quiet": quiet[0].sentence}
+        v.facts = {**v.facts, "quiet": member_sentence(quiet[0])}
 
 
 def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
