@@ -88,6 +88,10 @@ _DRAWS = {
     "zone": (r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(|\bfill\s*\(|" + _T.format("fill|background")),
     "channel": r"\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(|\bplot\s*\(|" + _T.format("line|step"),
     "profile": r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(",
+    # (round 7) bar or background colouring: Pine `barcolor` / `bgcolor`, a JavaScript barColor line or a barcolor /
+    # background / candles output
+    "colour": (r"\bbarcolor\s*\(|\bbgcolor\s*\(|\bbarColor\s*:\s*true\b|"
+               + _T.format("barcolor|background|candles")),
     "line": (r"\bplot\s*\(|\bhline\s*\(|\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(|"
              + _T.format("line|step|area|hline")),
 }
@@ -226,6 +230,59 @@ _UP = re.compile(r"\b(?:up|long|pos)", re.I)
 _DOWN = re.compile(r"\b(?:down|dn|short|neg)", re.I)
 
 
+#: ⭐⭐ (2026-12-11, picture round 6) THE PICTURE'S OWN PARTS, CHECKED AGAINST THE SOURCE. `missing_parts` trusts the
+#: build's own `parts` list; the round-5 grades' commonest miss was a part the PICTURE shows (a fill between two lines, a
+#: value-area fill, labels, zones) that the build never drew and never listed. The plan (`read_parts`, read before the
+#: build) names each part's kind: a kind the source never draws is a finding for the one repair.
+def plan_missing_findings(source: Any, plan: Any, words: Any = "") -> List[str]:
+    """Each part the picture's plan shows whose kind the source never draws (a colour is never checked), in plain words,
+    unless the member's words leave it out ("without the labels")."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    text, said = str(source or ""), str(words or "")
+    out = []
+    for p in parts or []:
+        if not isinstance(p, Mapping):
+            continue
+        kind = p.get("kind")
+        rx = _DRAWS_RX.get(kind)
+        if rx is None or rx.search(text) or re.search(r"\b(?:without|no|skip|drop)\b[^.]{0,30}\b" + str(kind), said, re.I):
+            continue
+        out.append(f"the picture shows {p.get('part')} (a {kind}) and the script draws no {kind}: draw it")
+    return out[:4]
+
+
+#: ⭐⭐ (round 6) the kinds whose presence in the source settles them: a picture of only these parts, all drawn, and no
+#: other finding, needs no render-and-compare (`picture_review` skips it: "agreed"). A fill, a colour, a zone, a box, a
+#: label, a table or a profile can be present and still wrong (its colour switch, its extent, its place), so a picture
+#: showing one is compared.
+PRESENCE_SETTLES = frozenset({"line", "histogram", "marker", "segment", "channel", "band"})
+
+
+def plan_settled_by_presence(plan: Any) -> bool:
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    return bool(parts) and all(isinstance(p, Mapping) and p.get("kind") in PRESENCE_SETTLES for p in parts)
+
+
+#: (round 7) a colour CHOSEN per bar: a conditional whose branch is a colour (a hex string, a Pine `color.*`), a Pine
+#: gradient, or a colour value taken from a variable set by a condition
+_CHOSEN_COLOUR = re.compile(r"\?\s*(?:color\.\w+|['\"]?#[0-9a-fA-F]{3,8}\b)|"
+                            r"(?:color\.\w+|['\"]?#[0-9a-fA-F]{3,8}\b['\"]?)\s*\)?\s*:\s*(?:color\.\w+|['\"]?#)|"
+                            r"\bcolor\.from_gradient\s*\(", re.I)
+
+
+def switch_findings(source: Any, plan: Any) -> List[str]:
+    """⭐⭐ (round 7) a part the picture shows changing colour with the trend (`switches`) while the source never chooses a
+    colour per bar: drawn in one colour. In plain words for the one repair."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    text = str(source or "")
+    switching = [p for p in parts or [] if isinstance(p, Mapping) and p.get("switches")]
+    if not switching or not text or _CHOSEN_COLOUR.search(text):
+        return []
+    named = "; ".join(str(p.get("part")) for p in switching[:3])
+    return [f"the picture's {named} changes colour with the trend or its condition, and the script draws it in one "
+            f"colour: choose its colour on every bar (e.g. green while up, red while down)"]
+
+
 def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses."""
     bits = []
@@ -282,6 +339,17 @@ def _not_held_list() -> List[str]:
     return [o for o in out if o]
 
 
+#: ⭐⭐ (2026-12-11, picture round 7) TWO LOOKS THE R6 GRADES MISSED MOST, read with the parts: a part whose colour changes
+#: with the trend or a condition (a fill green above / red below, candles recoloured by state), and a stepped level drawn
+#: as separate flat segments (no vertical join where it changes). Each is then CHECKED against the build
+#: (`switch_findings`, `picture_compare.break_findings`), never only told to it.
+SWITCHES_SAID = ("true when this part's colour changes along the chart with the trend or a condition (green when up / "
+                 "above, red when down / below; candles or background recoloured by state)")
+BREAKS_SAID = ("true when this part is a stepped level drawn as separate flat segments, with a gap (no vertical line) "
+               "where its value changes")
+PLAN_FLAGS = ("switches", "breaks")
+
+
 def plan_tool() -> Dict[str, Any]:
     return {"name": PLAN_TOOL_NAME,
             "description": "List the parts of the indicator in the picture, before anything is built.",
@@ -290,7 +358,9 @@ def plan_tool() -> Dict[str, Any]:
                                  "parts": {"type": "array", "maxItems": PARTS_MAX, "items": {
                                      "type": "object", "additionalProperties": False, "required": ["part", "kind"],
                                      "properties": {"part": {"type": "string", "maxLength": PART_CHARS},
-                                                    "kind": {"type": "string", "enum": list(KINDS)}}}},
+                                                    "kind": {"type": "string", "enum": list(KINDS)},
+                                                    "switches": {"type": "boolean", "description": SWITCHES_SAID},
+                                                    "breaks": {"type": "boolean", "description": BREAKS_SAID}}}},
                                  "timeframes": {"type": "array", "maxItems": 3,
                                                 "items": {"type": "string", "maxLength": 12},
                                                 "description": "higher timeframes the picture's parts are read on "
@@ -310,7 +380,9 @@ PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, no
                "current value, the chart's watermark. A horizontal guide level at a fixed value (an oscillator's 70 / "
                "30 or zero line) is a `line`, not a segment; a label is text the indicator writes ON the chart at a "
                "bar, never a tag on the axis. In `timeframes` list any higher timeframe a part is drawn on (a legend or label "
-               "naming W, D, 4h, 1h, 'MTF' or 'HTF'); [] when none is shown.")
+               "naming W, D, 4h, 1h, 'MTF' or 'HTF'); [] when none is shown. Mark a part `switches` when its colour changes "
+               "with the trend or a condition, and `breaks` when it is a stepped level drawn as separate flat segments "
+               "with gaps where it changes.")
 
 
 def plan_ask() -> str:
@@ -366,7 +438,13 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
                if isinstance(t, str) and t.strip()][:3]
         trace["picture_plan"] = {"kinds": sorted({p["kind"] for p in parts}), "not_held": len(not_held),
                                  "timeframes": len(tfs)}
-        return {"parts": [{"part": p["part"], "kind": p["kind"]} for p in parts], "not_held": not_held,
+        flagged = {}
+        for raw in got.get("parts") or []:          # (round 7) the looks read with each part, kept by its words
+            if isinstance(raw, Mapping):
+                key = re.sub(r"\s+", " ", str(raw.get("part") or "")).strip()[:PART_CHARS]
+                flagged[key] = {f: True for f in PLAN_FLAGS if raw.get(f) is True}
+        return {"parts": [{"part": p["part"], "kind": p["kind"], **flagged.get(p["part"], {})} for p in parts],
+                "not_held": not_held,
                 "timeframes": tfs}
     except Exception as exc:                       # noqa: BLE001 -- the ordinary routes answer
         import logging
@@ -383,6 +461,12 @@ def needs_script(plan: Any) -> bool:
     return any(isinstance(p, Mapping) and p.get("kind") in SCRIPT_KINDS for p in parts or [])
 
 
+def _looks(part: Mapping[str, Any]) -> str:
+    """(round 7) a part's looks in the plan's words: its colour switches; it breaks into segments."""
+    return (", its colour switches per bar" if part.get("switches") else "") + (
+        ", separate flat segments with gaps where it changes" if part.get("breaks") else "")
+
+
 def plan_text(plan: Any) -> str:
     """The parts read off the picture, for the script lane's picture note ("" when there is no plan)."""
     parts = plan.get("parts") if isinstance(plan, Mapping) else None
@@ -390,7 +474,7 @@ def plan_text(plan: Any) -> str:
         return ""
     tfs = plan.get("timeframes") or []
     return (" THE PICTURE'S PARTS, read before this build (build each, core first, list them in `parts`, and add "
-            "nothing else): " + "; ".join(f"{p['part']} ({p['kind']})" for p in parts) + "."
+            "nothing else): " + "; ".join(f"{p['part']} ({p['kind']}{_looks(p)})" for p in parts) + "."
             + (f" Read on a higher timeframe in the picture: {', '.join(tfs)}." if tfs else ""))
 
 

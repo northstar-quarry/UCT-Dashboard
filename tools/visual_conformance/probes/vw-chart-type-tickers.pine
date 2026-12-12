@@ -1,0 +1,38 @@
+//@version=6
+indicator("UCTPROBE_VW_CHART_TYPE_TICKERS", overlay = false)
+// CHART-TYPE TICKERS (2026-12-11): what `request.security` answers over a non-standard chart-type ticker, the shapes
+// the census rows use (counts only: ticker.heikinashi(sym) 24 rows, ticker.renko(sym, style, param) 5, linebreak,
+// kagi, pointfigure 1 each; the timeframe mostly the chart's own). Ours, hand-written for the capture rig.
+// Capture on NYSE:RDDT 1D and AMEX:SPY 1D from the listing. Read every plot on every bar.
+//   H01-H04  heikin-ashi open / high / low / close, chart timeframe
+//   H05      heikin-ashi close, chart timeframe, lookahead_on
+//   H06-H09  heikin-ashi open / high / low / close, weekly ("W", a higher timeframe)
+//   R01-R02  renko "Traditional" box 5: close / open, chart timeframe
+//   R03-R04  renko "ATR" 14 (the ATR default length): close / open, chart timeframe
+//   R05      renko "Traditional" box 5 close, weekly
+//   R06      renko "ATR" 14 close, weekly
+//   L01      linebreak 3 close · K01 kagi 3 close · P01 point & figure ("hl", "Traditional", 1, 3) close
+//   A00/A01  bar_index and the chart's own close (controls)
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(close, "A01_close_CONTROL")
+ha = ticker.heikinashi(syminfo.tickerid)
+plot(request.security(ha, timeframe.period, open), "H01_ha_open")
+plot(request.security(ha, timeframe.period, high), "H02_ha_high")
+plot(request.security(ha, timeframe.period, low), "H03_ha_low")
+plot(request.security(ha, timeframe.period, close), "H04_ha_close")
+plot(request.security(ha, timeframe.period, close, lookahead = barmerge.lookahead_on), "H05_ha_close_lookahead_on")
+plot(request.security(ha, "W", open), "H06_ha_open_W")
+plot(request.security(ha, "W", high), "H07_ha_high_W")
+plot(request.security(ha, "W", low), "H08_ha_low_W")
+plot(request.security(ha, "W", close), "H09_ha_close_W")
+rt = ticker.renko(syminfo.tickerid, "Traditional", 5)
+ra = ticker.renko(syminfo.tickerid, "ATR", 14)
+plot(request.security(rt, timeframe.period, close), "R01_renko_trad5_close")
+plot(request.security(rt, timeframe.period, open), "R02_renko_trad5_open")
+plot(request.security(ra, timeframe.period, close), "R03_renko_atr14_close")
+plot(request.security(ra, timeframe.period, open), "R04_renko_atr14_open")
+plot(request.security(rt, "W", close), "R05_renko_trad5_close_W")
+plot(request.security(ra, "W", close), "R06_renko_atr14_close_W")
+plot(request.security(ticker.linebreak(syminfo.tickerid, 3), timeframe.period, close), "L01_linebreak3_close")
+plot(request.security(ticker.kagi(syminfo.tickerid, 3), timeframe.period, close), "K01_kagi3_close")
+plot(request.security(ticker.pointfigure(syminfo.tickerid, "hl", "Traditional", 1, 3), timeframe.period, close), "P01_pnf_close")

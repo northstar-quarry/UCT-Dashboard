@@ -79,6 +79,30 @@ function withheldOf(def) {
   return out.slice(0, 4)
 }
 
+// ⭐⭐ (2026-12-11, picture round 6) WHERE EACH DRAWING STANDS, for the picture door's render-and-compare
+// (`api/services/picture_compare.py`): the boxes, lines, labels and tables the host object program leaves on the chart
+// after the last bar, each with its family and its props in the bundle's own words (bar-index coordinates; a drawing
+// placed by `xloc.bar_time` is left out: the render places by bar), at most `max`. Asked for (`placed: <max>`), never
+// sent otherwise: the self-check's answer is unchanged.
+const PLACED_FAMILIES = ['label', 'line', 'box', 'table']
+
+/** The placed drawings `[{kind, props, cells?}]` (at most `max`), or null when they could not be computed. */
+export function placedOf(def, bars, { sym, tf }, max) {
+  try {
+    const host = hostObjectRun(def, bars, { tf, symbol: { ticker: sym }, newestBarIsForming: false })
+    if (!host || !host.run || !Array.isArray(host.run.live)) return null
+    const out = []
+    for (const o of host.run.live) {
+      if (out.length >= max) break
+      if (!o || !PLACED_FAMILIES.includes(o.family) || !o.props || o.props.xloc === 'bar_time') continue
+      out.push({ kind: o.family, props: { ...o.props }, ...(o.family === 'table' ? { cells: o.cells || [] } : {}) })
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
 /** The drawing facts of a Pine script the chart door draws on the host lane, or null. Never throws. */
 export function drawingsOf(source, bars, where = {}) {
   try {
@@ -109,13 +133,27 @@ export function drawingsOf(source, bars, where = {}) {
 
 const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
+/** Did the server send the other symbols' bars (`otherBars`)? */
+const isSupplied = (req) => !!(req && req.otherBars && typeof req.otherBars === 'object')
+
+/** ⭐⭐ (2026-12-11) THE SERVER'S SUPPLY, as the chart has it: the other symbols' bars (`otherBars`), and our store's
+ *  exchange for each (`exchanges`, what the chart reads from `/api/ticker-meta` through `useOtherSymbolExchanges`).
+ *  Without the exchange a bare `request.security("SPY", ...)` is refused `other-symbol:bare` (C29: a bare ticker is the
+ *  listing its witnessed exchange spelling reads), so no such Pine build was ever checked. */
+function supplyOf(req) {
+  if (!isSupplied(req)) return {}
+  const ex = req.exchanges && typeof req.exchanges === 'object' ? req.exchanges : {}
+  const exchangeOf = (k) => (typeof ex[k] === 'string' && ex[k] ? ex[k] : null)
+  return { otherBars: req.otherBars, exchangeOf }
+}
+
 /** A runtime-lane run's columns `{key: (number|null)[]}`, or a skip. The chart runs these from the symbol's listing
  *  (`historyFromListing`, as the oracle and the chart's runtime door do); `doorVerifyEntry.columnsOf` does not pass it
  *  (a host-lane run never needs it), and a carried-forward `var` then refuses `runtime:history-start`. */
-function runtimeColumnsOf(def, bars, { sym, tf }) {
+function runtimeColumnsOf(def, bars, { sym, tf }, supply = {}) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf, symbol: { ticker: sym }, events: true, historyFromListing: true })
+    out = computeHeadless(def, bars, { tf, symbol: { ticker: sym }, events: true, historyFromListing: true, ...supply })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -133,14 +171,19 @@ export function runtimeAnswer(req) {
     const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
     const def = pane && pane.ok === true ? pane.definition : null
     if (!def) return { ok: false, skip: 'pine-refused' }
+    // ⭐⭐ (2026-12-11) a runtime-lane script reading another symbol names the keys it needs, as the host lane's skip
+    // does (`suppliedAnswer`), and runs with the server's supply: without it every such script ran with no bars there
+    const keys = fetchableOtherSymbols(def)
+    if (keys.length && !isSupplied(req)) return { ok: false, skip: 'runtime:other-symbol-needs', needs: keys }
+    const supply = supplyOf(req)
     const t0 = Date.now()
-    const full = runtimeColumnsOf(def, bars, where)
+    const full = runtimeColumnsOf(def, bars, where, supply)
     if (full.skip) return { ok: false, skip: `runtime:${full.skip}`, why: full.why, runtimeError: full.skip === 'compute-threw' }
     const ms = Date.now() - t0
     const cut = Number.isInteger(req.cut) && req.cut > 0 ? req.cut : 0
     let prefix = null
     if (cut && bars.length > 2 * cut && ms <= (Number.isFinite(req.rerunMs) ? req.rerunMs : 500)) {
-      const p = runtimeColumnsOf(def, bars.slice(0, bars.length - cut), where)
+      const p = runtimeColumnsOf(def, bars.slice(0, bars.length - cut), where, supply)
       prefix = p.skip ? null : p.columns
     }
     return { ok: true, lane: 'runtime', meta: metaOf(def), columns: full.columns, prefix, ms,
@@ -179,10 +222,10 @@ function definitionOf(req, where) {
   return req.lane === 'pine' ? pineDefinition(req.source) : { skip: 'unknown-lane' }
 }
 
-function suppliedColumns(def, bars, where, otherBars) {
+function suppliedColumns(def, bars, where, req) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf: where.tf, symbol: { ticker: where.sym }, events: true, otherBars })
+    out = computeHeadless(def, bars, { tf: where.tf, symbol: { ticker: where.sym }, events: true, ...supplyOf(req) })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -200,11 +243,15 @@ export function suppliedAnswer(req, out) {
     if (!built || !built.definition) return null
     const keys = fetchableOtherSymbols(built.definition)
     if (!keys.length) return null
-    if (!req.otherBars || typeof req.otherBars !== 'object') return { ...out, needs: keys }
+    if (!isSupplied(req)) return { ...out, needs: keys }
     const bars = Array.isArray(req.bars) ? req.bars : []
-    const full = suppliedColumns(built.definition, bars, where, req.otherBars)
+    const full = suppliedColumns(built.definition, bars, where, req)
     if (full.skip) return { ok: false, skip: `supplied:${full.skip}`, why: full.why }
-    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys }
+    // ⭐⭐ (2026-12-11, gallery market-direction-ftd) the supplied run keeps a Pine script's drawing facts, as a chart-only
+    // run does (`answer`): the chart door's "is not drawn" disclosures were never read on a data-fed build
+    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where) : undefined
+    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys,
+      ...(drawings !== undefined ? { drawings } : {}) }
   } catch {
     return null
   }
@@ -248,7 +295,14 @@ export function answer(req) {
     if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
     const bars = Array.isArray(req.bars) ? req.bars : []
     const where = { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D' }
-    return { ...out, drawings: drawingsOf(req.source, bars, where) }
+    const drawings = drawingsOf(req.source, bars, where)
+    const max = Number.isInteger(req.placed) && req.placed > 0 ? Math.min(req.placed, 1000) : 0
+    if (max && drawings && drawings.ops > 0) {
+      const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
+      const def = pane && pane.ok === true ? pane.definition : null
+      drawings.placed = def ? placedOf(def, bars, where, max) : null
+    }
+    return { ...out, drawings }
   } catch {
     return out
   }

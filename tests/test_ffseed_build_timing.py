@@ -134,7 +134,7 @@ def test_the_sweep_asks_before_each_request(monkeypatch):
     monkeypatch.setattr(history_prewarm, "_market_last_sealed", lambda cli, tf: "2026-11-18")
     monkeypatch.setattr(history_prewarm, "_wait_for_seed_build", lambda **kw: calls.append(kw) or 0.0)
     monkeypatch.setattr(history_prewarm, "_PACE", 0.0)
-    monkeypatch.setattr(history_prewarm, "_svc_headers", lambda: {})
+    monkeypatch.setattr(history_prewarm, "_svc_headers", lambda: {"X-Chart-Edge-Token": "t"})
 
     class _R:
         status_code = 200
@@ -169,7 +169,7 @@ def _sweep(monkeypatch, waits, boundaries):
     w = iter(waits)
     monkeypatch.setattr(history_prewarm, "_wait_for_seed_build", lambda **kw: next(w))
     monkeypatch.setattr(history_prewarm, "_PACE", 0.0)
-    monkeypatch.setattr(history_prewarm, "_svc_headers", lambda: {})
+    monkeypatch.setattr(history_prewarm, "_svc_headers", lambda: {"X-Chart-Edge-Token": "t"})
 
     class _R:
         status_code = 200

@@ -267,23 +267,51 @@ def test_a_company_with_nothing_is_asked_again_tomorrow_then_less_often(disk, mo
     assert store.get(ep._NONE, "NIL")[2] == 2 * 86400
 
 
+def test_a_record_the_pack_cannot_show_is_rebuilt(disk):
+    """Built before the repeat repair, USB's record stayed held out until its next scheduled rebuild."""
+    rep = [q(2026, 3, 1.9, 6863e6), q(2026, 2, 2.63, 6863e6)]
+    _age("JUST", 0.2, quarters=rep)
+    _age("USB", 1, quarters=rep)
+    _age("OK", 1)
+    assert ep._due("JUST", TODAY) is None                    # just built: not again at once
+    assert ep._due("USB", TODAY) == 1.5
+    assert ep._due("OK", TODAY) is None                      # control: a sound record of the same age is not
+
+
 # ── the companies ───────────────────────────────────────────────────────────
 def _listing(n, extra=()):
     return [{"ticker": f"C{i}", "type": "CS"} for i in range(n)] + list(extra)
 
 
 def test_the_universe_is_companies_only(disk):
-    got = ep.universe(lambda m: _listing(3, [{"ticker": "SPY", "type": "ETF"}, {"ticker": "WRBpF", "type": "PFD"},
+    got = ep._listing(lambda m: _listing(3, [{"ticker": "SPY", "type": "ETF"}, {"ticker": "WRBpF", "type": "PFD"},
                                              {"ticker": "TSM", "type": "ADRC"}]))
     assert got == ["C0", "C1", "C2", "TSM"]
 
 
+def test_a_share_class_is_listed_by_the_symbol_the_table_asks_for(disk):
+    """2026-12-11: BRK.B, BF.B, AKO.A were packed under the vendor's dot; the table asks for BRK-B."""
+    assert ep._listing(lambda m: [{"ticker": "BRK.B", "type": "CS"}, {"ticker": "BF.A", "type": "CS"}]) == ["BF-A", "BRK-B"]
+
+
+def test_the_universe_adds_the_companies_the_app_names(disk, monkeypatch):
+    """2026-12-11: AES, AVB, EQR were in no night's list, so every open of them waited on the server."""
+    monkeypatch.setattr(ep, "_named", lambda: {"AES", "C1"})
+    assert ep.universe(lambda m: _listing(2)) == ["AES", "C0", "C1"]
+
+
+def test_the_named_companies_use_app_symbols(monkeypatch):
+    monkeypatch.setattr(ep, "_first", lambda: {"BRK.B"})
+    named = ep._named()
+    assert {"AAPL", "BRK-B"} <= named and not any("." in s for s in named)
+
+
 def test_a_cut_listing_never_drops_companies(disk, monkeypatch):
-    ep.universe(lambda m: _listing(100))
+    ep._listing(lambda m: _listing(100))
     monkeypatch.setattr(ep, "_UNIVERSE_DAYS", -1)              # the held list has aged out
-    assert len(ep.universe(lambda m: _listing(40))) == 100
-    assert len(ep.universe(lambda m: None)) == 100
-    assert len(ep.universe(lambda m: _listing(98))) == 98      # control: real delistings do land
+    assert len(ep._listing(lambda m: _listing(40))) == 100
+    assert len(ep._listing(lambda m: None)) == 100
+    assert len(ep._listing(lambda m: _listing(98))) == 98      # control: real delistings do land
 
 
 # ── serving ─────────────────────────────────────────────────────────────────
@@ -349,18 +377,22 @@ def test_the_night_reports_coverage_of_what_it_published(disk, monkeypatch):
     from api.services import earnings_coverage as ec
     store.put(ei._KIND, "AAA", rec(), 1e6)
     store.put(ei._KIND, "BBB", rec("BBB", quarters=[q(2026, 3, None, None)]), 1e6)
-    monkeypatch.setattr(ep, "universe", lambda: ["AAA", "BBB", "CCC"])
+    store.put(ei._KIND, "ADDED", rec("ADDED"), 1e6)
+    # ADDED and FUND are named by the app, not the vendor: ADDED has a record and counts; FUND has none and is no gap.
+    monkeypatch.setattr(ep, "universe", lambda: ["AAA", "ADDED", "BBB", "CCC", "FUND"])
+    monkeypatch.setattr(ep, "_listing", lambda: ["AAA", "BBB", "CCC"])
     monkeypatch.setattr(ep, "refresh_records", lambda syms: {"built": 0, "left": 0})
     monkeypatch.setattr(ep, "publish", lambda b: {"companies": b["companies"] if "companies" in b else 1, "version": "v"})
     seen = {}
     monkeypatch.setattr(ec, "report", lambda syms, shown, bad: seen.update(syms=syms, shown=set(shown), bad=set(bad)) or {})
     ep.run_night()
-    assert seen == {"syms": ["AAA", "BBB", "CCC"], "shown": {"AAA"}, "bad": {"BBB"}}
+    assert seen == {"syms": ["AAA", "ADDED", "BBB", "CCC"], "shown": {"AAA", "ADDED"}, "bad": {"BBB"}}
 
 
 def test_a_failed_report_never_stops_the_pack(disk, monkeypatch):
     from api.services import earnings_coverage as ec
     monkeypatch.setattr(ep, "universe", lambda: [])
+    monkeypatch.setattr(ep, "_listing", lambda: [])
     monkeypatch.setattr(ep, "refresh_records", lambda syms: {"built": 0, "left": 0})
     monkeypatch.setattr(ep, "publish", lambda b: {"companies": 0, "version": "v"})
     monkeypatch.setattr(ec, "report", lambda *a: 1 / 0)

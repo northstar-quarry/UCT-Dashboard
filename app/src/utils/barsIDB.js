@@ -1069,7 +1069,19 @@ export const KEY_WALK_PIECE = 250
  *  manifests' network latency, and a walk is ~190 transactions): it counts every key by its trailing `_` segment. */
 let _keyWalk = null
 
-/** The key counts of one walk: '' -> every key, '_<last segment>' -> the keys whose last `_` segment it is. */
+// ⛔ (2026-12-11, a pan profiled with heap sampling on production 2c5814b652: 229 ms and 178 ms frames billed to this walk's
+// onsuccess, 185 ms self in `_countOf` and 664 MB of garbage in ONE pan) ONLY PRESENCE-SHAPED SEGMENTS ARE COUNTED. The lake's
+// history keys (`RAMP_1@hist#000058332.mxfkhz…`) have a trailing segment unique per piece, so the Map held one entry per
+// history piece and every caller's `_countOf` looped over all of them, a Map-iterator entry each. A presence segment is
+// `_` and 1-8 letters or digits (`_D`, `_5`, `_60`, `_xD`); any other key counts toward the total only, and is never
+// sliced. Each suffix's total is computed once per walk and shared by every caller (`memo`).
+const PRESENCE_SEG = /^_[A-Za-z0-9]{1,8}$/
+let _countOfComputes = 0
+let _lastWalkSegments = null
+/** (tests) the segments the last walk counted, and how many suffix totals were computed since the module loaded */
+export function __keyWalkForTests() { return { segments: _lastWalkSegments ? [..._lastWalkSegments.keys()] : null, computes: _countOfComputes } }
+
+/** The key counts of one walk: '' -> every key, '_<segment>' -> the keys whose last `_` segment it is (presence-shaped only). */
 async function _walkKeyCounts(db) {
   const counts = new Map()
   let total = 0
@@ -1085,9 +1097,12 @@ async function _walkKeyCounts(db) {
       total++
       const s = String(k)
       const i = s.lastIndexOf('_')
-      if (i >= 0) { const seg = s.slice(i); counts.set(seg, (counts.get(seg) || 0) + 1) }
+      const len = s.length - i
+      if (i < 0 || len < 2 || len > 9) continue   // no segment, or too long to be a presence one: never sliced
+      const seg = s.slice(i)
+      if (PRESENCE_SEG.test(seg)) counts.set(seg, (counts.get(seg) || 0) + 1)
     }
-    if (piece.length < KEY_WALK_PIECE) { counts.set('', total); return counts }
+    if (piece.length < KEY_WALK_PIECE) { counts.set('', total); _lastWalkSegments = counts; return { counts, memo: new Map() } }
     after = piece[piece.length - 1]
     await new Promise((r) => setTimeout(r, 0))
   }
@@ -1095,14 +1110,16 @@ async function _walkKeyCounts(db) {
 
 /** The keys ending in `suffix`, from a walk's counts: every trailing segment that ends in it (exact for a suffix with no `_`
  *  past its first character, every presence suffix: '_D', '_5'). */
-function _countOf(counts, suffix) {
+function _countOf(walk, suffix) {
+  const { counts, memo } = walk
   if (!suffix) return counts.get('') || 0
-  if (suffix.indexOf('_', 1) < 0) {
-    let n = 0
-    for (const [seg, c] of counts) if (seg && seg.endsWith(suffix)) n += c
-    return n
-  }
-  return null
+  if (suffix.indexOf('_', 1) >= 0) return null
+  if (memo.has(suffix)) return memo.get(suffix)
+  _countOfComputes++
+  let n = 0
+  for (const [seg, c] of counts) if (seg && seg.endsWith(suffix)) n += c
+  memo.set(suffix, n)
+  return n
 }
 
 export async function idbCountKeys(suffix = '') {
@@ -1111,8 +1128,8 @@ export async function idbCountKeys(suffix = '') {
   if (!_keyWalk) _keyWalk = _walkKeyCounts(db).finally(() => { _keyWalk = null })
   // A failed walk REJECTS instead of counting 0. "Could not read" is not "empty": a 0 here told every
   // pack sharing the walk to re-download the universe. _packDataPresent's catch reads it as unverified.
-  const counts = await _keyWalk
-  const n = _countOf(counts, suffix)
+  const walk = await _keyWalk
+  const n = _countOf(walk, suffix)
   // (a suffix with a `_` inside it: no trailing segment holds it whole. No caller asks one: fail like an unread walk)
   if (n == null) throw new Error(`idbCountKeys: suffix ${suffix} has a '_' past its start`)
   return n

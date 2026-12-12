@@ -79,7 +79,7 @@ import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
-import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount } from '../../components/chart/barTime'
+import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -203,6 +203,9 @@ export function viewKeyFor(sym, tf, { showExtended = false, window = null } = {}
  * @param {() => boolean} [o.extended]  the view's session (utils/viewSession, the one owner)
  * @param {() => number} [o.now]
  * @param {(fn:Function, ms:number) => any} [o.setTimer]
+ * @param {(fn:Function, ms:number) => any} [o.setTrimTimer]  the neighbour trim's one-shot (createNeighborHold `trimPass`);
+ *   default `setTimer`. Its own hook, so a caller counting the tail's timers counts them alone (prefetch.tailCurrent M2a)
+ * @param {(h:any) => void} [o.clearTrimTimer]  its clear; default `clearTimer`
  */
 // ⚡ A SHORT STORED INTRADAY SERIES IS NOT WARM (#1314, ported from utils/prefetchBars.js
 // `_shortIntraday`). Measured on production: 34 of 40 hourly charts first drew with fewer than 200
@@ -358,6 +361,15 @@ export const NEIGHBOR_KEEP_AHEAD = 30
  * (clear, or a `set` with no keep) gives its share back at their next `set`.
  */
 export const NEIGHBOR_KEEP_TOTAL = 60
+/** (2026-12-11) The views' worth of newest rows a pinned row that is not about to be shown keeps (createNeighborHold `set`):
+ *  newest rows enough that its view DRAWS twice the page's widest view (`_rawRowsForView`: a regular-hours view of a key
+ *  with extended rows draws ~41% of them), so a press onto it is never short of its view. */
+export const NEIGHBOR_TRIM_VIEWS = 2
+/** (2026-12-11, review of #4776) ...and only a row out of the hold's `deep` rows for this many selection changes (two rows
+ *  past them, one row a press; a caller that names no selection counts each `set`) ... */
+export const NEIGHBOR_TRIM_MOVES = 2
+/** ...and for this long: arrowing back and forth at the deep rows' edge never trims and re-deepens a row in turn. */
+export const NEIGHBOR_TRIM_AFTER_MS = 5000
 /** Does the entry hold rows (closed or the developing one)? What a kept row must hold to be pinned (see above). */
 const _holdsRows = (s) => !!s && (s.bars.length > 0 || !!s.developing)
 /** (review of fb6fed4328, MEDIUM-1) THE SERVER'S WRITE LAG. A tail answer that lands exactly ONE bucket behind within
@@ -476,6 +488,8 @@ export function createPrefetch(o = {}) {
   const steady = o.steady ?? o.now ?? steadyNow
   const setTimer = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = o.clearTimer ?? ((h) => clearTimeout(h))
+  const setTrimTimer = o.setTrimTimer ?? setTimer
+  const clearTrimTimer = o.clearTrimTimer ?? clearTimer
   const deepNeighbors = o.deepNeighbors ?? deepNeighborsEnabled
   const visible = o.visible ?? isAppVisible
   const inSession = o.inSession ?? (() => inRegularSession(now()))
@@ -541,6 +555,7 @@ export function createPrefetch(o = {}) {
     return at != null && steady() - at < SHORT_FULL_TTL_MS ? 0 : full
   }
   let typed = null   // { key, ctl, kept }
+  let typedGen = 0   // (review of #4848, L1) bumped by every new typed slot: a deferred tell scheduled under an older one is superseded
 
   // The session of a call: the PANE's own extended setting when the caller passes it
   // (`showExtended`, the handoff of one chart widget); else the view-global fallback (list
@@ -1391,6 +1406,26 @@ export function createPrefetch(o = {}) {
     if (S().network?.answered?.(key)) return true
     return isIntradayTf(parseKey(key)?.tf)
   }
+  /** Does a view of parsed key `p` (`ext`: the extended session's) draw only the key's regular-session rows (`_viewRows`)? */
+  function _rthView(p, ext) {
+    return !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+  }
+  /**
+   * ⭐ (2026-12-11, the paired ABBA of #4776: B's clicks onto trimmed rows went down the prepare and waited 50-220 ms on a lake
+   * join, `gate=route:prepare wait=join:N`) HOW MANY OF THE NEWEST RAW ROWS OF `s` A VIEW NEEDS TO DRAW `want` OF THEM: the
+   * neighbour trim's count (createNeighborHold `trimPass`). A regular-hours view of a key holding extended rows (5m / 15m,
+   * and the 1h 'session' grid's pre- and post-market clock hours: ~41% drawn) drew ~490 of 1,200 raw rows kept for a
+   * 600-row view, so the switch's own count (`_viewRows`, useSymbolHandoff paintsWholeNow `rows >= need`) read the row SHORT,
+   * the trimmed key's lake depth read due again, and the switch waited for the join. Counted by the one walk `_viewRows`
+   * counts with (barTime.rthWalk). ⭐ (follow-up of #4776, L1) ALWAYS BY THE REGULAR-HOURS RULE, whatever session the hold's
+   * charts show: those rows are a SUPERSET of what an extended view needs for the same count, so a member who turns extended
+   * hours off after a trim never lands on a short row. A key no regular-hours view reads (the extended '60e' grid): `want`.
+   */
+  function _rawRowsForView(s, key, want) {
+    if (!s || !(want > 0)) return want
+    if (!_rthView(parseKey(key), false)) return want
+    return rthWalk(s.bars, s.developing, want).raw
+  }
   /**
    * ⭐ (2026-11-26, review of #2871) THE ROWS THE VIEW DRAWS. A regular-hours view of an intraday key both sessions share
    * (1/5/15/30: `parseKey().session` null) draws only its regular-session rows (barTime.isRthBar, the chart's own test):
@@ -1407,7 +1442,7 @@ export function createPrefetch(o = {}) {
     // (chartDerived.sessionBarsOf -> barTime.keepRthBars), and this count is the same rule (barTime.rthRowCount). The
     // `rth` key (1h) was counted whole, so a copy of pre-market rows read as rows the view would draw.
     // (2026-12-10: a dated window too. Its rows are the whole day's, and counted whole a view 40% drawn read as covered)
-    const rthView = !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+    const rthView = _rthView(p, ext)
     if (!rthView) return all
     // ...unless it holds what a read for this many rows asks (coverRows windowReadRows): an ordinary jump's first page draws
     // about 468 of the 600 the switch names, and going back to it would read it again for nothing
@@ -2242,22 +2277,31 @@ export function createPrefetch(o = {}) {
    * prepare stands for TYPED_REASK_MS, then the same name is prepared again.
    */
   const typedDaily = new Map()    // tf -> { key, ctl, p, doneAt }
-  function prepareTypedDaily(sym, tf, { cover = 0, showExtended } = {}) {
+  function prepareTypedDaily(sym, tf, { cover = 0, showExtended, originGate = null } = {}) {
     const t = String(tf)
     if (!['D', 'W', 'M'].includes(t) || !sym || !_isSym(String(sym))) return null
     const T = String(sym).trim().toUpperCase()
     const key = keyFor(T, t, { showExtended })
     if (!key) return null
     const slot = typedDaily.get(t)
-    if (slot && slot.key === key && (slot.doneAt == null || steady() - slot.doneAt < TYPED_REASK_MS)) return slot.p
+    // (2026-12-11) ...the same prepare, unless it waits on ANOTHER text's origin gate (`originGate`, warmTypedSymbol)
+    const sameGate = slot && (slot.passed || slot.gate === originGate)
+    if (slot && slot.key === key && sameGate && (slot.doneAt == null || steady() - slot.doneAt < TYPED_REASK_MS)) return slot.p
     if (slot && slot.doneAt == null) slot.ctl.abort()
     const ctl = new AbortController()
-    const mine = { key, ctl, p: null, doneAt: null }
+    const mine = { key, ctl, p: null, doneAt: null, gate: originGate, passed: !originGate }
     typedDaily.set(t, mine)
     const gone = () => typedDaily.get(t) !== mine
     mine.p = (async () => {
       if (!(await _typedIsTicker(T, gone))) return gone() ? 'superseded' : 'unknown'
       if (gone()) return 'superseded'
+      if (originGate) {
+        const ok = await originGate
+        if (gone()) return 'superseded'
+        // the text moved on: nothing was asked, and the slot is free for the next text's prepare
+        if (ok !== true) { typedDaily.delete(t); return 'held' }
+        mine.passed = true
+      }
       return await _prepareDailyForDisplay(T, t, { signal: ctl.signal, showExtended, cover, typedAhead: true })
     })().catch(() => 'error').finally(() => { mine.doneAt = steady() })
     return mine.p
@@ -2385,7 +2429,14 @@ export function createPrefetch(o = {}) {
   function recheckTail(sym, tf, { showExtended, viewWindow = null, signal = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return Promise.resolve(null)
-    return Promise.resolve().then(() => S().network?.fetchOnce?.(key, { priority: 'visible', session: session(showExtended), signal, newest: true })).catch(() => null)
+    // TERM-033: a failed ask is logged with its cause and resolves null. Its answer is never read (the switch's own rule
+    // decides at its next look, and the hang guard stands), so the null only ends the wait: it never says "no newer bar".
+    // An ABORT is not a failure (a member switching fast aborts these routinely): null, and nothing logged.
+    return Promise.resolve().then(() => S().network?.fetchOnce?.(key, { priority: 'visible', session: session(showExtended), signal, newest: true })).catch((e) => {
+      if (e?.name === 'AbortError' || signal?.aborted) return null
+      try { console.warn(`[bars] recheckTail ${key}: the tail could not be asked again (${e?.message || 'error'}); the switch keeps its own rule`) } catch { /* diagnostics only */ }
+      return null
+    })
   }
   /**
    * Does the name trade in EVERY bar: are all the ACTIVE_BARS buckets before `missing` (a bucket's start, unix s) held? Only
@@ -2834,6 +2885,39 @@ export function createPrefetch(o = {}) {
       armLive()
     }
     const dropDeep = () => { for (const [k, c] of [...deepCtl]) if (!held.has(k)) { deepCtl.delete(k); c.abort() } }
+    // (2026-12-11) THE TRIM OF THE ROWS NOT ABOUT TO BE SHOWN, WITH HYSTERESIS. Every intraday row this hold pins (held or
+    // kept) that is not one of its `deep` rows (the first ahead, the first behind, the urgent next: the rows a press lands
+    // on) keeps its newest NEIGHBOR_TRIM_VIEWS x the page's widest view (registry.trimView: never one a chart or a hidden
+    // layer reads), but only once it has stayed OUT of the deep rows for NEIGHBOR_TRIM_MOVES selection changes (two rows
+    // past them, one row a press) AND NEIGHBOR_TRIM_AFTER_MS. Arrowing back and forth at the deep rows' edge re-enters them
+    // before either holds, so nothing there is trimmed and deepened again in turn (lake loads, allocation, GC). Still never
+    // SHORT of a view: a press onto a trimmed row paints at once, and its deep history joins from the lake left of the view
+    // (network.lakePending reads it due again), as for any row the hold did not deepen.
+    let trimDeep = new Set()
+    const outOfDeep = new Map()   // key -> { since: steady(), moves }: how long, and over how many selection changes, it has been out
+    let trimTimer = null
+    const stopTrim = () => { if (trimTimer != null) { clearTrimTimer(trimTimer); trimTimer = null } }
+    function trimPass(moved = false) {
+      stopTrim()
+      const st = S()
+      const rows = new Set([...held.keys(), ...kept.keys()])
+      for (const k of [...outOfDeep.keys()]) if (!rows.has(k) || trimDeep.has(k)) outOfDeep.delete(k)
+      let wait = Infinity
+      for (const k of rows) {
+        if (trimDeep.has(k)) continue
+        const p = parseKey(k)
+        if (!p || p.window || !isIntradayTf(p.tf)) continue
+        let o = outOfDeep.get(k)
+        if (!o) { o = { since: steady(), moves: 0 }; outOfDeep.set(k, o) } else if (moved) o.moves++
+        if (o.moves < NEIGHBOR_TRIM_MOVES) continue
+        const left = NEIGHBOR_TRIM_AFTER_MS - (steady() - o.since)
+        if (left > 0) { wait = Math.min(wait, left); continue }
+        // (2026-12-11, the paired ABBA) the rows the VIEW draws, never raw rows: `_rawRowsForView`
+        const want = NEIGHBOR_TRIM_VIEWS * Math.max(COVER_ROWS, pageViewNeed(p.tf) || 0)
+        try { st.registry.trimView?.(k, _rawRowsForView(st.peek(k), k, want)) } catch { /* an optimisation */ }
+      }
+      if (wait !== Infinity) trimTimer = setTrimTimer(() => { trimTimer = null; trimPass(false) }, wait)
+    }
     const stopDeep = () => {
       deepGen++
       if (deepTimer != null) { clearTimer(deepTimer); deepTimer = null }
@@ -3058,6 +3142,12 @@ export function createPrefetch(o = {}) {
           selSeen = true
           lastSel = selected
         }
+        // ⭐ (2026-12-11, the heap rig, 126 switches on a 4-chart board: the registry held ~1.2M bars, ALL pinned, 687k of them
+        // this hold's rows and 196k its kept rows: the rows the member had arrowed past stayed in the window as deep as their
+        // chart had made them) A ROW NOT ABOUT TO BE SHOWN KEEPS ITS VIEW, NOT ITS DEPTH: see `trimPass`.
+        trimDeep = new Set()
+        for (const sym of deep || []) { const k = keyFor(sym, tf, kOpts); if (k) trimDeep.add(k) }
+        trimPass(selected === undefined || selChanged)
         // the rows kept current across a boundary (intraday, held by this hold): asked now if behind, then at each boundary
         tail = []
         tailExt = showExtended
@@ -3101,6 +3191,8 @@ export function createPrefetch(o = {}) {
         deepTimer = setTimer(() => { deepTimer = null; deepen(next, gen, waited.size ? waited : null).catch(() => {}) }, NEIGHBOR_DEEP_MS)
       },
       clear() {
+        stopTrim()
+        outOfDeep.clear()
         stopDeep()
         stopTail()
         stopLag()
@@ -3283,7 +3375,16 @@ export function createPrefetch(o = {}) {
    *  (prefetchBarOnIntent), with the same budget (serverWarm: near-first, at most ACTIVE_MAX_NEAR requests at once,
    *  nothing for a timeframe no chart draws server columns at, nothing cached or in flight twice, a struggling server
    *  left alone). Never for a prefix: only where this warm itself tells its own timeframe. */
-  function _tellTyped(T, tf, alsoTfs) {
+  function _tellTyped(T, tf, alsoTfs, originGate = null) {
+    // (2026-12-11) the companions are origin asks: they wait for the text to hold (`originGate`, below)
+    // ⛔ (review of #4848, L1) ...and only while the typed slot that scheduled them is still the live one: a newer warm (an
+    // arrow-highlighted row told under its own open gate) supersedes it, and its own tell is the one that goes
+    if (originGate) {
+      // (a slot that FINISHED, its answer from the cache, has not been superseded: only a newer slot's start counts)
+      const gen = typedGen
+      Promise.resolve(originGate).then((ok) => { if (ok === true && typedGen === gen) _tellTyped(T, tf, alsoTfs) }, () => {})
+      return
+    }
     // `typed`: a companion queue drops an earlier typed text's asks (lib/symbolResourceWarm.js, F6)
     tellSymbolWarmers([T], tf, { priority: true, typed: true })
     const own = String(tf)
@@ -3331,7 +3432,7 @@ export function createPrefetch(o = {}) {
    *  it never queues behind background work), then joined: the lake's depth for intraday, the deep sealed history for
    *  D/W/M. At most LINKED_TYPED_MAX keys; `signal` is the typed warm's own (a newer text aborts it, Enter keeps it). */
   let _linkedCtl = null   // the newest text's linked fetches (B2, review of #2934)
-  function _fetchLinked(T, tf, alsoTfs, warmSignal, cover = 0) {
+  function _fetchLinked(T, tf, alsoTfs, warmSignal, cover = 0, originGate = null) {
     // ⛔ (review of #2934, B2) EVERY TEXT'S LINKED FETCHES ARE CANCELLED BY THE NEXT TEXT'S. They run under one controller
     // per call, aborted by the next call, and by the typed warm's own signal when it has one. A warm that asked nothing
     // (its key already held) has no signal, and a warm that finished drops its controller, so without this a held
@@ -3382,6 +3483,9 @@ export function createPrefetch(o = {}) {
         if (signal?.aborted) return
         if (date) { _joinDeepDate(k, { priority: 'visible', cover, signal }).catch(() => {}); return }
         _primeFrame(k, _linkedFrame(T, k, [tf, ...alsoTfs]), signal)
+        // (2026-12-11) the origin's rows once the text held (`originGate`); the edge's pieces above go at once
+        if (originGate && (await originGate) !== true) return
+        if (signal?.aborted) return
         const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
         if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
@@ -3389,7 +3493,7 @@ export function createPrefetch(o = {}) {
     return n
   }
 
-  function _warmTypedIntraday(sym, tf, alsoTfs, cover = 0, viewWindow = null, showExtended = undefined) {
+  function _warmTypedIntraday(sym, tf, alsoTfs, cover = 0, viewWindow = null, showExtended = undefined, originGate = null) {
     if (!_isSym(String(sym))) return null
     const T = String(sym).trim().toUpperCase()
     // ⭐ (review of #2947, speed follow-up) A CHART AT A DATE WARMS THE WINDOW IT WILL READ: the typed ticker's window
@@ -3398,7 +3502,7 @@ export function createPrefetch(o = {}) {
     const key = keyFor(T, tf, viewWindow ? { window: viewWindow, showExtended } : {})
     const p = key ? parseKey(key) : null
     if (!p || !isIntradayTf(p.tf) || (p.window && !viewWindow)) return null
-    if (p.window) return _warmTypedWindow(T, tf, key, alsoTfs, viewWindow, showExtended)
+    if (p.window) return _warmTypedWindow(T, tf, key, alsoTfs, viewWindow, showExtended, originGate)
     if (typed && typed.key !== key) {
       if (!typed.kept) typed.ctl.abort()
       typed = null
@@ -3423,13 +3527,19 @@ export function createPrefetch(o = {}) {
     if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && (!closedBehind(held) || _justAnswered(key))) {
       if (S().lakePending?.(key)) _joinLake(key, null, ownFrame)
       _joinLinked(T, tf, alsoTfs)
-      _fetchLinked(T, tf, alsoTfs, null, cover)
+      _fetchLinked(T, tf, alsoTfs, null, cover, originGate)
       return null
     }
-    if (typed && typed.key === key) return null
+    if (typed && typed.key === key) {
+      if (typed.passed || typed.gate === originGate) return null
+      // (2026-12-11) the same key, waiting on ANOTHER text's origin gate (typed through and back): this text's warm replaces it
+      if (!typed.kept) typed.ctl.abort()
+      typed = null
+    }
     const ctl = new AbortController()
-    const mine = { key, ctl, kept: false }
+    const mine = { key, ctl, kept: false, gate: originGate, passed: !originGate }
     typed = mine
+    typedGen++
     return (async () => {
       // ⛔ NEVER WAIT ON THE CACHE HERE (production 2026-11-17, a profile ingesting the daily pack, its
       // IndexedDB busy): the daily and intraday reads outlasted the member's pause, the warm never
@@ -3444,7 +3554,7 @@ export function createPrefetch(o = {}) {
       // vouch for it. They stay the authorities for text the universe does not hold (an ETF or a name outside it).
       const known = isKnownTicker(T)
       // (2026-12-10) ...and so are its linked charts' keys: their rows do not wait on this chart's cache read below
-      if (known === true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
+      if (known === true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover, originGate)
       if (known !== true && (known === false || !packIngesting())) {
         const d = await _raced(_hydrate(keyFor(T, 'D')), INTENT_HYDRATE_RACE_MS)
         if (typed !== mine) return 'superseded'
@@ -3459,9 +3569,9 @@ export function createPrefetch(o = {}) {
       }
       const s0 = (await _raced(_hydrate(key), INTENT_HYDRATE_RACE_MS)) ?? S().peek(key)
       if (typed !== mine) return 'superseded'
-      _tellTyped(T, tf, alsoTfs)
+      _tellTyped(T, tf, alsoTfs, originGate)
       _joinLinked(T, tf, alsoTfs)
-      if (known !== true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
+      if (known !== true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover, originGate)
       const behind = closedBehind(s0)
       // ⭐ (2026-11-26, the owner's cold typed Enter) A local copy that paints answers from memory ONLY when it covers the
       // view (COVER_ROWS: the switch then paints it at once and the depth joins behind the view). The device's copy of a
@@ -3469,6 +3579,21 @@ export function createPrefetch(o = {}) {
       // after Enter (owner board: 51-110 ms, the newest lake piece landing late), so a short copy is now asked from the
       // server too, here, like a ticker with no copy at all: by Enter its answer covers the view and the switch paints it.
       if (!behind && _localPaints(s0, fetchTf(String(tf))) && _viewRows(s0, key, extOf(undefined)) >= COVER_ROWS) { _joinLake(key, null, ownFrame); return 'cache' }
+      // ⭐ (2026-12-12, the 1m typed misses of the 12-11 sweep: 10 of 38 switched the normal way, the typed name not on the
+      // layers by Enter) ITS FRAME'S LAKE ROWS JOIN NOW, BEFORE ANY ORIGIN WAIT: an edge read the gate never held, which
+      // made them wait for the text to hold and the origin's answer. The rows the view draws are then held while the member
+      // still types (the early name and the flip read them: covers), and the join after the answer below finds them done.
+      // (review of #4891) under the warm's own signal: a text typed through (a newer text, the gate cancelled) stops its pieces
+      if (originGate && typed === mine && S().lakePending?.(key)) _joinLake(key, ctl.signal, ownFrame)
+      // ⭐ (2026-12-11, typed-switch requests on live production) THE ORIGIN ONCE THE TEXT HELD (`originGate`, SymbolSearch:
+      // TYPED_ORIGIN_HOLD_MS still, or Enter): a prefix typed through gets the device's copy and the edge's pieces only
+      if (originGate) {
+        const ok = await originGate
+        if (typed !== mine) return 'superseded'
+        // (review of #4891) the text moved on: what this warm started (its lake frame, its linked charts' asks) stops
+        if (ok !== true) { if (!mine.kept) ctl.abort(); return 'held' }
+        mine.passed = true
+      }
       // a copy behind the clock is asked even when its status says it is satisfied (ASK_AGAIN: no status is)
       const s = await ensure(key, { until: behind ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: s0 || {} })
       if (ctl.signal.aborted && !mine.kept) return false
@@ -3498,7 +3623,7 @@ export function createPrefetch(o = {}) {
   /** The typed ticker's WINDOW at the member's date (an intraday chart the date box sent to a past date): its lake pieces
    *  primed now, its read asked (the window's lake-first read, network `_windowRead`), the linked intraday timeframes'
    *  windows warmed beside it. Superseded by a newer text like the plain warm. */
-  function _warmTypedWindow(T, tf, key, alsoTfs, viewWindow, showExtended) {
+  function _warmTypedWindow(T, tf, key, alsoTfs, viewWindow, showExtended, originGate = null) {
     if (typed && typed.key !== key) {
       if (!typed.kept) typed.ctl.abort()
       typed = null
@@ -3509,25 +3634,39 @@ export function createPrefetch(o = {}) {
     const ctl = new AbortController()
     const mine = { key, ctl, kept: false }
     typed = mine
+    typedGen++
     try { S().primeLake?.(key) } catch { /* a warm only */ }
-    for (const t2 of alsoTfs || []) {
-      if (String(t2) === String(tf) || !isIntradayTf(fetchTf(String(t2)))) continue
-      try { prefetchViewWindow([T], t2, viewWindow, { showExtended }) } catch { /* a warm only */ }
+    const linkedWindows = () => {
+      for (const t2 of alsoTfs || []) {
+        if (String(t2) === String(tf) || !isIntradayTf(fetchTf(String(t2)))) continue
+        try { prefetchViewWindow([T], t2, viewWindow, { showExtended }) } catch { /* a warm only */ }
+      }
     }
+    if (!originGate) linkedWindows()
+    else Promise.resolve(originGate).then((ok) => { if (ok === true && typed === mine) linkedWindows() }, () => {})
     return (async () => {
       // the same vouching as the plain warm (`_typedIsTicker`): a partial word nothing knows asks nothing
       const isTicker = await _typedIsTicker(T, () => typed !== mine)
       if (typed !== mine) return 'superseded'
       if (!isTicker) return 'unknown'
+      if (originGate) {
+        const ok = await originGate
+        if (typed !== mine) return 'superseded'
+        if (ok !== true) return 'held'
+        mine.passed = true
+      }
       const s = await ensure(key, { until: DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: S().peek(key) || {}, ...(typeof showExtended === 'boolean' ? { session: session(showExtended) } : {}) })
       if (ctl.signal.aborted && !mine.kept) return false
       return s?.restSeen && !s.error && s.depth ? 'network' : false
     })().catch(() => false).finally(() => { if (typed === mine) typed = null })
   }
 
-  function warmTypedSymbol(sym, tf = 'D', { alsoTfs = null, cover = 0, viewWindow = null, showExtended = undefined } = {}) {
+  /** `originGate` (2026-12-11): a promise of the typed text having HELD (SymbolSearch: TYPED_ORIGIN_HOLD_MS still, or Enter);
+   *  true releases the warm's origin asks (the bars, the linked charts' rows, the companions), false (the text moved on)
+   *  drops them ('held'). The device's copy and the edge's pieces never wait for it. None: as before. */
+  function warmTypedSymbol(sym, tf = 'D', { alsoTfs = null, cover = 0, viewWindow = null, showExtended = undefined, originGate = null } = {}) {
     if (!sym || !tf) return null
-    if (!['D', 'W', 'M'].includes(String(tf))) return _warmTypedIntraday(sym, tf, alsoTfs, cover, viewWindow, showExtended)
+    if (!['D', 'W', 'M'].includes(String(tf))) return _warmTypedIntraday(sym, tf, alsoTfs, cover, viewWindow, showExtended, originGate)
     if (!_isSym(String(sym))) return null
     const key = keyFor(String(sym).trim().toUpperCase(), tf)
     if (!key) return null
@@ -3538,14 +3677,20 @@ export function createPrefetch(o = {}) {
     const held = S().peek(key)
     const typedSym = String(sym).trim().toUpperCase()
     if (held?.restSeen && held.status === STATUS.CURRENT && asked.has(key) && steady() - asked.get(key).at < TYPED_REASK_MS) {
-      _tellTyped(typedSym, tf, alsoTfs)   // a known name, bars current: its companions may not be
-      _fetchLinked(typedSym, tf, alsoTfs, null, cover)
+      _tellTyped(typedSym, tf, alsoTfs, originGate)   // a known name, bars current: its companions may not be
+      _fetchLinked(typedSym, tf, alsoTfs, null, cover, originGate)
       return null
     }
-    if (typed && typed.key === key) return null
+    if (typed && typed.key === key) {
+      if (typed.passed || typed.gate === originGate) return null
+      // (2026-12-11) the same key, waiting on ANOTHER text's origin gate (typed through and back): this text's warm replaces it
+      if (!typed.kept) typed.ctl.abort()
+      typed = null
+    }
     const ctl = new AbortController()
-    const mine = { key, ctl, kept: false }
+    const mine = { key, ctl, kept: false, gate: originGate, passed: !originGate }
     typed = mine
+    typedGen++
     return (async () => {
       const s0 = await _hydrate(key)
       if (typed !== mine) return 'superseded'
@@ -3557,8 +3702,8 @@ export function createPrefetch(o = {}) {
       if (deep) S().deepPrime?.(key, { priority: 'urgent', signal: ctl.signal })   // (the next text aborts it)
       if (s0?.depth) {
         // A held set exists, so the text IS a ticker (a prefix has none, see below).
-        _tellTyped(typedSym, tf, alsoTfs)
-        _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover)
+        _tellTyped(typedSym, tf, alsoTfs, originGate)
+        _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
         const last = s0.developing ? s0.developing.t : s0.bars[s0.bars.length - 1].t
         if (!deep && _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null)) return 'cache'
       }
@@ -3580,10 +3725,16 @@ export function createPrefetch(o = {}) {
         if (typed !== mine) return 'superseded'
         cold = !!S().deepPending?.(key)
         if (cold) S().deepPrime?.(key, { priority: 'urgent', signal: ctl.signal })
-        _tellTyped(typedSym, tf, alsoTfs)
-        _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover)
+        _tellTyped(typedSym, tf, alsoTfs, originGate)
+        _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
       }
       const depth = deep || cold ? (fullBarsFor(String(tf)) || 0) : 0
+      if (originGate) {
+        const ok = await originGate
+        if (typed !== mine) return 'superseded'
+        if (ok !== true) return 'held'
+        mine.passed = true
+      }
       const s = await ensure(key, { until: DISPLAYABLE, depth, priority: 'urgent', signal: ctl.signal, local: false, cover })
       if (ctl.signal.aborted && !mine.kept) return false
       const answered = !!(s?.restSeen && !s.error && s.depth)
