@@ -104,11 +104,10 @@ describe('the offset a member may write', () => {
     }
   })
 
-  it('a computed index is refused for the same reason, and names the OFFSET rule', () => {
-    // ⚠️ The literal is the first token of `1 + 1`, so a guard that only looked at
-    // the first token would report "this line is not a shape the translator reads"
-    // and send a member hunting for a typo.
-    expect(refusal('close[1 + 1]').guard).toBe('pine:offset-literal')
+  it('an index left unfinished after a number names the OFFSET rule', () => {
+    // ⚠️ A guard that only looked at the first token would report "this line is not a shape the translator reads" and send a
+    // member hunting for a typo. (A computed one, `1 + 1`, folds since 2026-12-12: `pine.window.test.js`.)
+    expect(refusal('close[1 1]').guard).toBe('pine:offset-literal')
   })
 
   it('a fractional index is refused', () => {

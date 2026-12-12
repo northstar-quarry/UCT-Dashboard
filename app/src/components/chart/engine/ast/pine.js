@@ -6685,7 +6685,10 @@ function parseOffsetIndex(cur, openTok) {
   const negative = isPunct(cur.peek(), '-')
   if (negative) cur.next()
   const tok = cur.peek()
-  if (!tok || tok.kind !== 'number' || !Number.isInteger(tok.value)) {
+  // (2026-12-12) a number is the whole index only where `]` follows it. ⚰️ `close[2 * n]` was read as `close[2` and refused, while
+  // `close[n * 2]` was read whole: the order of a product decided whether a script drew
+  const more = !!tok && tok.kind === 'number' && !!cur.toks[cur.i + 1] && !isPunct(cur.toks[cur.i + 1], ']')
+  if (!tok || tok.kind !== 'number' || !Number.isInteger(tok.value) || more) {
     // ⭐⭐ AN INPUT IS ALREADY A CONSTANT EVERYWHERE ELSE, AND THIS WAS THE ONE
     // PLACE IT WAS NOT. `ta.sma(close, n)` with `n = input.int(10)` folds to
     // `sma(close, 10)` — the window arm RESOLVES its argument and then requires a
