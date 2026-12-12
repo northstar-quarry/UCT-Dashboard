@@ -1146,6 +1146,7 @@ def _build(sym: str) -> dict:
         try:
             from api.services import earnings_sec
             earnings_sec.mark(sym, quarters)
+            earnings_sec.mark_eps(sym, quarters)
             earnings_sec.rounded_from_year(ordered, annual.get("reported"))
         except Exception as e:  # noqa: BLE001 -- a check is an extra
             _log.debug("SEC check failed for %s: %s", sym, e)
@@ -1259,6 +1260,7 @@ def _build(sym: str) -> dict:
             "retrieved_at": time.time(),
             "sales_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("sales_checked")),
             "eps_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("eps_checked") or q.get("eps_gaap_checked")),
+            "eps_filed_checked": sum(1 for q in quarters[:_SUMMARY_QUARTERS] if q.get("eps_filed_checked")),
             "quarters_returned": len(quarters),
             "quarters_available": len(merged),
             "fiscal_calendar": cal_desc,
