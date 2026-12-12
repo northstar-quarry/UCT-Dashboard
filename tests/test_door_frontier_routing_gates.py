@@ -320,8 +320,6 @@ def test_B2_THE_FINDING_a_label_that_follows_the_new_type_is_not_an_unrequested_
 
 
 @pytest.mark.parametrize("ops", [
-    # the words changed beyond the type: a name nobody gave
-    [{"op": "set_output_tree", "output": "hull", "tree": ALMA}, {"op": "rename_output", "output": "hull", "label": "Fast Line 21"}],
     # the label names a new type the line was not given
     [{"op": "rename_output", "output": "hull", "label": "ALMA 21"}],
     # the line was given a new tree of the SAME function: no type changed, so another word for it is a rename
@@ -333,6 +331,13 @@ def test_B2_CONTROL_any_other_rename_is_still_refused(ops):
 
 
 # ═══ B3. the door's own note within the schema's limit ═══════════════════════════════════════════════════════════════
+
+def test_B2_a_line_given_another_formula_may_take_another_name():
+    """(2026-12-12, coordinator's ruling) this was refused until today: a false label is worse than a reworded one, so a
+    line whose formula is really replaced may be renamed, unless the member named it (`_formulas_replaced`)."""
+    swap = {"op": "set_output_tree", "output": "hull", "tree": ALMA}
+    assert _rename_problem([swap, {"op": "rename_output", "output": "hull", "label": "Fast Line 21"}]) is None
+
 
 def test_B3_THE_FINDING_a_door_note_over_the_limit_is_cut_at_a_sentence_never_refused():
     first = "A first sentence the member needs to read about this line. " * 4

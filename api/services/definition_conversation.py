@@ -600,8 +600,8 @@ GUARD_AUDIT: Mapping[str, str] = {
     # ⭐⭐ (2026-12-11, REPORT-1200 follow-up edits) a follow-up that only ADDS took away something drawn (`edit_preserve`;
     # a WORDING gate: soft on the last attempt, the build ships with a line saying what was taken away)
     "envelope:unasked-removal": (
-        "the assistant changed more than was asked (its edit also took away part of the indicator you did not ask "
-        "to remove), so nothing was offered to apply"),
+        "the assistant also took away part of the indicator that your words did not name, so nothing was offered to "
+        "apply"),
     "envelope:removal-unmade": (
         "the assistant said it removed something from the chart that its change leaves drawn, so nothing was offered "
         "to apply"),
@@ -2144,7 +2144,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "setting's value (set_input) also sets it on the chart being edited when the member saves. Informational "
     "only: nothing here places an order. When the member NAMES the indicator or an output "
     "(\"call it My Trend\"), use exactly their words; to rename later, rename_definition / "
-    "rename_output. Use only what `capabilities` lists.\n"
+    "rename_output. When an edit changes the symbol, market, timeframe or source that a line's label or the indicator's "
+    "name says, or otherwise makes a label untrue, rename it in the same patch, unless the member chose that name. Use only what `capabilities` lists.\n"
     f"  * At most {MAX_OPS} ops per turn.\n\n"
     "TREES\n"
     "  A tree is the canonical node shape and nothing else:\n"
@@ -14556,6 +14557,29 @@ def _type_only_relabel(old: Any, new: Any, old_tree: Any, new_tree: Any) -> bool
     return old_hits > 0 and new_hits == old_hits and old_masked == new_masked
 
 
+def _shape(tree: Any) -> Any:
+    """A formula with every number masked: equal shapes differ in numbers alone."""
+    if isinstance(tree, Mapping):
+        return {k: ("#" if k == "value" and tree.get("type") == "num" else _shape(v)) for k, v in tree.items()}
+    return [_shape(v) for v in tree] if isinstance(tree, list) else tree
+
+
+def _formulas_replaced(ops: Any, current_trees: Mapping[str, Any]) -> set:
+    """⭐⭐ (2026-12-12, canary: 18 right renames dropped) The lines whose FORMULA this patch really replaces: a new tree that
+    differs in more than its numbers, or a condition added or taken away. Their old label may now be false ("% gain since
+    first power move" after "reset on the next power move"), so the assistant may rename them. A look or a number is neither:
+    a number in a label is moved by `_numbers_only_relabel` and the builder."""
+    out: set = set()
+    for o in ops or []:
+        if not isinstance(o, Mapping) or not isinstance(o.get("output"), str):
+            continue
+        if o.get("op") in ("add_clause", "remove_clause"):
+            out.add(o["output"])
+        elif o.get("op") == "set_output_tree" and _shape(current_trees.get(o["output"])) != _shape(o.get("tree")):
+            out.add(o["output"])
+    return out
+
+
 def _outputs_edited(ops: Any) -> set:
     """The output keys whose MATHS this patch changes: a slot of theirs set (``key#n``), their
     tree replaced, or a clause added to or removed from them."""
@@ -14585,6 +14609,24 @@ def _reads_other_symbol(tree: Any) -> bool:
     return False
 
 
+def _member_named(label: Any, cue_names: set, asked: List[str]) -> bool:
+    """Did the member give this label in their own words, this turn or an earlier one?"""
+    return bool(label) and (label in cue_names or any(_named_after_intent(label, a) for a in asked))
+
+
+def _member_texts(message: Any, turns: Any) -> Tuple[set, List[str]]:
+    """``(the names after a naming cue, the rest of each text)`` of everything the member wrote."""
+    cue_names: set = set()
+    asked: List[str] = []
+    for text in [message if isinstance(message, str) else ""] + [
+            t["text"] for t in (turns or [])
+            if isinstance(t, Mapping) and t.get("role") == "member" and isinstance(t.get("text"), str)]:
+        names, rest = conversation_preflight.naming_split(text)
+        cue_names.update(_label_text(n) for n in names)
+        asked.append(_label_text(rest))
+    return cue_names, asked
+
+
 def unrequested_renames(envelope: Mapping[str, Any], message: Any, view: Any,
                         turns: Any = ()) -> List[Tuple[int, Any, str, str]]:
     """``[(op index, output key, the label it had, the label the patch gave)]`` for each ``rename_output`` the member's
@@ -14609,17 +14651,10 @@ def unrequested_renames(envelope: Mapping[str, Any], message: Any, view: Any,
                      if isinstance(o, Mapping) and isinstance(o.get("key"), str)}
     new_trees = {o["output"]: o.get("tree") for o in ops
                  if o.get("op") == "set_output_tree" and isinstance(o.get("output"), str)}
-    texts = [message if isinstance(message, str) else ""] + [
-        t["text"] for t in (turns or [])
-        if isinstance(t, Mapping) and t.get("role") == "member" and isinstance(t.get("text"), str)]
-    cue_names: set = set()
-    asked: List[str] = []
-    for text in texts:
-        names, rest = conversation_preflight.naming_split(text)
-        cue_names.update(_label_text(n) for n in names)
-        asked.append(_label_text(rest))
+    cue_names, asked = _member_texts(message, turns)
     one_line = len(current) <= 1
     edited = _outputs_edited(ops)
+    replaced = _formulas_replaced(ops, current_trees)
     raw_ops = envelope.get("ops") or []
     for i, o in enumerate(raw_ops):
         if not isinstance(o, Mapping) or o.get("op") != "rename_output" or o.get("output") in new_keys:
@@ -14634,13 +14669,17 @@ def unrequested_renames(envelope: Mapping[str, Any], message: Any, view: Any,
             continue
         if (one_line and label in cue_names) or any(_named_after_intent(label, a) for a in asked):
             continue
+        if o.get("output") in replaced and not _member_named(current.get(o.get("output")), cue_names, asked):
+            continue
         out.append((i, o.get("output"), current.get(o.get("output")) or "", label))
     return out
 
 
 #: ⭐⭐ (2026-12-04 verify, a sealed run) the mend's name in `usage.mended`, and the door's line for each label it kept
 MEND_RENAME_UNREQUESTED = "rename-unrequested"
-RENAME_KEPT_NOTE = "The line keeps its name \u201c{old}\u201d: renaming it was not part of the request."
+#: (2026-12-12) ⛔ the fact alone: "renaming it was not part of the request" was said over renames the edit had made right
+RENAME_KEPT_NOTE = "The line keeps its name \u201c{old}\u201d."
+RENAME_YOURS_NOTE = "The line keeps the name you gave it, \u201c{old}\u201d."
 
 
 def mend_output_renames(envelope: Any, message: Any, view: Any, turns: Any = ()) -> Tuple[Any, List[str]]:
@@ -14660,7 +14699,9 @@ def mend_output_renames(envelope: Any, message: Any, view: Any, turns: Any = ())
         drop = {i for i, *_ in hits}
         out = dict(envelope)
         out["ops"] = [o for i, o in enumerate(ops) if i not in drop]
-        notes = [{"text": RENAME_KEPT_NOTE.format(old=old)[:ASSUMPTION_MAX_CHARS], "output": key}
+        said = _member_texts(message, turns)
+        notes = [{"text": (RENAME_YOURS_NOTE if _member_named(old, *said) else RENAME_KEPT_NOTE).format(old=old)[
+                      :ASSUMPTION_MAX_CHARS], "output": key}
                  for _i, key, old, _new in hits if old]
         out = _with_door_notes(out, notes) if notes else out
         return out, [old for *_x, old, _new in hits]
