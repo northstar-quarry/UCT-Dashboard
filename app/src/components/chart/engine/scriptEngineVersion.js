@@ -542,7 +542,19 @@
  *  `f(x) => ta.pivothigh(x, 2, 2)` called in a block drew a wrong value on 745 of 8,526 SPY bars (`ta.pivotlow` 484, `ta.stoch` and
  *  `ta.cross` one or two). It stops by name there, and is drawn as before where the call runs on every bar.
  *  Rail: runtime/__tests__/ownFunctionPivotInAnIf.test.js. */
-export const SCRIPT_ENGINE_VERSION = 109
+/** 110 = (feat/sar-cross-index-frac; one entry for four parts, each from captures and refusing what none proves)
+ *  (1) A LENGTH THAT IS AN INEXACT DIVISION IS CUT TO A WHOLE NUMBER, AS TRADINGVIEW CUTS IT: `ta.wma(close, len / 3)` with
+ *  `len = 40` is `ta.wma(close, 13)`, and `close[len / 2 + 1]` the same; Pine v3 to v6, the captured functions and versions
+ *  only (`pine.js::truncatedDivision`); a float product, a written 27.5 and any other function still refuse.
+ *  Rail: runtime/__tests__/fracLength.test.js.
+ *  (2) PARABOLIC SAR (`sar`, `ta.sar`) is read as TradingView's own Pine function in v1 and v3 to v6, on calls that run on
+ *  every bar. Rail: runtime/__tests__/taSar.test.js.
+ *  (3) `ta.cross` on a chart that opens on a tie: the first bar after it is not known off the listing and is held back.
+ *  Rail: ast/crossAnyFirstTie.test.js (and tests/test_cross_any_first_tie.py).
+ *  (4) INDEX NAMES (request lane): SPX, RUT, NDX (daily and weekly) and VIX (daily) under TradingView's other spellings;
+ *  `DJ:DJI` / `DJCFD:DJI` from our Dow series times 100. `TVC:DJI`, `INDEX:ADVN` / `INDEX:DECN` stay refused.
+ *  Rail: indexNames.test.js. */
+export const SCRIPT_ENGINE_VERSION = 110
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
