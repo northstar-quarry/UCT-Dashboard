@@ -48,6 +48,14 @@ def test_CONTROL_a_plain_line_and_anything_odd_are_told_as_they_are(v):
     assert dc.view_as_drawn(v) == v
 
 
+def test_a_plain_line_beside_a_ruled_one_keeps_its_colour_and_the_ruled_one_is_still_told_as_drawn():
+    v = _view(RULES[0][0])
+    plain = copy.deepcopy(_view()["definition"]["outputs"][0])
+    v["definition"]["outputs"] = [plain, v["definition"]["outputs"][0]]
+    told = dc.view_as_drawn(v)["definition"]["outputs"]
+    assert told[0] == plain and "colorRule" in told[1]["presentation"]["color"]
+
+
 def test_at_the_door_the_request_never_calls_a_ruled_line_by_its_base_colour(conv, clean_env, model):
     client = model([emits(env(2, [{"op": "set_style", "output": "osc", "width": 3}], reply="It is thicker."))] * 2)
     conv.converse("make it thicker", user_id="u1", view=_view(RULES[0][0]))

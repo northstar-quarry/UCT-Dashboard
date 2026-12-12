@@ -22,12 +22,12 @@
   },
   {
    "id": "VD-3",
-   "mutant": "a line with no rule loses its colour too",
+   "mutant": "a plain line beside a ruled one leaves the ruled one told as gold",
    "file": "api/services/definition_conversation.py",
    "from": "            if not isinstance(rule, Mapping) or \"color\" not in look:",
    "to": "            if \"color\" not in (look or {}):",
-   "rail": "python -m pytest tests/test_view_as_drawn_dec12.py -q -p no:cacheprovider -k \"plain_line\"",
-   "expectRed": "test_CONTROL_a_plain_line_and_anything_odd_are_told_as_they_are"
+   "rail": "python -m pytest tests/test_view_as_drawn_dec12.py -q -p no:cacheprovider -k \"beside_a_ruled\"",
+   "expectRed": "test_a_plain_line_beside_a_ruled_one_keeps_its_colour_and_the_ruled_one_is_still_told_as_drawn"
   }
  ]
 }
