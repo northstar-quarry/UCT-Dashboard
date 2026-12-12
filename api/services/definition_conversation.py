@@ -1566,6 +1566,33 @@ DISCLOSED_STAND_IN_RULE = (
     "one thing a formula here cannot hold, and OFFER the nearest thing in one sentence. When you decline, the door "
     "can still have what was asked written as a script; when you build something else, it never does.\n")
 
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "no clarifying question": ambiguous_clarify-001/-002/-003/-006 at
+#: 518f57, ten of the same class at 902e6c) A KIND OR A QUALITY IS NOT AN INDICATOR. "Make me a momentum indicator" was
+#: built as Momentum(10), "when a stock is tight" as three-weeks-tight, "the good breakouts" as a 52-week high on volume
+#: and "a trend indicator for swing trading" as a 20/50/200 stack: each a guess between builds that DRAW DIFFERENT THINGS,
+#: shipped as if the words had settled it. Then the member's answer ("2-6 week holds", "volume 50% above average and RS
+#: at new high") was met with a second question and never built. The STANDARD READING rule was written for words with
+#: one reading; a kind of indicator, or a judgement word, has several, and the model took its first as standard.
+#: Comprehension, not a word list: the model decides whether the words name an indicator or a rule.
+UNSETTLED_KIND_RULE = (
+    "  * A KIND OR A QUALITY IS NOT AN INDICATOR. A NEW build whose words name only a kind of indicator (\"a momentum "
+    "indicator\", \"a trend indicator for swing trading\", \"something for volatility\") or a judgement (\"when a stock is "
+    "tight\", \"the good breakouts\", \"strong stocks\", \"the Webby thing\"), and no indicator, rule or number that picks "
+    "one, is REQUIRED information when the builds traders mean by those words DRAW DIFFERENT THINGS (ROC, RSI, MACD or "
+    "relative momentum; tight closes, a narrow range or a low ATR%; a breakout on volume, from a long base or with RS "
+    "at a high). Do not pick one and build it: set disposition clarify, `ops: []`, and ask ONE short question with 2-4 "
+    "`choices`, each a concrete build with its numbers (\"ROC over 63 bars\", \"RSI 14\"), the FIRST being the one you "
+    "would build by default, and say in `reply` that you will build that one if they just say go. This is NOT for a "
+    "named indicator or setup that has a standard definition (MFI, a TTM squeeze, a pocket pivot, a stalling day: build "
+    "it at its standard settings), NOT for a number or a detail the words leave open (that is an assumption), NOT for "
+    "an edit of what is already built, and NOT when the member leaves the choice to you (\"you pick\", \"your best "
+    "guess\", \"default\", \"surprise me\"): then build the first reading and say it in `assumptions`.\n"
+    "  * AN ANSWER IS BUILT, NEVER ASKED AGAIN. A follow-up that answers a question or narrows what was built (a horizon "
+    "such as \"2-6 week holds\", a definition, one of the readings, a threshold) is a change: build it now. Anything it "
+    "still leaves open takes its common default (an RS line is the close over SPY; a horizon in weeks is that many "
+    "trading days times five), said in `assumptions`, with the alternative as the ONE closing offer of `reply`. Never "
+    "answer a member's answer with another question.\n")
+
 #: The exit a repair note gives when the thing asked for cannot be written: the same words wherever a note teaches
 #: another way to write it. ⚰️ The compared-with-itself note taught percentrank (HOW MANY bars of a window are above
 #: today's value) and had no exit for a request about WHICH bar, so the only way it showed was to another measure.
@@ -2398,6 +2425,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * " + VOLUME_PROFILE_RULE + ".\n"
     "  * A TRADER TERM (a setup or pattern name) that `trader_terms` in <uct_language_notes> does not define and the "
     "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
+    + UNSETTLED_KIND_RULE +
     "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
     "an assumption with its slot id; a number you cannot read clearly is the usual default, said in `assumptions` as "
     "not readable in the picture. Never say you read a number the picture does not show. " + PICTURE_CLEAN_ROOM + ".\n\n"
