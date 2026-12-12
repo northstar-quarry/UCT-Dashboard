@@ -50,6 +50,7 @@ def test_with_a_build_in_hand_a_further_call_must_be_likely_to_end(turn):
 
 def test_a_formula_the_compare_scores_low_is_rebuilt_with_the_time_it_takes(turn, monkeypatch):
     """Picture R16, 3 of 3 runs: 59-61 s left at the compare and 55-58 s at the rebuild, which then took 28 s."""
+    monkeypatch.setattr(__import__("api.services.picture_parts", fromlist=["x"]), "SIMPLE", False)   # the older steps (`DOOR_PICTURE_SIMPLE=0`)
     formula = {"ok": True, "disposition": "change", "reply": "Built."}
     script = {"ok": True, "turn": "js", "script": {"source": "x"}}
     for left in (61, 55):
