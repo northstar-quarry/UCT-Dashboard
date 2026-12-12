@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 62,
+    "positional_count": 63,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -60,6 +60,7 @@
       "api/services/screener/rs_history.py",
       "api/services/screener/snapshot_builder.py",
       "api/services/screener/sparks.py",
+      "api/services/settle_share.py",
       "api/services/setup_tags.py",
       "api/services/single_stock_etfs.py",
       "api/services/spike_share.py",
@@ -785,6 +786,18 @@
       "evidence": {
         "pattern": "int-subscript",
         "index": 4
+      }
+    },
+    "api/services/settle_share.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars_since"
+        }
+      ],
+      "evidence": {
+        "pattern": "for-unpack",
+        "size": 5
       }
     },
     "api/services/setup_tags.py": {
