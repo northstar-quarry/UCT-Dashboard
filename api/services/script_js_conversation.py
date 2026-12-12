@@ -24,6 +24,7 @@ from api.services import data_catalogue
 from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import door_repair_log, door_self_verify
+from api.services import kept_build
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -1525,8 +1526,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
 
-        def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
-            """The program the member is answered with (a new one, or the changed working program)."""
+        def ship(answer: Any, reply: str, source: str, held: bool = False) -> Dict[str, Any]:
+            """The program the member is answered with (a new one, or the changed working program). ``held`` (`kept_build`):
+            the same answer written with no further model call and no new run on the chart's bars."""
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
@@ -1538,7 +1540,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
             # the template (with its fixed repaint / look-ahead sentences) only when that call is not made or says nothing
-            if not reply and source:
+            if not reply and source and not held:
                 got = script_reply.model_reply(message, source, "js", last_call_s=extra_state["last_call_s"],
                                                user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
                                                trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
@@ -1596,7 +1598,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
                 said = f"{said} {steps}".strip()
             # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
-            verdict = verified(source)
+            verdict = (verdicts.get(source) or door_self_verify.NOT_CHECKED) if held else verified(source)
             trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             checked = door_self_verify.line_for(verdict)
             if checked and checked not in said:
@@ -1610,6 +1612,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                                  "disposition": "answer", "reply": said},
                     "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+
+        def hold(answer: Any, reply: str, source: str) -> None:
+            kept_build.hold(lambda: kept_build.restored(trace, "js", lambda: ship(answer, reply, source, held=True)), "js")
 
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         while extra_state["attempts"] < MAX_CALLS:
@@ -1784,6 +1789,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
+            if problem is None:                    # ⭐⭐ (2026-12-12) it runs: no later call of the turn may lose it
+                hold(answer, reply, source)
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")
                 if note:
@@ -1828,6 +1835,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # while a call is left and the turn has room (`soft_repair_fits`); this program is its fallback, and
                 # otherwise it ships with the honest line (`ship`)
                 verdict = verified(source)
+                if kept_build.does_not_run(verdict):
+                    kept_build.let_go("js")
+                else:
+                    hold(answer, reply, source)    # with what the run on the chart's bars showed
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1]))

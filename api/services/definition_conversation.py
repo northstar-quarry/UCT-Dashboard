@@ -76,6 +76,7 @@ from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read
 from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
+from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
 from api.services import trader_terms
 from api.services import house_terms
@@ -1343,12 +1344,13 @@ def answer_size_problem(answer: Any) -> Optional[str]:
 _SIZED_FORMULA_KEYS = frozenset({"tree", "when"})
 
 
-def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, Any]]:
+def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Run one turn on its own thread and wait at most `TURN_CEILING_S` for it. Its result, or None
     when the ceiling passed: `cancelled` is then set, so the turn makes no further model call, and
     whatever it goes on to conclude is discarded (a model call already in flight is paid for and
     recorded in the ledger by the turn itself). What the member ANSWERED to one of the door's
-    questions is theirs and was remembered when they said it, before any call."""
+    questions is theirs and was remembered when they said it, before any call. ``kept``: the box this
+    turn's lanes hold a finished build in (`kept_build`)."""
     box: Dict[str, Any] = {}
     done = threading.Event()
     started = time.monotonic()
@@ -1357,6 +1359,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
+        kept_build.open_turn(kept)
         try:
             box["result"] = run()
         except BaseException:                      # noqa: BLE001 -- a thread never raises out
@@ -15935,6 +15938,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                                        user_id=user_id, cap_usd=cap_usd,
                                                        conversation_id=conversation_id, image=image,
                                                        snippets=snippets, working=working, authoring=authoring)
+            finished: Dict[str, Any] = {}          # ⭐⭐ (2026-12-12) the build this turn already has (`kept_build`)
             result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
                 spec_handle,
                 lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
@@ -15943,7 +15947,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
                                           carried=script, kept=refused_patch_rule(browser_refusal),
                                           picture=picture)),
-                cancelled)
+                cancelled, finished)
+            if result is None:
+                # ⭐ THE CEILING PASSED. The turn's own thread may still be inside a model call: what is recorded and
+                # written to from here on is a copy of what it had done so far, never its live objects.
+                calls, trace = _as_it_stood(calls), dict(_as_it_stood(trace))
+            result = kept_build.answer(result, finished, trace)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
             if unread is not None:
@@ -15956,10 +15965,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 from api.services import picture_parts as _pp
                 result = _pp.with_not_held(result, plan_read)
             if result is None:
-                # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
-                # block ends. The turn's own thread may still be inside a model call: what is
-                # recorded here is a copy of what it had done so far, never its live objects.
-                calls, trace = _as_it_stood(calls), dict(_as_it_stood(trace))
+                # ...and no build was finished. The member is answered now and their slot is freed as this block ends.
                 result = _refusal(TIMEOUT_GATE)
         else:
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
@@ -19934,26 +19940,37 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                   registry=clarify_registry(), readings=readings,
                                   max_chars=MAX_MESSAGE_CHARS,
                                   defaulted=term_defaults) if envelope.get("disposition") == "change" else []
+
+        def answered(run: Any) -> Dict[str, Any]:
+            """This patch's whole answer; ``run`` is its check on the chart's bars (None: not made yet)."""
+            facts = door_self_verify.public_facts(run)
+            return {
+                **({"flips": flips} if flips else {}),
+                **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
+                **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
+                   if choices_read(standard_used, envelope) else {}),
+                "ok": True,
+                "disposition": envelope["disposition"],
+                "reply": reply.strip() if isinstance(reply, str) else "",
+                "turn": turn,
+                "envelope": envelope,
+                **extra,
+                "tokens": tokens,
+                "cost_usd": round(cost_usd, 6),
+                "attempts": attempts,
+                "model": dc.MODEL,
+                **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
+                **({"verified": facts} if facts else {}),
+            }
+
+        # ⭐⭐ (2026-12-12) a patch that passed every gate is held before the last check, a spec repair or a second indicator
+        if turn == "patch" and envelope.get("disposition") == "change":
+            kept_build.hold(lambda: answered(None), "formula")
         own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
         door_self_verify.trace_skip(trace, own_run)       # (2026-12-10) a skip is counted and traced, never silent
-        result = {
-            **({"flips": flips} if flips else {}),
-            **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
-            **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
-               if choices_read(standard_used, envelope) else {}),
-            "ok": True,
-            "disposition": envelope["disposition"],
-            "reply": reply.strip() if isinstance(reply, str) else "",
-            "turn": turn,
-            "envelope": envelope,
-            **extra,
-            "tokens": tokens,
-            "cost_usd": round(cost_usd, 6),
-            "attempts": attempts,
-            "model": dc.MODEL,
-            **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
-            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(own_run)) else {}),
-        }
+        result = answered(own_run)
+        if kept_build.does_not_run(own_run):
+            kept_build.let_go("formula")
         # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
         # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
         # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.

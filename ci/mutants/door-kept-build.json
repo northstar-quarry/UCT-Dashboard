@@ -1,0 +1,102 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A finished build is never lost to a later call (feat/door-keep-finished-build, 2026-12-12). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "K1",
+   "mutant": "a turn that failed is never answered with the held build",
+   "file": "api/services/kept_build.py",
+   "from": "    if not failed or kept is None:",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_turn"
+  },
+  {
+   "id": "K2",
+   "mutant": "the held build replaces an answer or a ruling",
+   "file": "api/services/kept_build.py",
+   "from": "    if not failed or kept is None:",
+   "to": "    if kept is None:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_an_answer_or_a_ruling"
+  },
+  {
+   "id": "K3",
+   "mutant": "a closed turn keeps holding",
+   "file": "api/services/kept_build.py",
+   "from": "    if box is None or box.get(\"closed\"):\n        return\n    try:",
+   "to": "    if box is None:\n        return\n    box.pop(\"closed\", None)\n    try:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_closed_turn"
+  },
+  {
+   "id": "K4",
+   "mutant": "a refusal is held",
+   "file": "api/services/kept_build.py",
+   "from": "        if isinstance(built, Mapping) and built.get(\"ok\"):",
+   "to": "        if isinstance(built, Mapping):",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_refusal_or_a_crash"
+  },
+  {
+   "id": "K5",
+   "mutant": "a lane lets go of another lane's build",
+   "file": "api/services/kept_build.py",
+   "from": "            if (box.get(\"kept\") or (None, None))[1] == lane:",
+   "to": "            if True:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_newest_hold_wins"
+  },
+  {
+   "id": "K6",
+   "mutant": "a held answer leaves its marks in the trace",
+   "file": "api/services/kept_build.py",
+   "from": "            live.update(was)",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_trace_is_as_it_was"
+  },
+  {
+   "id": "K7",
+   "mutant": "a failed run does not say the build fails",
+   "file": "api/services/kept_build.py",
+   "from": "    return any(getattr(f, \"code\", None) in DOES_NOT_RUN",
+   "to": "    return False and any(getattr(f, \"code\", None) in DOES_NOT_RUN",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_only_a_failed_run"
+  },
+  {
+   "id": "K8",
+   "mutant": "the JavaScript lane holds nothing once its program runs",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if problem is None:                    # ⭐⭐ (2026-12-12) it runs: no later call of the turn may lose it",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_program_sent_back_for_its_reply"
+  },
+  {
+   "id": "K9",
+   "mutant": "the turn never opens its box",
+   "file": "api/services/definition_conversation.py",
+   "from": "        kept_build.open_turn(kept)",
+   "to": "        kept_build.open_turn(None)",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_turn_past_its_ceiling"
+  },
+  {
+   "id": "K10",
+   "mutant": "the door never asks for the held build",
+   "file": "api/services/definition_conversation.py",
+   "from": "            result = kept_build.answer(result, finished, trace)",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_turn_past_its_ceiling"
+  },
+  {
+   "id": "K11",
+   "mutant": "a program that fails on the chart stays held",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    kept_build.let_go(\"js\")",
+   "to": "                    pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_program_that_fails_on_the_charts_bars"
+  },
+  {
+   "id": "K12",
+   "mutant": "a finished formula is never held",
+   "file": "api/services/definition_conversation.py",
+   "from": "            kept_build.hold(lambda: answered(None), \"formula\")",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_finished_formula_outlives"
+  }
+ ]
+}
