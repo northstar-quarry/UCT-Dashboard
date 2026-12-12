@@ -471,10 +471,11 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
         effort = {"output_config": {"effort": PLAN_EFFORT}} if dc.door_effort_kwargs() else {}
         started = time.monotonic()
         try:
-            msg = client.messages.create(model=dc.MODEL, max_tokens=PLAN_MAX_TOKENS, system=PLAN_SYSTEM,
-                                         tools=[plan_tool()], tool_choice={"type": "tool", "name": PLAN_TOOL_NAME},
-                                         messages=[{"role": "user", "content": dconv.picture_content(picture, plan_ask())}],
-                                         **effort)
+            from api.services import door_call_shape
+            msg = door_call_shape.create(client.messages.create, dict(
+                model=dc.MODEL, max_tokens=PLAN_MAX_TOKENS, system=PLAN_SYSTEM, tools=[plan_tool()],
+                tool_choice={"type": "tool", "name": PLAN_TOOL_NAME},
+                messages=[{"role": "user", "content": dconv.picture_content(picture, plan_ask())}], **effort))
         finally:
             dconv.note_call_seconds(time.monotonic() - started)
         usage = getattr(msg, "usage", None)

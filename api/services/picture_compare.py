@@ -264,9 +264,10 @@ def compare(picture: Mapping[str, str], result: Any, chart: Any, *, user_id: Any
                                                        "data": base64.b64encode(png).decode("ascii")}})
         call_started = time.monotonic()
         try:
-            msg = client.messages.create(model=dc.MODEL, max_tokens=COMPARE_MAX_TOKENS, system=SYSTEM, tools=[tool()],
-                                         tool_choice={"type": "tool", "name": TOOL_NAME},
-                                         messages=[{"role": "user", "content": content}], **effort)
+            from api.services import door_call_shape
+            msg = door_call_shape.create(client.messages.create, dict(
+                model=dc.MODEL, max_tokens=COMPARE_MAX_TOKENS, system=SYSTEM, tools=[tool()],
+                tool_choice={"type": "tool", "name": TOOL_NAME}, messages=[{"role": "user", "content": content}], **effort))
         finally:
             dconv.note_call_seconds(time.monotonic() - call_started)
         usage = getattr(msg, "usage", None)

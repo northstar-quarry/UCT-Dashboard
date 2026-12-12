@@ -107,7 +107,9 @@ FORCED_TOOL_CHOICE_GATE = "internal:assistant-model"
 
 def forced_tool_choice_unsupported() -> bool:
     """Is the assistant's configured model one that rejects the forced tool call every assistant turn makes?"""
-    from api.services import forced_tool_choice
+    from api.services import forced_tool_choice, door_call_shape
+    if door_call_shape.is_auto():               # the auto shape makes no forced call (prototype, measure only)
+        return False
     return forced_tool_choice.rejects(MODEL)
 
 #: A ceiling on THINKING PLUS the tool call. Opus 5 thinks by default when
@@ -2046,14 +2048,15 @@ def _call_model(messages: List[dict], kind: str = INDICATOR_KIND) -> Tuple[Any, 
     # timeout is preserved (see MAX_HTTP_RETRIES for why the count, not the
     # clock, is what moves).
     client = _get_anthropic_client().with_options(max_retries=MAX_HTTP_RETRIES)
-    msg = client.messages.create(
+    from api.services import door_call_shape
+    msg = door_call_shape.create(client.messages.create, dict(
         model=MODEL,
         max_tokens=MAX_TOKENS,
         system=system_prompt(kind),
         tools=[anthropic_tool()],
         tool_choice={"type": "tool", "name": TOOL_NAME},
         messages=messages,
-    )
+    ))
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), \
         int(getattr(usage, "output_tokens", 0) or 0)

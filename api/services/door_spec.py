@@ -495,9 +495,10 @@ def compute(message: Any, *, user_id: Any = None, cap_usd: float = 0.0, view: An
         from api.services.engine import _get_anthropic_client
         client = _get_anthropic_client().with_options(max_retries=0, timeout=CALL_TIMEOUT_S)
         try:
-            msg = client.messages.create(model=dc.MODEL, max_tokens=SPEC_MAX_TOKENS, system=system_blocks(),
-                                         tools=[tool()], tool_choice={"type": "tool", "name": TOOL_NAME},
-                                         messages=messages, **_effort())
+            from api.services import door_call_shape
+            msg = door_call_shape.create(client.messages.create, dict(
+                model=dc.MODEL, max_tokens=SPEC_MAX_TOKENS, system=system_blocks(), tools=[tool()],
+                tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **_effort()))
         except Exception as exc:                    # noqa: BLE001 -- a call that raised may still be a billed call
             out["usd"] = round(cost_guard.charge_unreported_call(
                 market_date, HOUSE_TICKER, dc.MODEL, {"system": system_blocks(), "messages": messages, "tools": [tool()],

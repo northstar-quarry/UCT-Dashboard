@@ -1201,6 +1201,13 @@ def _turn_cut_error(cause: Optional[BaseException] = None) -> BaseException:
 
 
 def door_create(shared: Any, **request: Any) -> Any:
+    """ONE door model call, in ANY lane, in the door's CALL SHAPE (`door_call_shape`: today's forced call, or the
+    `auto` prototype, which re-asks once when no tool was called). See `_door_create_once`."""
+    from api.services import door_call_shape
+    return door_call_shape.create(lambda **r: _door_create_once(shared, **r), request, turn_seconds_left)
+
+
+def _door_create_once(shared: Any, **request: Any) -> Any:
     """ONE door model call, in ANY lane: the answer message, or the SDK's error (an `APITimeoutError` when the turn's
     bound cut it, with `_TURN_BOUND_CALL` set). Streamed inside a bounded turn (see above), else `bounded_client`'s
     unstreamed call. The answer is the same `Message` either way (`get_final_message`)."""
