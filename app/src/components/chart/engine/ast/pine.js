@@ -1279,6 +1279,12 @@ export const PINE_CALL_SHAPES = Object.freeze({
   // above b", and so is this table's `crossOver(a, b)`. Railed.
   crossover: { table: 'crossOver', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   crossunder: { table: 'crossUnder', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  // ⭐⭐ 2026-12-12 — A TIE IS NOT A SIDE. ⚰️ LIVE FAULT: this was `crossOver || crossUnder`, which fires when the pair LEAVES a
+  // tie, whichever side it came from. CAPTURED (our probe `vw-cross-whole`, Pine v4 / v5 / v6, RDDT 685 and SPY 8,526 daily
+  // bars, five whole-number pairs, 0 misses): TradingView fires only when the side changes, a tie keeping the last side. On
+  // SPY `round(close)` against `round(sma(close, 5))` the old rule differed on 594 bars, beside 1,509 real crossings.
+  // `ta.crossover` / `ta.crossunder` match TradingView as they are.
+  cross: { table: 'crossAny', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   // Two series and order-INSENSITIVE; the rail asserts the commutativity rather
   // than assuming it.
   min: { table: 'min', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
@@ -2761,18 +2767,6 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // (`pineRuntimeFrontend.js::callTreeExpansion`), so the two lanes are one formula.
   toradians: (a) => (a.length === 1 ? cOp('/', [cOp('*', [a[0], cNum(Math.PI)]), cNum(180)]) : null),
   todegrees: (a) => (a.length === 1 ? cOp('/', [cOp('*', [a[0], cNum(180)]), cNum(Math.PI)]) : null),
-  // ta.cross(a, b) = they crossed in EITHER direction on this bar. The table
-  // already declares both directions, so this costs zero new vocabulary — the
-  // same bar `roc` and `avg` clear.
-  //
-  // ⛔ NOT `crossOver` ALONE, which is the near-miss that makes this worth
-  // writing down: it parses, lints, saves, scans, and silently answers half the
-  // question. A member screening "the 9 crossed the 200" who is handed only the
-  // upward cross loses every breakdown in the list and has no way to see it.
-  //
-  // ⚠️ The operands appear TWICE, which is affordable for the reason stated
-  // above `PCF`'s derived logic: `seriesRefs` counts DISTINCT reads, so naming a
-  // column twice is still one column.
   // ⭐ `iff(cond, a, b)` IS PINE v2/v3's TERNARY, and this table already declares
   // the operator it means. Pine v4 replaced it with `? :`, which this door has
   // always taken — so a v3 script was being refused for spelling a thing we
@@ -2881,10 +2875,6 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     const rangeEma = cCall('ema', [span, length])
     return cOp('/', [cOp('*', [cNum(2), cOp('*', [mult, rangeEma])]), basis])
   },
-  cross: (a) => cOp('||', [
-    cCall('crossOver', [a[0], a[1]]),
-    cCall('crossUnder', [a[0], a[1]]),
-  ]),
   // ⭐ PHASE 1 (2026-10-30) — `ta.swma(x)`, TradingView's published `pine_swma`,
   // verbatim in its arithmetic and its order:
   //     x[3] * 1 / 6 + x[2] * 2 / 6 + x[1] * 2 / 6 + x[0] * 1 / 6
@@ -7960,7 +7950,7 @@ function naInfoUncached(t, v, boolCtx) {
   if (t.type === 'call' && t.name === 'na') return NA_INFO_NEVER
   // ⭐ (re-review #1265, 6) a crossing / monotone test is `na` where this engine's own column is
   // (its warm-up): nothing beyond that is witnessed, so nothing more is claimed
-  if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder'
+  if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny'
     || t.name === 'rising' || t.name === 'falling')) return naInfoOf(cCall('na', [t]), NA_NEVER)
   // `nz(b, S)` of a `bool`: `na` only where `b` is and `S` is too
   if (t.type === 'call' && t.name === 'nz' && Array.isArray(t.args) && t.args.length === 2) {
@@ -17703,14 +17693,6 @@ export class Resolver {
             + 'from them, so this engine reads them once rather than per bar', locate(tok))
         }
         return tree
-      }
-      if (bare === 'cross' && built.length !== 2) {
-        // ⛔ ARITY IS CHECKED BEFORE THE EXPANSION RUNS, like its two neighbours.
-        // `cross(x)` would otherwise build `crossOver(x, undefined)` and die in
-        // `assertCanonical` with a message about node shape — a true sentence
-        // about the wrong subject.
-        throw new PineRefusal('pine:arity',
-          `\`${pineName}\` crosses one series with another, and needs both`, locate(tok))
       }
       // ⭐ PHASE 1 — the two expansions that decline (`null`) on a shape they do
       // not take say which shape, rather than handing `null` on as a tree.

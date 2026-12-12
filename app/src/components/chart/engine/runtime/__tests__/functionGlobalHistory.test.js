@@ -144,9 +144,13 @@ describe('⭐ F1 — the root sites the wall mislabelled', () => {
     expect(want.some((x) => x !== null)).toBe(true)
   })
 
-  it('the same inside a root block, where no line can commit it, refuses as the expression it is (not a global)', () => {
-    const r = refusal('pl = fixnan(ta.pivotlow(low, 2, 2))\nfloat x = na\nif close > open\n    x := ta.change(pl)\nplot(x)\n')
-    expect(r.guard).toBe('runtime:history-expression')
+  it('the same inside a root block that skips bars is never drawn: it stops by name (`pl` has its own line since 2026-12-12)', () => {
+    let drawn = null
+    let why = ''
+    try { drawn = outs('pl = fixnan(ta.pivotlow(low, 2, 2))\nfloat x = na\nif close > open\n    x := ta.change(pl)\nplot(x)\n') } catch (err) { why = String(err && err.message) }
+    expect(drawn, 'no value is drawn').toBeNull()
+    expect(why).toContain('`ta.change`')
+    expect(why).toContain('does not have to run on every bar')
   })
 
   // in a block (no line to hoist on), as market-structure-break-order-block reached it; the block is settled by an
