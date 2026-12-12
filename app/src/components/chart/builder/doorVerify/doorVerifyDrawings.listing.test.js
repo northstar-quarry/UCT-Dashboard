@@ -45,6 +45,24 @@ describe('a script the chart runs bar by bar', () => {
   })
 })
 
+describe('a costly script, saved as a run from the listing, with an ordinary form (`engine/ordinaryForm.js`)', () => {
+  // a session's running high of the bars while it trades, and a label on each new one: dear enough to be saved as a run
+  const COSTLY = [...HEAD, 'var float hi = na', 'var float lo = na', 'first = dayofmonth != dayofmonth[1]', 'hi := first ? high : math.max(hi, high)',
+    'lo := first ? low : math.min(lo, low)', 'if first', '    label.new(bar_index, high, "day")', 'plot(hi, "Hi")', 'plot(lo, "Lo")'].join('\n')
+  it('is saved as the run, which the check runs on a daily chart', () => {
+    expect(memberPaneDefinition({ source: COSTLY, id: 'u_c', name: 't' })).toMatchObject({ lane: 'runtime', costRoute: { moved: true } })
+    expect(ask(COSTLY, 'D', 86400)).toMatchObject({ ok: true, lane: 'runtime' })
+  })
+  it('⭐ on a 5-minute chart the check reads what the chart draws there: its plots and its labels', () => {
+    const a = ask(COSTLY, '5', 300)
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    expect(a.lane).toBeUndefined()
+    const hi = Object.values(a.columns)[0]
+    expect(hi.filter((v) => Number.isFinite(v)).length).toBeGreaterThan(30)
+    expect(a.drawings).toHaveProperty('live')
+  })
+})
+
 describe('a list of boxes the chart cannot know whole', () => {
   // every box in the list is moved on every bar: an older one, from before the chart's first bar, may still be in it
   const LIST = [...HEAD, 'var bs = array.new<box>()', 'if ta.crossover(close, 100)', '    array.push(bs, box.new(bar_index - 3, high, bar_index, low))',

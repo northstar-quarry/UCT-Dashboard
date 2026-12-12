@@ -35,8 +35,15 @@ const ROWS = [
   ['median(close, 21)', 'Median 21', 'MEDIAN 21'],
   ['obvN(50)', 'On-balance volume change 50', 'OBVN 50'],
   ['stoch(high, low, close, 14)', 'Stochastic 14 (High, Low)', 'STOCH 14 (High, Low)'],
-  ['valuewhen(close > high[1], close, 100)', 'Value when 100 (Close above previous High)', 'VALUEWHEN 100 (Close above previous High)'],
+  // (2026-12-11, lane U) valuewhen's window is an engine search bound, not a setting (`derivedSettings.searchBound`), so
+  // the row is barssince's, whose window IS the member's; valuewhen's name keeps its words (below)
+  ['barssince(close > high[1], 100)', 'Bars since 100 (Close above previous High)', 'BARSSINCE 100 (Close above previous High)'],
 ]
+
+it('valuewhen still reads in words in a name, and offers no settings row for its window', () => {
+  expect(nameOfTree(P('valuewhen(close > high[1], close, 100)'))).toBe('Value when 100 (Close above previous High)')
+  expect(captions('valuewhen(close > high[1], close, 100)')).toEqual([])
+})
 
 describe('a settings row and a name say a function in the same plain words', () => {
   it.each(ROWS)('%s', (src, words, before) => {

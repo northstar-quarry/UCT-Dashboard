@@ -30,6 +30,7 @@ import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKi
 import { isStrategyWindowDefinition } from '../../engine/strategyWindow.js'
 import { hostObjectReaderOpts, hostObjectRun } from '../../engine/hostObjects.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
+import { definitionOnChart } from '../../engine/ordinaryForm.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
 
 // ⭐⭐ (2026-12-11, 600 set A drawing_set-006 / strategy-001 / strategy-004) the chart's symbol as the chart binds it,
@@ -155,7 +156,7 @@ export function placedOf(def, bars, where, max, supply = {}) {
 export function drawingsOf(source, bars, where = {}, supply = {}) {
   try {
     const pane = memberPaneDefinition({ source, id: DOOR_VERIFY_ID, name: 'script' })
-    const def = pane && pane.ok === true ? pane.definition : null
+    const def = definitionOnChart(pane, chartReachesListing(where.tf))
     if (!def) return null
     const ops = def.objects && Array.isArray(def.objects.ops) ? def.objects.ops.length : 0
     return {
@@ -220,7 +221,8 @@ export function runtimeAnswer(req) {
     const bars = Array.isArray(req.bars) ? req.bars : []
     const where = whereOf(req)
     const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
-    const def = pane && pane.ok === true ? pane.definition : null
+    // ⭐⭐ (2026-12-12) the lane is the chart's choice: off the listing a costly script is drawn by its ordinary form
+    const def = definitionOnChart(pane, chartReachesListing(where.tf))
     if (!def) return { ok: false, skip: 'pine-refused' }
     // ⭐⭐ (2026-12-11) a runtime-lane script reading another symbol names the keys it needs, as the host lane's skip
     // does (`suppliedAnswer`), and runs with the server's supply: without it every such script ran with no bars there
@@ -237,8 +239,9 @@ export function runtimeAnswer(req) {
       const p = runtimeColumnsOf(def, bars.slice(0, bars.length - cut), where, supply)
       prefix = p.skip ? null : p.columns
     }
-    return { ok: true, lane: 'runtime', meta: metaOf(def), columns: full.columns, prefix, ms,
-      drawings: { withheld: withheldOf(def) } }
+    const ran = def.compute.kind === 'runtime'
+    return { ok: true, ...(ran ? { lane: 'runtime' } : {}), meta: metaOf(def), columns: full.columns, prefix, ms,
+      drawings: ran ? { withheld: withheldOf(def) } : drawingsOf(req.source, bars, where, supply) }
   } catch (err) {
     return { ok: false, skip: 'runtime-threw', why: String((err && err.message) || err).slice(0, 200) }
   }

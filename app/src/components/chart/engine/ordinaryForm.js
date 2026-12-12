@@ -38,6 +38,7 @@ export function chartWantsOrdinaryForm(ctx) {
   return tf !== 'D' || (Array.isArray(ctx.bars) && ctx.bars.length >= fullBarsFor('D'))
 }
 
+const _drawn = new WeakMap()              // the saved document -> ordinary definition -> the one the chart draws
 const pictureOf = (def) => JSON.stringify([
   (def.plots || []).filter((p) => isObj(p) && p.hidden !== true).map((p) => [p.key, p.style || 'line', p.label || null]),
   (def.paints || []).map((p) => [p.kind, p.line ?? null]),
@@ -50,6 +51,15 @@ function ordinaryOf(built) {
   if (own && own.compute && own.compute.kind === 'ast') return own
   const from = built.costRoute && built.costRoute.ordinary
   return from && from.compute && from.compute.kind === 'ast' ? from : null
+}
+
+/** ⭐ What a chart draws for a door answer just built: its document, or, where the chart cannot start at the listing and the
+ *  document is a run from it, its ordinary form. (The server's self-check, which has both in hand.) */
+export function definitionOnChart(built, reachesListing) {
+  const def = built && built.ok === true ? built.definition : null
+  if (reachesListing || !isRunFromListing(def) || heldWithholdsOf(def.compute.source, 'runtime').length) return def
+  const form = ordinaryOf(built)
+  return (form && drawnAs(def, form)) || def
 }
 
 const STYLE_KEY = /^(color|lineWidth|out\d+(Color|Width))$/
@@ -121,7 +131,6 @@ function formOfSource(source) {
   return ORDINARY_PENDING
 }
 
-const _drawn = new WeakMap()              // the saved document -> ordinary definition -> the one the chart draws
 function drawnAs(def, form) {
   let by = _drawn.get(def)
   if (!by) { by = new WeakMap(); _drawn.set(def, by) }
