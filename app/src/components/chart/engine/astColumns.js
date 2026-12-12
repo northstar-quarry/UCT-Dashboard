@@ -313,10 +313,14 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   const resets = []
   const noteResets = (key, tree, drawn, crossMemo) => {
     if (def.meta && def.meta.recurrenceOrigin === PINE_RECURRENCE_ORIGIN) return
-    const row = resetWindowOf(key, tree, drawn, bars, { inputs, budget: docBudget, scalars: undefined,
+    // ⛔ a note never costs the picture: a tree this pass cannot read says nothing, and its column stands
+    let row = null
+    try {
+      row = resetWindowOf(key, tree, drawn, bars, { inputs, budget: docBudget, scalars: undefined,
       opts: { tf: ctx && ctx.tf, newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null, ...semanticsOptsFor(def),
         ...(other ? { symbols: other.symbols } : {}), ...(lower ? { lowerTf: lower.supply } : {}), ...dailyFramesOf(ctx),
         ...(crossMemo ? { crossMemo } : {}) } })
+    } catch { row = null }
     if (row) resets.push(row)
   }
   if (trees) {
@@ -686,8 +690,10 @@ function withChartClock(out, byKey) {
   const rows = new Map()
   for (const [key, reasons] of Object.entries(byKey || {})) {
     for (const [code, reason] of reasons) {
-      if (!rows.has(code)) rows.set(code, { code, reason, plots: [] })
-      rows.get(code).plots.push(key)
+      // (2026-12-12) one row per code AND sentence: two "since" values of one document can wait for different days
+      const id = `${code}\u0000${reason}`
+      if (!rows.has(id)) rows.set(id, { code, reason, plots: [] })
+      rows.get(id).plots.push(key)
     }
   }
   if (rows.size) {

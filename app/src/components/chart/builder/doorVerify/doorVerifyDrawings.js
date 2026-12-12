@@ -274,7 +274,7 @@ function suppliedColumns(def, bars, where, req) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
   if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
-  return { columns: columnsFrom(def, out) }
+  return { columns: columnsFrom(def, out), ...(out.shortResets ? { shortResets: out.shortResets } : {}) }
 }
 
 /** A build that reads other symbols: the keys it needs (no `otherBars` yet), or its run with them. null otherwise. */
@@ -292,7 +292,7 @@ export function suppliedAnswer(req, out) {
     // ⭐⭐ (2026-12-11, gallery market-direction-ftd) the supplied run keeps a Pine script's drawing facts, as a chart-only
     // run does (`answer`): the chart door's "is not drawn" disclosures were never read on a data-fed build
     const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where, supplyOf(req)) : undefined
-    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys,
+    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys, shortResets: full.shortResets || [],
       ...(drawings !== undefined ? { drawings } : {}) }
   } catch {
     return null

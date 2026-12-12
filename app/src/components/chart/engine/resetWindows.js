@@ -71,11 +71,11 @@ export function resetWindowOf(output, tree, drawn, bars, { inputs, budget, scala
     const value = node === tree ? drawn : interpret(node, bars, inputs, budget, scalars, quiet)
     const since = interpret(node, bars, inputs, budget, scalars, { ...quiet, crossMemo: undefined, sinceReset: true })
     let restarts = 0
-    let last = -1
     let barsShort = 0
     for (let i = 0; i < n; i += 1) {
-      if (Number.isFinite(test[i]) && (test[i] !== 0) === (arm === 1)) { restarts += 1; last = i }
-      if (last >= 0 && last <= i - window && Number.isFinite(drawn[i]) && differs(value[i], since[i])) barsShort += 1
+      if (Number.isFinite(test[i]) && (test[i] !== 0) === (arm === 1)) restarts += 1
+      // (`since` is unknown before the first restart, and the same number wherever the window reaches its restart)
+      if (Number.isFinite(drawn[i]) && differs(value[i], since[i])) barsShort += 1
     }
     if (restarts > 0 && barsShort === 0) continue
     const row = { output, window, barsShort, barsShown, restarts, event: eventWords(node.args[1].args[0]) }

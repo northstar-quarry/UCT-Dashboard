@@ -8376,6 +8376,20 @@ function firstAnchorBar(anchor, n) {
 /** Table functions that carry state with no end (a value read once moves every later answer):
  *  a withheld bar under one withholds every later bar, whatever the declared lookback. */
 const WITNESS_CARRIED_CALLS = new Set(['ema', 'rma', 'rsi', 'atr', 'atrPine', 'adx', 'plusDI', 'minusDI', 'macd'])
+/** ⭐⭐ (2026-12-12) The values counted from the last time an event happened (`cumSince`, and its highest / lowest twins). */
+const SINCE_CALLS = new Set(ANCHOR_RESET_CALLS.filter((name) => /Since$/.test(name)))
+const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** Why a "since" value is blank, in the member's words: `day` is the ISO date it first counts from on this chart, null when
+ *  its event does not happen on the loaded bars at all. */
+function sinceWaitSentence(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(day || ''))
+  return m
+    ? 'A value here counts from the last time its event happened. On this chart that first happens on '
+      + `${MONTH_WORDS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}, so nothing is drawn before then.`
+    : "A value here counts from the last time its event happened, and that hasn't happened on the bars this chart has "
+      + 'loaded, so there is nothing to draw. A chart that goes back further, such as a daily one, can show it.'
+}
+
 /** ⭐⭐ ENGINE 57 — THE BARS WHERE A PINE `ta.stoch` OR A `ta.rci` READS A WINDOW NO CAPTURE
  *  PINS, as a 0/1 column (1 = withheld), or null when no bar is.
  *
@@ -8429,6 +8443,8 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars, for the per-bar channel (`sinkPerBar`)
   let vwapBars = null
+  let sinceFrom = null      // the first bar every "since" value here has counted from, or null when none waits
+  let otherAnchored = false // an anchored VWAP waits here too, or a read whose reason is not the wait: the table's sentence stands
   for (const { node, nested, unbounded, forever } of found) {
     const args = node.args || []
     // ⭐⭐ e95 (unit 2) — AN ANCHORED VWAP, OFF THE LISTING: unknown before the first bar its anchor fires on this
@@ -8448,6 +8464,8 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       const known = (tree) => toColumn(interpret(tree, bars, inputs, budget, scalars, { ...inner, withheldBarsSink: undefined }), n)
       const first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n)
       codeAt = (i) => (i < first ? VWAP_BEFORE_FIRST_ANCHOR : null)
+      if (first > 0 && SINCE_CALLS.has(node.name) && !nested && !readsRecurrenceBinding(node)) sinceFrom = Math.max(sinceFrom ?? 0, first)
+      else if (first > 0) otherAnchored = true
       if (!vwapBars) vwapBars = new Float64Array(n)
     } else {
       // ⛔ never reached: a window over a recurrence's own value is refused by the interpreter
@@ -8494,6 +8512,10 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   }
   if (!any) return null
   nameChartClock(opts, [...codes].sort(), opts && opts.tf)
+  // ⭐⭐ (2026-12-12) …in the words of what is drawn: a "since" value is not a VWAP, and its member is owed what it waits for
+  if (sinceFrom !== null && !otherAnchored && opts && opts.chartClockSink && typeof opts.chartClockSink.set === 'function') {
+    opts.chartClockSink.set(VWAP_BEFORE_FIRST_ANCHOR, sinceWaitSentence(sinceFrom < n ? barDays(bars)[sinceFrom] : null))
+  }
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars in the per-bar channel (`PER_BAR_CLOCK_CODES`): the headless lane
   // computes the script and the vendor harness grades them "not compared"
   if (vwapBars && vwapBars.some((v) => v === 1)) sinkPerBar(opts, VWAP_BEFORE_FIRST_ANCHOR, vwapBars)

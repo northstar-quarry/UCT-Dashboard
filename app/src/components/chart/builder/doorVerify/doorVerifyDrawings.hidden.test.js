@@ -84,3 +84,22 @@ describe('a paint as an output of its own: what the chart paints on each bar', (
     expect(Object.keys(a.columns)).toEqual(['line', 'up'])
   })
 })
+
+describe('a running value that does not reach the point it counts from', () => {
+  const year = (w) => build(`accum(volume, year != year[1] ? volume : self + volume, ${w})`)
+  // a New Year on bar 60 of 120
+  const bars = BARS.map((b, i) => ({ ...b, t: Date.UTC(2024, 10, 2, 14, 30) / 1000 + i * 86400 }))
+  it('is named with its counts, a hidden output too, on the chart\'s bars and on a data-fed run', () => {
+    const a = answer({ ...REQ, bars, lane: 'formula', envelope: year(20) })
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    expect(a.shortResets).toEqual([{ output: 'up', window: 20, barsShort: 120 - 60 - 21, barsShown: 100, restarts: 1, event: 'the start of the year' }])
+    const SPY = bars.map((b) => ({ ...b, v: 1000 }))
+    const fed = answer({ ...REQ, bars, lane: 'formula', envelope: build('accum(volume, year != year[1] ? volume : self + volume, 20) / sym("SPY", volume)'),
+      otherBars: { SPY }, exchanges: { SPY: 'NYSE Arca' } })
+    expect(fed.ok, JSON.stringify(fed).slice(0, 300)).toBe(true)
+    expect(fed.shortResets.map((r) => [r.output, r.barsShort])).toEqual([['up', 39]])
+  })
+  it('is an empty list where every bar reaches it', () => {
+    expect(answer({ ...REQ, bars, lane: 'formula', envelope: year(60) }).shortResets.filter((r) => r.restarts > 0)).toEqual([])
+  })
+})

@@ -1,7 +1,7 @@
 // ⭐⭐ (2026-12-12, canary session_seasonal-006) a running value that does not reach the point it counts from says so on the
 // chart, only where it is true, and the number drawn is never touched (`resetWindows.js`). Counts by hand.
 import { describe, expect, it } from 'vitest'
-import { astColumnsFor, resetWindowsReport, chartClockReport } from '../astColumns.js'
+import { astLaneColumns as astColumnsFor, resetWindowsReport, chartClockReport } from '../astColumns.js'
 import { parseFormula } from '../ast/parse.js'
 import { RESET_WINDOW_NEVER, RESET_WINDOW_SHORT, eventWords } from '../resetWindows.js'
 
@@ -18,13 +18,30 @@ describe('a running value whose window is shorter than the way back to its resta
   it('counts exactly the bars whose value leaves something out, and says it in plain words', () => {
     const cols = run(YTD(100))
     expect(NEW_YEAR).toBe(31)
-    // the window holds bars i-99..i: short once the New Year is 100 bars back or more, until the next one (bar 396)
-    const want = BARS.filter((_, i) => (i >= 31 + 100 && i < 396) || i >= 396 + 100).length
+    // the value starts at bar i-100 from that bar's own volume, then adds the 100 after it: a New Year exactly 100 bars back
+    // is still counted from, and the value falls short from 101 on, until the next New Year (bar 396)
+    const want = BARS.filter((_, i) => (i >= 31 + 101 && i < 396) || i >= 396 + 101).length
+    expect(want).toBe(267)
     expect(resetWindowsReport(cols)).toEqual([{ output: 'a', window: 100, barsShort: want, barsShown: 400, restarts: 2, event: 'the start of the year' }])
     const row = chartClockReport(cols).withheld.find((r) => r.code === RESET_WINDOW_SHORT)
     expect(row.reason).toBe(`A running value here looks back only 100 bars. On ${want} of the 400 bars drawn, that doesn't reach back to `
       + 'the start of the year, so it leaves out what came before.')
     expect(row.plots, 'a note, never a withheld plot').toEqual([])
+  })
+  it('the bars it counts are exactly the bars where the year\'s own running total is another number', () => {
+    const drawn = run(YTD(100)).a
+    let total = NaN
+    let short = 0
+    BARS.forEach((b, i) => {
+      total = i > 0 && b.t.slice(0, 4) !== BARS[i - 1].t.slice(0, 4) ? b.v : total + b.v
+      if (i >= 100 && i > 31 && drawn[i] !== total) short += 1
+    })
+    expect(resetWindowsReport(run(YTD(100)))[0].barsShort).toBe(short)
+  })
+  it('bars before the first restart are not judged, even where the value has a number there', () => {
+    // New Year on bar 356 of these 460: short from 356 + 101 to the end
+    const cols = run('accum(0, year != year[1] ? volume : nz(self, 0) + volume, 100)', BARS.slice(40))
+    expect(resetWindowsReport(cols)[0]).toMatchObject({ barsShort: 460 - 457, restarts: 1 })
   })
   it('changes no value', () => {
     const bare = run(YTD(100), BARS, { recurrenceOrigin: 'pine' }).a

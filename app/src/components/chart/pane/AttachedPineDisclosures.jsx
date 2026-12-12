@@ -243,6 +243,13 @@ export function attachedDisclosures(settings, registry = defaultRegistry, barsLo
  *   cell, a seeded widget) on other symbols and timeframes; reading by instance
  *   alone put chart A's notes in chart B's strip. `''` is the unscoped binder.
  */
+/** What a chart-clock note is filed under. (2026-12-12) A running value's note is about the value, not a time read, and its
+ *  internal code says nothing to a member. */
+function clockNoteName(code) {
+  if (/^(?:running-value|vwap):/.test(code)) return 'Running value'
+  return `${code.startsWith('request:') ? 'Request' : 'Time'} (${code})`
+}
+
 export default function AttachedPineDisclosures({
   settings = null, barsLoaded = null, registry = defaultRegistry, noticeScope = '',
 }) {
@@ -337,7 +344,7 @@ export default function AttachedPineDisclosures({
     ...stopped,
     ...rows,
     // C49 — a withheld `request.security` rides the same store; it is named as what it is
-    ...clockNotes.map((n) => ({ name: `${n.code.startsWith('request:') ? 'Request' : 'Time'} (${n.code})`, note: n.reason })),
+    ...clockNotes.map((n) => ({ name: clockNoteName(n.code), note: n.reason })),
     ...indexNotes.map((n) => ({ name: 'Index history', note: n.reason })),
     ...(scaled && TABLES_FIT.memberNote ? [{ name: 'Tables', note: TABLES_FIT.memberNote }] : []),
   ]
