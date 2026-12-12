@@ -187,7 +187,7 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // SPY 1D from 1993 and AAPL 1D from 1980, each scrolled back to its listing) grading MATCH
     // 53 since 2026-12-06 (coverage C, engine 99): B-TRAIL, B-ROUND-TRAIL, B-TRAIL-PLACED (W9-X1) and B-EXIT-QTY,
     // B-EXIT-QTY-BASE, B-EXIT-GAP-ORDER (W9-X2), each capture grading MATCH
-    expect(pinnedBrokerRules()).toHaveLength(53)
+    expect(pinnedBrokerRules()).toHaveLength(74)
     expect(strategyScorecardWording()).toBe(
       `74 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
       + 'A backtest that reaches an unpinned rule stops and refuses by name (runtime:strategy-unpinned). '
