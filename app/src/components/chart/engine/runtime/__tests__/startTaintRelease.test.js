@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { columnTagBars } from '../taintColumns.js'
 import { cappedLists } from '../taintLists.js'
+import { plotStripNoticesOf } from '../../binder.js'
 import { computeRuntimeColumns, HISTORY_START_REFUSAL, RUNTIME_START_TAINTED_GUARD, runtimeWarmupOf, setStartTaintEnabled } from '../runtimeColumns.js'
 import { RUNTIME_OBJECTS_KEY } from '../runtimeObjects.js'
 import { OP } from '../program.js'
@@ -97,6 +98,26 @@ describe('⛔ what only the listing settles is refused by name, as before', () =
     setStartTaintEnabled(false)
     try { for (const [body] of Object.values(SERVED)) expect(() => run(body, STARTS[1])).toThrow(/first bar/) } finally { setStartTaintEnabled(true) }
   })
+})
+
+describe('the member is told from which day the values count', () => {
+  const of = (body, plots) => {
+    const n = plots.length
+    const cols = computeRuntimeColumns({ id: 'u_t', meta: { runtimeHistory: 'listing' }, plots: plots.map((label, k) => ({ key: `p${k}`, label })),
+      compute: { kind: 'runtime', fn: 'x', rev: 1, source: HEAD + body, outputs: Object.fromEntries(Array.from({ length: n }, (_, k) => [`p${k}`, k])) } }, BARS.slice(STARTS[1]), CTX)
+    return plotStripNoticesOf(null, {}, cols)
+  }
+  it('one day, in New York\'s calendar, on the chart\'s own strip', () => {
+    // the chart starts on Tue Jun 16, 2026: the first session that starts on it is the next day's
+    expect(of(SERVED['a session\'s high so far'][0], ['High'])).toEqual([{ code: RUNTIME_START_TAINTED_GUARD,
+      reason: 'Its values count from Jun 17, 2026 on this chart. Before that they depend on bars this chart hasn’t loaded, so they are left blank.' }])
+  })
+  it('two lines known from different days, and one that never is', () => {
+    const [n] = of(`${RESET}var float s = 0.0\ns := s + volume\nvar float hi = na\nhi := newDay ? high : math.max(hi, high)\nplot(hi)\nplot(ta.valuewhen(newDay, high + 0, 2))\nplot(s)`, ['High', 'Three days back', 'Volume since listing'])
+    expect(n.reason).toMatch(/^Its lines start between Jun 17, 2026 and Jun 19, 2026 on this chart\. /)
+    expect(n.reason).toMatch(/Not drawn here: `Volume since listing`, which needs the symbol’s first bar\.$/)
+  })
+  it('a run from the listing says nothing', () => { expect(plotStripNoticesOf(null, {}, {})).toEqual([]) })
 })
 
 describe('a script\'s drawings', () => {

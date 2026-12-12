@@ -1271,6 +1271,26 @@ function columnTagsOver(ir, rows, ctx, symbol) {
     valuesOf: (t) => { if (!memo.has(t)) memo.set(t, valuesOf(t)); return memo.get(t) } }
   return (ir[COLUMN_TREES] || []).map((tree) => columnTagBars(tree, env))
 }
+const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** New York's calendar day of bar `i`, in words. */
+function dayOfBar(rows, i) {
+  const at = (name) => interpret({ type: 'series', name }, [rows[i]], {}, undefined, undefined, {})[0]
+  const [y, m, d] = [at('year'), at('month'), at('dayofmonth')]
+  return Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d) ? `${MONTH_WORDS[m - 1]} ${d}, ${y}` : null
+}
+/** ⭐ What the member reads beside it: the day each line starts on, and the lines that start on none. `starts`: one entry per line
+ *  drawn (`{label, from}`, `from` the first bar it is known on, or null for a line that never is). */
+export function startTaintSentence(rows, starts) {
+  const known = starts.filter((s) => s.from !== null).map((s) => s.from)
+  const never = starts.filter((s) => s.from === null && s.label).map((s) => `\`${s.label}\``)
+  if (!known.length) return null
+  const [first, last] = [dayOfBar(rows, Math.min(...known)), dayOfBar(rows, Math.max(...known))]
+  if (!first || !last) return null
+  return (first === last ? `Its values count from ${first} on this chart` : `Its lines start between ${first} and ${last} on this chart`)
+    + '. Before that they depend on bars this chart hasn’t loaded, so they are left blank.'
+    + (never.length ? ` Not drawn here: ${never.slice(0, 3).join(', ')}${never.length > 3 ? ` and ${never.length - 3} more` : ''}, which `
+      + `${never.length > 1 ? 'need' : 'needs'} the symbol’s first bar.` : '')
+}
 function computeStartTaint(def, rows, ctx, opts) {
   const plain = { ...def, meta: { ...def.meta, runtimeHistory: undefined } }
   const taint = { tags: null }
@@ -1285,6 +1305,8 @@ function computeStartTaint(def, rows, ctx, opts) {
     if (m) inkOf.set(p.key, m[1])
   }
   const hidden = new Set((def.plots || []).filter((p) => p && p.hidden).map((p) => p.key))
+  const labelOf = new Map((def.plots || []).filter((p) => p && !p.fill).map((p) => [p.key, p.label || null]))
+  const starts = []
   let first = rows.length
   let drawn = 0
   for (const key of Object.keys(a)) {
@@ -1292,15 +1314,18 @@ function computeStartTaint(def, rows, ctx, opts) {
     const own = tagsOf(key)
     const ink = inkOf.has(key) ? tagsOf(inkOf.get(key)) : null
     if (!col || typeof col.length !== 'number') continue
+    let from = null
     for (let i = 0; i < col.length; i += 1) {
       if (own && own[i] === 0 && !(ink && ink[i] !== 0)) {
+        if (from === null) from = i
         if (!hidden.has(key) && Number.isFinite(col[i])) { drawn += 1; if (i < first) first = i }
       } else col[i] = NaN
     }
+    if (labelOf.has(key) && !hidden.has(key)) starts.push({ label: labelOf.get(key), from })
   }
   // nothing a member would see is known: the script needs the symbol's first bar, and says so
   if (!drawn) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
-  Object.defineProperty(a, RUNTIME_WARMUP_KEY, { value: { withheldBars: first, startFree: RUNTIME_START_TAINTED_GUARD },
+  Object.defineProperty(a, RUNTIME_WARMUP_KEY, { value: { withheldBars: first, startFree: RUNTIME_START_TAINTED_GUARD, notice: startTaintSentence(rows, starts) },
     enumerable: false, configurable: true })
   if (a[RUNTIME_OBJECTS_KEY]) {
     withRuntimeObjects(a, { status: 'WITHHELD', live: [], guard: RUNTIME_START_TAINTED_GUARD, reason: START_TAINTED_OBJECTS_REASON, withheld: {} })
