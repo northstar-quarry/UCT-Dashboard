@@ -7320,6 +7320,13 @@ def check_running_memory(envelope: Mapping[str, Any], chart: Any = None, view: A
                     member=f"its running total has to reach back to the start of the {period}, further than a formula can")
 
 
+def needs_pine_only(result: Any) -> bool:
+    """Did the formula lane declare a need the registry says the Pine lane alone holds (a dropdown, a line shifted back)?
+    The turn then goes to Pine at once: the JavaScript lane could only decline it, or swap it for something it draws."""
+    need = declared_need(result.get("envelope")) if isinstance(result, Mapping) else None
+    return need is not None and capability_registry.capable_lanes(need[0]) == ("pine",)
+
+
 def check_undeclared_limit(envelope: Mapping[str, Any], message: Any, view: Any = None) -> None:
     """⭐⭐ (2026-12-11, canary A0 multi_part-002, lane L) AN EDIT OF THE BENCH IS TURNED DOWN ONLY BY A NAMED NEED.
     "make the squeeze dots bigger" on a three-part squeeze panel with no dots was declined, and the decline was handed to
@@ -17744,6 +17751,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # what a formula can write out (`check_release_averages`), and the member was told no where an empty bench
             # hands the same answer to the JavaScript lane. Here the JavaScript lane writes the indicator WITH the edit,
             # from the lines on the bench, as an indicator of its own (the window offers it; the bench is not touched).
+            if needs_pine_only(on_bench_result):
+                trace["bench_to_pine"] = trace["handed_off"] = True
+                in_pine = bench_in_named_pine(script, words, bounded_view, js_open=False)
+                return in_pine if in_pine is not None and in_pine.get("ok") else on_bench_result
             trace["bench_to_js"] = True
             trace["handed_off"] = True                 # (diag 262168a) a hand-off carries the output budget
             written = js_rewrite_of_bench(js, words, bounded_view)
@@ -18074,7 +18085,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (2026-12-07 diag 262168a) A HAND-OFF IS A HEAVY ASK: the formula lane gave up on it, so every script call
     # that follows in this turn carries the output budget whatever the words (`output_budget.is_heavy`)
     trace["handed_off"] = True
-    if js_open:
+    if js_open and not needs_pine_only(result):
         written = js(keep=keep)
         # ⭐⭐ (2026-12-08 h2h H08) a question about a value NOW that the formula lane BUILT as a readout is never answered
         # by the script lane's words instead ("I can't read a live number"): the build stands
