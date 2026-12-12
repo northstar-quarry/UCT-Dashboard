@@ -1,0 +1,44 @@
+// app/src/components/chart/engine/objectScaleWatch.js
+//
+// ⭐⭐ (2026-12-12, lane V) A DRAWING STANDS AT ITS PRICE WHATEVER MOVED THE PRICE SCALE.
+// ⚰️ Labels, lines and boxes were painted again when the TIME range moved and never when only the PRICE scale did. After a
+// load, an axis drag, an axis reset, a log switch or a new high they stood 8 to 40 px from their prices until the next pan.
+// The chart has no "price scale changed" event, so this looks whenever the chart itself paints the series' pane (a
+// primitive that draws nothing): nothing can move the scale on screen without that paint, and it costs two reads. The
+// call is a microtask: after the chart has painted every pane and before the browser shows it, so the drawing is never a
+// frame behind.
+
+const keyOf = (s) => { try { return `${s.coordinateToPrice(0)}|${s.coordinateToPrice(200)}` } catch { return 'gone' } }
+
+/** Calls `onMoved` when the price scale of the followed series is no longer the one last painted with. */
+export function createScaleWatch(onMoved) {
+  let at = null
+  let owed = false
+  const tell = () => {
+    if (owed) return
+    owed = true
+    queueMicrotask(() => { owed = false; if (at) onMoved() })
+  }
+  const drop = () => {
+    if (at) { try { at.series.detachPrimitive(at.primitive) } catch { /* the series is gone, and the primitive with it */ } }
+    at = null
+  }
+  return {
+    /** The series the drawings were just placed by: its scale as of now is what later paints are compared with. */
+    follow(series) {
+      if (at && at.series === series) { at.key = keyOf(series); return }
+      drop()
+      const mine = { series, key: keyOf(series) }
+      const look = () => {
+        const key = keyOf(series)
+        if (key === mine.key) return
+        mine.key = key
+        tell()
+      }
+      const views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: look }) }]
+      mine.primitive = { paneViews: () => views }
+      try { series.attachPrimitive(mine.primitive); at = mine } catch { at = null }
+    },
+    stop: drop,
+  }
+}

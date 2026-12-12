@@ -23,10 +23,12 @@
 // 12/08 (roadmap items 8, 9): a click or a tap on any mark pins ChartIqMarkCard (why, numbers, "Set alert" through the
 // drawing-alert path with the geometry frozen, "This is wrong"); hover keeps the small read-only card.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { STYLE, PROJ_MAX_BARS } from './chartIqPlan'
 import { ChartIqPlanCard, ChartIqNowChip } from './ChartIqPlanCard'
 import ChartIqMarkCard from './ChartIqMarkCard'
 import { findMark } from './chartIqMarkAlert'
+import { createScaleWatch } from '../engine/objectScaleWatch.js'
 import { LIGHT_THEME, chartIsLight, paneColor, relightPlan } from './chartIqLight'
 
 const TH = STYLE.theme
@@ -174,7 +176,7 @@ export function monotonePath(P) {
   return d
 }
 
-function useRedraw(chart, containerRef) {
+function useRedraw(chart, containerRef, series) {
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [, setTick] = useState(0)
   const bump = useCallback(() => setTick((t) => (t + 1) % 1_000_000), [])
@@ -194,6 +196,13 @@ function useRedraw(chart, containerRef) {
       try { ts.unsubscribeVisibleLogicalRangeChange(bump) } catch { /* chart gone */ }
     }
   }, [chart, containerRef, bump])
+  // …and when only the price scale moved: a mark stands at its price (`objectScaleWatch.js`)
+  useEffect(() => {
+    if (!chart || !series) return undefined
+    const watch = createScaleWatch(() => { try { flushSync(bump) } catch { bump() } })
+    watch.follow(series)
+    return watch.stop
+  }, [chart, series, bump])
   return [size, bump]
 }
 
@@ -296,7 +305,7 @@ function useDockRoom() {
 }
 
 export default function ChartIqOverlay({ chart, series, containerRef, plan, candles, canvas = null }) {
-  const [size, bump] = useRedraw(chart, containerRef)
+  const [size, bump] = useRedraw(chart, containerRef, series)
   useDefaultFrame(chart, plan)
   const [hover, setHover] = useState(null)
   // the click-to-pin mark card: { id, x, y }; the mark itself is re-read from the current plan on every render, so a

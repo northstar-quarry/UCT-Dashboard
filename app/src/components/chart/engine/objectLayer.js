@@ -325,11 +325,19 @@ export function createObjectLayer(host) {
      *  ⭐ The table layer needs this too: the price scale's width changes with
      *  the zoom, and the right inset is read in `draw()`. */
     invalidate: schedule,
+    /** The same, now: the host calls it between the chart's paint and the browser's (`objectScaleWatch.js`). A paint
+     *  already waiting for the next frame is this one. */
+    repaint() {
+      if (dead) return
+      if (frame) cancel(frame)
+      draw()
+    },
     tables: () => tables,
     stats: () => stats,
     tableStats: () => tableStats,
     clear() {
       dead = true
+      if (typeof host.onClear === 'function') { try { host.onClear() } catch { noop() } }
       if (frame) { cancel(frame); frame = 0 }
       state = null
       tables = []
