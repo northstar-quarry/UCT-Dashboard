@@ -1,0 +1,186 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) door_semantic_checks: each plausibility check finds its class and says nothing where the ask sets no expectation; an edit is judged on its own message only.",
+ "mutants": [
+  {
+   "id": "SC-1",
+   "mutant": "a state re-entered later is called unreachable",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "        visits = {v: sum(1 for r in rest if r[0] == v) for v in held}",
+   "to": "        visits = {v: sum(1 for r in rest if r[0] == v and v != runs[0][0]) for v in held}",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_a_state_that_may_still_be_reached\"",
+   "expectRed": "test_CONTROLS_a_state_that_may_still_be_reached"
+  },
+  {
+   "id": "SC-2",
+   "mutant": "a lowest code (not started yet) is called unreachable",
+   "file": "api/services/door_semantic_checks.py",
+   "from": " or not min(held) < never[0] < max(held) or",
+   "to": " or",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_a_state_that_may_still_be_reached\"",
+   "expectRed": "test_CONTROLS_a_state_that_may_still_be_reached"
+  },
+  {
+   "id": "SC-3",
+   "mutant": "a short year's unvisited state is said",
+   "file": "api/services/door_self_verify.py",
+   "from": "if whole or f.code != \"state-unreachable\"]",
+   "to": "]",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_THE_RUN_says\"",
+   "expectRed": "test_THE_RUN_says"
+  },
+  {
+   "id": "SC-4",
+   "mutant": "too many marks are never found",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "        if often or rarely:",
+   "to": "        if rarely:",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_ONE_REPORT\"",
+   "expectRed": "test_ONE_REPORT"
+  },
+  {
+   "id": "SC-5",
+   "mutant": "too few marks are never found",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "        if often or rarely:",
+   "to": "        if often:",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_ONE_REPORT\"",
+   "expectRed": "test_ONE_REPORT"
+  },
+  {
+   "id": "SC-6",
+   "mutant": "a member who asked for a subset is sent back",
+   "file": "api/services/door_semantic_checks.py",
+   "from": " and not _SUBSET.search(words))",
+   "to": ")",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_a_plausible_rate\"",
+   "expectRed": "test_CONTROLS_a_plausible_rate"
+  },
+  {
+   "id": "SC-7",
+   "mutant": "a window after the event is judged as the event",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "hit is None or _DERIVED.search(hit[1].sub(\"\", label)):",
+   "to": "hit is None:",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_a_plausible_rate\"",
+   "expectRed": "test_CONTROLS_a_plausible_rate"
+  },
+  {
+   "id": "SC-8",
+   "mutant": "a hidden output is judged",
+   "file": "api/services/door_semantic_checks.py",
+   "from": " or spec.get(\"hidden\"):\n            continue\n        label = _label(key, spec)\n        hit",
+   "to": ":\n            continue\n        label = _label(key, spec)\n        hit",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_A_HIDDEN_OUTPUT\"",
+   "expectRed": "test_A_HIDDEN_OUTPUT"
+  },
+  {
+   "id": "SC-9",
+   "mutant": "a price climbing past a stepped level is a partial period",
+   "file": "api/services/door_semantic_checks.py",
+   "from": " and vals[0] < PARTIAL_OPENS * vals[-1]]",
+   "to": "]",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_like_with_like\"",
+   "expectRed": "test_CONTROLS_like_with_like"
+  },
+  {
+   "id": "SC-10",
+   "mutant": "no comparison asked, still judged",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "    if not _COMPARES.search(str(message or \"\")):\n        return []\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_like_with_like\"",
+   "expectRed": "test_CONTROLS_like_with_like"
+  },
+  {
+   "id": "SC-11",
+   "mutant": "a line that moves every bar is still stepped",
+   "file": "api/services/door_semantic_checks.py",
+   "from": " or len(runs) - 1 > STEP_SHARE * bars:",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_SMOOTH_ASKED\"",
+   "expectRed": "test_SMOOTH_ASKED"
+  },
+  {
+   "id": "SC-13",
+   "mutant": "a cap on drawings reads as erased",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "if len(standing) < 2 or standing & left:",
+   "to": "if len(standing) < 2:",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_a_cap\"",
+   "expectRed": "test_CONTROLS_a_cap"
+  },
+  {
+   "id": "SC-14",
+   "mutant": "a removal the member asked for is sent back",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "bool(_REMOVES.search(source))\n            and not _REMOVAL_ASKED.search(str(message or \"\")))",
+   "to": "bool(_REMOVES.search(source)))",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_a_cap\"",
+   "expectRed": "test_CONTROLS_a_cap"
+  },
+  {
+   "id": "SC-15",
+   "mutant": "an edit is judged on a fault the program already had",
+   "file": "api/services/door_self_verify.py",
+   "from": "            gone = [] if _fired((before.get(\"columns\") or {}).get(gone[0].key)) else gone\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_AN_EDIT_is_never\"",
+   "expectRed": "test_AN_EDIT_is_never"
+  },
+  {
+   "id": "SC-16",
+   "mutant": "an asked table is not looked for on the script lanes",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "if wants_table and isinstance(built, str)",
+   "to": "if False and isinstance(built, str)",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_AN_ASKED_TABLE\"",
+   "expectRed": "test_AN_ASKED_TABLE"
+  },
+  {
+   "id": "SC-17",
+   "mutant": "a drawn line is called a table number",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "not row[\"hidden\"] or any(",
+   "to": "any(",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_CONTROLS_a_drawn_line\"",
+   "expectRed": "test_CONTROLS_a_drawn_line"
+  },
+  {
+   "id": "SC-18",
+   "mutant": "the repair note carries no repair",
+   "file": "api/services/door_self_verify.py",
+   "from": "    for code, repair in door_semantic_checks.REPAIRS.items():",
+   "to": "    for code, repair in ():",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_THE_VERDICT_AND_THE_REPAIR\"",
+   "expectRed": "test_THE_VERDICT_AND_THE_REPAIR"
+  },
+  {
+   "id": "SC-19",
+   "mutant": "the plausibility checks never run",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "        return (check_unreachable(meta, columns, states, declared_states(built)) + ",
+   "to": "        return [] and (check_unreachable(meta, columns, states, declared_states(built)) + ",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_THE_RUN_says\"",
+   "expectRed": "test_THE_RUN_says"
+  },
+  {
+   "id": "SC-12",
+   "mutant": "a state the formula writes and never takes is not seen",
+   "file": "api/services/door_semantic_checks.py",
+   "from": "        held = seen | set((declared or {}).get(key) or ())",
+   "to": "        held = seen",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_A_STATE_WRITTEN\"",
+   "expectRed": "test_A_STATE_WRITTEN"
+  },
+  {
+   "id": "SC-20",
+   "mutant": "an edit that completes the drawing first is not judged on it",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return found + gone\n",
+   "to": "    return found\n",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_AN_EDIT_THAT_COMPLETES\"",
+   "expectRed": "test_AN_EDIT_THAT_COMPLETES"
+  }
+ ]
+}

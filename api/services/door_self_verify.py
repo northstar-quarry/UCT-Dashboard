@@ -282,7 +282,7 @@ def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     return v
 
 
-def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
+def with_lints(v: Verdict, lane: str, built: Any, message: Any, working: Any = None) -> Verdict:
     """⭐⭐ (2026-12-11) ``v`` with the build's lint findings (`door_lints`: a distance from the high read one bar back, a
     "latest event" anchor latched on the first), on every lane, ALSO when the run was skipped (a build that declares a
     data read is not run here, and the earnings anchor is exactly such a build): a lint is a finding like any other, so
@@ -290,7 +290,12 @@ def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
     try:
         if not v.ran and v.skipped not in LINT_ON_SKIPS:
             return v                                   # not checked here at all (no chart, no bars): nothing said
-        from api.services import door_lints
+        from api.services import door_lints, door_semantic_checks
+        # (2026-12-12) an asked table or line the build does not make, read off the build itself
+        parts = door_semantic_checks.built_checks(lane, built, message, working)
+        if parts:
+            v.findings = list(v.findings) + parts
+            v.ran = True
         found = door_lints.lints(lane, built, message)
         if not found:
             return v
@@ -920,6 +925,10 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
                          ("anchor-moves", door_lints.ANCHOR_LATEST_REPAIR)):
         if any(f.code == code for f in findings):
             hint += f" {repair}"
+    from api.services import door_semantic_checks
+    for code, repair in door_semantic_checks.REPAIRS.items():
+        if any(f.code == code for f in findings):
+            hint += f" {repair}"
     lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
             else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
     return (f"[{lane}:verify] {lead} does not do what was asked: {said}. Fix exactly "
@@ -1044,6 +1053,23 @@ def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[F
     return [f for f in findings if f.code not in SILENCE_CODES or (f.code, f.key) in seen]
 
 
+def plausible(findings: List[Finding], meta: Mapping[str, Any], columns: Mapping[str, Any],
+              rows: Sequence[Mapping[str, Any]], message: Any, whole: bool, built: Any = None) -> List[Finding]:
+    """(2026-12-12, fix lane G) ``findings`` with the run's plausibility findings (`door_semantic_checks.run_checks`) on
+    the longest history run. Without it (``whole`` False) an unreachable state is not said: a short year may simply not
+    have visited it."""
+    from api.services import door_semantic_checks as sem
+    found = sem.run_checks(meta, columns, rows, message, intent_of(message).states, built)
+    return list(findings) + [f for f in found if whole or f.code != "state-unreachable"]
+
+
+def wants_history(message: Any) -> bool:
+    """Does this ask need the chart's longer history to be judged: states, or an event with a calendar?"""
+    from api.services import door_semantic_checks as sem
+    words = message if isinstance(message, str) else ""
+    return intent_of(message).states or any(rx.search(words) for _n, rx, _f, _m in sem.CALENDAR)
+
+
 # ----------------------------------------------------------------------------------------------------- the JS lane
 
 _LIVE_RX = re.compile(r"\bbar\s*\.\s*(isLast|count)\b")
@@ -1064,9 +1090,10 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             "lookahead_checked": lookahead_checked}
 
 
-def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
+def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
+              prior: Optional[str] = None) -> Verdict:
     """`_verify_js`, with the build's lint findings (`with_lints`)."""
-    return with_lints(_verify_js(source, message, chart, bars), "js", source, message)
+    return with_lints(_verify_js(source, message, chart, bars, prior), "js", source, message)
 
 
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
@@ -1101,11 +1128,13 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     return kwargs
 
 
-def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
+def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
+               prior: Optional[str] = None) -> Verdict:
     """Run a JavaScript build on the chart's own bars and check it. ``Verdict(ran=False)`` when it cannot run here.
     NEVER raises."""
     started = time.monotonic()
     v = Verdict()
+    edit = prior is not None                           # (2026-12-12) the program this message changes, when it changes one
     try:
         if not enabled() or not isinstance(source, str) or not source.strip():
             return _skip(v, "off" if not enabled() else "no-source")
@@ -1158,7 +1187,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.advice = run_advice(meta, cols, intent_of(message), rows)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, full.get("drawings"))
-        if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
+        ran = (meta, cols, rows)                       # the longest history run so far, for the plausibility checks
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or (not edit and wants_history(message))):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
@@ -1170,16 +1200,58 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False)}
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
+                    ran = (meta2, cols2, longer)
                 except ssl.ScriptRefused:
                     again = None
             v.findings = confirmed(v.findings, again if again is not None else
                                    (list(v.findings) if len(longer) <= len(rows) else None))
+        if not edit:                                   # ⛔ an edit's message did not ask for the rules it left alone
+            v.findings = plausible(v.findings, *ran, message, bars is not None or ran[2] is not rows)
+            v.findings += _vanished(source, message, ran[2], ssl, supply)
+        else:
+            v.findings += _edit_findings(source, prior, message, ran, ssl, supply)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
         v = _skip(Verdict(), "error")
     v.seconds = round(time.monotonic() - started, 4)
     return v
+
+
+def _edit_findings(source: str, prior: str, message: Any, ran: tuple, ssl: Any, supply: Any) -> List[Finding]:
+    """What an edit's own message asked for and the run does not show, and a drawing this edit completes for the first
+    time that does not stay (drawing_set-026's "allow 8-25%"). A fault the program already had is left alone. [] on any
+    failure."""
+    from api.services import door_semantic_checks as sem
+    meta, cols, rows = ran
+    found = sem.check_still_steps(meta, cols, message)
+    gone = _vanished(source, message, rows, ssl, supply)
+    if gone:
+        try:
+            before = ssl.run(prior, rows, **supply(rows))
+            gone = [] if _fired((before.get("columns") or {}).get(gone[0].key)) else gone
+        except Exception:                              # noqa: BLE001 -- the program before it could not be run: not said
+            gone = []
+    return found + gone
+
+
+def _vanished(source: str, message: Any, rows: List[Mapping[str, Any]], ssl: Any, supply: Any) -> List[Finding]:
+    """`door_semantic_checks.check_vanished` on ``rows``, with the runs it asks for. [] on any failure."""
+    from api.services import door_semantic_checks as sem
+    if not sem.may_vanish(source, message):
+        return []                                      # no removal in the program, or the ask wants it: no run is made
+
+    def run(n: int) -> Optional[Mapping[str, Any]]:
+        try:
+            return ssl.run(source, rows[:n], raw_drawings=True, **supply(rows[:n]))
+        except ssl.ScriptRefused:
+            return None
+    try:
+        full = run(len(rows))
+        return sem.check_vanished(full, run) if full else []
+    except Exception:                                  # noqa: BLE001
+        logger.exception("[self-verify] the vanished-drawings check failed")
+        return []
 
 
 # ------------------------------------------------------------------------------------------ the formula and Pine lanes
@@ -1191,7 +1263,7 @@ _PINE_LIVE_RX = re.compile(r"\b(barstate\s*\.\s*(islast|isrealtime|islastconfirm
 
 
 def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: Any, live: bool,
-                    bars: Optional[List[Mapping[str, Any]]], families: Sequence[str] = ()) -> Verdict:
+                    bars: Optional[List[Mapping[str, Any]]], families: Sequence[str] = (), edit: bool = False) -> Verdict:
     """Run a build through the browser's own engine bundle (``door_verify_engine``) on the chart's own bars and check it.
     ``Verdict(ran=False)`` when it cannot run here (no bundle, no bars, a refusal, a runtime-lane script). NEVER raises."""
     started = time.monotonic()
@@ -1263,7 +1335,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.disclosures = _disclosures(answer.get("disclosures"))
-        if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
+        ran = (meta, cols, rows)                       # the longest history run so far, for the plausibility checks
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or (not edit and wants_history(message))):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
@@ -1283,8 +1356,15 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False)}
                     v.record = run_record(meta2, cols2, ans2.get("drawings"))
+                    ran = (meta2, cols2, longer)
             v.findings = confirmed(v.findings, again if again is not None else
                                    ([f for f in v.findings] if len(longer) <= len(rows) else None))
+        if not edit:                                   # ⛔ an edit's message did not ask for the rules it left alone
+            v.findings = plausible(v.findings, *ran, message, bars is not None or ran[2] is not rows,
+                                   payload.get("envelope"))
+        else:
+            from api.services import door_semantic_checks
+            v.findings += door_semantic_checks.check_still_steps(ran[0], ran[1], message)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)
@@ -1315,7 +1395,7 @@ def working_of(working: Any) -> Optional[Dict[str, Any]]:
 
 def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None, **kw: Any) -> Verdict:
     """`_verify_formula`, with the patch's lint findings (`with_lints`) and an asked part its reply only offers."""
-    v = with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
+    v = with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message, kw.get("working"))
     offered = offered_parts(envelope.get("reply") if isinstance(envelope, Mapping) else None, message)
     if offered:
         v.findings = list(v.findings) + offered
@@ -1399,7 +1479,7 @@ def _verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,
         revision = view.get("revision") if isinstance(view, Mapping) else None
         payload["working"] = base
         payload["revision"] = revision if isinstance(revision, int) and not isinstance(revision, bool) else None
-    v = _engine_verdict("formula", payload, message, chart, False, bars)
+    v = _engine_verdict("formula", payload, message, chart, False, bars, edit=base is not None)
     if bars is None and key is not None:
         _FORMULA_RUNS[key] = v
         while len(_FORMULA_RUNS) > _FORMULA_RUNS_MAX:
@@ -1432,13 +1512,13 @@ def answer_admission(source: str) -> Optional[Dict[str, Any]]:
 
 
 def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
-                runtime_permitted: bool = False) -> Verdict:
+                runtime_permitted: bool = False, edit: bool = False) -> Verdict:
     """`_verify_pine`, with the script's lint findings (`with_lints`)."""
-    return with_lints(_verify_pine(source, message, chart, bars, runtime_permitted), "pine", source, message)
+    return with_lints(_verify_pine(source, message, chart, bars, runtime_permitted, edit), "pine", source, message)
 
 
 def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
-                 runtime_permitted: bool = False) -> Verdict:
+                 runtime_permitted: bool = False, edit: bool = False) -> Verdict:
     """A Pine script, turned into the chart door's document as the chart turns it, run on the chart's own bars and
     checked. ⭐⭐ (2026-12-10) A script the chart hands to the RUNTIME lane is run there too when the member's pane may
     draw through that lane (``runtime_permitted``, `runtime_definitions.pane_permitted`): the bundle latches it as the
@@ -1459,7 +1539,7 @@ def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapp
             logger.warning("[self-verify] the runtime lane's lists could not be read; not sent")
             payload = {"source": source}
     return _engine_verdict("pine", payload, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
-                           drawing_families(source))
+                           drawing_families(source), edit)
 
 
 def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:

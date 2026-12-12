@@ -990,7 +990,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if pine not in verdicts:
             from api.services import runtime_definitions as _rd   # (2026-12-10) the member's own runtime-lane answer
             verdicts[pine] = door_self_verify.verify_pine(pine, message, chart,
-                                                          runtime_permitted=_rd.pane_permitted(None, user_id))
+                                                          runtime_permitted=_rd.pane_permitted(None, user_id),
+                                                          **({"edit": True} if prior else {}))
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
             door_self_verify.trace_skip(trace["script"], verdicts[pine])
         # (2026-12-11) the newest checked script's findings, by code, for the door's lane choice (`withheld_to_js`)

@@ -1520,7 +1520,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         def verified(source: str) -> Any:
             """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
             if source not in verdicts:
-                verdicts[source] = door_self_verify.verify_js(source, message, chart)
+                verdicts[source] = door_self_verify.verify_js(source, message, chart, 
+                                                              **({"prior": str(prior.get("source") or "")} if prior else {}))
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
