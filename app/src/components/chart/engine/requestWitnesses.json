@@ -870,6 +870,59 @@
       "aliases": {
         "TVC:VIX": "the same to 0.01 on every bar but 18 of 8,526 (at most 0.28): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
       }
+    },
+    "DJ:DJI": {
+      "kind": "index",
+      "store": "DJX",
+      "timeframes": [
+        "D",
+        "W",
+        "5",
+        "60"
+      ],
+      "queue_row": "Q-IDX-1",
+      "probe": "tools/visual_conformance/probes/vw-index-names.pine",
+      "alignment": "previous-session",
+      "source": "api/index_bars.py, as SP:SPX",
+      "witness": "vw-index-names-spy-1d-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
+      "captured": "2026-12-12",
+      "how": "On AMEX:SPY 1D every bar reads the previous session's close (14 of about 4,260 bars since 2010 differ from yfinance ^DJI by more than 0.015, scattered feed differences). 1W reads the previous week's last close; 5 and 60 the latest bar at or before, the official closes outside the session. Held as DJX (the Dow over 100, every digit kept) and multiplied back (`scale`).",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "previous-week"
+          },
+          "queue_row": "Q-IDX-1",
+          "probe": "tools/visual_conformance/probes/vw-index-names-own-tf.pine",
+          "witness": "vw-index-names-own-tf-spy-1w-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
+          "captured": "2026-12-12"
+        },
+        "5": {
+          "held": "5",
+          "reads": {
+            "period": "latest-at-or-before"
+          },
+          "queue_row": "Q-IDX-1",
+          "probe": "tools/visual_conformance/probes/vw-index-names-own-tf.pine",
+          "witness": "vw-index-names-own-tf-spy-5-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
+          "captured": "2026-12-12"
+        },
+        "60": {
+          "held": "60",
+          "reads": {
+            "period": "latest-at-or-before"
+          },
+          "queue_row": "Q-IDX-1",
+          "probe": "tools/visual_conformance/probes/vw-index-names-own-tf.pine",
+          "witness": "vw-index-names-own-tf-spy-60-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
+          "captured": "2026-12-12"
+        }
+      },
+      "aliases": {
+        "DJCFD:DJI": "the same value on every bar of 1D (8,526), 1W, 60 and 5: vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
+      },
+      "scale": 100
     }
   }
 }

@@ -649,6 +649,21 @@ export function heldSessionsRung(sessions) {
  *  (`interpret.js::isoDay` reads unix seconds, a `YYYYMMDD` int or an ISO day — an index's
  *  daily bars carry unix seconds at the session's UTC midnight, a stock's an ISO date), then
  *  placed by the row's `alignment`. A bar whose day cannot be read is dropped, never guessed. */
+/** ⭐ (2026-12-12) `scale` — A SERIES OUR STORE HOLDS DIVIDED: the Dow (`DJ:DJI`) is held as DJX, the Dow over 100, every digit
+ *  kept (`api/index_bars.py` divides the quote and never rounds). Its read is multiplied back to the index's own quote, in
+ *  cents. ⛔ Only the read of that spelling: the DJX chart, its alerts and every other reader keep the store's bars. One
+ *  array per held array, so a reader that keeps its answer on the array still does. */
+const _scaled = new WeakMap()
+function scaledBarsOf(row, bars) {
+  if (!bars || !(row.scale > 0)) return bars
+  let out = _scaled.get(bars)
+  if (!out) {
+    const x = (v) => (typeof v === 'number' ? Math.round(v * row.scale * 100) / 100 : v)
+    out = bars.map((b) => (b ? { ...b, o: x(b.o), h: x(b.h), l: x(b.l), c: x(b.c) } : b))
+    _scaled.set(bars, out)
+  }
+  return out
+}
 /** Is there a weekday strictly between two ISO days (a market holiday between two sessions)? */
 function weekdayBetween(a, b) {
   for (let d = nextDayOf(a), k = 0; d < b && k < 15; d = nextDayOf(d), k += 1) {
@@ -2238,7 +2253,7 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
         no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_NOT_AVAILABLE, breadthNotAvailableReason(ticker, entry.said || ''))
         continue
       }
-      const held = entry && Array.isArray(entry.bars) ? entry.bars : null
+      const held = scaledBarsOf(row, entry && Array.isArray(entry.bars) ? entry.bars : null)
       if (!held || !held.length) {
         no(ticker, OTHER_SYMBOL_REFUSAL.NO_BARS, `\`${row.spelling}\`'s bars for this timeframe are not in hand`
           + (entry && entry.status ? ` (${entry.status})` : ''))
@@ -2252,7 +2267,7 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
       let also = null
       if (read.alsoKey) {
         const second = secondary ? secondary.get(read.alsoKey) : null
-        const rowsD = second && Array.isArray(second.bars) ? second.bars : null
+        const rowsD = scaledBarsOf(row, second && Array.isArray(second.bars) ? second.bars : null)
         if (!rowsD || !rowsD.length) {
           no(ticker, OTHER_SYMBOL_REFUSAL.NO_BARS, `\`${row.spelling}\`'s daily rows (its official closes, read on this `
             + 'chart\'s extended-hours bars) are not in hand' + (second && second.status ? ` (${second.status})` : ''))
