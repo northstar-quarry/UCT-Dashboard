@@ -299,11 +299,16 @@ CHEAP_LEFT_MAX = 3
 CHEAP_LEFT_KINDS = frozenset({"table", "label"})
 
 
-def cheap_left_findings(parts: Any, source: Any) -> List[str]:
-    """Each part the build leaves for later (`drawn: false`) whose kind its source already draws, in plain words."""
+def cheap_left_findings(parts: Any, source: Any, plan: Any = None) -> List[str]:
+    """Each part the build leaves for later (`drawn: false`) whose kind its source already draws, in plain words; never
+    a kind the picture's own parts (`read_parts`, when read) do not show."""
     text = str(source or "")
+    shown = {q.get("kind") for q in (plan.get("parts") if isinstance(plan, Mapping) else None) or []
+             if isinstance(q, Mapping)}
     out = []
     for p in left_for_later(parts):
+        if shown and p.get("kind") not in shown:
+            continue
         rx = _DRAWS_RX.get(p.get("kind")) if p.get("kind") in CHEAP_LEFT_KINDS else None
         if rx is not None and text and rx.search(text):
             out.append(f"the picture also shows {p.get('part')} (a {p.get('kind')}), which the script leaves out though "

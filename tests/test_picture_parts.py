@@ -1209,6 +1209,8 @@ def test_a_table_part_left_for_later_is_added_in_the_one_repair_when_a_table_is_
     got = pp.cheap_left_findings([block, zones], tab)
     assert len(got) == 1 and "volume stats block (a table)" in got[0]
     assert pp.cheap_left_findings([block], "bar.box('b', 1, 2, 3, 4, {})") == []       # no table drawn yet
+    assert pp.cheap_left_findings([block], tab, {"parts": [{"part": "z", "kind": "box"}]}) == []   # picture: no table
+    assert pp.cheap_left_findings([block], tab, {"parts": [{"part": "t", "kind": "table"}]})
     monkeypatch.setattr(dc, "another_call_fits", lambda: True)
     first = {"ok": True, "turn": "js", "script": {"source": tab, "name": "E"}, "parts": [block], "reply": "E."}
     notes, trace = [], {}

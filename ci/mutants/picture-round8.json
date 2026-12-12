@@ -294,8 +294,16 @@
    "id": "V25",
    "mutant": "the cheap parts left for later never reach the repair",
    "file": "api/services/definition_conversation.py",
-   "from": "        counted += pp.cheap_left_findings(parts, source)",
+   "from": "        counted += pp.cheap_left_findings(parts, source, plan)",
    "to": "        counted += []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_table_part_left_for_later_is_added_in_the_one_repair"
+  },
+  {
+   "id": "V26",
+   "mutant": "a part left for later the picture does not show is added anyway",
+   "file": "api/services/picture_parts.py",
+   "from": "        if shown and p.get(\"kind\") not in shown:\n            continue",
+   "to": "        if False:\n            continue",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_table_part_left_for_later_is_added_in_the_one_repair"
   }
  ]

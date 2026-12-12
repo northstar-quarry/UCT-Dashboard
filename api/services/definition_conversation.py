@@ -17272,7 +17272,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         # ⭐⭐ (round 8b) the picture's guide values and its number of lines, read off the source
         counted = pp.guide_findings(source, plan) + pp.line_count_findings(source, plan)
         # ⭐⭐ (round 8b) a part left for later whose kind the source already draws: added in the one repair
-        counted += pp.cheap_left_findings(parts, source)
+        counted += pp.cheap_left_findings(parts, source, plan)
         findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
                     + unshown + looks + counted)
         # ⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: the build drawn next to the member's picture, made only
