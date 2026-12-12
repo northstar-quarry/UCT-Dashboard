@@ -18948,6 +18948,17 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # bars) goes to the script lane FIRST: the formula lane cannot hold running state, and its call on "a multi-stage
         # breakout setup that counts each stage's bars" thought past the 60 s bound and the member got nothing
         from api.services import output_budget
+        # ⭐⭐ (2026-12-12, the owner's table ask) A TABLE WHOSE CELLS NEED THE PAST WALKED IS WRITTEN IN JAVASCRIPT FIRST
+        # (`output_budget.table_walks_the_past`): the formula call was cut at 30 s with nothing in 3 runs of 3 before the
+        # JavaScript lane built it. Its build stands; when it does not build, the turn goes on exactly as before.
+        walks = [] if named_formula or not js_open or asks_for_pine(words) else output_budget.table_walks_the_past(words)
+        if walks and not door_answers_by_name(words, chart, can_add) and another_call_fits():
+            trace["table_to_js"] = walks
+            written = js()
+            if out_of_time(written):
+                return core_retry(written)
+            if (written.get("ok") and not says_formula_only(written)) or not another_call_fits():
+                return written
         # ⭐⭐ (2026-12-07 speed4) so does a MANY-PART RULE ask (`output_budget.many_part_rule_ask`)
         if (not named_formula and (sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
                                    or output_budget.many_part_rule_ask(words))

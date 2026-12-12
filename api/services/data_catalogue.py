@@ -463,6 +463,8 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
 #: EV-FRD-D0 != EV-FRD-D0[1]: calendar days since the report changes on EVERY session, so every bar was marked. The
 #: index shows a read's words up to their first bracket, so the reset is said here, for the reads the catalogue derives
 #: as days since (`derive: daysSince`), never a list typed here.
+#: ⭐⭐ (2026-12-12, blind table test, "How often does this stock fill its earnings gap within 10 days?") three of five builds counted
+#: a report where the gap read CHANGED and found 138 gaps where the report dates give 156 to 158.
 DAYS_SINCE_RULE = (
     "A DAYS-SINCE READ COUNTS UP AND RESETS: each of {tickers} (and its earlier-report variants) grows on every "
     "session and falls back to a small number on the session each report becomes known (the session after its report "
@@ -470,7 +472,8 @@ DAYS_SINCE_RULE = (
     "the history, where the read is present, the bar before has none and the read is a few days at most (not na(x) "
     "and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts "
     "mid-quarter marks its first bar. The read changes on EVERY bar, so x != x[1] is true on every bar and never marks "
-    "a report.")
+    "a report. COUNT OR MARK EACH REPORT BY THAT RESET, never by a change in another earnings read (a gap, a surprise, an "
+    "EPS figure): two reports in a row can carry the same value, and such a count misses them.")
 
 
 def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[str]:

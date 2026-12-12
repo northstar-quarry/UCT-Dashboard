@@ -191,6 +191,51 @@ def many_part_rule_ask(message: Any) -> bool:
         return False
 
 
+#: ⭐⭐ (2026-12-12, the owner's own ask: "a table that shows ATR, ..., Position sizing for 100K account with LOD stop, ..., next notable
+#: support level") A TABLE WHOSE CELLS NEED THE PAST WALKED IS THE JAVASCRIPT LANE'S FIRST. A formula cell holds the latest value of
+#: one expression. A row per past event or period, what happened after each event, a drawdown, a share count from a stop, the next
+#: support price: each needs a walk over the history. Read over every recorded table ask (192 turns graded): what this reads as such a
+#: table passed 10 of 88 times as a formula (31 turns ran past 90 s) and 27 of 29 times as a script; a table of latest values
+#: passed 28 of 28 as a formula on the shipping model, and stays there.
+_TABLE_WORD = re.compile(r"\b(?:tables?|dashboard|scorecard|grid|heat\s?map)\b|\bpanel\s+in\s+the\s+(?:(?:top|bottom|upper|lower)\b|corner)", re.I)
+#: ⭐⭐ (live check LC02, "prior day high, prior day low, 10 EMA, 20 EMA, 50 SMA, and how far price is from each": cut at 30 s live, then
+#: built in JavaScript, 49.6 s) a table of this many parts is written near or past the formula call's 30 s: at the live rate of about
+#: 115 tokens a second the recorded answers took 27 to 47 s where they counted events or held this many parts, 11 to 23 s otherwise
+MANY_CELLS = 7
+_COUNT = r"(?:\d+|two|three|four|five|six|seven|eight|nine|ten|few|several|n)"
+_PAST_EVENTS = (r"(?:earnings(?:\s+(?:reactions?|reports?|gaps?))?|reactions?|reports?|bases?|breakouts?|breakdowns?|signals?|trades?|"
+                r"gaps?|swings?|pivots?|cross(?:es|overs)?|pullbacks?|corrections?|setups?|highs|lows|occurrences?|events?|touches)")
+_WALKS_THE_PAST = (
+    ("past_rows", re.compile(
+        rf"\b(?:last|past|previous|prior|recent|latest)\s+{_COUNT}\s+(?:[\w%-]+\s+){{0,3}}?{_PAST_EVENTS}\b|"
+        rf"\b(?:top|biggest|largest|highest|worst|best|longest|deepest|sharpest)\s+{_COUNT}\b|"
+        rf"\b{_COUNT}\s+(?:biggest|largest|highest|lowest|worst|best|longest|deepest)\b|\branks?\s+(?:the|its|by|each|every)\b|\b(?:ranked|sorted)\b|"
+        rf"\bthe\s+last\s+{_COUNT}\s*[.!]?$", re.I)),
+    ("per_period", re.compile(
+        rf"\b(?:each|every|per|by)\s+(?:calendar\s+|trading\s+)?(?:weekday|month|quarter|year)\b|"
+        rf"\b(?:day|week)[- ]of[- ](?:the[- ])?(?:week|month|year)\b|\brows?\s+(?:of\s+)?(?:years|months|quarters|weekdays)\b|"
+        rf"\b(?:prior|previous|past|earlier|different)\s+(?:{_COUNT}\s+)?years\b|\bmonday\b|\bseasonal\w*", re.I)),
+    ("after_event", re.compile(
+        r"\bafter\s+(?:each|every)\b|\bfor\s+each\b.{0,60}\b(?:breakout|high|low|cross|signal|gap|base|report|event)", re.I)),
+    ("tally", re.compile(r"\bhow\s+often\b|\bdistribution\b|\bbuckets?\b|\bstreaks?\b|\btall(?:y|ies)\b|\bcorrelations?\b|\bbeta\b", re.I)),
+    ("drawdown", re.compile(r"\bdraw-?downs?\b", re.I)),
+    ("position", re.compile(
+        r"\bposition\s+siz\w*|\bshares?\s+to\s+(?:buy|trade)\b|\brisk\s+per\s+(?:trade|share)\b|\b\d+\s?k\s+account\b", re.I)),
+    ("levels", re.compile(r"\b(?:support|resistance)\b", re.I)))
+
+
+def table_walks_the_past(message: Any) -> list:
+    """What in a table ask needs the history walked (`_WALKS_THE_PAST` names) or makes it long ("many"), or [] for a short table of
+    latest values and for an ask with no table. Never raises ([])."""
+    try:
+        text = str(message or "")
+        if not _TABLE_WORD.search(text):
+            return []
+        return [name for name, rx in _WALKS_THE_PAST if rx.search(text)] + (["many"] if parts_asked(text) >= MANY_CELLS else [])
+    except Exception:                              # noqa: BLE001
+        return []
+
+
 #: ⭐⭐ (2026-12-07 speed4) A HEAVY CALL THAT RAN OUT ITS TIME IS FOLLOWED BY ONE CORE-ONLY CALL, NEVER BY NOTHING. The
 #: formula call on a many-part ask timed out at 62.8 s and the member read "could not be reached" with ~27 s of the turn
 #: left. When at least `CORE_RETRY_MIN_S` of a call fit, the script lane is asked for the FIRST parts only, in a budget
