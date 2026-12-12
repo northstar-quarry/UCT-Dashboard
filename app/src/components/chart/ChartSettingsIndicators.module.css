@@ -195,8 +195,9 @@
 .card > * + * { border-top: 1px solid var(--ci-line); }
 /* "What it draws": one row per line, marker or table (layout A, 2026-12-12) */
 .drawnTitle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.drawnLook { display: inline-flex; }
-.drawnLook .indSelect { background-color: transparent; color: var(--ci-gold); font-weight: 500; min-width: 0; padding-left: 4px; }
+.drawnLook { display: inline-flex; flex: 0 0 auto; }
+.drawnLook .insFieldCtl { max-width: none; }
+.drawnLook .indSelect { width: 118px; min-width: 0; background-color: transparent; color: var(--ci-gold); font-weight: 500; padding: 0 22px 0 4px; background-position: right 8px center; }
 .drawn { display: flex; flex-direction: column; }
 .drawnHead { display: flex; align-items: center; min-height: 42px; padding-left: 6px; }
 .drawn[data-open="true"] > .drawnHead { background: rgba(248, 247, 243, 0.035); }

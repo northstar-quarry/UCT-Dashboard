@@ -3012,7 +3012,7 @@ export default function ChartSettingsIndicators({
     const lockNotes = [...new Set(core.map((f) => f.disabled).filter(Boolean))].map((why) => <div key={why} className={styles.insNote}>{why}</div>)
     const lookRow = (plotStyle || []).find((el) => el.props['data-field'] === '__lookPreset__') || null
     const drawnRows = [signColors, look.map((f) => renderField(row, f)), appearance, (plotStyle || []).filter((el) => el !== lookRow)]
-    const summary = doorKind === 'user' ? drawnSummary(drawn.map((e) => e.sample.kind)) : ''
+    const summary = def && /^u_/.test(String(def.id || '')) ? drawnSummary(drawn.map((e) => e.sample.kind).filter((k) => k !== 'background')) : ''
     const where = readOnly.filter((f) => f.key === '__where__')
     return (
       <div className={styles.insPanel} id={inspectorDomId(row.id)} data-inspector-for={row.id}>
