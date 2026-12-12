@@ -26,10 +26,12 @@ export const drawsHouseTable = (def) => !!(def && def.compute
 export const tablePanelOn = (def, instance) => drawsHouseTable(def)
   && !(instance && instance.presentation && instance.presentation.tablePanel === false)
 
-/** The corner the member picked for this indicator's tables ("Table position"), or null: as built. */
+/** The corner the member picked for this indicator's tables ("Table position"); else `auto` where nobody named one
+ *  (`builder/authoring/tablePlace.js`); else null: as built. */
 export const tablePositionOf = (def, instance) => {
   const p = drawsHouseTable(def) && instance && instance.presentation ? instance.presentation.tablePosition : null
-  return TABLE_PLACES.some(([k]) => k === p) ? p : null
+  if (TABLE_PLACES.some(([k]) => k === p)) return p
+  return drawsHouseTable(def) && def.meta && def.meta.tableCorner === 'free' ? 'auto' : null
 }
 export const TABLE_PLACES = Object.freeze([['auto', 'Automatic'], ['top_left', 'Top left'], ['top_center', 'Top centre'],
   ['top_right', 'Top right'], ['bottom_left', 'Bottom left'], ['bottom_center', 'Bottom centre'], ['bottom_right', 'Bottom right']])
