@@ -922,6 +922,17 @@
 /* ≥100%: gold IS the signal. Two gold cells on one row already say EPS and
    sales both cleared it, so nothing repeats that in a badge. */
 .etGold { color: var(--ut-gold); font-weight: 600; }
+/* The key to the marks above: one quiet line, shown only when a mark is on screen. */
+.etKey {
+  display: flex; flex-wrap: wrap; gap: 4px 14px;
+  margin: 8px var(--et-pad) 4px; padding: 0;
+  color: var(--text-muted, #cfcac0); font-size: 11px; line-height: 1.45;
+}
+.etKeyItem { display: inline-flex; align-items: center; gap: 5px; }
+.etKeyBar {
+  display: inline-block; width: 3px; height: 11px; border-radius: 2px;
+  background: var(--dock-up-text, #3fbf9a);
+}
 /* Compound so semantic colour beats the base .etGrowth colour regardless of
    source order — the same specificity trap .mVal.pos solves in Overview. */
 .etGrowth.pos { color: var(--dock-up-text, #3fc885); }
