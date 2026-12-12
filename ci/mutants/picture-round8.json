@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red. Round 8b (the 518f57 picture failures as general checks): where a level or zone stops (a close-through), zones cut from one candle, the picture's guide values and its number of lines, a side the picture does not show never demanded, a repair that makes the source checks worse not kept, a formula build missing a picture kind sent to JavaScript, the repair's reply a first description.",
+ "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red. Round 8b (the 518f57 picture failures as general checks): where a level or zone stops (a close-through), zones cut from one candle, the picture's guide values and its number of lines, a side the picture does not show never demanded, a repair that makes the source checks worse not kept, a formula build missing a picture kind sent to JavaScript, the repair's reply a first description. The member's words outrank the picture: an ask to keep only the open (unfilled, unbroken) ones is checked on the run and carried into the one repair.",
  "mutants": [
   {
    "id": "U1",
@@ -70,7 +70,7 @@
    "id": "U9",
    "mutant": "the looks run the build whatever the picture shows",
    "file": "api/services/picture_compare.py",
-   "from": "        if not any(p.get(\"breaks\") or p.get(\"colours\") or p.get(\"smooth\") or p.get(\"kind\") in (\"heatmap\", \"profile\")\n                   or p.get(\"ends\") == \"cross\" or p.get(\"candle_edges\") for p in parts):\n            return []",
+   "from": "        if not pp.asked_to_drop_spent(words) and not any(\n                p.get(\"breaks\") or p.get(\"colours\") or p.get(\"smooth\") or p.get(\"kind\") in (\"heatmap\", \"profile\")\n                or p.get(\"ends\") == \"cross\" or p.get(\"candle_edges\") for p in parts):\n            return []",
    "to": "        if False:\n            return []",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_looks_run_the_build_once"
   },
@@ -78,7 +78,7 @@
    "id": "U10",
    "mutant": "the picture turn's look is the round-7 break check only",
    "file": "api/services/definition_conversation.py",
-   "from": "            return _pc.look_findings(built, chart, picture.get(\"plan\"))",
+   "from": "            return _pc.look_findings(built, chart, picture.get(\"plan\"), words)",
    "to": "            return _pc.break_findings(built, chart, picture.get(\"plan\"))",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k \"test_the_looks_go_to_the_one_repair or test_a_round8_look_reaches_the_repair\""
   },
@@ -158,8 +158,8 @@
    "id": "V8",
    "mutant": "the new looks never run the build",
    "file": "api/services/picture_compare.py",
-   "from": "                   or p.get(\"ends\") == \"cross\" or p.get(\"candle_edges\") for p in parts):",
-   "to": "                   for p in parts):",
+   "from": "                or p.get(\"ends\") == \"cross\" or p.get(\"candle_edges\") for p in parts):",
+   "to": "                for p in parts):",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_new_looks_run_the_build_through_look_findings"
   },
   {
@@ -190,8 +190,8 @@
    "id": "V12",
    "mutant": "the repair note never asks for a first description",
    "file": "api/services/picture_parts.py",
-   "from": "            \"else exactly as it is, and keep `parts` true to what the script draws. \" + FIRST_REPLY_RULE + \".\")",
-   "to": "            \"else exactly as it is, and keep `parts` true to what the script draws.\")",
+   "from": "            \"else exactly as it is, and keep `parts` true to what the script draws. \" + FIRST_REPLY_RULE + \".\"",
+   "to": "            \"else exactly as it is, and keep `parts` true to what the script draws.\"",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_repair_note_asks_for_a_first_description"
   },
   {
@@ -201,6 +201,46 @@
    "from": "        if want and not (types & want[0]) and not (drawn & want[1]):",
    "to": "        if False:",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_formula_build_missing_a_kind_the_picture_shows_goes_to_javascript"
+  },
+  {
+   "id": "V14",
+   "mutant": "a filled one kept against the member's ask passes",
+   "file": "api/services/picture_compare.py",
+   "from": "    if not spent:\n        return []",
+   "to": "    if True:\n        return []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_when_the_member_asked_for_open_ones_only"
+  },
+  {
+   "id": "V15",
+   "mutant": "the picture's keep-it finding overrides the member's ask",
+   "file": "api/services/picture_compare.py",
+   "from": "        if pp.asked_to_drop_spent(words):\n            return []",
+   "to": "        if False:\n            return []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_when_the_member_asked_for_open_ones_only"
+  },
+  {
+   "id": "V16",
+   "mutant": "the member's words never reach the repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "            again = redo(pp.repair_note(missing, findings, words),",
+   "to": "            again = redo(pp.repair_note(missing, findings),",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_members_ask_makes_the_build_run_and_rides_the_one_repair"
+  },
+  {
+   "id": "V17",
+   "mutant": "the member's ask never makes the build run",
+   "file": "api/services/picture_compare.py",
+   "from": "        if not pp.asked_to_drop_spent(words) and not any(",
+   "to": "        if not any(",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_members_ask_makes_the_build_run_and_rides_the_one_repair"
+  },
+  {
+   "id": "V18",
+   "mutant": "the member's ask to drop spent ones is never read",
+   "file": "api/services/picture_parts.py",
+   "from": "    return bool(DROP_SPENT_ASKED.search(str(words or \"\")))",
+   "to": "    return False",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_members_ask_to_keep_only_the_open_ones_is_read"
   }
  ]
 }

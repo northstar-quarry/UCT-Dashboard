@@ -355,13 +355,35 @@ def missing_kinds_said(missing: List[Dict[str, Any]]) -> List[str]:
     return [f"{p.get('kind')} for {p.get('part')}" for p in missing if isinstance(p, Mapping)]
 
 
+#: ⭐⭐ (round 8b) THE MEMBER'S WORDS OUTRANK THE PICTURE: "only keep gaps that haven't been filled", "remove broken zones"
+#: (518f57 picture-010: a repair kept every filled gap on the chart, the opposite of the ask)
+_SPENT = r"(?:fill(?:ed)?|mitigat\w*|broken|break\w*|touch\w*|tested|invalidat\w*|crossed|closed\s+through|used)"
+_OPEN = r"(?:un-?fill\w*|unmitigat\w*|unbroken|untested|untouched|open|active|live|fresh|valid|intact)"
+DROP_SPENT_ASKED = re.compile(
+    r"\b(?:only|just)\s+(?:keep|show|draw|display|leave)?\s*(?:the\s+)?(?:ones?\s+|gaps?\s+|zones?\s+|levels?\s+|boxes\s+)?"
+    r"(?:that\s+)?(?:(?:have\s*n[o']t|haven't|have\s+not|are\s*n[o']t|aren't|not)\s+(?:been\s+|yet\s+)?(?:yet\s+)?"
+    + _SPENT + r"|" + _OPEN + r")|"
+    r"\b(?:remove|delete|hide|drop|clear|erase|get\s+rid\s+of)\s+(?:the\s+|any\s+|all\s+)?(?:\w+\s+){0,2}?"
+    + _SPENT + r"|\b" + _SPENT + r"\s+(?:ones?|gaps?|zones?|levels?|boxes)\s+(?:are\s+|get\s+)?(?:removed|deleted|hidden|gone)",
+    re.I)
+
+
+def asked_to_drop_spent(words: Any) -> bool:
+    """Did the member ask to keep only the open ones (gaps not filled, zones not broken), so a spent one is removed?"""
+    return bool(DROP_SPENT_ASKED.search(str(words or "")))
+
+
+#: the member's own words, carried into the one repair above every finding
+ASKED_LINE = "The member asked: \"{words}\". That ask decides over every point above"
+
+
 #: ⭐⭐ (round 8b) the repair's reply is the member's FIRST description of the build: 518f57 picture-002 / -005 replies
 #: read "is now", "are gone", "replaced by", describing a version the member never saw
 FIRST_REPLY_RULE = ("Write the reply as the first description of this build: the member never saw the version before "
                     "this fix, so never say 'now', 'no longer', 'gone', 'replaced' or 'instead'")
 
 
-def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
+def repair_note(missing: List[Dict[str, Any]], findings: List[str], words: Any = "") -> str:
     """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses."""
     bits = []
     if missing:
@@ -371,7 +393,9 @@ def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     if findings:
         bits.append("; ".join(findings))
     return ("Fix the script you just wrote so it matches the picture: " + ". Also, ".join(bits) + ". Keep everything "
-            "else exactly as it is, and keep `parts` true to what the script draws. " + FIRST_REPLY_RULE + ".")
+            "else exactly as it is, and keep `parts` true to what the script draws. " + FIRST_REPLY_RULE + "."
+            + (" " + ASKED_LINE.format(words=re.sub(r"\s+", " ", str(words)).strip()[:300]) + "."
+               if str(words or "").strip() else ""))
 
 
 NOT_DRAWN_LINE = "Not drawn yet from the picture: {parts}."

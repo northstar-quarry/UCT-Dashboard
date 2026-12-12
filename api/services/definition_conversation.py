@@ -17290,7 +17290,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
                                        "unshown": len(unshown), "looks": len(looks), "counted": len(counted),
                                        "compared": bool(compared)}
             before = len(pp.source_findings(source, words, parts, plan))
-            again = redo(pp.repair_note(missing, findings),
+            again = redo(pp.repair_note(missing, findings, words),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
             again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
@@ -17451,7 +17451,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         def look(built: Any) -> Any:
             """⭐⭐ (round 7) the build run on the chart's bars, read against the picture's looks (no model call)"""
             from api.services import picture_compare as _pc
-            return _pc.look_findings(built, chart, picture.get("plan"))
+            return _pc.look_findings(built, chart, picture.get("plan"), words)
 
         def unshown(built: Any) -> Any:
             """⭐⭐ (round 8b) a formula build's run, read for the picture's kinds it draws nowhere (no model call)"""

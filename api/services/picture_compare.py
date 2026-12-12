@@ -31,6 +31,8 @@ import re
 import time
 from typing import Any, Dict, List, Mapping, Optional
 
+from api.services import picture_parts as pp
+
 logger = logging.getLogger(__name__)
 
 FLAG = "PICTURE_RENDER_COMPARE"
@@ -521,7 +523,7 @@ def _crossed_at(closes: List[Optional[float]], end: int, lo: float, hi: float) -
     return False
 
 
-def ends_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
+def ends_findings(run: Mapping[str, Any], plan: Any, words: Any = "") -> List[str]:
     """⭐⭐ (round 8b) LEVELS AND ZONES THAT STOP WHERE PRICE CLOSES THROUGH THEM (a part read `ends: cross`), checked on
     the build's own drawings: none ended at all (each deleted when broken, so the picture's history is gone: 518f57
     picture-003), or most ended at another bar (at the next pivot: 518f57 picture-001)."""
@@ -535,6 +537,8 @@ def ends_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
     name = named[0].get("part")
     ended = [lv for lv in levels if not lv[4]]
     if not ended:
+        if pp.asked_to_drop_spent(words):
+            return []                                  # the member asked for the spent ones gone: their words decide
         return [f"the picture keeps each {name} on the chart and ends it at the bar where price closes through it; the "
                 f"script deletes it (or carries it to the newest bar): stop it at that bar and keep it"]
     if len(ended) < ENDED_MIN:
@@ -546,6 +550,34 @@ def ends_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
     return [f"the picture ends each {name} at the bar where price closes through it; the script ends "
             f"{len(ended) - through} of {len(ended)} at another bar (such as the next one's start): end each where a "
             f"close crosses it"]
+
+
+def spent_kept_findings(run: Mapping[str, Any], words: Any) -> List[str]:
+    """⭐⭐ (round 8b) THE MEMBER ASKED TO KEEP ONLY THE OPEN ONES ("only keep gaps that haven't been filled"): every
+    level or zone still on the chart at the end of the build's run that price traded through after it was drawn is a
+    finding (518f57 picture-010: 50 filled gaps kept). Price above a zone fills it by trading down to its bottom, price
+    below by trading up to its top."""
+    if not pp.asked_to_drop_spent(words):
+        return []
+    bars = run.get("bars") or []
+    closes = _closes(run)
+    spent = 0
+    levels = _levels(run)
+    for a, b, lo, hi, carried in levels:
+        start = min(b, len(bars) - 1) if not carried else min(a + 1, len(bars) - 1)
+        if start < 0 or closes[start] is None:
+            continue
+        above, below = closes[start] >= hi, closes[start] <= lo
+        later = bars[start + 1:]
+        if above and any((_price(x, "low") or hi) <= lo for x in later):
+            spent += 1
+        elif below and any((_price(x, "high") or lo) >= hi for x in later):
+            spent += 1
+    if not spent:
+        return []
+    return [f"the member asked to keep only the ones price has not filled or broken, and {spent} of the "
+            f"{len(levels)} the script leaves on the chart were filled or broken later: remove each one on the bar price "
+            f"fills or breaks it"]
 
 
 #: a box's top and bottom are a candle's own when each is within this share of price of one of its open, high, low,
@@ -620,21 +652,22 @@ def formula_unshown(result: Any, chart: Any, plan: Any) -> List[str]:
         return []
 
 
-def look_findings(result: Any, chart: Any, plan: Any) -> List[str]:
+def look_findings(result: Any, chart: Any, plan: Any, words: Any = "") -> List[str]:
     """⭐⭐ (rounds 7-8) the picture's looks read on the build's own run, the run made ONCE and only when the picture
     shows a look a run settles (levels it breaks, a colour count, a smooth curve, a heatmap or profile). Never
     raises."""
     try:
         parts = [p for p in (plan.get("parts") if isinstance(plan, Mapping) else None) or [] if isinstance(p, Mapping)]
-        if not any(p.get("breaks") or p.get("colours") or p.get("smooth") or p.get("kind") in ("heatmap", "profile")
-                   or p.get("ends") == "cross" or p.get("candle_edges") for p in parts):
+        if not pp.asked_to_drop_spent(words) and not any(
+                p.get("breaks") or p.get("colours") or p.get("smooth") or p.get("kind") in ("heatmap", "profile")
+                or p.get("ends") == "cross" or p.get("candle_edges") for p in parts):
             return []
         run = _run(result, chart)
         if not run:
             return []
         found = _joined_said(run) if any(p.get("breaks") for p in parts) else []
         return (found + colour_findings(run, plan) + smooth_findings(run, plan) + binned_findings(run, plan)
-                + ends_findings(run, plan) + edge_findings(run, plan))
+                + ends_findings(run, plan, words) + edge_findings(run, plan) + spent_kept_findings(run, words))
     except Exception:                                  # noqa: BLE001 -- nothing said
         logger.warning("[converse:picture] the looks check failed")
         return []

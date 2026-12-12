@@ -1120,3 +1120,47 @@ def test_the_counted_checks_go_to_the_one_repair(monkeypatch):
     notes, trace = [], {}
     dc.picture_review(first, "recreate this", lambda note, prior: (notes.append(note), first)[1], trace=trace, plan=plan)
     assert "guide lines sit at 70" in notes[0] and trace["picture_repair"]["counted"] == 1
+
+
+@pytest.mark.parametrize("words, asked", [
+    ("build this on my chart, but only keep gaps that haven't been filled yet", True),
+    ("only show unfilled gaps", True), ("remove the filled gaps", True), ("delete broken levels", True),
+    ("only the open ones", True), ("recreate this", False), ("keep the colors", False),
+    ("only the bullish ones", False)])
+def test_the_members_ask_to_keep_only_the_open_ones_is_read(words, asked):
+    assert pp.asked_to_drop_spent(words) is asked
+
+
+def test_when_the_member_asked_for_open_ones_only_a_filled_one_left_on_the_chart_is_a_finding():
+    asked = "build this, but only keep gaps that haven't been filled yet"
+    closes = [100.0] * 10 + [120.0] * 10 + [100.0] * 20
+    bars = [{"o": c, "h": c + 1, "l": c - 1, "c": c} for c in closes]
+    gap = {"kind": "box", "props": {"left": 10, "right": 12, "top": 110.0, "bottom": 105.0}}       # price later fills it
+    run = {"bars": bars, "meta": {"outputs": {}}, "columns": {}, "drawings": [gap], "colours": True}
+    got = pc.spent_kept_findings(run, asked)
+    assert "1 of the 1" in got[0] and "remove each one" in got[0]
+    open_gap = {"kind": "box", "props": {"left": 10, "right": 12, "top": 90.0, "bottom": 85.0}}    # never reached
+    assert pc.spent_kept_findings({**run, "drawings": [open_gap]}, asked) == []
+    assert pc.spent_kept_findings(run, "recreate this") == []                                    # nothing asked
+    # the picture's "keep it on the chart" finding gives way to the member's ask
+    plan = {"parts": [{"part": "gaps", "kind": "box", "ends": "cross"}]}
+    live = {**run, "drawings": [{"kind": "box", "props": {"left": 30, "right": 39, "top": 90.0, "bottom": 85.0}}]}
+    assert pc.ends_findings(live, plan, "recreate this") and pc.ends_findings(live, plan, asked) == []
+
+
+def test_the_members_ask_makes_the_build_run_and_rides_the_one_repair(monkeypatch):
+    asked = "only keep gaps that haven't been filled yet"
+    ran = []
+    monkeypatch.setattr(pc, "_run", lambda result, chart: (ran.append(1), None)[1])
+    assert pc.look_findings({}, CHART, {"parts": [{"part": "gaps", "kind": "box"}]}) == [] and ran == []
+    pc.look_findings({}, CHART, {"parts": [{"part": "gaps", "kind": "box"}]}, asked)
+    assert ran == [1]
+    note = pp.repair_note([], ["x"], asked)
+    assert 'The member asked: "only keep gaps' in note and "decides over every point above" in note
+    assert "The member asked" not in pp.repair_note([], ["x"])
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    first = {"ok": True, "turn": "js", "script": {"source": "x", "name": "G"}, "parts": [], "reply": "G."}
+    notes = []
+    dc.picture_review(first, asked, lambda note, prior: (notes.append(note), first)[1], trace={},
+                      plan={"parts": []}, look=lambda built: ["kept filled gaps"])
+    assert 'The member asked: "only keep gaps' in notes[0]
