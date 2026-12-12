@@ -60,8 +60,8 @@
    "id": "LF-7",
    "mutant": "a table's words stay behind",
    "file": "app/src/components/chart/builder/authoring/applyPatch.js",
-   "from": "  if (got.cells) writeTable(",
-   "to": "  if (false) writeTable(",
+   "from": "  if (got.cells) {\n",
+   "to": "  if (false) {\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
    "expectRed": "a table header and a setting that name the same thing"
   },
@@ -91,6 +91,15 @@
    "to": "        if _reads_moved(",
    "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"stays_theirs\"",
    "expectRed": "test_CONTROL_a_name_the_member_gave_stays_theirs"
+  },
+  {
+   "id": "LF-11",
+   "mutant": "a name taken from the table keeps the old words",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "    st.changes.push(...applyDerivedNaming(st.model, namingBefore, { renamedDefinition",
+   "to": "    void (applyDerivedNaming && namingBefore); if (false) st.changes.push(...applyDerivedNaming(st.model, namingBefore, { renamedDefinition",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "a table header and a setting that name the same thing"
   }
  ]
 }
