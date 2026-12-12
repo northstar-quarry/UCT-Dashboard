@@ -798,6 +798,7 @@ export function layoutTables(state) {
       border_color: t.border_color,
       border_width: t.border_width,
       ...(t.padded ? { padded: true } : {}),
+      ...(t.name ? { name: t.name } : {}),
     }
   })
 }

@@ -547,6 +547,7 @@ export function toRenderState(live, opts = {}) {
           ...(c.props.rowspan > 1 ? { rowspan: c.props.rowspan } : {}),
         })),
       }
+      if (opts.tableName) table.name = opts.tableName      // said in the table when it cannot stay in its indicator's pane
       tables.push(opts.tablePanel === true ? withTableLook(table, shown.map((c) => c.props), theme, opts.tablePosition)
         : opts.tablePosition ? { ...table, position: opts.tablePosition } : table)
     } else if (o.family === 'linefill') {

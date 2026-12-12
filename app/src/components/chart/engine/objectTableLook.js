@@ -34,6 +34,19 @@ export const tablePositionOf = (def, instance) => {
 export const TABLE_PLACES = Object.freeze([['auto', 'Automatic'], ['top_left', 'Top left'], ['top_center', 'Top centre'],
   ['top_right', 'Top right'], ['bottom_left', 'Bottom left'], ['bottom_center', 'Bottom centre'], ['bottom_right', 'Bottom right']])
 
+/** What the member calls this indicator: the name they gave it, else its own. */
+export const tableNameOf = (def, inst) => (inst && inst.display && inst.display.name) || (def.meta && (def.meta.name || def.meta.shortName)) || null
+
+/** ⭐ The room a formula's own table needs in its indicator's pane, in px (its rows in the small size), or null: a pane too
+ *  short for it sent the table to the price chart, away from the line it describes (event_memory-010). */
+const ROW_PX = 19
+const MOST_ROWS = 9
+export function tableRoomPx(def) {
+  if (!drawsHouseTable(def) || !def.objects || !Array.isArray(def.objects.ops)) return null
+  const at = def.objects.ops.filter((o) => o && o.k === 'cell' && o.row && o.row.v === 'const').map((o) => o.row.value)
+  return at.length && Math.max(...at) < MOST_ROWS ? (Math.max(...at) + 1) * ROW_PX + 24 : null
+}
+
 const named = (c) => { const k = colourOf(c); return !!(k && k.a > 0) }
 
 /** One render-state table with the look laid under what it names. `raw` are the cells' props as the program wrote them. */

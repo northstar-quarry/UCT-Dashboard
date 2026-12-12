@@ -15163,7 +15163,11 @@ function StockChartBody({
                 const inOwn = own && pane && mainPane && pane.top !== mainPane.top
                 const cr = el.getBoundingClientRect()
                 const chrome = [legendRef.current, rangeBarRef.current, ...paneLegendRefs.current.values()].filter((n) => n && n.getBoundingClientRect)
+                // …and where this indicator's own name ends, in a pane of its own
+                const names = inOwn ? [...paneLegendRefs.current.values()].map((n) => n.getBoundingClientRect())
+                  .filter((r) => r.width > 0 && r.top - cr.top >= pane.top - 1 && r.bottom - cr.top <= pane.top + pane.height + 1) : []
                 return {
+                  beside: names.length ? Math.max(...names.map((r) => r.right - cr.left)) + 12 : null,
                   marks: tableMarksOf(inOwn ? mineShown : [series], ts, box ? box.top : 0),
                   avoid: chrome.map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
                     .map((r) => ({ left: r.left - cr.left, right: r.right - cr.left, top: r.top - cr.top, bottom: r.bottom - cr.top })),

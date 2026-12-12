@@ -1,10 +1,14 @@
+// @vitest-environment jsdom
 // (2026-12-12, lane V) Where a table goes when nobody placed it, its edge, and a cell whose value does not exist yet.
 import { describe, it, expect } from 'vitest'
 import { cornerFor, boxAt } from '../objectTableCorner.js'
 import { tableMarksOf } from '../objectTableMarks.js'
-import { withTableLook, tablePositionOf } from '../objectTableLook.js'
+import { withTableLook, tablePositionOf, tableRoomPx } from '../objectTableLook.js'
+import { buildTable, nameTable, tightenTable } from '../objectTableDom.js'
 import { setInstanceTablePosition } from '../instanceControls'
 import { objectReaderFor } from '../objectColumns.js'
+import { beginObjects } from '../objectRuntime.js'
+import { parseFormula } from '../ast/parse'
 import { tableProgram } from '../../builder/authoring/tables.js'
 
 const area = { left: 0, top: 0, right: 800, bottom: 400 }
@@ -29,6 +33,15 @@ describe('the corner nobody chose', () => {
     expect(cornerFor({ size, area, marks: few, current: 'top_right' })).toBe('top_right')
     expect(cornerFor({ size, area, marks: few })).toBe('bottom_right')
     expect(cornerFor({ size, area, marks: marks((i) => 380 - i * 4.6), current: 'top_right' })).toBe('bottom_right')
+  })
+  it('in a thin pane of its own it sits beside the indicator\'s name, over the oldest bars', () => {
+    const thin = { left: 0, top: 0, right: 800, bottom: 60 }
+    const name = { left: 8, top: 4, right: 160, bottom: 24 }
+    const line = marks(() => 30)
+    const at = { size: { w: 150, h: 44 }, area: thin, marks: line, avoid: [name] }
+    expect(cornerFor({ ...at, beside: 172 })).toBe('top_beside')
+    expect(cornerFor(at)).toBe('top_center')
+    expect(cornerFor({ ...at, size: { w: 700, h: 44 }, beside: 172 })).not.toBe('top_beside')
   })
   it('the box it measures is the box it takes', () => {
     expect(boxAt('bottom_right', size, area, 8)).toEqual({ left: 592, top: 292, right: 792, bottom: 392 })
@@ -65,22 +78,58 @@ describe('the member places it', () => {
   })
 })
 
+describe('a table and its own indicator', () => {
+  const table = (name) => {
+    const { el } = buildTable({ id: 1, rows: 2, cols: 2, padded: true, position: 'top_right', name, bgcolor: '#17181AEB',
+      grid: [0, 1].map((r) => [0, 1].map((c) => ({ row: r, col: c, text: `${r}${c}`, text_color: '#FFFFFF' }))) }, document)
+    return el
+  }
+  const look = (el) => [el.style.padding, el.querySelector('td').style.fontSize, el.querySelector('td').style.padding]
+  it('gives up its inner room, then its text size, and takes both back', () => {
+    const el = table('Gain since'); const built = look(el)
+    tightenTable(el, 1); expect(look(el)).toEqual(['0px 4px', built[1], built[2]])
+    tightenTable(el, 2); expect(parseFloat(look(el)[1])).toBeLessThan(parseFloat(built[1]))
+    tightenTable(el, 0); expect(look(el)).toEqual(built)
+  })
+  it('a table of a Pine script is never made smaller or named', () => {
+    const el = table(undefined); const built = el.outerHTML
+    tightenTable(el, 2); nameTable(el, true)
+    expect(el.outerHTML).toBe(built)
+  })
+  it('says whose it is only while it is away from its pane', () => {
+    const el = table('Gain since')
+    nameTable(el, true); nameTable(el, true)
+    expect([...el.querySelectorAll('caption')].map((c) => c.textContent)).toEqual(['Gain since'])
+    nameTable(el, false)
+    expect(el.querySelector('caption')).toBeNull()
+  })
+  it('asks its pane for the room its rows need, and a long one or a script does not', () => {
+    const rows = (n, meta) => ({ compute: { kind: 'ast' }, meta, objects: { ops: Array.from({ length: n }, (_, i) => ({ k: 'cell', row: { v: 'const', value: i } })) } })
+    expect(tableRoomPx(rows(2))).toBe(62)
+    expect([tableRoomPx(rows(12)), tableRoomPx(rows(2, { recurrenceOrigin: 'pine' })), tableRoomPx({ compute: { kind: 'ast' } })]).toEqual([null, null, null])
+  })
+})
+
 describe('a cell whose value does not exist', () => {
   const none = { type: 'op', name: '/', args: [{ type: 'num', value: 0 }, { type: 'num', value: 0 }] }
-  // a running value this lane cannot settle in the bars it has
-  const unsettled = { type: 'call', name: 'accum', args: [{ type: 'series', name: 'close' }, { type: 'op', name: '+', args: [{ type: 'series', name: 'self' }, { type: 'num', value: 1 }] }, { type: 'num', value: 300 }] }
+  // a count since a running low that has no certain start: the engine answers "not known" for it
+  const unsettled = parseFormula('cumSince(1, close <= accum(close, min(self, close), 30))').ast
   const bars = Array.from({ length: 40 }, (_, i) => ({ t: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), o: 1, h: 2, l: 1, c: 1 + i, v: 1 }))
-  const read = (tree, meta) => {
+  const said = (tree, meta = {}) => {
     const objects = tableProgram({ position: 'auto', cells: [{ row: 0, col: 0, output: 'x' }] }, () => tree, () => 'series')
     const r = objectReaderFor({ id: 'd', meta, compute: { kind: 'ast' }, plots: [], inputs: [], objects }, bars, { tf: 'D' })
-    const at = objects.trees.findIndex((t) => t.name === 'na')
-    return { na: r.readNode(at, 39), withheld: !!(r.readUnknown && r.readUnknown(at, 39)) }
+    const run = beginObjects(r.program, { ...r, barCount: bars.length })
+    bars.forEach((_, i) => run.step(i))
+    const t = run.finish().live.find((o) => o.family === 'table')
+    return t && t.cells.length ? t.cells[0].props.text : undefined
   }
-  it('answers "none" in a formula\'s own table, so the dash is drawn', () => {
-    expect(read(none, {})).toEqual({ na: 1, withheld: false })
-    expect(read(unsettled, {})).toEqual({ na: 1, withheld: false })
+  it('says a dash for "none", and "not available" where the engine does not know: never a blank', () => {
+    expect(said(none)).toBe('\u2014')
+    expect(said(unsettled)).toBe('not available')
+    expect(said({ type: 'series', name: 'close' })).toBe('40')
   })
   it('a Pine script\'s table still withholds what it cannot know', () => {
-    expect(read(unsettled, { recurrenceOrigin: 'pine' }).withheld).toBe(true)
+    expect(said(unsettled, { recurrenceOrigin: 'pine' })).not.toBe('\u2014')
+    expect(said(unsettled, { recurrenceOrigin: 'pine' })).not.toBe('not available')
   })
 })

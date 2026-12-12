@@ -139,6 +139,7 @@ export function buildTable(tb, doc) {
   el.setAttribute('data-uct-object-table', String(tb.id))
   el.setAttribute('data-uct-table-position', String(tb.position || 'top_right'))
   if (tb.auto) el.setAttribute('data-uct-table-auto', '')
+  if (tb.name) el.setAttribute('data-uct-table-name', tb.name)
   setStyle(el, {
     ...anchorStyle(tb.anchor),
     borderCollapse: 'collapse',
@@ -241,6 +242,37 @@ export function buildTable(tb, doc) {
   }
   el.appendChild(tbody)
   return { el, cells: drawnCells }
+}
+
+/** ⭐⭐ (2026-12-12) MAKE ONE OF OUR TABLES SMALLER, TO STAY IN ITS INDICATOR'S PANE: 0 as built, 1 without the room inside its
+ *  edge, 2 in the small size too. Only a table that carries its indicator's name (`tb.name`: UCT's own lanes). */
+export function tightenTable(el, level) {
+  if (!el.getAttribute('data-uct-table-name')) return
+  const keep = (n, k, v) => {
+    const was = `uct${k}`
+    if (n.dataset[was] === undefined) n.dataset[was] = n.style[k]
+    n.style[k] = v === null ? n.dataset[was] : v
+  }
+  if (el.style.borderCollapse === 'separate') keep(el, 'padding', level > 0 ? '0px 4px' : null)
+  const small = textSizePx('small', 'boxTable')
+  for (const td of el.querySelectorAll('td:not([data-uct-cell])')) {
+    keep(td, 'padding', level > 1 ? `1px ${CELL_PAD_PX}px` : null)
+    keep(td, 'fontSize', level > 1 && (parseFloat(td.dataset.uctfontSize || td.style.fontSize) || 0) > small ? `${small}px` : null)
+  }
+}
+
+/** The indicator's name over a table that could not stay in its pane, or taken off one that did. */
+export function nameTable(el, on) {
+  const name = el.getAttribute('data-uct-table-name')
+  const was = el.querySelector('caption')
+  if (!on || !name) { if (was) was.remove(); return }
+  if (was) return
+  const cap = el.ownerDocument.createElement('caption')
+  cap.textContent = name
+  const first = el.querySelector('td:not([data-uct-cell])')
+  setStyle(cap, { captionSide: 'top', textAlign: 'left', padding: `2px ${CELL_PAD_PX}px`, fontSize: first ? first.style.fontSize : '',
+    color: first ? first.style.color : '', opacity: '0.75', whiteSpace: 'nowrap', background: el.style.background })
+  el.insertBefore(cap, el.firstChild)
 }
 
 /**

@@ -89,7 +89,7 @@ import { startLatchedOf } from './runtime/startLatched.js'
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
-import { tablePanelOn, tablePositionOf } from './objectTableLook.js'
+import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -1818,7 +1818,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
         const rstate0 = attempt(() => toRenderState(payload.live,
           { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText,
-            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst) })).value
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null })).value
         if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
         let rstate = rstate0
         let rIds = payload.live.map((o) => o.id)
@@ -1949,7 +1949,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           // `chart.bg_color` draw as the chart they are on (`objectTheme.js`).
           // ⭐ C37 — and the program's Pine version, for the defaults that depend on it.
           state: toRenderState(run.live, { bars, tf: ctx.tf, theme, pineVersion: reader.program.pineVersion,
-            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst) }),
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null }),
           form: reader.form,
           // ⛔⛔ THE NODES THE OBJECT LANE COULD NOT EVALUATE, CARRIED OUT OF THE
           // ATTEMPT INSTEAD OF DISCARDED. `objectReaderFor` has always answered

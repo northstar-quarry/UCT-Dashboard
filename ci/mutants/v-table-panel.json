@@ -162,16 +162,16 @@
       "from": "if (!reader || !isFormulaTable(definition, definition.objects)) return reader",
       "to": "if (true) return reader",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "answers \"none\""
+      "expectRed": "never a blank"
     },
     {
       "id": "TP-19",
-      "mutant": "an unsettled value reads as NaN",
+      "mutant": "a value the engine does not know reads as none",
       "file": "app/src/components/chart/engine/objectColumns.js",
-      "from": "v !== v && isNa(node) ? 1 : v",
-      "to": "v",
+      "from": "Number.isNaN(reader.readNode(node - NOT_KNOWN, bar, loopVars)) ? 1 : 0",
+      "to": "0",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "answers \"none\""
+      "expectRed": "never a blank"
     },
     {
       "id": "TP-20",
@@ -181,6 +181,51 @@
       "to": "pass",
       "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_NOTHING\"",
       "expectRed": "test_A_TABLE_ON_NOTHING"
+    },
+    {
+      "id": "TP-21",
+      "mutant": "a Pine table is made smaller",
+      "file": "app/src/components/chart/engine/objectTableDom.js",
+      "from": "  if (!el.getAttribute('data-uct-table-name')) return\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "never made smaller"
+    },
+    {
+      "id": "TP-22",
+      "mutant": "the size is not given back",
+      "file": "app/src/components/chart/engine/objectTableDom.js",
+      "from": "v === null ? n.dataset[was] : v",
+      "to": "v === null ? n.style[k] : v",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "takes both back"
+    },
+    {
+      "id": "TP-23",
+      "mutant": "the name stays on a table that came home",
+      "file": "app/src/components/chart/engine/objectTableDom.js",
+      "from": "if (was) was.remove(); return",
+      "to": "return",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "only while it is away"
+    },
+    {
+      "id": "TP-24",
+      "mutant": "no room asked for",
+      "file": "app/src/components/chart/engine/objectTableLook.js",
+      "from": "(Math.max(...at) + 1) * ROW_PX + 24 : null",
+      "to": "null : null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "asks its pane"
+    },
+    {
+      "id": "TP-25",
+      "mutant": "a thin pane hides the middle of its line",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "[...PLACES, [BESIDE, 2]]",
+      "to": "PLACES",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "in a thin pane of its own"
     }
   ]
 }
