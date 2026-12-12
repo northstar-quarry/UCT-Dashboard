@@ -85,6 +85,23 @@ def test_CONTROL_no_declaration(note):
     assert dc.declared_need({"note": note}) is None and not dc.declares_beyond_formula({"note": note})
 
 
+# ── a need only Pine holds ───────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("on_bench", [False, True])
+@pytest.mark.parametrize("note,want", [("Needs a script: named_choices: pick the symbol from a list", sc.TOOL_NAME),
+                                       ("Needs a script: shifted_back: the lagging span", sc.TOOL_NAME),
+                                       ("Needs a script: kept_list: a median", sjs.TOOL_NAME)])       # CONTROL
+def test_THE_CASE_a_need_only_pine_holds_goes_to_pine_at_once(conv, clean_env, model, lane, note, want, on_bench):
+    client = model([declines(note, revision=1 if on_bench else 0),
+                    pine_writes() if want == sc.TOOL_NAME else js_writes()])
+    r = ask(conv, "let me choose how it compares", bench() if on_bench else None)
+    assert tools_called(client) == [dc.TOOL_NAME, want], (r.get("gate"), r.get("reason"))
+    assert r["ok"] is True and r["turn"] == ("script" if want == sc.TOOL_NAME else "js")
+
+
+def test_the_pine_only_needs_are_the_registrys():
+    assert {n["id"] for n in reg.needs() if reg.capable_lanes(n["id"]) == ("pine",)} == {"named_choices", "shifted_back"}
+
+
 # ── a table with a row per past event or ranked bar ──────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("words", [
     "Table of the last 10 earnings reactions: date, gap %, close vs open and the move 5 days later",
