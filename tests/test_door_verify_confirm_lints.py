@@ -96,7 +96,8 @@ JS_INERT = ("indicator({ name: 'RS', inputs: {\n    idx: { type: 'string', defau
 def test_THE_LINT_a_setting_the_code_never_reads():
     """(slice relative_strength-007: "SPY, changeable" over an `idx` input the code never read; lane_specific-007)"""
     assert door_lints.inert_settings("js", JS_INERT) == ["idx"]
-    assert [x.code for x in door_lints.lints("js", JS_INERT, "compare with the index")] == ["inert-setting"]
+    assert door_lints.lints("js", JS_INERT, "compare with the index") == []                  # unproved: never said
+    assert [x.code for x in door_lints.lints("js", JS_INERT, "compare with the index", lambda names: names)] == ["inert-setting"]
     read = JS_INERT.replace("bar.symbol('SPY', 'close')", "bar.symbol('SPY', 'close') + (i.idx ? 0 : 0)")
     assert door_lints.inert_settings("js", read) == []                                       # CONTROL: an alias reads
     unpacked = JS_INERT.replace("const i = bar.input", "const { idx, pct } = bar.input").replace("i.pct", "pct")

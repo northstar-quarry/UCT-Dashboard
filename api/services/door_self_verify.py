@@ -261,7 +261,7 @@ def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     return v
 
 
-def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
+def with_lints(v: Verdict, lane: str, built: Any, message: Any, prove: Any = None) -> Verdict:
     """⭐⭐ (2026-12-11) ``v`` with the build's lint findings (`door_lints`: a distance from the high read one bar back, a
     "latest event" anchor latched on the first), on every lane, ALSO when the run was skipped (a build that declares a
     data read is not run here, and the earnings anchor is exactly such a build): a lint is a finding like any other, so
@@ -270,7 +270,7 @@ def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
         if not v.ran and v.skipped not in LINT_ON_SKIPS:
             return v                                   # not checked here at all (no chart, no bars): nothing said
         from api.services import door_lints
-        found = door_lints.lints(lane, built, message)
+        found = door_lints.lints(lane, built, message, prove)
         if not found:
             return v
         have = {f.code for f in v.findings}
@@ -877,7 +877,65 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
 
 def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
     """`_verify_js`, with the build's lint findings (`with_lints`)."""
-    return with_lints(_verify_js(source, message, chart, bars), "js", source, message)
+    return with_lints(_verify_js(source, message, chart, bars), "js", source, message,
+                      lambda names: js_unread(source, chart, names, bars))
+
+
+#: how many settings one answer proves, and the values each is moved to
+UNREAD_MAX = 3
+
+
+def _moved_values(spec: Any) -> List[Any]:
+    """Values of a declared input that are not its default, inside its own range. [] when there is none to try."""
+    if not isinstance(spec, Mapping):
+        return []
+    d, kind = spec.get("default"), str(spec.get("type") or "")
+    if isinstance(d, bool) or kind in ("bool", "boolean"):
+        return [not bool(d)]
+    if isinstance(d, (int, float)):
+        lo, hi = spec.get("min"), spec.get("max")
+        raw = [d * 2 + 1, d / 2, d + 1, d - 1] + [x for x in (lo, hi) if isinstance(x, (int, float))]
+        if kind == "int":
+            raw = [int(x) for x in raw]
+        ok = [x for x in raw if x != d and not (isinstance(lo, (int, float)) and x < lo)
+              and not (isinstance(hi, (int, float)) and x > hi)]
+        return list(dict.fromkeys(ok))[:3]
+    if isinstance(d, str):
+        options = [o for o in (spec.get("options") or []) if isinstance(o, str) and o != d]
+        return options[:2] or [d + "x"]
+    return []
+
+
+def js_unread(source: Any, chart: Any, names: Sequence[str], bars: Optional[List[Mapping[str, Any]]] = None) -> List[str]:
+    """⭐⭐ (2026-12-12, volatility_regime-004: "its settings `len`, `low`, `mid` change nothing", said of three working
+    settings) WHICH OF ``names`` MOVE NOTHING, PROVED: the script is run on the chart's bars as it is and again with the
+    setting at other values, and every column, drawing, alert and output must be equal each time. A run that differs, is
+    refused, or cannot be made here proves nothing, and then nothing is said. NEVER raises."""
+    try:
+        where = chart_of(chart)
+        from api.services import script_server_lane as ssl
+        if where is None or not names or not isinstance(source, str) or not ssl.available():
+            return []
+        sym, tf = where
+        supply = js_supply(source, sym, tf)
+        rows = list(bars) if bars is not None else read_bars(sym, tf)
+        if supply is None or len(rows) < 30:
+            return []
+        kw = supply(rows)
+        started = time.monotonic()
+        base = ssl.run(source, rows, raw_drawings=True, **kw)
+        if time.monotonic() - started > RERUN_SKIP_S:
+            return []                                  # too slow to prove inside the turn: nothing said
+        specs = (base.get("meta") or {}).get("inputs") or {}
+        out: List[str] = []
+        for name in list(names)[:UNREAD_MAX]:
+            values = _moved_values(specs.get(name))
+            if values and all(ssl.run(source, rows, inputs={name: x}, raw_drawings=True, **kw) == base for x in values):
+                out.append(name)
+        return out
+    except Exception:                                  # noqa: BLE001 -- unproved: nothing said (a refused run included)
+        logger.info("[self-verify] a setting could not be proved unread; not said")
+        return []
 
 
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:

@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, List, Mapping
+from typing import Any, Callable, List, Mapping, Optional
 
 #: the words that ask for a DISTANCE from a window's high or low ("below the highest high", "how far from its 52-week
 #: high", "% off the high", "proximity to the high")
@@ -132,38 +132,51 @@ def _inputs_block(source: str) -> str:
     return source[m.end():i - 1]
 
 
+_STRING_OR_COMMENT = re.compile(r"\"(?:\\\\.|[^\"\\\\\n])*\"|'(?:\\\\.|[^'\\\\\n])*'|`(?:\\\\.|[^`\\\\])*`|//[^\n]*|/\*.*?\*/", re.S)
+
+
+def _without_comments(source: str, strings: bool = True) -> str:
+    """``source`` with its comments blanked (a ``//`` inside a string is not one), and its strings too when not ``strings``."""
+    return _STRING_OR_COMMENT.sub(lambda m: " " if m.group(0)[:2] in ("//", "/*") else m.group(0) if strings else '""', source)
+
+
 def inert_settings(lane: str, source: Any) -> List[str]:
-    """The settings a script declares and never reads (JavaScript `inputs: {name: {type...}}` without `input.name`;
-    Pine `name = input...(` with no other use of `name`), comments not read. [] on any failure."""
+    """The settings a script declares whose name appears nowhere else in its code. [] on any failure.
+
+    ⛔ (2026-12-12, volatility_regime-004) THIS NEVER GUESSES WHO READS THE INPUTS. It used to look for `<owner>.len` over a
+    list of the spellings an owner can have, and `const st = bar.state, i = bar.input` was not on it: seven working settings
+    were reported to the member as changing nothing. A name that appears at all is taken as read. On Pine that is a proof
+    (a name is the only way to reach an input). On JavaScript it is only a candidate: `door_self_verify.js_unread`
+    proves it by moving the setting and running the script again, and an unproved one is never said. (Both are needed: over
+    the canary's 67 JavaScript builds the run alone would flag 19 of 232 working settings that happen not to act on the
+    chart's bars, a cut-off never reached; this reading alone is what went wrong before.)"""
     try:
         if not isinstance(source, str):
             return []
-        code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
         if lane == "js":
+            code = _without_comments(source)
             block = _inputs_block(code)
-            names = [n for n in _JS_INPUT.findall(block)]
             rest = code.replace(block, "")
-            # `bar.input.x`, `bar.input['x']`, an alias (`const inp = bar.input` ... `inp.x`) or a destructuring
-            # (`const { x, y } = bar.input`) all read it
-            owners = ["input"] + re.findall(r"\bcompute\s*\(\s*\w+\s*,\s*(\w+)", rest) + re.findall(r"\b(?:const|let|var)\s+(\w+)\s*=\s*bar\s*\.\s*input\b(?!\s*\.)", rest)
-            unpacked = set()
-            for m in re.finditer(r"\{([^{}]*)\}\s*=\s*bar\s*\.\s*input\b", rest):
-                unpacked |= set(re.findall(r"\b(\w+)\b", m.group(1)))
-            if re.search(r"\bbar\s*\.\s*input\s*\[\s*[^'\"\s]", rest):
+            if re.search(r"\binput\s*\[\s*[^'\"\s]", rest):
                 return []                              # read by a computed key: cannot tell, nothing said
-            own = "|".join(re.escape(o) for o in owners)
-            return [n for n in names if n not in unpacked and not re.search(
-                rf"\b(?:{own})\s*(?:\.\s*{n}\b|\[\s*['\"]{n}['\"]\s*\])", rest)]
+            # an output or an object key of the same name (`hi: { type: ...}`) is not a read of the setting
+            return [n for n in _JS_INPUT.findall(block) if not re.search(rf"\b{re.escape(n)}\b(?!\s*:)", rest)
+                    and not re.search(rf"[.?]\s*{re.escape(n)}\b", rest)]
         if lane == "pine":
-            out = []
-            for m in _PINE_INPUT.finditer(code):
-                n = m.group(1)
-                if len(re.findall(rf"\b{re.escape(n)}\b", code)) <= 1:
-                    out.append(n)
-            return out
+            code = _without_comments(source, strings=False)
+            return [n for n in _PINE_INPUT.findall(code) if len(re.findall(rf"\b{re.escape(n)}\b", code)) <= 1]
     except Exception:                                  # noqa: BLE001
         return []
     return []
+
+
+def proved_inert(lane: str, source: Any, prove: Optional[Callable[[List[str]], List[str]]]) -> List[str]:
+    """`inert_settings` that may be SAID: on JavaScript only those ``prove`` (names -> the ones a changed value moved
+    nothing for) returns; with nobody to prove them, none."""
+    names = inert_settings(lane, source)
+    if lane != "js" or not names:
+        return names
+    return [n for n in (prove(names) if prove else []) if n in names]
 
 
 def js_set_once(source: str) -> bool:
@@ -246,7 +259,7 @@ def _formula_lagged_window(envelope: Any) -> bool:
     return found
 
 
-def lints(lane: str, built: Any, words: Any) -> List[Lint]:
+def lints(lane: str, built: Any, words: Any, prove: Optional[Callable[[List[str]], List[str]]] = None) -> List[Lint]:
     """The lint findings for one build (``lane`` formula | pine | js; ``built`` the envelope or the source) against the
     member's ``words``. [] when none, and on any failure."""
     try:
@@ -289,7 +302,7 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
                 out.append(Lint("fallback-early", "its fallback anchor fires before the latest report is known (a bar count "
                                                   "or the read still empty), so it draws for years and then restarts",
                                 ANCHOR_LATEST_REPAIR))
-        inert = inert_settings(lane, built) if lane in ("js", "pine") else []
+        inert = proved_inert(lane, built, prove) if lane in ("js", "pine") else []
         if inert:
             out.append(Lint("inert-setting", "its setting" + ("s " if len(inert) > 1 else " ")
                             + ", ".join(f"`{n}`" for n in inert[:3]) + " change nothing on the chart"
