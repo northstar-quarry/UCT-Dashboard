@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) the self-check says of an intraday line only what it checked.",
+ "mutants": [
+  {
+   "id": "IH-1",
+   "mutant": "the longer run stays at 1,500 intraday bars",
+   "file": "api/services/door_self_verify.py",
+   "from": "CONFIRM_INTRADAY_CAP = 5000",
+   "to": "CONFIRM_INTRADAY_CAP = 1500",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_A_LINE_WITH\"",
+   "expectRed": "test_A_LINE_WITH"
+  },
+  {
+   "id": "IH-2",
+   "mutant": "an absence is said of every bar again",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if tf in BAR_CAP or len(held) >= CHART_INTRADAY_BARS:\n        return findings",
+   "to": "    if True:\n        return findings",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_AN_ABSENCE\"",
+   "expectRed": "test_AN_ABSENCE"
+  },
+  {
+   "id": "IH-3",
+   "mutant": "a daily chart is said of sessions too",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if tf in BAR_CAP or len(held) >= CHART_INTRADAY_BARS:",
+   "to": "    if len(held) >= CHART_INTRADAY_BARS:",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_CONTROL\"",
+   "expectRed": "test_CONTROL"
+  },
+  {
+   "id": "IH-4",
+   "mutant": "the repair is not told to leave a build that only needs more sessions",
+   "file": "api/services/door_self_verify.py",
+   "from": "        hint += f\" {HELD_HISTORY_HINT.format(n=held)}\"",
+   "to": "        hint += \"\"",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_AN_ABSENCE\"",
+   "expectRed": "test_AN_ABSENCE"
+  },
+  {
+   "id": "IH-5",
+   "mutant": "a drawing nobody looked for further back is said not to be on the chart",
+   "file": "api/services/door_self_verify.py",
+   "from": "so = \"\" if drawn[0].sessions else",
+   "to": "so = \"\" if False else",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_EVERY_ABSENCE\"",
+   "expectRed": "test_EVERY_ABSENCE"
+  },
+  {
+   "id": "IH-6",
+   "mutant": "a session is a UTC day",
+   "file": "api/services/door_self_verify.py",
+   "from": "t, tz=_ET).date() for t in times",
+   "to": "t, tz=_dt.timezone.utc).date() for t in times",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_SESSIONS\"",
+   "expectRed": "test_SESSIONS"
+  }
+ ]
+}
