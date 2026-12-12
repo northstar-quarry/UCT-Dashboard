@@ -1847,7 +1847,9 @@ SECOND_INDICATOR_NOTE = "Second indicator:"
 #: words), and the door has the whole request written by a script lane; the formula build stands when that does not build.
 NEEDS_SCRIPT_NOTE = "Needs a script:"
 NEEDS_SCRIPT_RULE = (
-    "WHAT A FORMULA CANNOT HOLD IS DECLARED BY NAME, NEVER DROPPED, SHRUNK OR ONLY OFFERED. These needs are a script's: "
+    "DECIDE THE LANE FIRST, BEFORE WORKING OUT ANY FORMULA. WHAT A FORMULA CANNOT HOLD IS DECLARED BY NAME, NEVER DROPPED, "
+    "SHRUNK OR ONLY OFFERED. Read the request against this list and do not draft a formula to see whether one could be "
+    "bent to fit. These needs are a script's: "
     + capability_registry.needs_text("formula") + ". When the request (or an edit of the indicator in the view) has one, "
     "write `note` as \"" + NEEDS_SCRIPT_NOTE + " \" then its id, a colon and the part in plain words (\""
     + NEEDS_SCRIPT_NOTE + " event_text: which anchor was used\"). When the need is the point of the request, answer "
