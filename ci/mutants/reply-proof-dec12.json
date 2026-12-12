@@ -33,7 +33,7 @@
    "id": "RP-4",
    "mutant": "the check runs with the flag unset",
    "file": "api/services/reply_proof.py",
-   "from": "    return os.environ.get(FLAG_ENV, \"\").strip() == \"1\"",
+   "from": "    return os.environ.get(\"DOOR_REPLY_PROOF_ENABLED\", \"\").strip() == \"1\"",
    "to": "    return True",
    "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"flag_is_unset\"",
    "expectRed": "test_CONTROL_no_call_is_made_while_the_flag_is_unset"

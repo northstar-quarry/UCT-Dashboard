@@ -15898,7 +15898,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
                 spec_handle,
                 # ⭐⭐ (2026-12-12) ...and its reply proofread against the finished build, inside the turn's own ceiling
-                # (`reply_proof`, behind DOOR_REPLY_PROOF)
+                # (`reply_proof`, behind DOOR_REPLY_PROOF_ENABLED)
                 lambda: reply_proof.proofread(_with_script_lane(
                                           formula_turn, message, user_id=user_id, view=view, authoring=authoring,
                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,

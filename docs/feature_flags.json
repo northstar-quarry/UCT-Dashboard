@@ -72,10 +72,10 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
-    "DOOR_REPLY_PROOF": {
+    "DOOR_REPLY_PROOF_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/reply_proof.py::enabled (exactly '1' is on, read per call)",
-      "kind": "config",
+      "kind": "gate",
       "status": "pending",
       "where": [],
       "since": "2026-12-12",

@@ -315,10 +315,10 @@ DOORS: dict[str, Door] = {
         "definition_concierge.MODEL, max_tokens 3000 + 4000 for thinking (door_call_shape.output_cap), effort low (DOOR_SPEC_EFFORT), 0 HTTP retries, timeout 45 s",
         gap="no ai_meters key and no population cap: one call per admitted /converse turn, under the background "
             "limit"),
-    # 2026-12-12: the reply proofread of a /converse turn, one call after a build, behind DOOR_REPLY_PROOF (unset = off)
+    # 2026-12-12: the reply proofread of a /converse turn, one call after a build, behind DOOR_REPLY_PROOF_ENABLED (unset = off)
     "api/services/reply_proof.py": Door(
         "operator", "the reply check of a built turn inside POST /api/user-definitions/converse "
-        "(definition_conversation.converse -> reply_proof.proofread), made only when DOOR_REPLY_PROOF is 1 and a model "
+        "(definition_conversation.converse -> reply_proof.proofread), made only when DOOR_REPLY_PROOF_ENABLED is 1 and a model "
         "wrote a build worth asking about (reply_proof.worth_asking: an edit, an unconfirmed run, other data, a table)",
         "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
         "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call, spend "

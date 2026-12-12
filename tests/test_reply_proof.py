@@ -72,7 +72,7 @@ def test_THE_FINDING_at_the_door_a_rule_the_build_does_not_compute_is_made_true(
         seen.update(facts=facts, reply=reply)
         return [_c(sentence=said, evidence='plot(volume, "Volume"', corrected=true)]
 
-    monkeypatch.setenv(rp.FLAG_ENV, "1")
+    monkeypatch.setenv("DOOR_REPLY_PROOF_ENABLED", "1")
     monkeypatch.setattr(rp, "corrections_for", ask)
     model([writes(PINE, name="Vol", reply=f"Volume is drawn as green columns. {said}")])
     r = _turn(conv)
@@ -102,7 +102,7 @@ def test_it_is_asked_only_where_a_build_can_surprise_its_writer(built, edit, con
 
 
 def test_a_clean_first_build_is_settled_with_no_call(conv, monkeypatch):
-    monkeypatch.setenv(rp.FLAG_ENV, "1")
+    monkeypatch.setenv("DOOR_REPLY_PROOF_ENABLED", "1")
     monkeypatch.setattr(rp, "corrections_for", lambda *a, **k: pytest.fail("asked"))
     trace = {}
     result = {"ok": True, "turn": "script", "reply": REPLY, "script": {"pine": PINE}, "verified": {"ok": True}}
@@ -124,7 +124,7 @@ def test_CONTROL_no_call_when_the_turn_is_short_of_time_and_a_cut_answer_is_none
 
 
 def test_CONTROL_no_call_is_made_while_the_flag_is_unset(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.delenv(rp.FLAG_ENV, raising=False)
+    monkeypatch.delenv("DOOR_REPLY_PROOF_ENABLED", raising=False)
     monkeypatch.setattr(rp, "corrections_for", lambda *a, **k: pytest.fail("asked"))
     client = model([writes(PINE, name="Vol", reply=REPLY)])
     trace = {}

@@ -16,7 +16,7 @@ a script or patch its run could not confirm, another symbol's data, a table. A f
 asked about. On the 80 runs of canary A0 that is 57% of turns instead of 90%, and 25 of the 30 runs with an untrue reply
 are still looked at. ``corrections_for`` + ``applied`` are the two steps any other caller (a submit step) needs.
 
-Behind ``DOOR_REPLY_PROOF`` (unset = off): it is a paid call on every build, so a canary arm decides. ⛔ NEVER RAISES."""
+Behind ``DOOR_REPLY_PROOF_ENABLED`` (unset = off): it is a paid call on every build, so a canary arm decides. ⛔ NEVER RAISES."""
 from __future__ import annotations
 
 import json
@@ -26,15 +26,14 @@ import re
 import time
 from typing import Any, Dict, List, Mapping, Optional
 
-from api.services import capped_call, edit_scope
+from api.services import capped_call, door_call_shape, edit_scope
 
 logger = logging.getLogger(__name__)
 
-FLAG_ENV = "DOOR_REPLY_PROOF"
 TOOL_NAME = "correct_reply"
-#: the cap holds what the model thinks too; only tokens used are paid for (`capped_call`)
+#: the cap holds what the model thinks too; only tokens used are paid for; a cut answer is asked once more with
+#: twice the room (`door_call_shape.create`)
 MAX_TOKENS = 4000
-MORE_TOKENS = 8000
 #: the turn must have this left, or the reply ships as it is
 MIN_LEFT_S = 25.0
 EFFORT = "low"
@@ -65,7 +64,7 @@ TOOL = {
 
 
 def enabled() -> bool:
-    return os.environ.get(FLAG_ENV, "").strip() == "1"
+    return os.environ.get("DOOR_REPLY_PROOF_ENABLED", "").strip() == "1"
 
 
 def facts_text(lane: str, built: Any, *, record: Any = None, before: Any = None, base: Any = None,
@@ -157,10 +156,10 @@ def corrections_for(reply: str, message: Any, facts: str, *, user_id: Any, cap_u
     asked = (f"THE MEMBER ASKED:\n{str(message)[:1500]}\n\nFACTS\n{facts}\n\nTHE REPLY TO CHECK:\n{reply}")
     started = time.monotonic()
     try:
-        msg = capped_call.call(send, dict(model=dc.MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, tools=[TOOL],
-                                          tool_choice={"type": "tool", "name": TOOL_NAME},
-                                          messages=[{"role": "user", "content": asked}], **effort),
-                               dconv.turn_seconds_left, cap=MORE_TOKENS, min_left_s=MIN_LEFT_S)
+        msg = door_call_shape.create(send, dict(model=dc.MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, tools=[TOOL],
+                                                tool_choice={"type": "tool", "name": TOOL_NAME},
+                                                messages=[{"role": "user", "content": asked}], **effort),
+                                     dconv.turn_seconds_left)
     finally:
         took = time.monotonic() - started
         dconv.note_call_seconds(took)

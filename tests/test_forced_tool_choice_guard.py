@@ -55,7 +55,9 @@ OTHER_FORCED_CALLS = {("api/services/screener/nl_compile.py", "_call"),
                       # the picture door's cheap reads (2026-12-10): the parts read, and (round 5) the render compare
                       ("api/services/picture_parts.py", "read_parts"), ("api/services/picture_compare.py", "compare"),
                       # the door's intent spec (house cost, on the concierge model the startup check reads)
-                      ("api/services/door_spec.py", "compute")}
+                      ("api/services/door_spec.py", "compute"),
+                      # the reply check (2026-12-12, off), through `door_call_shape` on the concierge model
+                      ("api/services/reply_proof.py", "corrections_for")}
 
 
 def _tree(rel):

@@ -413,6 +413,8 @@ def test_G2_every_ledger_writer_is_classified_as_audited():
         # the picture door's parts read (2026-12-10) and render compare (round 5): the picture turn's own lane
         "api/services/picture_parts.py": 'f"concierge:{user_id}"',
         "api/services/picture_compare.py": 'f"concierge:{user_id}"',
+        # the reply check (2026-12-12, off): one call on the turn it checks, in that turn's lane
+        "api/services/reply_proof.py": 'f"concierge:{user_id}"',
     }
     # vision writes its row as a RESERVATION before the model runs (cost_guard.reserve_member_call)
     vision = (ROOT / "api/services/indicator_from_image.py").read_text("utf-8")
