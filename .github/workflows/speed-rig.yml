@@ -248,6 +248,7 @@ jobs:
           node scripts/proofs/speed-rig/rig_dates.mjs --self-check
           node scripts/proofs/speed-rig/paint_read_check.mjs --self-check
           node scripts/proofs/speed-rig/hidden_layer.mjs --self-check
+          node scripts/proofs/speed-rig/samplerSettle.mjs --self-check
           python scripts/proofs/speed-rig/vite_env.py --self-check
           python scripts/proofs/speed-rig/build_candidate.py --self-check
       - name: Plan (and record the tickers in the shared ledger)
