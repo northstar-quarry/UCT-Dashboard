@@ -1632,7 +1632,25 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
         out.append((f"{def_id}.{ALERT_CALLS_KEY}", _make_script_value_fn(def_id, ALERT_CALLS_KEY, definition)))
     if not out:
         raise AdmissionRefused("plot", f"{def_id!r}: the script returns none of its declared plots")
-    return out, (probe.get("drawings") or {}).get("note")
+    return out, "; ".join(n for n in ((probe.get("drawings") or {}).get("note"), _script_start_note(
+        source, rows, probe, definition, params, read_fns, data_fns, tf)) if n) or None
+
+
+def _script_start_note(source: str, rows: list, probe: Mapping[str, Any], definition: Mapping[str, Any], params: Any,
+                       read_fns: Mapping[str, Any], data_fns: Mapping[str, Any], tf: Optional[str]) -> Optional[str]:
+    """⭐⭐ (2026-12-12, lane V) ``STARTS_NOTE`` when the script's newest values change with the first bar it is given: run
+    once more from halfway, at arming only. A second run that fails says nothing about the first and adds no note."""
+    from api.services import script_server_lane as ssl
+    rows = rows[-ssl.MAX_BARS:]
+    if len(rows) < 1000:
+        return None                              # (too short to tell a long average's warm-up from a running total)
+    half = rows[len(rows) // 2:]
+    try:
+        later = ssl.run(source, half, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, half, tf),
+                        _script_data_supply(data_fns, half, tf, None))
+    except ssl.ScriptRefused:
+        return None
+    return ssl.STARTS_NOTE if ssl.depends_on_start(probe, later) else None
 
 
 def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:

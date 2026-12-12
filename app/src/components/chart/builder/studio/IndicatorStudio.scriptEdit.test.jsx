@@ -26,11 +26,13 @@ vi.mock('../authoring/jsScriptAnswer', async (orig) => {
   return { ...real, settleJs: vi.fn(async (res) => {
     const definition = real.definitionFromScript({ source: res.script.source, name: res.script.name, reply: res.reply }, JS_META)
     return { definition, entry: { role: 'uct', kind: 'script-js', said: res.reply, lines: ['Runs on this chart.'],
-      jsScript: { source: res.script.source, name: res.script.name, runs: true, definition } } }
+      jsScript: { source: res.script.source, name: res.script.name, runs: true, definition,
+        ...(res.script.companion ? { companion: true } : {}) } } }
   }) }
 })
 
 import IndicatorStudio from './IndicatorStudio'
+import { saveUserDefinition } from '../../../../hooks/useUserDefinitions'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
 import { NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { resetScriptLaneForTests, SCRIPT_LANE_PATH, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
@@ -123,6 +125,47 @@ describe('a saved JavaScript indicator, reopened and changed by asking', () => {
   })
 })
 
+describe('"Add to chart" on a new JavaScript indicator', () => {
+  async function built(onClose = vi.fn(), extra = {}) {
+    mount({ converse: vi.fn(async () => ({ ok: true, disposition: 'answer', turn: 'js', reply: 'Draws the stop.',
+      script: { source: jsSource(1), name: 'Stop line' }, notUnderstood: [], unavailable: [] })), onClose, ...extra })
+    fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: 'draw my stop' } })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
+    return screen.findByTestId('create-indicator-standin-add')
+  }
+  it('says it is adding while the save runs, and pressing again saves nothing more', async () => {
+    let finish
+    saveUserDefinition.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    saveUserDefinition.mockClear()
+    const onClose = vi.fn()
+    const add = await built(onClose)
+    await act(async () => { fireEvent.click(add); fireEvent.click(add) })
+    expect(add.textContent).toBe('Adding...')
+    expect(add.disabled).toBe(true)
+    await act(async () => { fireEvent.click(add) })
+    expect(saveUserDefinition).toHaveBeenCalledTimes(1)
+    await act(async () => { finish({ ok: true, row: { def_id: 'u_00000000n002', version: 1, rev: 1 } }) })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+  it('a save the store refuses says why, not "try again", and opens the list to delete from', async () => {
+    saveUserDefinition.mockImplementationOnce(async () => ({ ok: false, status: 400,
+      error: 'You have 50 saved indicators, and your plan keeps at most 50. Delete one under Your indicators, then save again.' }))
+    const onOpenLibrary = vi.fn()
+    const add = await built(vi.fn(), { onOpenLibrary })
+    await act(async () => { fireEvent.click(add) })
+    expect(screen.getByRole('alert').textContent).toBe('It was not saved: You have 50 saved indicators, and your plan keeps at most 50. Delete one under Your indicators, then save again.')
+    fireEvent.click(screen.getByTestId('create-indicator-open-yours'))
+    expect(onOpenLibrary).toHaveBeenCalledTimes(1)
+  })
+  it('a save that fails says so and can be pressed again', async () => {
+    saveUserDefinition.mockImplementationOnce(async () => { throw new Error('offline') })
+    const add = await built()
+    await act(async () => { fireEvent.click(add) })
+    expect(screen.getByRole('alert').textContent).toMatch(/could not be saved just now, so nothing was added/)
+    expect([add.textContent, add.disabled]).toEqual(['Add to chart', false])
+  })
+})
+
 // ─── review of #3762 ───
 
 const jsAnswer = (n) => ({ ok: true, disposition: 'answer', turn: 'js', reply: `Draws the stop at ${n}.`,
@@ -189,5 +232,53 @@ describe('the script lane closed to this account is said up front (L11)', () => 
     await act(async () => {})
     expect(screen.queryByTestId('create-indicator-script-lane-closed')).toBeNull()
     expect(fetchFn).not.toHaveBeenCalledWith(SCRIPT_LANE_PATH, expect.anything())
+  })
+})
+
+describe('(2026-12-12, canary multi_part-008) an indicator written beside the one being built', () => {
+  const PATCH = 'uct.authoring.patch/1'
+  const sma = (n) => ({ type: 'call', name: 'sma', args: [{ type: 'series', name: 'close' }, { type: 'num', value: n }] })
+  const answer = (rev, ops, reply, more = {}) => ({ ok: true, disposition: 'change', turn: 'patch', reply, notUnderstood: [], unavailable: [],
+    envelope: { contract: PATCH, baseRevision: rev, disposition: 'change', ops, reply }, ...more })
+  const built = answer(0, [{ op: 'create', name: 'Two lines', placement: 'pane', primary: 'a',
+    outputs: [{ key: 'a', label: 'Fast', tree: sma(5) }, { key: 'b', label: 'Slow', tree: sma(20) }] }], 'Two averages.')
+  const moved = (companion) => answer(1, [{ op: 'remove_output', output: 'b' }], 'I took "Slow" out.', { secondIndicator: {
+    ok: true, turn: 'js', disposition: 'answer', reply: 'Slow, on its own scale.',
+    script: { source: jsSource(3), name: 'Stop line', ...(companion ? { companion: true } : {}) } } })
+  const send = async (words) => {
+    fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: words } })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
+    await act(async () => {})
+  }
+
+  it('can be added while the bench stays open, once, and the next turn still carries it', async () => {
+    store.calls.length = 0
+    const onClose = vi.fn()
+    const onChange = vi.fn()
+    const converse = vi.fn().mockResolvedValueOnce(built).mockResolvedValueOnce(moved(true))
+      .mockResolvedValue({ ok: true, disposition: 'answer', turn: 'noop', reply: 'Nothing changed.', notUnderstood: [], unavailable: [] })
+    mount({ converse, onClose, onChange })
+    await send('two averages')
+    await send('put the slow one on its own scale')
+    const add = await screen.findByTestId('create-indicator-beside-add')
+    await act(async () => { fireEvent.click(add) })
+    await act(async () => {})
+    expect(store.calls).toHaveLength(1)
+    expect(store.calls[0].doc).toMatchObject({ compute: { kind: 'script', source: jsSource(3) } })
+    expect(onChange).toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()                                   // the draft and the chat stay
+    expect(screen.queryByTestId('create-indicator-beside-add')).toBeNull()   // never added twice
+    expect(screen.getByTestId('create-indicator-standin').textContent).toContain('It is on your chart now')
+    await send('make the slow line red')
+    expect(converse.mock.calls[2][0].script).toMatchObject({ lane: 'js', source: jsSource(3), companion: true })
+  })
+
+  it('CONTROL: a script that is no companion is not offered beside the bench', async () => {
+    const converse = vi.fn().mockResolvedValueOnce(built).mockResolvedValueOnce(moved(false))
+    mount({ converse })
+    await send('two averages')
+    await send('put the slow one on its own scale')
+    expect(await screen.findByTestId('create-indicator-standin')).toBeTruthy()
+    expect(screen.queryByTestId('create-indicator-beside-add')).toBeNull()
   })
 })

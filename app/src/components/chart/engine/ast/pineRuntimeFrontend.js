@@ -1951,7 +1951,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // one run. At the default nothing is handed, and nothing here runs.
     const timeframeCall = textInputKindOf(call) === 'timeframe'
     const has = (o) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, name)
-    if (!has(inputDefaults) && !(timeframeCall && has(inputs))) return
+    // ⭐⭐ (2026-12-12) AND SO IS ANY SETTING HANDED AS TEXT, for the same reason. ⚰️ Only a timeframe was taken from the plain
+    // values: a text setting with `options` (the settings' own type `enum`, which `runtimeBuildInputs` does not hand as a
+    // default), and on the server lanes (alerts, scans), which hand no declared settings, every text, colour and source
+    // setting, kept the author's value wherever the script is read statically: a request's timeframe or symbol.
+    const handedText = has(inputs) && typeof inputs[name] === 'string'
+    if (!has(inputDefaults) && !(timeframeCall && has(inputs)) && !handedText) return
     const given = has(inputDefaults) ? inputDefaults[name] : inputs[name]
     const args = call.args || []
     // v4's type rides NAMED or as the THIRD positional argument (`input(close, "Src", input.source)`)
@@ -1974,6 +1979,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       : call.name === 'input.color' || legacy === 'input.color' || colourDefault ? 'color'
         : call.name === 'input.source' || legacy === 'input.source' ? 'source'
           : stringDefault ? 'string' : null
+    // a text value of a kind this step does not place (`input.session`, …): read where it is used, as before
+    if (!kind && !has(inputDefaults)) return
     if (!kind) {
       throw new RuntimeRefusal('runtime:statement',
         '`' + name + '` was given a colour or a source, and it is not a colour or source input', at)
@@ -8286,6 +8293,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         targetReader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod, aboveDailyReads: true,
           intradayHtfReads: intradayHtfAdmitted(),
           aboveDailyExpressions: dailyExpressionAdmitted() })
+        // ⭐⭐ (2026-12-12) AT THE MEMBER'S SETTINGS, as every other resolver here (`makeResolver`). ⚰️ This reader alone was
+        // built without them, so a symbol or a timeframe the script CHOOSES by a setting (`tf = weekly ? "W" : "M"`) was
+        // requested at the author's default: a member who unticked "Weekly" kept the weekly values, with nothing said.
+        if (inputs && typeof inputs === 'object') targetReader.inputValues = inputs
         t = targetReader.requestTargetOf(node)
       } catch { return null } // a refusal on the way is "not the identity": the path below names it
       if (t && t.lower !== true && !reachesSlotThroughEnv(t.positional[0], scope)
@@ -12782,6 +12793,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const named = args.find((a) => a && a.name === 'defval')
           const positional = args.find((a) => a && !a.name)
           const dv = (named || positional || {}).value
+          // ⭐⭐ (2026-12-12) A NUMBER OR A CHECKBOX THE MEMBER SET is not in the default's place (only text, colours and
+          // sources are, `applyMemberDefault`): the resolver answers it, within the author's bounds, as everywhere else.
+          // ⚰️ This arm read the default, so `request.security(sym, "W", useHigh ? high : low)` ignored the checkbox.
+          if (dv && dv.type !== 'string' && typeof node.boundName === 'string' && inputs
+              && Object.prototype.hasOwnProperty.call(inputs, node.boundName)) {
+            const set = makeResolver().resolve(node)
+            if (set && set.type === 'num') return num(Number(set.value))
+          }
           if (dv && (dv.type === 'number' || dv.type === 'string'
               || (dv.type === 'name' && (dv.name === 'true' || dv.name === 'false')))) {
             return lowerExpr({ ...dv, tok: node.tok }, scope)
