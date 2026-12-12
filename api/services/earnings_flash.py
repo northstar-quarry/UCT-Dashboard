@@ -1,7 +1,10 @@
 """The first minutes of a report: what the newswire says, until the vendors have it.
 
 Trade Exchange headlines (already on this server, `trade_exchange_news`) carry a company's EPS and
-sales seconds after the release; the figures behind the tables take minutes to hours. This reads
+sales seconds after the release; the figures behind the tables take minutes to hours. Wall St Engine's
+posts (already collected into the tweet store, every two minutes in the report windows) are a second
+wire: a company the first one missed, and a second reading of the same figures. Its posts name the
+company by cashtag ("MASTEC $MTZ Q3'26 EARNINGS HIGHLIGHTS"), and only the cashtag is read as one. This reads
 those headlines and offers a PRELIMINARY quarter beside the record. It never writes to the record:
 nothing is averaged, ranked or graded on it, and it goes when the vendor's quarter arrives.
 
@@ -31,9 +34,13 @@ LOOK_BACK_S = 18 * 3600               # how far a restart rereads
 EVERY_S = 10
 _READ_S = 5
 
+TWEET_ACCOUNTS_ENV = "EARNINGS_FLASH_TWEET_ACCOUNTS"   # comma list; default Wall St Engine
+_TWEET_ACCOUNTS = "wallstengine"
+_CASHTAG = re.compile(r"\$([A-Z]{1,5}(?:\.[A-Z])?)\b")
+
 _lock = threading.Lock()
 _seen = {"at": 0.0, "map": {}}
-_state = {"seq": None, "map": {}}
+_state = {"seq": None, "map": {}, "tw": None}
 
 
 def enabled() -> bool:
@@ -183,6 +190,29 @@ def _headlines(after: int | None, now: float) -> list[dict]:
     return [dict(zip(("seq", "source", "content", "at_ms"), r)) for r in rows]
 
 
+def _tweets(after: int | None, now: float) -> list[dict]:
+    """The wire accounts' posts since `after` (their own time, seconds), read-only from the tweet store."""
+    path = os.environ.get("TWEET_DB_PATH", "/data/tweets.db")
+    handles = [h.strip().lower() for h in os.environ.get(TWEET_ACCOUNTS_ENV, _TWEET_ACCOUNTS).split(",") if h.strip()]
+    if not handles or not os.path.exists(path):
+        return []
+    cn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+    try:
+        since = after if after is not None else int(now - LOOK_BACK_S)
+        rows = cn.execute(
+            f"SELECT id, author_handle, text, created_at FROM tweets WHERE lower(author_handle) IN "
+            f"({','.join('?' * len(handles))}) AND created_at >= ? AND is_retweet = 0 ORDER BY created_at, id LIMIT 1000",
+            (*handles, since)).fetchall()
+    finally:
+        cn.close()
+    return [dict(zip(("id", "handle", "content", "at"), r)) for r in rows]
+
+
+def _cashtags(text: str) -> list[tuple[str, int]]:
+    """A post's companies, as it names them: each cashtag, held to its own report date (2 days)."""
+    return [(s, 2) for s in dict.fromkeys(_CASHTAG.findall(text))][:3]
+
+
 def _candidates(source: str, text: str) -> list[tuple[str, int]]:
     """[(symbol, how many days its own report date may be away)]. A print's symbol is often glued to
     the next word ("CRUSreported", "PAYCQ3"), so every way the first capitals could be one is tried,
@@ -227,7 +257,10 @@ def tick(now: float | None = None) -> bool:
         return False
     try:
         now = now or time.time()
-        m, changed = _state["map"], _state["seq"] is None
+        # The first pass writes the list once; "no headline read yet" is not "first pass" (an empty
+        # wire left seq unset and rewrote the list every ten seconds).
+        m, changed = _state["map"], not _state.get("started")
+        _state["started"] = True
         for h in _headlines(_state["seq"], now):
             _state["seq"] = max(_state["seq"] or 0, h["seq"])
             if h["source"] in ("TX-Filings", "TX-PressRelease"):
@@ -241,6 +274,24 @@ def tick(now: float | None = None) -> bool:
                     if figures:
                         changed |= _take(m, sym, est, figures, rec, at)
                         break
+        # The second wire: posts read once each (their own seconds; ids of the last second are kept).
+        done = set(_state.get("tw_ids") or ())
+        for t in _tweets(_state.get("tw"), now):
+            if t["id"] in done:
+                continue
+            if _state.get("tw") != t["at"]:
+                done = set()
+            _state["tw"] = t["at"]
+            done.add(t["id"])
+            for part in _NEXT_PRINT.split(t["content"]):
+                found = read(part)
+                for sym, within in (_cashtags(part) or _cashtags(t["content"])) if found else []:
+                    rec = _record(sym)
+                    est, figures = accept(found, rec, datetime.fromtimestamp(t["at"], _ET).date(), within)
+                    if figures:
+                        changed |= _take(m, sym, est, figures, rec, float(t["at"]))
+                        break
+        _state["tw_ids"] = sorted(done)
         for sym, e in list(m.items()):
             q = _answered(e, _record(sym))
             if q or now - e["at"] > KEEP_S:

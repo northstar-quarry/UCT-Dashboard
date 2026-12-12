@@ -1217,3 +1217,42 @@ def test_a_table_part_left_for_later_is_added_in_the_one_repair_when_a_table_is_
     dc.picture_review(first, "recreate this", lambda note, prior: (notes.append(note), first)[1], trace=trace,
                       plan={"parts": []})
     assert "volume stats block" in notes[0] and trace["picture_repair"]["counted"] == 1
+
+
+# ── (2026-12-11, picture-018) the picture names itself: a legend title naming a checked library indicator is the core ──
+
+@pytest.mark.parametrize("title,entry", [
+    ("WaveTrend Momentum (Expo)", "wavetrend_oscillator"),          # picture-018's own legend
+    ("Wave Trend Oscillator [LazyBear]", "wavetrend_oscillator"),
+    ("Squeeze Momentum", "squeeze_momentum"),
+])
+def test_THE_FINDING_a_legend_title_naming_a_library_indicator_is_read_as_it(title, entry):
+    named = pp.named_of_title(title)
+    assert named and named["id"] == entry and named["title"] == title
+
+
+@pytest.mark.parametrize("title", ["", None, "Momentum peaks (Expo)", "My custom trend thing", "© Some Trading"])
+def test_CONTROL_a_title_naming_nothing_in_the_library_changes_nothing(title):
+    assert pp.named_of_title(title) is None
+    assert pp.named_note({"parts": [{"part": "x", "kind": "line"}]}) == ""
+
+
+def test_every_lane_is_handed_the_checked_definition_as_the_core(conv, clean_env, model, vision_on):
+    plan = {"parts": [{"part": "momentum histogram", "kind": "histogram"}], "not_held": [],
+            "title": "WaveTrend Momentum (Expo)"}
+    model([], plan=plan)
+    got = pp.read_parts(PICTURE, user_id="u1", cap_usd=5.0, calls=[], trace={})
+    assert got["named"]["id"] == "wavetrend_oscillator"
+    said = pp.plan_text(got)
+    assert "WaveTrend Momentum (Expo)" in said and "0.015 * ema(abs(" in said and "Channel" in said
+    assert "title" in pp.plan_tool()["input_schema"]["properties"]
+    # the formula lane reads the same note off the plan
+    assert pp.named_note(got) and pp.named_note(got) in said
+
+
+def test_the_formula_lane_reads_the_named_note_off_the_plan_it_was_handed():
+    """a wiring rail: the formula lane's picture turn appends the same note (from the picture or the turn's trace)"""
+    import inspect
+    from api.services import definition_conversation as dconv
+    src = inspect.getsource(dconv._converse_turn)
+    assert "named_note(picture.get(\"plan\") or trace.get(\"picture_plan_read\"))" in src

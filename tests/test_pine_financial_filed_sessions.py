@@ -198,3 +198,21 @@ def test_control_a_symbol_with_no_reported_quarters_says_none_by_name(monkeypatc
     assert "8-K" in ls["why"] and "calendar" in ls["why"]
     latest = out["UCT_LATEST_EARNINGS_DAYS_SINCE:D"]
     assert latest["state"] == "none" and latest["points"] == [] and "no reported earnings" in latest["why"]
+
+
+# ── (2026-12-11, after the first production read) the CIK, and a copy that found none ─────────────────────────────────
+def test_the_cik_is_the_full_resolver_chain_not_the_bulk_file_alone(monkeypatch):
+    """In production JPM and SOUN served `none`: SEC's bulk file maps a CIK to ONE ticker, so a company with a
+    preferred share or warrant listed lost its common ticker. The chain (`edgar.resolve_cik`) places it."""
+    from api.services import earnings_session_resolver, edgar
+    monkeypatch.setattr(earnings_session_resolver, "_cik_for", lambda s: None)       # the bulk file's silence
+    monkeypatch.setattr(edgar, "resolve_cik", lambda s: {"JPM": "0000019617"}.get(s))
+    assert pm._cik_of("JPM") == "0000019617"
+
+
+def test_a_copy_that_found_no_cik_is_never_held_and_is_read_again():
+    fetch, calls = _sec(PAGES)
+    first = pm.read_filed("JPM", now=NOW, fetch=fetch, cik_of=lambda s: None)
+    assert first["cik"] is None and first["sessions"] == {} and calls == []
+    again = pm.read_filed("JPM", now=NOW + 3600, fetch=fetch, cik_of=lambda s: "19617")
+    assert again["sessions"] == {"2026-07-14": "bmo", "2026-10-13": "bmo"}

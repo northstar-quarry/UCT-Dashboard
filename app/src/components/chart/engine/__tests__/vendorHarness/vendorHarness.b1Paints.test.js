@@ -174,8 +174,10 @@ describe('B1 — paints graded against the captures that record them', () => {
     'inside-bar-boxes-rddt-1d-2026-11-14.json': ['refused pine:reassign'],
     'kalman-psar-backquant-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'kernel-channel-backquant-rddt-1d-2026-11-14.json': ['refused pine:block'],
-    'liquidity-engulfing-displacement-msf-rddt-1d-2026-11-15.json': ['refused pine:builtin'],
-    'liquidity-engulfing-displacement-msf-spy-1d-2026-11-15.json': ['refused pine:builtin'],
+    // RULING-ISNEW-CLOSED (#4873, 2026-12-11): `barstate.isnew` is served (1 on history), so its `pine:builtin` refusal
+    // is gone and its paints agree on every bar.
+    'liquidity-engulfing-displacement-msf-rddt-1d-2026-11-15.json': ['supply bar0 warmup=0', 'plot_12 agree 666/666 painted=62'],
+    'liquidity-engulfing-displacement-msf-spy-1d-2026-11-15.json': ['supply bar0 warmup=0', 'plot_12 agree 8507/8507 painted=851'],
     'machine-learning-lorentzian-classification-21f5ec-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'machine-learning-lorentzian-classification-5c7960-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'machine-learning-moving-average-backquant-rddt-1d-2026-11-14.json': ['refused pine:reassign'],

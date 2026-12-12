@@ -991,8 +991,8 @@ export function execute(program, ctx, limits, opts) {
   const brokerReruns = !!broker && program.broker.calcOnOrderFills === true
   // ⛔ DEFENSIVE, NOT REACHABLE THROUGH A PRODUCT DOOR TODAY: the realtime hooks exist only for a program
   // with a `varip` or a `barstate.isnew` read (`runtimeColumns.js::realtimeRun`), and in a broker program
-  // `varip` refuses first (rule 11, `runtime:varip`) while `barstate.isnew` is refused by name on this lane
-  // (`closedTable.json::_barstate.refused`). Kept so that a ruling opening either one cannot let a
+  // `varip` refuses first (rule 11, `runtime:varip`); `barstate.isnew` is served as a clock column since
+  // RULING-ISNEW-CLOSED (2026-12-11) and such a broker run with calc_on_order_fills refuses here by name. Kept so that a ruling opening either one cannot let a
   // rolled-back re-run step a realtime ledger built for one execution per update. Railed only through
   // `execute` with test hooks (w9T6FillTiming, X7).
   if (brokerReruns && realtime) {

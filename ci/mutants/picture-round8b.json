@@ -158,8 +158,8 @@
    "id": "V20",
    "mutant": "the plan's what-it-is is never read",
    "file": "api/services/picture_parts.py",
-   "from": "                **({\"what_it_is\": what} if what else {})}",
-   "to": "                }",
+   "from": "                **({\"what_it_is\": what} if what else {}),\n",
+   "to": "",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_parts_read_keeps_what_the_indicator_is"
   },
   {

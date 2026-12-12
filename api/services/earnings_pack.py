@@ -143,9 +143,13 @@ def defects(payload: dict) -> list[str]:
     for q in qs:
         if q.get("eps_actual") is None and q.get("revenue_actual") is None:
             out.append(f"{q.get('label')}: reported with no figures")
-    from api.services.earnings_sec import repeated
+    from api.services.earnings_sec import both_real, repeated
+    annual = (payload.get("annual") or {}).get("reported")
+    filed = payload.get("quarters_currency") in (None, payload.get("currency"))
     for a, b in zip(qs, qs[1:]):
-        if repeated(a, b):     # the build blanks these (earnings_sec.repeats): one left is a record built before it
+        # The build blanks these (earnings_sec.repeats): one left is a record built before it, unless
+        # the filings confirm both quarters (INTU's $4,354M twice, two real quarters).
+        if repeated(a, b) and not both_real(payload.get("ticker") or "", a, b, qs, annual if filed else None, filed):
             out.append(f"{a.get('label')} repeats {b.get('label')}'s revenue")
     ekeys = [(e.get("fiscal_year"), e.get("fiscal_quarter")) for e in ests]
     if len(set(ekeys)) != len(ekeys):
@@ -306,6 +310,8 @@ def _due(sym: str, today: date):
         return 2 + 1 / (1 + days)
     if days > 0.5 and _unshowable(payload):
         return 1.5                # a record the pack cannot show: rebuilt (a repair since may clear it)
+    if days > 0.5 and _sources_newer(sym, age):
+        return 1.2                # the filings, a release or a half moved since it was built: tonight, not in 6 days
     near = [(payload or {}).get("next_report_date")]
     near += [((q or {}).get("report_date")) for q in ((payload or {}).get("quarters") or [])[:1]]
     for d in near:
@@ -315,6 +321,27 @@ def _due(sym: str, today: date):
         except ValueError:
             pass
     return 2 + 1 / (1 + days) if days >= _REFRESH_DAYS else None
+
+
+# The checks a record is built against. Each is written only when its figures for the company change
+# (earnings_sec keeps a company's filed figures unless they moved, the press and half readers write
+# what they found), so one newer than the record means the record may show what the filing contradicts.
+_SOURCES = (("earnings_sec", "_KIND"), ("earnings_sec", "_EPS_KIND"), ("earnings_press", "_KIND"),
+            ("earnings_half", "_KIND"))
+
+
+def _sources_newer(sym: str, record_age: float) -> bool:
+    """A check's figures for `sym` were written after its record was built."""
+    import importlib
+    for mod, attr in _SOURCES:
+        try:
+            kind = getattr(importlib.import_module(f"api.services.{mod}"), attr, None)
+            held = snap_store.get(kind, sym) if kind else None
+        except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
+            continue
+        if held and held[1] < record_age:
+            return True
+    return False
 
 
 def _unshowable(payload) -> bool:
