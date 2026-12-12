@@ -264,8 +264,13 @@ def test_bars_api_counts_every_way_its_store_is_not_the_workers(sq, r2, tmp_path
     assert (st["5"]["differs"], st["5"]["flagged"]) == (2, 1), "+4,500 is past the reconcile's floor, +1 share is not"
     assert st["15"]["missing"] == 1 and st["30"]["extra"] == 1
     assert st["60"]["differs"] + st["60"]["missing"] + st["60"]["extra"] == 0
-    top = got["diffs"][0]
-    assert (top["sym"], top["tf"], top["t"], top["dv"], top["flagged"]) == ("AAA", "5", big, 4500, True)
+    x30 = next(b for b in WORLD["AAA"]["30"] if b["t"] == extra)
+    g15 = next(b for b in WORLD["BBB"]["15"] if b["t"] == gone)
+    assert [(d["sym"], d["tf"], d["t"], d["dv"], d["flagged"]) for d in got["diffs"]] == [
+        ("AAA", "30", extra, x30["v"], True),          # largest |volume change| first: an extra row counts its volume
+        ("AAA", "5", big, 4500, True),
+        ("BBB", "15", gone, g15["v"], True),           # so does a missing one
+        ("BBB", "5", one, 1, False)] and x30["v"] > 4500 > g15["v"]
     assert got["diffs_total"] == 4
     # once a build
     assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
