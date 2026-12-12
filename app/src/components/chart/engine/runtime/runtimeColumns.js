@@ -25,7 +25,7 @@ import { buildRuntimeIr, RUNTIME_FRONTEND_LANGUAGE, RUNTIME_FRONTEND_VERSION, co
   buildBarCountClass } from '../ast/pineRuntimeFrontend.js'
 import { RUNTIME_IR_VERSION } from './ir.js'
 import { runtimeClockOpts, newestBarIsFormingFrom, isNewByBar } from '../ast/pineRuntimeClock.js'
-import { interpret, isIntradayTf } from '../ast/interpret.js'
+import { interpret, isIntradayTf, maxLookback } from '../ast/interpret.js'
 import { RECURRENCE_CLASS_BUDGET } from '../ast/budget.js'   // E1b: the runtime lane keeps the ruling's lookback cap
 import { TABLE, BAR_READERS, sha256Hex } from '../ast/parse.js'
 import { RUNTIME_START_LATCHED_GUARD, START_LATCHED_REASON, FRED_RS_SOURCE_SHA256, START_FREE_MIN_BARS,
@@ -33,9 +33,10 @@ import { RUNTIME_START_LATCHED_GUARD, START_LATCHED_REASON, FRED_RS_SOURCE_SHA25
   historicalDotsOn, START_FREE_OLDEST_DOTS_REASON, ratingLatchStartFree, isDailyRatingLabel } from './startLatched.js'
 import { POOL_LIMITS } from '../objectPool.js'
 import { cloneValues } from './vmState.js'
-import { SLOT } from './ir.js'
+import { SLOT, COLUMN_TREES } from './ir.js'
 import { lowerIrProgram, naTestsOf } from './lowerIr.js'
-import { execute, requestRegionCausal } from './vm.js'
+import { execute, executeTainted, requestRegionCausal } from './vm.js'
+import { columnTagBars } from './taintColumns.js'
 import {
   runtimeRequestSupply, requestWaitingSentence, REQUEST_GUARD, REQUEST_LAG_GUARD, tailCutSentence, tailCutIsOff,
 } from './requestSupply.js'
@@ -1236,6 +1237,114 @@ function computeStaticStartFree(def, rows, ctx, opts) {
   return a
 }
 
+// ─── ⭐⭐⭐ START-TAINT, PART 6 (2026-12-12) — A RUN FROM THE BARS THE CHART HAS, DRAWN WHERE THE START CANNOT MATTER ────────
+// `docs/pine/START-TAINT.md`. Off the listing the program runs once, over the chart's bars, with a mark beside every value
+// saying whether it could differ had the run started earlier (`vmTaint.js`). A bar of a plot is drawn only where its value
+// cannot, and every other one is withheld by name. A day's opening range, a prior day's volume profile and a high since the
+// session began are settled by the first session that starts on the chart; a total since the listing never is, and a script
+// that draws nothing but those is refused as it was.
+export const RUNTIME_START_TAINTED_GUARD = 'runtime:start-tainted'
+export const START_TAINTED_OBJECTS_REASON = 'its drawings are not drawn: this chart does not start at the symbol’s first bar, and '
+  + 'which of them an earlier start would have left on the chart is not known here; its lines are drawn'
+let _startTaintOn = true
+/** Tests and the census: off, an off-listing document is refused whole, as before. */
+export function setStartTaintEnabled(on) { _startTaintOn = on !== false }
+function startTaintShape(def, rows, ctx, opts = {}) {
+  if (!_startTaintOn || opts.startTaintOff === true) return false
+  if (typeof ((def && def.compute) || {}).source !== 'string') return false
+  // a run half is asked for its drawings, which such a run withholds (`nativeRegistry.js::askRunHalf`); and so is Fred RS,
+  // whose own release decides (`startFreeEligible`)
+  if ((def.meta && def.meta.runHalf === true) || sourceSha256Of(def.compute.source) === FRED_RS_SOURCE_SHA256) return false
+  if (opts.slidingWindow === true || !!(ctx && ctx.framed === true)) return false
+  return Array.isArray(rows) && rows.length > 0
+}
+/** Each column's tags over these bars (`taintColumns.js`), from the trees the build evaluated. */
+function columnTagsOver(ir, rows, ctx, symbol) {
+  const n = rows.length
+  // an event is judged as the column judged it: within TradingView's comparison tolerance (`interpret.js::binaryFor`)
+  const pineCompareOpts = { pineCompare: true }
+  const o = { ...pineCompareOpts, ...(ctx && typeof ctx.tf === 'string' ? { tf: ctx.tf } : {}), ...(symbol ? { symbol } : {}),
+    newestBarIsForming: newestBarIsFormingFrom(ctx) }
+  const valuesOf = (tree) => {
+    try { return interpret(tree, rows, {}, RECURRENCE_CLASS_BUDGET, undefined, o) } catch { return new Float64Array(n).fill(NaN) }
+  }
+  const part = (name) => valuesOf({ type: 'series', name })
+  const [y, m, d] = [part('year'), part('month'), part('dayofmonth')]
+  const days = Array.from({ length: n }, (_, i) => (y[i] * 372) + (m[i] * 31) + d[i])
+  const memo = new Map()
+  const env = { n, days, lookbackOf: maxLookback,
+    valuesOf: (t) => { if (!memo.has(t)) memo.set(t, valuesOf(t)); return memo.get(t) } }
+  return (ir[COLUMN_TREES] || []).map((tree) => columnTagBars(tree, env))
+}
+const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** New York's calendar day of bar `i`, in words. */
+function dayOfBar(rows, i) {
+  const at = (name) => interpret({ type: 'series', name }, [rows[i]], {}, undefined, undefined, {})[0]
+  const [y, m, d] = [at('year'), at('month'), at('dayofmonth')]
+  return Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d) ? `${MONTH_WORDS[m - 1]} ${d}, ${y}` : null
+}
+/** ⭐ What the member reads beside it: the day each line starts on, and the lines that start on none. `starts`: one entry per line
+ *  drawn (`{label, from}`, `from` the first bar it is known on, or null for a line that never is). */
+export function startTaintSentence(rows, starts) {
+  const known = starts.filter((s) => s.from !== null).map((s) => s.from)
+  const never = starts.filter((s) => s.from === null && s.label).map((s) => `\`${s.label}\``)
+  if (!known.length) return null
+  const [first, last] = [dayOfBar(rows, Math.min(...known)), dayOfBar(rows, Math.max(...known))]
+  if (!first || !last) return null
+  return (first === last ? `Its values count from ${first} on this chart` : `Its lines start between ${first} and ${last} on this chart`)
+    + '. Before that they depend on bars this chart hasn’t loaded, so they are left blank.'
+    + (never.length ? ` Not drawn here: ${never.slice(0, 3).join(', ')}${never.length > 3 ? ` and ${never.length - 3} more` : ''}, which `
+      + `${never.length > 1 ? 'need' : 'needs'} the symbol’s first bar.` : '')
+}
+function computeStartTaint(def, rows, ctx, opts) {
+  const plain = { ...def, meta: { ...def.meta, runtimeHistory: undefined } }
+  const taint = { tags: null }
+  let a
+  try {
+    a = computeRuntimeColumnsOnce(plain, rows, ctx, { ...opts, incremental: false, startTaint: taint })
+  } catch (err) {
+    // ⛔ a stop of the box (a time limit) is never the script's answer here: it is refused as it was before this run existed
+    if (err && (err.limit === 'WALL_TIME' || err.guard === 'runtime:time-budget')) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
+    throw err
+  }
+  if (!taint.tags) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
+  const outputs = (def.compute && def.compute.outputs) || {}
+  const tagsOf = (key) => taint.tags[outputs[key]] || null
+  // a line in a colour of its own is withheld where its colour is: the value alone would be drawn in another ink
+  const inkOf = new Map()
+  for (const p of (def.plots || [])) {
+    const m = p && typeof p.colorMode === 'string' ? /^column:(.+)$/.exec(p.colorMode) : null
+    if (m) inkOf.set(p.key, m[1])
+  }
+  const hidden = new Set((def.plots || []).filter((p) => p && p.hidden).map((p) => p.key))
+  const labelOf = new Map((def.plots || []).filter((p) => p && !p.fill).map((p) => [p.key, p.label || null]))
+  const starts = []
+  let first = rows.length
+  let drawn = 0
+  for (const key of Object.keys(a)) {
+    const col = a[key]
+    const own = tagsOf(key)
+    const ink = inkOf.has(key) ? tagsOf(inkOf.get(key)) : null
+    if (!col || typeof col.length !== 'number') continue
+    let from = null
+    for (let i = 0; i < col.length; i += 1) {
+      if (own && own[i] === 0 && !(ink && ink[i] !== 0)) {
+        if (from === null) from = i
+        if (!hidden.has(key) && Number.isFinite(col[i])) { drawn += 1; if (i < first) first = i }
+      } else col[i] = NaN
+    }
+    if (labelOf.has(key) && !hidden.has(key)) starts.push({ label: labelOf.get(key), from })
+  }
+  // nothing a member would see is known: the script needs the symbol's first bar, and says so
+  if (!drawn) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
+  Object.defineProperty(a, RUNTIME_WARMUP_KEY, { value: { withheldBars: first, startFree: RUNTIME_START_TAINTED_GUARD, notice: startTaintSentence(rows, starts) },
+    enumerable: false, configurable: true })
+  if (a[RUNTIME_OBJECTS_KEY]) {
+    withRuntimeObjects(a, { status: 'WITHHELD', live: [], guard: RUNTIME_START_TAINTED_GUARD, reason: START_TAINTED_OBJECTS_REASON, withheld: {} })
+  }
+  return a
+}
+
 let _startFreeOff = false
 /** Tests (the mutants' control): Fred RS off the listing is refused whole, as before e103. */
 export function __startFreeReleaseOffForTests(off) { _startFreeOff = !!off }
@@ -2134,6 +2243,8 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
     if (listingUnserved(ctx)) throw refusal(RUNTIME_LISTING_UNVERIFIED_GUARD, LISTING_UNVERIFIED_REFUSAL)
     // ⭐⭐ E104 — a program PROVED start-free by reading it (`startFreeProof.js`): drawn from its reach on
     if (staticStartFreeShape(def, rows, ctx, opts)) return computeStaticStartFree(def, rows, ctx, opts)
+    // ⭐⭐⭐ START-TAINT — the run from the chart's own bars, drawn bar by bar where the start cannot matter
+    if (startTaintShape(def, rows, ctx, opts)) return computeStartTaint(def, rows, ctx, opts)
     throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
   }
   const tf = ctx && typeof ctx.tf === 'string' ? ctx.tf : undefined
@@ -2199,7 +2310,8 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   // ⭐ P3 WS-F (B5) — a reused build lowers to the session's program (one IR, one
   // deterministic lowering), so the resume check is handed that program with THESE
   // columns; a run that does not resume lowers afresh below (its own constants).
-  const lowerOpts = { historyFromListing: !!(ctx && ctx.historyFromListing === true) }
+  // ⭐ START-TAINT: a mark says which `NaN` is not known, so every other one IS Pine's `na`, read as from the listing
+  const lowerOpts = { historyFromListing: !!(ctx && ctx.historyFromListing === true) || !!opts.startTaint }
   let program = reused ? { ...prevSession.program, columns: reused } : lowerIrProgram(built.ir, lowerOpts)
   // ⭐⭐ E104 — the static start-free proof, read off THIS build before a bar runs (`computeStaticStartFree`)
   if (opts.startFreeProbe) {
@@ -2437,8 +2549,12 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   // ⭐⭐ TRACK 6, AL1 -- the run's alert log starts empty here and is taken once the run is answered (below)
   beginAlertLog()
   try {
-    res = execute(runProgram, runCtx, runLimits, {
+    // ⛔ a strategy's trades are the broker's, which a marked run does not place
+    if (opts.startTaint && runProgram.broker) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
+    res = (opts.startTaint ? executeTainted : execute)(runProgram, runCtx, runLimits, {
       ...injectedNow(opts),
+      ...(opts.startTaint ? { taint: { columnTags: columnTagsOver(built.ir, rows, ctx, symbol),
+        constColumns: (built.ir[COLUMN_TREES] || []).map((t) => !!t && t.type === 'num') } } : {}),
       ...(runProbe ? { probe: runProbe } : {}),
       ...(resumeFrom ? { resume: resumeFrom } : {}),
       ...(realtime ? { realtime: realtime.hooks } : {}),
@@ -2538,6 +2654,7 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
       taintErrors[plotKey] = { guard: DISARMED_WITHHELD_GUARD, message: disarmedWithheldSentence(w) }
       continue
     }
+    if (opts.startTaint) opts.startTaint.tags = res.taint.outputs
     const col = res.outputs[index]
     if (col) out[plotKey] = plainCopy(col)
   }

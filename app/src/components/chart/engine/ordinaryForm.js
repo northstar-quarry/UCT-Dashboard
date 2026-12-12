@@ -9,7 +9,8 @@
 // ranges, first-hour ranges, session VWAP bands.
 //
 // So the lane is chosen PER CHART, at run time: a chart that starts at the listing runs the saved document, untouched;
-// any other asks here for its ordinary form, and the chart draws that one under the same id, plots and settings. The
+// any other draws what the run can settle from its own bars, or else the script's ordinary form, asked for here and drawn
+// under the same id, plots and settings. The
 // stored document is never changed, so a copy saved before this draws too, and a timeframe switch picks again.
 //
 // ⭐ THE FORM IS THE MEMBER DOOR'S OWN ANSWER for the document's script (`memberDoorAsync.js`: its worker, once per
@@ -21,6 +22,7 @@
 import { heldWithholdsOf } from './heldWithholds.js'
 import { runtimeKillOf } from './runtimeKill.js'
 import { fullBarsFor } from '../../../utils/barsBackfill.js'
+import { heldPictureAnswer } from './hostLaneAsync.js'
 
 /** A form being built, as the chart reads it: the pane says it is computing. */
 export const ORDINARY_PENDING = Object.freeze({ ordinaryPending: true })
@@ -109,6 +111,7 @@ export function registerOrdinaryFormBuilder(build, landed) {
   _landed = typeof landed === 'function' ? landed : () => {}
   _built.clear()
   _asked.clear()
+  _refused = new WeakMap()
   _queue = Promise.resolve()
 }
 
@@ -172,29 +175,112 @@ function installed(registry, form) {
   return _installed.get(form)
 }
 
-const _forms = new WeakMap()
+// ⭐⭐ (2026-12-12) THE RUN IS ASKED FIRST, WHERE IT CAN ANSWER. Off the listing a run draws the bars its start cannot change
+// (`runtimeColumns.js`, START-TAINT), in milliseconds where the ordinary form takes seconds. The ordinary form is drawn for a
+// script the run refuses here (its values carry on from the listing), and at once for one with drawings, which such a run
+// withholds and the ordinary form draws.
+const drawsObjects = (def) => def.compute.objects === true || !!def.compute.runtimeObjects
+  || !!(def.objects && Array.isArray(def.objects.ops) && def.objects.ops.length)
+/** Did the run draw nothing here, whatever its reason (its values carry on from the listing, a request it is not handed, a limit)?
+ *  ⛔ Not a run that WAITS for another series' newest bar, nor one the member has still to finish setting up. */
+function refusedHere(registry, def, cols) {
+  if (typeof registry.runtimeRunWaitingOf === 'function' && registry.runtimeRunWaitingOf(def, cols)) return false
+  const errors = typeof registry.columnErrors === 'function' && cols ? Object.values(registry.columnErrors(cols) || {}) : []
+  return errors.length > 0 && errors.every((e) => e && !WAITS.has(e.guard))
+}
+
+const WAITS = new Set(['runtime:awaiting-pick', 'runtime:switched-off', 'runtime:killed', 'runtime:load-failed', 'runtime:unregistered'])
+
+// the saved document -> timeframe -> the bars its run was refused on: what a script carries on from the listing it carries on every
+// symbol, so the next symbol asks its ordinary form at once. Asked again where a chart holds half as many bars again
+let _refused = new WeakMap()
+/** ⭐ A first run not back by now is raced by the ordinary form, and the first of the two to land is drawn: a run may take longer
+ *  than the form to say that it draws nothing here. */
+const RACE_AFTER_MS = 400
+
+const _views = new WeakMap()              // registry -> `symbol|timeframe` -> the one that chart reads
 /**
- * The registry one chart reads: the page's own where the run can draw (or nothing is registered), else the same one with
- * each listing-run document answered by its ordinary form. `definitionFor(instance)` answers for that instance's settings.
+ * The registry one chart reads: the page's own where the run starts at the listing (or nothing is registered), else the same
+ * one with each listing-run document answered by the form this chart draws. `definitionFor(instance)` answers for that
+ * instance's settings.
  */
 export function registryForChart(registry, ctx) {
   if (!registry || typeof registry.getDefinition !== 'function' || !_builder || !chartWantsOrdinaryForm(ctx)) return registry
-  let view = _forms.get(registry)
+  let byChart = _views.get(registry)
+  if (!byChart) { byChart = new Map(); _views.set(registry, byChart) }
+  const key = `${ctx.sym || ''}|${ctx.tf}`
+  let view = byChart.get(key)
   if (!view) {
-    const real = (id) => registry.getDefinition(id)
-    const formFor = (id, inputs) => {
-      const def = real(id)
-      const form = ordinaryFormOf(def, inputs)
-      return (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+    if (byChart.size >= KEEP) byChart.delete(byChart.keys().next().value)
+    view = viewOf(registry, String(ctx.tf))
+    byChart.set(key, view)
+  }
+  view.bars = Array.isArray(ctx.bars) ? ctx.bars.length : 0
+  return view
+}
+function viewOf(registry, tf) {
+  const real = (id) => registry.getDefinition(id)
+  const refusedAt = (def) => (_refused.get(def) || {})[tf]
+  const refuse = (def, bars) => { _refused.set(def, { ...(_refused.get(def) || {}), [tf]: Array.isArray(bars) ? bars.length : 0 }) }
+  const runs = (def) => isRunFromListing(def) && !drawsObjects(def) && !(view.bars < refusedAt(def) * 1.5)
+  // the saved document -> when its first run here was asked (nothing is drawn yet)
+  const firstAsked = new WeakMap()
+  const raced = (def, bars, inputs, c) => {
+    if (!firstAsked.has(def)) {
+      firstAsked.set(def, Date.now())
+      setTimeout(() => { if (!lastDrawn.has(def) && runs(def)) _landed() }, RACE_AFTER_MS)
+      return
     }
-    view = {
-      ...registry,
-      getDefinition: (id) => formFor(id, null),
-      definitionFor: (inst) => formFor(inst.defId, inst.inputs),
-      // (the run would be refused by name on this chart: said only once it is known there is no other form)
-      computeFor: (def, bars, inputs, c) => (ordinaryFormOf(def, inputs) === ORDINARY_PENDING ? {} : registry.computeFor(def, bars, inputs, c)),
-    }
-    _forms.set(registry, view)
+    if (Date.now() - firstAsked.get(def) < RACE_AFTER_MS) return
+    const form = ordinaryFormOf(def, inputs)
+    const drawn = form && form !== ORDINARY_PENDING ? installed(registry, form) : null
+    const cols = drawn ? registry.computeFor(drawn, bars, inputs, c) : null
+    if (!cols || !Object.keys(cols).length) return
+    refuse(def, bars)
+    Promise.resolve().then(() => _landed())
+  }
+  // the saved document -> its settings -> the picture its run last drew here. ⭐ A live tick runs the script again, in its worker:
+  // until it lands the chart keeps what it draws, and its series are left alone. ⚰️ The run's own "not yet" is an empty answer,
+  // and an opening range (a line in hundreds of pieces) was taken down and built again on every tick
+  const lastDrawn = new WeakMap()
+  const keepDrawn = (def, inputs, bars, cols) => {
+    const errors = typeof registry.columnErrors === 'function' && cols ? registry.columnErrors(cols) : null
+    if (!cols || (errors && Object.keys(errors).length)) return cols
+    const key = JSON.stringify(inputs || {})
+    const was = lastDrawn.get(def)
+    if (Object.keys(cols).length) { lastDrawn.set(def, { key, bars, cols }); return cols }
+    return was && was.key === key ? heldPictureAnswer(was.cols, was.bars, bars) : cols
+  }
+  const formFor = (id, inputs) => {
+    const def = real(id)
+    if (!isRunFromListing(def) || runs(def)) return def
+    const form = ordinaryFormOf(def, inputs)
+    return (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+  }
+  const view = {
+    ...registry,
+    bars: 0,
+    getDefinition: (id) => formFor(id, null),
+    definitionFor: (inst) => formFor(inst.defId, inst.inputs),
+    computeFor: (def, bars, inputs, c) => {
+      if (!isRunFromListing(def)) return registry.computeFor(def, bars, inputs, c)
+      if (runs(def)) {
+        const cols = registry.computeFor(def, bars, inputs, c)
+        if (!refusedHere(registry, def, cols)) {
+          const shown = keepDrawn(def, inputs, bars, cols)
+          const waits = typeof registry.runtimeRunWaitingOf === 'function' && registry.runtimeRunWaitingOf(def, cols)
+          if (cols && !waits && !Object.keys(shown).length && !lastDrawn.has(def)) raced(def, bars, inputs, c)
+          return shown
+        }
+        refuse(def, bars)
+        const form = ordinaryFormOf(def, inputs)
+        // (the refusal is the member's answer only where the script has no other form)
+        if (form === null || (form !== ORDINARY_PENDING && !installed(registry, form))) return cols
+        if (form !== ORDINARY_PENDING) Promise.resolve().then(() => _landed())
+        return {}
+      }
+      return ordinaryFormOf(def, inputs) === ORDINARY_PENDING ? {} : registry.computeFor(def, bars, inputs, c)
+    },
   }
   return view
 }

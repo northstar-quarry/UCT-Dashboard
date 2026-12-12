@@ -8,13 +8,13 @@ import { __permitRuntimePaneForTests } from '../runtimePaneGate'
 import { __allowEveryRuntimeScriptForTests } from '../runtimeKill'
 import { __setHeldWithholdsForTests, __ignoreHeldWithholdsForTests } from '../heldWithholds'
 import { sha256Hex } from '../ast/parse'
-import { hostLaneRunsOffThread } from '../hostLaneAsync'
+import { hostLaneRunsOffThread, isHostLanePending } from '../hostLaneAsync'
 import { astLaneColumns } from '../astColumns'
 import { createBinder } from '../binder'
 import { addInstance } from '../instanceControls'
 import { mergeChartSettings } from '../../chartDefaults'
 import { createFakeChart } from './fakeChart'
-import { runtimeColumnsFor } from '../runtime/runtimeColumns'
+import { runtimeColumnsFor, setStartTaintEnabled } from '../runtime/runtimeColumns'
 import {
   chartWantsOrdinaryForm, definitionOfInstance, ordinaryFormOf, ORDINARY_PENDING, registerOrdinaryFormBuilder,
   registryForChart, withInputDefault,
@@ -97,12 +97,16 @@ beforeEach(async () => {
   saved = installed[0]
   landed = vi.fn()
   builds = []
+  // the ordinary form is for a script whose run is refused here: so it is in every case below but the last block's
+  registry.registerRuntimeLane(runtimeColumnsFor)
+  setStartTaintEnabled(false)
   registerOrdinaryFormBuilder(async (source) => { builds.push(source); return memberPaneDefinition({ source }) }, landed)
 })
 afterEach(() => {
   registerOrdinaryFormBuilder(null)
   registry.uninstallUserDefinition('u_or')
   registry.registerRuntimeLane(null)
+  setStartTaintEnabled(true)
   __ignoreHeldWithholdsForTests()
   vi.unstubAllEnvs()
 })
@@ -165,6 +169,7 @@ describe('the saved document on a 5-minute chart', () => {
     const high = async (inputs) => {
       for (let i = 0; i < 2; i++) { ordinaryFormOf(doc, inputs); await settle() }
       const view = registryForChart(registry, INTRADAY)
+      view.computeFor(doc, BARS, inputs, INTRADAY)                                // the run, refused here
       const def = definitionOfInstance(view, { instanceId: 'i2', defId: 'u_sr', inputs })
       return view.computeFor(def, BARS, inputs, INTRADAY)[def.plots[0].key][5 * 78 + 77]
     }
@@ -263,6 +268,113 @@ describe('on the chart itself (the real binder)', () => {
     expect(c.sync({ tf: 'D', bars: days, historyFromListing: true })).toBeGreaterThan(days.length)
     expect(c.sync()).toBe(five)                                // and back
     expect(builds).toHaveLength(1)
+  })
+})
+
+describe('⭐⭐ a run that can settle its values from the chart\'s own bars is drawn, and nothing is built', () => {
+  beforeEach(() => setStartTaintEnabled(true))
+  it('the opening range, at once, from the first day whose start the chart can see against a whole day before it', () => {
+    const { def, cols } = drawnOn({ ...INTRADAY, bars: BARS.map((b) => ({ ...b })) })   // (bars no refused run is held for)
+    expect(def).toBe(saved)
+    const high = cols[def.plots[0].key]
+    for (let d = 2; d < DAYS; d++) expect(high[d * 78 + 77], `day ${d}`).toBeCloseTo(500 + d + 0.2 + 1, 10)
+    expect(high.slice(0, 2 * 78).every(Number.isNaN), 'the day the chart starts in, and the one measured against it').toBe(true)
+    expect(builds).toEqual([])
+  })
+  it('at the member\'s own setting, live', () => {
+    const { def, cols } = drawnOn(INTRADAY, { minutes: 30 })
+    expect(cols[def.plots[0].key][5 * 78 + 77]).toBeCloseTo(505 + 0.5 + 1, 10)
+  })
+  it('⛔ a script with drawings goes to its ordinary form at once: the run withholds them', () => {
+    const { installed } = registry.installUserDefinitions([memberPaneDefinition({ source: `${OPENING_RANGE}\nif newDay\n    label.new(bar_index, high, "day")`, id: 'u_lab', name: 'L' }).definition])
+    try {
+      expect(installed[0].compute.kind).toBe('runtime')
+      const view = registryForChart(registry, INTRADAY)
+      expect(view.computeFor(installed[0], BARS.map((b) => ({ ...b })), {}, INTRADAY), 'its run is not drawn').toEqual({})
+      expect(ordinaryFormOf(installed[0], {})).toBe(ORDINARY_PENDING)
+    } finally { registry.uninstallUserDefinition('u_lab') }
+  })
+  it('⭐⭐ a live tick keeps the picture, series and all, until the run lands', () => {
+    let busy = false
+    registry.registerRuntimeLane((...a) => (busy ? {} : runtimeColumnsFor(...a)))
+    const view = registryForChart(registry, INTRADAY)
+    const first = view.computeFor(saved, BARS.map((b) => ({ ...b })), {}, INTRADAY)
+    const tick = [...BARS.slice(0, -1), { ...BARS[BARS.length - 1], c: 600 }]
+    busy = true
+    const held = view.computeFor(saved, tick, {}, INTRADAY)
+    expect(isHostLanePending(held)).toBe(true)
+    expect(Array.from(held.value)).toEqual(Array.from(first.value))
+    expect(view.computeFor(saved, tick, { minutes: 30 }, INTRADAY), 'never another setting\'s picture').toEqual({})
+    const other = registryForChart(registry, { ...INTRADAY, sym: 'QQQ' })
+    expect(other.computeFor(saved, tick, {}, { ...INTRADAY, sym: 'QQQ' }), 'nor another symbol\'s').toEqual({})
+    busy = false
+    expect(isHostLanePending(view.computeFor(saved, tick, {}, INTRADAY))).toBe(false)
+  })
+  it.each([['runtime:time-budget', true], ['runtime:request', true], ['runtime:awaiting-pick', false]])('a run stopped by %s: the ordinary form is asked for: %s', (guard, asks) => {
+    registry.registerRuntimeLane(() => { throw Object.assign(new Error('stopped'), { guard }) })
+    const view = registryForChart(registry, { ...INTRADAY, sym: `S${guard}` })
+    const cols = view.computeFor(saved, BARS.map((b) => ({ ...b })), {}, INTRADAY)
+    if (asks) expect(cols).toEqual({})
+    else expect(registry.columnErrors(cols).value.guard).toBe(guard)
+  })
+  it('a run refused on a short chart is asked again once the chart holds half as many bars again', async () => {
+    const short = { ...INTRADAY, bars: BARS.slice(0, 60) }     // not one whole day: nothing is settled
+    expect(drawnOn(short).cols).toEqual({})
+    await settle()
+    expect(drawnOn(short).def.compute.kind).toBe('ast')
+    expect(drawnOn(INTRADAY).def).toBe(saved)
+  })
+  it('a refusal holds for every symbol on that timeframe', async () => {
+    const lane = vi.fn(() => { throw Object.assign(new Error('stopped'), { guard: 'runtime:history-start' }) })
+    registry.registerRuntimeLane(lane)
+    drawnOn({ ...INTRADAY, sym: 'ONE' })
+    await settle()
+    lane.mockClear()
+    registry.registerRuntimeLane(lane)
+    expect(drawnOn({ ...INTRADAY, sym: 'TWO' }).def.compute.kind).toBe('ast')
+    expect(lane).not.toHaveBeenCalled()
+    registry.registerRuntimeLane(lane)                             // (building the form put the real one back)
+    drawnOn({ ...INTRADAY, sym: 'TWO', tf: '15', bars: BARS.map((b) => ({ ...b })) })
+    expect(lane).toHaveBeenCalledTimes(1)
+  })
+  describe('a slow first run', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }))
+    afterEach(() => vi.useRealTimers())
+    const slow = (sym) => {
+      const state = { busy: true }
+      const lane = () => registry.registerRuntimeLane((...a) => (state.busy ? {} : runtimeColumnsFor(...a)))
+      lane()
+      // (building a form puts the real lane back)
+      registerOrdinaryFormBuilder(async (source) => { builds.push(source); const built = memberPaneDefinition({ source }); lane(); return built }, landed)
+      const ctx = { ...INTRADAY, sym, bars: BARS.map((b) => ({ ...b })) }
+      return { state, ask: () => drawnOn(ctx) }
+    }
+    it('is raced by the ordinary form, which is drawn when it lands first', async () => {
+      const { ask } = slow('R1')
+      ask()
+      expect(builds, 'not before its time').toEqual([])
+      vi.advanceTimersByTime(399); ask()
+      expect(builds).toEqual([])
+      vi.advanceTimersByTime(1)
+      expect(landed, 'the chart is asked again').toHaveBeenCalled()
+      ask()
+      await settle()
+      expect(builds).toHaveLength(1)
+      ask()
+      const { def, cols } = ask()
+      expect(def.compute.kind).toBe('ast')
+      expect(Object.keys(cols).length).toBeGreaterThan(0)
+    })
+    it('is drawn when it lands first, and its later ticks are not raced', async () => {
+      const { state, ask } = slow('R2')
+      ask()
+      vi.advanceTimersByTime(400); state.busy = false
+      expect(Object.keys(ask().cols).length).toBeGreaterThan(0)
+      state.busy = true
+      vi.advanceTimersByTime(5000); ask()
+      expect(builds).toEqual([])
+      expect(ask().def).toBe(saved)
+    })
   })
 })
 

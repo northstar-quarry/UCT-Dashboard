@@ -3053,7 +3053,7 @@ const _runHalfDefs = new WeakMap()
 function runHalfDefOf(def, ro) {
   let rt = _runHalfDefs.get(ro)
   if (!rt) {
-    const meta = { runtimeHistory: 'listing' }
+    const meta = { runtimeHistory: 'listing', runHalf: true }
     for (const k of ['runtimeLanguage', 'runtimeFrontend', 'runtimeIr', 'runtimeOutputSignature']) {
       if (ro[k] !== undefined) meta[k] = ro[k]
     }

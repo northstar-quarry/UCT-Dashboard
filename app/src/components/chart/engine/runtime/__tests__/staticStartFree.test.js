@@ -12,7 +12,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import SRC from '../runtimeColumns.js?raw'
 import {
-  computeRuntimeColumns, resetRuntimeSessions, setStaticStartFreeEnabled, RUNTIME_HISTORY_GUARD,
+  computeRuntimeColumns, resetRuntimeSessions, setStaticStartFreeEnabled, setStartTaintEnabled, RUNTIME_HISTORY_GUARD,
 } from '../runtimeColumns.js'
 import { runtimeWarmupOf } from '../runtimeObjects.js'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
@@ -72,9 +72,12 @@ describe('the release', () => {
   })
 
   it('CONTROL — off, a start-free program off the listing is refused by name as before', () => {
-    const err = refusedWith(() => computeRuntimeColumns(doc('plot(ta.sma(close, 20))'), bars.slice(500),
-      { ...D, historyFromListing: false }))
-    expect(err && err.guard).toBe(RUNTIME_HISTORY_GUARD)
+    setStartTaintEnabled(false)                                 // (the marked run, which would draw it, is another release)
+    try {
+      const err = refusedWith(() => computeRuntimeColumns(doc('plot(ta.sma(close, 20))'), bars.slice(500),
+        { ...D, historyFromListing: false }))
+      expect(err && err.guard).toBe(RUNTIME_HISTORY_GUARD)
+    } finally { setStartTaintEnabled(true) }
   })
 
   it('⭐ on, every bar from the reach on equals the run from the listing; the bars before it are withheld', () => {

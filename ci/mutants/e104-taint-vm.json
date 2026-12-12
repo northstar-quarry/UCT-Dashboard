@@ -6,7 +6,7 @@
    "id": "E104-S1",
    "mutant": "source 1 dropped: a var initialiser running is not a T branch",
    "file": "app/src/components/chart/engine/runtime/vmTaint.js",
-   "from": "case 62 /* OP.JUMP_IF_INIT */: if (!initialised[persistBase + a]) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }",
+   "from": "case 62 /* OP.JUMP_IF_INIT */: if (!initialised[persistBase + a]) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }",
    "to": "case 62 /* OP.JUMP_IF_INIT */:",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taintVm.test.js",
    "expectRed": "a counter built on itself"
@@ -15,8 +15,8 @@
    "id": "E104-STORE",
    "mutant": "a STORE joins with the slot's old tag instead of overwriting it (no latch-after-event)",
    "file": "app/src/components/chart/engine/runtime/vmTaint.js",
-   "from": "tp[persistBase + a] = rTop > 0 ? 2 : ts[sp - 1];",
-   "to": "tp[persistBase + a] = rTop > 0 ? 2 : Math.max(ts[sp - 1], tp[persistBase + a]);",
+   "from": "tp[persistBase + a] = rTop === 0 ? ts[sp - 1] :",
+   "to": "tp[persistBase + a] = rTop === 0 ? Math.max(ts[sp - 1], tp[persistBase + a]) :",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taintVm.test.js",
    "expectRed": "latch-after-event"
   },
@@ -33,8 +33,8 @@
    "id": "E104-S2-COLUMN",
    "mutant": "source 2 dropped for a column: col[k] before the first bar is the column's tag",
    "file": "app/src/components/chart/engine/runtime/vmTaint.js",
-   "from": "case 3 /* OP.READ_HIST */: ts[sp] = bar - b >= 0 ? colTag[a] : 2;",
-   "to": "case 3 /* OP.READ_HIST */: ts[sp] = colTag[a];",
+   "from": "case 3 /* OP.READ_HIST */: ts[sp] = bar - b >= 0 ? colT[a][bar - b] : 2;",
+   "to": "case 3 /* OP.READ_HIST */: ts[sp] = colT[a][bar - b];",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taintVm.test.js",
    "expectRed": "col[2] is T on bars 0-1"
   },

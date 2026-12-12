@@ -60,13 +60,83 @@ export function branchTableOf(program) {
   return t
 }
 
-/** Every effect in a write set is T now: `S` is the run's tag state, `lb` / `pb` the frame's locals / persist bases. */
-function taintWrites(S, w, lb, pb, bar) {
+/** ⭐ PART 3 — `ta.valuewhen(event, x, n)`: the mark of the value kept from the event `n` before the last. `kept` holds the marks of
+ *  the last n + 1 values kept, newest last; it starts again where an event may have been missed (`known` false), and until it is
+ *  full the value is one from before the chart. A count of bars kept from an event is still a count (O). */
+export function keptTag(kept, n, known, happened, mark) {
+  if (!known) kept.length = 0
+  else if (happened) { kept.push(mark); if (kept.length > n + 1) kept.shift() }
+  return kept.length === n + 1 ? kept[0] : 2
+}
+
+// ─── PART 4: CONTAINERS (arrays, maps, matrices): ONE TAG EACH, BY IDENTITY ───────────────────────────────────────
+const isBox = (v) => v !== null && typeof v === 'object'
+/** T for every container a value holds, itself and what it holds (an array of arrays). */
+function taintBox(S, v, depth = 0) {
+  if (!isBox(v) || depth > 4) return
+  S.boxes.set(v, 2)
+  if (S.known.has(v)) S.known.set(v, 0)
+  if (Array.isArray(v)) for (const x of v) if (isBox(x)) taintBox(S, x, depth + 1)
+}
+/** `array.push(a, x)` and every other container call, before it runs: its arguments are `S.stack[sp - b .. sp)`. Answers the tag
+ *  of what it returns: T when any argument is, or when a container it reads is. A write joins the container it writes (its first
+ *  argument) with everything it was given; `clear` leaves nothing of what was there, so it starts it again; under a T branch
+ *  (`steered`) the container is T. ⛔ A call whose effect the table does not state writes every container it is handed. */
+export function taintArray(S, name, spec, sp, b, steered) {
+  const from = sp - b
+  let any = 0
+  for (let k = from; k < sp; k += 1) {
+    if (S.ts[k] !== 0) any = 2
+    const v = S.stack[k]
+    if (isBox(v) && S.boxes.get(v) === 2) any = 2
+  }
+  if (spec.writes === 'none') return any
+  if (spec.writes === undefined) { for (let k = from; k < sp; k += 1) if (steered || any) taintBox(S, S.stack[k]); return any }
+  const box = S.stack[from]
+  if (!isBox(box)) return any
+  if (name === 'array.push') {                       // a run of known values at the end of a list (`taintLists.js`)
+    S.lastPush = box
+    const run = S.known.get(box)
+    if (run !== undefined && !steered && S.ts[from] === 0 && S.ts[from + 1] === 0) {
+      if (S.boxes.get(box) !== 0) S.boxes.set(box, 2)
+      S.known.set(box, run + 1)
+      return any
+    }
+  }
+  const cleared = name === 'array.clear' || name === 'map.clear'
+  if (steered || (cleared ? S.ts[from] !== 0 : any !== 0)) taintBox(S, box)
+  else S.boxes.set(box, 0)
+  return any
+}
+/** A `var`'s initialiser stores `v` (every open region an initialiser's): a container is one container whatever the start, with
+ *  contents that are not known. Answers whether `v` is one. */
+export function storedContainer(S, v, top) {
+  if (!isBox(v) || S.kinds === undefined) return false
+  for (let r = 0; r < top; r += 1) if (S.code[S.rBr[r] * 3] !== S.kinds.init) return false
+  if (!S.kinds.isContainer(v)) return false
+  if (Array.isArray(v) && v.length === 0) S.known.set(v, 0)   // a list that starts empty (`taintLists.js`)
+  taintBox(S, v)
+  return true
+}
+/** An arm that may have written SOME container ran, or not, on a value not known: which one is not known here, so it is every
+ *  container the run can still reach. */
+function taintContainers(S) {
+  for (const list of [S.persist, S.locals, S.hist]) if (list) for (const v of list) if (isBox(v)) taintBox(S, v)
+  for (let k = 0; k < S.sp; k += 1) if (isBox(S.stack[k])) taintBox(S, S.stack[k])
+}
+
+/** Every effect in a write set is T now: `S` is the run's tag state, `lb` / `pb` the frame's locals / persist bases, and
+ *  `wb` / `cb` / `c2b` its built-ins' (a site's effects are absolute: 0). */
+function taintWrites(S, w, lb, pb, bar, wb, cb, c2b) {
   for (const x of w.locals) S.tl[lb + x] = 2
   for (const x of w.persist) S.tp[pb + x] = 2
   for (const x of w.held) S.theld[x] = 2
   for (const x of w.outputs) S.outT[x][bar] = 2
   for (const x of w.iters) S.iterT[x].fill(2)
+  for (const x of w.windows) S.winC[wb + x] = 0
+  for (const x of w.carried) S.carC[cb + x] = 0
+  for (const x of w.carried2) S.car2C[c2b + x].length = 0
+  if (w.arrayOps.some((x) => S.arrayFns[S.arrayOps[x].fn].writes !== 'none')) taintContainers(S)
 }
 
 /** A T branch at `p` (call depth `d`, stack height `h` once the branch has taken its condition), with `top` regions
@@ -78,8 +148,8 @@ function taintWrites(S, w, lb, pb, bar) {
 export function taintBranch(S, p, lb, pb, bar, d, top, h) {
   for (let r = 0; r < top; r += 1) if (S.rBr[r] === p && S.rDepth[r] === d) return top
   const w = S.brW[p]
-  taintWrites(S, w, lb, pb, bar)
-  for (const s of w.calls) taintWrites(S, S.siteW[s], 0, 0, bar)
+  taintWrites(S, w, lb, pb, bar, S.wb, S.cb, S.c2b)
+  for (const s of w.calls) taintWrites(S, S.siteW[s], 0, 0, bar, 0, 0, 0)
   S.rBr[top] = p
   S.rJoin[top] = S.brJoin[p]
   S.rDepth[top] = d

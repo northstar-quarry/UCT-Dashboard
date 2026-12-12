@@ -101,6 +101,7 @@ import { setRuntimeErrorNotice } from './runtimeErrorNotice'
 // job past its watchdog says so on the strip (`hostLaneAsync.js`).
 import { isHostLanePending, hostLaneStopOf, hostObjectsOffThread } from './hostLaneAsync.js'
 import { registryForChart, definitionOfInstance } from './ordinaryForm.js'
+import { runtimeWarmupOf } from './runtime/runtimeObjects.js'
 // W9-T13b: a strategy run's record, published for the (dark) report panel
 import { setStrategyRecord } from './strategyReportNotice'
 import { runtimeStrategyOf } from './runtime/strategyRecord.js'
@@ -1327,6 +1328,9 @@ export function plotStripNoticesOf(registry, def, cols) {
     ...(registry && typeof registry.chartClockReport === 'function'
       ? ((registry.chartClockReport(cols) || {}).withheld || []) : []),
     ...(registry && typeof registry.externalReadNotices === 'function' ? registry.externalReadNotices(def, cols) : []),
+    // ⭐ (2026-12-12) a run from this chart's own bars: the day its values count from (`runtimeColumns.js::startTaintSentence`)
+    ...(runtimeWarmupOf(cols) && runtimeWarmupOf(cols).notice
+      ? [{ code: runtimeWarmupOf(cols).startFree, reason: runtimeWarmupOf(cols).notice }] : []),
   ]
 }
 

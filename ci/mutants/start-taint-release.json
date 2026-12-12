@@ -1,0 +1,285 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) START-TAINT parts 3, 4 and 6: a run from the bars a chart has, drawn where its start cannot matter.",
+ "mutants": [
+  {
+   "id": "K1",
+   "mutant": "a window is known one bar early",
+   "file": "app/src/components/chart/engine/runtime/taintColumns.js",
+   "from": "        if (run > back) out[i] = C\n",
+   "to": "        if (run >= back) out[i] = C\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a 4-bar high"
+  },
+  {
+   "id": "K2",
+   "mutant": "a hole in a window is forgotten",
+   "file": "app/src/components/chart/engine/runtime/taintColumns.js",
+   "from": "run = parts.every(([t, v]) => t[i] === C && Number.isFinite(typeof v === 'number' ? v : v[i])) ? run + 1 : 0",
+   "to": "run = parts.every(([t]) => t[i] === C) ? run + 1 : 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "over a hole"
+  },
+  {
+   "id": "K3",
+   "mutant": "a day's open is known on the day the chart starts in",
+   "file": "app/src/components/chart/engine/runtime/taintColumns.js",
+   "from": "out.fill(T, 0, secondDay)",
+   "to": "out.fill(T, 0, 0)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a day's open"
+  },
+  {
+   "id": "K4",
+   "mutant": "an unclassified call is known",
+   "file": "app/src/components/chart/engine/runtime/taintColumns.js",
+   "from": "    return all(T)\n  }\n  return of(tree)",
+   "to": "    return all(C)\n  }\n  return of(tree)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a name nobody classified"
+  },
+  {
+   "id": "K5",
+   "mutant": "a value read before the chart is known",
+   "file": "app/src/components/chart/engine/runtime/taintColumns.js",
+   "from": "      const out = all(T)\n      for (let i = k; i < n; i += 1) out[i] = a[i - k]",
+   "to": "      const out = all(C)\n      for (let i = k; i < n; i += 1) out[i] = a[i - k]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "the close 2 bars ago"
+  },
+  {
+   "id": "K6",
+   "mutant": "the event before the last is taken for the last",
+   "file": "app/src/components/chart/engine/runtime/taintColumns.js",
+   "from": "if (events.length === back + 1) out[i] = events[0]",
+   "to": "if (events.length > 0) out[i] = events[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "from the one before"
+  },
+  {
+   "id": "K7",
+   "mutant": "a window in the run is known early",
+   "file": "app/src/components/chart/engine/runtime/vmTaint.js",
+   "from": "winC[_wi] >= (_y ? stack[sp - 1] : _w.span) ? 0 : 2",
+   "to": "winC[_wi] >= 1 ? 0 : 2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a window over a value the run carries"
+  },
+  {
+   "id": "K8",
+   "mutant": "a kept value is known from the first event, whichever it is",
+   "file": "app/src/components/chart/engine/runtime/taintTags.js",
+   "from": "return kept.length === n + 1 ? kept[0] : 2",
+   "to": "return kept.length > 0 ? kept[0] : 2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a value kept from the last event but one"
+  },
+  {
+   "id": "K9",
+   "mutant": "every carried built-in is taken for one that forgets",
+   "file": "app/src/components/chart/engine/runtime/vmTaint.js",
+   "from": "carC[_c] === 1 && carPlan[_c].fn === 'barssincePine' ? 0 : 2",
+   "to": "carC[_c] === 1 ? 0 : 2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a decaying average of a value the run carries"
+  },
+  {
+   "id": "K10",
+   "mutant": "a list is known from its first known push",
+   "file": "app/src/components/chart/engine/runtime/taintTags.js",
+   "from": "      if (S.boxes.get(box) !== 0) S.boxes.set(box, 2)\n      S.known.set(box, run + 1)\n",
+   "to": "      S.boxes.set(box, 0)\n      S.known.set(box, run + 1)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a list that only grows"
+  },
+  {
+   "id": "K11",
+   "mutant": "clearing a list does not start it again",
+   "file": "app/src/components/chart/engine/runtime/taintTags.js",
+   "from": "const cleared = name === 'array.clear' || name === 'map.clear'",
+   "to": "const cleared = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a list emptied each morning"
+  },
+  {
+   "id": "K12",
+   "mutant": "a list is whole one push early",
+   "file": "app/src/components/chart/engine/runtime/taintLists.js",
+   "from": "  if (known >= n) S.boxes.set(list, 0)",
+   "to": "  if (known >= n - 1) S.boxes.set(list, 0)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "the average range of the last 3 sessions"
+  },
+  {
+   "id": "K13",
+   "mutant": "another write to a list is overlooked",
+   "file": "app/src/components/chart/engine/runtime/taintLists.js",
+   "from": ".writes !== 'none' && !used.has(pc) && !otherList(pc, lists)) return new Map()",
+   "to": ".writes !== 'none' && !used.has(pc) && !otherList(pc, lists)) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "not beside any other write"
+  },
+  {
+   "id": "K14",
+   "mutant": "a cut to a length that changes is taken for a constant one",
+   "file": "app/src/components/chart/engine/runtime/taintLists.js",
+   "from": "  const constant = (pc) => op(pc) === OP.CONST || (op(pc) === OP.READ_COLUMN && !!constColumns[a(pc)])",
+   "to": "  const constant = (pc) => op(pc) === OP.CONST || op(pc) === OP.READ_COLUMN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a list cut to a length that changes"
+  },
+  {
+   "id": "K15",
+   "mutant": "an arm that did not run leaves the lists known",
+   "file": "app/src/components/chart/engine/runtime/taintTags.js",
+   "from": "  if (w.arrayOps.some((x) => S.arrayFns[S.arrayOps[x].fn].writes !== 'none')) taintContainers(S)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a list written under a test that is not known"
+  },
+  {
+   "id": "K16",
+   "mutant": "unknown bars are drawn",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "      } else col[i] = NaN\n",
+   "to": "      }\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a session"
+  },
+  {
+   "id": "K17",
+   "mutant": "a script that settles nothing is drawn blank, unsaid",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "  if (!drawn) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "a total since the listing"
+  },
+  {
+   "id": "K18",
+   "mutant": "its drawings are drawn",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "  if (a[RUNTIME_OBJECTS_KEY]) {\n    withRuntimeObjects(a, { status: 'WITHHELD', live: [], guard: RUNTIME_START_TAINTED_GUARD",
+   "to": "  if (false) {\n    withRuntimeObjects(a, { status: 'WITHHELD', live: [], guard: RUNTIME_START_TAINTED_GUARD",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "are withheld by name beside its lines"
+  },
+  {
+   "id": "K19",
+   "mutant": "the member is not told the day",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "notice: startTaintSentence(rows, starts) }",
+   "to": "notice: null }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "one day, in New York"
+  },
+  {
+   "id": "K20",
+   "mutant": "a script with drawings is run, not drawn whole",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "isRunFromListing(def) && !drawsObjects(def) && !(view",
+   "to": "isRunFromListing(def) && !(view",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a script with drawings goes to its ordinary form"
+  },
+  {
+   "id": "K21",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "view.bars < refusedAt(def) * 1.5)",
+   "to": "refusedAt(def) !== undefined)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "is asked again once the chart holds half as many bars again"
+  },
+  {
+   "id": "K22",
+   "mutant": "the refused run is shown before the ordinary form",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "        if (form !== ORDINARY_PENDING) Promise.resolve().then(() => _landed())\n        return {}\n",
+   "to": "        if (form !== ORDINARY_PENDING) Promise.resolve().then(() => _landed())\n        return cols\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "computes while the form is built"
+  },
+  {
+   "id": "K23",
+   "mutant": "a write under a list's other name is taken for another list's",
+   "file": "app/src/components/chart/engine/runtime/taintLists.js",
+   "from": "      if (op(q - 1) !== OP.ARRAY || !MAKES_A_LIST.test(arrayOps[a(q - 1)].fn)) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "written under its other name"
+  },
+  {
+   "id": "K24",
+   "mutant": "a write to the list itself is taken for another list's",
+   "file": "app/src/components/chart/engine/runtime/taintLists.js",
+   "from": "    if (persist && lists.has(`${f}:${slot}`)) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "written another way too"
+  },
+  {
+   "id": "K25",
+   "mutant": "the picture is dropped while a tick is computed",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "    return was && was.key === key ? heldPictureAnswer(was.cols, was.bars, bars) : cols\n",
+   "to": "    return cols\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a live tick keeps the picture"
+  },
+  {
+   "id": "K26",
+   "mutant": "another setting's picture is kept",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "    return was && was.key === key ? heldPictureAnswer(",
+   "to": "    return was ? heldPictureAnswer(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a live tick keeps the picture"
+  },
+  {
+   "id": "K27",
+   "mutant": "only a history refusal falls back to the ordinary form",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "errors.every((e) => e && !WAITS.has(e.guard))",
+   "to": "errors.every((e) => e && e.guard === 'runtime:history-start')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a run stopped by"
+  },
+  {
+   "id": "K28",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "if (cols && !waits && !Object.keys(shown).length && !lastDrawn.has(def)) raced(def, bars, inputs, c)",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "is raced by the ordinary form"
+  },
+  {
+   "id": "K29",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "&& !lastDrawn.has(def)) raced(",
+   "to": "&& true) raced(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "is drawn when it lands first"
+  },
+  {
+   "id": "K30",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "    if (Date.now() - firstAsked.get(def) < RACE_AFTER_MS) return\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "is raced by the ordinary form"
+  },
+  {
+   "id": "K31",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "(_refused.get(def) || {})[tf]",
+   "to": "Object.values(_refused.get(def) || {})[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a refusal holds for every symbol"
+  }
+ ]
+}
