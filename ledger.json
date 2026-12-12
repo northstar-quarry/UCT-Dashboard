@@ -45477,6 +45477,56 @@
     "GNSS",
     "IDYA"
    ]
+  },
+  {
+   "id": "cloud/48988243167-1/COV-def-dd-arrows",
+   "at": "2026-12-12T14:55:42+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GMTL",
+    "FWDI",
+    "OSIS",
+    "SEAT",
+    "SBS",
+    "PSKY",
+    "CNQ",
+    "ITUB",
+    "YETI",
+    "BHAV",
+    "JWEL",
+    "SWK",
+    "XTER"
+   ],
+   "reused": [
+    "GMTL",
+    "FWDI",
+    "OSIS",
+    "SEAT",
+    "SBS",
+    "PSKY",
+    "CNQ",
+    "ITUB",
+    "YETI",
+    "BHAV",
+    "JWEL",
+    "SWK",
+    "XTER"
+   ]
+  },
+  {
+   "id": "cloud/48988243167-1/COV-def-tabs",
+   "at": "2026-12-12T14:55:42+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BID",
+    "VLOS",
+    "BURU"
+   ],
+   "reused": [
+    "BID",
+    "VLOS",
+    "BURU"
+   ]
   }
  ]
 }
