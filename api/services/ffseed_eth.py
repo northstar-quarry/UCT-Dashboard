@@ -92,6 +92,8 @@ def deadline_s() -> int:
 # (`ffseed_onemin.backfill`: a symbol it reads anyway starts a session earlier; one it would skip, the prewarm keeping
 # it current, gets ONE paced read of that session alone, after everything else, and never in the build's own pass, so the
 # 21:00 ET build bound (#4752) is not touched). Off: FFSEED_ETH_REREAD=0.
+# (2026-12-12) A print reported after the night's read (the closing cross, 12-11) waited a whole session for this re-read:
+# `ffseed_preopen` reads the AS-OF session once more before the next open and publishes these packs again.
 
 def reread_enabled() -> bool:
     return enabled() and os.environ.get("FFSEED_ETH_REREAD", "1").strip() != "0"

@@ -2563,6 +2563,8 @@ def _loop() -> None:
         _loop_once()
         from api.services import ffseed_eth
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
+        from api.services import ffseed_preopen
+        ffseed_preopen.run_due()    # (2026-12-12) the as-of session's late prints (the closing cross), read again before the open
         share_steps()
         time.sleep(_SLEEP_SECONDS)
 
