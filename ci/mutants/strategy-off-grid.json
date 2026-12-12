@@ -97,9 +97,9 @@
       "mutant": "a level a hair above a tick is the next tick",
       "from": "    if (at !== lo.level) { rule('B-LEVEL-TICK'); lo.level = at }\n",
       "to": "    if (at !== lo.level) rule('B-LEVEL-TICK')\n",
-      "expectRed": "a stop and a target placed with the entry",
+      "expectRed": "the bar that touches 110 fills it at 110",
       "file": "app/src/components/chart/engine/runtime/broker.js",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9ValueReadbacks.test.js"
     },
     {
       "id": "OG-12",

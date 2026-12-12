@@ -276,6 +276,21 @@ describe('[B-ROUND] a fill on a bar OPEN off the tick grid is that open rounded 
   })
 })
 
+describe('[B-LEVEL-TICK] a level a rounding error leaves a hair off a tick is that tick', () => {
+  // 100 x 1.1 is 110.00000000000001: a take-profit there is reached by a bar whose high is 110 exactly
+  // (s2-exit-from-avg-aapl-1d-2026-12-12: 0.10 x 1.10 filled at 0.11 on a bar that touched 0.11)
+  const SRC = `${DECL()}${ENTER}if strategy.position_size > 0\n    strategy.exit("x", "L", limit = strategy.position_avg_price * 1.1)\nplot(strategy.position_size)\n`
+  it('the bar that touches 110 fills it at 110', () => {
+    const { trades, used } = served(SRC, { bars: base(null, null, { b3: [101, 110, 100.5, 103.5], rest: [104, 105, 103.5, 104.5] }) })
+    expect([trades[0].exit.price, trades[0].exit.time]).toEqual([110, at(3)])
+    expect(used).toContain('B-LEVEL-TICK')
+  })
+  it('control: a bar that stops a tick short does not', () => {
+    const { trades } = served(SRC, { bars: base(null, null, { b3: [101, 109.99, 100.5, 103.5], rest: [104, 105, 103.5, 104.5] }) })
+    expect(trades[0].exit).toBeFalsy()
+  })
+})
+
 describe('[B-ROUND-MARK] open trades are marked at the close rounded to the nearest tick, a tie up', () => {
   const SRC = `${DECL()}${ENTER}plot(strategy.openprofit)\nplot(strategy.equity)\n`
   // bar 3 closes at 103.505 (a tie): the mark is 103.51
