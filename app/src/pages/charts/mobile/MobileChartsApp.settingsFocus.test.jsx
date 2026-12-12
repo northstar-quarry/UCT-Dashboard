@@ -10,7 +10,7 @@
  * hands it a click; these rails assert the shell passes the TOOLBAR door that
  * opened the sheet, and that the door is still connected after the sheet closed.
  */
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { forwardRef, useImperativeHandle } from 'react'
@@ -18,9 +18,11 @@ import MobileChartsApp from './MobileChartsApp'
 import { WorkspaceContext, WORKSPACE_FALLBACK } from '../WorkspaceContext'
 
 const openSettings = vi.fn()
+const chartProps = vi.hoisted(() => ({ current: null }))
 vi.mock('../../../components/chart/pane/ChartPane', () => ({
-  default: forwardRef(function ChartPaneMock({ sym }, ref) {
+  default: forwardRef(function ChartPaneMock({ sym, stockChartProps }, ref) {
     useImperativeHandle(ref, () => ({ openSettings: (...a) => openSettings(...a) }))
+    chartProps.current = stockChartProps
     return <div data-testid="chart-pane" data-sym={sym} />
   }),
 }))
@@ -85,5 +87,17 @@ describe.each([['phone', {}], ['tablet (834 px)', { tablet: true }]])('Chart Set
     await user.click(door)
     await user.click(screen.getByRole('button', { name: /Chart settings/i }))
     expect(openerPassed()).toBe(door)
+  })
+})
+
+describe('an indicator a member made opens the chart\'s own settings panel, on its row', () => {
+  test('tapped in the legend; a built-in keeps the sheet', () => {
+    renderApp()
+    act(() => chartProps.current.onLegendStudyTap({ kind: 'study', defId: 'u_abc', instanceId: 'legacy:u_abc' }))
+    expect(openSettings.mock.calls).toEqual([['ind:legacy:u_abc', null]])
+    expect(screen.queryByRole('button', { name: /All chart settings/ })).toBeNull()
+    act(() => chartProps.current.onLegendStudyTap({ kind: 'study', defId: 'rsi', instanceId: 'legacy:rsi' }))
+    expect(openSettings).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: /All chart settings/ })).toBeTruthy()
   })
 })

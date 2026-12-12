@@ -944,8 +944,9 @@ function ChartPane({
   // click hands us its event; WebKit does not focus a button on click, so the
   // modal cannot learn the gear from `document.activeElement` alone.
   const settingsOpenerRef = useRef(null)
-  const openSettings = useCallback((target = null) => {
-    const opener = target && typeof target === 'object' && target.currentTarget
+  // (a door that opens on one row names its button beside it: focus goes back there when the window closes)
+  const openSettings = useCallback((target = null, door = null) => {
+    const opener = typeof target === 'string' ? door : target && typeof target === 'object' && target.currentTarget
     settingsOpenerRef.current = opener && typeof opener.focus === 'function' ? opener : null
     setSettingsTarget(typeof target === 'string' ? target : null)
     setSettingsOpen(true)
