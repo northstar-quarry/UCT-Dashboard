@@ -84,7 +84,7 @@ import hmac
 import html
 import logging
 import os
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -273,17 +273,97 @@ def _order_prints(rows: list, order: str) -> list:
     return sorted(rows, key=lambda r: int(r.get("size") or 0), reverse=True)
 
 
+# ⛔ THE WORKER OWNS THE OI FILE. web's copy froze at the P5 cutover (see
+# `prior_oi`), so this is the private-network base `flow_proxy` already uses to
+# forward every other flow.db-backed read: http://<worker>.railway.internal:PORT
+WORKER_INTERNAL_URL = os.environ.get("WORKER_INTERNAL_URL", "").rstrip("/")
+
+# ⚠️ A GARNISH MAY NOT HOLD THE PAGE. The receipt renders synchronously, so a
+# worker that is slow or down would stall the whole response behind this. Two
+# seconds, then the cells are simply dropped.
+OI_HTTP_TIMEOUT = 2.0
+
+# The oldest capture still worth calling "the session's open", in days.
+MAX_OI_AGE_DAYS = 10
+
+
+def _oi_from_worker(s: str, cp: str, k: str, x: str, d: str):
+    """(oi, source, snap_date) from the pod that writes the file, or None.
+
+    Never raises: every failure here -- no URL configured, connection refused,
+    timeout, non-200, malformed body, found:false -- means the band drops the
+    cells, exactly as a missing snapshot does.
+    """
+    if not WORKER_INTERNAL_URL:
+        return None
+    try:
+        import httpx
+        r = httpx.get(
+            WORKER_INTERNAL_URL + "/api/oi-snapshot/lookup-asof",
+            params={"sym": s, "cp": cp, "strike": k,
+                    "exp": mdy_from_iso(x), "on_or_before": d},
+            timeout=OI_HTTP_TIMEOUT,
+        )
+        if r.status_code != 200:
+            logger.warning("prior OI worker call -> HTTP %s for %s", r.status_code, s)
+            return None
+        j = r.json()
+        if not j.get("found"):
+            return None
+        return (j.get("oi"), j.get("source"), j.get("snap_date"))
+    except Exception:  # noqa: BLE001 - OI is a garnish; the receipt is the page
+        logger.warning("prior OI worker call failed for %s %s", s, d, exc_info=True)
+        return None
+
+
+def _oi_from_local_file(s: str, cp: str, k: str, x: str, d: str):
+    """(oi, source, snap_date) from THIS pod's own oi_snapshots.db, or None.
+
+    ⚠️ ON WEB THIS READS A FOSSIL and is kept only so the receipt still works
+    when it runs somewhere that owns the file (the worker itself, a dev box).
+    The age ceiling in `prior_oi` is what stops the fossil reaching the page.
+    """
+    try:
+        from api import oi_snapshots as _oi
+    except Exception:  # noqa: BLE001
+        return None
+    # ⚠️ EXISTENCE CHECK BEFORE CONNECT. `sqlite3.connect` CREATES a missing
+    # file, so without this a web pod with no OI volume -- and every unit test
+    # on this box -- would quietly author an empty /data/oi_snapshots.db and
+    # then read confident zeros out of it.
+    try:
+        if not os.path.exists(_oi.DB_PATH):
+            return None
+        return _oi.get_snapshot_asof(_oi.make_key(s, cp, k, mdy_from_iso(x)), d)
+    except Exception:  # noqa: BLE001
+        logger.warning("prior OI local lookup failed for %s %s", s, d, exc_info=True)
+        return None
+
+
 def prior_oi(s: str, cp: str, k: str, x: str, d: str) -> Optional[dict]:
     """Open interest the session STARTED with, or None. Never raises.
 
-    ⭐ THIS IS ON WEB, AND IT DID NOT USED TO BE. This module's own docstring
-    said prior OI "lives in flow.db, which exists only on the flow-worker's
-    volume", so showing it needed a route on that pod and a hand-shipped
-    off-hours deploy. That stopped being true before this receipt was written:
-    the 2026-07-17 contention fix moved `contract_oi_snapshots` OUT of flow.db
-    into its own `/data/oi_snapshots.db`, which is a WEB file -- the same pod
-    that already answers "is this member paid". So OI costs one local SQLite
-    read and no deploy. (Volume never needed one: it is the tape's own `size`.)
+    ⚰️⚰️ I SHIPPED THIS READING WEB'S OWN FILE ON 2026-12-11 AND THE HERO CAME
+    OUT EMPTY ON EVERY ALERT. The docstring here used to say prior OI "lives in
+    flow.db, which exists only on the flow-worker's volume", so it needed a route
+    on that pod. I overrode that: the 2026-07-17 contention fix did move
+    `contract_oi_snapshots` out of flow.db into `/data/oi_snapshots.db`, and web
+    does have that file, so I called it one local read and deleted the deferral.
+    MEASURED ON THE POD THE NEXT DAY: web's copy is a FOSSIL -- 136 MB, 793,490
+    rows, `snap_date` spanning 2026-05-31..2026-07-15 and nothing since. The P5
+    cutover gated the 5:30 ET cron behind `MASSIVE_WS_ENABLED`, set on
+    flow-worker and not on web, so web's copy froze the week it was created.
+    flow-worker's is 1.4 GB / 7.5M rows and reaches the current session.
+
+    ⛔ THE LESSON, AND IT IS NOT THE ONE I WROTE LAST TIME: "check the path" is
+    not "check that the file exists". I verified the file and the table were on
+    web and never asked whether anything still WROTE there. A populated-looking
+    database can be a fossil. CHECK THE WRITER, NOT THE FILE.
+
+    So the original sentence was RIGHT and this now goes to the worker over
+    `WORKER_INTERNAL_URL` -- the same private-network idiom `flow_proxy` already
+    uses for every other flow.db-backed read. (Volume never needed any of this:
+    it is the tape's own `size`.)
 
     ⛔ THE SNAPSHOT'S DATE IS CHECKED, NOT ASSUMED. The 5:30 ET job only covers
     contracts with flow in the past 30 days, so a dormant name alerting for the
@@ -296,20 +376,15 @@ def prior_oi(s: str, cp: str, k: str, x: str, d: str) -> Optional[dict]:
     opening-position tell, so inventing one would manufacture a signal. The
     band drops the cells instead.
     """
+    # ⛔ THE OUTER GUARD IS NOT REDUNDANT WITH THE HELPERS' OWN. Both of them
+    # catch their own failures, but "never raises" must hold STRUCTURALLY, not
+    # by the goodwill of two functions somebody may edit later: an OI garnish is
+    # never worth a 500 on a receipt the member paid to read.
     try:
-        from api import oi_snapshots as _oi
-    except Exception:  # noqa: BLE001 - OI is a garnish; the receipt is the page
-        return None
-    # ⚠️ EXISTENCE CHECK BEFORE CONNECT. `sqlite3.connect` CREATES a missing
-    # file, so without this a web pod with no OI volume -- and every unit test
-    # on this box -- would quietly author an empty /data/oi_snapshots.db and
-    # then read confident zeros out of it.
-    try:
-        if not os.path.exists(_oi.DB_PATH):
-            return None
-        key = _oi.make_key(s, cp, k, mdy_from_iso(x))
-        hit = _oi.get_snapshot_asof(key, d)
-    except Exception:  # noqa: BLE001
+        hit = _oi_from_worker(s, cp, k, x, d)
+        if hit is None:
+            hit = _oi_from_local_file(s, cp, k, x, d)
+    except Exception:  # noqa: BLE001 - a garnish may never 500 the receipt
         logger.warning("prior OI lookup failed for %s %s", s, d, exc_info=True)
         return None
     if not hit:
@@ -320,7 +395,19 @@ def prior_oi(s: str, cp: str, k: str, x: str, d: str) -> Optional[dict]:
         return None
     if oi < 0:
         return None
-    return {"oi": oi, "source": hit[1], "snap_date": hit[2], "stale": hit[2] != d}
+    snap_date = hit[2]
+    # ⛔ A CAPTURE OLDER THAN THIS IS NOT "THE OPEN", IT IS ARCHAEOLOGY. Without
+    # a ceiling, web's July fossil would have rendered "Open interest, as of
+    # Jul 14" on a December session -- dated, technically honest, and useless,
+    # which is worse than the blank the page shows now, because it looks fine.
+    try:
+        age = (date.fromisoformat(d) - date.fromisoformat(snap_date)).days
+    except Exception:  # noqa: BLE001
+        return None
+    if age < 0 or age > MAX_OI_AGE_DAYS:
+        logger.info("prior OI for %s is %sd stale (%s), dropping", s, age, snap_date)
+        return None
+    return {"oi": oi, "source": hit[1], "snap_date": snap_date, "stale": snap_date != d}
 
 
 def build_receipt(s: str, cp: str, k: str, x: str, d: str,

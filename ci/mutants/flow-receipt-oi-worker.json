@@ -1,0 +1,54 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "note": "Prior OI reaches the receipt from the pod that WRITES the file. Shipped 12-11 reading web's own copy, which is a fossil frozen at 2026-07-15 by the P5 cutover, so the hero rendered empty on every alert. These mutants prove the rails that pin the fix can fail.",
+  "mutants": [
+    {
+      "id": "M1",
+      "mutant": "read this pod's own file first and only ask the worker if it misses -- the 12-11 bug, restored",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "        hit = _oi_from_worker(s, cp, k, x, d)",
+      "to": "        hit = _oi_from_local_file(s, cp, k, x, d)",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k PREFERS_THE_WORKER"
+    },
+    {
+      "id": "M2",
+      "mutant": "drop the age ceiling, so a July capture renders as this session's open",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    if age < 0 or age > MAX_OI_AGE_DAYS:",
+      "to": "    if False:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k FOSSIL_capture"
+    },
+    {
+      "id": "M3",
+      "mutant": "ask the worker with the token's ISO expiry, which matches no stored row",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "                    \"exp\": mdy_from_iso(x), \"on_or_before\": d},",
+      "to": "                    \"exp\": x, \"on_or_before\": d},",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k MDY_EXPIRY"
+    },
+    {
+      "id": "M4",
+      "mutant": "let a helper's exception escape prior_oi and 500 the paid receipt",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    except Exception:  # noqa: BLE001 - a garnish may never 500 the receipt",
+      "to": "    except ZeroDivisionError:  # noqa: BLE001 - a garnish may never 500 the receipt",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NEVER_RAISES_EVEN"
+    },
+    {
+      "id": "M5",
+      "mutant": "serve lookup-asof from the EXACT-date read, so a quiet contract answers found:false",
+      "file": "api/oi_snapshot_router.py",
+      "from": "    hit = oi_snapshots.get_snapshot_asof(ck, on_or_before)",
+      "to": "    hit = oi_snapshots.get_snapshot(ck, on_or_before)",
+      "rail": "python -I -m pytest tests/test_oi_lookup_asof.py -q -p no:cacheprovider -k ANSWERS_WITH_AN_OLDER_CAPTURE"
+    },
+    {
+      "id": "M6",
+      "mutant": "always report the capture as same-day, hiding that it is older",
+      "file": "api/oi_snapshot_router.py",
+      "from": "        \"stale\": hit[2] != on_or_before,",
+      "to": "        \"stale\": False,",
+      "rail": "python -I -m pytest tests/test_oi_lookup_asof.py -q -p no:cacheprovider -k ANSWERS_WITH_AN_OLDER_CAPTURE"
+    }
+  ]
+}
