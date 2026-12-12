@@ -401,3 +401,8 @@ def test_touch_at_zero_follows_the_frozen_oracle():
     assert fires == [2]
     assert check_condition("cross_above", 0.0, -1.0, thr) is False
     assert check_condition("cross_below", -1.0, 0.0, thr) is True
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(every_symbol_is_listed):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""

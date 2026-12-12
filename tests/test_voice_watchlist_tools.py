@@ -210,3 +210,11 @@ def test_cancel_alert_no_match():
     uid = _user()
     out = vwt.cancel_alert(symbol="NVDA", user_id=uid)
     assert out["ok"] is False
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(every_symbol_is_listed):
+    """(2026-12-12) The voice tool asks whether UCT can check the symbol; these tests are about the rest."""

@@ -95,3 +95,8 @@ def test_delivery_configured_does_NOT_fire_on_a_refused_admission(app, monkeypat
     resp = c.post("/api/indicator-alerts", json=_body(indicator="u_abc123.value"))
     assert resp.status_code == 400
     assert _rows("delivery_configured") == []
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(every_symbol_is_listed):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""

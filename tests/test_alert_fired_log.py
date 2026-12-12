@@ -837,3 +837,8 @@ def test_route_latency_states_the_worst_case_per_timeframe(client):
         assert set(wc.values()) == {60}
     else:
         assert wc["5"] == 60 + 300
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(every_symbol_is_listed):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""

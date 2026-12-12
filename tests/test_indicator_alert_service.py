@@ -1418,3 +1418,8 @@ def test_arm_exits_NONZERO_WHEN_ITS_OWN_VERIFY_REFUSES(tmp_db, monkeypatch, caps
     assert soak.verify()["deliverable_now"] == len(missed)
     assert rc == 1
     assert "DELIVERABLE" in capsys.readouterr().err
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(every_symbol_is_listed):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""

@@ -417,3 +417,8 @@ def test_the_ta_row_lives_in_files_the_rollback_keeps_and_the_runbook_names_it()
     assert "NEVER-REVERT" in level4 and "NOTEBOOK_ATTR_SCHEMA" in level4 and "keep-list" in level4
     banner = runbook[:runbook.index("## The procedure")]
     assert "NOTEBOOK_ATTR_SCHEMA" in banner and "widgetEmbed.ta" in banner
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(every_symbol_is_listed):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""

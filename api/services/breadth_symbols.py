@@ -812,6 +812,11 @@ def latest_quotes(syms: list[str]) -> dict:
         hist = []
     live_map = _live_map()
     today = _et_today()
+    try:
+        from api.services import breadth_live
+        in_session = bool(breadth_live._session_started())
+    except Exception:  # noqa: BLE001
+        in_session = False
 
     out = {}
     for s in wanted:
@@ -857,6 +862,10 @@ def latest_quotes(syms: list[str]) -> dict:
             "volume": 0,
             "breadth": True,
         }
+        # ⛔ (2026-12-12) AN EARLIER SESSION'S VALUE, SERVED DURING THIS ONE (no live read is held). Right for a watchlist
+        # cell; an alert check must not fire on it: yesterday's 55 is not today crossing 50.
+        if lv is None and in_session and today is not None and dvals[0][0] != today:
+            out[s]["stale"] = True
     return out
 
 

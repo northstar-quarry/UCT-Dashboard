@@ -167,3 +167,8 @@ def test_an_alert_created_without_a_drawing_id_stays_fixed(tmp_db):
                json={"sym": "NVDA", "target_price": 114.26, "direction": "above"})
     assert r.status_code == 200
     assert r.json()["drawing_id"] is None
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(every_symbol_is_listed):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""
