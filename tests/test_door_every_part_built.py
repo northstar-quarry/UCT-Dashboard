@@ -52,6 +52,9 @@ def test_AN_ASKED_PART_LEFT_OUT_with_no_limit_or_a_false_one_is_unbuilt():
     false = {**LABEL_LEFT, "why": "labels are not supported on UCT's charts"}
     assert pp.unbuilt_asked([false], RIBBON, "pine") == [false]                                    # registry: false
     assert pp.unbuilt_asked([LABEL], RIBBON, "js") == [LABEL]                                      # said drawn, never
+    # (live rig style_heavy-007) a plotted kind said drawn is not judged: a legend value is not a missing line
+    assert pp.unbuilt_asked([{"part": "trend score", "kind": "line", "drawn": True}], WITH_LABEL.replace(
+        "type: 'line'", "type: 'value'"), "js") == []
 
 
 def test_CONTROLS_a_drawn_part_a_true_limit_and_one_the_registry_cannot_judge():
@@ -104,6 +107,10 @@ def test_WITH_NO_ROOM_the_part_is_named_not_repaired(conv, clean_env, model, lan
                          "script": {"source": RIBBON}}, lambda *a: (_ for _ in ()).throw(AssertionError("no call")),
                         trace={})
     assert "Not included: last-bar stack label" in r["reply"]
+    # one "Not included" line: the parts join the lane's own
+    r = dc.parts_review({"ok": True, "turn": "js", "reply": "A ribbon. Not included: a fill. Want more?",
+                         "parts": [EMA, LABEL_LEFT], "script": {"source": RIBBON}}, None, trace={})
+    assert r["reply"] == "A ribbon. Not included: a fill; last-bar stack label. Want more?"
 
 
 # ── the Pine lane, the same ledger ──

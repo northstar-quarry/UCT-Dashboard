@@ -140,7 +140,9 @@ def unbuilt_asked(parts: Any, source: Any, lane: str) -> List[Dict[str, Any]]:
         if not str(source or "").strip():
             return []                                  # nothing written: nothing to judge
         from api.services import capability_registry as cr
-        out = list(missing_parts(parts, source))
+        # a part said drawn is judged only where its draw call is unambiguous (a drawing object: a plotted line, a colour
+        # or a marker has many spellings, and a live rig turn read a legend value as a missing line)
+        out = [p for p in missing_parts(parts, source) if p.get("kind") in WORD_CHECKED_KINDS]
         for p in left_for_later(parts):
             why = str(p.get("why") or "")
             if not cr._LIMIT_CUE.search(why):
@@ -151,6 +153,9 @@ def unbuilt_asked(parts: Any, source: Any, lane: str) -> List[Dict[str, Any]]:
     except Exception:                                  # noqa: BLE001
         return []
 
+
+#: the kinds a WORDS build's "drawn" claim is checked for (`unbuilt_asked`)
+WORD_CHECKED_KINDS = frozenset({"table", "label", "box", "segment", "profile"})
 
 UNBUILT_REPAIR = (
     "EVERY PART THE MEMBER ASKED FOR IS BUILT: {parts} {verb} not drawn by this script. Build {them} now, as its own "

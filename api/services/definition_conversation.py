@@ -17360,8 +17360,15 @@ def parts_review(result: Any, redo: Any, *, trace: Dict[str, Any],
         if not named:
             return result
         from api.services import pine_authoring, reply_voice
-        said = reply_voice.with_line(said, reply_voice.NOT_INCLUDED_LINE.format(what="; ".join(named)),
-                                     pine_authoring.REPLY_MAX_CHARS)
+        head = reply_voice.NOT_INCLUDED_LINE.split("{")[0]
+        at = said.find(head)
+        if at >= 0:                                    # one "Not included" line: the parts join the lane's own
+            end = said.find(".", at)
+            end = len(said) if end < 0 else end
+            said = f"{said[:end]}; {'; '.join(named)}{said[end:]}"
+        else:
+            said = reply_voice.with_line(said, reply_voice.NOT_INCLUDED_LINE.format(what="; ".join(named)),
+                                         pine_authoring.REPLY_MAX_CHARS)
         env = result.get("envelope")
         return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
     except Exception:                              # noqa: BLE001 -- the build stands as it was
