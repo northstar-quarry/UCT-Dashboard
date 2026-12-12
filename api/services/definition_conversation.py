@@ -17146,12 +17146,42 @@ def _bench_lines(view: Any) -> List[str]:
 
 def js_rewrite_of_bench(js: Any, words: str, view: Any) -> Dict[str, Any]:
     """The JavaScript turn asked for the bench indicator WITH the member's edit: its lines are named in the request."""
+    return rewrite_of_bench(js, words, view)
+
+
+def rewrite_of_bench(writer: Any, words: str, view: Any) -> Dict[str, Any]:
+    """A script lane's turn (`writer`: the JavaScript or the Pine closure) asked for the bench indicator WITH the
+    member's edit: its lines are named in the request. ``{"ok": False}`` with no call when the bench has no lines."""
     lines = _bench_lines(view)
     if not lines:
         return {"ok": False}
     ask = (f"{words}\n\nThe indicator this is about draws: " + "; ".join(lines)
            + ". Write that whole indicator with this change in it.")
-    return js_with_words(js, ask)
+    return js_with_words(writer, ask)
+
+
+#: ⭐⭐ (2026-12-11, lane L) said with a Pine script written from the indicator on the bench (`bench_in_named_pine`)
+BENCH_PINE_LINE = ("This is the indicator you are editing written again as a Pine script of its own, with what you "
+                   "asked in it; the indicator you are editing is unchanged.")
+
+
+def bench_in_named_pine(script: Any, words: str, view: Any, *, js_open: bool) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-11, 600-idea dev set A edit_followup-030, lane L) A REQUEST THAT NAMES PINE, ABOUT THE FORMULA ON THE
+    BENCH ("convert this whole thing to Pine", "add a 50 EMA to it, in Pine"), IS WRITTEN BY THE PINE LANE from the
+    bench's lines: the formula lane answered "I can't write Pine from this formula lane" and nothing was built, and the
+    bench's script hand-off writes JavaScript, never the lane the member named. Its build stands, with the door's line;
+    its decline stands, saying why, with the JavaScript build offered (`NAMED_LANE_OFFER`), never swapped silently.
+    None (the ordinary bench turn goes on) when the bench has no lines, or the Pine turn neither built nor declined (a
+    transport failure: the formula lane still answers)."""
+    from api.services import script_conversation as sc
+    written = rewrite_of_bench(script, words, view)
+    if written.get("ok") and isinstance(written.get("script"), Mapping):
+        return {**written, "reply": sc.said_with_line(written.get("reply"), BENCH_PINE_LINE)}
+    if not written.get("ok") and written.get("gate") == sc.DECLINED_GATE:
+        return {**written, "reason": sc.said_with_line(written.get("reason"), NAMED_LANE_OFFER)} if js_open else written
+    if out_of_time(written):
+        return written
+    return None
 
 
 def js_with_words(js: Any, ask: str) -> Dict[str, Any]:
@@ -17521,7 +17551,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if prior is not None:
         trace["carried"] = {"lane": prior["lane"], "chars": len(prior["source"])}
 
-    def script(refused=None, keep=None, built_in=None):
+    def script(refused=None, keep=None, built_in=None, words=words):
         # (a carried strategy is edited as a strategy: the server's first look admits `strategy(...)` for it)
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
@@ -17580,8 +17610,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             finally:
                 _PICTURE_FORMULA.reset(token)
 
-        def script(refused=None, keep=None, built_in=None):
-            out = plain_script(refused, keep, built_in)
+        def script(refused=None, keep=None, built_in=None, words=words):
+            out = plain_script(refused, keep, built_in, words)
             if refused is not None or pine_prior is not None:
                 return out
             return picture_review(out, words, lambda note, prior: sc.script_turn(
@@ -17668,8 +17698,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # a request that still reaches here is answered with no call and nothing changes.
             trace["bench_undo"] = True
             return undo_answer(revision, BENCH_UNDO_REPLY)
+        named_pine = asks_for_pine(words)
+        if (named_pine and _bench_lines(bounded_view) and another_call_fits()
+                and not (cancelled is not None and cancelled.is_set())):
+            trace["bench_to_pine"] = True
+            in_pine = bench_in_named_pine(script, words, bounded_view, js_open=js_open)
+            if in_pine is not None:
+                return in_pine
         on_bench_result = formula_turn()
-        if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
+        if (second_indicator_ask(on_bench_result) is None and js_open and not named_pine
+                and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
             # ⭐⭐ (2026-12-04, capability matrix Set H HD022..HD028) AN EDIT ONLY A SCRIPT CAN HOLD, ON A FORMULA ON THE
             # BENCH: "add a 30-bar simple moving average of it" on a weekly release is an average of 30 releases, past
@@ -17684,7 +17722,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         elif ok_with_lane_limit(on_bench_result) or ok_with_lookback_limit(on_bench_result, trace, words):
             # ⭐⭐ (2026-12-06 diag fc76b4b class D) a drawing limit the formula lane claimed on a formula ON THE BENCH: the
             # script lane writes the indicator with that drawing; when it cannot, the false sentence is dropped
-            if js_open and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+            if (js_open and not named_pine and another_call_fits()
+                    and not (cancelled is not None and cancelled.is_set())):
                 trace["patch_lane_limit_rerouted"] = True
                 trace["handed_off"] = True             # (diag 262168a) a hand-off carries the output budget
                 written = js_rewrite_of_bench(js, words, bounded_view)
