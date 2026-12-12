@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) Pine for the member who wants it, and no offer of an alert that cannot be armed.",
+ "mutants": [
+  {
+   "id": "JP-1",
+   "mutant": "the handover does not say how to get Pine",
+   "file": "api/services/definition_conversation.py",
+   "from": "                return with_pine_offer(written)\n        # ⭐⭐ (2026-12-04, capability matrix A0272",
+   "to": "                return written\n        # ⭐⭐ (2026-12-04, capability matrix A0272",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_THE_HANDOVER\"",
+   "expectRed": "test_THE_HANDOVER"
+  },
+  {
+   "id": "JP-2",
+   "mutant": "\"write it in Pine\" is answered in JavaScript",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if js_prior is not None and asks_for_pine(words):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_WRITE_IT\"",
+   "expectRed": "test_WRITE_IT"
+  },
+  {
+   "id": "AO-1",
+   "mutant": "a dead alert is offered",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not offers or not alert_cannot_arm(result, working):",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_door_dead_alert_offer.py -q -p no:cacheprovider -k \"test_THE_DEAD\"",
+   "expectRed": "test_THE_DEAD"
+  },
+  {
+   "id": "AO-2",
+   "mutant": "every alert offer is taken out",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not offers or not alert_cannot_arm(result, working):",
+   "to": "    if not offers:",
+   "rail": "python -m pytest tests/test_door_dead_alert_offer.py -q -p no:cacheprovider -k \"test_CONTROL_an_alert\"",
+   "expectRed": "test_CONTROL_an_alert"
+  },
+  {
+   "id": "AO-3",
+   "mutant": "an edit's working indicator is not read",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return trees or ([t for t in held.values()",
+   "to": "    return trees or ([t for t in {}.values()",
+   "rail": "python -m pytest tests/test_door_dead_alert_offer.py -q -p no:cacheprovider -k \"test_AN_EDIT\"",
+   "expectRed": "test_AN_EDIT"
+  },
+  {
+   "id": "JP-5",
+   "mutant": "the JavaScript program rides in the member's own message",
+   "file": "api/services/definition_conversation.py",
+   "from": "            return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,\n                                  contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, picture=picture,\n                                  strategy=asks_for_strategy(words), from_js=js_prior[\"source\"])",
+   "to": "            return sc.script_turn(words + \"\\n\" + js_prior[\"source\"], user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,\n                                  contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, picture=picture,\n                                  strategy=asks_for_strategy(words), from_js=js_prior[\"source\"])",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_WRITE_IT\"",
+   "expectRed": "test_WRITE_IT"
+  },
+  {
+   "id": "JP-6",
+   "mutant": "a Pine answer to a JavaScript indicator is offered as its version 2",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "open.def.compute.kind === 'script')",
+   "to": "open.def.compute.kind === 'none')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "its own indicator"
+  },
+  {
+   "id": "JP-7",
+   "mutant": "a range's dash becomes a colon",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "(\\d%?)\\s*[–—]\\s*(?=[$\\d])/g",
+   "to": "(\\d%?)\\s*[–—]\\s*(?=[$]Z)/g",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.numbers.test.js",
+   "expectRed": "plainWords.numbers"
+  },
+  {
+   "id": "JP-8",
+   "mutant": "a space goes after every comma and colon again",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": ".replace(/\\s+([,.;:])(?=\\s|$)/g, '$1')",
+   "to": ".replace(/\\s+([,.;:])(?=\\s|$)/g, '$1').replace(/([,;:])(?=\\S)/g, '$1 ')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.numbers.test.js",
+   "expectRed": "plainWords.numbers"
+  },
+  {
+   "id": "JP-9",
+   "mutant": "a ticker is put into words",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "(?:MY:[A-Z0-9_]{2,}|[A-Z]{2,}:[A-Z0-9]+_[A-Z0-9_]+)\\b/g, (code)",
+   "to": "[A-Z]{2,}:[A-Z0-9_]{2,}\\b/g, (code)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.numbers.test.js",
+   "expectRed": "plainWords.numbers"
+  }
+ ]
+}

@@ -58,6 +58,7 @@
 // answer to "which scale do the candles own", consumed here so that the
 // complete option set can name `priceScaleId` even when a caller supplies no
 // placement at all.
+import { withLevelNumbers } from './numberSettings.js'
 import { withLevelsInAutoscale } from './hlineLevels'
 import { ALPHA, withAlpha, withAlphaByte } from '../designTokens'
 import { fromGradient, objectHexToPacked, packedToObjectHex } from './runtime/colours'
@@ -242,7 +243,8 @@ export function effectiveColourFor(def, key, value) {
   return withAlphaByte(value, Number(plot.opacity)) || value
 }
 
-export function resolvePlotForInstance(plot, inputs, { pickReplacesOpacity = false } = {}) {
+export function resolvePlotForInstance(rawPlot, inputs, { pickReplacesOpacity = false } = {}) {
+  const plot = withLevelNumbers(rawPlot, inputs)
   const refs = plot && plot.$refs
   if (!refs || !inputs) return plot
 
@@ -281,17 +283,19 @@ export function resolvePlotForInstance(plot, inputs, { pickReplacesOpacity = fal
     if (pickReplacesOpacity && field === 'color' && !storedOpacityApplies(plot, v)) delete out.opacity
   }
 
-  if (Array.isArray(refs.levels) && Array.isArray(plot.levels)) {
-    let levels = null
-    for (let i = 0; i < refs.levels.length; i++) {
-      const key = refs.levels[i]
+  // per ELEMENT: a guide's levels, and (2026-12-12, lane U) the colours of an N-way palette
+  for (const field of ['levels', 'colorPalette']) {
+    if (!Array.isArray(refs[field]) || !Array.isArray(plot[field])) continue
+    let list = null
+    for (let i = 0; i < refs[field].length; i++) {
+      const key = refs[field][i]
       if (!key) continue
       const v = inputs[key]
       if (v === undefined) continue
-      levels = levels || [...plot.levels]
-      levels[i] = v
+      list = list || [...plot[field]]
+      list[i] = v
     }
-    if (levels) { out = out || { ...plot }; out.levels = levels }
+    if (list) { out = out || { ...plot }; out[field] = list }
   }
 
   return out || plot
@@ -1282,7 +1286,8 @@ export function planBindings(instances, registry, prevBindings, opts) {
     }
     // ⭐ e96 — a guide's colour may be a THEME REFERENCE (a Pine `hline` whose style is not reproduced is
     // drawn in the chart's neutral ink, `hlineLevels.js`), resolved against this chart as a plot's is.
-    const guides = guidePlots(def)
+    // ⭐ (2026-12-12) "Guide lines", per indicator: off takes every fixed level of it away
+    const guides = (inst.presentation && inst.presentation.guideLines === false ? [] : guidePlots(def))
       .filter(p => plotActiveFor(p, def, inst.inputs, declared) && !(plotHidden && plotHidden(p, def, inst.inputs)))
       .map(p => withThemeColour(resolvePlotForInstance(p, inst.inputs), theme))
     const guideSig = guideSignature(guides)

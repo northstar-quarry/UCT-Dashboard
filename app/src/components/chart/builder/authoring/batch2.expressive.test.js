@@ -21,6 +21,10 @@ import { modelOf } from './model'
 import { plotColorRule, paintStatesOf } from './colorRules'
 import { derivedDefName } from './derivedName'
 import { symTickersOf } from '../../engine/otherSymbols'
+import { validateDefinition } from '../../engine/defSchema'
+import { ruleColoursOf, withRuleColours } from '../paletteInputs'
+
+const storedColours = (plot, inputs) => ruleColoursOf(withRuleColours(plot, inputs))
 
 const P = (src) => { const r = parseFormula(src); if (!r.ok) throw new Error(`${src}: ${r.error}`); return r.ast }
 const C = 'uct.authoring.patch/1'
@@ -76,7 +80,8 @@ describe('1 · four-state histogram', () => {
     const def = applied(applyPatch(null, env(0, histCreate), { gateCtx: GATE }))
     const plot = def.plots.find((p) => p.key === 'hist')
     expect(plot.colorMode).toBe('column:hist_cs')
-    expect(plot.colorPalette).toEqual(FOUR.map((s) => s.color))
+    expect(storedColours(plot, def.inputs)).toEqual(FOUR.map((s) => s.color))   // 2026-12-12: one colour setting per state
+    expect(plot.colorPalette).toEqual(['$colorState1', '$colorState2', '$colorState3', '$colorState4'])
     expect(def.plots.find((p) => p.key === 'hist_cs')).toMatchObject({ hidden: true })
     const rule = plotColorRule(def, plot)
     expect(rule.rule).toBe('states')
@@ -88,7 +93,8 @@ describe('1 · four-state histogram', () => {
 
   it('the colours equal the Pine import of the same rule, bar for bar (where both answer)', () => {
     const def = applied(applyPatch(null, env(0, histCreate), { gateCtx: GATE }))
-    const ours = paletteColours(def, 'hist')
+    // the document as the chart holds it: validated, its references resolved
+    const ours = paletteColours(validateDefinition(def).def, 'hist')
     const pine = memberPaneDefinition({ id: 'u_pine_hist_cmp', name: 'pine', source: `//@version=5
 indicator("h")
 val = ta.ema(close, 12) - ta.ema(close, 26)
@@ -317,7 +323,7 @@ describe('8/9 · reopen exactly; change one colour state; undo', () => {
     const next = FOUR.map((s) => (s.relation === 'negative_falling' ? { ...s, color: '#7b1fa2' } : s))
     const t = applyTurn(st, env(st.revision, [{ op: 'set_color_states', output: 'hist', states: next }]), { gateCtx: GATE })
     expect(t.result.status, JSON.stringify(t.result.errors)).toBe('applied')
-    expect(t.state.working.plots.find((p) => p.key === 'hist').colorPalette).toEqual(['#00e676', '#1b5e20', '#7b1fa2', '#ff9800'])
+    expect(storedColours(t.state.working.plots.find((p) => p.key === 'hist'), t.state.working.inputs)).toEqual(['#00e676', '#1b5e20', '#7b1fa2', '#ff9800'])
     const back = undo(t.state)
     expect(JSON.stringify(back.working)).toBe(JSON.stringify(def))
   })

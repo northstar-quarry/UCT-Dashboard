@@ -66,8 +66,16 @@
       "why": "The Breadth section's one data palette (UCT Signature, 2026-11-30): series line colors, the price-context line, chart grid/axis and the Charts lenses' up/down tiers. Canvas and SVG fills cannot read CSS variables; every Breadth chart imports these instead of keeping its own hex."
     },
     "pages/breadth/v2/BreadthChartsV2.jsx": {
-      "count": 2,
-      "why": "The jsdom surface fallback used only when no token resolves (t.text empty)."
+      "count": 3,
+      "why": "The jsdom surface fallback used only when no token resolves (t.text empty). Plus '#ffffff', the hex the line style editor's colour input displays for a line with no colour of its own (an <input type=color> needs a hex). (2026-12-12: added for the line style editor of 2026-12-08.)"
+    },
+    "pages/breadth/v2/BreadthChartsV2.module.css": {
+      "count": 6,
+      "why": "The conic rainbow on the line style editor's \"any colour\" swatch: it pictures a colour picker, it is not chrome. (2026-12-12: added for the line style editor of 2026-12-08.)"
+    },
+    "pages/breadth/v2/LineStyleEditor.jsx": {
+      "count": 3,
+      "why": "The line style editor's swatches: two neutrals ('#f8f7f3', '#a9a59b') a member may give a line, beside the section's own series colours, and '#ffffff', the hex a colour input displays when the line's colour is not a hex. Member-picked data, not chrome. (2026-12-12: added for the line style editor of 2026-12-08.)"
     },
     "pages/breadth/v2/chartOption.js": {
       "count": 17,

@@ -1,0 +1,238 @@
+{
+"number": [
+[
+"Two step-free lines in a pane below the chart: SPY's distribution day count in blue and QQQ's in orange, each counting the days in the last 25 that closed down 0.2% or more on higher volume than the day before.",
+"0.2%"
+],
+[
+"The pullback depth band is now 8% to 25% (minimum 8, maximum 25 in the settings), so legs between those depths count toward the 1-2-3 sequence.",
+"1-2-3"
+],
+[
+"The Bollinger 20/2, Keltner 20/1.5 and the 12-bar momentum length are all adjustable in the settings.",
+"20/2"
+],
+[
+"The Bollinger 20/2, Keltner 20/1.5 and the 12-bar momentum length are all adjustable in the settings.",
+"20/1.5"
+],
+[
+"This is the histogram-slope line on its own, in a pane below the candles: a purple line that is the 9-bar linear-regression slope of the MACD histogram (MACD 12/26 minus its own 9-bar EMA), with a grey zero level.",
+"12/26"
+],
+[
+"On each of those bars a yellow number is written just above the volume column showing the volume multiple (for example 2.4x).",
+"2.4"
+],
+[
+"Numbers I chose, all changeable in the indicator's settings: Weight on newest quarter 2.0.",
+"2.0"
+],
+[
+"Not included: the 1-99 rank against the rest of the market, which needs every other stock's score.",
+"1-99"
+],
+[
+"The chart background shades smoothly from deep red through grey to deep green as a 0-100 trend score rises, so a glance at the column colour tells you the regime without reading a line.",
+"0-100"
+],
+[
+"ATR length 21, the volatility ranking window of 100 bars and the low/high multiplier ends (2.0 and 4.5) are all settings you can change.",
+"4.5"
+],
+[
+"Pivot strength is 5 bars either side and the depth band 10-20%, both changeable in the settings; boxes appear 5 bars after the low prints, when the pivot confirms.",
+"10-20%"
+],
+[
+"Guide lines stay at 30, 50 and 70, and the RSI period 14 and the 30/70 gradient ends are adjustable in the settings.",
+"30/70"
+],
+[
+"All four numbers (the 20-bar lengths, the 2 deviations, the 1.5 ranges) are adjustable in the settings.",
+"1.5"
+],
+[
+"Want the score drawn as a line in its own pane below with the 80/20 bands?",
+"80/20"
+]
+],
+"time": [
+[
+"Regular-hours bars only are shaded; the close-time cutoff (16:00 New York) and the gap threshold (more than 3 calendar days between sessions, which covers a weekend plus a holiday) are both settings you can change.",
+"16:00"
+],
+[
+"Every bar of a shortened session (an early 13:00 close) is now shaded orange in the background of the price chart, so you can skip that day's volume at a glance; all other bars are left plain.",
+"13:00"
+],
+[
+"Every session is measured this way, not only today, using regular hours from 9:30 to 16:00 New York.",
+"9:30"
+],
+[
+"This draws two lines in their own pane, in compounded percent: blue is the cumulative overnight return (prior close to the 09:30 open) and orange is the cumulative intraday return (open to close).",
+"09:30"
+],
+[
+"Not included: draw pre-market or after-hours levels on a daily or longer chart, or while the chart shows Regular Hours only (UCT's intraday bars carry 04:00 to 20:00 New York only with the chart's Extended Hours on).",
+"04:00"
+],
+[
+"Not included: draw pre-market or after-hours levels on a daily or longer chart, or while the chart shows Regular Hours only (UCT's intraday bars carry 04:00 to 20:00 New York only with the chart's Extended Hours on).",
+"20:00"
+],
+[
+"It runs from the 09:30 bar to the 10:00 bar, where the range is complete, so a later move above the top or below the bottom is a break of the opening range.",
+"10:00"
+],
+[
+"Once the first hour ends (10:30 New York), a green line marks its high and a red line marks its low, and both run bar by bar to the 16:00 close.",
+"10:30"
+],
+[
+"I chose the last 20 sessions and New York times of 18:00 to 03:00 for Asia, 03:00 to 09:30 for London and 09:30 to 16:00 for New York, all of which can be changed in the settings.",
+"18:00"
+],
+[
+"I chose the last 20 sessions and New York times of 18:00 to 03:00 for Asia, 03:00 to 09:30 for London and 09:30 to 16:00 for New York, all of which can be changed in the settings.",
+"03:00"
+],
+[
+"This shades the full background column of two kinds of low-volume sessions: orange for half-days (the 1:00 pm closes) and purple for the sessions right before and after a full market holiday.",
+"1:00"
+],
+[
+"It appears when the last bar of the range opens (09:45 on a 15 minute chart), can still move until that bar closes, then stays fixed; price later trading above or below it is outside the opening range.",
+"09:45"
+],
+[
+"Each bar takes the colour of the session it opens in, so an hourly bar that opens at 09:00 counts as premarket; the shading does not repaint.",
+"09:00"
+],
+[
+"Both count from the 9:30 New York open, ignore premarket, start once the hour is complete and run to the 4:00 close each day.",
+"4:00"
+]
+],
+"thousands": [
+[
+"Checked on 260 NVDA daily bars: `Percent rank 125 (BBW 20,2) below 5` fired 8 times, most recently 15 Oct.",
+"20,2"
+],
+[
+"The MACD 12,26 line (blue), signal (orange) and histogram (green above zero, red below) are unchanged, and 12, 26 and 9 are all adjustable in the settings.",
+"12,26"
+],
+[
+"The top-right table shows the number of trades, win rate and average % per trade for trades closed in the last 2,520 bars (about 10 years on a daily chart, or less if the chart holds less); a trade still open is not counted.",
+"2,520"
+],
+[
+"I chose the sizing: each trade uses 10% of equity from a starting $100,000, with no commissions or slippage.",
+"100,000"
+],
+[
+"The table covers trades closed in the last 1,250 bars (about five years on a daily chart) or as many as the chart holds.",
+"1,250"
+],
+[
+"The table shows the number of trades, win rate and average % per trade for trades closed in the last 1,260 bars (about five years on a daily chart), and a trade still open is not counted.",
+"1,260"
+],
+[
+"This makes trades very rare on NVDA: in a check of 1,499 daily bars it was in a trade, with the red gap-day-low line showing, on only 5 of them.",
+"1,499"
+],
+[
+"The table at the top right counts trades closed in the last 1,000 bars, with the win rate (trades that closed above their entry) and the average % per trade; an open trade is not counted.",
+"1,000"
+],
+[
+"I built a Squeeze indicator in its own pane: a red dot prints on every bar where the 20,2 Bollinger bands are fully inside the 20,1.5 Keltner channel, with a flat zero line to sit them on.",
+"20,1.5"
+],
+[
+"The arrows themselves are unchanged — green below the bar for a net-bullish session, red above for net-bearish, scaled to the biggest premium in view, with the $1,000,000 minimum still adjustable in the settings.",
+"1,000,000"
+],
+[
+"The lookback is now 3,780 bars, about 15 years of daily sessions, changeable in the settings.",
+"3,780"
+],
+[
+"Both the average length (20) and the guide level ($20,000,000) are in the indicator's settings.",
+"20,000,000"
+],
+[
+"UCT's check on 400 SPY 5 bars: `Supertrend 1.7,7` has no value on any bar.",
+"1.7,7"
+],
+[
+"I assumed the other settings: volume on the newest 120 bars at 20% of the visible range's height, bars 5 pixels wide, and the profile on the newest 5,000 bars, all changeable in the settings.",
+"5,000"
+]
+],
+"formula": [
+[
+"UCT's check on 260 SPY daily bars: `RSI(2)` runs 0.3255 to 100 on the price pane while price runs 629.3 to 781.6.",
+"RSI(2)"
+],
+[
+"In a new pane below the chart I drew two lines: a grey line counting the daily bars since RSI(14) last closed below 30, and a green line showing the percent change from that bar's close to the current close.",
+"RSI(14)"
+],
+[
+"Here it is as a one-line formula, no script needed: (close - ema(close, 21)) / ema(close, 21) * 100.",
+"ema(close, 21)"
+],
+[
+"Built it in its own pane: one line showing how many ATR(14) multiples the close sits above or below the 50-bar simple average, green above zero and red below, with a zero line for reference.",
+"ATR(14)"
+],
+[
+"The background is now green when ADX(14) is above 25 and the 50-bar simple average is rising, red when ADX is above 25 and the 50 SMA is falling, and grey otherwise (choppy).",
+"ADX(14)"
+],
+[
+"A green PO(⤴) cell means the fast average is above the middle and the middle above the slow (a full uptrend stack), a red PO(⤵) cell means the reverse, grey dashes mean the averages are mixed, and n/a means too little history.",
+"PO(⤴)"
+],
+[
+"A green PO(⤴) cell means the fast average is above the middle and the middle above the slow (a full uptrend stack), a red PO(⤵) cell means the reverse, grey dashes mean the averages are mixed, and n/a means too little history.",
+"PO(⤵)"
+],
+[
+"A green PO(↑) cell means the three moving averages are stacked fast above medium above slow (a full uptrend alignment), a red PO(↓) means they are stacked the other way, and dashes mean they are tangled with no alignment.",
+"PO(↑)"
+],
+[
+"A green PO(↑) cell means the three moving averages are stacked fast above medium above slow (a full uptrend alignment), a red PO(↓) means they are stacked the other way, and dashes mean they are tangled with no alignment.",
+"PO(↓)"
+],
+[
+"Want the 'Buy +1' and 'Close entry(s) order Buy' text written beside each arrow?",
+"entry(s)"
+]
+],
+"range": [
+[
+"Swing pivots use 5 bars either side and the 10–20% band are settings you can change; a pivot is confirmed 5 bars after it prints, and only the newest 5 completed bases are kept on the chart.",
+"10–20%"
+],
+[
+"Both clouds are now fainter: the 8–21 cloud sits at 88 transparency (was 78) and the 21–50 cloud at 93 (was 86), with the mixed-stack grey shading pushed to 94 and 96 so it barely tints the chart.",
+"8–21"
+],
+[
+"Both clouds are now fainter: the 8–21 cloud sits at 88 transparency (was 78) and the 21–50 cloud at 93 (was 86), with the mixed-stack grey shading pushed to 94 and 96 so it barely tints the chart.",
+"21–50"
+]
+],
+"ticker": [
+[
+"It already does that: all three columns benchmark against SECTOR:ETF, which is the SPDR sector fund of whichever sector the chart's own symbol was in on that session, so it switches by itself when you change symbols.",
+"SECTOR:ETF"
+]
+]
+}

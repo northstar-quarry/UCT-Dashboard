@@ -74,3 +74,45 @@ def test_a_flagged_difference_passes_and_an_unflagged_one_does_not():
     base = {"label": "Q3", "period_end": "2026-09-30", "revenue_actual": 22301e6}
     assert sc.judge_period(dict(base, sales_filed=23192e6), cf, 3, "USD")["sales"] == "flagged"
     assert sc.judge_period(base, cf, 3, "USD")["sales"] == "differ"
+
+
+# ── funds, SPACs, preferreds and notes are not counted against depth (owner, 2026-12-12) ──
+def _sub(sic="", forms=(), tickers=("XEL",)):
+    return {"sic": sic, "tickers": list(tickers), "filings": {"recent": {"form": list(forms)}}}
+
+
+def test_what_is_not_a_company_is_named_from_its_filings():
+    assert sc.kind_of("AAC", _sub(sic="6770", forms=["10-Q"])) == "spac"
+    assert sc.kind_of("ADX", _sub(forms=["N-CSR", "N-PORT-P"])) == "fund"
+    assert sc.kind_of("XELLL", _sub(forms=["10-Q"], tickers=["XEL", "XELLL"])) == "security"
+    assert sc.kind_of("HBANZ", _sub(forms=["10-Q"], tickers=["HBAN", "HBANM", "HBANZ"])) == "security"
+
+
+def test_a_share_class_and_an_ordinary_company_stay_companies():
+    assert sc.kind_of("GOOG", _sub(forms=["10-Q"], tickers=["GOOGL", "GOOG"])) == "company"
+    assert sc.kind_of("LBRDA", _sub(forms=["10-Q"], tickers=["LBRDK", "LBRDA"])) == "company"
+    assert sc.kind_of("UONEK", _sub(forms=["10-Q"], tickers=["UONE", "UONEK"])) == "company"
+    assert sc.kind_of("SKY", _sub(sic="2451", forms=["10-Q", "10-K"], tickers=["SKY"])) == "company"
+    assert sc.kind_of("ARGX", _sub(forms=["6-K", "20-F"], tickers=["ARGX"])) == "company"
+    # a longer symbol under the same filer that does not extend its first one (a renamed listing)
+    assert sc.kind_of("TWOAB", _sub(forms=["10-Q"], tickers=["NEW", "TWOAB"])) == "company"
+
+
+def test_depth_counts_only_companies():
+    cov_report = {"report": {"companies": 10, "complete": 6, "shown_pct": 100.0, "companies_listed": {
+        "A": {"state": "complete"}, "F": {"state": "noted"}, "S": {"state": "missing"}, "C": {"state": "noted"}}}}
+
+    class Req:
+        def get(self, url, timeout=0):
+            return _Resp(200, cov_report)
+    kinds = lambda syms: {"F": "fund", "S": "spac", "C": "company"}  # noqa: E731
+    cov = sc.coverage(Req(), kinds=kinds)
+    assert cov["companies_counted"] == 8 and cov["not_companies"] == {"fund": 1, "spac": 1}
+    assert sc.score(None, cov, None)["depth"] == round(15 * 6 / 8, 1)
+
+
+def test_the_kinds_are_kept_and_reused(tmp_path, monkeypatch):
+    from datetime import date
+    path = tmp_path / "kinds.json"
+    path.write_text('{"ADX": {"kind": "fund", "at": "2026-12-10"}}', encoding="utf-8")
+    assert sc.classify(["ADX"], path=path, today=date(2026, 12, 12)) == {"ADX": "fund"}

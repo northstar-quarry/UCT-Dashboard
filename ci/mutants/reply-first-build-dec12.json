@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A first build's repair round is no edit (2026-12-12): both script lanes tell the writer nobody saw the draft, so the reply describes the indicator as it stands.",
+ "mutants": [
+  {
+   "id": "FB-1",
+   "mutant": "the Pine lane's repair call never says it",
+   "file": "api/services/script_conversation.py",
+   "from": "    messages = first_draft_noted(messages)",
+   "to": "    messages = messages",
+   "rail": "python -m pytest tests/test_reply_first_build.py -q -p no:cacheprovider -k \"each_script_lane\"",
+   "expectRed": "test_at_the_door_each_script_lane_says_it_on_the_repair_call_only"
+  },
+  {
+   "id": "FB-2",
+   "mutant": "the JavaScript lane's repair call never says it",
+   "file": "api/services/script_js_conversation.py",
+   "from": "    messages = first_draft_noted(messages)  ",
+   "to": "    messages = messages  ",
+   "rail": "python -m pytest tests/test_reply_first_build.py -q -p no:cacheprovider -k \"each_script_lane\"",
+   "expectRed": "test_at_the_door_each_script_lane_says_it_on_the_repair_call_only"
+  },
+  {
+   "id": "FB-3",
+   "mutant": "an edit is told nobody saw a draft",
+   "file": "api/services/script_conversation.py",
+   "from": "        if \"<current_script>\" in text:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_reply_first_build.py -q -p no:cacheprovider -k \"as_they_came\"",
+   "expectRed": "test_CONTROL_an_edit_a_first_call_and_anything_odd_are_as_they_came"
+  },
+  {
+   "id": "FB-4",
+   "mutant": "the note moves to the newest repair message",
+   "file": "api/services/script_conversation.py",
+   "from": "        for i, m in enumerate(messages):\n            blocks = m.get(\"content\") if m.get(\"role\") == \"user\"",
+   "to": "        for i, m in reversed(list(enumerate(messages))):\n            blocks = m.get(\"content\") if m.get(\"role\") == \"user\"",
+   "rail": "python -m pytest tests/test_reply_first_build.py -q -p no:cacheprovider -k \"second_repair\"",
+   "expectRed": "test_a_second_repair_begins_with_the_first_exactly_as_it_was_sent"
+  }
+ ]
+}

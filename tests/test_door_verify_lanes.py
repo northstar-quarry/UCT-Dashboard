@@ -201,7 +201,7 @@ def test_the_working_formula_reaches_the_door_from_the_route_through_every_call(
     assert "readings=readings, working=working)" in inspect.getsource(dconv.converse)
     turn = inspect.getsource(dconv._converse_turn)
     assert "check_self_verify, message, chart, view, working," in turn
-    assert "self_verified_notes(envelope, message, chart, view, working)" in turn
+    assert "self_verified_notes(envelope, message, chart, view, working, trace)" in turn
     assert "verify_formula(envelope, message, chart, view, working=working)" in turn
 
 

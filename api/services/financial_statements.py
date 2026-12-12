@@ -557,6 +557,14 @@ def _unavailable(sym: str) -> dict:
                      "build_calls": _LICENSED_CALLS}}
 
 
+#: Fewer quarters of income than this from FMP, and the SEC's filings are asked too.
+THIN_QUARTERS = 4
+
+
+def _quarters(payload: dict) -> int:
+    return len(((payload or {}).get("income") or {}).get("quarterly") or [])
+
+
 def _build_first(sym: str) -> tuple:
     """(payload, hold): FMP first, Yahoo Finance only for a ticker FMP holds
     nothing for. `hold` says what the caller may do with the answer:
@@ -568,7 +576,20 @@ def _build_first(sym: str) -> tuple:
     """
     licensed, state = _build_licensed(sym)
     if licensed is not None:
-        return licensed, {"ok": "keep", "half": "retry"}.get(state, "brief")
+        hold = {"ok": "keep", "half": "retry"}.get(state, "brief")
+        if _quarters(licensed) >= THIN_QUARTERS:
+            return licensed, hold
+        # FMP holds a quarter or two of a company the SEC has years of (CHRN 2026-12-12: FMP 1
+        # quarter, its 10-Qs 22): the filings, when they hold more quarters.
+        edgar = _edgar_snapshot(sym)
+        if edgar.get("state") == "ok":
+            out = _build_edgar(sym, edgar)
+            if out is not None and _quarters(out) > _quarters(licensed):
+                out["meta"]["licensed_quarterly_periods"] = _quarters(licensed)
+                return out, ("brief" if edgar.get("stale") else "keep")
+        elif edgar.get("state") in ("pending", "unavailable"):
+            return licensed, "brief"      # asked again once the filings are read
+        return licensed, hold
     if state == "error":
         return _unavailable(sym), "retry"
     # FMP holds nothing for this ticker: the company's own filings (SEC EDGAR,
@@ -612,6 +633,12 @@ def _edgar_rows(edgar: dict, basis: str, stmt: str) -> list:
     return rows
 
 
+def _month_end_day(month) -> str | None:
+    """"MM-DD", the last day of `month` (February as 28), the shape `fiscal_year_end` has; None for none."""
+    import calendar
+    return f"{month:02d}-{calendar.monthrange(2025, month)[1]:02d}" if month in range(1, 13) else None
+
+
 def _build_edgar(sym: str, edgar: dict) -> dict | None:
     """The payload from SEC EDGAR's company facts, the shape every other source
     has. None when it carries no statement rows."""
@@ -631,7 +658,9 @@ def _build_edgar(sym: str, edgar: dict) -> dict | None:
         "cik": edgar.get("cik"),
         "currency": edgar.get("currency"),
         "units": "reporting currency, absolute (EPS per share)",
-        "fiscal_year_end": (inc_a[0]["period"][5:] if inc_a else None),
+        # No 10-K yet (a new listing): the month its 10-Qs say the year ends, so its quarters can be placed.
+        "fiscal_year_end": (inc_a[0]["period"][5:] if inc_a
+                            else _month_end_day(edgar.get("year_end_month"))),
         "annual_periods": len(inc_a),
         "quarterly_periods": len(inc_q),
         "reported_keys": sorted({k for spec in es.STATEMENTS.values() for k, *_ in spec}),

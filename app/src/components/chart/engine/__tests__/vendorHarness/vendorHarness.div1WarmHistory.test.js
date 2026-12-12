@@ -30,6 +30,9 @@ import { RUNTIME_WARMUP_KEY, runtimeWarmupOf } from '../../runtime/runtimeObject
 import { columnErrors } from '../../nativeRegistry'
 import { colourWarmupOf } from '../../../../../../../tools/vendor_harness/compare.mjs'
 
+// One script here reached the suite-wide 30 s limit on a busy runner and timed out on two PRs (#5014 and #5038, 2026-12-12).
+vi.setConfig({ testTimeout: 120000 })
+
 const load = (id) => loadCapture(path.join(HARNESS_DIR, `${id}.json`)).capture
 afterEach(() => { vi.unstubAllEnvs() })
 function grade(cap) {
