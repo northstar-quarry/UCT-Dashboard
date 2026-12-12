@@ -266,6 +266,7 @@ def r2(monkeypatch):
     monkeypatch.setattr(data_sync, "put_bytes", put)
     monkeypatch.setattr(data_sync, "_client", lambda: None)
     monkeypatch.setattr(eth, "_tries", {})
+    monkeypatch.setattr(eth, "_rebuilt", set())
     monkeypatch.setattr(ffseed, "universe", lambda: ["AAA"])
     from api.services import ffseed_intraday
     monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: YES)
@@ -371,3 +372,129 @@ def test_the_builder_loop_runs_it_only_after_its_tick(monkeypatch):
     with pytest.raises(Stop):
         ffseed._loop()
     assert order == ["tick", "eth"]
+
+
+# ---- built again (2026-12-12): the 1m post-market read after the packs, and the main packs rebuilt -----------------
+# The 12-11 session's packs (20261212T0400Z) were built at 04:00Z with the 1m REFUSED (822 symbols, floor 1,000): its
+# post-market was read from 04:31Z to 06:19Z, after them. The main packs of that session were rebuilt three times on
+# 12-12 (repairs written into the store); these stayed the first build all weekend.
+
+def _mutable(monkeypatch, table=None):
+    """Builds read `table` (None: a fresh store each time), each a minute after the one before (a build id apiece)."""
+    k = [0]
+
+    def build(asof, **kw):
+        k[0] += 1
+        return _REAL_BUILD(asof, read=_fake_read(table if table is not None else _store()), series_from=lambda *a: None,
+                           now=NOW + timedelta(minutes=k[0]), **kw)
+    monkeypatch.setattr(eth, "build", build)
+
+
+_REAL_BUILD = eth.build
+
+
+def _cut_post_market(table):
+    """The 1m as the store held it at the build: the as-of session's post-market not read yet."""
+    close = int(datetime(ASOF.year, ASOF.month, ASOF.day, 16, 0, tzinfo=ET).timestamp())
+    table[("AAA", "1")] = [r for r in table[("AAA", "1")] if r[0] < close]
+
+
+@pytest.fixture
+def held_without_1m(monkeypatch, r2):
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    _main(store)
+    table = _store()
+    _cut_post_market(table)
+    _mutable(monkeypatch, table)
+    from api.services import ffseed_onemin
+    whole = [False]
+    monkeypatch.setattr(ffseed_onemin, "post_market_whole", lambda asof, syms: whole[0] and asof == ASOF and syms == ["AAA"])
+    m = eth.run_due(NOW)
+    assert m and "1" not in m["tfs"] and set(m["tfs"]) == {"5", "15", "30", "60"}, "NON-VACUITY: the 1m was refused"
+    return store, puts, table, whole
+
+
+def test_the_1m_refused_at_the_build_is_built_once_its_post_market_is_whole(held_without_1m):
+    store, puts, table, whole = held_without_1m
+    n = len(puts)
+    assert eth.run_due(NOW) is None and len(puts) == n, "the post-market pass is not done: nothing again"
+    table[("AAA", "1")] = _store()[("AAA", "1")]                      # the pass after the packs read it
+    whole[0] = True
+    m = eth.run_due(NOW)
+    assert m and set(m["tfs"]) == {"1", "5", "15", "30", "60"} and puts[-1] == "ffseed/eth/latest.json"
+    assert json.loads(store["ffseed/eth/latest.json"])["tfs"]["1"]["symbols"] == 1
+    n = len(puts)
+    assert eth.run_due(NOW) is None and len(puts) == n, "once"
+
+
+def test_a_rebuild_that_still_has_no_1m_publishes_nothing_and_is_not_tried_again(held_without_1m):
+    store, puts, table, whole = held_without_1m
+    was, n = store["ffseed/eth/latest.json"], len(puts)
+    whole[0] = True                                                   # the pass says whole, the rows still are not
+    assert eth.run_due(NOW) is None and len(puts) == n and store["ffseed/eth/latest.json"] == was
+    table[("AAA", "1")] = _store()[("AAA", "1")]
+    assert eth.run_due(NOW) is None and len(puts) == n, "a session's 1m rebuild is tried once"
+
+
+def test_a_rebuild_never_drops_a_timeframe_devices_hold(held_without_1m, monkeypatch):
+    store, puts, table, whole = held_without_1m
+    table[("AAA", "1")] = _store()[("AAA", "1")]
+    whole[0] = True
+    from api.services import ffseed_intraday
+    monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: (lambda s, tf: tf != "30"))
+    was, n = store["ffseed/eth/latest.json"], len(puts)
+    assert eth.run_due(NOW) is None and len(puts) == n and store["ffseed/eth/latest.json"] == was
+
+
+def test_the_main_packs_rebuilt_build_these_again_once_per_main_build(monkeypatch, r2):
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    _main(store)
+    _mutable(monkeypatch)
+    m = eth.run_due(NOW)
+    assert m["main_build"] == "20261119T0100Z" and eth.run_due(NOW) is None
+    main = json.loads(store["ffseed/latest.json"])
+    main["build"] = "20261119T1523Z"                                  # a forced rebuild of the same session
+    store["ffseed/latest.json"] = json.dumps(main).encode()
+    m2 = eth.run_due(NOW)
+    assert m2 and m2["main_build"] == "20261119T1523Z" and m2["tfs"]["5"]["delta"]["base"] == m["build"]
+    assert eth.run_due(NOW) is None, "once per main build"
+
+
+def test_a_manifest_from_before_main_build_follows_any_later_main_build(monkeypatch, r2):
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    _main(store)
+    _mutable(monkeypatch)
+    assert eth.run_due(NOW)
+    held = json.loads(store["ffseed/eth/latest.json"])
+    held.pop("main_build")
+    held["build"] = "20261119T0200Z"                                  # built after the main build it followed
+    store["ffseed/eth/latest.json"] = json.dumps(held).encode()
+    assert eth.run_due(NOW) is None
+    held["build"] = "20261119T0030Z"                                  # (built before the main build now published)
+    store["ffseed/eth/latest.json"] = json.dumps(held).encode()
+    assert eth.run_due(NOW)
+
+
+def test_no_rebuild_when_switched_off_or_after_the_quiet_gap(held_without_1m, monkeypatch):
+    store, puts, table, whole = held_without_1m
+    table[("AAA", "1")] = _store()[("AAA", "1")]
+    whole[0] = True
+    n = len(puts)
+    monkeypatch.setenv("FFSEED_ETH_REBUILD", "0")
+    assert eth.run_due(NOW) is None and len(puts) == n
+    monkeypatch.delenv("FFSEED_ETH_REBUILD")
+    assert eth.run_due(datetime(2026, 11, 19, 9, 1, tzinfo=ZoneInfo("UTC"))) is None and len(puts) == n   # 04:01 ET
+    assert eth.run_due(NOW), "NON-VACUITY: the same rebuild inside the gap"
+
+
+def test_the_1m_pass_reads_these_packs_symbols_first_and_none_when_off(monkeypatch):
+    monkeypatch.setattr(eth, "universe", lambda asof: ["msft", "AAPL"])
+    monkeypatch.delenv("FFSEED_ETH_ENABLED", raising=False)
+    assert eth.pack_symbols(ASOF) == []
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    assert eth.pack_symbols(ASOF) == ["MSFT", "AAPL"]
+    monkeypatch.setattr(eth, "universe", lambda asof: 1 / 0)
+    assert eth.pack_symbols(ASOF) == []

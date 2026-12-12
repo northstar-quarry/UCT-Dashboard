@@ -830,3 +830,64 @@ def test_a_build_after_21_00_still_gets_its_regular_session_pass(monkeypatch):
     onemin._write_pass_marker("2026-11-19/eth")
     onemin.run_pass(FRI, now=datetime(2026, 11, 20, 20, 30, tzinfo=ET), build=True)
     assert got[0] == (False, None) and got[1][0] is True and 29 * 60 <= got[1][1] <= 30 * 60   # then what is left
+
+
+# ---- 2026-12-12: the extended packs' symbols first, and when their post-market is whole ----------------------------
+# The extended 1m pack (ffseed_eth) was refused at 04:00Z for the 12-11 session with 822 of 1,482 symbols (floor 1,000):
+# the build's post-market pass (20:43-21:00 ET) read 2,252 of 12,443 symbols in ALPHABETICAL order, so most of the
+# extended packs' symbols had no post-market 1m when the packs were built.
+
+def _post_market_pass(symbols, n, **kw):
+    """A post-market pass over `symbols` (each held to its regular close) cut after `n` reads: what it asked, in order."""
+    t, asked = [0.0], []
+
+    def fetch(sym, frm, to):
+        asked.append(sym)
+        t[0] += 10.0
+        return []
+    return asked, onemin.backfill(FRI, symbols, fetch=fetch, store=lambda *a: 0, last_ts=lambda s: et(FRI, 15, 59),
+                                  rth_tail=lambda s: et(FRI, 15, 59), proven=lambda s: False,
+                                  eth_proven=lambda s: False, n_workers=1, rev=lambda s: 1, deadline=10.0 * n - 5,
+                                  clock=lambda: t[0], per_min=0, **kw)
+
+
+def test_a_post_market_pass_cut_short_has_read_the_extended_packs_symbols_first(monkeypatch):
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 20, 45)))
+    asked, st = _post_market_pass(["AAPL", "ABC", "MSFT", "ZZZ"], 2, eth=True, first=["ZZZ", "MSFT"])
+    assert asked == ["ZZZ", "MSFT"] and st["not_reached"] == 2, "the packs' symbols, most traded first"
+    asked, _st = _post_market_pass(["AAPL", "ABC", "MSFT", "ZZZ"], 2, eth=True)
+    assert asked == ["AAPL", "ABC"], "NON-VACUITY: without them, the fill order (alphabetical)"
+
+
+def test_the_post_market_pass_asks_the_extended_packs_for_its_order_and_only_it_does(monkeypatch):
+    from api.services import ffseed_eth
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 20, 45)))
+    monkeypatch.setattr(ffseed, "fill_universe", lambda: ["AAPL", "ABC", "MSFT", "ZZZ"])
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAPL", "ABC", "MSFT", "ZZZ"])
+    monkeypatch.setattr(ffseed_eth, "pack_symbols", lambda asof: ["ZZZ", "MSFT"] if asof == FRI else [])
+    asked, _st = _post_market_pass(None, 2, eth=True)
+    assert asked == ["ZZZ", "MSFT"]
+    t = [0.0]
+    regular = []
+    onemin.backfill(FRI, None, fetch=lambda s, f, to: regular.append(s) or [], store=lambda *a: 0,
+                    last_ts=lambda s: None, n_workers=1, deadline=1e9, clock=lambda: t[0], per_min=0, reread=())
+    assert regular == ["AAPL", "ABC", "MSFT", "ZZZ"], "the regular-session pass keeps the fill order"
+
+
+def test_eth_first_moves_only_the_named_symbols_to_the_front():
+    assert onemin.eth_first(["A", "B", "C", "D"], ["d", "X", "B", "D"]) == ["D", "B", "A", "C"]
+    assert onemin.eth_first(["A", "B"], []) == ["A", "B"]
+
+
+def test_the_post_market_is_whole_for_the_packs_symbols_when_each_is_done_or_asked_its_last_time():
+    syms = ["A", "B", "C"]
+    assert not onemin.post_market_whole(FRI, syms), "nothing read yet"
+    led = {"v": 1, "sessions": {FRI.isoformat(): {"done": ["A", "B"], "failed": {"C": 1}}}}
+    assert not onemin.post_market_whole(FRI, syms, ledger=led), "C can still be read"
+    led["sessions"][FRI.isoformat()]["failed"]["C"] = 3
+    assert onemin.post_market_whole(FRI, syms, ledger=led), "C was asked FFSEED_1M_ETH_MAX_TRIES times"
+    assert not onemin.post_market_whole(THU, syms, ledger=led), "another session's ledger says nothing"
+    assert not onemin.post_market_whole(FRI, [], ledger=led)
+    onemin._write_pass_marker(onemin.eth_marker(FRI))
+    assert onemin.post_market_whole(FRI, ["NEVER"]), "the session's complete post-market pass is recorded"
+    assert not onemin.post_market_whole(THU, ["NEVER"])
