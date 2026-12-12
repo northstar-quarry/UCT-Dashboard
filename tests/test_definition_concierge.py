@@ -2262,19 +2262,17 @@ def test_the_model_is_priced_by_the_guard_BY_NAME_and_an_unknown_id_is_NEVER_fre
     assert cost_guard.estimate_cost(concierge.MODEL, 1_000_000, 0) == pytest.approx(999.0)
 
 
-def test_the_DEFAULT_model_is_the_contracts_user_facing_model(concierge):
-    """The lane contract, 'Repo rules': `claude-opus-5` for anything user-facing.
-
-    ⭐ READ OFF THE SOURCE DEFAULT, not the environment — a box with
-    `CONCIERGE_MODEL` set would otherwise be testing the box. This is the one
-    place the id is legitimately spelled out: it IS the claim."""
-    src = Path(concierge.__file__).read_text(encoding="utf-8")
-    defaults = [node.args[1].value for node in pyast.walk(pyast.parse(src))
-                if isinstance(node, pyast.Call) and isinstance(node.func, pyast.Attribute)
-                and node.func.attr == "get" and len(node.args) == 2
-                and isinstance(node.args[0], pyast.Constant)
-                and node.args[0].value == "CONCIERGE_MODEL"]
-    assert defaults == ["claude-opus-5"]
+def test_the_DEFAULT_model_is_the_contracts_user_facing_model(concierge, monkeypatch):
+    """The one place the ids are legitimately spelled out: they ARE the claim. Opus 5.5 on the auto call shape
+    (2026-12-12, measured); under the kill switch the model the forced call was measured with, because Opus 5.5 refuses
+    a forced call and a switch that kept it would refuse every turn. `CONCIERGE_MODEL` wins over both."""
+    monkeypatch.delenv("CONCIERGE_MODEL", raising=False)
+    monkeypatch.setenv("DOOR_CALL_SHAPE", "auto")
+    assert concierge._configured_model() == concierge.DEFAULT_MODEL == "claude-opus-5-5"
+    monkeypatch.setenv("DOOR_CALL_SHAPE", "forced")
+    assert concierge._configured_model() == concierge.FORCED_DEFAULT_MODEL == "claude-opus-5"
+    monkeypatch.setenv("CONCIERGE_MODEL", "claude-opus-4-8")
+    assert concierge._configured_model() == "claude-opus-4-8"
 
 
 def test_a_transport_failure_is_a_REFUSAL_and_never_an_exception(concierge, model):

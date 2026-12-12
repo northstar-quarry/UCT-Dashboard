@@ -24,7 +24,7 @@ from api.services import data_catalogue
 from api.services import edit_scope
 from api.services import picture_parts
 from api.services import code_paste, cookbook
-from api.services import door_self_verify
+from api.services import door_repair_log, door_self_verify
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -1614,6 +1614,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                  "disposition": "answer", "reply": said},
                     "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
 
+        logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         while extra_state["attempts"] < MAX_CALLS:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
@@ -1622,6 +1623,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if dc.spend_for(user_id, market_date) >= cap_usd:
                 return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
             extra_state["attempts"] += 1
+            door_repair_log.note("js", extra_state["attempts"], messages, trace.get("js"), logged)
             from api.services import definition_conversation as _dcn
             request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
             try:

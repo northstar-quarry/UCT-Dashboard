@@ -20,6 +20,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Mapping, Optional
 
+from api.services import capped_call
+
 #: the kinds a part may be (what the picture shows it as)
 KINDS = ("line", "band", "fill", "histogram", "marker", "label", "box", "segment", "table", "colour",
          "zone", "channel", "profile")
@@ -465,16 +467,21 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
             trace["picture_plan"] = "cap"
             return None
         from api.services.engine import _get_anthropic_client
-        left = dconv.turn_seconds_left()
-        timeout = PLAN_TIMEOUT_S if left is None else max(3.0, min(PLAN_TIMEOUT_S, left - dconv.TURN_MARGIN_S))
-        client = _get_anthropic_client().with_options(max_retries=0, timeout=timeout)
+
+        def send(**request: Any) -> Any:             # each ask is cut to what the turn has left when it is made
+            left = dconv.turn_seconds_left()
+            timeout = PLAN_TIMEOUT_S if left is None else max(3.0, min(PLAN_TIMEOUT_S, left - dconv.TURN_MARGIN_S))
+            return _get_anthropic_client().with_options(max_retries=0, timeout=timeout).messages.create(**request)
+
         effort = {"output_config": {"effort": PLAN_EFFORT}} if dc.door_effort_kwargs() else {}
         started = time.monotonic()
         try:
-            msg = client.messages.create(model=dc.MODEL, max_tokens=PLAN_MAX_TOKENS, system=PLAN_SYSTEM,
-                                         tools=[plan_tool()], tool_choice={"type": "tool", "name": PLAN_TOOL_NAME},
-                                         messages=[{"role": "user", "content": dconv.picture_content(picture, plan_ask())}],
-                                         **effort)
+            from api.services import door_call_shape
+            msg = door_call_shape.create(send, dict(
+                model=dc.MODEL, max_tokens=PLAN_MAX_TOKENS, system=PLAN_SYSTEM, tools=[plan_tool()],
+                tool_choice={"type": "tool", "name": PLAN_TOOL_NAME},
+                messages=[{"role": "user", "content": dconv.picture_content(picture, plan_ask())}], **effort),
+                dconv.turn_seconds_left)
         finally:
             dconv.note_call_seconds(time.monotonic() - started)
         usage = getattr(msg, "usage", None)
@@ -486,6 +493,8 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
                       "usd": round(spent, 6), "picture_plan": True})
         got = next((getattr(b, "input", None) for b in (getattr(msg, "content", None) or [])
                     if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == PLAN_TOOL_NAME), None)
+        if capped_call.is_cut(msg):                  # a fragment is not an answer
+            got = None
         if not isinstance(got, Mapping):
             trace["picture_plan"] = "unread"
             return None

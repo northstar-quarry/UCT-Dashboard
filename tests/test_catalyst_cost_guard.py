@@ -137,3 +137,14 @@ def test_hunter_reports_cache_tokens_to_the_guard():
 # ⭐ The interactive / background split ($4 / $11 of the $15, owner decision
 # 2026-10-07) replaced the old "$6 scheduled reserve" tests that lived here; the
 # full matrix is tests/test_budget_isolation.py.
+
+
+def test_opus_5_5_is_priced_as_billed_cache_reads_included():
+    """$4 in, $20 out, $0.20 cache read per 1M: the door's default model (2026-12-12). Opus 5 keeps the 0.1x rule."""
+    from api.services import narrative_cost_guard
+    from api.services.catalyst import cost_guard as guard
+    assert guard.estimate_cost("claude-opus-5-5", 1_000_000, 0) == pytest.approx(4.0)
+    assert guard.estimate_cost("claude-opus-5-5", 0, 1_000_000) == pytest.approx(20.0)
+    for g in (guard, narrative_cost_guard):
+        assert g.estimate_cost("claude-opus-5-5", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.20)
+        assert g.estimate_cost("claude-opus-5", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.50)

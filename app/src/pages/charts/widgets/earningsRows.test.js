@@ -638,6 +638,7 @@ describe('the facts beside a number', () => {
     expect(v(quarter(2026, 3, { eps_checked: 'press_release' }), 'EPS')).toBe("Matches the company's press release")
     expect(v(quarter(2026, 3, { eps_gaap_checked: 'press_release' }), 'GAAP EPS')).toBe("Matches the company's press release")
     expect(v(quarter(2026, 3, { eps_checked: 'press_release', eps_gaap_checked: 'press_release' }), 'GAAP EPS')).toBeUndefined()
+    expect(v(quarter(2026, 3, { eps_filed_checked: 'sec' }), 'GAAP EPS')).toBe('Matches the SEC filing')
     expect(v(quarter(2026, 3, {}), 'EPS')).toBeUndefined()
     expect(v(quarter(2026, 3), 'Sales')).toBeUndefined()
     const e = estimate(2027, 1, { ebitda_estimate: 2.5e9, net_income_estimate: 1.2e9 })
@@ -796,5 +797,16 @@ describe('a twice-a-year reporter', () => {
     expect(periodWord({})).toBe('Quarter')
     const intel = { period_months: 6, quarters: [], estimates: [] }
     expect(tableExport(intel).csv.split('\n')[0].startsWith('Half,')).toBe(true)
+  })
+})
+
+describe('sales the SEC files under another definition', () => {
+  it('flag the cell with the filed figure and never replace it', () => {
+    const rows = buildRows({ quarters: [quarter(2026, 3, { revenue_actual: 22301e6, sales_filed: 23192e6 })], estimates: [] }, 'quarterly')
+    const r = rows.find(x => x.kind === 'row')
+    expect(r.sales).toBe('$22.30B')
+    expect(r.salesFlag).toBe("The SEC filing's revenue line is $23.192B: a different definition of sales")
+    const plain = buildRows({ quarters: [quarter(2026, 3, { revenue_actual: 22301e6 })], estimates: [] }, 'quarterly').find(x => x.kind === 'row')
+    expect(plain.salesFlag).toBeNull()
   })
 })

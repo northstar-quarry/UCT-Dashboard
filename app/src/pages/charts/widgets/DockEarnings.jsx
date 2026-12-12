@@ -168,7 +168,9 @@ function Row({ row, open, onToggle, sym, annual, onGoToDate, extras = [] }) {
         </span>
         <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>{row.eps}</span>
         <Growth cell={row.epsGrowth} projected={row.projectedGrowth} />
-        <span className={styles.etVal}>{row.sales}</span>
+        <span className={styles.etVal} title={row.salesFlag || undefined}>
+          {row.sales}{row.salesFlag && <span className={styles.etFlag} aria-label={row.salesFlag}>*</span>}
+        </span>
         <Growth cell={row.salesGrowth} projected={row.projectedGrowth} />
         {!annual && (row.estimate ? <><span className={styles.etWide} /><span className={styles.etWide} /><span className={styles.etMid} /></> : <>
           <Move cell={row.epsSurprise} at={styles.etWide} />
@@ -575,6 +577,12 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
                       <span className={styles.finProvK}>Releases</span>
                       <span className={styles.finProvV}>
                         {`EPS matches the company's own press release in ${meta.eps_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
+                    {meta.eps_filed_checked > 0 && <>
+                      <span className={styles.finProvK}>Filed</span>
+                      <span className={styles.finProvV}>
+                        {`GAAP EPS matches the company's SEC filings in ${meta.eps_filed_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
                       </span>
                     </>}
                     {meta.sales_checked > 0 && <>

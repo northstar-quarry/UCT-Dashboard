@@ -4440,22 +4440,22 @@
       "repo": "uct-dashboard",
       "read_at": "api/services/runtime_definitions.py::service_missing, asked by server_lane_refusal step 5 (read per call; blank counts as unset). The client that connects to it (T11, api/services/pine_runtime_client.py) reads the same name.",
       "kind": "config",
-      "status": "dark",
+      "status": "pending",
       "where": [],
       "default": "unset (no runtime service configured: every server lane refuses by name, runtime:server-unavailable)",
       "owner": "pine parity programme",
-      "owner_decision": "2026-11-02 owner decision: the Pine runtime runs server-side as a SEPARATE sandboxed service, reachable only on the private network (docs/pine/SERVER-RUNTIME-DESIGN.md sections 0 and 3.6). Setting this is T20, the owner's Railway step; it is set on no service.",
+      "owner_decision": "2026-11-02 owner decision: the Pine runtime runs server-side as a SEPARATE sandboxed service, reachable only on the private network (docs/pine/SERVER-RUNTIME-DESIGN.md sections 0 and 3.6). Setting this is T20, the owner's Railway step. 2026-12-12: the pine-runtime service EXISTS and is deployed (Railway status), and PINE_RUNTIME_SERVER_STAGE has been `all` on web since 2026-11-26, so this is probably set on web; that is NOT verified (no variable was read). Whoever next reads web's variables should settle this row.",
       "note": "W5 T12 (2026-11-02): where the web pod reaches the pine-runtime service, its private-network address (pine-runtime.railway.internal, design 3.6): the service has NO public domain. Unset or blank means the service is not configured: server_lane_refusal answers runtime:server-unavailable BEFORE any network call, and the client maps the same case the same way (design 3.7). It is an address, not a credential, but no admission sentence ever carries its value. It arms nothing by itself: a server lane also needs PINE_RUNTIME_SERVER_STAGE above off and PINE_RUNTIME_SERVICE_SECRET set. Set order (T20): the secret on both services first, then this on web. Rollback: set it to \"\" (Railway ignores null) and verify a NEW boot; a delete does not restart. Rails: tests/test_runtime_server_stage.py."
     },
     "PINE_RUNTIME_SERVICE_SECRET": {
       "repo": "uct-dashboard",
       "read_at": "api/services/runtime_definitions.py::service_missing, asked by server_lane_refusal step 5, which asks ONLY whether it is set (read per call; blank counts as unset). The signing read is the client's (T11, api/services/pine_runtime_client.py).",
       "kind": "secret",
-      "status": "dark",
-      "where": [],
+      "status": "armed",
+      "where": ["pine-runtime"],
       "default": "unset (the web pod cannot sign a request: every server lane refuses by name, runtime:server-unavailable)",
       "owner": "pine parity programme",
-      "owner_decision": "2026-11-02 owner decision: the Pine runtime runs server-side as a SEPARATE sandboxed service (docs/pine/SERVER-RUNTIME-DESIGN.md sections 0 and 3.6). The owner creates this key in the Railway dashboard (T20); no agent sets it, and it is set on no service.",
+      "owner_decision": "2026-11-02 owner decision: the Pine runtime runs server-side as a SEPARATE sandboxed service (docs/pine/SERVER-RUNTIME-DESIGN.md sections 0 and 3.6). The owner creates this key in the Railway dashboard (T20); no agent sets it. 2026-12-12: SET on pine-runtime, read from its behaviour and never from its value: the service refuses to start without it (services/pine_runtime/auth.mjs), and Railway shows it deployed and running (23a72b011d, 2026-12-12 05:06Z). On web: not verified here (no variable was read).",
       "note": "A SECRET: its value is never recorded in this ledger, in the repo, in a log, in a sentence or in a chat. W5 T12 (2026-11-02): the HMAC key that signs every request from web to the pine-runtime service (design 3.6); the SAME value is set on BOTH services (the service accepts a comma-separated list so a key can rotate). Here it is only asked about being set: server_lane_refusal step 5 answers runtime:server-unavailable while it is not, so a lane never builds a request it cannot sign. (Design 3.5 step 5 names only the URL; the secret is added to that step so a pod holding one without the other fails closed by name instead of at the first request.) Rotation without a joint restart: add the new key to the service, switch web to it, then remove the old one from the service. Rollback: blank it on web (Railway ignores null) and verify a NEW boot. Rails: tests/test_runtime_server_stage.py."
     },
     "WATCHDOG_CAPTURE_PERSIST": {
