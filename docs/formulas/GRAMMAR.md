@@ -92,7 +92,7 @@ declare — how many operands they take and what they answer.
 | `!` | 1 | true or false |
 | `?:` | 3 | passthrough |
 
-## Functions (103)
+## Functions (104)
 
 `Needs` is how far back the function reads — the number the engine adds up to
 decide whether a formula can run at all.
@@ -123,6 +123,7 @@ decide whether a formula can run at all.
 | `ceil(source)` | a number | 0 bars | `source` rounded up to a whole number |
 | `change(source)` | a number | 1 bar | the bar-over-bar change in `source` |
 | `cos(source)` | a number | 0 bars | the cosine of `source` |
+| `crossAny(left, right)` | true or false | 1 bar | `left` crossing `right` in either direction |
 | `crossOver(left, right)` | true or false | 1 bar | `left` crossing above `right` |
 | `crossUnder(left, right)` | true or false | 1 bar | `left` crossing below `right` |
 | `cum(source)` | a number | series | the running total of `source` over every bar of the loaded history |
