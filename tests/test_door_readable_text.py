@@ -5,7 +5,7 @@
   never touched.
 - A JavaScript run reports the texts whose colour the script NAMED (`script_server_lane.drawn_texts`); one it left unset
   is drawn readable by the chart (`engine/objectTextContrast.js`).
-- A text under 3:1 on its real background is a finding (`text-unreadable`), for a cell, label, box or marker.
+- A text the script coloured under 2:1 on its real background is ADVICE (`text-unreadable`), never a repair.
 """
 from __future__ import annotations
 
@@ -70,20 +70,21 @@ def _cell(color, bg="#1E222D"):
     return {"texts": [{"kind": "cell", "text": "Entry", "color": color, "bg": bg}]}
 
 
-def test_THE_FINDING_near_black_on_a_dark_panel():
+def test_THE_ADVICE_near_black_on_a_dark_panel():
     found = v.check_text_contrast(_cell("#363A45"))
     assert [f.code for f in found] == ["text-unreadable"]
-    assert '"Entry"' in found[0].sentence and "#1E222D" in found[0].sentence and "change nothing else" in found[0].sentence
+    assert '"Entry"' in found[0].sentence and "#1E222D" in found[0].sentence and "nothing else changes" in found[0].sentence
     assert [f.code for f in v.check_text_contrast({"texts": [{"kind": "label", "text": "x", "color": "#363A45",
                                                               "under": []}]})] == ["text-unreadable"]
 
 
 def test_CONTROL_a_readable_a_light_panel_and_a_hidden_text():
-    for d in (_cell("#D1D4DC"), _cell("#363A45", "#FFFFFF"), _cell("#36 3A45"), _cell("#36304500"), None, {}):
+    # (white on teal and on orange: the A2m canary's four label texts, which read)
+    for d in (_cell("#FFFFFF", "#26A69A"), _cell("#FFFFFF", "#FF9800"), _cell("#D1D4DC"), _cell("#363A45", "#FFFFFF"), _cell("#36 3A45"), _cell("#36304500"), None, {}):
         assert v.check_text_contrast(d) == [], d
 
 
-def test_THE_FINDING_a_markers_text_in_its_own_colour():
+def test_THE_ADVICE_a_markers_text_in_its_own_colour():
     def meta(**spec):
         return {"pane": "price", "outputs": {"m": {"type": "marker", "label": "M", **spec}}}
     assert v.check_text_contrast(None, meta(text="BUY", color="#1B2A1B"))
@@ -115,5 +116,6 @@ def test_THE_WIRING_a_javascript_build_is_checked():
     chart = {"sym": "SPY", "tf": "D"}
     bad = v.verify_js(SOURCE % ", color: '#363A45'", "a table", chart, bars=bars)
     good = v.verify_js(SOURCE % "", "a table", chart, bars=bars)
-    assert bad.ran and "text-unreadable" in [f.code for f in bad.findings], (bad.skipped, bad.findings)
-    assert good.ran and "text-unreadable" not in [f.code for f in good.findings], (good.skipped, good.findings)
+    assert bad.ran and "text-unreadable" in [f.code for f in bad.advice], (bad.skipped, bad.findings)
+    assert bad.ok and "Entry" in v.line_for(bad)                      # said, and never sent back to the model
+    assert good.ran and "text-unreadable" not in [f.code for f in good.advice], (good.skipped, good.findings)

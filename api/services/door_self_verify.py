@@ -735,9 +735,13 @@ DRAWINGS_REPAIR_HINT = (
 
 
 #: ⭐⭐ (2026-12-12, lane V, dev set A: 23 table builds in near-black on a dark panel) the chart a member starts with
-#: (`chartDefaults.js`), and the contrast under which a text is too faint to read on what is behind it (WCAG's 3:1)
+#: (`chartDefaults.js`), and what the assistant's own table text must reach (WCAG's 3:1 for large text)
 CHART_BG = "#17181A"
 TEXT_CONTRAST_MIN = 3.0
+#: ⭐ the contrast under which a text the script COLOURED is said to be unreadable. ADVICE, never a repair, and only where it
+#: is plain: on the A2m canary's 80 builds 3:1 spoke 4 times, every one a white label on a teal or orange body that reads
+#: (2.2:1 and 3.0:1); 2:1 speaks on none of them and on the 1.4:1 near-black tables of dev set A
+TEXT_FAINT = 2.0
 TEXT_UNREADABLE = "text-unreadable"
 _HEX_RX = re.compile(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?")
 
@@ -778,8 +782,8 @@ def contrast(colour: Any, bg: str) -> Optional[float]:
 
 
 def check_text_contrast(drawings: Any, meta: Optional[Mapping[str, Any]] = None) -> List[Finding]:
-    """⭐⭐ (2026-12-12, lane V) A cell, label, box or marker text too faint to read on what is behind it, as ONE finding
-    (the faintest named). ``drawings["texts"]``: ``{kind, text, color}`` with ``bg`` (the chart's engine: Pine) or
+    """⭐⭐ (2026-12-12, lane V) A cell, label, box or marker text too faint to read on what is behind it, as ONE piece
+    of ADVICE (the faintest named), never a repair. ``drawings["texts"]``: ``{kind, text, color}`` with ``bg`` (the chart's engine: Pine) or
     ``under`` (a JavaScript run: `script_server_lane.drawn_texts`); a marker's text is drawn in its own colour on the
     chart. A fully transparent text is hidden on purpose and is not one. Only a COLOUR is wrong: never which bars or
     values are drawn."""
@@ -795,15 +799,15 @@ def check_text_contrast(drawings: Any, meta: Optional[Mapping[str, Any]] = None)
         c = _rgba(t.get("color"))
         bg = t.get("bg") or backdrop(t.get("under") or [])
         ratio = contrast(t.get("color"), bg)
-        if c is not None and c[3] > 0 and ratio is not None and ratio < TEXT_CONTRAST_MIN:
+        if c is not None and c[3] > 0 and ratio is not None and ratio < TEXT_FAINT:
             faint.append((ratio, t, bg))
     if not faint:
         return []
     ratio, t, bg = min(faint, key=lambda f: f[0])
     others = f", and {len(faint) - 1} more like it" if len(faint) > 1 else ""
     return [Finding(TEXT_UNREADABLE, "", f"the {t.get('kind')} text \"{t.get('text')}\" in {t.get('color')} is too faint "
-                    f"to read on {bg} ({ratio:.1f}:1, under {TEXT_CONTRAST_MIN:g}:1){others}; give the text a colour "
-                    "that reads on what is behind it, and change nothing else")]
+                    f"to read on {bg} ({ratio:.1f}:1){others}; a lighter or darker text "
+                    "colour would fix it, and nothing else changes")]
 
 
 def drawing_families(source: Any) -> List[str]:
@@ -1309,8 +1313,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             except ssl.ScriptRefused:
                 prefix = None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
-        v.findings += check_text_contrast(full.get("drawings"), meta)
-        v.advice = run_advice(meta, cols, intent_of(message), rows)
+        v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, full.get("drawings"))
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states):
@@ -1415,7 +1418,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.advice = run_advice(meta, cols, intent_of(message), rows)
         if lane == "pine":
             v.findings += check_drawings(answer.get("drawings"), families) + check_withheld(answer.get("drawings"))
-        v.findings += check_text_contrast(answer.get("drawings"), meta)
+        v.advice += check_text_contrast(answer.get("drawings"), meta)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.disclosures = _disclosures(answer.get("disclosures"))

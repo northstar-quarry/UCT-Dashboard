@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "(2026-12-12, lane V) Text reads on what is behind it: a JavaScript indicator's unset text takes a readable ink, the assistant's Pine cells name one, a member's Pine keeps TradingView's default, and a text under 3:1 is the finding text-unreadable.",
+  "about": "(2026-12-12, lane V) Text reads on what is behind it: a JavaScript indicator's unset text takes a readable ink, the assistant's Pine cells name one, a member's Pine keeps TradingView's default, and a text under 2:1 is the advice text-unreadable, never a repair.",
   "mutants": [
     {
       "id": "RT-1",
@@ -51,10 +51,10 @@
       "id": "RT-6",
       "mutant": "the finding never fires",
       "file": "api/services/door_self_verify.py",
-      "from": "ratio < TEXT_CONTRAST_MIN:\n",
+      "from": "ratio < TEXT_FAINT:\n",
       "to": "False:\n",
       "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"near_black\"",
-      "expectRed": "test_THE_FINDING_near_black"
+      "expectRed": "test_THE_ADVICE_near_black"
     },
     {
       "id": "RT-7",
@@ -81,14 +81,14 @@
       "from": "        if spec.get(\"type\") == \"marker\" and not spec.get(\"hidden\") and spec.get(\"text\"):",
       "to": "        if False:",
       "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"markers_text\"",
-      "expectRed": "test_THE_FINDING_a_markers"
+      "expectRed": "test_THE_ADVICE_a_markers"
     },
     {
       "id": "RT-10",
       "mutant": "a JavaScript build is not checked",
       "file": "api/services/door_self_verify.py",
-      "from": "        v.findings += check_text_contrast(full.get(\"drawings\"), meta)\n",
-      "to": "",
+      "from": " + check_text_contrast(full.get(\"drawings\"), meta)\n",
+      "to": "\n",
       "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"WIRING\"",
       "expectRed": "test_THE_WIRING"
     },
@@ -136,6 +136,15 @@
       "to": "or False:",
       "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"CONTROL_a_named\"",
       "expectRed": "test_CONTROL_a_named"
+    },
+    {
+      "id": "RT-16",
+      "mutant": "a white label on teal is called unreadable",
+      "file": "api/services/door_self_verify.py",
+      "from": "TEXT_FAINT = 2.0",
+      "to": "TEXT_FAINT = 3.1",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"CONTROL_a_readable\"",
+      "expectRed": "test_CONTROL_a_readable"
     }
   ]
 }
