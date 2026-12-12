@@ -26,6 +26,7 @@ import {
 } from '../BuilderSheet'
 import { BUILDER_INPUTS, chromeInputKeys, chromeInputsFor } from '../builderInputs'
 import { evaluateFormula } from '../FormulaField'
+import { paletteRowFields, isSettinglessColumn } from '../paletteInputs'
 import { declaredInputs } from '../../engine/ast/lint'
 import { astHash } from '../../engine/ast/parse'
 import { FILL_STAMP_FIELD, fillStampSurvivesEdit } from '../../engine/memberDocumentMigration'
@@ -119,6 +120,8 @@ export function modelOf(def) {
       dialect: ev.dialect || 'native',
     }
     for (const f of ROW_PRESENTATION) if (p[f] !== undefined) row[f] = clone(p[f])
+    Object.assign(row, paletteRowFields(p, def.inputs))
+    if (isSettinglessColumn(p)) Object.assign(row, { settingless: true, color: p.color, width: p.width })
     // ⭐ LINE IDENTITY — a line ADDED earlier in this (unsaved) conversation stays a new
     // line through every later turn (`buildDefinition` writes the marker back).
     if (p[NEW_LINE_FLAG] === true) row[NEW_LINE_FLAG] = true

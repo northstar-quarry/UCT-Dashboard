@@ -294,8 +294,8 @@
       "id": "GV-34",
       "mutant": "a reply that presents the book dead-ends on the last attempt (re-review N4)",
       "file": "api/services/definition_conversation.py",
-      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\", \"mixed-scale\",\n",
-      "to": "                                               \"reply-disowns\", \"ttm-quarter\", \"mixed-scale\",\n",
+      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\",\n",
+      "to": "                                               \"reply-disowns\", \"ttm-quarter\",\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_on_the_last_attempt",
       "expectRed": "test_REVIEW_N4_on_the_last_attempt"
     },

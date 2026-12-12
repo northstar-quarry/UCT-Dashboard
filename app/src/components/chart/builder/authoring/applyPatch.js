@@ -22,7 +22,8 @@
 // ⛔ NOTHING HERE CALLS A MODEL. ⛔ NOTHING HERE WRITES `meta.semantics`.
 // ⛔ PROSE (`note`, `*.text`) NEVER REACHES THE DEFINITION.
 
-import { namingSnapshot, applyDerivedNaming, memberNamePhrases, memberNamed, memberCueNames, NAME_MAX } from './derivedName'
+import { nameOfTree, namingSnapshot, applyDerivedNaming, memberNamePhrases, memberNamed, memberCueNames, NAME_MAX } from './derivedName'
+import { followTexts } from './labelFollows'
 import { validatePatchShape, opIndexOf, PATCH_LIMITS } from './patchValidate'
 import {
   modelOf, buildFromModel, fidelityPlan, graftCarried, orderLike, evaluateRowSource, AuthoringError, LEVELS_PLOT_KEY,
@@ -56,7 +57,7 @@ import { isOwnDataReadTicker } from '../../engine/memberSeries'
 import { calcTimeframeCapability } from '../../engine/calcTimeframeCapability'
 import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
-import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree } from './colorRules'
+import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree, settlePaletteInputs } from './colorRules'
 import { FILL_DEFAULT_OPACITY } from '../../engine/fillPaint'
 import { asksForStrength, changesOnlyOnHigherClose, readingLines, softShade, wholeRange } from './houseLines'
 import { STYLE_PRESETS, STYLE_PRESET_NAMES, presetOps } from './stylePresets'
@@ -357,6 +358,26 @@ function writeTable(st, spec) {
   const m = st.model
   const types = outputTypes(m)
   m.objects = tableProgram(spec, (k) => m.rows.find((r) => r.key === k).ast, (k) => types.get(k))
+}
+
+/** ⭐⭐ (2026-12-12, canary breadth-004) a label, name, setting or table text the DOOR wrote follows the symbol, market,
+ *  timeframe or source it names (`labelFollows.js`). A text this patch wrote itself is left as the patch wrote it. */
+function followDoorTexts(st, namingBefore, ops, ctx) {
+  const table = tableSpecOfModel(st.model)
+  const frames = [normRequests(ctx.requests).calculationTimeframe, st.requests.calculationTimeframe]
+  const got = followTexts(st.model, namingBefore, {
+    texts: ctx.doorTexts, renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs,
+    rewritten: new Set(ops.map((o) => (o.op === 'set_table' ? 'table' : o.op === 'set_input' && o.input ? o.input.key : null)).filter(Boolean)),
+    frames: frames[0] && frames[1] && frames[0] !== frames[1] ? frames : null,
+    cellsBefore: table ? table.cells.map((c) => c.text) : null,
+  })
+  if (got.cells) {
+    writeTable(st, { ...table, cells: table.cells.map((c, i) => (got.cells[i] === c.text ? c : { ...c, text: got.cells[i] })) })
+    // an automatic name or label may BE a table's words (its title, a calculator's row): derived again from the moved ones
+    st.changes.push(...applyDerivedNaming(st.model, namingBefore, { renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs }))
+  }
+  st.changes.push(...got.changes)
+  st.followedTexts = got.texts
 }
 
 // ─── ⭐ PHASE 5 — colour-rule / cloud helpers ─────────────────────────────────
@@ -1125,6 +1146,7 @@ const OPS = {
       Object.assign(row, { colorMode: `column:${w.key}`, colorUp: op.up, colorDown: op.down })
     }
     if (oldKey && oldKey !== (row.colorMode || '').slice('column:'.length)) dropHelper(st, oldKey, i)
+    if (needsColours) st.paletteSet.add(row.key)      // (lane U) its two colours become settings (`settlePaletteInputs`)
     st.touched.add(row.key)
     st.changes.push({ op: i, kind: op.rule === 'none' ? 'color-rule-removed' : 'color-rule-set', output: row.key,
       rule: op.rule, ...(needsColours ? { up: op.up, down: op.down } : {}), ...(op.when ? { when: op.when } : {}), from: was })
@@ -1217,6 +1239,7 @@ const OPS = {
     delete row.colorGradient
     row.colorMode = `column:${key}`
     row.colorPalette = palette
+    st.paletteSet.add(row.key)       // (lane U) its colours become settings (`settlePaletteInputs`)
     if (oldKey && oldKey !== key) dropHelper(st, oldKey, i)
     st.touched.add(row.key)
     st.changes.push({ op: i, kind: 'color-states-set', output: row.key, states: states.length, otherwise: op.otherwise !== undefined, from: was.rule })
@@ -1594,7 +1617,7 @@ function runOps(input, ops, ctx) {
     engineAssumptions: [], replacedForeign: {}, created: false, intentTouched: false, fills: new Set(),
     fillOpacityNamed: new Set(),
     renamedDefinition: false, renamedOutputs: new Set(), memberNames: memberNamePhrases(ctx.memberWords),
-    newPaints: new Set(), hiddenSet: new Set(), newLines: new Set(), levelsAsked: false, calcTouched: false,
+    paletteSet: new Set(), newPaints: new Set(), hiddenSet: new Set(), newLines: new Set(), levelsAsked: false, calcTouched: false,
   }
   let namingBefore = null
   if (input) {
@@ -1634,6 +1657,8 @@ function runOps(input, ops, ctx) {
   // labels are re-derived from the patched trees; a custom one is kept.
   st.changes.push(...applyDerivedNaming(st.model, namingBefore,
     { renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs }))
+  followDoorTexts(st, namingBefore, ops, ctx)
+  settlePaletteInputs(st.model.rows, { fresh: st.paletteSet, nameOf: nameOfTree })
   const gateCtx = ctx.gateCtx || {}
   let def
   try {
@@ -1792,7 +1817,7 @@ export function applyPatch(definition, patch, ctx = {}) {
   return {
     ok: true, status: 'applied', definition: run.def, changes: run.changes, errors: [], assumptions,
     intent: run.st.intent, requests: run.st.requests, questions: [],
-    replacedForeign: run.st.replacedForeign, created: run.st.created,
+    replacedForeign: run.st.replacedForeign, created: run.st.created, followedTexts: run.st.followedTexts || [],
   }
 }
 

@@ -525,7 +525,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     if empty:
         return empty, None
     if meta.get("pane") != "price":
-        return None, mixed_scale_hint(meta, result.get("columns") or {})
+        # (2026-12-12) lines of far apart sizes in one pane are the self-check's advice, never sent back (`check_one_scale`)
+        return None, None
     low = min(b["l"] for b in bars)
     high = max(b["h"] for b in bars)
     for key, spec in (meta.get("outputs") or {}).items():
@@ -542,34 +543,6 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
                           f"keep the price part on 'price', leave that series out and say in `reply` and `not_built` "
                           f"that it is an indicator of its own; when it draws nothing at price, set pane: 'own'")
     return None, None
-
-
-#: ⭐⭐ (2026-12-06, Deepvue h2h fault "mixed-scale series in one pane") Deepvue IM177 drew the trade count (tens) in the
-#: same pane as the profit factor (about 1): the factor read as a flat line on the floor. Two visible series of one pane
-#: whose largest sizes are this many times apart are on different scales; the program is sent back once with the hint.
-MIXED_SCALE_RATIO = 10.0
-
-
-def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[str]:
-    """The hint for an own-pane program whose visible series sit on scales at least ``MIXED_SCALE_RATIO`` apart (by each
-    series' largest absolute value on UCT's check), or None."""
-    sizes: List[Tuple[float, str]] = []
-    for key, spec in (meta.get("outputs") or {}).items():
-        if not isinstance(spec, Mapping) or spec.get("type", "line") not in ("line", "histogram", "area") or spec.get("hidden"):
-            continue
-        values = [abs(v) for v in columns.get(key) or [] if isinstance(v, (int, float)) and v == v]
-        if len(values) >= 10 and max(values) > 0:
-            sizes.append((max(values), key))
-    if len(sizes) < 2:
-        return None
-    sizes.sort()
-    (small, s_key), (big, b_key) = sizes[0], sizes[-1]
-    if big / small < MIXED_SCALE_RATIO:
-        return None
-    return (f"the outputs `{b_key}` (up to {big:.4g}) and `{s_key}` (up to {small:.4g}) share one pane at scales "
-            f"{big / small:.0f} times apart, so `{s_key}` reads as a flat line: draw only the series on one scale in the "
-            f"pane and show the other as a number (a table cell or a label on the last bar), or leave it out and say so "
-            f"in `reply` and `not_built`")
 
 
 #: ⭐⭐ (2026-12-04, frontier F040) A PROGRAM IS NEVER SHIPPED UNDER A CANNED LINE WHILE A CALL IS LEFT. A Black-Scholes
@@ -1375,6 +1348,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
     from api.services.definition_conversation import door_create
+    from api.services.script_conversation import first_draft_noted
+    messages = first_draft_noted(messages)             # (2026-12-12) a first build's repair round is no edit
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
     msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
                       tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
@@ -1676,16 +1651,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
                 continue
             # ⭐⭐ (2026-12-10, capability registry) an answer that says something cannot be done that this lane draws, or
-            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace and
-            # gets its repair while a call is left, told what the registry holds and to build it
+            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace
+            # (2026-12-12: only there; `definition_conversation.claimed_limits` says why it is no longer a repair)
             from api.services import capability_registry
             limits = capability_registry.false_limits(" ".join([reply] + _not_built_texts(answer)), "js")
             if limits:
                 trace["js"]["false_limit"] = capability_registry.trace_entry(limits)
-                if extra_state["attempts"] < MAX_CALLS:
-                    messages = _with_repair(messages, tool_use_id, answer,
-                                            "[js:false-limit] " + capability_registry.repair_note(limits, "js"))
-                    continue
             # ⭐⭐ (2026-12-05, capability matrix sealed half) a read the member named by its catalogue name is the read
             # built, never another economic series in its place (`definition_conversation.named_read_substitute`): a
             # VALUE gate, hard. The repair while a call is left; on the last call the program is refused, never shipped

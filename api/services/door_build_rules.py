@@ -653,6 +653,16 @@ EDIT_SCOPE_RULE = (
     "included, even where a rule would have built it differently; a better way goes in the reply as an offer. The one "
     "exception: UCT's check refused the build without it. Then make the smallest change that passes and say so.")
 
+#: ⭐⭐ (2026-12-12, canary A0 strategy-003, lane L) an RSI(2) mean reversion with "the trades and a small table": one build
+#: wrote each trade as an empty `label.new` with the stats in its tooltip, the other pinned the stats in one floating
+#: label clipped at the chart's right edge; neither drew the table asked for. For the two lanes that draw labels. WHICH
+#: marks it covers (a new build, or the marks an edit adds) is the edit scope's to say, never restated here.
+MARKS_AND_STATS_RULE = (
+    "TRADE AND EVENT MARKS ARE PLOTTED, STATS ARE A TABLE. Mark each entry, exit or event with plotshape (JavaScript: a "
+    "marker output); use label.new only when the mark carries text that differs from mark to mark or the member asks "
+    "for a label. Trade counts, win rate and averages go in a table, not a tooltip or a label.")
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (MARKS_AND_STATS_RULE,) for k in ("script", "js")})
+
 
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""

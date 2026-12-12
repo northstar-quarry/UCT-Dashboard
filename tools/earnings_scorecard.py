@@ -251,12 +251,24 @@ def speed(context, n: int, goal_ms: int = 60) -> dict:
         t0, t = page.evaluate("[window.__sw.t0, window.__sw.t]")
         out.append((sym, round(t - t0) if t else None))
     page.close()
+    # A fund or an index has no table to time: it answers "no earnings" (not_applicable), and the
+    # timer, which waits for a row, would count it a miss. Left out of the sample, and listed.
+    funds = []
+    for sym, ms in list(out):
+        if ms is None:
+            try:
+                d = context.request.get(f"{BASE}/api/earnings-intel/{sym}", timeout=60000).json()
+            except Exception:  # noqa: BLE001 -- unreadable: it stays a miss
+                continue
+            if d.get("not_applicable"):
+                funds.append(sym)
+    out = [(s, ms) for s, ms in out if s not in funds]
     got = sorted(ms for _, ms in out if ms is not None)
     return {"n": len(out), "missing": [s for s, ms in out if ms is None],
             "p50": got[len(got) // 2] if got else None, "p95": got[max(0, int(len(got) * .95) - 1)] if got else None,
             "max": got[-1] if got else None, "within_goal_pct": round(100 * sum(ms <= goal_ms for ms in got) / len(out), 1) if out else None,
             "over": [(s, ms) for s, ms in out if ms is None or ms > goal_ms], "page_errors": errors[:5],
-            "pack_shards_loaded": shards}
+            "pack_shards_loaded": shards, "not_companies": funds}
 
 
 # ── the score ───────────────────────────────────────────────────────────────

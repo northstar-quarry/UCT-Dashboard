@@ -32,6 +32,7 @@ import { hostObjectReaderOpts, hostObjectRun } from '../../engine/hostObjects.js
 import { toRenderState } from '../../engine/objectRenderState.js'
 import { drawnTexts } from '../../engine/objectTextContrast.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
+import { definitionOnChart } from '../../engine/ordinaryForm.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
 
 // ⭐⭐ (2026-12-11, 600 set A drawing_set-006 / strategy-001 / strategy-004) the chart's symbol as the chart binds it,
@@ -99,13 +100,20 @@ function textsOf(def, bars, where, supply) {
   }
 }
 
+/** ⭐⭐ (2026-12-12, lane G's holiday boxes) CAN THE MEMBER'S CHART START AT THE SYMBOL'S LISTING ON THIS TIMEFRAME? Only a DAILY one
+ *  does (`engine/listingSeed.js::historyFromListingOf`, the chart's own rule: intraday history is capped, and a weekly or monthly
+ *  start is not verified). ⚰️ This check said yes on every timeframe, so a script the bar-by-bar lane refuses on every 5-minute
+ *  chart (`runtime:history-start`) was run here from its first bar and reported as drawn. */
+const chartReachesListing = (tf) => tf === 'D'
+
 /** What the host object program leaves on the chart after the last bar: `{live: {family: count}}`, `{live: null,
  *  notChecked}` where none is known for want of data, or `{live: null}` when it could not run. */
 function liveOf(def, bars, where, supply) {
   try {
     const host = hostObjectRun(def, bars, drawingReaderOpts(def, where, supply))
     if (!host || !host.run || !Array.isArray(host.run.live)) return { live: null }
-    const why = host.run.live.length ? null : unknownHere(host.run)
+    // (2026-12-12) on a chart that can never start at the listing the chart withholds them too: none is drawn, and that is known
+    const why = host.run.live.length || !chartReachesListing(where.tf) ? null : unknownHere(host.run)
     if (why) return { live: null, notChecked: why }
     const live = { label: 0, line: 0, box: 0, table: 0, other: 0 }
     for (const o of host.run.live) live[FAMILIES.includes(o && o.family) ? o.family : 'other'] += 1
@@ -166,7 +174,7 @@ export function placedOf(def, bars, where, max, supply = {}) {
 export function drawingsOf(source, bars, where = {}, supply = {}) {
   try {
     const pane = memberPaneDefinition({ source, id: DOOR_VERIFY_ID, name: 'script' })
-    const def = pane && pane.ok === true ? pane.definition : null
+    const def = definitionOnChart(pane, chartReachesListing(where.tf))
     if (!def) return null
     const ops = def.objects && Array.isArray(def.objects.ops) ? def.objects.ops.length : 0
     return {
@@ -214,7 +222,7 @@ function runtimeColumnsOf(def, bars, { sym, tf, exchange, historyWindowBars, lis
     // ⭐⭐ a strategy document is handed the chart's window, and only a strategy (`binder.js`, `isStrategyWindowDefinition`):
     // ⚰️ without it every Pine strategy was told "the chart refuses to draw it" where the member's chart draws it
     const window = isStrategyWindowDefinition(def) ? { historyWindowBars, listingDepthBars } : {}
-    out = computeHeadless(checkedOf(def), bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: true, ...window, ...supply })
+    out = computeHeadless(checkedOf(def), bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: chartReachesListing(tf), ...window, ...supply })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -232,7 +240,8 @@ export function runtimeAnswer(req) {
     const bars = Array.isArray(req.bars) ? req.bars : []
     const where = whereOf(req)
     const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
-    const def = pane && pane.ok === true ? pane.definition : null
+    // ⭐⭐ (2026-12-12) the lane is the chart's choice: off the listing a costly script is drawn by its ordinary form
+    const def = definitionOnChart(pane, chartReachesListing(where.tf))
     if (!def) return { ok: false, skip: 'pine-refused' }
     // ⭐⭐ (2026-12-11) a runtime-lane script reading another symbol names the keys it needs, as the host lane's skip
     // does (`suppliedAnswer`), and runs with the server's supply: without it every such script ran with no bars there
@@ -249,8 +258,9 @@ export function runtimeAnswer(req) {
       const p = runtimeColumnsOf(def, bars.slice(0, bars.length - cut), where, supply)
       prefix = p.skip ? null : p.columns
     }
-    return { ok: true, lane: 'runtime', meta: metaOf(def), columns: full.columns, prefix, ms,
-      drawings: { withheld: withheldOf(def) } }
+    const ran = def.compute.kind === 'runtime'
+    return { ok: true, ...(ran ? { lane: 'runtime' } : {}), meta: metaOf(def), columns: full.columns, prefix, ms,
+      drawings: ran ? { withheld: withheldOf(def) } : drawingsOf(req.source, bars, where, supply) }
   } catch (err) {
     return { ok: false, skip: 'runtime-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -310,7 +320,8 @@ export function suppliedAnswer(req, out) {
     if (full.skip) return { ok: false, skip: `supplied:${full.skip}`, why: full.why }
     // ⭐⭐ (2026-12-11, gallery market-direction-ftd) the supplied run keeps a Pine script's drawing facts, as a chart-only
     // run does (`answer`): the chart door's "is not drawn" disclosures were never read on a data-fed build
-    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where, supplyOf(req)) : undefined
+    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where, supplyOf(req))
+      : formulaDrawings(req, bars, where).drawings
     return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys,
       ...(drawings !== undefined ? { drawings } : {}) }
   } catch {
@@ -331,7 +342,17 @@ function withheldOnSkip(req, out) {
   }
 }
 
-/** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`. Never throws. */
+/** (2026-12-12) What a FORMULA's own table, labels or boxes leave on the chart, `{ops, live}` as a Pine script's facts say
+ *  it, so the self-check's line names the table instead of "0 lines plot". `{}` for a build with no drawing program. A fact
+ *  for the words only: no finding reads it. */
+function formulaDrawings(req, bars, where) {
+  const built = definitionOf(req, where)
+  const def = built && built.definition
+  const ops = def && def.objects && Array.isArray(def.objects.ops) ? def.objects.ops.length : 0
+  return ops > 0 ? { drawings: { ops, ...liveOf(def, bars, where, supplyOf(req)) } } : {}
+}
+
+/** `doorVerifyEntry.answer`, and for a Pine script or a formula it computed, its `drawings`. Never throws. */
 export function answer(req) {
   if (req && req.lane === 'pine' && req.runtimePermitted === true) {
     latchRuntimePanePermission({ pine_runtime_pane_enabled: true })
@@ -353,9 +374,10 @@ export function answer(req) {
   }
   if (out && out.ok === false) return withheldOnSkip(req, out)
   try {
-    if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
+    if (!out || out.ok !== true || !req || (req.lane !== 'pine' && req.lane !== 'formula')) return out
     const bars = Array.isArray(req.bars) ? req.bars : []
     const where = whereOf(req)
+    if (req.lane === 'formula') return { ...out, ...formulaDrawings(req, bars, where) }
     const drawings = drawingsOf(req.source, bars, where)
     const max = Number.isInteger(req.placed) && req.placed > 0 ? Math.min(req.placed, 1000) : 0
     if (max && drawings && drawings.ops > 0) {

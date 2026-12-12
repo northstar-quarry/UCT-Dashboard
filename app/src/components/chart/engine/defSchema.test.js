@@ -825,8 +825,9 @@ describe('SUBSTITUTABLE_PLOT_FIELDS is what actually substitutes', () => {
   it('names exactly the fields v1 resolves', () => {
     // ⭐ `colorUp`/`colorDown` joined 2026-11-05 (UCT RS Phase 1, unit 5) — spec
     // §3.1 carries the same six, and `__tests__/colorUpDownSubstitution.test.js`
-    // drives the pair through the schema, the resolver and the binder.
-    expect([...SUBSTITUTABLE_PLOT_FIELDS]).toEqual(['color', 'width', 'levels', 'lineStyle', 'colorUp', 'colorDown'])
+    // drives the pair through the schema, the resolver and the binder. `colorPalette` joined 2026-12-12, per element
+    // as `levels` is (`builder/authoring/settingsLint.test.js`).
+    expect([...SUBSTITUTABLE_PLOT_FIELDS]).toEqual(['color', 'width', 'levels', 'lineStyle', 'colorUp', 'colorDown', 'colorPalette'])
   })
 
   it('every NAMED field resolves a $ref to the input default', () => {

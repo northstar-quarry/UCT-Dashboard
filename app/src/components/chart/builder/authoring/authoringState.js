@@ -16,6 +16,7 @@ import { applyPatch, EMPTY_REQUESTS } from './applyPatch'
 import { defaultIntentFor } from '../authoringIntent'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { readback } from './readback'
+import { withDoorTexts } from './labelFollows'
 import { stableJson } from './model'
 import { withoutNewLineMarkers } from '../../engine/lineIdentity'
 
@@ -49,6 +50,9 @@ export function newAuthoringState({ lineage = null } = {}) {
     assumptions: [],
     questions: [],
     history: [],
+    // ⭐ (2026-12-12) the labels, names and fixed texts the door wrote in this conversation, less the member's own words: only
+    // these follow an edit by themselves (`labelFollows.js`). Empty for an indicator opened from the store.
+    doorTexts: [],
     source: { kind: 'conversation', replacedForeign: {} },
   })
 }
@@ -83,13 +87,16 @@ function carryAssumptions(prev, changes, fresh, revision) {
 }
 
 /**
+ * `ctx.doorWords`: the member's message when the ASSISTANT wrote this patch (its texts are then the door's, less the names the
+ * member gave); absent for a change the member made by hand.
+ *
  * Apply one model turn. A refused patch returns the SAME state object.
  * @returns {{state, result, readback}}
  */
 export function applyTurn(state, patch, ctx = {}) {
   const result = applyPatch(state.working, patch, {
     revision: state.revision, intent: state.intent, requests: state.requests,
-    gateCtx: ctx.gateCtx, defId: ctx.defId, memberWords: ctx.memberWords,
+    gateCtx: ctx.gateCtx, defId: ctx.defId, memberWords: ctx.memberWords, doorTexts: state.doorTexts,
     // ⭐ LINE IDENTITY — an output added while editing a STORED definition is marked
     // a new line (`applyPatch` add_output); a create has no stored lines to inherit.
     editingStored: !!state.defId && Number.isInteger(state.baseVersion),
@@ -113,6 +120,7 @@ export function applyTurn(state, patch, ctx = {}) {
     assumptions: carryAssumptions(state.assumptions, result.changes, result.assumptions, revision),
     questions: [],
     history: [...state.history, snapshot].slice(-HISTORY_MAX),
+    doorTexts: withDoorTexts([...(state.doorTexts || []), ...(result.followedTexts || [])], typeof ctx.doorWords === 'string' ? patch : null, ctx.doorWords),
     source: {
       ...state.source,
       replacedForeign: { ...state.source.replacedForeign, ...(result.replacedForeign || {}) },

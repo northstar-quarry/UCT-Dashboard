@@ -14,7 +14,7 @@ THE CHECKS (each its own function, each with a rail and a mutant in ``tests/test
 * ``check_plots``     every visible line plots a value, and not one constant value unless the ask names a flat line.
 * ``check_events``    a signal the ask or the build implies fires at least once, and not on (nearly) every bar.
 * ``check_levels``    every horizontal level sits within its pane's series range.
-* ``check_scale``     a price-pane line sits at price; own-pane lines share one scale (the lane's ``mixed_scale_hint``).
+* ``check_scale``     a price-pane line sits at price; an own pane's lines are ``check_one_scale``'s (advice).
 * ``check_lookahead`` the run on the bars minus the newest ``LOOKAHEAD_CUT`` gives the same values on every shared bar.
 * ``check_drawings``  (Pine lane, 2026-12-09) the chart draws the labels, lines, boxes and tables the script makes: the
   engine's own drawing-loss note, or a drawing program that leaves nothing on these bars, is a finding. Its repair names
@@ -98,6 +98,9 @@ PRICE_BAND_SHARE = 0.5
 LEVEL_SLACK = 0.5
 #: ...and an own-pane line this large prints its raw digits on the axis (volume-023: 22297738.50); it reads in K / M / B
 RAW_DIGITS_AT = 1e5
+#: two lines of one own pane this many times apart: the smaller one reads as flat (Deepvue IM177 drew a trade count beside
+#: a profit factor of about 1)
+MIXED_SCALE_RATIO = 10.0
 #: ⭐⭐ (2026-12-11, lane V) A LEVEL is a line whose value changes on at most this share of its bars (a flat or stepped
 #: price level: an opening-range high, a 52-week high, a pivot). A level at price size that sits off the bars in view is
 #: a CORRECT value the member cannot see (the price axis fits the candles: "Scale price chart only", ON by the owner's
@@ -321,10 +324,28 @@ def runtime_refusal(skip: Any) -> bool:
             and not skip.startswith(RUNTIME_NOT_A_REFUSAL))
 
 
+#: ⭐⭐ (2026-12-12, the shipping model on 5- and 15-minute charts: 28 Pine builds, 19 refused for this) the refusal of a script that
+#: runs bar by bar where the chart's bars do not reach the symbol's first day, as no intraday chart's do
+HISTORY_START = "runtime:runtime:history-start"
+#: a Pine read of the daily timeframe on a chart that is not daily: what depends on it is withheld (3 of the same 28 came back
+#: as "I couldn't test this one")
+PINE_OTHER_TIMEFRAME = "request:other-timeframe"
+#: a formula's read of a timeframe that is not above the chart's own (the weekly MACD on a weekly chart: refused, unsaid)
+FORMULA_TIMEFRAME = "interpret:timeframe"
+#: what the member is told of each, in place of the engine's own words
+REFUSED_SAYS = {
+    HISTORY_START: ("the chart can't draw this script yet: it carries values from bar to bar since the symbol's first day, and "
+                    "this chart's bars don't reach back that far"),
+    PINE_OTHER_TIMEFRAME: ("the chart does not draw what this script takes from the daily timeframe: a Pine script here reads "
+                           "daily values on a daily chart only"),
+    FORMULA_TIMEFRAME: "the chart refuses to draw it: it reads a timeframe that is not above this chart's own",
+}
+
+
 def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `chart-refuses` (the chart door's own refusal, ``guard`` / ``why``)."""
     why = str(why or "").strip().rstrip(".")[:240]
-    v.findings = [Finding("chart-refuses", guard, "the chart refuses to draw it"
+    v.findings = [Finding("chart-refuses", guard, REFUSED_SAYS.get(guard) or "the chart refuses to draw it"
                           + (f": {why}" if why else f" ({guard})"))]
     v.ran = True
     v.seconds = round(time.monotonic() - started, 4)
@@ -642,31 +663,39 @@ def _size(vals: Sequence[float]) -> float:
     return mags[min(len(mags) - 1, int(0.9 * len(mags)))] if mags else 0.0
 
 
-def check_units(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
-    """⭐⭐ (2026-12-11, lane V, dev set A: event_memory-017 a bar count (57..216) beside a percent (4..40), wild-003 a print
-    count beside two ratios) In ONE own pane: two drawn lines whose names say DIFFERENT UNITS share one scale they cannot
-    both be read on (`scale-mixed`). ⛔ ADVICE SINCE 2026-12-12 (`run_advice`, coordinator), never a repair: which lines
-    share a pane is the member's choice, and a name is weak evidence; silent when they asked for one pane
-    (`Intent.one_pane`). ⛔ Sizes far apart are NOT this check's:
-    that is `check_scale`'s `mixed-scale` (`script_js_conversation.MIXED_SCALE_RATIO`), one authority, never restated
-    here. A count and a percent only 5x apart pass that one, which is why the unit has its own check. The price pane is
-    `check_scale`'s."""
+def check_one_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-12, lanes V and G) THE ONE CHECK OF LINES SHARING A PANE'S SCALE, ADVICE ONLY (`run_advice`): in one
+    own pane, the largest and the smallest drawn line ``MIXED_SCALE_RATIO`` or more apart by their largest size on the
+    chart's own bars, or two lines whose names say different units (event_memory-017's bar count beside a percent, only
+    5x apart). It replaces three: the formula lane's `envelope:mixed-scale` gate (sizes on probe bars), this module's
+    own-pane finding with the JavaScript lane's `[js:scale]` repair, and `scale-mixed` by name.
+    ⛔ NEVER A REPAIR. On the Opus 5.5 canary every repair made things worse: of 6 (all multi_part-008), 4 hid the line the
+    member asked for and 2 multiplied its values. Silent when the member asked for one pane (`Intent.one_pane`). The
+    price pane's scale is `check_scale`'s."""
     if not isinstance(meta, Mapping) or meta.get("pane") == "price":
         return []
     drawn = []
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
             continue
-        vals = _finite(columns.get(key))
-        if len(vals) >= 10:
-            drawn.append((key, spec, unit_of(spec.get("label"))))
-    for i, (ka, sa, ua) in enumerate(drawn):
-        for kb, sb, ub in drawn[i + 1:]:
+        size = max((abs(x) for x in _finite(columns.get(key))), default=0)
+        if len(_finite(columns.get(key))) >= 10 and size > 0:
+            drawn.append((size, key, spec))
+    if len(drawn) < 2:
+        return []
+    drawn.sort(key=lambda d: d[0])
+    (small, sk, ss), (big, _bk, bs) = drawn[0], drawn[-1]
+    if big / small >= MIXED_SCALE_RATIO:
+        return [Finding("mixed-scale", sk,
+                        f"`{_label(sk, ss)}` (up to {small:.3g}) shares a pane with `{_label(_bk, bs)}` (up to {big:.3g}), "
+                        "so it looks almost flat there; it can have a pane of its own if you ask")]
+    units = [(unit_of(spec.get("label")), key, spec) for _size_, key, spec in drawn]
+    for i, (ua, ka, sa) in enumerate(units):
+        for ub, kb, sb in units[i + 1:]:
             if ua is not None and ub is not None and ua != ub:
-                return [Finding("scale-mixed", kb,
-                                f"`{_label(ka, sa)}` and `{_label(kb, sb)}` share one scale in the same pane but one is a "
-                                f"{ua} and the other a {ub}, so one may be hard to read; the one in the other unit can have "
-                                "its own pane (ask for it)")]
+                return [Finding("mixed-scale", kb,
+                                f"`{_label(ka, sa)}` (a {ua}) and `{_label(kb, sb)}` (a {ub}) share one scale in the same "
+                                "pane, so one may be hard to read; either can have a pane of its own if you ask")]
     return []
 
 
@@ -800,9 +829,7 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
                                    f"`{_label(key, spec)}` runs {min(vals):.4g} to {max(vals):.4g} on the price pane "
                                    f"while price runs {low:.4g} to {high:.4g}"))
         return out
-    from api.services import script_js_conversation as sjs
-    hint = sjs.mixed_scale_hint(meta, columns)
-    return [Finding("mixed-scale", "", hint)] if hint else []
+    return []                                                # (an own pane's scale: `check_one_scale`, advice)
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -814,8 +841,11 @@ def _same(a: Any, b: Any) -> bool:
 
 
 def check_lookahead(meta: Mapping[str, Any], full: Mapping[str, Any], prefix: Mapping[str, Any]) -> List[Finding]:
-    """Every value the run on the shorter history gave must be the value the full run gave on that bar."""
-    out = []
+    """Every value the run on the shorter history gave must be the value the full run gave on that bar. ⭐ (2026-12-12) A
+    hidden output (a colour helper, a table's value) is said only when nothing drawn changes its past: it repeated the
+    drawn line's own finding (state_machine-017's `state colour rule` beside its `Swing state`)."""
+    drawn: List[Finding] = []
+    hidden: List[Finding] = []
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES + EVENT_TYPES:
             continue
@@ -823,11 +853,12 @@ def check_lookahead(meta: Mapping[str, Any], full: Mapping[str, Any], prefix: Ma
         long_ = list(full.get(key) or [])[:len(short)]
         for i, (a, b) in enumerate(zip(short, long_)):
             if not _same(a, b):
-                out.append(Finding("lookahead", key,
-                                   f"`{_label(key, spec)}` changes its past values when newer bars arrive "
-                                   f"(look-ahead: bar {i} reads {b!r} with the newer bars and {a!r} without them)"))
+                (hidden if spec.get("hidden") else drawn).append(
+                    Finding("lookahead", key, f"`{_label(key, spec)}` changes its past values when newer bars arrive "
+                                              f"(look-ahead: bar {i} reads {b!r} with the newer bars and {a!r} without "
+                                              "them)"))
                 break
-    return out
+    return drawn or hidden
 
 
 #: the Pine calls that make a drawing, by family (a ``//`` comment is not read)
@@ -965,7 +996,11 @@ def pine_cannot_draw(tags: Any) -> bool:
     """(2026-12-11) Do these finding tags say the chart's Pine lanes cannot draw the build whatever the rewrite (a paint
     withheld, a Pine form refused: `pine:state` for a market-state machine)? The door then hands it to the JavaScript
     lane, and the Pine lane spends no repair on it. A budget refusal is a rewrite's to fix and is not one."""
-    return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:") for t in (tags or []))
+    # ⭐⭐ (2026-12-12, coordinator ruling on REPAIR-B) nor for a script refused for its history, or for a daily read off a daily
+    # chart: 17 repairs, none drawn, and a plain session total came back as eight nested formulas. The member's first
+    # script stands and the turn's time is the JavaScript lane's.
+    return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:")
+               or t in (f"chart-refuses:{HISTORY_START}", f"chart-refuses:{PINE_OTHER_TIMEFRAME}") for t in (tags or []))
 
 
 #: ⭐⭐ (2026-12-11) the findings that say the member's chart does not draw the build, or a part of it, as written: the
@@ -1038,32 +1073,6 @@ STATE_STUCK_SHARE = 0.9
 STATE_STUCK_MIN_BARS = 100
 #: the state colours a JavaScript build paints bar by bar (packed colour words in the run's columns)
 STATE_COLOUR_TYPES = ("background", "barcolor")
-#: ⭐⭐ (2026-12-11, 600 set A state_machine-004, fix lane G) ...or ONE UNBROKEN RUN in one state over at least this share of
-#: its bars: "Extended" with no exit held 1,322 of 1,499 AAPL bars (88%, under the share above) in a single run. The
-#: set's passing state machines' longest runs stay well under it; a balanced 300/400 split is 57%.
-STATE_LONGEST_RUN_SHARE = 0.6
-#: ...and a STATE CODE is a state too: a line or value of whole numbers with at most this many values (a Pine stage
-#: machine plots its stage number, state_machine-001 / style_heavy-005), not only a colour
-STATE_CODE_MAX_VALUES = 8
-
-
-def _state_code(vals: Sequence[float]) -> bool:
-    """Do these values read as a state code: whole numbers, at most `STATE_CODE_MAX_VALUES` of them?"""
-    head = vals[:2000]
-    return bool(head) and all(abs(v - round(v)) < 1e-9 for v in head) and len({round(v) for v in head}) <= STATE_CODE_MAX_VALUES
-
-
-def _longest_run(col: Any) -> int:
-    """The longest run of one value over the defined bars of ``col`` (an undefined bar neither breaks nor counts)."""
-    best = run = 0
-    prev = None
-    for v in col or []:
-        if not (isinstance(v, (int, float)) and math.isfinite(v)):
-            continue
-        run = run + 1 if prev is not None and v == prev else 1
-        prev = v
-        best = max(best, run)
-    return best
 
 
 def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
@@ -1071,17 +1080,19 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     build painted red on 715 of 735 coloured bars: the distribution days of the earlier decline stayed in its 25-bar
     window, so each follow-through turned red on the next bar and red then held through whole uptrends. For an ask that
     describes states following one another, a state colour with two or more colours on one of them for nearly every
-    coloured bar is a finding (the stage-scoped counter repair: `door_build_rules.STAGE_COUNTER_RULE`)."""
+    coloured bar is a finding (the stage-scoped counter repair: `door_build_rules.STAGE_COUNTER_RULE`). Judged on the
+    chart's longer history only (`with_long_states`): one year can be mostly warm-up. (2026-12-12) The 60% unbroken run
+    and the plotted state code of #4945 are gone: they found nothing in 130 Opus 5.5 runs."""
     if not intent.states:
         return []
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
-        kind = spec.get("type", "line")
-        coloured = _finite(columns.get(key))
-        if len(coloured) < STATE_STUCK_MIN_BARS:
+        if spec.get("type") not in STATE_COLOUR_TYPES or spec.get("hidden"):
             continue
-        if not (kind in STATE_COLOUR_TYPES and not spec.get("hidden")
-                or kind in LINE_TYPES and _state_code(coloured)):
+        # 0 is "nothing painted" on that bar (a formula's paint, `doorVerifyEntry.js`), never a state: a highlight that
+        # is rarely on would read as stuck in it (state_machine-020's "Coiling", off on 1,493 of 1,499 bars)
+        coloured = [v for v in _finite(columns.get(key)) if v]
+        if len(coloured) < STATE_STUCK_MIN_BARS:
             continue
         counts: Dict[float, int] = {}
         for v in coloured:
@@ -1093,10 +1104,6 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
             out.append(Finding("state-stuck", key,
                                f"`{_label(key, spec)}` shows one state on {top} of its {len(coloured)} coloured bars, so "
                                f"once entered it almost never leaves"))
-        elif (run := _longest_run(columns.get(key))) >= STATE_LONGEST_RUN_SHARE * len(coloured):
-            out.append(Finding("state-stuck", key,
-                               f"`{_label(key, spec)}` stays in one state for {run} bars in a row of its {len(coloured)}, "
-                               f"so once entered it never leaves"))
     return out
 
 
@@ -1107,7 +1114,7 @@ def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Inte
     text length, size, side, colour), never a value, a condition or which bars are marked."""
     return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)
             + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns)
-            + ([] if intent.one_pane else check_units(meta, columns)))
+            + ([] if intent.one_pane else check_one_scale(meta, columns)))
 
 
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
@@ -1128,8 +1135,24 @@ def _where(facts: Mapping[str, Any]) -> str:
     return f"{facts['bars']} {facts['sym']} {tf_word(facts['tf'])} bars"
 
 
-def verified_line(facts: Mapping[str, Any]) -> str:
-    """The factual line of a clean run: counts and dates from the run only."""
+def drawn_words(drawings: Any) -> str:
+    """What the run left on the chart beside its plots, from the engine's own drawing facts, or "" when there are none or
+    they are not known. Pine gives ``live``, a count by family; JavaScript a total ``count`` and the names in ``kinds``,
+    so a number is said there only when all of them are one kind."""
+    facts = drawings if isinstance(drawings, Mapping) else {}
+    counts, kinds, total = facts.get("live"), facts.get("kinds"), facts.get("count")
+    if not isinstance(counts, Mapping):
+        if not isinstance(kinds, (list, tuple)) or not isinstance(total, int) or total < 1:
+            return ""
+        counts = {k: (total if len(kinds) == 1 else None) for k in kinds}
+    said = [words if counts[family] is None else f"{counts[family]} {family if counts[family] == 1 else words}"
+            for family, words in _FAMILY_WORDS.items() if family in counts and counts[family] != 0]
+    return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
+
+
+def verified_line(facts: Mapping[str, Any], drawings: Any = None) -> str:
+    """The factual line of a clean run: counts and dates from the run only. (2026-12-12, canary BASE: 5 replies) a build
+    with no line to plot is told by what it draws, never as "0 lines plot with values", which reads as a fault."""
     events = facts.get("events") or []
     if events:
         parts = []
@@ -1140,8 +1163,13 @@ def verified_line(facts: Mapping[str, Any]) -> str:
         if parts:
             return f"Checked on {_where(facts)}: " + "; ".join(parts) + "."
     lines = facts.get("lines") or 0
-    plotted = f"{lines} line plots" if lines == 1 else f"{lines} lines plot"
     tail = " and no look-ahead" if facts.get("lookahead_checked") else ""
+    if not lines:
+        drawn = drawn_words(drawings)
+        if drawn:
+            return f"Checked on {_where(facts)}: it draws {drawn}{', with no look-ahead' if tail else ''}."
+        return f"Checked on {_where(facts)}: it runs with no error{tail}."
+    plotted = f"{lines} line plots" if lines == 1 else f"{lines} lines plot"
     return f"Checked on {_where(facts)}: {plotted} with values{tail}."
 
 
@@ -1254,7 +1282,7 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict.findings:
         return off_line(verdict.facts, verdict.findings)
     offer = advice_line(verdict)
-    return verified_line(verdict.facts) + (f" {offer}" if offer else "")
+    return verified_line(verdict.facts, (verdict.record or {}).get("drawings")) + (f" {offer}" if offer else "")
 
 
 # ------------------------------------------------------------------------------------------------------------- bars
@@ -1615,6 +1643,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 v.findings, v.ran, v.skipped = found, True, f"engine:{answer.get('skip')}"
                 v.seconds = round(time.monotonic() - started, 4)
                 return v
+        if (answer or {}).get("skip") == {"pine": PINE_OTHER_TIMEFRAME, "formula": FORMULA_TIMEFRAME}.get(lane):
+            return _refused(v, str(answer.get("skip")), None, started)      # the member's chart draws nothing of it: said
         if not answer or not answer.get("ok"):
             # skipped by the engine: nothing checked, nothing said to the member (the reason is counted and traced)
             return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")
