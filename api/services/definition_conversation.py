@@ -19848,8 +19848,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if scale_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
             verify_softened: List[str] = []                     # ⭐⭐ (2026-12-07) run on the chart's own bars
+            # ⭐⭐ (2026-12-12) A BUILD THE CHART REFUSES IS NO BUILD: shipping it "softened" gives the member an error in the
+            # browser, so its repair is started whenever a refused answer's would be, not only inside the hint's 45 s
+            undrawable = (soft_final and not verify_repaired and attempts < MAX_MODEL_CALLS and refused_repair_fits()
+                          and any(f.code == "chart-refuses" for f in door_self_verify.verify_formula(
+                              envelope, message, chart, view, working=working).findings))
             envelope = fail_soft(envelope, check_self_verify, message, chart, view, working,
-                                 final=soft_final or verify_repaired, softened=verify_softened)
+                                 final=(soft_final and not undrawable) or verify_repaired, softened=verify_softened)
             if verify_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
             else:
