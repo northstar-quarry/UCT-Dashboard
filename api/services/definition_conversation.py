@@ -1036,6 +1036,14 @@ _TURN_DEADLINE: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextV
 #: True when the last model call made on this thread was given the TURN's remaining time as its read bound (shorter than
 #: the client's own), set by `_call_timeout`.
 _TURN_BOUND_CALL: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_turn_bound_call", default=False)
+#: (2026-12-11) the per-call deadline in force for the next door call, and whether it (not the turn) cut the last one
+_CALL_CAP_S: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_call_cap_s", default=None)
+_CALL_CAP_FIRED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_call_cap_fired", default=False)
+
+
+def turn_ceiling_s() -> float:
+    """The turn's wall-clock ceiling, read now (a deployment or rig may set `TURN_CEILING_S`)."""
+    return float(TURN_CEILING_S)
 
 
 def turn_seconds_left() -> Optional[float]:
@@ -1204,7 +1212,23 @@ def door_create(shared: Any, **request: Any) -> Any:
     """ONE door model call, in ANY lane, in the door's CALL SHAPE (`door_call_shape`: today's forced call, or the
     `auto` prototype, which re-asks once when no tool was called). See `_door_create_once`."""
     from api.services import door_call_shape
-    return door_call_shape.create(lambda **r: _door_create_once(shared, **r), request, turn_seconds_left)
+    once = lambda **r: _door_create_once(shared, **r)        # noqa: E731
+    share = door_call_shape.deadline_share() if door_call_shape.is_auto() else 0.0
+    if not share or turn_seconds_left() is None:
+        return door_call_shape.create(once, request, turn_seconds_left)
+    # ⭐ (2026-12-11) THE PER-CALL DEADLINE (`door_call_shape.deadline_share`): this call may run `share` of the turn's
+    # ceiling; cut there with room left, ONE re-ask at effort low runs on the rest of the turn's own bound.
+    cap = _CALL_CAP_S.set(share * turn_ceiling_s())
+    try:
+        return door_call_shape.create(once, request, turn_seconds_left)
+    except Exception:
+        left = turn_seconds_left()
+        if not _CALL_CAP_FIRED.get() or left is None or left < door_call_shape.FALLBACK_MIN_LEFT_S:
+            raise
+    finally:
+        _CALL_CAP_S.reset(cap)
+    door_call_shape.STATS["deadline_fallbacks"] += 1
+    return door_call_shape.create(once, door_call_shape.fallback_request(request), turn_seconds_left)
 
 
 def _door_create_once(shared: Any, **request: Any) -> Any:
@@ -1217,6 +1241,11 @@ def _door_create_once(shared: Any, **request: Any) -> Any:
         return bounded_client(shared).messages.create(**request)
     import httpx
     wall = max(1.0, left - max(TURN_MARGIN_S, STREAM_RESERVE_S))
+    capped = _CALL_CAP_S.get()
+    capped = capped is not None and capped < wall
+    if capped:
+        wall = max(1.0, _CALL_CAP_S.get())
+    _CALL_CAP_FIRED.set(False)
     base = getattr(shared, "timeout", None)
     read = base.read if isinstance(base, httpx.Timeout) else base
     silence = float(read) if isinstance(read, (int, float)) and not isinstance(read, bool) and read > 0 else wall
@@ -1253,6 +1282,7 @@ def _door_create_once(shared: Any, **request: Any) -> Any:
         finally:
             timer.cancel()
     _TURN_BOUND_CALL.set(True)                      # the TURN's bound ended it: the turn's timeout, as unstreamed
+    _CALL_CAP_FIRED.set(capped)                     # ... or the per-call deadline, short of the turn's
     raise _turn_cut_error(cause)
 
 

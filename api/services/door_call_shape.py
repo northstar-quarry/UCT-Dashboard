@@ -53,7 +53,27 @@ THINKING = {"type": "adaptive"}
 
 #: counters (process lifetime)
 STATS: Dict[str, int] = {"auto_calls": 0, "no_tool_first": 0, "retries": 0, "no_tool_after_retry": 0, "strict": 0,
-                         "replayed": 0}
+                         "replayed": 0, "deadline_fallbacks": 0}
+
+#: ⭐ (2026-12-11) THE PER-CALL DEADLINE: a thinking call may take at most this share of the turn's ceiling; cut there,
+#: ONE re-ask at effort `low` gets the rest of the turn (the turn's 120 s / 90 s budget itself is unchanged). The prompt is
+#: never trimmed. `DOOR_CALL_DEADLINE_SHARE`, 0 = off (the default until the canary rules on it).
+DEADLINE_ENV = "DOOR_CALL_DEADLINE_SHARE"
+FALLBACK_MIN_LEFT_S = 20.0
+FALLBACK_EFFORT = "low"
+
+
+def deadline_share() -> float:
+    try:
+        v = float(os.environ.get(DEADLINE_ENV) or 0)
+    except ValueError:
+        return 0.0
+    return v if 0.2 <= v < 1.0 else 0.0
+
+
+def fallback_request(request: Dict[str, Any]) -> Dict[str, Any]:
+    """The re-ask after a call ran out its deadline: the same request at effort low."""
+    return {**request, "output_config": {**(request.get("output_config") or {}), "effort": FALLBACK_EFFORT}}
 
 
 # ------------------------------------------------------------------------------------------------ shape

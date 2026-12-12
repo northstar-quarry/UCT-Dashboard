@@ -167,3 +167,43 @@ def test_opus_5_5_is_compatible_under_auto_and_refused_when_forced(monkeypatch):
     assert ftc.ASSISTANT not in ftc.incompatible() and not dc.forced_tool_choice_unsupported()
     monkeypatch.setenv(shape.SHAPE_ENV, "forced")
     assert ftc.ASSISTANT in ftc.incompatible() and dc.forced_tool_choice_unsupported()
+
+
+def test_the_per_call_deadline_falls_back_once_at_low_effort(auto, monkeypatch):
+    from api.services import definition_conversation as dconv
+    monkeypatch.setenv(shape.DEADLINE_ENV, "0.5")
+    monkeypatch.setattr(dconv, "turn_seconds_left", lambda: 60.0)
+    sent, caps = [], []
+
+    def once(shared, **r):
+        sent.append(r)
+        caps.append(dconv._CALL_CAP_S.get())
+        if len(sent) == 1:
+            dconv._CALL_CAP_FIRED.set(True)
+            raise TimeoutError("cut at the call's deadline")
+        return tool_msg()
+
+    monkeypatch.setattr(dconv, "_door_create_once", once)
+    m = dconv.door_create(object(), **request())
+    assert shape.called(m, "emit_x") and len(sent) == 2
+    assert caps[0] == 0.5 * dconv.TURN_CEILING_S and caps[1] is None          # the re-ask runs on the turn's bound
+    assert sent[1]["output_config"]["effort"] == "low" and shape.STATS["deadline_fallbacks"] == 1
+
+
+def test_the_turns_own_cut_is_not_re_asked(auto, monkeypatch):
+    from api.services import definition_conversation as dconv
+    monkeypatch.setenv(shape.DEADLINE_ENV, "0.5")
+    monkeypatch.setattr(dconv, "turn_seconds_left", lambda: 60.0)
+
+    def once(shared, **r):
+        dconv._CALL_CAP_FIRED.set(False)
+        raise TimeoutError("the turn's bound")
+
+    monkeypatch.setattr(dconv, "_door_create_once", once)
+    with pytest.raises(TimeoutError):
+        dconv.door_create(object(), **request())
+
+
+def test_the_deadline_is_off_by_default(monkeypatch):
+    monkeypatch.delenv(shape.DEADLINE_ENV, raising=False)
+    assert shape.deadline_share() == 0.0
