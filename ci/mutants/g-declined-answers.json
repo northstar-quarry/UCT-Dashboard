@@ -1,0 +1,15 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, gate audit) a declined request gets its answer in every lane.",
+ "mutants": [
+  {
+   "id": "DL-1",
+   "mutant": "a declined Pine request reads a variable nothing sets",
+   "file": "api/services/script_conversation.py",
+   "from": "    named_pine_repaired = False     # (2026-12-11) the one repair a declined Pine build the member named may cost\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_declined_in_every_lane.py -q -p no:cacheprovider -k \"test_PINE\"",
+   "expectRed": "test_PINE"
+  }
+ ]
+}

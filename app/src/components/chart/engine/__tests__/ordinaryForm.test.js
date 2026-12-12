@@ -195,6 +195,21 @@ describe('the saved document on a 5-minute chart', () => {
     expect(ordinaryFormOf(saved, {})).toBe(null)
     expect(builds).toEqual([])
   })
+  it('a copy the member renamed is drawn too, its one untitled plot under the new name', async () => {
+    const source = OPENING_RANGE.replace('plot(orh, "High")\nplot(orl, "Low")', 'plot(orh - orl)')
+    const { installed } = registry.installUserDefinitions([memberPaneDefinition({ source, id: 'u_ren', name: 'My range' }).definition])
+    try {
+      const doc = installed[0]
+      expect([doc.compute.kind, doc.plots[0].label], 'CONTROL: labelled by its name').toEqual(['runtime', 'My range'])
+      const view = registryForChart(registry, INTRADAY)
+      view.computeFor(doc, BARS, {}, INTRADAY)
+      ordinaryFormOf(doc, {})
+      await settle()
+      const form = view.getDefinition('u_ren')
+      expect([form.compute.kind, form.meta.name, form.meta.shortName, form.plots[0].label])
+        .toEqual(['ast', 'My range', doc.meta.shortName, 'My range'])
+    } finally { registry.uninstallUserDefinition('u_ren') }
+  })
   it('two scripts are built one after the other, each once', async () => {
     let running = 0
     let most = 0

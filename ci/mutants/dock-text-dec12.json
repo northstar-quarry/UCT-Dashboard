@@ -105,7 +105,7 @@
    "id": "DT-12",
    "mutant": "a checked script is called not run",
    "file": "app/src/components/chart/builder/studio/dockText.js",
-   "from": "head === NOT_RUN_HEADLINE && UCT_RAN_IT.test(t.said || '') ? ''",
+   "from": "head === NOT_RUN_HEADLINE && uctRanIt(t) ? ''",
    "to": "false ? ''",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
    "expectRed": "a script UCT checked on bars is never also \"not run on a chart yet\" (strategy-008)"

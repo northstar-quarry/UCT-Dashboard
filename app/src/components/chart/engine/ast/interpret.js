@@ -3051,19 +3051,19 @@ function elementwise2(a, b, f) {
  *  function, which is why the runtime test asserts the two spellings differ. */
 const CROSS_OVER_FIRED = (an, bn, ap, bp) => an > bn && ap <= bp
 const CROSS_UNDER_FIRED = (an, bn, ap, bp) => an < bn && ap >= bp
-/** ⭐ `ta.cross` IS THE OR OF THE TWO, AND THAT IS `pine.js`'S OWN RULE — it
- *  rewrites `cross(a, b)` to `crossOver(a, b) || crossUnder(a, b)`, so this
- *  composes the same two predicates rather than inventing a third.
- *
- *  ⛔ THE NaN AGREEMENT WAS MEASURED, NOT ASSUMED. The worry was that the
- *  columnar path builds its answer with `||` over two NaN warm-ups while a
- *  carried step propagates NaN directly — two different rules reaching one
- *  name. Measured: `BINARY['||'](NaN, NaN)` is NaN, and `ta.cross` over pure
- *  arguments answers `[na, na, na, 0, 1, 0]` on this fixture, the same warm-up
- *  shape `ta.crossover` gives. The two agree, so the carried form is exact
- *  parity rather than a near-miss. */
-const CROSS_ANY_FIRED = (an, bn, ap, bp) => (
-  CROSS_OVER_FIRED(an, bn, ap, bp) || CROSS_UNDER_FIRED(an, bn, ap, bp))
+/** ⭐⭐ `ta.cross` IS NOT THE OR OF THE TWO (2026-12-12). ⚰️ It was, here and in `pine.js`, and it fired when a pair left a tie on
+ *  the side it had come from. TradingView fires only when the SIDE changes, a tie keeping the last one (our probe
+ *  `vw-cross-whole`, v4 / v5 / v6, RDDT and SPY daily, 0 misses). `crossAnyStep` is the one rule: the column below drives it,
+ *  the runtime VM steps it (`CARRIED2.crossAny`), and the Python twin is `ast_interpret._crossing_any`.
+ *  The na shape is the directional pair's: `na` on a bar whose pair, or the pair before it, is not known. */
+
+function crossingAny(a, b) {
+  const st = new Float64Array(CROSS_ANY_CELLS())
+  crossAnyInit(st, 0)
+  const out = nan(a.length)
+  for (let i = 0; i < a.length; i += 1) out[i] = crossAnyStep(st, 0, a[i], b[i])
+  return out
+}
 
 function crossing(a, b, fired) {
   const out = nan(a.length)
@@ -3937,6 +3937,21 @@ const crossStep = (fired) => (st, off, a, b) => {
   return fired(a, b, ap, bp) ? 1 : 0
 }
 
+/** `ta.cross`, a bar at a time: the directional pair's state and, third, the side last held (1 above, -1 below, 0 none yet). */
+const CROSS_ANY_CELLS = () => 3
+function crossAnyInit(st, off) { st[off] = NaN; st[off + 1] = NaN; st[off + 2] = 0 }
+function crossAnyStep(st, off, a, b) {
+  const ap = st[off]
+  const bp = st[off + 1]
+  const held = st[off + 2]
+  st[off] = a
+  st[off + 1] = b
+  const side = a > b ? 1 : a < b ? -1 : 0
+  if (side !== 0) st[off + 2] = side
+  if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(ap) || Number.isNaN(bp)) return NaN
+  return side !== 0 && held === -side ? 1 : 0
+}
+
 /** ⭐⭐ ENGINE 57 — `stochPine(close, high, low, n)` — Pine's `ta.stoch`, a bar at a time: the
  *  columnar `stochPineScan` (`FN.stochPine`) stepped. Rings of the last `n` FINITE highs and
  *  lows (a non-finite value is skipped, never stored), how many each holds, the bars seen (the
@@ -4101,7 +4116,7 @@ export const CARRIED2 = Object.freeze({
   // the table. The same arrangement `CARRIED`'s `alpha` argument already has.
   crossOver: { cells: CROSS_CELLS, init: crossInit, step: crossStep(CROSS_OVER_FIRED) },
   crossUnder: { cells: CROSS_CELLS, init: crossInit, step: crossStep(CROSS_UNDER_FIRED) },
-  crossAny: { cells: CROSS_CELLS, init: crossInit, step: crossStep(CROSS_ANY_FIRED) },
+  crossAny: { cells: CROSS_ANY_CELLS, init: crossAnyInit, step: crossAnyStep },
   // ⭐⭐ W4 T10 — THREE-INPUT MEMBERS (`inputs: 3`): the VM pops a third value
   // and hands it to `step` as its sixth argument. The step reads
   // `(st, off, first, second, n, third)`, the order the front end pushes them.
@@ -4343,6 +4358,7 @@ export const FN = Object.freeze({
   tieNewest: (series) => series,
   crossOver: (a, b) => crossing(a, b, CROSS_OVER_FIRED),
   crossUnder: (a, b) => crossing(a, b, CROSS_UNDER_FIRED),
+  crossAny: (a, b) => crossingAny(a, b),
 
   // ── the indicators, bound to the chart's own maths ──────────────────────
   //
@@ -7857,8 +7873,10 @@ export function historyReadMask(tree, bars, inputs, budget, scalars, opts) {
   return any ? mask : null
 }
 
-/** Does this subtree read a recurrence's own binding (`self`)? Such a tree has
- *  no column outside the recurrence that runs it. Iterative, like every walk here. */
+/** Does this subtree read a recurrence's own binding (`self`) that a recurrence OUTSIDE it runs? Such a tree has
+ *  no column outside that recurrence. Iterative, like every walk here.
+ *  ⭐⭐ (2026-12-12) A whole `accum(…)` inside it runs its own `self`, and is a column like any other. ⚰️ That `self` was read as
+ *  this tree's: `cumSince(1, close <= accum(…))` ("days since the recovery") was withheld on every bar, its condition known. */
 function readsRecurrenceBinding(tree) {
   const stack = [tree]
   const seen = new Set()
@@ -7867,7 +7885,8 @@ function readsRecurrenceBinding(tree) {
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
     if (node.type === 'series' && RECURRENCE_BINDINGS.includes(node.name)) return true
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push(a)
+    const bodies = bodyArgsOf(node)
+    if (Array.isArray(node.args)) node.args.forEach((a, k) => { if (!bodies.has(k)) stack.push(a) })
   }
   return false
 }
@@ -8470,6 +8489,10 @@ function firstAnchorBar(anchor, n, from = 0) {
 }
 /** Table functions that carry state with no end (a value read once moves every later answer):
  *  a withheld bar under one withholds every later bar, whatever the declared lookback. */
+/** ⭐⭐ (2026-12-12, canary stats_table-008) The running highs and lows SERVED AS "so far, on the loaded bars" (`cummax(high)`, with
+ *  its note): they skip what is not known, so the bars before a source's first known one leave them where they are over any
+ *  source that starts on this chart. "The longest wait so far" (`cummax(cumSince(1, newhigh) - 1)`) was withheld whole. */
+const SO_FAR_CALLS = new Set(['cummax', 'cummin'])
 const WITNESS_CARRIED_CALLS = new Set(['ema', 'rma', 'rsi', 'atr', 'atrPine', 'adx', 'plusDI', 'minusDI', 'macd'])
 /** ⭐⭐ (2026-12-12) The values counted from the last time an event happened (`cumSince`, and its highest / lowest twins). */
 const SINCE_CALLS = new Set(ANCHOR_RESET_CALLS.filter((name) => /Since$/.test(name)))
@@ -8522,22 +8545,23 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   // `series`-lookback call, a recurrence), where a left-edge flag reaches every later bar too
   // `hard`: `forever` for some reason other than standing in an anchored call's source; `resets`: those calls, outermost
   // first, each with the source argument it was reached through
-  const stack = [[tree, false, false, false, false, []]]
+  const stack = [[tree, false, false, false, false, [], false]]
   const seen = new Set()
   while (stack.length) {
-    const [node, nested, unbounded, forever, hard, resets] = stack.pop()
+    const [node, nested, unbounded, forever, hard, resets, kept] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
-    if (node.type === 'call' && own(BUILTIN_WITNESS_CODES, node.name)) found.push({ node, nested, unbounded, forever, hard, resets })
+    if (node.type === 'call' && own(BUILTIN_WITNESS_CODES, node.name)) found.push({ node, nested, unbounded, forever, hard, resets, kept })
     const into = nested || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === LTF
     const spec = node.type === 'call' && own(TABLE.functions, node.name) ? TABLE.functions[node.name] : null
     const keeps = !!(spec && (spec.lookback === SERIES_LOOKBACK || isStatefulCall(node)))
       && !WITNESS_CARRIED_CALLS.has(node.name)
+    const soFar = node.type === 'call' && SO_FAR_CALLS.has(node.name)
     const open = unbounded || keeps || !!(spec && WITNESS_CARRIED_CALLS.has(node.name))
     const resetting = node.type === 'call' && ANCHOR_RESET_CALLS.includes(node.name)
     if (Array.isArray(node.args)) node.args.forEach((a, k) => {
       const source = resetting && k !== 1          // argument 1 is the condition (`cumSince(source, condition)`)
-      stack.push([a, into, open, forever || keeps, hard || (keeps && !source), source ? [...resets, { call: node, source: a }] : resets])
+      stack.push([a, into, open, forever || keeps, hard || (keeps && !source), source ? [...resets, { call: node, source: a }] : resets, kept || (keeps && !soFar)])
     })
   }
   if (!found.length) return null
@@ -8551,7 +8575,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   let vwapBars = null
   let sinceFrom = null      // the first bar every "since" value here has counted from, or null when none waits
   let otherAnchored = false // an anchored VWAP waits here too, or a read whose reason is not the wait: the table's sentence stands
-  for (const { node, nested, unbounded, forever, hard, resets } of found) {
+  for (const { node, nested, unbounded, forever, hard, resets, kept } of found) {
     const args = node.args || []
     let carried = forever
     let outermost = node
@@ -8579,6 +8603,8 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
         }
         carried = false
       }
+      // `kept`: `forever` for a reason other than a "so far" high or low, which the bars before the first anchor never move
+      if (!kept && first < n) carried = false
       codeAt = (i) => (i < first ? VWAP_BEFORE_FIRST_ANCHOR : null)
       if (first > 0 && SINCE_CALLS.has(node.name) && !nested && !readsRecurrenceBinding(node)) sinceFrom = Math.max(sinceFrom ?? 0, first)
       else if (first > 0) otherAnchored = true
@@ -9367,7 +9393,7 @@ function newestClosesEveryMergePeriod(bars, found, opts) {
  *  the walk's own column reads (`colOf`) share one memo, as a pass does: the same bars, the same options; the caller
  *  may seed it (`walk.memo`: a COPY of the pass's own memo for these bars, whose columns are these reads' own). */
 const WITNESS_NESTED = new Set(['sym', 'tf', 'tf_live', 'tf_merge', 'ltf'])
-const WITNESS_WINDOW_CALLS = new Set(['change', 'crossOver', 'crossUnder', 'percentrank', 'barsAgo'])
+const WITNESS_WINDOW_CALLS = new Set(['change', 'crossOver', 'crossUnder', 'crossAny', 'percentrank', 'barsAgo'])
 
 /** ⭐⭐ RULING 1 (coordinator, 2026-11-20) — A WINDOW THAT REACHES BEFORE THE CHART'S FIRST BAR, OFF THE LISTING, IS
  *  UNKNOWN THERE, and a drawn value depending on it is withheld by name (`history:before-chart`, the same walk:
@@ -11058,7 +11084,10 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         if (base !== undefined && base !== null) {
           const rb = tfRank(base)
           const rc = tfRank(code)
-          if (rb >= 0 && rc >= 0 && rc <= rb) {
+          // ⭐⭐ (2026-12-12, canary multi_timeframe-008) A FORMULA'S READ OF THE CHART'S OWN WEEK OR MONTH: each bar is its own period,
+          // and the last one finished before it is the bar before, which is what this read says on every chart. ⚰️ A weekly MACD
+          // on a weekly chart was refused and drew nothing. Pine's two reads keep their own rule.
+          if (rb >= 0 && rc >= 0 && (rc < rb || (rc === rb && n.type !== 'tf'))) {
             refuse('interpret:timeframe',
               `'${code}' is not above '${String(base)}' \u2014 a higher-timeframe read can `
               + `only look UP from the bars it was handed, and '${code}' cannot be `
@@ -11818,7 +11847,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
      *  comparisons, joined by `&&` / `||` / `!`. Anything else is not. */
     const neverNaBool = (x) => {
       if (!x || typeof x !== 'object' || reads(x)) return false
-      if (x.type === 'call') return x.name === 'crossOver' || x.name === 'crossUnder'
+      if (x.type === 'call') return x.name === 'crossOver' || x.name === 'crossUnder' || x.name === 'crossAny'
       if (x.type !== 'op' || !Array.isArray(x.args)) return false
       if (RANGE_ORDER.has(x.name) || x.name === '==' || x.name === '!=') return true
       if (x.name === '&&' || x.name === '||' || x.name === '!') return x.args.every(neverNaBool)

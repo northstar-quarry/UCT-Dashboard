@@ -144,7 +144,8 @@ export const LINE_STYLES = [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted',
 export const LINE_WIDTHS = [[1, '1px'], [2, '2px'], [3, '3px'], [4, '4px']]
 export const PLOT_STYLES = [['line', 'Line'], ['histogram', 'Histogram'], ['area', 'Area']]
 
-const NOT_WIRED = 'Coming soon — needs renderer support'
+/** A field nothing draws yet. A setting a document LOCKS is disabled too, with its own sentence, and is a real setting. */
+export const NOT_WIRED = 'Coming soon — needs renderer support'
 
 /** The engine definition that IS the member's "Moving Average".
  *  ⚠️ NAMED ONCE so the row builder and any reader agree; see `memberConcept`. */
@@ -588,7 +589,7 @@ export function styleInputKeys(def) {
     const refs = plot && plot.$refs
     if (!refs) continue
     for (const [field, ref] of Object.entries(refs)) {
-      if (field === 'levels') {
+      if (field === 'levels' || field === 'colorPalette') {
         for (const k of (Array.isArray(ref) ? ref : [])) if (typeof k === 'string' && k) keys.add(k)
       } else if (typeof ref === 'string' && ref) {
         keys.add(ref)

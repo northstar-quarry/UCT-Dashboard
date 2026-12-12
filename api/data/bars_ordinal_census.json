@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 63,
+    "positional_count": 64,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -22,6 +22,7 @@
       "api/routers/screener_backtest.py",
       "api/routers/signature.py",
       "api/routers/study.py",
+      "api/services/alert_daily_supply.py",
       "api/services/audit.py",
       "api/services/auto_structures.py",
       "api/services/bar_contract.py",
@@ -170,6 +171,18 @@
         },
         {
           "function": "get_bars_before"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 0
+      }
+    },
+    "api/services/alert_daily_supply.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars"
         }
       ],
       "evidence": {

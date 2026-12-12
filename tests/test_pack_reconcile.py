@@ -887,3 +887,52 @@ def test_resume_another_marker_starts_fresh(sq, r2, monkeypatch):
     st = pr._read_json(pr._PUBLISH_FILE)["stats"]
     assert st["resumed"] == {"compare": False, "symbols": 0} and st["arbitration"]["calls"] == 4
     assert _index_object(r2)["build"] == "B2" and _progress_files() == []
+
+
+# ── (2026-12-12) bars.db replaced mid-run; a failed run is tried again ─────────────────────────────────────────────────
+
+def test_a_snapshot_swap_mid_arbitration_does_not_kill_the_run(sq, r2, monkeypatch):
+    """Production 10:13Z: a snapshot merge replaced bars.db (`bump_db_epoch`), the run's thread asked `_conn()` again
+    (a `put_bars`) and the connection the run held was closed under it: "run failed: ProgrammingError". Here the
+    vendor's second read swaps the store the same way, on the run's own thread; the run still publishes every symbol."""
+    old, new, go, sat = _resumable(sq, r2, monkeypatch)
+    calls = []
+    day = _vendor_log(new, calls, VENDOR_AT)
+
+    def swap_then_read(sym, ymd):
+        if len(calls) == 1:
+            sq.bump_db_epoch()
+            sq._conn()                    # this thread's next ask closes the connection it held before the swap
+        return day(sym, ymd)
+    monkeypatch.setattr(pr, "_vendor_day", swap_then_read)
+    assert pr.step(sat, **go) == "1|B1|E1"
+    assert calls == [("DIA", 20261204), ("DIA", 20261207), ("ORCL", 20261208), ("MID", 20261207)]
+    done = pr._read_json(pr._DONE_FILE)
+    assert done["ok"] and not done.get("failed"), done
+    assert set(_index_object(r2)["tickers"]) == {"DIA", "ORCL", "MID"}
+
+
+def test_a_failed_run_is_tried_again_at_most_retries_times(sq, r2, monkeypatch):
+    """A run that FAILED (None: `run failed: ...`) is not a finished pair of builds: `step` runs it again, from its saved
+    progress, up to RETRIES times; a run that finishes is never run again."""
+    old, new, go, sat = _resumable(sq, r2, monkeypatch)
+    ran = []
+
+    def failing(**_k):
+        ran.append(1)
+        return None
+    monkeypatch.setattr(pr, "run", failing)
+    for _ in range(pr.RETRIES + 2):
+        pr.step(sat, **go)
+    assert len(ran) == pr.RETRIES, "tried again, but not forever"
+    done = pr._read_json(pr._DONE_FILE)
+    assert done["failed"] and done["failures"] == pr.RETRIES and not done["ok"]
+
+    pr._drop(pr._DONE_FILE)
+    ran.clear()
+    monkeypatch.setattr(pr, "run", lambda **_k: (ran.append(1), None)[1] if len(ran) == 0 else
+                        (ran.append(1), {"uploaded": True, "stopped": None})[1])
+    assert pr.step(sat, **go) == "1|B1|E1"
+    assert pr.step(sat, **go) == "1|B1|E1", "the failed run is tried again"
+    assert pr.step(sat, **go) is None, "it finished: once"
+    assert len(ran) == 2 and pr._read_json(pr._DONE_FILE)["ok"]

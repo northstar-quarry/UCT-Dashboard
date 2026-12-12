@@ -245,7 +245,8 @@ def test_no_recipe_of_UCT_s_own_is_sent_back_on_any_chart_it_is_asked_on(conv, c
             r = turn(conv, "Add " + recipe["asks"][0], chart)
             want = 2 if stale else 1
             assert r["ok"] is True and len(client.calls) == want, (recipe["id"], chart["tf"], r.get("gate"))
-            assert r["script"]["pine"] == recipe["source"]           # a soft hint: the second answer is kept as written
+            # a soft hint: the second answer is kept as written, but for a text colour on a cell that named none (2026-12-12)
+            assert r["script"]["pine"] == pa.name_cell_text_colours(recipe["source"])
             if stale:
                 hinted += 1
                 assert chart is FIVE_MIN

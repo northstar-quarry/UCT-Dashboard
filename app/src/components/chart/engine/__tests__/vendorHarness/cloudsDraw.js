@@ -178,19 +178,26 @@ export function runCloudsCapture({ dir, name, settings = {}, document = null }) 
     const rec = createRecordingCtx()
     const host = fake.seriesCreated.find((s) => s.__id === a.id)
     drawPrimitive(a.args[0], { chart: fake.chart, series: host, recorder: rec })
-    // per window bar: the fillStyle of the polygon covering it (null = unpainted)
+    // per window bar: the fillStyle of the polygon covering it (null = unpainted). ⭐ (2026-12-12) Where the colour changes, the
+    // two polygons share one bar: the space leading up to a bar takes that bar's colour (`fillPrimitive.js::fillRuns`, read off
+    // TradingView), so that bar is the FIRST polygon's, and the second owns the bars after it. Any other bar two polygons
+    // cover is still `twice`.
     const perBar = new Array(n).fill(null)
     const twice = []
     const styles = rec.polygonColours()
+    let endsAt = -1
     rec.polygons().forEach((poly, k) => {
+      const lastBar = endsAt   // the last bar of the polygons before this one
       const xs = poly.map((p) => p.x)
       const lo = Math.min(...xs)
       const hi = Math.max(...xs)
       for (let i = Math.ceil((lo - 0.5) / 10); i * 10 <= hi + 0.5; i += 1) {
         const w = i - pre
         if (w < 0 || w >= n) continue
-        if (perBar[w] !== null) twice.push(w)
-        perBar[w] = styles[k]
+        const handover = i * 10 === lo && hi > lo && w === lastBar
+        if (perBar[w] !== null && !handover) twice.push(w)
+        if (perBar[w] === null) perBar[w] = styles[k]
+        endsAt = Math.max(endsAt, w)
       }
     })
     return { perBar, twice }

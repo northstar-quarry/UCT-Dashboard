@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-12): location.top / location.bottom marks stand in one row along the pane's edge.",
+  "mutants": [
+    {
+      "id": "ME-1",
+      "mutant": "a top mark stays on its bar",
+      "from": "    if (marker.positionApprox === true && marker.position !== 'inBar') m.edge",
+      "to": "    if (false) m.edge",
+      "expectRed": "each mark is in the same row",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js"
+    },
+    {
+      "id": "ME-2",
+      "mutant": "top and bottom are swapped",
+      "from": "  return side === 'top' ? off : height - off",
+      "to": "  return side !== 'top' ? off : height - off",
+      "expectRed": "each mark is in the same row",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js"
+    },
+    {
+      "id": "ME-3",
+      "mutant": "the scale's margin is not read",
+      "from": "share * height - GLYPH_GAP - s / 2",
+      "to": "0",
+      "expectRed": "the row stands in the margin the scale keeps",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js"
+    },
+    {
+      "id": "ME-4",
+      "mutant": "a circle at the edge has no glyph",
+      "from": "mk.edge ? NATIVE_GLYPH[mk.shape] : null",
+      "to": "null",
+      "expectRed": "every shape the chart has is drawn there",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js"
+    },
+    {
+      "id": "ME-5",
+      "mutant": "a host without the primitive loses the marks",
+      "from": "const native = typeof attachGlyphs === 'function' ? isNative : (m) => LWC_MARKER_SHAPES.includes(m.shape)",
+      "to": "const native = isNative",
+      "expectRed": "a host without one keeps them on their bars",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js"
+    },
+    {
+      "id": "ME-6",
+      "mutant": "marks out of view are placed too",
+      "from": "(m.time >= range.from && m.time <= range.to)",
+      "to": "true",
+      "expectRed": "only the marks in view are placed",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js"
+    }
+  ]
+}

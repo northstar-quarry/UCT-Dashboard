@@ -87,6 +87,11 @@ def _env(monkeypatch):
     monkeypatch.setattr(_oi, "DB_PATH",
                         os.path.join(os.sep, "uct-tests", "no-such-oi.db"),
                         raising=False)
+    # ⛔ NO TEST MAY REACH THE NETWORK FOR OI. `prior_oi` calls the worker over
+    # WORKER_INTERNAL_URL; on a box where that is exported, every render in this
+    # file would make a real 2s HTTP attempt to a host CI cannot resolve. Pinned
+    # empty so the worker path is only ever exercised by a rail that stubs it.
+    monkeypatch.setattr(far, "WORKER_INTERNAL_URL", "", raising=False)
 
 
 @pytest.fixture
@@ -1095,3 +1100,121 @@ def test_the_order_table_sits_in_a_SCROLL_BOX_so_a_phone_never_scrolls_the_page(
     out = far._render_prints([_sided(1_000, 1.0, 10, side="AA")])
     assert out.startswith("<div class='tw'>") and out.endswith("</div>")
     assert ".tw{overflow-x:auto" in far._CSS
+
+
+def test_prior_oi_PREFERS_THE_WORKER_over_this_pod_s_own_file(monkeypatch):
+    """⚰️ THE BUG THIS WHOLE CHANGE EXISTS FOR, 2026-12-12.
+
+    Shipped 12-11 reading web's own `/data/oi_snapshots.db` because the file was
+    there and the table was there. Measured on the pod the next day: that copy
+    is a FOSSIL, `snap_date` 2026-05-31..2026-07-15, frozen when the P5 cutover
+    gated the 5:30 ET cron behind MASSIVE_WS_ENABLED (set on flow-worker, not on
+    web). The hero rendered EMPTY on every alert. The worker's copy is the live
+    one, so the worker WINS and the local file is a fallback, not a peer.
+    """
+    monkeypatch.setattr(far, "WORKER_INTERNAL_URL", "http://w.internal:8080")
+    monkeypatch.setattr(far, "_oi_from_worker",
+                        lambda *a: (10381, "massive", DAY), raising=False)
+    monkeypatch.setattr(far, "_oi_from_local_file",
+                        lambda *a: (777, "fossil", DAY), raising=False)
+    got = far.prior_oi(SYM, CP, K, X, DAY)
+    assert got["oi"] == 10381, "the stale local file beat the live worker"
+    assert got["source"] == "massive"
+
+
+def test_the_local_file_is_used_ONLY_when_the_worker_has_nothing(monkeypatch):
+    """The fallback still works where this pod DOES own the file (worker, dev)."""
+    monkeypatch.setattr(far, "_oi_from_worker", lambda *a: None, raising=False)
+    monkeypatch.setattr(far, "_oi_from_local_file",
+                        lambda *a: (4242, "local", DAY), raising=False)
+    assert far.prior_oi(SYM, CP, K, X, DAY)["oi"] == 4242
+
+
+def test_a_FOSSIL_capture_NEVER_REACHES_THE_PAGE(monkeypatch):
+    """⛔ A DATED WRONG NUMBER IS WORSE THAN A BLANK, because it looks fine.
+
+    Without the age ceiling, web's July copy would have rendered "Open interest,
+    as of Jul 14" on a December session: honest, dated, and useless. The ceiling
+    is what makes "we could not get it" visible instead of plausible.
+    """
+    monkeypatch.setattr(far, "_oi_from_worker",
+                        lambda *a: (10381, "massive", "2026-07-14"), raising=False)
+    monkeypatch.setattr(far, "_oi_from_local_file", lambda *a: None, raising=False)
+    assert far.prior_oi(SYM, CP, K, X, "2026-12-11") is None
+
+    # and the boundary itself is load-bearing, in both directions
+    import datetime as _dt
+    day = _dt.date.fromisoformat(DAY)
+    inside = (day - _dt.timedelta(days=far.MAX_OI_AGE_DAYS)).isoformat()
+    outside = (day - _dt.timedelta(days=far.MAX_OI_AGE_DAYS + 1)).isoformat()
+    monkeypatch.setattr(far, "_oi_from_worker",
+                        lambda *a, _d=inside: (1, "massive", _d), raising=False)
+    assert far.prior_oi(SYM, CP, K, X, DAY) is not None, "the ceiling is too tight"
+    monkeypatch.setattr(far, "_oi_from_worker",
+                        lambda *a, _d=outside: (1, "massive", _d), raising=False)
+    assert far.prior_oi(SYM, CP, K, X, DAY) is None, "the ceiling does not hold"
+
+
+def test_prior_oi_NEVER_RAISES_EVEN_IF_A_HELPER_DOES(monkeypatch):
+    """⛔ STRUCTURAL, NOT BY GOODWILL. Both helpers catch their own failures;
+    this proves the caller survives one that does not, because an OI garnish is
+    never worth a 500 on a receipt a member paid to read."""
+    def _boom(*a, **k):
+        raise RuntimeError("worker is on fire")
+
+    monkeypatch.setattr(far, "_oi_from_worker", _boom, raising=False)
+    assert far.prior_oi(SYM, CP, K, X, DAY) is None
+    monkeypatch.setattr(far, "_oi_from_worker", lambda *a: None, raising=False)
+    monkeypatch.setattr(far, "_oi_from_local_file", _boom, raising=False)
+    assert far.prior_oi(SYM, CP, K, X, DAY) is None
+
+
+def test_NO_WORKER_URL_means_NO_HTTP_CALL_AT_ALL(monkeypatch):
+    """A dev box and CI have no private network; they must not try to use one."""
+    called = []
+    monkeypatch.setattr(far, "WORKER_INTERNAL_URL", "", raising=False)
+
+    class _Trip:
+        def get(self, *a, **k):
+            called.append(a)
+            raise AssertionError("prior_oi reached for the network with no URL set")
+
+    import sys
+    monkeypatch.setitem(sys.modules, "httpx", _Trip())
+    assert far._oi_from_worker(SYM, CP, K, X, DAY) is None
+    assert called == []
+
+
+def test_the_worker_is_ASKED_WITH_THE_MDY_EXPIRY_not_the_iso_one(monkeypatch):
+    """⛔ THE SAME TRAP AS `occ_symbol`, ONE LAYER OUT.
+
+    The token's scope stores `Y-M-D`; the OI rows are keyed on unpadded
+    `M/D/YYYY` (`WULF|C|19.5|8/14/2026`, read off the live pod). Handing the
+    worker the ISO string does not raise and does not 500 -- it asks about a
+    contract nobody ever wrote a row for, the answer is found:false, and the
+    hero goes quietly blank. Exactly the failure this change exists to fix.
+    """
+    seen = {}
+
+    class _Resp:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"found": True, "oi": 10381, "source": "massive",
+                    "snap_date": DAY}
+
+    class _Httpx:
+        @staticmethod
+        def get(url, params=None, timeout=None):
+            seen.update(url=url, params=params or {})
+            return _Resp()
+
+    import sys
+    monkeypatch.setattr(far, "WORKER_INTERNAL_URL", "http://w.internal:8080")
+    monkeypatch.setitem(sys.modules, "httpx", _Httpx())
+    assert far._oi_from_worker(SYM, CP, K, "2027-01-15", DAY) is not None
+    assert seen["params"]["exp"] == "1/15/2027", (
+        "the worker was asked with %r -- an ISO expiry matches no row"
+        % (seen["params"].get("exp"),))
+    assert seen["url"].endswith("/api/oi-snapshot/lookup-asof")

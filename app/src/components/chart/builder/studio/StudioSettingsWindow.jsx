@@ -16,6 +16,7 @@
 //
 // The window looks like the chart's own (`IndicatorSettingsDialog.module.css`) and opens in the shared `Sheet`.
 
+import { shownPlotLabel } from '../../engine/labelText'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../mobile/Sheet'
 import SettingsFields from './SettingsFields'
@@ -121,7 +122,7 @@ export default function StudioSettingsWindow({
   }, [menu])
 
   const plots = useMemo(() => ((def && def.plots) || []).filter((p) => p && typeof p.key === 'string'), [def])
-  const nameOf = (key) => { const p = plots.find((x) => x.key === key); return plainText((p && p.label) || key) }
+  const nameOf = (key) => { const p = plots.find((x) => x.key === key); return plainText((p && shownPlotLabel(def, p)) || key) }
   // Inputs, grouped by the line of the indicator they sit in
   const groups = useMemo(() => {
     const by = new Map()

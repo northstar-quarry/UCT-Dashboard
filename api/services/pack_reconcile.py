@@ -122,6 +122,8 @@ _APPLIED_FILE = "pack_reconcile_applied.json"
 _PUBLISH_FILE = "pack_reconcile_publish.json"
 #: (2026-12-12, RESUME) one attempt's finished comparison (written once) and its arbitration so far (after each symbol)
 _COMPARED_FILE = "pack_reconcile_compared.json"
+#: (2026-12-12) how many times `step` runs a pair of builds again after its run FAILED (an exception, not a cut)
+RETRIES = 3
 _PROGRESS_FILE = "pack_reconcile_progress.json"
 _running = threading.Event()
 
@@ -197,7 +199,11 @@ def breaker_pct() -> float:
 
 
 def _stored(c, sym: str, tf: str, lo: int, hi: int) -> Dict[int, tuple]:
-    """{ts: (ts, o, h, l, c, v)} of this store's rows of (sym, tf) with lo <= ts <= hi, AS STORED. READ ONLY."""
+    """{ts: (ts, o, h, l, c, v)} of this store's rows of (sym, tf) with lo <= ts <= hi, AS STORED. READ ONLY.
+    `c` None: this thread's CURRENT connection (`bars_sqlite._conn()`, asked at every read: see `arbitrate`)."""
+    if c is None:
+        from api.services import bars_sqlite
+        c = bars_sqlite._conn()
     return {int(r[0]): r for r in c.execute("SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? "
                                             "AND ts<=? ORDER BY ts", (sym, tf, int(lo), int(hi))).fetchall()
             if None not in r[1:5]}
@@ -611,8 +617,12 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
     symbols it held). `checkpoint(rows, done, counts, symbols)` is called after EVERY symbol arbitrated whole (a symbol
     cut mid-way is not one), so a run killed mid-way loses at most that symbol's reads.
     ({sym: {tf: {t: row}}} to publish, the flags decided, counts)."""
-    from api.services import bars_sqlite, spike_share
-    c = conn or bars_sqlite._conn()
+    from api.services import spike_share
+    # (2026-12-12) NOT one connection for the whole run: a snapshot merge replaces bars.db (`bump_db_epoch`), and the
+    # next `bars_sqlite._conn()` on THIS thread (a `put_bars` of `_correct_bars_api`'s) closes the old one under any
+    # holder. Production's 10:13Z run died so ("correcting bars-api's KAPA failed: ProgrammingError", then the whole
+    # run). `conn` None: every read asks `_conn()` for the thread's current one (`_stored`); tests pass their own.
+    c = conn
     vendor_day = vendor_day or _vendor_day
     n_syms, max_calls = arbitrate_n()
     refused = refused or set()
@@ -1041,7 +1051,8 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         if main is None:
             return None
         marker = f"{m}|{main.get('build')}|{(eth or {}).get('build')}"
-        if _read_json(_DONE_FILE).get("marker") == marker:
+        prev = _read_json(_DONE_FILE)
+        if prev.get("marker") == marker and not (prev.get("failed") and int(prev.get("failures") or 0) < RETRIES):
             return None
         _running.set()
         clock = clock or (lambda: datetime.now(_ET))
@@ -1049,8 +1060,16 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         def go():
             try:
                 st = run(get=get, put=put, window=lambda: _quiet(clock()), marker=marker)
-                _write_json(_DONE_FILE, {"marker": marker, "at": time.time(), "ok": bool(st and st.get("uploaded")),
-                                         "stopped": (st or {}).get("stopped")})
+                if st is None:
+                    # (2026-12-12) the run FAILED (`run failed: ...`): tried again next minute, from its saved progress,
+                    # at most RETRIES times. Before, a failure was marked done and the pair was never compared again.
+                    was = _read_json(_DONE_FILE)
+                    n = int(was.get("failures") or 0) + 1 if was.get("marker") == marker else 1
+                    _write_json(_DONE_FILE, {"marker": marker, "at": time.time(), "ok": False, "failed": True,
+                                             "failures": n, "stopped": None})
+                    return
+                _write_json(_DONE_FILE, {"marker": marker, "at": time.time(), "ok": bool(st.get("uploaded")),
+                                         "stopped": st.get("stopped")})
                 _drop(_COMPARED_FILE, _PROGRESS_FILE)       # (RESUME) this marker is done: nothing to resume
             finally:
                 _running.clear()

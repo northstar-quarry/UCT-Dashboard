@@ -181,6 +181,24 @@
    "to": "for (const rs of carried) if (false) attempt(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/gapRunsCost.test.js",
    "expectRed": "a window that moves on drops the runs behind it"
+  },
+  {
+   "id": "F21",
+   "mutant": "a renamed copy is another picture",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "(byName(def, p) ? { name: true } : p.label || null)",
+   "to": "(p.label || null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a copy the member renamed"
+  },
+  {
+   "id": "F22",
+   "mutant": "a renamed copy's plot keeps the script's own name",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "{ ...p, label: labels.get(p.key) }",
+   "to": "p",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a copy the member renamed"
   }
  ]
 }

@@ -96,8 +96,8 @@
    "id": "FT-11",
    "mutant": "prior-as-current fails soft: the last attempt ships pivots drawn from today's bar (review H1, T117)",
    "file": "api/services/definition_conversation.py",
-   "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\", \"mixed-scale\",\n",
-   "to": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\", \"mixed-scale\", \"prior-as-current\",\n",
+   "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\",\n",
+   "to": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\", \"prior-as-current\",\n",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "REVIEW_H1_pivots_on_todays_bar"
   },

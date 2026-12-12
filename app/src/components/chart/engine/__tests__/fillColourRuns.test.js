@@ -199,17 +199,14 @@ describe('(j) j.3 / R30 — a fill is drawn as runs', () => {
     expect(rec.fillStyles()).toEqual([UP, DOWN, UP])
     const polys = rec.polygons()
     expect(polys.length, 'one polygon per run').toBe(3)
-    // Run LENGTHS are 3, 3, 1 bars. Their VERTEX counts are 6, 6, 4 — a run of one
-    // bar has no width of its own and `runPolygon` gives it the thinnest honest
-    // area (x ± 0.5), which is four points, not two. Both readings are pinned so
-    // neither can drift into the other.
-    expect(polys.map((p) => p.length), 'vertex counts for run lengths 3, 3, 1').toEqual([6, 6, 4])
+    // (2026-12-12) The second and third runs start at the bar BEFORE their own first one (TradingView: the space leading
+    // up to a bar takes that bar's colour), so they span 4 and 2 bars: 8 and 4 points.
+    expect(polys.map((p) => p.length), 'vertex counts for spans of 3, 4, 2').toEqual([6, 8, 4])
     expect(rec.polygonColours(), 'each polygon drew under its own run colour')
       .toEqual([UP, DOWN, UP])
-    // the single-bar run, pinned exactly
-    expect(polys[2]).toEqual([
-      { x: 69.5, y: 490 }, { x: 70.5, y: 490 }, { x: 70.5, y: 495 }, { x: 69.5, y: 495 },
-    ])
+    // ⭐ and nothing between two bars is left unfilled: each run starts where the one before it ended
+    const span = (p) => [Math.min(...p.map((v) => v.x)), Math.max(...p.map((v) => v.x))]
+    expect(polys.map(span)).toEqual([[10, 30], [30, 60], [60, 70]])
   })
 
   it('⛔⛔ AN na BAR IS A GAP — four polygons, and the run before it ENDS', () => {
@@ -238,10 +235,12 @@ describe('(j) j.3 / R30 — a fill is drawn as runs', () => {
     // re-deriving it — otherwise there are two authorities on one sentence.
     const runs = fillRuns(UPPER, LOWER, coloursFor(COND))
     expect(runs.map((r) => [r.from, r.to, r.color]))
-      .toEqual([[0, 2, UP], [3, 5, DOWN], [6, 6, UP]])
+      .toEqual([[0, 2, UP], [2, 5, DOWN], [5, 6, UP]])
     const naRuns = fillRuns(UPPER, LOWER, coloursFor(COND_NA))
     expect(naRuns.map((r) => [r.from, r.to, r.color]))
-      .toEqual([[0, 2, UP], [3, 3, DOWN], [5, 5, DOWN], [6, 6, UP]])
+      .toEqual([[0, 2, UP], [2, 3, DOWN], [5, 5, DOWN], [5, 6, UP]])
+    // a colour that moves on every bar (a shade that deepens): every space filled, in the colour of the bar it leads to
+    expect(fillRuns([1, 2, 3, 4], [0, 0, 0, 0], ['a', 'b', 'c', 'd']).map((r) => [r.from, r.to, r.color])).toEqual([[0, 0, 'a'], [0, 1, 'b'], [1, 2, 'c'], [2, 3, 'd']])
     // …and with no colour array it is exactly what it has always been.
     expect(fillRuns(UPPER, LOWER).map((r) => [r.from, r.to])).toEqual([[0, 6]])
   })

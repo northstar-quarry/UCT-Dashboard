@@ -71,6 +71,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  adapter reads the SAME vocabulary — a `size = size.small` label on the
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
+import { spreadLabels } from './objectLabelSpread.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
 import { parseHex, contrastRatio } from './oklab.js'
@@ -331,6 +332,62 @@ function drawArrowhead(ctx, fx, fy, x, y, size, c) {
   ctx.restore()
 }
 
+/** A bodied label's box: `padW` wider than its widest line and never narrower than `minW`, `bodyH` tall plus a pitch per
+ *  further line, off its anchor by its pointer. */
+function labelBody(ctx, lb, x, y, lines, g, anchor) {
+  const n = lines.length
+  const textW = n ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0
+  const w = Math.max(textW + g.padW, g.minW)
+  const h = g.bodyH + (n > 1 ? (n - 1) * g.pitch : 0)
+  const pointed = POINTER_STYLES.has(lb.style)
+  const pv = pointed ? g.pointerV : 0
+  const ph = pointed ? g.pointerH : 0
+  return { w, h, pointed, pv, ph, bx: x - (w / 2) + anchor.dx * (w / 2 + ph), by: y - (h / 2) + anchor.dy * (h / 2 + pv) }
+}
+
+/** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
+function labelLifts(ctx, state, { xy, priceToY, top, height, dx }) {
+  const of = []
+  for (const lb of state.labels || []) {
+    const anchor = LABEL_ANCHOR[lb.style]
+    if (!lb.color || !anchor || anchor.dy === 0 || SHAPE_STYLES.has(lb.style)) continue
+    const p = xy(lb.x, lb.y, lb.bx)
+    if (!p || p.y === null) continue
+    ctx.save()
+    ctx.font = `${fontStyleOf(lb.text_formatting)}${textSizePx(lb.size, 'label', LABEL_FONT_PX)}px -apple-system, Segoe UI, sans-serif`
+    const r = labelBody(ctx, lb, p.x, p.y, lb.text ? labelLines(lb.text) : [], LABEL_GEOMETRY[labelSizeWord(lb.size)], anchor)
+    // the bar's far side, where the label stands at the bar's near one (a label at a price of its own has no other side)
+    const own = Number.isInteger(lb.bx) ? (state.labelBars || [])[lb.bx] : null
+    const [near, far] = own ? (anchor.dy < 0 ? [own.h, own.l] : [own.l, own.h]).map(priceToY) : []
+    const farY = Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - p.y) <= 3 ? far : null
+    const o = farY === null ? null : labelBody(ctx, lb, p.x, farY, lb.text ? labelLines(lb.text) : [], LABEL_GEOMETRY[labelSizeWord(lb.size)], { ...anchor, dy: -anchor.dy })
+    of.push({ lb, x: p.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, farY, other: o ? { y0: o.by, y1: o.by + o.h } : null })
+    ctx.restore()
+  }
+  const bars = state.labelBars || []
+  const step = dx && dx.dx > 0 ? dx.dx : 0
+  const blocks = (b) => {
+    const at = b.lb.bx
+    if (!step || !Number.isInteger(at)) return []
+    const reach = Math.min(40, Math.ceil((b.x1 - b.x0) / 2 / step) + 1)
+    const out = []
+    for (let i = Math.max(0, at - reach); i <= Math.min(bars.length - 1, at + reach); i += 1) {
+      const top = priceToY(bars[i].h); const bottom = priceToY(bars[i].l)
+      const x = b.x + (i - at) * step
+      if (Number.isFinite(top) && Number.isFinite(bottom)) out.push({ x0: x - step * 0.4, x1: x + step * 0.4, y0: top, y1: bottom })
+    }
+    return out
+  }
+  const moves = spreadLabels(of, { top, height, blocks })
+  return new Map(of.map((b, i) => [b.lb, { ...moves[i], y: b.farY }]))
+}
+
+/** px between a bar's high or low and the label `yloc.abovebar` / `belowbar` stands there: an above / below marker's gap
+ *  (`markerPrimitive.js::GLYPH_GAP`, which reads this file and so cannot be read from it). */
+export const BAR_GAP = 4
+/** px between two labels on one side of one bar. */
+const STACK_GAP = 2
+
 /**
  * Paint one render state.
  *
@@ -501,11 +558,19 @@ export function paintObjects(ctx, state, m) {
     // ⭐ EXTENDING A LINE KEEPS ITS SLOPE. Snapping the endpoint to the pane
     // edge without following the slope turns a trend line into a horizontal
     // one, which is a different claim about the market.
-    if (l.extend === 'right' || l.extend === 'both') {
+    // ⚰️ (2026-12-12, impossible_refuse-026) A VERTICAL LINE EXTENDS UP AND DOWN. Both its ends have one x, so snapping them to
+    // the plot's left and right edges drew a near-flat diagonal across the chart instead of a line from top to bottom.
+    const upright = x1 === x2
+    if (upright && l.extend && l.extend !== 'none') {
+      const down = y2 >= y1
+      const [far, near] = down ? [height, 0] : [0, height]
+      if (l.extend === 'right' || l.extend === 'both') y2 = far
+      if (l.extend === 'left' || l.extend === 'both') y1 = near
+    } else if (l.extend === 'right' || l.extend === 'both') {
       if (x2 !== x1) { y2 += ((RIGHT - x2) * (y2 - y1)) / (x2 - x1) }
       x2 = RIGHT
     }
-    if (l.extend === 'left' || l.extend === 'both') {
+    if (!upright && (l.extend === 'left' || l.extend === 'both')) {
       if (x2 !== x1) { y1 -= ((x1 - LEFT) * (y2 - y1)) / (x2 - x1) }
       x1 = LEFT
     }
@@ -591,11 +656,32 @@ export function paintObjects(ctx, state, m) {
     drawn.polyline += 1
   }
 
+  // ⭐ (2026-12-12) how far each body stands off its bar so that none covers another (`objectLabelSpread.js`)
+  const lifts = state.labelSpacing ? labelLifts(ctx, state, { xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
+  /** A label above or below its bar: the bar's own extreme and a marker's gap, where these are the candles' prices. In a
+   *  pane of the indicator's own there are no candles, and it keeps the edge the pane has (below). ⭐ A second label on the
+   *  same side of the same bar stands outside the first, never over it: `taken` is how far out that side is used. */
+  const taken = new Map()
+  const atBar = (lb) => {
+    if (m.ownPane === true || !finite(lb.at)) return null
+    const y = priceToY(lb.at)
+    if (!finite(y)) return null
+    const used = taken.get(`${lb.x}|${lb.yloc}`)
+    return lb.yloc === 'abovebar' ? Math.min(y - BAR_GAP, used === undefined ? Infinity : used - STACK_GAP)
+      : Math.max(y + BAR_GAP, used === undefined ? -Infinity : used + STACK_GAP)
+  }
+  const takes = (lb, y0, y1) => {
+    if (m.ownPane === true || !finite(lb.at)) return
+    const key = `${lb.x}|${lb.yloc}`
+    const used = taken.get(key)
+    taken.set(key, lb.yloc === 'abovebar' ? Math.min(y0, used === undefined ? Infinity : used) : Math.max(y1, used === undefined ? -Infinity : used))
+  }
   for (const lb of state.labels || []) {
     const p = xy(lb.x, lb.y, lb.bx)
     if (!p) { skipped.label += 1; continue }
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
-    const y = p.y !== null ? p.y
+    const moved = (lifts && lifts.get(lb)) || null
+    const y = moved && moved.flip ? moved.y : p.y !== null ? p.y : atBar(lb) !== null ? atBar(lb)
       : (m.band ? m.band.top : 0) + (m.band ? m.band.height : height) * (lb.yloc === 'abovebar' ? 0.12 : 0.88)
     const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
@@ -609,7 +695,8 @@ export function paintObjects(ctx, state, m) {
     const text = lb.text || ''
     const lines = text ? labelLines(text) : []
     const n = lines.length
-    const anchor = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    const given = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    const anchor = moved && moved.flip ? { ...given, dy: -given.dy } : given
     // ⭐⭐ UIE PHASE 2 (M5) — `dy` IS PINE'S SENSE (+1 = the body sits BELOW the anchor,
     // `label_up`'s pointer pointing up at it), and SCREEN y GROWS DOWNWARD, so the body's
     // y moves by +dy. ⚰️ It moved by −dy: every `label_down` (the "sell" callout above a
@@ -637,6 +724,7 @@ export function paintObjects(ctx, state, m) {
       }
       ctx.restore()
       seen(gx0, gy0); seen(gx1, gy1)
+      takes(lb, Math.min(gy0, text ? y + g.glyphTop - (n - 1) * g.pitch : gy0), gy1)
       drawn.label += 1
       continue
     }
@@ -658,23 +746,22 @@ export function paintObjects(ctx, state, m) {
       }
       ctx.restore()
       seen(p.x, y)
+      const top = text ? (lb.style === 'none' ? y + g.noneTop - (n - 1) * g.pitch : y + g.centredTop - ((n - 1) / 2) * g.pitch) : y
+      takes(lb, Math.min(y, top), Math.max(y, top + (text ? n * g.pitch : 0)))
       drawn.label += 1
       continue
     }
     // a BODY: `padW` wider than its widest line and never narrower than `minW`, `bodyH` tall plus a
     // pitch per further line, the text block centred in it as `text_outline`'s is on its anchor; a
     // pointer of `pointerV` (up / down) or `pointerH` (left / right) to the anchor
-    const textW = text ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0
-    const w = Math.max(textW + g.padW, g.minW)
-    const h = g.bodyH + (n > 1 ? (n - 1) * g.pitch : 0)
-    const pointed = POINTER_STYLES.has(lb.style)
-    const pv = pointed ? g.pointerV : 0
-    const ph = pointed ? g.pointerH : 0
-    const bx = p.x - (w / 2) + anchor.dx * (w / 2 + ph)
-    const by = y - (h / 2) + anchor.dy * (h / 2 + pv)
+    const { w, h, pointed, pv, ph, bx, by: by0 } = labelBody(ctx, lb, p.x, y, lines, g, anchor)
+    const lift = moved ? moved.dy : 0
+    const by = by0 + lift
     if (lb.color) {
       ctx.fillStyle = lb.color
       ctx.fillRect(bx, by, w, h)
+      // a body moved off its bar stays joined to it
+      if (lift !== 0) ctx.fillRect(p.x - 0.5, Math.min(y, lift < 0 ? by + h : y), 1, Math.abs((lift < 0 ? by + h : by) - y))
       if (pointed) {
         // the POINTER: its tip on the anchor, its base on the body's near edge
         ctx.beginPath()
@@ -703,6 +790,7 @@ export function paintObjects(ctx, state, m) {
     }
     ctx.restore()
     seen(bx, by); seen(bx + w, by + h)
+    takes(lb, Math.min(y, by), Math.max(y, by + h))
     if (text) overflowsAt(p.x, bx + w)
     drawn.label += 1
   }
