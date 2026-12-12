@@ -249,8 +249,20 @@ def test_THE_VERDICT_AND_THE_REPAIR_carry_every_code():
     assert not any(r in dsv.repair_note({}, [dsv.Finding("plots-flat", "x", "flat")]) for r in sem.REPAIRS.values())
 
 
-def test_THE_RUN_says_an_unreachable_state_only_on_the_whole_history():
+def test_AN_UNREACHABLE_STATE_is_advice_on_the_whole_history_and_never_a_repair():
     meta, cols, rows = _meta(), {"x": LOCKED_OUT}, _daily(len(LOCKED_OUT))
-    assert _codes(dsv.plausible([], meta, cols, rows, REGIME, True)) == ["state-unreachable"]
-    assert dsv.plausible([], meta, cols, rows, REGIME, False) == []
+    other = dsv.Finding("marks-crowded", "m", "marks many bars")
+    v = dsv.Verdict(ran=True, advice=[other])
+    dsv.add_plausibility(v, meta, cols, rows, REGIME, True)
+    assert v.findings == [] and _codes(v.advice) == ["state-unreachable", "marks-crowded"]
+    assert "no bar can reach it" in dsv.advice_line(v) and "state-unreachable" not in sem.REPAIRS
+    short = dsv.Verdict(ran=True)
+    dsv.add_plausibility(short, meta, cols, rows, REGIME, False)
+    assert short.findings == [] and short.advice == []
     assert dsv.wants_history(REGIME) and dsv.wants_history("mark earnings") and not dsv.wants_history("plot the 20 EMA")
+
+
+def test_THE_RUN_CHECKS_reach_the_verdict():
+    v = dsv.Verdict(ran=True)
+    dsv.add_plausibility(v, TWO, _buckets(lambda p, b: 100.0 * (b + 1)), _daily(180), VS, True)
+    assert _codes(v.findings) == ["partial-vs-full"]

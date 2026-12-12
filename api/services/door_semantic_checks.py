@@ -5,7 +5,8 @@ PLAUSIBLE for the words the member used. Each is a FINDING (repaired once, with 
 is built to say nothing unless the ask itself sets the expectation:
 
 * ``state-unreachable``  a state value the run shows only before the first change, never again (state_machine-007: exits
-                         equal to the opposite entries, so Neutral is never re-entered);
+                         equal to the opposite entries, so Neutral is never re-entered). ⛔ ADVICE, never a repair: the
+                         member's own words can leave that state no bar, and half the graded runs of that ask PASS;
 * ``event-rate``         an event with a KNOWN CALENDAR (an earnings report, a half day, a Fed meeting) marked far too
                          often or far too rarely for the bars' own dates (session_seasonal-023: every session a half day;
                          multi_part-027: one report in six years, where the read can be run). An event with no calendar has no expected rate and is
@@ -31,12 +32,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
-#: each code's repair, read by `door_self_verify.repair_note`
+#: each FINDING's repair, read by `door_self_verify.repair_note`
 REPAIRS: Dict[str, str] = {
-    "state-unreachable": (
-        "Every state the member named can be entered from every other state they describe: give the state its own entry "
-        "(leaving one state does not by itself enter the opposite one). When the member's own rules truly leave no bar "
-        "for it, keep their rules and say so in the reply."),
     "event-rate": (
         "Correct only how that event is DETECTED so it is marked on the dates it really happens: a session is judged "
         "once it is complete, never from its first bar, and every event in the history is read, not only the latest. "
@@ -150,7 +147,7 @@ def check_unreachable(meta: Mapping[str, Any], columns: Mapping[str, Any], state
         where = (f"is {never[0]:g} only on its first {start[2] - start[1] + 1} bars, before the first change, and never again"
                  if start else f"never takes the value {never[0]:g}")
         out.append(_finding("state-unreachable", key,
-                            f"`{_label(key, spec)}` {where} over {len(rest)} changes of state: no bar can reach that state",
+                            f"`{_label(key, spec)}` {where} over {len(rest)} changes of state: as the rules are written no bar can reach it, and entry and exit levels set apart would open it",
                             [start[2]] if start else []))
     return out
 

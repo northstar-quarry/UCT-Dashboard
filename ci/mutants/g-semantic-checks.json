@@ -24,10 +24,10 @@
    "id": "SC-3",
    "mutant": "a short year's unvisited state is said",
    "file": "api/services/door_self_verify.py",
-   "from": "if whole or f.code != \"state-unreachable\"]",
-   "to": "]",
-   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_THE_RUN_says\"",
-   "expectRed": "test_THE_RUN_says"
+   "from": "    if whole:\n        v.advice = [f for f",
+   "to": "    if True:\n        v.advice = [f for f",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_AN_UNREACHABLE_STATE\"",
+   "expectRed": "test_AN_UNREACHABLE_STATE"
   },
   {
    "id": "SC-4",
@@ -161,8 +161,8 @@
    "file": "api/services/door_semantic_checks.py",
    "from": "        return (check_unreachable(meta, columns, states, declared_states(built)) + ",
    "to": "        return [] and (check_unreachable(meta, columns, states, declared_states(built)) + ",
-   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_THE_RUN_says\"",
-   "expectRed": "test_THE_RUN_says"
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_THE_RUN_CHECKS\"",
+   "expectRed": "test_THE_RUN_CHECKS"
   },
   {
    "id": "SC-12",
@@ -181,6 +181,15 @@
    "to": "    return found\n",
    "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_AN_EDIT_THAT_COMPLETES\"",
    "expectRed": "test_AN_EDIT_THAT_COMPLETES"
+  },
+  {
+   "id": "SC-21",
+   "mutant": "an unreachable state is a repair",
+   "file": "api/services/door_self_verify.py",
+   "from": "    v.findings = list(v.findings) + [f for f in found if f.code != \"state-unreachable\"]",
+   "to": "    v.findings = list(v.findings) + list(found)",
+   "rail": "python -m pytest tests/test_door_semantic_checks.py -q -p no:cacheprovider -k \"test_AN_UNREACHABLE_STATE\"",
+   "expectRed": "test_AN_UNREACHABLE_STATE"
   }
  ]
 }

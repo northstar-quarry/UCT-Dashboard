@@ -1053,14 +1053,16 @@ def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[F
     return [f for f in findings if f.code not in SILENCE_CODES or (f.code, f.key) in seen]
 
 
-def plausible(findings: List[Finding], meta: Mapping[str, Any], columns: Mapping[str, Any],
-              rows: Sequence[Mapping[str, Any]], message: Any, whole: bool, built: Any = None) -> List[Finding]:
-    """(2026-12-12, fix lane G) ``findings`` with the run's plausibility findings (`door_semantic_checks.run_checks`) on
-    the longest history run. Without it (``whole`` False) an unreachable state is not said: a short year may simply not
-    have visited it."""
+def add_plausibility(v: Verdict, meta: Mapping[str, Any], columns: Mapping[str, Any],
+                     rows: Sequence[Mapping[str, Any]], message: Any, whole: bool, built: Any = None) -> None:
+    """(2026-12-12, fix lane G) ``v`` with the run's plausibility findings (`door_semantic_checks.run_checks`) on the
+    longest history run. An unreachable state is ADVICE, said first; without that history (``whole`` False) it is not
+    said at all: a short year may simply not have visited it."""
     from api.services import door_semantic_checks as sem
     found = sem.run_checks(meta, columns, rows, message, intent_of(message).states, built)
-    return list(findings) + [f for f in found if whole or f.code != "state-unreachable"]
+    v.findings = list(v.findings) + [f for f in found if f.code != "state-unreachable"]
+    if whole:
+        v.advice = [f for f in found if f.code == "state-unreachable"] + list(v.advice)
 
 
 def wants_history(message: Any) -> bool:
@@ -1206,7 +1208,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = confirmed(v.findings, again if again is not None else
                                    (list(v.findings) if len(longer) <= len(rows) else None))
         if not edit:                                   # ⛔ an edit's message did not ask for the rules it left alone
-            v.findings = plausible(v.findings, *ran, message, bars is not None or ran[2] is not rows)
+            add_plausibility(v, *ran, message, bars is not None or ran[2] is not rows)
             v.findings += _vanished(source, message, ran[2], ssl, supply)
         else:
             v.findings += _edit_findings(source, prior, message, ran, ssl, supply)
@@ -1360,8 +1362,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             v.findings = confirmed(v.findings, again if again is not None else
                                    ([f for f in v.findings] if len(longer) <= len(rows) else None))
         if not edit:                                   # ⛔ an edit's message did not ask for the rules it left alone
-            v.findings = plausible(v.findings, *ran, message, bars is not None or ran[2] is not rows,
-                                   payload.get("envelope"))
+            add_plausibility(v, *ran, message, bars is not None or ran[2] is not rows, payload.get("envelope"))
         else:
             from api.services import door_semantic_checks
             v.findings += door_semantic_checks.check_still_steps(ran[0], ran[1], message)
