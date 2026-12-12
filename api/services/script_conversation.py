@@ -866,27 +866,30 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
 #: ⭐⭐ (2026-12-12, set A: 13 first replies written as a change of a version nobody saw: "The stop is now drawn as a
 #: line", "Added the divergence part", "score line is gone") A FIRST BUILD'S REPAIR ROUND IS NO EDIT. The member never saw
 #: the draft a repair note answers, yet the repaired reply was written as a change of it. Every repair round of a first
-#: build (no `<current_script>` in the request) says so, in a text block of its own after the note.
+#: build (no `<current_script>` in the request) says so, in a text block of its own after the FIRST repair note: it never moves,
+#: so a later request still begins with the earlier one exactly as it was sent (`tests/test_door_append_only.py`).
 FIRST_DRAFT_NOTE = ("The member has not seen any earlier draft of this script. Write `reply` as a description of the whole "
                     "indicator as it stands: what it draws, where, how to read it and its settings. Never describe it as "
                     "a change from a draft.")
 
 
 def first_draft_noted(messages: Any) -> Any:
-    """``messages`` with `FIRST_DRAFT_NOTE` after the newest repair note when the request is a FIRST build (its first
+    """``messages`` with `FIRST_DRAFT_NOTE` after its first repair note when the request is a FIRST build (its first
     user turn carries no `<current_script>`). A new list, the given one never changed; anything else as it came."""
     try:
         if not isinstance(messages, list) or len(messages) < 2:
             return messages
         head = messages[0].get("content")
         text = head if isinstance(head, str) else " ".join(str(b.get("text") or "") for b in head if isinstance(b, dict))
-        last = messages[-1]
-        blocks = last.get("content")
-        if "<current_script>" in text or last.get("role") != "user" or not isinstance(blocks, list):
+        if "<current_script>" in text:
             return messages
-        if not any(isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error") for b in blocks):
-            return messages
-        return messages[:-1] + [{**last, "content": blocks + [{"type": "text", "text": FIRST_DRAFT_NOTE}]}]
+        for i, m in enumerate(messages):
+            blocks = m.get("content") if m.get("role") == "user" else None
+            if isinstance(blocks, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error")
+                                                for b in blocks):
+                noted = {**m, "content": blocks + [{"type": "text", "text": FIRST_DRAFT_NOTE}]}
+                return messages[:i] + [noted] + messages[i + 1:]
+        return messages
     except Exception:                                  # noqa: BLE001 -- the request as it was
         return messages
 

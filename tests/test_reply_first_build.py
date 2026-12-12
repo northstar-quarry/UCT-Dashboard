@@ -28,6 +28,13 @@ def test_THE_FINDING_a_first_builds_repair_round_says_nobody_saw_the_draft():
     assert sc.first_draft_noted(picture)[-1]["content"][-1] == NOTE
 
 
+def test_a_second_repair_begins_with_the_first_exactly_as_it_was_sent():
+    once = _msgs()
+    twice = once + [{"role": "assistant", "content": [{"type": "tool_use", "id": "t2"}]},
+                    {"role": "user", "content": [{**BAD_RESULT, "tool_use_id": "t2"}]}]
+    assert sc.first_draft_noted(twice) == sc.first_draft_noted(once) + twice[len(once):]
+
+
 @pytest.mark.parametrize("messages", [
     _msgs(first="<current_script>plot(close)</current_script> make it red"),        # an edit: the member has a version
     _msgs(last={"type": "tool_result", "tool_use_id": "t", "content": "ok"}),       # no repair
