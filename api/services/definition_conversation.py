@@ -17240,6 +17240,26 @@ BENCH_PINE_LINE = ("This is the indicator you are editing written again as a Pin
                    "asked in it; the indicator you are editing is unchanged.")
 
 
+#: ⭐⭐ (2026-12-12) said when the door chose JavaScript for a request that named no language: how to get Pine instead
+JS_PINE_LINE = "It is a UCT JavaScript indicator; for a Pine script you can copy elsewhere, say \"write it in Pine\"."
+
+
+def with_pine_offer(written: Dict[str, Any]) -> Dict[str, Any]:
+    """A JavaScript build the door chose, its reply saying in one sentence how to get Pine (`JS_PINE_LINE`)."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    said = sc.said_with_line(written.get("reply"), JS_PINE_LINE, sjs.REPLY_MAX_CHARS)
+    env = written.get("envelope")
+    return {**written, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+
+
+def js_in_pine(words: str, prior: Mapping[str, Any]) -> str:
+    """The request the Pine lane is given when the member asks for the JavaScript indicator they have "in Pine": their own words
+    and that indicator's source. (It was answered by the JavaScript lane, which writes no Pine.)"""
+    return (f"{words}\n\nThe member's indicator is this UCT JavaScript program. Write the same indicator, with the same settings "
+            f"and what the member asks above, as a Pine script:\n{prior.get('source') or ''}")
+
+
 def bench_in_named_pine(script: Any, words: str, view: Any, *, js_open: bool) -> Optional[Dict[str, Any]]:
     """⭐⭐ (2026-12-11, 600-idea dev set A edit_followup-030, lane L) A REQUEST THAT NAMES PINE, ABOUT THE FORMULA ON THE
     BENCH ("convert this whole thing to Pine", "add a 50 EMA to it, in Pine"), IS WRITTEN BY THE PINE LANE from the
@@ -17818,6 +17838,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         answered = carried_follow_up()
         if answered is not None:
             return answered
+        if js_prior is not None and asks_for_pine(words):
+            # ⭐⭐ (2026-12-12) the JavaScript indicator the member has, asked for in Pine: written by the Pine lane from it
+            trace["carried"]["in_pine"] = True
+            return script(words=js_in_pine(words, js_prior))
         if js_prior is not None:
             if js_open and _ANOTHER_PANE.search(words) and another_call_fits():
                 # ⭐⭐ (2026-12-04, capability matrix Set H HD026) SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS A
@@ -17871,7 +17895,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["withheld_to_js"] = True
             written = js()
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
-                return written
+                return with_pine_offer(written)
         # ⭐⭐ (2026-12-04, capability matrix A0272 / A0600, local rig) A PINE DECLINE IS NOT THE DOOR'S LAST WORD WHEN THE
         # JAVASCRIPT LANE IS OPEN. "label each change in <a UCT series> with its new value" went to the Pine lane (a
         # label word), which cannot read UCT's series and declined, saying a JavaScript indicator could build it; the
