@@ -6,8 +6,8 @@
    "id": "RS-1",
    "mutant": "the member reads the engine's refusal text",
    "file": "api/services/door_self_verify.py",
-   "from": "    return REFUSED_SAID if f.code == \"chart-refuses\" else f.sentence",
-   "to": "    return f.sentence",
+   "from": "    \"chart-refuses\": REFUSED_SAID,",
+   "to": "    \"chart-refuses\": None,",
    "rail": "python -m pytest tests/test_door_refusal_said.py -q -p no:cacheprovider -k \"never_reads_the_engines\"",
    "expectRed": "test_THE_FINDING_the_member_never_reads_the_engines_refusal_text"
   },
@@ -24,8 +24,8 @@
    "id": "RS-3",
    "mutant": "every finding is said as a refusal",
    "file": "api/services/door_self_verify.py",
-   "from": "    return REFUSED_SAID if f.code == \"chart-refuses\" else f.sentence",
-   "to": "    return REFUSED_SAID",
+   "from": "said(f) if callable(said) else said or f.sentence",
+   "to": "said(f) if callable(said) else said or REFUSED_SAID",
    "rail": "python -m pytest tests/test_door_refusal_said.py -q -p no:cacheprovider -k \"said_as_found\"",
    "expectRed": "test_CONTROL_any_other_finding_is_said_as_found"
   }
