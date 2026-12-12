@@ -96,8 +96,8 @@
    "id": "JD11",
    "mutant": "the run's drawings never reach the column record",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "      if (drawn) withRuntimeObjects(entry.columns, drawn)",
-   "to": "      if (false) withRuntimeObjects(entry.columns, drawn)",
+   "from": "    if (drawn) withRuntimeObjects(entry.columns, drawn)",
+   "to": "    if (false) withRuntimeObjects(entry.columns, drawn)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
    "expectRed": "across runs"
   },
