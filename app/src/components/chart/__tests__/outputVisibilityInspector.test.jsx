@@ -34,7 +34,7 @@ describe('per-output Shown and Decimals', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Indicators/i }))
     fireEvent.click([...document.body.querySelectorAll('[data-structure-row]')].find((r) => /MACD/.test(r.textContent || '')))
     const ins = document.body.querySelector('[data-inspector-for]')
-    const sw = ins.querySelector('[data-field="__plotVisible__:signal"] [role="switch"]')
+    const sw = ins.querySelector('[data-drawn="signal"] [role="switch"]')   // layout A: the line's own eye
     expect(sw.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(sw)
     fireEvent.change(ins.querySelector('[data-field="__precision__:histogram"] select'), { target: { value: '4' } })
@@ -49,7 +49,7 @@ describe('per-output Shown and Decimals', () => {
     expect(keys).not.toMatch(/::signal"/)
     expect(JSON.stringify(planBindings([macdOf(before)], registry, null, {}).bind)).toMatch(/::signal"/)
     // and back on: shown is the absent key
-    fireEvent.click(document.body.querySelector('[data-inspector-for] [data-field="__plotVisible__:signal"] [role="switch"]'))
+    fireEvent.click(document.body.querySelector('[data-inspector-for] [data-drawn="signal"] [role="switch"]'))
     expect(macdOf(latest).presentation.plots.signal).toBeUndefined()
     let cur = latest
     for (let n = 0; n < 3 && JSON.stringify(macdOf(cur)) !== JSON.stringify(macdOf(mergeChartSettings(JSON.stringify(before)))); n++) {

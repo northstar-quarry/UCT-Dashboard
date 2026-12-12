@@ -232,8 +232,8 @@ describe('A6.2 — CORE renders the declared groups; Simple open, the hinted gro
       const el = field(key)
       if (!el) continue
       expect(el.closest('[data-group]'), key).toBeNull()
-      // ⭐ UCT Signature: where it draws is "On the chart"; its timeframes are "Show on" (both were CORE)
-      expect(el.closest(key === '__display__' ? '[data-section="chart"]' : '[data-section="showOn"]'), key).toBeTruthy()
+      // where it draws and on which timeframes are both "On the chart" (layout A, 2026-12-12)
+      expect(el.closest('[data-section="chart"]'), key).toBeTruthy()
     }
     expect(field('__visibility__')).not.toBeNull()
   })
@@ -328,7 +328,10 @@ describe('A6.4 — no label is cut', () => {
     for (const el of inspector().querySelectorAll('[data-field]')) {
       const key = el.getAttribute('data-field')
       if (!declared.has(key)) continue
-      expect(el.querySelector('[class*="insFieldLabel"]').textContent, key).toBe(declared.get(key))
+      // (layout A: a line's own colour and width are "Color" and "Width" under that line's name)
+      const text = el.querySelector('[class*="insFieldLabel"]').textContent
+      if (el.closest('[data-drawn]') && ['Color', 'Width', 'Line style'].includes(text)) expect(el.closest('[role="group"]').getAttribute('aria-label'), key).toBeTruthy()
+      else expect(text, key).toBe(declared.get(key))
       seen += 1
     }
     // v4: a surface renders `visibleInputs` (a legacy input never, a gated one once declared).

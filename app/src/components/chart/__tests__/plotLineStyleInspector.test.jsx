@@ -51,8 +51,9 @@ describe('per-output Line style in the settings panel', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Indicators/i }))
     fireEvent.click([...document.body.querySelectorAll('[data-structure-row]')].find((r) => /Two lines/.test(r.textContent || '')))
     const rows = [...inspector().querySelectorAll('[data-field^="__lineStyle__:"]')]
-    const labels = rows.map((r) => r.querySelector('[class*="insFieldLabel"]').textContent.trim())
-    expect(labels).toEqual(['Fast line style', 'Slow line style'])
+    // layout A: each sits in its own line's entry, under the line's name
+    expect(rows.map((r) => r.querySelector('[class*="insFieldLabel"]').textContent.trim())).toEqual(['Line style', 'Line style'])
+    expect(rows.map((r) => r.closest('[role="group"]').getAttribute('aria-label'))).toEqual(['Fast', 'Slow'])
     const fast = rows[1].querySelector('select')
     expect(fast.value).toBe('')
     fireEvent.change(fast, { target: { value: 'dashed' } })
