@@ -1666,13 +1666,15 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     # ⭐⭐ (2026-12-01) its UCT data reads: the evaluator passes the timeframe AND the symbol (`call_series`, `reads_data`)
     data_fns = _script_data_fns(def_id, definition)
 
-    def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None, sym: Optional[str] = None) -> list:
+    def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None, sym: Optional[str] = None,
+               data: Optional[Mapping[str, list]] = None) -> list:
+        # ``data``: the UCT data columns a scan already placed (`scan_script.ScanData`); an alert's are placed here
         rows = list(bars or [])
         why = ssl.read_refusal(definition)
         if why is not None:
             return [None] * len(rows)
         r = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf),
-                    _script_data_supply(data_fns, rows, tf, sym))
+                    _script_data_supply(data_fns, rows, tf, sym) if data is None else data)
         if plot_key == ALERT_CALLS_KEY:
             # (coverage item 2) 1.0 on a bar the script called bar.alert() on, else 0.0, with each bar's message
             ran = min(len(rows), ssl.MAX_BARS)

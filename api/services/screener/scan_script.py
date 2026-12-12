@@ -9,8 +9,11 @@ reads exactly what an alert on the same script reads.
 
 * ⛔ ONE PLOT. A scan reads one 0/1 column; a script with several plots names none of them as its scan, so it is
   refused by name (gate ``tree``), as a runtime document is.
-* ⛔ WHAT THE SERVER LANE REFUSES, THE DOOR REFUSES, BY NAME: no QuickJS on this host (``withheld``), UCT data reads
-  (``cadence``: alerts and scans do not compute them yet), a declaration the server cannot supply (``symbol``).
+* ⛔ WHAT THE SERVER LANE REFUSES, THE DOOR REFUSES, BY NAME: no QuickJS on this host (``withheld``), a declaration the
+  server cannot supply (``symbol``).
+* ⭐ ITS UCT DATA READS (``compute.data``) ARE A FORMULA SCAN'S (2026-12-12): what no sweep reads is refused at the door by
+  the formula scan's own reason (gate ``cadence``); what it reads is placed per symbol from what UCT already holds
+  (``ScanData``), and a value not in hand is that symbol's named refusal, never a "no".
 * ⛔ ANOTHER SYMBOL IS NOT SWEPT YET (gate ``symbol``): a declared ``compute.symbols`` would be read from the store once
   per universe symbol; the formula lane sweeps only its declared benchmarks, loaded once. Higher timeframes ARE swept
   (each the formula lane's read on the symbol's own bars, as in alerts).
@@ -21,10 +24,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
-from api.services import scan_definition, script_definitions
+from api.services import ast_data_supply, scan_definition, script_definitions
 
 HANDLE_PREFIX = "script-scan:sha256:"
 #: the version of what a handle covers; bumping it files every script scan's results under new handles
@@ -71,6 +75,75 @@ def handle(definition: Mapping[str, Any], plot: str) -> str:
     return HANDLE_PREFIX + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def data_ids(definition: Mapping[str, Any]) -> list:
+    """The UCT data reads the script declares (``compute.data``), as it spells them, once each."""
+    return sorted({str(d) for d in (definition.get("compute") or {}).get("data") or [] if str(d).strip()})
+
+
+def data_refusal(ids: Sequence[str]) -> Optional[tuple]:
+    """``(code, sentence)`` for the first declared read no scan can read, or None: the formula scan's own answer
+    (``ast_data_supply.sweep_refusal``), and a name outside the vocabulary (another symbol's earnings), which a formula
+    scan refuses as another symbol."""
+    why = ast_data_supply.sweep_refusal(ids)
+    if why is not None:
+        return why
+    unknown = [d for d in ids if ast_data_supply.read_of(d) is None]
+    if unknown:
+        return (ast_data_supply.NOT_ON_SERVER, "a scan holds no `%s`, so this would answer nothing for every symbol" % unknown[0])
+    return None
+
+
+class ScanData:
+    """A script's UCT data reads over one scan, from the formula scan's own supplies: a market series loaded once, a
+    per-stock figure placed on that stock's bars from what UCT already holds (``SweepSupply``: nothing is gathered)."""
+
+    def __init__(self, ids: Sequence[str], tf: str):
+        self.ids, self.tf = list(ids), tf
+        self.per_symbol = ast_data_supply.SweepSupply(self.ids)
+        market = [d for d in self.ids if _ticker(d) not in self.per_symbol.tickers]
+        self.market, refused = ast_data_supply.supply(market, [{"t": 20000103}], tf=tf, sweep=True) if market else ({}, {})
+        self.market_why = next(iter(refused.values()), None)
+
+    def columns(self, sym: str, rows: list) -> tuple:
+        """``({id: [value|None per bar]}, None)`` or ``(None, (code, sentence))``: one read not in hand, or withheld on
+        the scan's own bar (a late feed, a copy older than the bar), and the symbol is not computed, as in a formula
+        scan; the script would read the hole as a value and answer "no"."""
+        if not self.ids:
+            return {}, None
+        if self.market_why is not None:
+            return None, self.market_why
+        from api.services import ast_interpret
+        got, why = self.per_symbol.for_symbol(sym, rows) if self.per_symbol else ({}, None)
+        if why is not None:
+            return None, why
+        opts = {"tf": self.tf, "symbols": {**self.market, **got}, "semantics": 2}
+        out: dict = {}
+        for did in self.ids:
+            read = {"type": "sym", "value": _ticker(did), "args": [{"type": "series", "name": "close"}]}
+            # a comparison answers 0 on a bar the series says holds no value, and nothing on a withheld one
+            asked = ast_interpret.interpret({"type": "op", "name": ">", "args": [read, {"type": "num", "value": 0}]},
+                                            rows, opts=opts)
+            if not asked or not _number(asked[-1]):
+                late = ast_data_supply.late_sentence(opts["symbols"].get(_ticker(did)), rows)
+                return None, (ast_data_supply.UNAVAILABLE, late or "`%s` holds no value UCT can vouch for on this scan's session" % did)
+            out[did] = [v if _number(v) else None for v in ast_interpret.interpret(read, rows, opts=opts)]
+        return out, None
+
+    def summary(self) -> dict:
+        return self.per_symbol.summary()
+
+    def close(self) -> None:
+        self.per_symbol.close()
+
+
+def _ticker(did: str) -> str:
+    return did.strip().upper()
+
+
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and math.isfinite(v)
+
+
 def script_scan_spec(definition: Any) -> dict:
     """``{"def_hash", "plot", "yields", "scalars"}`` for a scannable script document, or ``ScanRefused`` by gate.
     Pure: it runs no script (the list stamp asks it of every row)."""
@@ -86,8 +159,13 @@ def script_scan_spec(definition: Any) -> dict:
             "condition) is scannable")
     why: Optional[Any] = ssl.refusal_of(definition)
     if why is not None:
-        gate = {ssl.GUARD_UNAVAILABLE: "withheld", ssl.GUARD_DATA: "cadence"}.get(why.guard, "symbol")
+        gate = "withheld" if why.guard == ssl.GUARD_UNAVAILABLE else "symbol"
         raise scan_definition.ScanRefused(gate, f"{why.guard}: {why.sentence}")
+    data_why = data_refusal(data_ids(definition))
+    if data_why is not None:
+        raise scan_definition.ScanRefused(
+            "cadence", "this JavaScript indicator reads UCT data a saved scan does not read yet: " + data_why[1]
+            + ". The same indicator works on a chart.", passing=data_why[0] == ast_data_supply.UNAVAILABLE)
     symbols, _timeframes = ssl.script_reads(definition)
     if symbols:
         raise scan_definition.ScanRefused(

@@ -93,7 +93,8 @@ def test_a_script_document_is_scannable_under_its_own_handle():
 
 @pytest.mark.parametrize("doc, gate", [
     (_doc(plots=[{"key": "a", "style": "line"}, {"key": "b", "style": "line"}]), "tree"),
-    (_doc(data=["BREADTH:NH"]), "cadence"),
+    (_doc(data=["ECON:USCORECPINSA"]), "cadence"),            # a UCT read no scan has
+    (_doc(data=["BREADTH:NH"]), "cadence"),                   # not a UCT read at all
     (_doc(symbols=["SPY"]), "symbol"),
     (_doc(timeframes=["Q"]), "symbol"),
 ])
