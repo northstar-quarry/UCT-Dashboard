@@ -81,13 +81,20 @@ function unknownHere(run) {
   return Array.isArray(by['objects:off-listing']) && by['objects:off-listing'].length ? 'objects:off-listing' : null
 }
 
+/** ⭐⭐ (2026-12-12, lane G's holiday boxes) CAN THE MEMBER'S CHART START AT THE SYMBOL'S LISTING ON THIS TIMEFRAME? Only a DAILY one
+ *  does (`engine/listingSeed.js::historyFromListingOf`, the chart's own rule: intraday history is capped, and a weekly or monthly
+ *  start is not verified). ⚰️ This check said yes on every timeframe, so a script the bar-by-bar lane refuses on every 5-minute
+ *  chart (`runtime:history-start`) was run here from its first bar and reported as drawn. */
+const chartReachesListing = (tf) => tf === 'D'
+
 /** What the host object program leaves on the chart after the last bar: `{live: {family: count}}`, `{live: null,
  *  notChecked}` where none is known for want of data, or `{live: null}` when it could not run. */
 function liveOf(def, bars, where, supply) {
   try {
     const host = hostObjectRun(def, bars, drawingReaderOpts(def, where, supply))
     if (!host || !host.run || !Array.isArray(host.run.live)) return { live: null }
-    const why = host.run.live.length ? null : unknownHere(host.run)
+    // (2026-12-12) on a chart that can never start at the listing the chart withholds them too: none is drawn, and that is known
+    const why = host.run.live.length || !chartReachesListing(where.tf) ? null : unknownHere(host.run)
     if (why) return { live: null, notChecked: why }
     const live = { label: 0, line: 0, box: 0, table: 0, other: 0 }
     for (const o of host.run.live) live[FAMILIES.includes(o && o.family) ? o.family : 'other'] += 1
@@ -185,12 +192,6 @@ function supplyOf(req) {
   const exchangeOf = (k) => (typeof ex[k] === 'string' && ex[k] ? ex[k] : null)
   return { otherBars: req.otherBars, exchangeOf }
 }
-
-/** ⭐⭐ (2026-12-12, lane G's holiday boxes) CAN THE MEMBER'S CHART START AT THE SYMBOL'S LISTING ON THIS TIMEFRAME? Only a DAILY one
- *  does (`engine/listingSeed.js::historyFromListingOf`, the chart's own rule: intraday history is capped, and a weekly or monthly
- *  start is not verified). ⚰️ This check said yes on every timeframe, so a script the bar-by-bar lane refuses on every 5-minute
- *  chart (`runtime:history-start`) was run here from its first bar and reported as drawn. */
-const chartReachesListing = (tf) => tf === 'D'
 
 /** A runtime-lane run's columns `{key: (number|null)[]}`, or a skip. The chart runs these from the symbol's listing
  *  (`historyFromListing`, as the oracle and the chart's runtime door do); `doorVerifyEntry.columnsOf` does not pass it

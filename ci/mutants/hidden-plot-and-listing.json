@@ -36,6 +36,24 @@
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
       "expectRed": "a background beside"
+    },
+    {
+      "id": "B5",
+      "mutant": "an intraday chart's withheld boxes are called not checked",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "host.run.live.length || !chartReachesListing(where.tf) ? null",
+      "to": "host.run.live.length ? null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+      "expectRed": "on an intraday chart none is drawn"
+    },
+    {
+      "id": "B6",
+      "mutant": "a daily chart's unknown boxes are called not drawn",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "host.run.live.length || !chartReachesListing(where.tf) ? null",
+      "to": "true ? null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+      "expectRed": "not checked"
     }
   ]
 }

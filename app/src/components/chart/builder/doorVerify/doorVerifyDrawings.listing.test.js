@@ -45,6 +45,22 @@ describe('a script the chart runs bar by bar', () => {
   })
 })
 
+describe('a list of boxes the chart cannot know whole', () => {
+  // every box in the list is moved on every bar: an older one, from before the chart's first bar, may still be in it
+  const LIST = [...HEAD, 'var bs = array.new<box>()', 'if ta.crossover(close, 100)', '    array.push(bs, box.new(bar_index - 3, high, bar_index, low))',
+    'if array.size(bs) > 0', '    for i = 0 to array.size(bs) - 1', '        box.set_right(array.get(bs, i), bar_index)', 'plot(close)'].join('\n')
+  it('on an intraday chart none is drawn, and the check says none, not "not checked"', () => {
+    const a = ask(LIST, '5', 300)
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    expect(a.drawings.live).toEqual({ label: 0, line: 0, box: 0, table: 0, other: 0 })
+    expect(a.drawings.notChecked).toBeUndefined()
+  })
+  it('CONTROL: on a daily chart the member may have the whole history and this check has not: not checked', () => {
+    const a = ask(LIST, 'D', 86400)
+    expect([a.drawings.live, a.drawings.notChecked]).toEqual([null, 'objects:off-listing'])
+  })
+})
+
 describe('a plot its author hid takes nothing else with it', () => {
   const drawn = (...tail) => {
     const source = [...BOXES, ...tail].join('\n')
