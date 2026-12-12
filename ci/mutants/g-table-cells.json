@@ -51,8 +51,8 @@
    "id": "TC-6",
    "mutant": "a blank cell is not said beside the signals",
    "file": "api/services/door_self_verify.py",
-   "from": "\"; \".join(parts) + (f\"; {blank}\" if blank else \"\")",
-   "to": "\"; \".join(parts) + (\"\" if blank else \"\")",
+   "from": "    cells = facts.get(\"blank\") or []\n    if cells:\n        out.append(",
+   "to": "    cells = facts.get(\"blank\") or []\n    if False:\n        out.append(",
    "rail": "python -m pytest tests/test_door_verify_table_cells.py -q -p no:cacheprovider -k \"test_A_BLANK_CELL\"",
    "expectRed": "test_A_BLANK_CELL"
   },

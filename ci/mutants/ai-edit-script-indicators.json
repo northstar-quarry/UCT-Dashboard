@@ -267,8 +267,8 @@
    "id": "AE-30",
    "mutant": "H1: a truly ambiguous follow-up is guessed to be an edit (a paid call) instead of asked",
    "file": "api/services/definition_conversation.py",
-   "from": "        return CARRIED_ASK\n    except Exception:",
-   "to": "        return CARRIED_EDIT\n    except Exception:",
+   "from": "        return CARRIED_ASK if len(_vocab_words(words)) < 2",
+   "to": "        return CARRIED_EDIT if len(_vocab_words(words)) < 2",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "truly_ambiguous"
   }

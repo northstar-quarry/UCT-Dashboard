@@ -153,3 +153,25 @@ def test_THE_FINDING_a_repair_lead_s_tail_keeps_what_it_says_of_the_build():
     out = rv.cut_repair_talk(said, "use 20 days", first=False)
     assert "squashes" not in out and "Fixed" not in out
     assert "the result now rides on a marker above the bar with its own percent text" in out
+
+
+# ── (2026-12-12, round 300 set A) what UCT adds about the settings ──────────────────────────────────────────────
+def _level_build():
+    return {"ops": [{"op": "create", "outputs": [{"expression": {"type": "call", "name": "sum", "args": [
+        {"type": "series", "name": "close"}, {"type": "num", "value": 10}]}}]}]}
+
+
+def test_uct_does_not_send_a_member_to_the_settings_after_the_reply_said_to_ask():
+    from api.services import reply_voice_shape as sh
+    said = "It draws the ratio. I used the usual 10-bar length; to change it or the 0.3 cutoff, just tell me the number."
+    assert sh.with_settings_named(said, "formula", _level_build()) == said
+    plain = "It draws the ratio. I used the usual 10-bar length."
+    assert "You can change these" in sh.with_settings_named(plain, "formula", _level_build())      # CONTROL
+
+
+def test_the_number_the_member_gave_is_named_among_the_settings():
+    from api.services import reply_voice_shape as sh
+    src = ('//@version=6\nindicator("R")\nn = input.int(20, "Breakout lookback (bars)")\n'
+           'd = input.float(1.0, "Retest distance above level %")\nplot(close)\n')
+    line = sh.with_settings_named("It marks each retest within 1% of the old high.", "pine", src, "mark retests within 1%")
+    assert "Breakout lookback (bars) 20" in line and "Retest distance above level % 1.0" in line

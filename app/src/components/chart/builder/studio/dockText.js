@@ -8,8 +8,8 @@
 import { NOT_RUN_HEADLINE } from '../runsHere'
 import { consolidatedNotes, friendlyRefusal, plainLines, plainText, splitDoesNot } from './plainWords'
 
-/** UCT's own line of a check that ran the script on bars. */
-const UCT_RAN_IT = /\bChecked on \d+ /
+/** Did UCT's own check run this on bars? The answer's facts say so (`verified`); the sentence is for an answer kept from before. */
+const uctRanIt = (t) => !!(t.verified && Number(t.verified.bars) > 0) || /\bChecked on \d+ /.test(t.said || '')
 
 /** The door's answer when a build did not fit the turn (`NO_ROOM_FOR_SCRIPT_REPLY`): a failed build like any other. */
 const NOTHING_BUILT = /nothing changed\. Ask again\b/i
@@ -62,9 +62,9 @@ export function dockText(t, { current = false, words = '' } = {}) {
   if (t.kind === 'script' || t.kind === 'script-js') {
     const { lead, doesNot } = splitDoesNot(t.said || '')
     const runs = !!((t.kind === 'script' ? t.script : t.jsScript) || {}).runs
-    // "not run on a chart yet" beside UCT's own "Checked on 260 AAPL daily bars" reads as a contradiction: the check did run it
+    // "not run on a chart yet" is untrue of a script UCT's own check ran
     const head = (t.lines || [])[0] || ''
-    const line = head === NOT_RUN_HEADLINE && UCT_RAN_IT.test(t.said || '') ? '' : plainText(head)
+    const line = head === NOT_RUN_HEADLINE && uctRanIt(t) ? '' : plainText(head)
     return { ...out, text: lead ? [lead] : [], notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
   }
   if (t.kind === 'answer') {

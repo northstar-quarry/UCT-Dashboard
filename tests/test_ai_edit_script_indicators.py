@@ -454,7 +454,7 @@ def test_the_words_of_the_scripts_own_name_point_at_it_even_when_they_are_the_la
     (CARRIED_BREAKOUT, "plot price above the 200 day"), (CARRIED_SVWAP, "show bollinger bands"),
     (CARRIED_SVWAP, "draw keltner channel bands"), (CARRIED_SVWAP, "show the trend template")])
 def test_a_shared_word_alone_is_never_an_edit_of_the_script(conv, carried, words):
-    assert conv.carried_intent(words, carried, CHART) == conv.CARRIED_ASK
+    assert conv.carried_intent(words, carried, CHART) == conv.CARRIED_NEW
 
 
 @pytest.mark.parametrize("carried,words", [(CARRIED_SVWAP, "make the upper band wider"),
@@ -488,13 +488,96 @@ def test_a_new_unrelated_indicator_after_a_script_takes_the_new_indicator_path(c
     assert "<current_script>" not in str(client.calls) and r.get("turn") not in ("script", "js")
 
 
-def test_a_build_verb_that_is_also_a_change_verb_over_unknown_words_is_asked(conv, clean_env, model, lane):
-    """(2026-12-05, AE-29) "make me a squiggle wave" after a script: "make" opens both a build and an edit, the words name
-    nothing of the script and nothing the door recognises, so the member is asked which they mean, with no call. Read
-    as a change verb, it would have been a paid edit of the script."""
+def test_a_build_verb_that_is_also_a_change_verb_over_unknown_words_is_a_new_one(conv, clean_env, model, lane):
+    """(2026-12-05, AE-29; ruling of 2026-12-12) "make me a squiggle wave" after a script: "make" opens both a build and an edit, and
+    the words name nothing of the script. Read as a change verb it would rewrite the script on screen; a new one destroys nothing."""
+    assert conv.carried_intent("make me a squiggle wave", CARRIED, CHART) == conv.CARRIED_NEW
     client = model([])
     r = ask(conv, "make me a squiggle wave", script=CARRIED)
-    assert client.calls == [] and r.get("carried_ask") is True, (r.get("turn"), r.get("gate"))
+    assert r.get("carried_ask") is not True and "<current_script>" not in str(client.calls)
+
+
+# (2026-12-12, coordinator ruling) a short follow-up is a change; a whole request of its own is a new indicator
+
+@pytest.mark.parametrize("words", [
+    "change to 15 years", "show 10", "change bands to 2.5 std", "change down threshold to 0.2%", "use the 21 ema",
+    "now only take it if volume on the gap day is at least 2x the 50 day average",
+    "Make the dots on the zero line larger and use squares instead of circles", "skip labels if the gap is under 5 days",
+    "plot the weekly closes of the past ten weeks in the same pane as well", "a bit looser", "medians, not means",
+    "too twitchy for me, make it react to the bigger moves only", "stage 4 bars should be dark red and the text a size down",
+    "colour the box green if it broke up, red if down", "Expose the MA type as a setting: SMA, EMA, or WMA",
+    "Switch the volume comparison from 10 days to 15 days and rename the input", "show the lines in red when the last swing was down by 5%"])
+def test_a_follow_up_that_changes_something_is_never_asked_about_nor_a_new_one(conv, words):
+    for carried in (CARRIED, CARRIED_BREAKOUT, CARRIED_SVWAP):
+        assert conv.carried_intent(words, carried, CHART) == conv.CARRIED_EDIT, carried["name"]
+
+
+@pytest.mark.parametrize("words", [
+    "Show the previous swing high and previous swing low as step lines and print how far price is from each",
+    "Mark days when the daily close crosses the weekly 21 EMA on above average volume",
+    "Plot a cumulative up and down volume line for the Nasdaq that resets every year",
+    "I want a sector indicator",
+    "Relative strength vs gold and vs bonds on one pane, normalised so that they start at 100",
+    "Plot the Ulcer index with a 14 period and a threshold line at 5"])
+def test_a_whole_request_after_a_script_is_a_new_indicator(conv, words):
+    """666 recorded first asks typed after another script: 501 were taken for a change of it and would have rewritten it."""
+    other = {"lane": "pine", "source": CARRIED["source"], "name": "Opening Range"}
+    assert conv.carried_intent(words, other, CHART) == conv.CARRIED_NEW
+
+
+@pytest.mark.parametrize("words", ["Recreate this indicator", "can you build what this shows", "ok good. Separate thing: plot Aroon up and down",
+                                   "I want this exact heatmap on SPY", "TRIX 15 with a 9 signal",
+                                   "Table of this stock's return on each weekday, last three years"])
+def test_another_indicator_shown_or_set_apart_is_a_new_one(conv, words):
+    assert conv.carried_intent(words, CARRIED, CHART) == conv.CARRIED_NEW
+
+
+def test_CONTROL_a_name_or_a_table_the_script_already_holds_is_its_edit(conv):
+    trix = {"lane": "pine", "source": CARRIED["source"] + '\n// TRIX\nvar table t = table.new(position.top_right, 1, 1)', "name": "TRIX"}
+    for words in ("TRIX 15 with a 9 signal", "Table of the return on each weekday"):
+        assert conv.carried_intent(words, trix, CHART) == conv.CARRIED_EDIT
+    assert conv.carried_intent("use TRIX 15 with a 9 signal", CARRIED, CHART) == conv.CARRIED_EDIT
+
+
+# (2026-12-12) the way out: words read as a change that could have asked for a new one, and the press that settles it
+
+@pytest.mark.parametrize("words,could", [("mark the gaps", True), ("show the squeeze", True), ("make it 8%", False), ("show 10", False),
+                                         ("colour bars by state", False), ("show as percent of average", False),
+                                         ("now show the gaps too", False), ("draw the lines thicker", False), (None, False),
+                                         ("remove the labels", False), ("undo that", False), ("use the 21 ema", False), ("add a win rate column", True),
+                                         ("Colour the candle white when it trades inside the prior week's range all day", True)])
+def test_only_words_that_could_be_a_new_indicator_offer_the_way_out(conv, words, could):
+    assert conv.could_mean_new(words) is could
+
+
+def test_the_answer_says_it_could_be_new_and_only_then(conv, clean_env, model, lane):
+    model([writes(ZIGZAG_8), writes(ZIGZAG_8)])
+    r = ask(conv, "mark the swing highs", script=CARRIED)
+    assert r["ok"] is True and r.get("could_be_new") is True, r.get("gate")
+    r = ask(conv, "make it 8%", script=CARRIED)
+    assert r["ok"] is True and "could_be_new" not in r
+
+
+def test_as_new_is_a_script_beside_with_nothing_carried(conv, clean_env, model, lane):
+    client = model([writes(ZIGZAG_8)] * 2)
+    r = ask(conv, "mark the swing highs", script=CARRIED, as_new=True)
+    assert r["ok"] is True and r["script"].get("companion") is True and "could_be_new" not in r, r.get("gate")
+    assert "<current_script>" not in str(client.calls)
+    assert client.calls[0]["tools"][0]["name"] in (sc.TOOL_NAME, sjs.TOOL_NAME)
+
+
+def test_as_new_in_javascript_is_a_companion_too(conv, clean_env, model, lane):
+    from tests.test_door_pine_decline_to_js import js_writes
+    client = model([js_writes()])
+    r = conv.converse("show RSI 14", user_id="u1", view=empty_view(0), chart=CHART, admin=True, script=CARRIED, as_new=True,
+                      accepts=["note.by", "offer", "script", "js"])
+    assert [c["tools"][0]["name"] for c in client.calls] == [sjs.TOOL_NAME] and r["script"].get("companion") is True
+
+
+@pytest.mark.parametrize("words", ["alert me when price gets within 2% of the 52 week high on rising volume",
+                                   "Mark the first zigzag turn after a fall of at least 8 percent"])
+def test_a_long_alert_or_one_that_says_the_scripts_name_is_still_about_it(conv, words):
+    assert conv.carried_intent(words, CARRIED, CHART) == conv.CARRIED_EDIT
 
 
 def test_a_setting_follow_up_after_a_script_is_still_its_edit(conv, clean_env, model, lane):
