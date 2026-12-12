@@ -6,6 +6,7 @@ import pytest
 
 from api.services import capability_registry as reg
 from api.services import definition_conversation as dc
+from api.services import door_self_verify as dsv
 from api.services import indicator_telemetry as tel
 from tests.test_ai_edit_script_indicators import lane  # noqa: F401 -- `lane` is a fixture by name
 from tests.test_door_capable_lane import ask, bench, builds, declines, ema
@@ -33,6 +34,15 @@ def test_CONTROL_a_plain_formula_turn_took_no_route(conv, clean_env, model, lane
     model([builds(PLAIN)])
     r = ask(conv, "the 10 day average line")
     assert r["ok"] is True and r["usage"]["routes"] is None
+
+
+@pytest.mark.parametrize("reason,counted", [("ceiling", True), ("error", True), ("few-bars", False), ("", False)])
+def test_an_unfinished_check_of_a_formula_build_is_counted(conv, clean_env, model, lane, monkeypatch, reason, counted):
+    monkeypatch.setattr(dsv, "_verify_formula", lambda *a, **k: dsv.Verdict(skipped=reason, ran=not reason))
+    model([builds(PLAIN)])
+    r = ask(conv, "the 10 day average line")
+    assert r["ok"] is True and r["usage"]["routes"] == ("check:unfinished" if counted else None)
+    assert (dsv.SELF_CHECK_UNFINISHED_LINE in r["reply"]) is counted                     # what is counted is what is said
 
 
 @pytest.mark.parametrize("trace,want", [
