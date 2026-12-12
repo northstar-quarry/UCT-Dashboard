@@ -6,7 +6,7 @@
       "id": "NB-1",
       "mutant": "a long chart is refused again",
       "file": "app/src/components/chart/engine/scriptColumns.js",
-      "from": "  const win = scriptWindowOf(all)\n",
+      "from": "  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : SCRIPT_PAGE_BARS)\n",
       "to": "  const win = all\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
       "expectRed": "draws on the newest bars"
@@ -42,8 +42,8 @@
       "id": "NB-5",
       "mutant": "the OLDEST bars are read",
       "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
-      "from": "bars.slice(-SCRIPT_WINDOW_BARS)",
-      "to": "bars.slice(0, SCRIPT_WINDOW_BARS)",
+      "from": "bars.slice(-most)",
+      "to": "bars.slice(0, most)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
       "expectRed": "draws on the newest bars"
     },
@@ -51,8 +51,8 @@
       "id": "NB-6",
       "mutant": "a chart that fits is cut too",
       "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
-      "from": "  if (bars.length <= SCRIPT_WINDOW_BARS) return bars\n",
-      "to": "  if (bars.length < SCRIPT_WINDOW_BARS) return bars\n  if (bars.length === SCRIPT_WINDOW_BARS) return bars.slice(1)\n",
+      "from": "  if (bars.length <= most) return bars\n",
+      "to": "  if (bars.length < most) return bars\n  if (bars.length === most) return bars.slice(1)\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
       "expectRed": "says where it starts"
     },
