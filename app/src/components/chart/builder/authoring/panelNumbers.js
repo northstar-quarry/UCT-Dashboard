@@ -1,0 +1,209 @@
+// app/src/components/chart/builder/authoring/panelNumbers.js
+//
+// ─── ⭐⭐ (2026-12-12, fix lane U) THE CHART PANEL'S LIST OF A FORMULA'S NUMBERS ─────────────────────────────────
+//
+// ONE SOURCE WITH CREATE INDICATOR: which numbers are settings, and which places move together, is `derivedSettings`'
+// answer, the list the Create Indicator window edits. This module only names them for a panel that shows no formula and
+// says what a change writes on one chart (`engine/numberSettings.js`). Loaded with the settings panel, never by the chart.
+//
+// ⛔ WHAT IT WRITES IS THE TREE CREATE INDICATOR WOULD WRITE. A function stored as its arithmetic (a linear regression
+// repeats its length, and holds numbers made from it) is changed in its short form and expanded again, and every literal
+// that differs is one entry. A change that would alter the formula's SHAPE cannot be one, so that number is not offered
+// here. `panelNumbers.test.js` holds both, number by number.
+import { settingsOf, settingRefusal } from './derivedSettings'
+import { nameOfTree } from './derivedName'
+import { outputTrees, nodeAt, replaceAt, parseSlotId } from './slots'
+import { collapseExpansions, expandCalls } from '../../engine/ast/callExpansions'
+import { TABLE } from '../../engine/ast/parse'
+import { isPineImport } from '../../engine/definitionSemantics'
+import { numberKey, levelKey, literalAt } from '../../engine/numberSettings'
+
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+const declared = (name) => Object.prototype.hasOwnProperty.call(TABLE.functions || {}, name)
+const sameTree = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+/** A line's own label; none for a column UCT made to colour something. */
+const shownLabel = (p) => (p && typeof p.label === 'string' && p.label && !/ colour rule$/.test(p.label) ? p.label : '')
+const num = (value) => ({ type: 'num', value })
+
+/** Every literal that differs between two trees of one shape, as `[{path, from, to}]`; null when the shapes differ. */
+function literalDiff(a, b, path = [], out = []) {
+  if (!isObj(a) || !isObj(b) || a.type !== b.type || a.name !== b.name) return null
+  if (a.type === 'num') { if (a.value !== b.value) out.push({ path, from: a.value, to: b.value }); return out }
+  if (a.value !== b.value) {
+    if (a.type !== 'offset' || typeof a.value !== 'number' || typeof b.value !== 'number') return null
+    out.push({ path: [...path, 'n'], from: a.value, to: b.value })
+  }
+  const x = Array.isArray(a.args) ? a.args : []
+  const y = Array.isArray(b.args) ? b.args : []
+  if (x.length !== y.length) return null
+  for (let i = 0; i < x.length; i += 1) if (literalDiff(x[i], y[i], [...path, i], out) === null) return null
+  return out
+}
+
+/** The places `setting` writes when set to `value`: `[{output, path, from, to}]`, or null when it cannot be said so. */
+function placesAt(trees, setting, value) {
+  const by = new Map()
+  for (const id of setting.slots) {
+    const at = parseSlotId(id)
+    if (!at || !trees.has(at.output)) return null
+    by.set(at.output, [...(by.get(at.output) || []), at.segs])
+  }
+  const out = []
+  try {
+    for (const [output, list] of by) {
+      const stored = trees.get(output)
+      let short = collapseExpansions(stored)
+      for (const segs of list) short = replaceAt(short, segs, segs[segs.length - 1] === 'n' ? Math.abs(value) : num(Math.abs(value)))
+      const diff = literalDiff(stored, expandCalls(short, declared))
+      if (!diff || !diff.length) return null
+      out.push(...diff.map((d) => ({ output, ...d })))
+    }
+  } catch { return null }
+  return out
+}
+
+const ROLE = Object.freeze({ period: 'length', window: 'length', length: 'length', windowPeriod: 'window', warmupPeriod: 'warm-up',
+  fastPeriod: 'fast length', slowPeriod: 'slow length', leftPeriod: 'bars before', rightPeriod: 'bars after', mult: 'multiple', multiplier: 'multiple',
+  percentage: 'percentile', tenkanPeriod: 'conversion length', kijunPeriod: 'base length', senkouBPeriod: 'span B length', occurrence: 'times back' })
+/** Functions stored as arithmetic: what they are called here, and what each argument is. The three lines of one band are one
+ *  study, so a length or a multiple they share is one number ("Bollinger length"). */
+const STUDY = Object.freeze({
+  bbUpper: 'Bollinger', bbLower: 'Bollinger', bbMiddle: 'Bollinger', kcUpper: 'Keltner', kcLower: 'Keltner', kcMiddle: 'Keltner',
+  atrBandUpper: 'ATR band', atrBandLower: 'ATR band', chandelierLong: 'Chandelier', chandelierShort: 'Chandelier',
+  linreg: 'Linear regression', correlation: 'Correlation', vwma: 'VWMA', roc: 'Rate of change', mom: 'Momentum', dpo: 'Detrended price',
+  bbw: 'Bollinger width', sma: 'SMA', ema: 'EMA', wma: 'WMA', rma: 'RMA', hma: 'HMA', rsi: 'RSI', atr: 'ATR', atrPine: 'ATR', macd: 'MACD' })
+const BAND = Object.freeze({ Bollinger: 1, Keltner: 1, 'ATR band': 1, Chandelier: 1 })
+const SIMPLE = 30
+const said = (tree) => nameOfTree(tree).replace(/ \(TradingView\)/g, '')
+const REL = Object.freeze({ '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' })
+const FLIP = Object.freeze({ '>': '<', '>=': '<=', '<': '>', '<=': '>=' })
+
+function placeOf(trees, id) {
+  const at = parseSlotId(id)
+  const tree = collapseExpansions(trees.get(at.output))
+  const offset = at.segs[at.segs.length - 1] === 'n'
+  let segs = offset ? at.segs.slice(0, -1) : at.segs
+  const node = nodeAt(tree, segs)
+  let parent = segs.length ? nodeAt(tree, segs.slice(0, -1)) : null
+  if (!offset && isObj(parent) && parent.type === 'op' && parent.name === 'u-') { segs = segs.slice(0, -1); parent = segs.length ? nodeAt(tree, segs.slice(0, -1)) : null }
+  return { output: at.output, tree, offset, node, parent, index: segs[segs.length - 1] }
+}
+
+const readsSelf = (n) => isObj(n) && ((n.type === 'series' && n.name === 'self') || (Array.isArray(n.args) && n.args.some(readsSelf)))
+/** A number that belongs to how the formula is written, not to what it measures: a zero line, a state's code, a root. */
+function plumbing(setting, at) {
+  if (setting.library) return false
+  if (setting.value === 0) return true
+  const p = at.parent
+  if (!isObj(p) || at.offset) return false
+  if (p.type === 'op' && (p.name === '==' || p.name === '!=' || (p.name === '?:' && Math.abs(setting.value) <= 9 && Number.isInteger(setting.value)))) return true
+  if (p.type === 'op' && p.args.some((a, i) => i !== at.index && readsSelf(a))) return true
+  // how a formula packs two numbers into one, and how far back it may search: never a number the member asked for
+  if (p.type === 'op' && (p.name === '*' || p.name === '/') && setting.value >= 1000 && /^10+$/.test(String(setting.value))) return true
+  if (p.type === 'call' && (p.name === 'valuewhen' || (p.name === 'barssince' && setting.value >= 200))) return true
+  return p.type === 'call' && ['sqrt', 'pow', 'mod', 'accum', 'accum2', 'accum3', 'accum4', 'min', 'max', 'nz', 'cumsince'].includes(String(p.name).toLowerCase())
+}
+
+/** What to call one number, without repeating its value: "RSI length", "MACD fast length", "RSI 14 crosses above". */
+function nameFor(setting, at, labelOf) {
+  if (setting.library) return setting.library.label && !/: /.test(setting.caption) ? setting.library.label : setting.caption
+  const { parent, index, output } = at
+  const brief = (t) => { const w = said(t); return w.length <= SIMPLE ? w : labelOf(t) }
+  const here = labelOf(null, output)
+  if (at.offset) return `${brief(at.node.args[0]) || here}, bars back`
+  if (!isObj(parent)) return here
+  const others = parent.args.filter((_a, j) => j !== index)
+  if (parent.type === 'call') {
+    if (parent.name === 'crossOver' || parent.name === 'crossUnder') {
+      const up = (parent.name === 'crossOver') === (index === 1)
+      return `${brief(others[0]) || here} crosses ${up ? 'above' : 'below'}`
+    }
+    const spec = (TABLE.functions || {})[parent.name] || {}
+    const role = STUDY[parent.name] && BAND[STUDY[parent.name]] ? (setting.whole ? 'length' : 'multiple')
+      : ROLE[(spec.argRoles || [])[index]] || (setting.whole ? 'length' : 'multiple')
+    const fn = STUDY[parent.name] || said({ ...parent, args: [] })
+    const src = parent.args.find((a) => isObj(a) && a.type !== 'num' && !(a.type === 'series' && ['close', 'high', 'low'].includes(a.name)))
+    const of = src && !BAND[fn] ? brief(src) : null
+    return `${of === 'Volume' ? `Volume ${fn}` : fn} ${role}${of && of !== 'Volume' ? ` of ${of}` : ''}`
+  }
+  const rel = REL[index === 1 ? parent.name : FLIP[parent.name]]
+  if (rel) return `${brief(others[0]) || here} ${rel}`
+  if (parent.name === '*') return `${(others[0].type !== 'num' && brief(others[0])) || here} multiple`
+  if (parent.name === '/' && index === 1) return `${brief(others[0]) || here} divided by`
+  return `${here} number`
+}
+
+/**
+ * The numbers of `def` this panel can change on one chart, in the order Create Indicator lists them.
+ * @returns {Array<{id, name, hint, value, whole, min, refusal: (v) => string|null, write: (v) => object|null, read: (numbers) => number}>}
+ *   `write(v)` is the `numbers` entries that set it (`{}` back to the indicator's own value), null for a value it cannot take.
+ */
+export function panelNumbers(def) {
+  if (!isObj(def) || !isObj(def.compute) || def.compute.kind !== 'ast' || isPineImport(def) || isObj(def.compute.runtimeObjects)) return []
+  const trees = new Map(outputTrees(def).map((o) => [o.key, o.tree]))
+  // a colour scale's own ends are its arithmetic ("(x - 30) / 40"), not two numbers a member would know
+  const ramps = new Set(def.plots.filter((p) => p && p.colorGradient && String(p.colorMode).startsWith('column:')).map((p) => p.colorMode.slice(7)))
+  const out = []
+  const claimed = new Set()
+  const labels = new Map(def.plots.map((p) => [p.key, shownLabel(p)]))
+  const labelOf = (tree, key) => {
+    const hit = key || [...trees].find(([k, t]) => labels.get(k) && sameTree(collapseExpansions(t), tree))?.[0]
+    return hit ? labels.get(hit) || 'Value' : null
+  }
+  const list = []
+  const bands = new Map()
+  for (const s of settingsOf(def)) {
+    if (s.slots.every((id) => ramps.has(parseSlotId(id).output))) continue
+    const at = placeOf(trees, s.slots[0])
+    if (plumbing(s, at)) continue
+    const name = nameFor(s, at, labelOf)
+    // the lines of one band share their numbers
+    const band = !s.library && isObj(at.parent) && at.parent.type === 'call' && BAND[STUDY[at.parent.name]] ? `${name}|${s.value}` : null
+    if (band && bands.has(band)) { const b = bands.get(band); b.slots = [...b.slots, ...s.slots]; continue }
+    const row = { ...s, slots: s.slots.slice(), name, output: at.output }
+    if (band) bands.set(band, row)
+    list.push(row)
+  }
+  for (const s of list) {
+    const probe = Math.abs(s.value) + (s.whole || Number.isInteger(s.value) ? 1 : 0.5)
+    const places = placesAt(trees, s, s.negated ? -probe : probe)
+    const own = places && places.find((p) => p.to === probe)
+    if (!own) continue
+    const keyOf = (p) => numberKey(p.output, p.path, p.from)
+    if (places.some((p) => claimed.has(keyOf(p)) || literalAt(trees.get(p.output), p.path) !== p.from)) continue
+    places.forEach((p) => claimed.add(keyOf(p)))
+    const sign = s.negated ? -1 : 1
+    const all = places.map(keyOf)
+    out.push({
+      id: s.id, slots: s.slots, name: s.name.charAt(0).toUpperCase() + s.name.slice(1), output: s.output, hint: s.captionFull, value: s.value, whole: s.whole, min: s.min, keys: all,
+      refusal: (v) => settingRefusal(s, v),
+      write: (v) => {
+        if (settingRefusal(s, v)) return null
+        if (v === s.value) return {}
+        const at = placesAt(trees, s, v)
+        return at && at.every((p) => all.includes(keyOf(p))) ? Object.fromEntries(at.map((p) => [keyOf(p), p.to])) : null
+      },
+      read: (numbers) => (isObj(numbers) && Number.isFinite(numbers[keyOf(own)]) ? sign * numbers[keyOf(own)] : s.value),
+    })
+  }
+  for (const p of def.plots) {
+    if (!p || p.style !== 'hlines' || !Array.isArray(p.levels) || (p.$refs && p.$refs.levels)) continue
+    const shown = p.levels.map((v, i) => [v, i]).filter(([v]) => typeof v === 'number' && Number.isFinite(v) && v !== 0)
+    shown.forEach(([v, i], n) => {
+      const key = levelKey(p.key, i, v)
+      out.push({ id: key, name: shown.length > 1 ? `Guide level ${n + 1}` : 'Guide level', hint: 'A line drawn across the pane', value: v, whole: false, min: null, keys: [key],
+        refusal: (x) => (Number.isFinite(x) ? null : 'Enter a number.'), write: (x) => (!Number.isFinite(x) ? null : x === v ? {} : { [key]: x }),
+        read: (numbers) => (isObj(numbers) && Number.isFinite(numbers[key]) ? numbers[key] : v) })
+    })
+  }
+  // two numbers that earn one name are told apart by the line each is in, else by their order
+  const same = new Map()
+  out.forEach((x) => same.set(x.name, [...(same.get(x.name) || []), x]))
+  return out.map((x) => {
+    const g = same.get(x.name)
+    if (g.length < 2) return x
+    const lines = g.map((y) => labels.get(y.output))
+    const own = labels.get(x.output)
+    return { ...x, name: own && own.length <= SIMPLE && new Set(lines).size === g.length ? `${x.name} (${own})` : `${x.name} ${g.indexOf(x) + 1}` }
+  })
+}

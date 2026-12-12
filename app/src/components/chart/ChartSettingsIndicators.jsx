@@ -46,10 +46,11 @@
 // 3. A VISIBILITY toggle that is not a REMOVE. See `rowVisible` below — the two
 //    verbs were the same control on this tab, which is why turning an indicator
 //    off used to make its settings vanish.
+import { setInstanceNumbers } from './engine/instanceControls'
 import { withoutGuardIds } from './engine/ast/guardIdText'
 import { orderCategories } from './technicalCategories'
 import OptionsSourcePicker from './OptionsSourcePicker'
-import { Fragment, cloneElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, Suspense, cloneElement, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
   readEnabled, indTarget, signTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
@@ -167,6 +168,8 @@ const SOON = 'Coming soon'
  * definition, a saved script as its working script) and SENDS them as the first turn. Where that door is not open (a
  * built-in, a read-only chart, a member without the studio) it stays the "Soon" placeholder it was.
  */
+const FormulaNumbers = lazy(() => import('./FormulaNumbers'))
+
 export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDescId, Icon }) {
   const Glyph = Icon
   const [text, setText] = useState('')
@@ -2995,6 +2998,17 @@ export default function ChartSettingsIndicators({
     const instForDoors = row.instanceId ? (settings.indicatorInstances || []).find((i) => i && i.instanceId === row.instanceId) : null
     const copy = doorKind !== 'other' ? copyVerdict(def, (instForDoors && instForDoors.inputs) || {}) : null
     const canModify = doorKind === 'user' && definitionDoors.canModify()
+    // ⭐⭐ (2026-12-12, fix lane U) the lengths, levels and multiples written inside a formula: not declared inputs, so this
+    // panel held none of them while replies said they were here. Changed on this chart alone (`setInstanceNumbers`).
+    const formulaNumbers = (bare) => (def && def.compute && def.compute.kind === 'ast' && instForDoors ? (
+      <Suspense fallback={null}>
+        <FormulaNumbers key={row.id} def={def} inst={instForDoors} bare={bare} styles={styles} widthOf={numFieldWidth} idBase={`ins-n-${resultIdSafe(row.id)}`}
+          onWrite={(keys, entries) => {
+            const next = setInstanceNumbers(settings, row.instanceId, keys, entries, registry)
+            if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+          }} />
+      </Suspense>
+    ) : null)
     const hasMore = doorKind !== 'other'
     const where = readOnly.filter((f) => f.key === '__where__')
     const soonSquare = (label, checked) => (
@@ -3120,9 +3134,11 @@ export default function ChartSettingsIndicators({
                 {preset}
                 {readOnly.filter((f) => f.key === '__source__').map(renderReadOnly)}
                 {renderCoreFields(row, def, core)}
+                {formulaNumbers(true)}
               </div>
             </section>
           )}
+          {!(preset || core.length > 0 || readOnly.some((f) => f.key === '__source__')) && formulaNumbers(false)}
 
           {/* ─── STYLE — how it is drawn ───────────────────────────────────── */}
           {(look.length > 0 || (plotStyle && plotStyle.length > 0) || appearance
