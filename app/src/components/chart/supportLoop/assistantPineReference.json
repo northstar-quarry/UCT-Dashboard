@@ -868,6 +868,10 @@
    "call": "barstate.islastconfirmedhistory"
   },
   {
+   "name": "barstate.isnew",
+   "call": "barstate.isnew"
+  },
+  {
    "name": "bbw",
    "call": "bbw(close, 14, 2)"
   },
@@ -1634,10 +1638,10 @@
   "barstate.ishistory",
   "barstate.islast",
   "barstate.islastconfirmedhistory",
+  "barstate.isnew",
   "barstate.isrealtime"
  ],
  "refusedNames": [
-  "barstate.isnew",
   "syminfo.description"
  ],
  "outputs": [

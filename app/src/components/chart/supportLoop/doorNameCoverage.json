@@ -3,8 +3,8 @@
  "version": 1,
  "counts": {
   "call-unmapped": 388,
-  "name-unknown": 197,
-  "reachable": 170
+  "name-unknown": 196,
+  "reachable": 171
  },
  "names": {
   "abs": {
@@ -300,8 +300,8 @@
    "probe": "barstate.islastconfirmedhistory"
   },
   "barstate.isnew": {
-   "status": "name-unknown",
-   "guard": "pine:builtin"
+   "status": "reachable",
+   "probe": "barstate.isnew"
   },
   "barstate.isrealtime": {
    "status": "name-unknown",

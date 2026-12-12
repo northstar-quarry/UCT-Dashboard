@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-11, lane V) A price-pane level at price size off the bars in view is advice (level-off-view) naming the member's lever, never a repair; a wrong-size or varying line stays off-price-scale. Text labels closer than their widths are advice (labels-overlap). Both carry Finding.bars.",
+  "mutants": [
+    {
+      "id": "LL-1",
+      "mutant": "a level at price size is a repair again (check_scale)",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if not wrong_size and _is_level(vals):\n                continue\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_THE_SPLIT\"",
+      "expectRed": "test_THE_SPLIT"
+    },
+    {
+      "id": "LL-2",
+      "mutant": "an hline at price size is a repair again (check_levels)",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if meta.get(\"pane\") == \"price\" and _at_price_size(p, lo, hi):\n            continue\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_THE_SPLIT\"",
+      "expectRed": "test_THE_SPLIT"
+    },
+    {
+      "id": "LL-3",
+      "mutant": "the level advice is never given",
+      "file": "api/services/door_self_verify.py",
+      "from": "            + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns))",
+      "to": "            + check_labels_overlap(meta, columns))",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_THE_SPLIT\"",
+      "expectRed": "test_THE_SPLIT"
+    },
+    {
+      "id": "LL-4",
+      "mutant": "a wrong-size flat line is read as a level out of view",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if not wrong_size and _is_level(vals):",
+      "to": "            if _is_level(vals):",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_CONTROL_a_wrong_size\"",
+      "expectRed": "test_CONTROL_a_wrong_size"
+    },
+    {
+      "id": "LL-5",
+      "mutant": "a varying line is a level",
+      "file": "api/services/door_self_verify.py",
+      "from": "    return changes <= LEVEL_CHANGE_SHARE * (len(vals) - 1)",
+      "to": "    return True",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_THE_STEPPED or test_CONTROL_a_varying\"",
+      "expectRed": "test_THE_STEPPED"
+    },
+    {
+      "id": "LL-6",
+      "mutant": "a level in view is said to be off it",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if not _at_price_size(p, low, high) or low - margin <= p <= high + margin:",
+      "to": "        if not _at_price_size(p, low, high):",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_CONTROL_a_level_in_view\"",
+      "expectRed": "test_CONTROL_a_level_in_view"
+    },
+    {
+      "id": "LL-7",
+      "mutant": "the advice never names the bars",
+      "file": "api/services/door_self_verify.py",
+      "from": "                           bars=off))",
+      "to": "                           ))",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_THE_ADVICE_a_level\"",
+      "expectRed": "test_THE_ADVICE_a_level"
+    },
+    {
+      "id": "LL-8",
+      "mutant": "labels never overlap",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if j - i < (wi + wj) / 2:",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_THE_ADVICE_labels\"",
+      "expectRed": "test_THE_ADVICE_labels"
+    },
+    {
+      "id": "LL-9",
+      "mutant": "labels on two sides are one side",
+      "file": "api/services/door_self_verify.py",
+      "from": "        side = spec.get(\"position\") if isinstance(spec.get(\"position\"), str) else \"aboveBar\"",
+      "to": "        side = \"aboveBar\"",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_CONTROL_labels_apart\"",
+      "expectRed": "test_CONTROL_labels_apart"
+    },
+    {
+      "id": "LL-10",
+      "mutant": "a mark with no text is a label",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if chars <= 0:\n            continue\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_CONTROL_labels_apart\"",
+      "expectRed": "test_CONTROL_labels_apart"
+    },
+    {
+      "id": "LL-11",
+      "mutant": "metaOf drops the label text",
+      "file": "app/src/components/chart/engine/doorVerify/doorVerifyEntry.js",
+      "from": "    if (mk && typeof mk.text === 'string' && mk.text) out.text = mk.text\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/doorVerify/__tests__/doorVerifyMarkerMeta.test.js",
+      "expectRed": "doorVerifyMarkerMeta"
+    }
+  ]
+}

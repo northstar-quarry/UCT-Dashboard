@@ -1,10 +1,10 @@
 // (2026-12-11, typed-switch requests on live production) EVERY TEXT'S ORIGIN GATE (SymbolSearch makeOriginGate), told with
 // its intents and candidate lists: the host's typed warm asks the origin only once it opens (prefetch warmTypedSymbol).
-//   O1 a text that holds: the gate is open after its hold, not before
 //   O1b an exact ticker opens after TYPED_ORIGIN_HOLD_EXACT_MS (70), a prefix after TYPED_ORIGIN_HOLD_MS (140)
 //   O2 the next key cancels the text's gate (false), and the next text has its own
 //   O3 Enter on the text opens its gate at once
 //   O4 the measurement key sets the holds
+//   O5 (review of #4794) a row the arrow keys highlight, told under the text's gate, OPENS that gate (the warm kept, not re-told)
 //   G8 (review of #4891) choosing a name told under the text (CRW typed, the CRWD row clicked) OPENS its gate, never cancels
 //   G9 a name told under an EARLIER text, chosen before anything is told of it under the new one: the new gate CANCELS
 //   G10 Enter on an arrowed candidate row before its own re-tell: the gate OPENS (the row was told in the text's list)
@@ -46,19 +46,6 @@ describe('the typed text\'s origin gate', () => {
     g.cancel(); g.open()
     await wait(0)
     expect(s.v).toBe(false)
-  })
-
-  it('O1 a text that holds: told with its gate at once, open only after the hold', async () => {
-    const { input, onTypedIntent } = await openSearch()
-    fireEvent.change(input, { target: { value: 'crbg' } })
-    await wait(10)
-    const p = gateOf(onTypedIntent, 'CRBG')
-    expect(p, 'NON-VACUITY: told at once, with a gate').toBeInstanceOf(Promise)
-    const s = watch(p)
-    await wait(Math.min(TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_ORIGIN_HOLD_MS) - 60)
-    expect(s.v, 'before the hold').toBe('pending')
-    await wait(Math.max(TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_ORIGIN_HOLD_MS) + 40)
-    expect(s.v, 'after the hold').toBe(true)
   })
 
   it('O2 the next key cancels the text\'s gate; the next text has its own', async () => {
@@ -132,6 +119,29 @@ describe('the typed text\'s origin gate', () => {
     const s = watch(gateOf(onTypedIntent, 'CRBG'))
     await wait(40)
     expect(s.v, 'an exact ticker: 20 ms').toBe(true)
+  })
+
+  it("O5 a row the arrow keys highlight, told under the text's gate, opens that gate: its warm asks the origin at once", async () => {
+    // CRW's one completion is CRWD: told at once under CRW's gate. Arrowing onto the CRWD row is the member's choice, no
+    // text typed through: the gate opens then (not at the hold's end, not only at Enter), and CRWD is not told again (the
+    // warm already running for it is the one released, not replaced)
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    // the holds long, so only the arrow can open the gate inside this test
+    localStorage.setItem('uct.typedOriginHold.measure', '9000,9000')
+    const { input, onTypedIntent, onSymbolChange } = await openSearch()
+    fireEvent.change(input, { target: { value: 'crw' } })
+    await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    const first = onTypedIntent.mock.calls.filter((c) => c[0] === 'CRWD')
+    expect(first.length, 'NON-VACUITY: the unique completion was told under the text').toBe(1)
+    expect(first[0][1] && first[0][1].originGate, "NON-VACUITY: told under the text's gate").toBeInstanceOf(Promise)
+    const s1 = watch(first[0][1].originGate)
+    await wait(30)
+    expect(s1.v, 'NON-VACUITY: still pending before the arrow').toBe('pending')
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    await wait(30)
+    expect(onSymbolChange, 'NON-VACUITY: nothing chosen, only highlighted').not.toHaveBeenCalled()
+    expect(s1.v, "the arrow opened the text's gate").toBe(true)
+    expect(onTypedIntent.mock.calls.filter((c) => c[0] === 'CRWD').length, 'not told again: the running warm is kept').toBe(1)
   })
 
   it("G8 choosing a completion row told under the text opens the text's gate: the warm running for it is not aborted", async () => {

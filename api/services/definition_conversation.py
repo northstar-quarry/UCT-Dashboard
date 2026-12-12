@@ -1581,6 +1581,33 @@ DISCLOSED_STAND_IN_RULE = (
     "one thing a formula here cannot hold, and OFFER the nearest thing in one sentence. When you decline, the door "
     "can still have what was asked written as a script; when you build something else, it never does.\n")
 
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "no clarifying question": ambiguous_clarify-001/-002/-003/-006 at
+#: 518f57, ten of the same class at 902e6c) A KIND OR A QUALITY IS NOT AN INDICATOR. "Make me a momentum indicator" was
+#: built as Momentum(10), "when a stock is tight" as three-weeks-tight, "the good breakouts" as a 52-week high on volume
+#: and "a trend indicator for swing trading" as a 20/50/200 stack: each a guess between builds that DRAW DIFFERENT THINGS,
+#: shipped as if the words had settled it. Then the member's answer ("2-6 week holds", "volume 50% above average and RS
+#: at new high") was met with a second question and never built. The STANDARD READING rule was written for words with
+#: one reading; a kind of indicator, or a judgement word, has several, and the model took its first as standard.
+#: Comprehension, not a word list: the model decides whether the words name an indicator or a rule.
+UNSETTLED_KIND_RULE = (
+    "  * A KIND OR A QUALITY IS NOT AN INDICATOR. A NEW build whose words name only a kind of indicator (\"a momentum "
+    "indicator\", \"a trend indicator for swing trading\", \"something for volatility\") or a judgement (\"when a stock is "
+    "tight\", \"the good breakouts\", \"strong stocks\", \"the Webby thing\"), and no indicator, rule or number that picks "
+    "one, is REQUIRED information when the builds traders mean by those words DRAW DIFFERENT THINGS (ROC, RSI, MACD or "
+    "relative momentum; tight closes, a narrow range or a low ATR%; a breakout on volume, from a long base or with RS "
+    "at a high). Do not pick one and build it: set disposition clarify, `ops: []`, and ask ONE short question with 2-4 "
+    "`choices`, each a concrete build with its numbers (\"ROC over 63 bars\", \"RSI 14\"), the FIRST being the one you "
+    "would build by default, and say in `reply` that you will build that one if they just say go. This is NOT for a "
+    "named indicator or setup that has a standard definition (MFI, a TTM squeeze, a pocket pivot, a stalling day: build "
+    "it at its standard settings), NOT for a number or a detail the words leave open (that is an assumption), NOT for "
+    "an edit of what is already built, and NOT when the member leaves the choice to you (\"you pick\", \"your best "
+    "guess\", \"default\", \"surprise me\"): then build the first reading and say it in `assumptions`.\n"
+    "  * AN ANSWER IS BUILT, NEVER ASKED AGAIN. A follow-up that answers a question or narrows what was built (a horizon "
+    "such as \"2-6 week holds\", a definition, one of the readings, a threshold) is a change: build it now. Anything it "
+    "still leaves open takes its common default (an RS line is the close over SPY; a horizon in weeks is that many "
+    "trading days times five), said in `assumptions`, with the alternative as the ONE closing offer of `reply`. Never "
+    "answer a member's answer with another question.\n")
+
 #: The exit a repair note gives when the thing asked for cannot be written: the same words wherever a note teaches
 #: another way to write it. ⚰️ The compared-with-itself note taught percentrank (HOW MANY bars of a window are above
 #: today's value) and had no exit for a request about WHICH bar, so the only way it showed was to another measure.
@@ -2443,6 +2470,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * " + VOLUME_PROFILE_RULE + ".\n"
     "  * A TRADER TERM (a setup or pattern name) that `trader_terms` in <uct_language_notes> does not define and the "
     "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
+    + UNSETTLED_KIND_RULE +
     "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
     "an assumption with its slot id; a number you cannot read clearly is the usual default, said in `assumptions` as "
     "not readable in the picture. Never say you read a number the picture does not show. " + PICTURE_CLEAN_ROOM + ".\n\n"
@@ -16725,7 +16753,10 @@ CARRIED_NAME_MAX = 60
 #: A follow-up that only asks to go back ("undo", "undo that", "go back", "revert it", "put it back"): short, whole.
 _UNDO_ASK = re.compile(
     r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)"
-    r"(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|"
+    # ⭐⭐ (2026-12-11, REPORT-1200 edit_followup-001) "undo that last change", "undo my last edit": a determiner, an
+    # optional last/previous, an optional change/edit/step (the browser's `workingScript.UNDO_ASK` is this text)
+    r"(?:\s+(?:it|(?:that|this|my|the)(?:\s+(?:last|previous|latest|most\s+recent))?(?:\s+(?:change|edit|one|step))?|"
+    r"to\s+(?:the\s+)?(?:previous|last|earlier|old|"
     r"original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$", re.I)
 UNDO_REPLY = ("Nothing changed. The assistant does not rewrite a script from memory to undo a change: the version "
               "before it is the one above in this conversation, and going back is done in this window, not by asking.")
@@ -17531,6 +17562,64 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         return result
 
 
+def parts_review(result: Any, redo: Any, *, trace: Dict[str, Any],
+                 cancelled: Optional[threading.Event] = None) -> Any:
+    """⭐⭐ (2026-12-11, fix lane G, 600 set A "missing part": multi_part-005, house_gallery-004, strategy-012,
+    session_seasonal-003) EVERY PART THE MEMBER ASKED FOR IS BUILT. A script lane lists the asked parts and whether it
+    draws each (`picture_parts.PARTS_FIELD`, every build now). A part it says it draws whose kind the source never draws,
+    or one it leaves undrawn with no limit (or a limit the capability registry proves false), costs ONE repair while a
+    call fits: ``redo(note, prior)`` edits the script just written. The repair is kept only when it is a built script that
+    leaves fewer asked parts unbuilt; a part still unbuilt after it is named in the reply. A true limit is named, never
+    repaired. Anything that is not a built script is returned as it is. Never raises."""
+    from api.services import picture_parts as pp
+    try:
+        script = result.get("script") if isinstance(result, Mapping) and result.get("ok") else None
+        if not isinstance(script, Mapping):
+            return result
+        lane = "js" if result.get("turn") == "js" else "pine"
+        source = script.get("source") if lane == "js" else script.get("pine")
+        parts = result.get("parts") or []
+        unbuilt = pp.unbuilt_asked(parts, source, lane)
+        if not unbuilt:
+            return result
+        trace["parts_unbuilt"] = {"unbuilt": len(unbuilt), "parts": len(parts)}
+        if another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+            again = redo(pp.unbuilt_note(unbuilt),
+                         {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
+                          "name": script.get("name") or ""})
+            again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
+            if isinstance(again_script, Mapping):
+                again_source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                again_parts = again.get("parts") or parts
+                still = pp.unbuilt_asked(again_parts, again_source, lane)
+                if len(still) < len(unbuilt):
+                    trace["parts_unbuilt"]["kept"] = True
+                    result, unbuilt = {**again, "parts": again_parts}, still
+                else:
+                    trace["parts_unbuilt"]["kept"] = False
+        if not unbuilt:
+            return result
+        said = str(result.get("reply") or "")
+        named = [p["part"] for p in unbuilt if str(p.get("part") or "").lower() not in said.lower()]
+        if not named:
+            return result
+        from api.services import pine_authoring, reply_voice
+        head = reply_voice.NOT_INCLUDED_LINE.split("{")[0]
+        at = said.find(head)
+        if at >= 0:                                    # one "Not included" line: the parts join the lane's own
+            end = said.find(".", at)
+            end = len(said) if end < 0 else end
+            said = f"{said[:end]}; {'; '.join(named)}{said[end:]}"
+        else:
+            said = reply_voice.with_line(said, reply_voice.NOT_INCLUDED_LINE.format(what="; ".join(named)),
+                                         pine_authoring.REPLY_MAX_CHARS)
+        env = result.get("envelope")
+        return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001 -- the build stands as it was
+        logger.exception("[converse] parts review failed")
+        return result
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
@@ -17685,6 +17774,27 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
                                   trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
                                   look=look)
+
+    else:
+        # ⭐⭐ (2026-12-11, fix lane G) EVERY ASKED PART IS BUILT: a new build from words is checked against its own parts
+        # ledger (`parts_review`), as a picture build is against the picture's
+        worded_script, worded_js = script, js
+
+        def script(refused=None, keep=None, built_in=None):
+            out = worded_script(refused, keep, built_in)
+            if refused is not None or pine_prior is not None:
+                return out
+            return parts_review(out, lambda note, prior: sc.script_turn(
+                note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior),
+                trace=trace, cancelled=cancelled)
+
+        def js(refused_js=None, keep=None, words=words, prior=js_prior):
+            out = worded_js(refused_js, keep, words, prior)
+            if refused_js is not None or prior is not None:
+                return out
+            return parts_review(out, lambda note, carried_prior: worded_js(None, None, note, carried_prior),
+                                trace=trace, cancelled=cancelled)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -17880,17 +17990,18 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # built-in's variation or a picture-free drawing ask shipped it anyway. The JavaScript lane holds state, draws
         # boxes, labels and backgrounds, and simulates a strategy's trades as an indicator; its build stands, and when
         # it does not build the Pine answer stands with its honest line, exactly as before.
-        # ⭐⭐ (2026-12-11, lane L: lane_specific-006, volatility_regime-005) NEVER FOR A REQUEST THAT NAMES PINE: the member
-        # asked for Pine and got "written as a UCT JavaScript indicator, not Pine". The Pine build stands, with its honest
-        # line about what the chart withholds and the JavaScript build offered (`NAMED_LANE_OFFER`).
-        withheld = (js_open and scripted.get("ok") and isinstance(scripted.get("script"), Mapping)
-                    and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings")))
-        if withheld and asks_for_pine(words):
+        # ⭐⭐ (2026-12-11, lane L: lane_specific-006, volatility_regime-005) NEVER FOR A REQUEST THAT NAMES PINE: the
+        # member asked for Pine and got "written as a UCT JavaScript indicator, not Pine". The Pine build stands, with
+        # its honest line about what the chart withholds and the JavaScript build offered (`NAMED_LANE_OFFER`).
+        undrawn = (js_open and scripted.get("ok") and isinstance(scripted.get("script"), Mapping)
+                   and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings")))
+        if undrawn and asks_for_pine(words):
             trace["named_pine_kept"] = True
             said = sc.said_with_line(scripted.get("reply"), NAMED_LANE_OFFER)
             env = scripted.get("envelope")
-            return {**scripted, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
-        if withheld and another_call_fits():
+            scripted = {**scripted, "reply": said,
+                        **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+        elif undrawn and another_call_fits():
             trace["withheld_to_js"] = True
             written = js()
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
@@ -17972,7 +18083,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 return written
             trace["handed_to_formula"] = True
             return formula_turn()
-        named_built_in, beyond = customised_built_in_read(words, chart)
+        # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: lane_specific-001) A FORMULA THE MEMBER NAMES IS THE FORMULA LANE'S
+        # FIRST. "Write me this as a simple formula only, no script: ..." went to the Pine lane (its "script" is a script
+        # word, `sc.wants_script`, read with no regard for the "no"), which answered with the formula as TEXT and built
+        # nothing. Named formula skips the script-first routes below; the formula lane's own hand-offs (a decline it
+        # cannot hold) are unchanged.
+        named_formula = asks_for_formula(words)
+        if named_formula:
+            trace["named_formula"] = True
+        named_built_in, beyond = (None, None) if named_formula else customised_built_in_read(words, chart)
         if named_built_in is not None:
             # (review of #3886, B2) the model decides only what the door's readers did not settle: a part they SAW beyond
             # the built-in is built, with no built-in facts and no `use_built_in` honoured
@@ -17986,8 +18105,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # breakout setup that counts each stage's bars" thought past the 60 s bound and the member got nothing
         from api.services import output_budget
         # ⭐⭐ (2026-12-07 speed4) so does a MANY-PART RULE ask (`output_budget.many_part_rule_ask`)
-        if ((sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
-             or output_budget.many_part_rule_ask(words))
+        if (not named_formula and (sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
+                                   or output_budget.many_part_rule_ask(words))
                 and not door_answers_by_name(words, chart, can_add)
                 and not formula_lane_holds_recipe(words, chart) and not asks_an_event_read(words, chart)):
             # ⭐⭐ (2026-12-04, capability matrix A0766) A UCT SERIES BY NAME IS THE JAVASCRIPT LANE'S FIRST: a Pine script
@@ -18565,6 +18684,24 @@ def asks_for_pine(message: Any) -> bool:
         return False
 
 
+_NAMES_FORMULA = re.compile(
+    r"\b(?:formula|formulas)\s+only\b|\bonly\s+(?:as\s+)?a\s+formula\b"
+    r"|\b(?:no|not\s+an?|without\s+an?|instead\s+of\s+an?|rather\s+than\s+an?)\s+(?:pine\s+|js\s+|javascript\s+)?script\b"
+    r"|\b(?:as|in|with|using)\s+(?:an?\s+)?(?:(?:simple|plain|single|one-line|chart)\s+)?formula\b", re.I)
+_DECLINES_FORMULA = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:an?\s+)?formula\b",
+                               re.I)
+
+
+def asks_for_formula(message: Any) -> bool:
+    """⭐⭐ (2026-12-11, 600-idea dev set A, lane L) Does the member name the formula lane ("as a simple formula", "formula
+    only", "no script")? A negated mention ("not as a formula") names nothing. Never raises (False)."""
+    try:
+        return (isinstance(message, str) and _NAMES_FORMULA.search(message) is not None
+                and _DECLINES_FORMULA.search(message) is None)
+    except Exception:                              # noqa: BLE001 -- the ordinary routing decides
+        return False
+
+
 def names_a_uct_series(message: Any) -> bool:
     """⭐⭐ (2026-12-04, capability matrix pilot rerun A0766, local rig) Does the request name a UCT data series by its
     catalogue name ("AAII Bearish", "Aluminum COT · Commercials")? A Pine script here cannot read one: asked to "label
@@ -18645,7 +18782,8 @@ def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, 
         (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
       - a Pine shade the member asked to be see-through, written opaque, is given transparency 80
         (`reply_claims.translucent_pine`); the admission verdict is re-read for the changed script.
-    (A formula's background shade is always drawn at `SIGNAL_BG_OPACITY`, whatever colour the op names.)
+    (A formula's background shade is always drawn translucent: `SIGNAL_BG_OPACITY` for an opaque colour, else the
+    colour's own alpha floored at `SIGNAL_BG_MIN_OPACITY`, never the two multiplied -- `authoringIntent.signalBgPaintOf`.)
     Returns a NEW result; never raises (the result as it came)."""
     from api.services import reply_claims
     out = dict(result)
@@ -19520,6 +19658,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                         member="the turn as a whole is too large to send")
 
     market_date = dc._market_date()
+    if picture:
+        # ⭐⭐ (2026-12-11, picture-018) the indicator the picture's legend names, read by the plan call, is the build's core
+        from api.services import picture_parts as _pp_named
+        content += _pp_named.named_note(picture.get("plan") or trace.get("picture_plan_read"))
     messages: List[dict] = [{"role": "user", "content": picture_content(picture, content) if picture else content}]
     # ⭐ the browser refused the patch this door offered for this same turn: the model answers THAT
     replayed = browser_refusal(refused_by_browser, revision, view) if refused_by_browser is not None else None

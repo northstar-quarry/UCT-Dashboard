@@ -24,6 +24,7 @@
 import { outputsOf, OUTPUT_TYPES, isTruthType } from '../engine/outputType'
 import { evaluability, LANES, STATUS } from '../engine/evaluability'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
+import { withAlphaByte } from '../designTokens'
 
 export const INTENTS = Object.freeze({ PLOT: 'plot', SIGNAL: 'signal', VALUE: 'value' })
 export const INTENT_LABELS = Object.freeze({
@@ -145,6 +146,45 @@ export const SIGNAL_MARKER_DEFAULT = Object.freeze({ shape: 'arrowUp', position:
 export const SIGNAL_PAINT_DEFAULTS = Object.freeze({ barcolor: '#26a69a', bgcolor: '#26a69a' })
 /** A background shade is drawn translucent so the candles stay readable. */
 export const SIGNAL_BG_OPACITY = 0.2
+/** ⭐⭐ (2026-12-11, lane V) THE LEAST A BACKGROUND SHADE IS DRAWN AT. Below about a tenth a dark chart shows no shade
+ *  at all (graded "invisible" at 3-4% on five dev-set builds), so a shade the member can see is the floor. */
+export const SIGNAL_BG_MIN_OPACITY = 0.12
+
+/**
+ * ⭐⭐ (2026-12-11, lane V) ONE OPACITY PER SHADE, NEVER TWO MULTIPLIED. The paint's `opacity` is applied ON TOP of the
+ * colour's own alpha (`fillPaint` -> `withAlphaByte` multiplies), so a colour the door wrote translucent
+ * (`#08998133`, 20%) under the paint's own 0.2 drew at 4%: dev set A multi_part-001 / -009, breadth-021 (`#..33`),
+ * ambiguous_clarify-006 and style_heavy-019 (`#..26`, 3%), all graded invisible. The colour's own alpha, when it has
+ * one, IS the shade's opacity (floored at `SIGNAL_BG_MIN_OPACITY`) and the stored colour is its opaque hue; an opaque
+ * colour keeps the house default `SIGNAL_BG_OPACITY`. A colour this cannot parse (a name, `transparent`) is kept as it
+ * was, at the default, exactly as before.
+ * @returns {{colorUp: string, opacity: number}}
+ */
+export function signalBgPaintOf(colour) {
+  const exact = typeof colour === 'string' ? withAlphaByte(colour, 1) : null
+  if (!exact || exact.length !== 9) return { colorUp: colour, opacity: SIGNAL_BG_OPACITY }
+  const own = parseInt(exact.slice(7), 16) / 255
+  if (!(own > 0)) return { colorUp: colour, opacity: SIGNAL_BG_OPACITY }
+  return { colorUp: exact.slice(0, 7), opacity: Math.round(Math.max(SIGNAL_BG_MIN_OPACITY, own) * 1e4) / 1e4 }
+}
+
+/**
+ * ⭐⭐ (2026-12-11, dev set A, fix lane U: a background asked as "#08998133" painted at 4% and read as invisible)
+ * A COLOUR'S OWN ALPHA IS ITS OPACITY. A paint's or a cloud's `opacity` MULTIPLIES the colour's alpha in the renderer,
+ * so a default opacity laid over a colour that is already translucent squares the dimming (20% x 20% = 4%). A default
+ * is for an opaque colour only; a colour that says how see-through it is is drawn as it says.
+ * @returns {number|null} the colour's alpha in (0, 1) when it carries one below 1, else null (opaque or unreadable)
+ */
+export function ownAlphaOf(color) {
+  if (typeof color !== 'string') return null
+  const c = color.trim()
+  let a = null
+  let m = /^#([0-9a-f]{8})$/i.exec(c)
+  if (m) a = parseInt(m[1].slice(6), 16) / 255
+  else if ((m = /^#([0-9a-f]{4})$/i.exec(c))) a = parseInt(m[1][3] + m[1][3], 16) / 255
+  else if ((m = /^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)$/i.exec(c))) a = Number(m[1])
+  return Number.isFinite(a) && a > 0 && a < 1 ? a : null
+}
 /** "No paint" for a false bar: Pine's `na` colour, which every paint channel
  *  already reads as "draw nothing" (`paintPrimitive.isNaColour` / `isClearColour`). */
 export const NO_PAINT = 'transparent'
@@ -183,8 +223,9 @@ export function signalPaintsFor(key, { barcolor = null, bgcolor = null } = {}) {
       colorUp: barcolor, colorDown: NO_PAINT })
   }
   if (typeof bgcolor === 'string' && bgcolor) {
+    const bg = signalBgPaintOf(bgcolor)
     out.push({ kind: 'bgcolor', title: 'Signal background', colorMode: `column:${key}`,
-      colorUp: bgcolor, colorDown: NO_PAINT, opacity: SIGNAL_BG_OPACITY })
+      colorUp: bg.colorUp, colorDown: NO_PAINT, opacity: bg.opacity })
   }
   return out
 }

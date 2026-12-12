@@ -1152,7 +1152,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if dropped and dropped not in said:
             said = said_with_line(said, dropped)
         facts = door_self_verify.public_facts(verdict)
-        parts = picture_parts.parts_of(answer) if picture else []
+        parts = picture_parts.parts_of(answer)   # (2026-12-11, fix lane G) every build's ledger, not only a picture's
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
                 **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
                 "script": script_out,
@@ -1414,7 +1414,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 and hint_fits):
             verdict = verified(pine)
             # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
-            found = list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+            found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+                     + door_self_verify.missing_conditions(pine, message, (door_self_verify.chart_of(chart) or (None, None))[1]))
             # ⭐ (2026-12-11) a part the chart withholds is no rewrite's to fix in Pine: said, and handed on by the door
             if found and not all(door_self_verify.pine_cannot_draw([door_self_verify.finding_tag(f)])
                                  for f in found):

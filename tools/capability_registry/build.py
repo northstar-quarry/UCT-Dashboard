@@ -198,6 +198,15 @@ def drawing_topics() -> List[Dict[str, Any]]:
          "formula": _cell(NO, "no polyline"),
          "js": _cell(YES if h["polyline"] else LIMITED, "no polyline primitive: chained bar.line segments draw one"),
          "pine": _cell(YES if "obj:polyline" in adm else NO, "polyline.new is not admitted on this runtime")},
+        # ⭐ (2026-12-11, flip study house_gallery-011: "a flat zero line can't be plotted") a fixed guide line
+        {"id": "guide_lines", "feature": "a fixed guide line (zero, 70 and 30, a threshold)",
+         # NOT "constant line": "can't draw dotted lines, but a constant line can" names it as the WAY OUT, and the
+         # false-limit gate reads the sentence's "can't" against it (test_door_variety_refusals_dec2, stoch chart2)
+         "words": r"\b(?:flat|zero|guide|horizontal|reference|threshold)\s+(?:level\s+)?lines?\b|\bhlines?\b",
+         "formula": _cell(YES if "set_levels" in f["ops"] else NO,
+                          f"set_levels: at most {f['max_levels']} fixed levels, or a constant output"),
+         "js": yn(h["`hline`"], "an `hline` output at any price"),
+         "pine": yn("core" in adm, "hline(price) or a constant plot")},
         {"id": "fills", "feature": "a fill between two series",
          "words": r"(?<!\byour\s)\bfills?\b(?!['’]?\s+(?:prices?|of\s+(?:your|the)\s+(?:orders?|trades?)))"
                   r"|\bshade\s+between\b|\bclouds?\b",   # (2026-12-11) a trader's fills ("your fills' prices") are not a fill

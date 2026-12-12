@@ -1184,6 +1184,8 @@ describe('totality over the closed table — derived from the manifest, never ha
       'clock:islast',
       'clock:islastconfirmedhistory',
       'clock:ismonthly',
+      // RULING-ISNEW-CLOSED (2026-12-11): 1 on history, blank on the newest bar
+      'clock:isnew',
       'clock:isrealtime',
       'clock:isweekly',
       // ⭐⭐ `lastbartime` + its five calendar fields (2026-09-20) —
@@ -1396,7 +1398,8 @@ describe('totality over the closed table — derived from the manifest, never ha
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
     // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
-    expect(entries.length).toBe(155)
+    // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`.
+    expect(entries.length).toBe(156)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
   })
@@ -1428,7 +1431,8 @@ describe('totality over the closed table — derived from the manifest, never ha
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
     // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
-    expect(subjects.length).toBe(155)
+    // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`, the clock's thirty-fifth leaf.
+    expect(subjects.length).toBe(156)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     for (const { entry, ast: tree } of subjects) {
@@ -2833,7 +2837,7 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
       // `islastconfirmedhistory` coincide, and a lane that confused them would
       // stay green.
       'barstate_islast', 'barstate_lastbarindex', 'barstate_isfirst', 'barstate_isrealtime',
-      'barstate_isconfirmed', 'barstate_ishistory', 'barstate_islastconfirmedhistory',
+      'barstate_isconfirmed', 'barstate_ishistory', 'barstate_islastconfirmedhistory', 'barstate_isnew',
       // (2026-12-02, E1) the window-free running extremes and the anchored running total
       'cummax_high', 'cummin_low', 'cumsince_volume_at_new_high',
     ])
@@ -2905,7 +2909,8 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
     // e95 unit 2 (2026-11-22) + 149 -> + 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) + 151 -> + 152: `refusedArm`.
     // E1 (2026-12-02) + 152 -> + 155: `cummax`, `cummin`, `cumSince`.
-    expect(sentences.length).toBe(CORPUS.cases.length + 155)
+    // RULING-ISNEW-CLOSED (2026-12-11) + 155 -> + 156: `isnew`.
+    expect(sentences.length).toBe(CORPUS.cases.length + 156)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     for (const s of sentences) {

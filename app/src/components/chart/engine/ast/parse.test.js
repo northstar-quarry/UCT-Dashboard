@@ -457,7 +457,7 @@ describe('the hash that decides a rev bump', () => {
 })
 
 describe('the manifest', () => {
-  it('declares 5 series, 32 clock, 15 operators, 87 functions and 138 scalars — 276 names, one grammar', () => {
+  it('declares 5 series, 35 clock, 15 operators, 87 functions and 138 scalars — 280 names, one grammar', () => {
     expect(Object.keys(TABLE.series)).toHaveLength(5)
     // ⭐ THE FIFTH SECTION (tableVersion 2, 2026-08-26). Thirteen bar-clock
     // values — the seven ET wall-clock fields, `sessionfirst`, `barindex` and the
@@ -494,7 +494,9 @@ describe('the manifest', () => {
     // ⭐ 32 -> 34 (2026-11-17): `regularhours` and `regularfirst`, the REGULAR session's two
     // leaves (`sessionfirst` is the calendar day's, 04:00 with extended hours). Same `series`
     // node, no new `interpret` argument, so `tableVersion` is unmoved at 2.
-    expect(Object.keys(TABLE.clock)).toHaveLength(34)
+    // ⭐ 34 -> 35 (2026-12-11, RULING-ISNEW-CLOSED): `isnew`, 1 on history and blank on the
+    // newest bar. Same `series` node, so `tableVersion` is unmoved at 2.
+    expect(Object.keys(TABLE.clock)).toHaveLength(35)
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     expect(Object.keys(TABLE.operators)).toHaveLength(15)
     // ⭐ 70 -> 71 (2026-09-09): `cum`, the running total, under owner Ruling D.
@@ -768,7 +770,8 @@ describe('the manifest', () => {
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
     // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
-    expect(bar.size).toBe(155)
+    // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`, the clock's thirty-fifth leaf.
+    expect(bar.size).toBe(156)
     const declared = new Set([...bar, ...Object.keys(TABLE.scalars)])
     // ⭐ 276 -> 287 (2026-11-06, UCT RS Phase 2a units 2a-01 and 2a-07): the bar half
     // is untouched at 138; the scalar half went 138 -> 139 (`base_pivot_px`) -> 149
@@ -780,7 +783,8 @@ describe('the manifest', () => {
     // ⭐ 298 -> 300 (2026-11-22, e95 unit 2): the bar half 149 -> 151 (`vwapAnchor`, `vwapAnchorDev`); 151 + 149 = 300.
     // ⭐ 300 -> 301 (2026-11-22, e95 unit 2b): the bar half 151 -> 152 (`refusedArm`); 152 + 149 = 301.
     // E1 (2026-12-02) 301 -> 304: the bar half 152 -> 155; 155 + 149 = 304.
-    expect(declared.size).toBe(304)
+    // RULING-ISNEW-CLOSED (2026-12-11) 304 -> 305: the bar half 155 -> 156 (`isnew`); 156 + 149 = 305.
+    expect(declared.size).toBe(305)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     // ⚠️ `tableVersion` WENT 1 -> 2 ON 2026-08-26, AND THE CRITERION IN THIS
