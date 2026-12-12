@@ -9,7 +9,9 @@ import pytest
 from api.services import definition_conversation as dc
 from api.services import script_conversation as sc
 from api.services import script_js_conversation as sjs
-from tests.test_p2_truth_server import empty_view
+from tests.test_door_sweep_final2_classes_dec3 import BAD_BO, BO_WORDS, CHART, GOOD_BO, provider  # noqa: F401 -- fixture
+from tests.test_p2_truth_server import conv, emits, empty_view  # noqa: F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
 DAILY = {"sym": "AAPL", "tf": "D"}
 ASK = "plot the deepest drop from a peak close to a later close so far this year"
@@ -25,8 +27,9 @@ def lanes(monkeypatch):
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: "js" in accepts)
     monkeypatch.setattr(sc, "script_turn", lambda *a, **k: order.append("pine") or dict(SCRIPT))
     monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: order.append("js") or dict(SCRIPT))
-    token = dc._TURN_DEADLINE.set(time.monotonic() + 90)
+    token, last = dc._TURN_DEADLINE.set(time.monotonic() + 90), dc._TURN_LAST_CALL_S.set(0.0)
     yield order
+    dc._TURN_LAST_CALL_S.reset(last)
     dc._TURN_DEADLINE.reset(token)
 
 
@@ -130,3 +133,32 @@ def test_only_the_first_call_is_boxed_and_the_next_turn_starts_clean(monkeypatch
 def test_the_switch_reads_only_a_sane_number(monkeypatch, lanes, value):
     monkeypatch.setenv(dc.FORMULA_BOX_ENV, value)
     assert dc.formula_box_s() is None
+
+
+# -- a refused answer is repaired when its repair's measured length fits (`refused_repair_fits`)
+@pytest.mark.parametrize("left, longest, fits", [
+    (55.0, 37.0, True), (46.0, 35.0, True), (38.0, 54.0, True),      # refused unrepaired in the canary with this much left
+    (32.0, 54.0, False), (22.0, 5.0, False), (24.0, 5.0, True)])
+def test_a_repair_is_expected_to_take_at_most_its_measured_length(left, longest, fits):
+    deadline, last = dc._TURN_DEADLINE.set(time.monotonic() + left), dc._TURN_LAST_CALL_S.set(longest)
+    try:
+        assert dc.refused_repair_fits() is fits
+        if left > 30:
+            assert not dc.another_call_fits()                        # a hint and a hand-off keep the 1.5 x rule
+    finally:
+        dc._TURN_LAST_CALL_S.reset(last)
+        dc._TURN_DEADLINE.reset(deadline)
+
+
+def test_a_refused_formula_is_repaired_where_the_long_rule_said_no(conv, clean_env, provider, monkeypatch):
+    monkeypatch.setattr(conv, "another_call_fits", lambda: False)     # (a 37 s first call with 55 s of the turn left)
+    client = provider([emits(BAD_BO), emits(GOOD_BO)])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("reason"))
+
+
+def test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no(monkeypatch):
+    import inspect
+    src = inspect.getsource(sjs.js_turn)
+    at = src.index('trace["js"]["no_room_for_repair"]')
+    assert "refused_repair_fits()" in src[at - 400:at] and "another_call_fits()" not in src[at - 400:at]

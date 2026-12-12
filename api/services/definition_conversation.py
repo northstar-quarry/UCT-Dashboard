@@ -1136,6 +1136,23 @@ def schema_repair_fits() -> bool:
     return left >= CALL_MIN_SECONDS and left - SCHEMA_REPAIR_MARGIN_S >= expected
 
 
+#: ⭐⭐ (2026-12-12) A REPAIR OF A REFUSED ANSWER IS SHORTER THAN A LONG FIRST CALL. `another_call_fits` expects 1.5 x the
+#: first call, so after a 37 s call it declined a repair with 55 s of the turn left and the member got nothing. Measured on
+#: the thinking door: after a first call of 25 s or more, 16 JavaScript repairs took 14-26 s and every formula repair that
+#: answered took 4-23 s. Without the repair the turn builds nothing, so a repair that runs out its time costs no build.
+REPAIR_EXPECTED_MAX_S = 30.0
+
+
+def refused_repair_fits() -> bool:
+    """Is there room to repair an answer that is otherwise REFUSED, in the lane that wrote it? Like `another_call_fits`,
+    with the expected length held to `REPAIR_EXPECTED_MAX_S`. Never for a hint, or for a hand-off to another lane."""
+    left = turn_seconds_left()
+    if left is None:
+        return True
+    expected = max(EXPECTED_SECOND_CALL_MIN_S, min(REPAIR_EXPECTED_MAX_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get()))
+    return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected
+
+
 def schema_fields(detail: Any) -> str:
     """The failing field PATHS of an `envelope:schema` refusal (never the validator's text, which can echo the model's
     output): "ops/0/node, ops/1/label". Never raises."""
@@ -19887,6 +19904,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                     schema_extra += 1
                     trace["schema_extra"] = schema_extra
                     final = False
+            if final and attempts < MAX_MODEL_CALLS and not rechecked and refused_repair_fits():
+                final = False                      # (2026-12-12) refused otherwise: the repair's measured length decides
             if final and attempts < MAX_MODEL_CALLS and not rechecked:
                 # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
                 trace["repair_unfit"] = True
