@@ -205,11 +205,17 @@ def test_IT_RUNS_a_formula_patch_through_the_builders_own_apply(engine):
     assert v.ran and v.findings == [], v
 
 
-def test_IT_RUNS_a_refused_patch_is_skipped_silently(engine):
+def test_IT_RUNS_a_patch_the_builder_refuses_is_a_finding_with_its_reason(engine):
+    """(2026-12-12, coordinator's ruling) until then it was skipped in silence, and the member lost the build in the browser."""
     bad = {**EMA_PATCH, "ops": [{"op": "no_such_op"}]}
     a = dve.run({"lane": "formula", "envelope": bad, "bars": dve.chart_bars(BARS), "sym": "TEST", "tf": "D"})
     assert a and a["ok"] is False and a["skip"].startswith("patch-")
-    assert not dsv.verify_formula(bad, "x", CHART, {"empty": True}).ran
+    v = dsv.verify_formula(bad, "x", CHART, {"empty": True})
+    assert v.ran and [f.code for f in v.findings] == ["chart-refuses"] and "no_such_op" in v.findings[0].sentence
+    # CONTROL: a patch written on a view that moved on is not the build's fault, and nothing is said
+    stale = {**EMA_PATCH, "baseRevision": 7}
+    assert dve.run({"lane": "formula", "envelope": stale, "bars": dve.chart_bars(BARS), "sym": "TEST", "tf": "D"})["skip"] == "patch-refused"
+    assert not dsv.verify_formula(stale, "x", CHART, {"empty": True}).ran
 
 
 def test_THE_BUDGET_p95_of_a_whole_check_is_within_1_5_s(engine):

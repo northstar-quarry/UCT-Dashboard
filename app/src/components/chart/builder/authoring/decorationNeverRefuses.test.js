@@ -40,6 +40,17 @@ describe('a look that draws nothing', () => {
     expect(JSON.stringify(r.definition)).toContain('#089981')
     expect(r.mended).toHaveLength(1)
   })
+  it('a strip on the zero line may be coloured by state (state_machine-013, refused 6 of 6)', () => {
+    const on = op('>', CLOSE, SMA)
+    const states = [{ op: 'set_style', output: 's', width: 4 }, { op: 'set_color_states', output: 's', states: [{ color: '#FFEB3B', when: on }], otherwise: '#787B86' }]
+    for (const level of [0, 1]) {
+      const r = run([{ key: 's', tree: num(level) }], [], states)
+      expect(r.status, JSON.stringify(r.errors)).toBe('applied')
+      expect(r.definition.plots[0].colorMode).toBeTruthy()
+    }
+    // CONTROL: a real yes/no has no line to colour
+    expect(run([{ key: 's', tree: on }], [], [states[1]]).errors[0].code).toBe('color:condition-output')
+  })
   it('CONTROL: a real fault is still refused', () => {
     expect(run([{ key: 'h', tree: SMA }], [], [{ op: 'set_marker', output: 'ghost' }]).status).toBe('refused')
   })
