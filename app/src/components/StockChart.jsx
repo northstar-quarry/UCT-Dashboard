@@ -146,6 +146,7 @@ import { detectSwingPivots, sensitivityToParams } from './chart/swingPivots'
 import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
 import { createObjectLayer } from './chart/engine/objectLayer'
+import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { makeRoomForLabels } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset, objectPriceHost } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
@@ -15059,7 +15060,11 @@ function StockChartBody({
         // provide it draws no lines, labels or boxes and everything else — the
         // columns, the legend, the scan — is untouched. One canvas per INSTANCE,
         // because two copies of one indicator are two independent lifetimes.
-        createObjectLayer: (inst) => createObjectLayer({
+        createObjectLayer: (inst) => {
+          let layer = null
+          const scaleWatch = createScaleWatch(() => { if (layer) layer.repaint() })
+          layer = createObjectLayer({
+          onClear: scaleWatch.stop,
           instanceId: inst && inst.instanceId,
           container: chart.chartElement ? chart.chartElement() : null,
           // ⭐⭐ THE CHROME THIS HOST FLOATS OVER ITS OWN CHART, so a table
@@ -15130,6 +15135,8 @@ function StockChartBody({
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
               priceHost = objectPriceHost(mine, series)
             } catch { pane = null; mainPane = null; priceHost = series }
+            // …and follows that scale: a paint is owed whenever it moves (`priceScaleWatch.js`)
+            scaleWatch.follow(priceHost)
             return {
               timeToX: (t) => ts.timeToCoordinate(adjustTime(t)),
               priceToY: (p) => priceHost.priceToCoordinate(p),
@@ -15140,7 +15147,9 @@ function StockChartBody({
               mainPane,
             }
           },
-        }),
+          })
+          return layer
+        },
         plan: { noop: _noop, incr: _incr || _append, fresh: _freshChart },   // (an append writes update()s too: never spread)
         // ⭐⭐ (switch smoothness, 2026-11-20) a heavy pass may hand the indicator series it already drew their data
         // over several tasks (`binder.js`, `SERIES_DATA_DEFER_MIN_ROWS`): only while the candles are built from the
