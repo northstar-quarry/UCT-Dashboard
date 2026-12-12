@@ -1,209 +1,467 @@
 {
-  "_": "WHAT EACH CAPTURE PROVES ABOUT CODE THAT DOES NOT RUN ON EVERY BAR, AND NOTHING MORE. The engine serves a call or an offset inside such code ONLY when a row here names it (`pineRuntimeFrontend.js` reads this file for its served set). Each row names the exact form, the Pine versions, the offsets, and the capture columns that show it. `runtime/__tests__/condHistoryClaims.test.js` runs every named column through the engine and compares it with TradingView on every bar, on two symbols: a row whose capture does not show what it claims fails by name. Added after #4949, which served `x[2]` to `x[64]` beside a capture of `x[1]`: our own expectation is not a row.",
-  "offsets": [
-    {
-      "form": "a number bound in a block of the main body, read in that block",
-      "rule": "k bars back, a skipped bar carries the last value",
-      "versions": [
-        6
-      ],
-      "k": [
-        1,
-        2,
-        3,
-        5
-      ],
-      "capture": "vw-block-local-deep",
-      "columns": [
-        "T01",
-        "T02",
-        "T03",
-        "T05",
-        "U01",
-        "U02",
-        "U03",
-        "U05",
-        "P02",
-        "P03",
-        "P05"
-      ]
-    }
-  ],
-  "calls": {
-    "ta.sma": {
-      "state": "run-window",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B18",
-        "T18"
-      ],
-      "fn": "sma"
-    },
-    "ta.stdev": {
-      "state": "run-window",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B09",
-        "T09"
-      ],
-      "fn": "stdev"
-    },
-    "ta.median": {
-      "state": "run-window",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B22",
-        "T22"
-      ],
-      "fn": "median"
-    },
-    "math.sum": {
-      "state": "run-window",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B25",
-        "T25"
-      ],
-      "fn": "sum"
-    },
-    "ta.ema": {
-      "state": "run-average",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B19",
-        "T19"
-      ],
-      "fn": "ema"
-    },
-    "ta.rma": {
-      "state": "run-average",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B20",
-        "T20"
-      ],
-      "fn": "rma"
-    },
-    "ta.vwma": {
-      "state": "run-vwma",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B08",
-        "T08"
-      ]
-    },
-    "ta.atr": {
-      "state": "run-atr",
-      "args": [
-        1
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B07",
-        "T07"
-      ]
-    },
-    "ta.cum": {
-      "state": "run-total",
-      "args": [
-        1
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B24",
-        "T24"
-      ]
-    },
-    "ta.cross": {
-      "state": "run-cross",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B05",
-        "T05"
-      ],
-      "fn": "crossAny"
-    },
-    "ta.roc": {
-      "state": "carry-roc",
-      "args": [
-        2
-      ],
-      "versions": [
-        5,
-        6
-      ],
-      "capture": "vw-cond-builtins",
-      "columns": [
-        "B23",
-        "T23"
-      ],
-      "lengths": [
-        2
-      ]
-    }
+ "_": "WHAT EACH CAPTURE PROVES ABOUT CODE THAT DOES NOT RUN ON EVERY BAR, AND NOTHING MORE. The engine serves a call or an offset inside such code ONLY when a row here names it (`pineRuntimeFrontend.js` reads this file for its served set). Each row names the exact form (`in`: an `if` block, or one arm of a `?:`), the Pine versions, the lengths or offsets, and the capture columns that show it. `lengths: any` is used only where the length sizes a window or an average this engine already matches on every bar at any length, and the thing captured is WHICH values feed it (the runs); a reach back in time is always a list. `runtime/__tests__/condHistoryClaims.test.js` runs every named column through the engine and compares it with TradingView on every bar, on two symbols: a row whose capture does not show what it claims fails by name. Added after #4949, which served `x[2]` to `x[64]` beside a capture of `x[1]`: our own expectation is not a row.",
+ "offsets": [
+  {
+   "form": "a number bound in a block of the main body, read in that block",
+   "rule": "k bars back, a skipped bar carries the last value",
+   "versions": [
+    6
+   ],
+   "k": [
+    1,
+    2,
+    3,
+    5
+   ],
+   "capture": {
+    "6": "vw-block-local-deep"
+   },
+   "columns": [
+    "T01",
+    "T02",
+    "T03",
+    "T05",
+    "U01",
+    "U02",
+    "U03",
+    "U05",
+    "P02",
+    "P03",
+    "P05"
+   ]
   }
+ ],
+ "calls": {
+  "ta.sma": [
+   {
+    "state": "run-window",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "fn": "sma",
+    "lengths": "any",
+    "in": {
+     "block": [
+      "B18"
+     ],
+     "arm": [
+      "T18"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.stdev": [
+   {
+    "state": "run-window",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "fn": "stdev",
+    "lengths": "any",
+    "in": {
+     "block": [
+      "B09"
+     ],
+     "arm": [
+      "T09"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.median": [
+   {
+    "state": "run-window",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "fn": "median",
+    "lengths": "any",
+    "in": {
+     "block": [
+      "B22"
+     ],
+     "arm": [
+      "T22"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "math.sum": [
+   {
+    "state": "run-window",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "fn": "sum",
+    "lengths": "any",
+    "in": {
+     "block": [
+      "B25"
+     ],
+     "arm": [
+      "T25"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.ema": [
+   {
+    "state": "run-average",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "fn": "ema",
+    "lengths": "any",
+    "in": {
+     "block": [
+      "B19"
+     ],
+     "arm": [
+      "T19"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.rma": [
+   {
+    "state": "run-average",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "fn": "rma",
+    "lengths": "any",
+    "in": {
+     "block": [
+      "B20"
+     ],
+     "arm": [
+      "T20"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.vwma": [
+   {
+    "state": "run-vwma",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "lengths": "any",
+    "in": {
+     "block": [
+      "B08"
+     ],
+     "arm": [
+      "T08"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.atr": [
+   {
+    "state": "run-atr",
+    "args": [
+     1
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "lengths": "any",
+    "in": {
+     "block": [
+      "B07"
+     ],
+     "arm": [
+      "T07"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.cum": [
+   {
+    "state": "run-total",
+    "args": [
+     1
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "lengths": "none",
+    "in": {
+     "block": [
+      "B24"
+     ],
+     "arm": [
+      "T24"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.roc": [
+   {
+    "state": "carry-roc",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "lengths": [
+     2
+    ],
+    "in": {
+     "block": [
+      "B23"
+     ],
+     "arm": [
+      "T23"
+     ]
+    },
+    "capture": {
+     "5": "vw-cond-builtins-v5",
+     "6": "vw-cond-builtins-v6"
+    }
+   }
+  ],
+  "ta.crossover": [
+   {
+    "state": "run-cross",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "fn": "crossOver",
+    "lengths": "none",
+    "in": {
+     "block": [
+      "B01"
+     ],
+     "arm": [
+      "T01"
+     ]
+    },
+    "capture": {
+     "5": "vw-hist-callsite-kernels-v5",
+     "6": "vw-hist-callsite-kernels"
+    }
+   }
+  ],
+  "ta.crossunder": [
+   {
+    "state": "run-cross",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "fn": "crossUnder",
+    "lengths": "none",
+    "in": {
+     "block": [
+      "B02"
+     ],
+     "arm": [
+      "T02"
+     ]
+    },
+    "capture": {
+     "5": "vw-hist-callsite-kernels-v5",
+     "6": "vw-hist-callsite-kernels"
+    }
+   }
+  ],
+  "ta.barssince": [
+   {
+    "state": "run-since",
+    "args": [
+     1
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "lengths": "none",
+    "in": {
+     "block": [
+      "B03"
+     ],
+     "arm": [
+      "T03"
+     ]
+    },
+    "capture": {
+     "5": "vw-hist-callsite-kernels-v5",
+     "6": "vw-hist-callsite-kernels"
+    }
+   }
+  ],
+  "ta.valuewhen": [
+   {
+    "state": "run-when",
+    "args": [
+     3
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "lengths": [
+     1
+    ],
+    "in": {
+     "block": [
+      "B04"
+     ],
+     "arm": [
+      "T04"
+     ]
+    },
+    "capture": {
+     "5": "vw-hist-callsite-kernels-v5",
+     "6": "vw-hist-callsite-kernels"
+    }
+   }
+  ],
+  "ta.mom": [
+   {
+    "state": "carry-change",
+    "args": [
+     2
+    ],
+    "versions": [
+     5,
+     6
+    ],
+    "lengths": [
+     2
+    ],
+    "in": {
+     "block": [
+      "B07"
+     ]
+    },
+    "capture": {
+     "5": "vw-hist-callsite-kernels-v5",
+     "6": "vw-hist-callsite-kernels"
+    }
+   }
+  ],
+  "ta.change": [
+   {
+    "state": "carry-change",
+    "args": [
+     1
+    ],
+    "versions": [
+     6
+    ],
+    "lengths": [
+     1
+    ],
+    "in": {
+     "block": [
+      "U01",
+      "V01"
+     ]
+    },
+    "capture": {
+     "6": "vw-wsc-h2-change-offsets-block"
+    }
+   },
+   {
+    "state": "carry-change",
+    "args": [
+     2
+    ],
+    "versions": [
+     6
+    ],
+    "lengths": [
+     2,
+     3
+    ],
+    "in": {
+     "arm": [
+      "C01",
+      "C02"
+     ]
+    },
+    "capture": {
+     "6": "vw-w4-arm-runs"
+    }
+   }
+  ]
+ }
 }

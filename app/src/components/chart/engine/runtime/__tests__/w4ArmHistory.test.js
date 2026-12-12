@@ -220,9 +220,9 @@ describe('2 — the test is read as a condition, by the version\'s `na` rule', (
 describe('3 — ⛔ never drawn per run: refused by name, or stopped by name at the first skip (HIST-S3)', () => {
   const ARM = (call) => v6('up = close > open', `plot(up ? ${call} : close)`)
   it.each([
-    ['ta.stdev(close, 5)', 'H1'], ['ta.sum(close, 5)', 'H1'], ['ta.median(close, 5)', 'H1'],
-    ['ta.highest(close, 5)', 'H5'], ['ta.lowest(close, 5)', 'H5'], ['ta.atr(5)', 'H3'], ['ta.rsi(close, 5)', 'H3'],
-    ['ta.mom(close, 2)', 'H2'], ['ta.change(close, 2)', 'W4-A1'],
+    ['ta.sum(close, 5)', 'H1'],
+    ['ta.highest(close, 5)', 'H5'], ['ta.lowest(close, 5)', 'H5'], ['ta.rsi(close, 5)', 'H3'],
+    ['ta.mom(close, 4)', 'H2'], ['ta.change(close, 4)', 'W4-A1'],
     ['ta.sma(close[1] + close, 3)[1]', 'H9'], ['(close + open)[1]', 'H9'],
     ['ta.sma(ta.ema(close, 3), 3)', 'a source with its own history'],
     ['ta.wma(close, 5)', 'not witnessed'], ['fixnan(close)', 'not witnessed'],
@@ -237,7 +237,6 @@ describe('3 — ⛔ never drawn per run: refused by name, or stopped by name at 
     // ⚰️ these were lowered with `SELECT`, their arm's state stepping on every bar
     for (const body of [
       'plot(close > open ? ta.valuewhen(close > close[1], close, 0) : close)',
-      'plot(close > open ? ta.barssince(close > close[1]) : 0)',
       'plot(close > open ? fixnan(close) : close)',
     ]) expect(guardOf(v6(body)), body).toBe(R4)
     // a plot's colour is fail-soft (RT6): that colour alone is refused, by the same rule
@@ -248,12 +247,12 @@ describe('3 — ⛔ never drawn per run: refused by name, or stopped by name at 
     expect(refusalOf(v6('plot(ta.valuewhen(close > close[1], close, 0))'))).toBeNull()
     expect(colourOf('plot(close, color = close > open ? color.red : color.blue)').refused).toBeUndefined()
   })
-  it('`ta.change` (H2) and `ta.stdev` (H1) in an `if` block stay refused', () => {
-    expect(guardOf(v6('float y = na', 'if close > open', '    y := ta.change(close)', 'plot(y)'))).toBe(R4)
-    expect(guardOf(v6('float y = na', 'if close > open', '    y := ta.stdev(close, 5)', 'plot(y)'))).toBe(R4)
+  it('`ta.change(x, 4)` and `ta.wma` in an `if` block stay refused: no capture shows them there', () => {
+    expect(guardOf(v6('float y = na', 'if close > open', '    y := ta.change(close, 4)', 'plot(y)'))).toBe(R4)
+    expect(guardOf(v6('float y = na', 'if close > open', '    y := ta.wma(close, 5)', 'plot(y)'))).toBe(R4)
   })
-  it('Pine v5 (Q-PT1) and v4 (Q-PT3) are never drawn per run; v4 `iff` (H10) is EAGER and drawn (HIST-S1)', () => {
-    expect(guardOf(v5('up = close > open', 'plot(up ? ta.sma(close, 5) : close)'))).toBe(R4)
+  it('v4 (Q-PT3), and a v5 call no capture shows, are never drawn per run; v4 `iff` (H10) is EAGER and drawn (HIST-S1)', () => {
+    expect(guardOf(v5('up = close > open', 'plot(up ? ta.wma(close, 5) : close)'))).toBe(R4)
     expect(guardOf(v4('up = close > open', 'plot(up ? sma(close, 5) : close)'))).toBe(R4)
     // ⚰️ WAS refused: `iff` evaluates both arguments (vw-cs2-v4-ternary-lazy C00, 666 / 666)
     const iffOut = run(v4('up = close > open', 'plot(iff(up, sma(close, 3), 0))')).out[0]
@@ -279,10 +278,10 @@ describe('3 — ⛔ never drawn per run: refused by name, or stopped by name at 
     ]
     for (const s of shapes) expect(guardOf(s), s).toBe(R4)
   })
-  it('the drawing build (`objectsInRun`) and the object door keep master\'s refusal', () => {
+  it('the object door keeps its refusal; the drawing build draws what the claims name (condHistoryClaims.test.js)', () => {
     const src = v6('up = close > open', 'plot(up ? ta.sma(close, 5) : close)')
     expect(refusalOf(src)).toBeNull()
-    expect(refusalOf(src, { objectsInRun: true }).guard).toBe(R4)
+    expect(refusalOf(src, { objectsInRun: true })).toBeNull()
     expect(refusalOf(src, { objectDoor: true }).guard).toBe(R4)
   })
   it('CONTROL: a test fixed before bar 0 still takes one arm on every bar (no jump, no per-run state)', () => {

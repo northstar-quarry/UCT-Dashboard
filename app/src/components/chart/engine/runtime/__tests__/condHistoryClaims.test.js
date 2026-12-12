@@ -15,12 +15,13 @@ import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 import CLAIMS from '../../ast/condHistoryClaims.json'
 
+// (the version line is kept: without it a script is judged under v1's rules, where a `?:` runs both arms)
 const DIR = process.env.COND_CLAIMS_CAPTURES || path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const SYMBOLS = ['rddt', 'spy']
 const T = 240000
 const nn = (y) => (y == null || Number.isNaN(y) ? null : y)
 const same = (a, b) => (a === null || b === null ? a === b : Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)))
-const versioned = (c, v) => (c.capture === 'vw-cond-builtins' ? `${c.capture}-v${v}` : c.capture)
+const versioned = (c, v) => c.capture[String(v)]
 const captures = new Map()
 function capture(stem, sym) {
   const key = `${stem}-${sym}`
@@ -34,7 +35,7 @@ function capture(stem, sym) {
 /** The probe cut down to the columns asked: the other plots go, then every name nothing reads any more. */
 export function only(source, columns) {
   const titleOf = (l) => (l.match(/^\s*plot\(.*"([A-Z]+\d+)_[^"]*"\)/) || [])[1]
-  let lines = source.split(/\r?\n/).filter((l) => l.trim() && !/^\s*\/\//.test(l))
+  let lines = source.split(/\r?\n/).filter((l) => l.trim() && (/^\/\/@version=/.test(l) || !/^\s*\/\//.test(l)))
     .filter((l) => { const t = titleOf(l); return !t || columns.includes(t) })
   const bare = (l) => l.replace(/"[^"]*"/g, '""')
   const boundBy = (l) => {
@@ -90,7 +91,9 @@ function mismatches(stem, sym, columns, objectsInRun) {
 }
 
 describe('condHistoryClaims.json — every served call and offset is shown by the capture it names', () => {
-  const rows = [...CLAIMS.offsets.map((c) => [`x[${c.k.join(', ')}] ${c.form}`, c]), ...Object.entries(CLAIMS.calls)]
+  const rows = [...CLAIMS.offsets.map((c) => [`x[${c.k.join(', ')}] ${c.form}`, c]),
+    ...Object.entries(CLAIMS.calls).flatMap(([name, list]) => list.map((c) => [
+      `${name} (${c.args} args, ${Object.keys(c.in).join(' and ')}, length ${c.lengths})`, { ...c, columns: Object.values(c.in).flat() }]))]
   for (const [name, c] of rows) {
     for (const v of c.versions) {
       it.each(SYMBOLS)(`${name} in Pine v${v} on %s equals TradingView on every bar, in both builds`, (sym) => {
@@ -105,6 +108,37 @@ describe('condHistoryClaims.json — every served call and offset is shown by th
     for (const c of CLAIMS.offsets) {
       const shown = new Set(c.columns.map((t) => Number(t.slice(1))))
       expect(c.k.every((k) => Number.isInteger(k) && shown.has(k)), `${c.form}: ${c.k} against ${c.columns}`).toBe(true)
+    }
+  })
+  it('a claim about a reach back in time lists every length its columns show, and only `any`, `none` or a list is a length', () => {
+    for (const [name, list] of Object.entries(CLAIMS.calls)) {
+      for (const c of list) {
+        if (c.state.startsWith('carry-') || c.state === 'run-when') expect(Array.isArray(c.lengths), name).toBe(true)
+        else expect(['any', 'none'], name).toContain(c.lengths)
+        for (const v of c.versions) {
+          const src = capture(c.capture[v], 'rddt').source.text
+          for (const t of Object.values(c.in).flat()) {
+            const plot = src.split('\n').find((l) => l.includes(`"${t}_`))
+            const held = (plot.match(/plot\((\w+),/) || [])[1]
+            const line = held ? src.split('\n').find((l) => new RegExp(`^\\s+${held} := `).test(l)) : plot
+            expect(line, `${t} shows ${name}`).toContain(`${name}(`)
+            if (Array.isArray(c.lengths)) {
+              const call = line.slice(line.indexOf(`${name}(`))
+              const n = c.args[0] === 1 ? 1 : Number((call.match(/, (\d+)\)/) || [])[1])
+              expect(c.lengths, `${t}: ${name} at ${n}`).toContain(n)
+            }
+          }
+        }
+        if (Array.isArray(c.lengths)) {
+          const shown = new Set(c.versions.flatMap((v) => Object.values(c.in).flat().map((t) => {
+            const src = capture(c.capture[v], 'rddt').source.text.split('\n')
+            const plot = src.find((l) => l.includes(`"${t}_`)); const held = (plot.match(/plot\((\w+),/) || [])[1]
+            const line = held ? src.find((l) => new RegExp(`^\\s+${held} := `).test(l)) : plot
+            return c.args[0] === 1 ? 1 : Number((line.slice(line.indexOf(`${name}(`)).match(/, (\d+)\)/) || [])[1])
+          })))
+          expect([...shown].sort(), `${name} claims exactly the lengths its columns show`).toEqual(c.lengths.slice().sort())
+        }
+      }
     }
   })
   it('the offset between two captured ones is still refused: x[4] is not a claim', () => {

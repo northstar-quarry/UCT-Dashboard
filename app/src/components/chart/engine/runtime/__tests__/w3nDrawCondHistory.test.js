@@ -126,9 +126,9 @@ describe('W3W4-D1 - differential: the drawing y is the plot lane value on every 
 describe('W3W4-D1 - everything else keeps runtime:conditional-history by name', () => {
   const bars = barsOf(CAPS.rddt)
   it.each([
-    ['ta.stdev', ['if close > open', '    label.new(bar_index, ta.stdev(close, 3), "x")']],
+    ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
     ['ta.highest', ['if close > open', '    label.new(bar_index, ta.highest(high, 3), "x")']],
-    ['ta.change in a block', ['if close > open', '    label.new(bar_index, ta.change(close), "x")']],
+    ['ta.change at a length no capture shows in a block', ['if close > open', '    label.new(bar_index, ta.change(close, 4), "x")']],
     ['sma in a loop body', ['for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.sma(close, 3) + i, "x")']],
     ['sma in a function body', ['f(x) =>', '    ta.sma(x, 3)', 'if close > open', '    label.new(bar_index, f(close), "x")']],
     // a binding made in ONE block, read in ANOTHER: its history is the first block's runs, not the second's

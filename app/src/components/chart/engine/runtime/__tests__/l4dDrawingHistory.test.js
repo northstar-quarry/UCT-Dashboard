@@ -127,10 +127,10 @@ describe('L4d — only the witnessed kinds, and only in an `if` block of the mai
   const SRC = (...lines) => ['//@version=6', 'indicator("t", overlay = true)', ...lines].join('\n')
   const refusal = (...lines) => { const b = build(SRC(...lines), BARS); return b.ok ? null : b.refusal.guard }
   it.each([
-    ['ta.stdev', ['if close > open', '    label.new(bar_index, ta.stdev(close, 3), "x")']],
     ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
-    ['ta.change (served to a PLOT in a `?:` arm only)', ['if close > open', '    label.new(bar_index, ta.change(close), "x")']],
-    ['ta.sma in a `?:` arm (the witnesses are `if` blocks)', ['label.new(bar_index, close > open ? ta.sma(close, 3) : na, "x")']],
+    ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
+    ['ta.change at a length no capture shows', ['if close > open', '    label.new(bar_index, ta.change(close, 4), "x")']],
+    ['ta.wma in a `?:` arm', ['label.new(bar_index, close > open ? ta.wma(close, 3) : na, "x")']],
   ])('%s refuses runtime:conditional-history', (_n, body) => {
     expect(refusal(...body)).toBe(R4)
   })

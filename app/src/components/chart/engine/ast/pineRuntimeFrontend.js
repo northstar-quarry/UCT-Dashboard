@@ -4227,7 +4227,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const condTransparent = (n) => {
     if (!n || typeof n !== 'object') return false
     if (n.type === 'name' || n.type === 'unary' || n.type === 'op') return true
-    if (n.type === 'binary') return !(['and', 'or', '&&', '||'].includes(n.op) && lexCondHistory(n.right))
+    // ⭐ 2026-12-12 — before Pine v6 `and` / `or` evaluate BOTH sides every time (v6's migration guide names the change),
+    // so the right side runs exactly when its statement does. ⚰️ It was treated as v6's lazy operand in every version,
+    // which refused `C_DownTrend := close < sma50 and sma50 < sma200` in a block (the candlestick template scripts).
+    if (n.type === 'binary') {
+      return !(['and', 'or', '&&', '||'].includes(n.op) && (versionAt(n.tok, pineVersion) ?? 0) >= 6 && lexCondHistory(n.right))
+    }
     if (n.type === 'ternary') return !lexCondHistory(n.yes) && !lexCondHistory(n.no)
     if (n.type === 'call') return !fnByName.has(n.name) && !callHeadStateful(n)
     return false
@@ -4433,8 +4438,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   //     argument or an offset (`ta.sma(up ? … : …, 5)`, `(up ? … : …)[1]`) is
   //     lowered by a route that would not split it, so it keeps the refusal.
   // A colour `?:` keeps the refusal too (its test rule is the colour one).
-  const armClaimed = (name) => Object.hasOwn(COND_CLAIMS.calls, name) && COND_CLAIMS.calls[name].versions.includes(Number(pineVersion))
-    && !definedNames.has(name)
+  /** The claims that name this call in this script's Pine version (`condHistoryClaims.json`). */
+  const condClaimsOf = (name) => (Object.hasOwn(COND_CLAIMS.calls, name) && !definedNames.has(name)
+    ? COND_CLAIMS.calls[name].filter((c) => c.versions.includes(Number(pineVersion))) : [])
+  const armClaimed = (name) => condClaimsOf(name).some((c) => c.in.arm)
   const armServedName = (bare) => Object.prototype.hasOwnProperty.call(SERVED_COND, bare)
     || Object.prototype.hasOwnProperty.call(ARM_ONLY_SERVED_COND, bare)
   /** `?:` nodes cleared for the jump form (`case 'ternary'` lowers them lazily). */
@@ -4776,12 +4783,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  state that capture matches. Null: not served (the caller refuses by name). */
   const claimedCondCall = (node, scope) => {
     const name = String(node.name || '')
-    const claim = Object.hasOwn(COND_CLAIMS.calls, name) ? COND_CLAIMS.calls[name] : null
-    if (!claim || !claim.versions.includes(Number(pineVersion)) || definedNames.has(name)) return null
     const args = node.args || []
+    const place = lazyArmRegion !== null && r4Region === lazyArmRegion ? 'arm' : 'block'
+    const claim = condClaimsOf(name).find((c) => c.in[place] && c.args.includes(args.length))
+    if (!claim) return null
     if (args.some((a) => a && a.name)) return null
     const given = args.map((a) => (a && a.value !== undefined ? a.value : a))
-    if (!claim.args.includes(given.length) || given.some((g) => !g || lexCondHistory(g))) return null
+    if (given.some((g) => !g || lexCondHistory(g))) return null
     const at = locate(node.tok)
     const whole = (arg) => {
       const n = foldConstNode(arg, at, `the length of \`${name}\` is only known while the bar is running, `
@@ -4822,7 +4830,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       case 'run-since': return stepped({ fn: 'barssincePine', n: 1 }, lowerExpr(given[0], scope))
       case 'run-when': {
         const k = foldConstNode(given[2], at, `the occurrence of \`${name}\` is only known while the bar is running`, scope)
-        if (!Number.isInteger(k) || k < 0 || k > MAX_VALUEWHEN_OCCURRENCE) return null
+        if (!claim.lengths.includes(k)) return null
         return carried2Call(pushCarried2({ fn: 'valuewhen', n: k, name: site }), lowerExpr(given[0], scope), lowerExpr(given[1], scope))
       }
       case 'run-cross':
@@ -4930,6 +4938,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
   const OTHER_SYMBOL_COLUMN = 'runtime:other-symbol-column'
+  /** True while the drawing build lowers a subtree of a block that was asked LEXICALLY (`lexCondHistory`) and holds no
+   *  history of the block's own: what history its tree has was made by a ROOT statement, which runs on every bar, so its
+   *  column is that statement's value (the plot lane's reading, `r4Guard`'s note). ⚰️ The tree was asked instead, and
+   *  `sl := close - avgRange * 2` with a root `avgRange = ta.sma(…)` was refused in the drawing build only. */
+  let everyBarRead = false
   const columnOf = (node, at) => {
     let canonical
     try {
@@ -4952,7 +4965,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     if (statefulTree(canonical)) {
       if (owner !== null) functions[owner].rt5History = true
-      conditionalHistoryGuard('a series with history', at)
+      if (!everyBarRead) conditionalHistoryGuard('a series with history', at)
     }
     const key = JSON.stringify(canonical)
     if (columnByKey.has(key)) return columnByKey.get(key)
@@ -10527,7 +10540,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
       }
       if ((!(condHistory && r4Level() > 0) || everyBarColumn) && !splitForArms && !mbbDynamicColumn(node, scope)) try {
-        return column(columnOf(node, locate(node.tok)))
+        const prevRead = everyBarRead
+        everyBarRead = drawingHistory && !condHistory && loopDepth === 0
+        try { return column(columnOf(node, locate(node.tok))) } finally { everyBarRead = prevRead }
       } catch (e) {
         // ⭐ (cold-load series, C3, 2026-11-19) — THIS IS AN EXCEPTION PATH ON PURPOSE, AND A HOT ONE. `columnOf` asks
         // the columnar resolver (`makeResolver().resolve`) whether this subtree is a column, and the resolver says "no"
@@ -11351,6 +11366,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return v6BoolHistoryIr(node, scope, hist(column(columnOf(node.arg, locate(node.tok))), back), back)
       }
       case 'call': {
+        // ⭐⭐ 2026-12-12 — a claimed call fed by a running value (`ta.cross(close, m)` with `m` a `var`) never asks the
+        // column route, so it is asked here too: the one served set, whichever route brought the node
+        if (r4Level() > 0 && !inRequestValue && !atObjectDoor) {
+          const claimed = owner === null && loopDepth === 0 ? claimedCondCall(node, scope) : null
+          if (claimed) return claimed
+          // ⛔ an arm is cleared by the call's NAME (`armClaimed`), a claim also names its lengths: `ta.valuewhen(…, 0)` in
+          // an arm cleared for occurrence 1 fell through to the every-run twin, a number no capture shows
+          if (lazyArmRegion !== null && r4Region === lazyArmRegion && armClaimed(String(node.name || ''))) {
+            refuseLazyArm(node, `(\`${node.name}\` at a length no capture shows there)`)
+          }
+        }
         // ⭐⭐ DRAW-1 — `box(na)` is `na` (the reference: "Casts na to box"); its type
         // reaches the slot through `initialiserTy` and the handle record (`noteHandle`).
         if (drawingCastFamily(node, scope)) return lowerExpr(node.args[0].value, scope, opts)

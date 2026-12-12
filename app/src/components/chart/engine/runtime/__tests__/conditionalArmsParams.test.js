@@ -81,15 +81,16 @@ describe('1 — a `ta.*` in one arm of `?:` keeps that arm\'s runs: refused by n
     expect(diffK).toBeGreaterThan(250)
   })
   // ⭐ HIST-S3 — refused at build, or (now) drawn only while the arm has run on every bar and STOPPED by
-  // name at the first skip: never the per-run number Q-PT1 has not witnessed, never the every-bar one
-  it('the probe\'s own rows in Pine v5 (not captured, Q-PT1) are never drawn per run: refused or stopped by name, on the column route and the slot route', () => {
+  // name at the first skip: never a per-run number no capture shows, never the every-bar one (what a v5 arm IS captured
+  // for, 2026-12-12, is `condHistoryClaims.json`)
+  it('a call no capture shows per run (`ta.wma`) and v5\'s `ta.change` are never drawn per run in a v5 arm: refused or stopped by name, on the column route and the slot route', () => {
     const v5 = (body) => `//@version=5\nindicator("t")\n${body}`
     for (const body of [
-      'plot(close > open ? ta.sma(close, 5) : close)\n',                       // T03, a column
-      'y = close > open ? ta.sma(close, 5) : close\nplot(y)\n',                // through a binding
+      'plot(close > open ? ta.wma(close, 5) : close)\n',                       // a column
+      'y = close > open ? ta.wma(close, 5) : close\nplot(y)\n',                // through a binding
       'plot(bar_index % 2 == 0 ? ta.change(close) : na)\n',                    // K03
-      'var float s = 0.0\ns := s + 1\nplot(s > 3 ? ta.sma(close, 5) : close)\n', // the test reads a slot
-      'var float s = 0.0\ns := close > open ? ta.ema(close, 5) : s\nplot(s)\n',  // the arm reads a slot
+      'var float s = 0.0\ns := s + 1\nplot(s > 3 ? ta.wma(close, 5) : close)\n', // the test reads a slot
+      'var float s = 0.0\ns := close > open ? ta.wma(close, 5) : s\nplot(s)\n',  // the arm reads a slot
     ]) {
       const r = notDrawnOf(v5(body))
       expect(r && r.guard, body).toBe(R4)
@@ -136,7 +137,7 @@ describe('1 — a `ta.*` in one arm of `?:` keeps that arm\'s runs: refused by n
 
 describe('2 — a `ta.*` head that rewrites to offsets is the call site\'s too', () => {
   it('`ta.mom` / `ta.roc` / `ta.swma` in a block are never drawn per run: refused or stopped by name (they were every-bar columns)', () => {
-    for (const c of ['ta.mom(close, 2)', 'ta.roc(close, 2)', 'ta.swma(close)']) {
+    for (const c of ['ta.mom(close, 4)', 'ta.roc(close, 4)', 'ta.swma(close)']) {   // at 2 both are captured (condHistoryClaims.json)
       const r = notDrawnOf(v6(`float y = na\nif close > open\n    y := ${c}\nplot(y)\n`))
       expect(r && r.guard, c).toBe(R4)
       expect(r.message).toContain(c.slice(0, c.indexOf('(')))
