@@ -427,6 +427,112 @@ var __draw = {
   }
 };
 var __state = Object.create(null);
+// ⭐⭐⭐ (2026-12-12) THE READY-MADE PARTS a trader's table is built from, written once here so a build does not write them again:
+// 'bar.day' (today's session so far, and the one before), 'bar.ta.support(n)' / 'bar.ta.resistance(n)', 'bar.size({...})'
+// and 'bar.pct(part, whole)'. Both hosts run this text, so the chart, an alert and a scan read one number.
+// ⛔ NOTHING OLDER MOVES: each is a NEW name, left out of Object.keys(bar), and a script that gives 'bar' one of these names
+// itself keeps its own. One global name ('__parts') is added, so a script's own variables cannot meet another.
+var __parts = (function () {
+  var DAY = 86400000, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // ── the New York Stock Exchange's 13:00 closes, by their rule: the day after Thanksgiving, 24 December and 3 July where the
+  // holiday after it is not kept a day early (Monday to Thursday), and the two days the rule does not give since 2000. Held to
+  // 'lib/marketClock/market_calendar.json' day for day by 'jsLaneParts.test.js' (a sandbox has no calendar of its own)
+  function closeMinute(day) {
+    var y = +day.slice(0, 4), m = +day.slice(5, 7), d = +day.slice(8, 10);
+    if (m !== 7 && m !== 11 && m !== 12) return 960;
+    var wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    var half = m === 11 ? wd === 5 && d >= 23 && d <= 29
+      : m === 12 ? (d === 24 && wd >= 1 && wd <= 4) || day === "2003-12-26"
+      : (d === 3 && wd >= 1 && wd <= 4 && day !== "2002-07-03") || day === "2002-07-05";
+    return half ? 780 : 960;
+  }
+  // ── the session the bar shows and the one before it, filled oldest to newest (a script may first ask on the last bar)
+  function sessions(sessionAt, gap, kind) {
+    var seen = [], cur = null, last = null, cut = null, gapMin = gap / 60000;
+    function copy(s) { return s && !s.bad ? { date: s.date, open: s.open, high: s.high, low: s.low, close: s.close } : s ? { date: s.date, open: null, high: null, low: null, close: null } : null; }
+    function step(q) {
+      var s = sessionAt(q);
+      if (!s) return { day: null, prev: null, isToday: false };
+      var hi = __at("high", q), lo = __at("low", q), op = __at("open", q), cl = __at("close", q);
+      var on = kind === "daily" || (s.weekday >= 1 && s.weekday <= 5 && s.minute >= 570 && s.minute < closeMinute(s.day));
+      // a bar that starts before the open and ends after it holds both: where the next one does not start at 09:30, the
+      // session's own high and low are not in these bars, and are not guessed
+      if (kind !== "daily" && s.minute < 570 && s.minute + gapMin > 570) cut = s.day;
+      if (on && hi !== null && lo !== null) {
+        if (!cur || cur.date !== s.day) {
+          if (cur) last = cur;
+          cur = { date: s.day, open: op, high: hi, low: lo, close: cl, bad: kind !== "daily" && s.minute > 570 && (q === 0 || cut === s.day) };
+        } else { if (hi > cur.high) cur.high = hi; if (lo < cur.low) cur.low = lo; if (cl !== null) cur.close = cl; }
+      }
+      return { day: copy(cur), prev: copy(cur && cur.date < s.day ? cur : last), isToday: !!cur && cur.date === s.day };
+    }
+    return function (i) { while (seen.length <= i) seen.push(step(seen.length)); return seen[i]; };
+  }
+  function dayOf(at, i) {
+    var r = at ? at(i) : null, d = r && r.day, p = r && r.prev;
+    return {
+      open: d ? d.open : null, high: d ? d.high : null, low: d ? d.low : null, close: d ? d.close : null,
+      prevOpen: p ? p.open : null, prevHigh: p ? p.high : null, prevLow: p ? p.low : null, prevClose: p ? p.close : null,
+      date: d ? d.date : null, prevDate: p ? p.date : null, isToday: !!r && r.isToday,
+      // what a label adds so it says which day it shows: nothing for today's, " (Dec 11)" before the open
+      tag: d && !r.isToday ? " (" + MONTHS[+d.date.slice(5, 7) - 1] + " " + (+d.date.slice(8, 10)) + ")" : ""
+    };
+  }
+  // ── ONE DEFINITION of the nearest level: a swing low is a low no lower than any of the n before it and lower than each of the
+  // n after it (the rule of UCT's own pivots: a tie on the left is one, on the right is not). It is known n bars later, never
+  // sooner; it holds until a bar CLOSES beyond it; the nearest is the highest one still holding
+  function level(n, up) {
+    if (typeof n !== "number" || !(n >= 1) || Math.floor(n) !== n) throw new Error("bar.ta." + (up ? "resistance" : "support") + "(n) needs a whole number of bars each side, at least 1");
+    var key = "__level|" + up + "|" + n, m = __memo[key];
+    if (!m) m = __memo[key] = { i: -1, held: [], vals: [] };
+    var src = up ? "high" : "low", sign = up ? 1 : -1;
+    while (m.i < __i) {
+      var t = m.i + 1, c0 = __at("close", t), j = t - n, x = __at(src, j), ok = x !== null && j - n >= 0;
+      for (var k = 1; ok && k <= n; k++) {
+        var a = __at(src, j - k), b = __at(src, j + k);
+        if (a === null || b === null || sign * (a - x) > 0 || sign * (b - x) >= 0) ok = false;
+      }
+      if (ok) m.held.push(x);
+      if (c0 !== null) m.held = m.held.filter(function (v) { return sign * (v - c0) >= 0; });
+      var best = null;
+      for (var q = 0; q < m.held.length; q++) if (best === null || sign * (best - m.held[q]) > 0) best = m.held[q];
+      m.vals[t] = best; m.i = t;
+    }
+    return m.vals[__i];
+  }
+  function pct(part, whole) {
+    part = __num(part); whole = __num(whole);
+    return part === null || whole === null || whole === 0 ? null : (part / whole) * 100;
+  }
+  // ── whole shares that lose 'riskPct' of the account at the stop, never more than the account buys
+  function size(o) {
+    if (!o || typeof o !== "object") throw new Error("bar.size({ account, riskPct, stop }) takes one object");
+    if (o.side !== undefined && o.side !== "long" && o.side !== "short") throw new Error("bar.size: side is 'long' or 'short', not " + JSON.stringify(o.side));
+    var acct = __num(o.account), risk = __num(o.riskPct), stop = __num(o.stop), entry = o.entry === undefined ? __at("close", __i) : __num(o.entry);
+    if (acct === null || risk === null || stop === null || entry === null || !(acct > 0) || !(risk > 0) || !(entry > 0) || !(stop > 0)) return null;
+    var per = o.side === "short" ? stop - entry : entry - stop;
+    if (!(per > 0)) return null;
+    // (a count a rounding error short of a whole number is that number: 1000 / (50.1 - 50) is 10,000 shares)
+    function whole(v) { var r = Math.round(v); return Math.abs(v - r) < 1e-6 * Math.max(1, Math.abs(v)) ? r : Math.floor(v); }
+    return Math.min(whole((acct * risk / 100) / per), whole(acct / entry));
+  }
+  /** The new names, on this run's 'bar' and on 'bar.ta'. */
+  function add(bar, sessionAt, daily, times) {
+    // how long a bar is (its length, never a value of one): the shortest step between two. A chart of weeks holds no one session
+    var gap = Infinity;
+    for (var q = 1; q < times.length; q++) if (times[q] - times[q - 1] > 0) gap = Math.min(gap, times[q] - times[q - 1]);
+    var kind = !daily ? "intraday" : gap !== Infinity && gap > 2 * DAY ? null : "daily";
+    var at = kind ? sessions(sessionAt, gap, kind) : null;
+    function name(on, k, v) { if (!(k in on)) Object.defineProperty(on, k, { value: v, writable: true, configurable: true, enumerable: false }); }
+    Object.defineProperty(bar, "day", { configurable: true, enumerable: false,
+      get: function () { return dayOf(at, __i); },
+      set: function (v) { Object.defineProperty(bar, "day", { value: v, writable: true, configurable: true, enumerable: true }); } });
+    name(bar, "pct", pct); name(bar, "size", size);
+    name(bar.ta, "support", function (n) { return level(n, false); });
+    name(bar.ta, "resistance", function (n) { return level(n, true); });
+  }
+  return { add: add, closeMinute: closeMinute };
+})();
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
@@ -532,6 +638,7 @@ function __run(IN) {
       return __readAt("", f, src);
     }
   };
+  __parts.add(bar, __session, __daily, t);
   __running = true;
   for (__i = 0; __i < n; __i++) {
     var r = __def.compute(bar);
