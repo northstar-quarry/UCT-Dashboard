@@ -1,5 +1,5 @@
 # promotion-gate: no — ADVISORY UNTIL OBSERVED BOTH WAYS (this repo's rule; the owner promotes).
-# ─── THE MASTER GATE'S PINE RUNTIME PYTHON RAILS, ON THE PULL REQUEST ────────
+# ─── THE MASTER GATE'S PINE RUNTIME RAILS (PYTEST AND NODE), ON THE PULL REQUEST ────────
 #
 # ⚰️ WHY (2026-11-15). The master deploy gate went red twice in one afternoon on rails that ran
 # ONLY in the gate, after merge, blocking every member-facing deploy until someone noticed:
@@ -7,7 +7,7 @@
 #   * an engine bump to 55 left tests/fixtures/pine_runtime/service_smoke.json recorded at 54.
 # Both would have been red here, on the PR.
 #
-# ⛔ ONE AUTHORITY: tools/run_gate_pine_rails.py READS the pytest commands from the gate's
+# ⛔ ONE AUTHORITY: tools/run_gate_pine_rails.py READS the pytest and node commands from the gate's
 # `pine-runtime` job; this file never retypes them. Setup mirrors that job's (Python 3.12, the
 # app's npm ci, the production dependency set, the server bundle) so the rails run on what the
 # gate runs them on.
@@ -25,6 +25,14 @@ on:
       - 'services/pine_runtime/**'
       - 'app/src/components/chart/engine/**'
       - 'app/scripts/build-pine-runtime.mjs'
+      # 2026-12-12: the rest of what the service is built from (services/pine_runtime/railway.json watchPatterns)
+      - 'app/src/lib/marketClock/**'
+      - 'app/src/components/chart/indicators.js'
+      - 'app/src/components/chart/timeframes.js'
+      - 'app/src/components/chart/builder/authoring/crossContext.json'
+      - 'app/package*.json'
+      - 'app/vite.config.js'
+      - 'tools/pine_runtime_host_parity.mjs'
       - 'api/services/*pine*'
       - 'api/routers/*pine*'
       - 'tools/pine_runtime_*'
@@ -70,5 +78,5 @@ jobs:
         working-directory: app
         run: node scripts/build-pine-runtime.mjs
 
-      - name: The gate's Pine runtime Python rails (read from master-deploy-gate.yml)
+      - name: The gate's Pine runtime rails, pytest and node (read from master-deploy-gate.yml)
         run: /tmp/prodvenv/bin/python tools/run_gate_pine_rails.py

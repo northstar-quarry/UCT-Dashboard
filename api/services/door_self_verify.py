@@ -36,6 +36,7 @@ import os
 import re
 import threading
 import time
+import zoneinfo
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -63,7 +64,15 @@ SUPPLY_LEAD = 60
 #: (2026-12-12) ONE check's whole lookup of other symbols and exchanges, every symbol and both runs together. Past it what is
 #: not in hand is not checked: the member waits on the answer, never on a lookup (canary breadth-004 spent 65 s here).
 LOOKUP_LIMIT_S = 3.0
-CONFIRM_INTRADAY_CAP = 1500
+#: ⭐⭐ (2026-12-12, the intraday count: a working hour-by-hour table, an opening range and two counters were said to have
+#: "no value on any bar" from 1,500 five-minute bars, about 8 sessions) the deepest run the JavaScript sandbox takes. A run
+#: this deep costs what the short one does (about half a second, mostly the process's own start).
+CONFIRM_INTRADAY_CAP = 5000
+#: how many intraday bars the member's chart loads by itself (`utils/historyPrepend.js::LAKE_PREFETCH_TARGET_BARS`)
+CHART_INTRADAY_BARS = 20000
+#: what the findings of an ABSENCE say, and what they may say where fewer sessions were checked than the chart loads
+ABSENT_SAYS = {"plots-empty": (" on any bar", ""), "never-fires": (" never fired", " did not fire"),
+               "drawings-none": (" on any of these bars", "")}
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
 #: the look-ahead re-run is skipped when the first run alone took longer than this (the speed budget wins)
@@ -176,6 +185,8 @@ class Finding:
     #: ⭐ (2026-12-11, lane V, for the architecture lane's look round) the bar indexes (into the run's columns) the finding
     #: or advice is about; empty when it is about the whole output. A STRUCTURED input: the loop may show them.
     bars: List[int] = field(default_factory=list)
+    #: (2026-12-12) the sessions an absence was looked for in, where the member's chart may load more (`within_held`)
+    sessions: int = 0
 
 
 @dataclass
@@ -287,6 +298,20 @@ COMPUTE_THREW = ("compute-threw", "runtime:compute-threw")
 #: engine's own sentence) and the lane's one repair. Gates about WHO may draw it (the runtime lists, admission) are
 #: not a rewrite's to fix and stay a skip.
 REPAIRABLE_REFUSALS = ("budget:", "pine:")
+#: ⭐⭐ (2026-12-12, coordinator's ruling) the builder's own refusals of a formula patch that are NOT the build's fault: the view
+#: moved on, or the member's own definition holds something the builder cannot reproduce. Every other one is a real fault of the
+#: build, and is sent back here, while a repair is still possible, instead of costing the member the build in the browser.
+NOT_THE_BUILDS_FAULT = ("patch:stale", "patch:empty", "authoring:", "definition:none", "engine:error")
+_PATCH_ERROR = re.compile(r'"code":"([^"]+)"(?:,"message":"((?:[^"\\]|\\.)*))?')
+
+
+def builder_refusal(why: Any) -> Optional[Tuple[str, str]]:
+    """``(code, message)`` of the builder's refusal of a formula patch (`doorVerifyEntry.formulaDefinition`, its errors as JSON,
+    possibly cut), or None when it names nothing the build did wrong."""
+    for code, message in _PATCH_ERROR.findall(why if isinstance(why, str) else ""):
+        if not code.startswith(NOT_THE_BUILDS_FAULT):
+            return code, message.replace('\\"', '"')
+    return None
 #: what a budget repair is told (`ALL_HISTORY_RULE`, the lanes' build rule, in the repair's words)
 BUDGET_REPAIR_HINT = (
     "A value over all history (\"ever\", \"all-time\", \"since listing\") is a running value kept from the first bar "
@@ -310,10 +335,39 @@ def runtime_refusal(skip: Any) -> bool:
             and not skip.startswith(RUNTIME_NOT_A_REFUSAL))
 
 
+#: ⭐⭐ (2026-12-12, the shipping model on 5- and 15-minute charts: 28 Pine builds, 19 refused for this) the refusal of a script that
+#: runs bar by bar where the chart's bars do not reach the symbol's first day, as no intraday chart's do
+HISTORY_START = "runtime:runtime:history-start"
+#: a Pine read of the daily timeframe on a chart that is not daily: what depends on it is withheld (3 of the same 28 came back
+#: as "I couldn't test this one")
+PINE_OTHER_TIMEFRAME = "request:other-timeframe"
+#: a formula's read of a timeframe that is not above the chart's own (the weekly MACD on a weekly chart: refused, unsaid)
+FORMULA_TIMEFRAME = "interpret:timeframe"
+#: what the member is told of each, in place of the engine's own words
+REFUSED_SAYS = {
+    HISTORY_START: ("the chart can't draw this script yet: it carries values from bar to bar since the symbol's first day, and "
+                    "this chart's bars don't reach back that far"),
+    PINE_OTHER_TIMEFRAME: ("the chart does not draw what this script takes from the daily timeframe: a Pine script here reads "
+                           "daily values on a daily chart only"),
+    FORMULA_TIMEFRAME: "the chart refuses to draw it: it reads a timeframe that is not above this chart's own",
+}
+
+
+def whole_sentences(text: Any, limit: int) -> str:
+    """``text`` within ``limit`` characters, ended at a whole sentence, else at a whole word. ("Nothing is drawn rat": 24 saved
+    replies of 2026-12-12 quoted an engine reason chopped inside "rather than a guess".)"""
+    t = " ".join(str(text or "").split())
+    if len(t) <= limit:
+        return t
+    head = t[:limit + 1]
+    end = max(head.rfind(". "), head.rfind("; "))
+    return head[:end + 1].rstrip(";") if end > 0 else head[:limit].rsplit(" ", 1)[0]
+
+
 def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `chart-refuses` (the chart door's own refusal, ``guard`` / ``why``)."""
-    why = str(why or "").strip().rstrip(".")[:240]
-    v.findings = [Finding("chart-refuses", guard, "the chart refuses to draw it"
+    why = whole_sentences(why, 240).rstrip(".")
+    v.findings = [Finding("chart-refuses", guard, REFUSED_SAYS.get(guard) or "the chart refuses to draw it"
                           + (f": {why}" if why else f" ({guard})"))]
     v.ran = True
     v.seconds = round(time.monotonic() - started, 4)
@@ -344,7 +398,7 @@ def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
-    why = str(why or "").strip()[:200]
+    why = whole_sentences(why, 200)
     v.findings = [Finding("runtime-error", "", "it stops with an error on these bars" + (f" ({why})" if why else ""))]
     v.ran = True
     v.seconds = round(time.monotonic() - started, 4)
@@ -428,7 +482,7 @@ _TF_WORDS = {"D": "daily", "W": "weekly", "M": "monthly"}
 
 
 def tf_word(tf: str) -> str:
-    return _TF_WORDS.get(tf, f"{tf}")
+    return _TF_WORDS.get(tf, f"{tf}-minute" if str(tf).isdigit() else f"{tf}")   # ("3000 SPY 5 bars")
 
 
 # ------------------------------------------------------------------------------------------------------------ checks
@@ -790,8 +844,14 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
                                    f"while price runs {low:.4g} to {high:.4g}"))
         return out
     from api.services import script_js_conversation as sjs
-    hint = sjs.mixed_scale_hint(meta, columns)
-    return [Finding("mixed-scale", "", hint)] if hint else []
+    hit = sjs.mixed_scale(meta, columns)
+    if hit is None:
+        return []
+    (b_key, big, s_key, small), outs = hit, _outputs(meta)
+    return [Finding("mixed-scale", s_key,
+                    f"`{_label(b_key, outs.get(b_key) or {})}` runs up to {big:.4g} and "
+                    f"`{_label(s_key, outs.get(s_key) or {})}` only up to {small:.4g} in the same pane, so the smaller one "
+                    f"looks nearly flat")]
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -878,7 +938,11 @@ def pine_cannot_draw(tags: Any) -> bool:
     """(2026-12-11) Do these finding tags say the chart's Pine lanes cannot draw the build whatever the rewrite (a paint
     withheld, a Pine form refused: `pine:state` for a market-state machine)? The door then hands it to the JavaScript
     lane, and the Pine lane spends no repair on it. A budget refusal is a rewrite's to fix and is not one."""
-    return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:") for t in (tags or []))
+    # ⭐⭐ (2026-12-12, coordinator ruling on REPAIR-B) nor for a script refused for its history, or for a daily read off a daily
+    # chart: 17 repairs, none drawn, and a plain session total came back as eight nested formulas. The member's first
+    # script stands and the turn's time is the JavaScript lane's.
+    return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:")
+               or t in (f"chart-refuses:{HISTORY_START}", f"chart-refuses:{PINE_OTHER_TIMEFRAME}") for t in (tags or []))
 
 
 #: ⭐⭐ (2026-12-11) the findings that say the member's chart does not draw the build, or a part of it, as written: the
@@ -1058,16 +1122,86 @@ def verified_line(facts: Mapping[str, Any]) -> str:
     return f"Checked on {_where(facts)}: {plotted} with values{tail}."
 
 
+#: ⭐⭐ (2026-12-11, set A g07 pine_edit-009 / drawing_set-014) THE MEMBER'S WORDS FOR A REFUSAL. The chart door's own
+#: refusal text (`_refused`: the engine's reason, written for the repair call, "TO UNBLOCK: an unbounded ...") went to
+#: the member cut at 240 characters. The repair keeps the engine's words; the member is told what it means for them.
+REFUSED_SAID = "the chart cannot draw this script as it is written, so none of it shows on the chart"
+
+
+#: ⭐⭐ (2026-12-12, canary BATCH multi_part-008: "... or leave it out and say so in `reply` and `not_built`" was shown to a
+#: member) THE ONE DOOR FROM A CHECK TO A MEMBER. A finding's ``sentence`` is a plain FACT about the chart; what the assistant
+#: should do about it lives in `repair_note` alone. Every code a check can raise is listed here, with the member's words for
+#: the ones whose sentence carries an engine's reason (None: the sentence as found). A code that is not listed is a red test
+#: (`tests/test_member_facts_dec12.py`), never a surprise in a reply.
+MEMBER_FACTS: Dict[str, Any] = {
+    # the plain reason where one is written for members (`REFUSED_SAYS`), else the general one: never the engine's own text
+    "chart-refuses": lambda f: REFUSED_SAYS.get(f.key) or REFUSED_SAID,
+    "runtime-error": "it stops with an error on these bars, so some or all of it may not draw",
+    "part-offered": lambda f: f"the {f.key} you asked for is offered above as a next step and is not built yet",
+    "drawings-lost": lambda f: f.sentence.split(" (", 1)[0],
+    "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
+    **{code: None for code in (
+        "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
+        "mixed-scale", "state-stuck", "lookahead", "drawings-none", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
+        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest",
+        # advice: the look the member may choose to change
+        "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "scale-mixed")},
+}
+#: said in place of a fact that still reads like a note to the assistant
+NOT_AS_EXPECTED = "one part of it did not come out as expected"
+#: ⛔ what no member text may hold: a field of the assistant's answer, a patch op, a refusal's code, an engine read's name, the
+#: member spoken of as someone else, or an order
+NOT_FOR_MEMBERS = re.compile(
+    r"`(?:reply|not_built|outputs?|ops?|envelope|symbols|inputs?)`|\b(?:set|add|remove|rename)_[a-z]+\b|"
+    r"\b(?:pine|js|runtime|budget|envelope|formula|objects?|script|lane)[a-z-]*:[a-z]|\bEV-[A-Z]|\bUCT_[A-Z]|TO UNBLOCK|"
+    r"\bthe member\b|\b(?:draw only|leave it out|say so|fix exactly|make it an input|never offer|return the)\b", re.I)
+
+
+def member_safe(text: Any) -> bool:
+    """Is this text fit for a member: words, and none of `NOT_FOR_MEMBERS`?"""
+    return isinstance(text, str) and bool(text.strip()) and not NOT_FOR_MEMBERS.search(text)
+
+
+def member_sentence(f: Finding) -> str:
+    """⛔ THE ONLY WAY a finding's words reach a member: the plain fact (`MEMBER_FACTS`), never an instruction. A text that
+    still reads like a note to the assistant is replaced by `NOT_AS_EXPECTED` and counted by its code. Never raises."""
+    try:
+        said = MEMBER_FACTS.get(f.code)
+        text = said(f) if callable(said) else said or f.sentence
+    except Exception:                                  # noqa: BLE001
+        text = ""
+    if member_safe(text):
+        return text
+    logger.warning("[self-verify] a finding's words were not for a member: %s", f.code)
+    return NOT_AS_EXPECTED
+
+
+def _scale_hint(findings: Sequence[Finding]) -> str:
+    """What the assistant is told about lines of very different sizes in one pane; "" when no check found any."""
+    from api.services import script_js_conversation as sjs
+    return f" {sjs.MIXED_SCALE_REPAIR}" if any(f.code == "mixed-scale" for f in findings) else ""
+
+
 def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
     """The one honest line when a finding stands: what looked off, on which bars. ⭐ (2026-12-09) A drawings finding is
     ALWAYS said, in its own sentence, whatever else was found: the reply may describe a drawing the member will not see."""
     plain = [f for f in findings if f.code not in DRAWING_CODES]
     drawn = [f for f in findings if f.code in DRAWING_CODES]
-    parts = [f"UCT's check on {_where(facts)}: {plain[0].sentence}."] if plain else []
+    parts = [f"UCT's check on {_where(facts)}: {member_sentence(plain[0])}."] if plain else []
     if drawn:
         lead = "UCT's check" if plain else f"UCT's check on {_where(facts)}"
-        parts.append(f"{lead}: {drawn[0].sentence}, so any such drawing described here is not shown on the chart.")
+        # (2026-12-12) an absence looked for in some sessions only says nothing of the rest of the chart
+        so = "" if drawn[0].sessions else ", so any such drawing described here is not shown on the chart"
+        parts.append(f"{lead}: {member_sentence(drawn[0])}{so}.")
     return " ".join(parts)
+
+
+#: ⭐⭐ (2026-12-12, dev set A volume-029: an average's minimum was cut from 5 earlier sessions to 2 because "nothing
+#: plotted" on this check's few sessions) the repair of an absence the check could not follow to the chart's whole history
+HELD_HISTORY_HINT = ("Only {n} sessions were checked and the member's chart can hold more. If what is missing only needs "
+                     "more sessions than that, the build is right: send the same build unchanged, never a shorter lookback "
+                     "or a smaller minimum, and tell the member how many sessions it needs. Change it only if it would "
+                     "stay empty on any amount of history.")
 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
@@ -1080,6 +1214,9 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
         hint += f" {door_build_rules.OUTCOME_AFTER_EVENT_RULE}"
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    held = next((f.sessions for f in findings if f.sessions), 0)
+    if held:
+        hint += f" {HELD_HISTORY_HINT.format(n=held)}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
         hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
@@ -1099,7 +1236,7 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
             else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
     return (f"[{lane}:verify] {lead} does not do what was asked: {said}. Fix exactly "
-            f"that and keep everything else.{hint}")
+            f"that and keep everything else.{hint}{_scale_hint(findings)}")
 
 
 #: (2026-12-10) the line naming what the engine could not reproduce, in the engine's own member sentences
@@ -1128,7 +1265,7 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
     notes: List[str] = []
     for d in verdict.disclosures:
         note = d["note"].rstrip(". ")
-        if note and note not in notes:
+        if note and note not in notes and member_safe(note):
             notes.append(note)
     if not notes:
         return None
@@ -1143,7 +1280,7 @@ def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
     """(2026-12-11, lane V) the ONE offer a clean run makes about the look (`Verdict.advice`), or None."""
     if verdict is None or not verdict.ran or not verdict.advice:
         return None
-    return f"A choice for you: {verdict.advice[0].sentence}."
+    return f"A choice for you: {member_sentence(verdict.advice[0])}."
 
 
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
@@ -1257,6 +1394,33 @@ class Lookup:
 
 def confirm_cap(tf: str) -> int:
     return CONFIRM_CAP.get(tf, CONFIRM_INTRADAY_CAP)
+
+
+_ET = zoneinfo.ZoneInfo("America/New_York")
+
+
+def sessions_in(bars: Sequence[Mapping[str, Any]]) -> int:
+    """How many New York days these intraday bars cover."""
+    times = [b.get("t") for b in bars]
+    return len({_dt.datetime.fromtimestamp(t / 1000.0 if t > 1e11 else t, tz=_ET).date() for t in times
+                if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t)})
+
+
+def within_held(findings: List[Finding], held: Sequence[Mapping[str, Any]], tf: str) -> List[Finding]:
+    """⭐⭐ (2026-12-12, coordinator ruling) ``findings`` with each ABSENCE said of the sessions it was looked for in, when the
+    check ran on fewer intraday bars (``held``) than the member's chart loads: a 20-session table on 15 held sessions is
+    blank here and full on the chart. "Has no value on any bar" was said of bars nobody had checked."""
+    if tf in BAR_CAP or len(held) >= CHART_INTRADAY_BARS:
+        return findings
+    n = sessions_in(held)
+    out = []
+    for f in findings:
+        whole, part = ABSENT_SAYS.get(f.code, ("", ""))
+        if whole and f.sentence.endswith(whole):
+            f = replace(f, sessions=n, sentence=f"{f.sentence[:-len(whole)]}{part} in the newest {n} "
+                                                f"session{'s' if n != 1 else ''}, and older sessions were not checked")
+        out.append(f)
+    return out
 
 
 def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
@@ -1405,6 +1569,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     again = None
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
+            v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -1457,6 +1622,10 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             # ⭐⭐ (2026-12-10) the chart's own run of this build STOPS on these bars, on either lane: a finding
             return _threw(v, answer.get("why"), started)
         guard = str((answer or {}).get("guard") or "")
+        if lane == "formula" and (answer or {}).get("skip") == "patch-refused":
+            hit = builder_refusal(answer.get("why"))
+            if hit:
+                return _refused(v, hit[0], hit[1], started)
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
         if lane == "pine" and runtime_refusal((answer or {}).get("skip")):
@@ -1487,6 +1656,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 v.findings, v.ran, v.skipped = found, True, f"engine:{answer.get('skip')}"
                 v.seconds = round(time.monotonic() - started, 4)
                 return v
+        if (answer or {}).get("skip") == {"pine": PINE_OTHER_TIMEFRAME, "formula": FORMULA_TIMEFRAME}.get(lane):
+            return _refused(v, str(answer.get("skip")), None, started)      # the member's chart draws nothing of it: said
         if not answer or not answer.get("ok"):
             # skipped by the engine: nothing checked, nothing said to the member (the reason is counted and traced)
             return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")
@@ -1523,6 +1694,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     ([f for f in v.findings] if len(longer) <= len(rows) else None)),
                                           again)
+            v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)

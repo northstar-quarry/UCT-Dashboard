@@ -30,8 +30,8 @@
       "id": "EX-4",
       "mutant": "the runtime-lane run ignores the supply",
       "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-      "from": "historyFromListing: true, ...window, ...supply })",
-      "to": "historyFromListing: true, ...window })",
+      "from": "historyFromListing: chartReachesListing(tf), ...window, ...supply })",
+      "to": "historyFromListing: chartReachesListing(tf), ...window })",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_data_fed.py"
     }
   ]

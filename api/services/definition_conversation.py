@@ -76,6 +76,7 @@ from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read
 from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
+from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
 from api.services import trader_terms
 from api.services import house_terms
@@ -562,8 +563,8 @@ DAYS_BELOW_A_DAY_MEMBER = (
     "finished day")
 #: ⭐⭐ (2026-12-09, communication audit D10) a whole turn past its ceiling, in the first person with a way forward: the
 #: window says this same sentence (`memberWords.TOOK_TOO_LONG`, held word for word by `tests/test_turn_guards.py`)
-TOOK_TOO_LONG = ("I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll "
-                 "build that, then add the rest.")
+#: (2026-12-12: never "just the main part first" over a request that has one part; a second try can get through)
+TOOK_TOO_LONG = "I ran out of time building that, so nothing changed. Try it again: a second try can get through."
 #: ⭐⭐ (2026-12-09, communication audit D10) TWO VOICES. `GUARD_AUDIT` is each gate's audit sentence, in the third person
 #: ("the assistant looked back one bar more ..."): the repair turn and the log read it (`_Refused.for_model`). The member
 #: reads `GUARD_REFUSALS`, the same sentence in the FIRST person with a way forward (`member_voice`), derived from the
@@ -910,7 +911,7 @@ _REFUSALS_AUDIT: Mapping[str, str] = {
 }
 
 #: what the member reads after the first-person sentence of a refused build: the way forward
-REFUSAL_WAY_FORWARD = "Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
+REFUSAL_WAY_FORWARD = "Ask again: a second try can get it right."
 #: the audit sentence's own words that read wrongly once "the assistant" is "I"
 _FIRST_PERSON_FIXES = (
     ("the assistant's ", "my "), ("the UCT Agent's ", "my "), (" its reply", " my reply"), (" its change", " my change"),
@@ -1039,6 +1040,30 @@ _TURN_BOUND_CALL: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_
 #: (2026-12-11) the per-call deadline in force for the next door call, and whether it (not the turn) cut the last one
 _CALL_CAP_S: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_call_cap_s", default=None)
 _CALL_CAP_FIRED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_call_cap_fired", default=False)
+#: ⭐⭐ (2026-12-12) THE FORMULA CALL'S TIME BOX, `DOOR_FORMULA_BOX_S` seconds (30 unless set; 0 = off). On an ask a formula
+#: cannot hold, the formula call thinks for 60-75 s and the turn ends with nothing; a script writes the same ask in about
+#: 30 s. A NEW indicator's first formula call that has no answer after this long is stopped and the script lane builds it
+#: with the rest of the turn (`_with_script_lane`). Of 184 first formula calls in two eval arms, 11 of the 128 that built
+#: ran past 30 s, and 16 of the 56 that did not.
+FORMULA_BOX_ENV = "DOOR_FORMULA_BOX_S"
+FORMULA_BOX_DEFAULT_S = 30.0
+FORMULA_BOX_MIN_S, FORMULA_BOX_MAX_S = 15.0, 60.0
+#: the least of the turn a boxed call must leave for the script call, or the call is not boxed at all
+BOXED_SCRIPT_MIN_S = 40.0
+_FORMULA_BOX: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_formula_box", default=None)
+
+
+def formula_box_s() -> Optional[float]:
+    """The seconds this turn's first formula call may take before a script lane takes over, or None: switched off, not a
+    number, out of bounds, outside a bounded turn, or too little of the turn would be left for a script. Never raises."""
+    try:
+        box = float((os.environ.get(FORMULA_BOX_ENV) or "").strip() or FORMULA_BOX_DEFAULT_S)
+    except ValueError:
+        return None
+    left = turn_seconds_left()
+    if not FORMULA_BOX_MIN_S <= box <= FORMULA_BOX_MAX_S or left is None:
+        return None
+    return box if left - box - TURN_MARGIN_S >= BOXED_SCRIPT_MIN_S else None
 
 
 def turn_ceiling_s() -> float:
@@ -1111,6 +1136,23 @@ def schema_repair_fits() -> bool:
         return True
     expected = max(EXPECTED_SECOND_CALL_MIN_S, _TURN_LAST_CALL_S.get())
     return left >= CALL_MIN_SECONDS and left - SCHEMA_REPAIR_MARGIN_S >= expected
+
+
+#: ⭐⭐ (2026-12-12) A REPAIR OF A REFUSED ANSWER IS SHORTER THAN A LONG FIRST CALL. `another_call_fits` expects 1.5 x the
+#: first call, so after a 37 s call it declined a repair with 55 s of the turn left and the member got nothing. Measured on
+#: the thinking door: after a first call of 25 s or more, 16 JavaScript repairs took 14-26 s and every formula repair that
+#: answered took 4-23 s. Without the repair the turn builds nothing, so a repair that runs out its time costs no build.
+REPAIR_EXPECTED_MAX_S = 30.0
+
+
+def refused_repair_fits() -> bool:
+    """Is there room to repair an answer that is otherwise REFUSED, in the lane that wrote it? Like `another_call_fits`,
+    with the expected length held to `REPAIR_EXPECTED_MAX_S`. Never for a hint, or for a hand-off to another lane."""
+    left = turn_seconds_left()
+    if left is None:
+        return True
+    expected = max(EXPECTED_SECOND_CALL_MIN_S, min(REPAIR_EXPECTED_MAX_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get()))
+    return left - TURN_MARGIN_S >= expected and left >= CALL_MIN_SECONDS
 
 
 def schema_fields(detail: Any) -> str:
@@ -1213,6 +1255,14 @@ def door_create(shared: Any, **request: Any) -> Any:
     `auto` prototype, which re-asks once when no tool was called). See `_door_create_once`."""
     from api.services import door_call_shape
     once = lambda **r: _door_create_once(shared, **r)        # noqa: E731
+    box = _FORMULA_BOX.get()
+    if box is not None:                                      # the first formula call only: its repair is not boxed
+        _FORMULA_BOX.set(None)
+        boxed = _CALL_CAP_S.set(box)
+        try:
+            return door_call_shape.create(once, request, turn_seconds_left)
+        finally:
+            _CALL_CAP_S.reset(boxed)
     share = door_call_shape.deadline_share() if door_call_shape.is_auto() else 0.0
     if not share or turn_seconds_left() is None:
         return door_call_shape.create(once, request, turn_seconds_left)
@@ -1241,6 +1291,11 @@ def _door_create_once(shared: Any, **request: Any) -> Any:
         return bounded_client(shared).messages.create(**request)
     import httpx
     wall = max(1.0, left - max(TURN_MARGIN_S, STREAM_RESERVE_S))
+    if _PICTURE_FORMULA.get():
+        # ⭐⭐ (2026-12-12) A STREAMED PICTURE FORMULA CALL LEAVES THE SCRIPT ITS ROOM TOO. The reserve was written for the
+        # unstreamed call (`_call_timeout`) and did nothing once door calls streamed (2026-12-09): two pictures wrote a
+        # formula to its output limit for 71-81 s and the turn ended with no script tried.
+        wall = min(wall, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))
     capped = _CALL_CAP_S.get()
     capped = capped is not None and capped < wall
     if capped:
@@ -1343,12 +1398,13 @@ def answer_size_problem(answer: Any) -> Optional[str]:
 _SIZED_FORMULA_KEYS = frozenset({"tree", "when"})
 
 
-def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, Any]]:
+def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Run one turn on its own thread and wait at most `TURN_CEILING_S` for it. Its result, or None
     when the ceiling passed: `cancelled` is then set, so the turn makes no further model call, and
     whatever it goes on to conclude is discarded (a model call already in flight is paid for and
     recorded in the ledger by the turn itself). What the member ANSWERED to one of the door's
-    questions is theirs and was remembered when they said it, before any call."""
+    questions is theirs and was remembered when they said it, before any call. ``kept``: the box this
+    turn's lanes hold a finished build in (`kept_build`)."""
     box: Dict[str, Any] = {}
     done = threading.Event()
     started = time.monotonic()
@@ -1357,6 +1413,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
+        kept_build.open_turn(kept)
         try:
             box["result"] = run()
         except BaseException:                      # noqa: BLE001 -- a thread never raises out
@@ -1372,6 +1429,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
     if done.wait(ceiling):
         return box["result"]
     cancelled.set()
+    kept_build.close(kept)
     logger.error("[converse] a turn passed its %.0f s ceiling: the member was answered and their slot freed",
                  ceiling)
     return None
@@ -15935,6 +15993,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                                        user_id=user_id, cap_usd=cap_usd,
                                                        conversation_id=conversation_id, image=image,
                                                        snippets=snippets, working=working, authoring=authoring)
+            finished: Dict[str, Any] = {}          # ⭐⭐ (2026-12-12) the build this turn already has (`kept_build`)
             result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
                 spec_handle,
                 lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
@@ -15943,7 +16002,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
                                           carried=script, kept=refused_patch_rule(browser_refusal),
                                           picture=picture)),
-                cancelled)
+                cancelled, finished)
+            if result is None:
+                # ⭐ THE CEILING PASSED. The turn's own thread may still be inside a model call: what is recorded and
+                # written to from here on is a copy of what it had done so far, never its live objects.
+                calls, trace = _as_it_stood(calls), dict(_as_it_stood(trace))
+            result = kept_build.answer(result, finished, trace)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
             if unread is not None:
@@ -15956,10 +16020,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 from api.services import picture_parts as _pp
                 result = _pp.with_not_held(result, plan_read)
             if result is None:
-                # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
-                # block ends. The turn's own thread may still be inside a model call: what is
-                # recorded here is a copy of what it had done so far, never its live objects.
-                calls, trace = _as_it_stood(calls), dict(_as_it_stood(trace))
+                # ...and no build was finished. The member is answered now and their slot is freed as this block ends.
                 result = _refusal(TIMEOUT_GATE)
         else:
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
@@ -17274,14 +17335,8 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
             from api.services import script_conversation as sc
             said = sc.said_with_line(js_written.get("reply"), SECOND_INDICATOR_LINE)
             return as_companion({**js_written, "reply": said})
-    if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
-        written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
-                                          calls=calls if calls is not None else [], revision=revision,
-                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
-                                          picture=picture)
-        if not written.get("ok") or not isinstance(written.get("script"), Mapping):
-            written = None
-    if written is None:
+    def without_it() -> Dict[str, Any]:
+        """The formula turn's answer, saying how to add the second indicator."""
         # (nit 5) nothing built on an empty bench: nothing to save, and asking for it alone here builds it
         built_nothing = bench_empty and result.get("disposition") != "change"
         how = SECOND_INDICATOR_ALONE_LINE if built_nothing else SECOND_INDICATOR_HOW_LINE
@@ -17289,6 +17344,18 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         envelope = result.get("envelope")
         return {**result, "reply": said,
                 **({"envelope": {**envelope, "reply": said}} if isinstance(envelope, Mapping) else {})}
+
+    if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
+        if result.get("ok") and result.get("disposition") == "change":
+            kept_build.hold_again(without_it(), "formula")        # (2026-12-12) a turn cut here says what is still open
+        written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                          calls=calls if calls is not None else [], revision=revision,
+                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
+                                          picture=picture)
+        if not written.get("ok") or not isinstance(written.get("script"), Mapping):
+            written = None
+    if written is None:
+        return without_it()
     written = as_companion(written)
     if result.get("disposition") == "change":
         return {**result, "second_indicator": written}
@@ -17449,6 +17516,10 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
             trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
                                        "unshown": len(unshown), "looks": len(looks), "compared": bool(compared)}
+            # ⭐⭐ (2026-12-12) until the choice below is made, a turn cut short answers with THIS build (its parts not drawn
+            # yet said), never with a repair nobody compared
+            kept_build.hold_again(with_parts_left(result, parts, missing, {}), lane)
+            kept_build.judge()
             again = redo(pp.repair_note(missing, findings),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
@@ -17460,7 +17531,9 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
                 second = (compare(repaired) if callable(compare) and first_score is not None and pc.recheck_enabled()
                           else None)
                 second_score = second.get("score") if isinstance(second, Mapping) else None
-                if second_score is not None and second_score < first_score:
+                better = second_score is None or second_score >= first_score
+                kept_build.settle(better)
+                if not better:
                     trace["picture_repair"]["kept"] = False
                 else:
                     result = repaired
@@ -17468,20 +17541,31 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
                     parts = result["parts"]
                     missing = pp.missing_parts(parts, source)
                     trace["picture_repair"]["kept"] = True
-        left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
-        if not left:
-            return result
-        line = pp.not_drawn_line(left)
-        said = result.get("reply") or ""
-        if line not in said:
-            said = f"{said} {line}".strip()
-        env = result.get("envelope")
-        trace["picture_left"] = len(left)
-        return {**result, "reply": said, "next_step": pp.next_step(left),
-                **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+        told = with_parts_left(result, parts, missing, trace)
+        kept_build.hold_again(told, lane)
+        return told
     except Exception:                              # noqa: BLE001 -- the build stands as it was
         logger.exception("[converse] picture review failed")
         return result
+    finally:
+        kept_build.settle(False)                   # no choice was made: the first build is the one held
+
+
+def with_parts_left(result: Mapping[str, Any], parts: Any, missing: List[Dict[str, Any]],
+                    trace: Dict[str, Any]) -> Any:
+    """A picture's build with the parts it does not draw yet said in one plain line and offered as one next step."""
+    from api.services import picture_parts as pp
+    left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
+    if not left:
+        return result
+    line = pp.not_drawn_line(left)
+    said = result.get("reply") or ""
+    if line not in said:
+        said = f"{said} {line}".strip()
+    env = result.get("envelope")
+    trace["picture_left"] = len(left)
+    return {**result, "reply": said, "next_step": pp.next_step(left),
+            **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
 
 
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
@@ -17933,10 +18017,22 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
             # (the JavaScript hand-off of a Pine build the chart cannot draw is `handed_on`'s, for every script route)
             return core_retry(handed_on(script()))
-    result = formula_turn()
+    # ⭐⭐ (2026-12-12) THE TIME BOX (`formula_box_s`): cut there, the turn is the script lane's, as a formula decline is.
+    # Never for the member's own data or a formula asked for by name, which only the formula lane answers.
+    box = formula_box_s() if js_open and not own and not asks_for_formula(words) else None
+    token = _FORMULA_BOX.set(box)
+    try:
+        _CALL_CAP_FIRED.set(False)
+        result = formula_turn()
+    finally:
+        _FORMULA_BOX.reset(token)
     if cancelled is not None and cancelled.is_set():
         return result
-    if out_of_time(result):
+    boxed_out = box is not None and out_of_time(result) and _CALL_CAP_FIRED.get()
+    if boxed_out:
+        trace["formula_boxed"] = box
+        logger.info("[converse] the formula call had no answer after %.0f s: the script lane takes the turn", box)
+    elif out_of_time(result):
         return core_retry(result)
     if second_indicator_ask(result) is not None:
         # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
@@ -17949,7 +18045,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # checked like any formula build of a picture (round 6 never looked at this pair: R6b's 5 Pine builds)
             paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)
         return paired
-    if picture and js_open and _view_is_empty(view):
+    if picture and js_open and _view_is_empty(view) and not boxed_out:
         # ⭐⭐ (2026-12-11, picture round 6) A FORMULA BUILD OF A PICTURE IS LOOKED AT TOO: rendered beside the picture,
         # and one scoring under `picture_compare.REPAIR_BELOW` is built again in the JavaScript lane (with its own
         # picture review); the formula build stands when that does not build
@@ -17999,7 +18095,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["capability_claims"] = named
         result = (without_lookback_limit(result) if lookback_limit
                   else result if stand_in else without_lane_limit(result))
-    if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
+        if result.get("ok") and result.get("disposition") == "change":
+            kept_build.hold_again(result, "formula")      # (2026-12-12) the stand-in as it is now told, never as it was
+    if (result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit
+            and not boxed_out):
         return result
     # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
     # what that patch measured (only after a browser refusal this turn: `trace["repair_gate"]`)
@@ -18010,7 +18109,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
     # strategy, above) and answers here only when the JavaScript turn did not
     written = None
-    if not another_call_fits():
+    if boxed_out and asks_for_pine(words):             # the lane the member named, never JavaScript in its place
+        trace["handed_off"] = True
+        in_pine = script(keep=keep)
+        return in_pine if in_pine.get("ok") or said_why(in_pine) else result
+    if not boxed_out and not another_call_fits():      # (the box left a script call's room: `BOXED_SCRIPT_MIN_S`)
         # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the formula call left too little of the turn
         # for a script lane's call as long as it. Answered now, honestly, with no further call.
         trace["no_room_for_script_lane"] = True
@@ -19839,6 +19942,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                     schema_extra += 1
                     trace["schema_extra"] = schema_extra
                     final = False
+            if final and attempts < MAX_MODEL_CALLS and not rechecked and refused_repair_fits():
+                final = False                      # (2026-12-12) refused otherwise: the repair's measured length decides
             if final and attempts < MAX_MODEL_CALLS and not rechecked:
                 # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
                 trace["repair_unfit"] = True
@@ -19934,33 +20039,44 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                   registry=clarify_registry(), readings=readings,
                                   max_chars=MAX_MESSAGE_CHARS,
                                   defaulted=term_defaults) if envelope.get("disposition") == "change" else []
+
+        def answered(run: Any) -> Dict[str, Any]:
+            """This patch's whole answer; ``run`` is its check on the chart's bars (None: not made yet)."""
+            facts = door_self_verify.public_facts(run)
+            return {
+                **({"flips": flips} if flips else {}),
+                **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
+                **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
+                   if choices_read(standard_used, envelope) else {}),
+                "ok": True,
+                "disposition": envelope["disposition"],
+                "reply": reply.strip() if isinstance(reply, str) else "",
+                "turn": turn,
+                "envelope": envelope,
+                **extra,
+                "tokens": tokens,
+                "cost_usd": round(cost_usd, 6),
+                "attempts": attempts,
+                "model": dc.MODEL,
+                **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
+                **({"verified": facts} if facts else {}),
+            }
+
         own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
         door_self_verify.trace_skip(trace, own_run)       # (2026-12-10) a skip is counted and traced, never silent
-        result = {
-            **({"flips": flips} if flips else {}),
-            **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
-            **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
-               if choices_read(standard_used, envelope) else {}),
-            "ok": True,
-            "disposition": envelope["disposition"],
-            "reply": reply.strip() if isinstance(reply, str) else "",
-            "turn": turn,
-            "envelope": envelope,
-            **extra,
-            "tokens": tokens,
-            "cost_usd": round(cost_usd, 6),
-            "attempts": attempts,
-            "model": dc.MODEL,
-            **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
-            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(own_run)) else {}),
-        }
+        result = answered(own_run)
         # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
         # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
         # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.
         spec_kept = _SPEC_KEPT.get()
+        chosen = not spec_kept or door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
+                                                          spec_kept[1], working)
+        # ⭐⭐ (2026-12-12) a checked patch that passed every gate is held before a spec repair, a second indicator or a script;
+        # a spec repair only once it is chosen over the patch it repairs
+        if chosen and turn == "patch" and envelope.get("disposition") == "change":
+            kept_build.hold(lambda: result, "formula", own_run)
         if spec_kept:
-            if door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
-                                       spec_kept[1], working):
+            if chosen:
                 trace["spec_repair"] = "kept"
                 return result
             trace["spec_repair"] = "original"
