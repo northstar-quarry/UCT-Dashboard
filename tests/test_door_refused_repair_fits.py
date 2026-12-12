@@ -8,6 +8,7 @@ import time
 import pytest
 
 from api.services import definition_conversation as dc
+from api.services import door_self_verify as dsv
 from api.services import script_js_conversation as sjs
 from tests.test_door_append_only import door, js_writes  # noqa: F401 -- fixture by name
 from tests.test_door_sweep_final2_classes_dec3 import BAD_BO, BO_WORDS, CHART, GOOD_BO, provider  # noqa: F401 -- fixture
@@ -62,3 +63,29 @@ def test_CONTROL_no_repair_is_started_that_cannot_end_in_the_turn(door, monkeypa
     monkeypatch.setattr(dc, "refused_repair_fits", lambda: False)
     r, js = js_call(monkeypatch)
     assert r["ok"] is False and r["gate"] == sjs.SHAPE_GATE and len(client.calls) == 1 and js["no_room_for_repair"] is True
+
+
+def _browser(monkeypatch, *codes):
+    """The check's own run: one verdict per call to the model (a finding's code, or None for a clean run)."""
+    seen = []
+
+    def run(envelope, *a, **k):
+        key = str(envelope)
+        if key not in seen:
+            seen.append(key)
+        code = codes[min(seen.index(key), len(codes) - 1)]
+        return dsv.Verdict(ran=True, findings=[dsv.Finding(code, "plot:invalid", "the chart refuses to draw it")] if code else [])
+    monkeypatch.setattr(dsv, "verify_formula", run)
+
+
+@pytest.mark.parametrize("code, room, calls", [
+    ("chart-refuses", True, 2),          # the browser would refuse it: repaired although a hint's repair no longer fits
+    ("chart-refuses", False, 1),         # CONTROL: no room for any repair
+    ("flat", True, 1)])                  # CONTROL: a build that does draw keeps the hint's budget
+def test_a_build_the_browser_refuses_is_repaired_past_the_hints_budget(conv, clean_env, provider, monkeypatch, code, room, calls):
+    _browser(monkeypatch, code, None)
+    monkeypatch.setattr(conv, "another_call_fits", lambda: False)
+    monkeypatch.setattr(conv, "refused_repair_fits", lambda: room)
+    client = provider([emits(GOOD_BO), emits({**GOOD_BO, "reply": "Built again, so that the chart draws it."})])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == calls, (r.get("gate"), r.get("reason"))

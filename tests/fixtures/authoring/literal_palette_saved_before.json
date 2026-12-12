@@ -1,0 +1,734 @@
+{
+  "schemaVersion": 1,
+  "id": "u_43810a3299e9",
+  "version": 1,
+  "compute": {
+    "kind": "ast",
+    "fn": "sha256:a3ba22d539d5cb4ab38c263213a5c56a2e82876d9dde3017e71e22d07b35b7b7",
+    "rev": 1,
+    "ast": {
+      "type": "op",
+      "name": "-",
+      "args": [
+        {
+          "type": "call",
+          "name": "ema",
+          "args": [
+            {
+              "type": "series",
+              "name": "close"
+            },
+            {
+              "type": "num",
+              "value": 12
+            }
+          ]
+        },
+        {
+          "type": "call",
+          "name": "ema",
+          "args": [
+            {
+              "type": "series",
+              "name": "close"
+            },
+            {
+              "type": "num",
+              "value": 26
+            }
+          ]
+        }
+      ]
+    },
+    "source": "ema(close, 12) - ema(close, 26)",
+    "trees": {
+      "hist": {
+        "type": "op",
+        "name": "-",
+        "args": [
+          {
+            "type": "call",
+            "name": "ema",
+            "args": [
+              {
+                "type": "series",
+                "name": "close"
+              },
+              {
+                "type": "num",
+                "value": 12
+              }
+            ]
+          },
+          {
+            "type": "call",
+            "name": "ema",
+            "args": [
+              {
+                "type": "series",
+                "name": "close"
+              },
+              {
+                "type": "num",
+                "value": 26
+              }
+            ]
+          }
+        ]
+      },
+      "hist_cs": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+          {
+            "type": "op",
+            "name": "&&",
+            "args": [
+              {
+                "type": "op",
+                "name": ">",
+                "args": [
+                  {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                      {
+                        "type": "call",
+                        "name": "ema",
+                        "args": [
+                          {
+                            "type": "series",
+                            "name": "close"
+                          },
+                          {
+                            "type": "num",
+                            "value": 12
+                          }
+                        ]
+                      },
+                      {
+                        "type": "call",
+                        "name": "ema",
+                        "args": [
+                          {
+                            "type": "series",
+                            "name": "close"
+                          },
+                          {
+                            "type": "num",
+                            "value": 26
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "num",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "type": "op",
+                "name": ">",
+                "args": [
+                  {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                      {
+                        "type": "call",
+                        "name": "ema",
+                        "args": [
+                          {
+                            "type": "series",
+                            "name": "close"
+                          },
+                          {
+                            "type": "num",
+                            "value": 12
+                          }
+                        ]
+                      },
+                      {
+                        "type": "call",
+                        "name": "ema",
+                        "args": [
+                          {
+                            "type": "series",
+                            "name": "close"
+                          },
+                          {
+                            "type": "num",
+                            "value": 26
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                      {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                          {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "close"
+                              },
+                              {
+                                "type": "num",
+                                "value": 12
+                              }
+                            ]
+                          },
+                          {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "close"
+                              },
+                              {
+                                "type": "num",
+                                "value": 26
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "num",
+            "value": 0
+          },
+          {
+            "type": "op",
+            "name": "?:",
+            "args": [
+              {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                  {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                      {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                          {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "close"
+                              },
+                              {
+                                "type": "num",
+                                "value": 12
+                              }
+                            ]
+                          },
+                          {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "close"
+                              },
+                              {
+                                "type": "num",
+                                "value": 26
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "num",
+                        "value": 0
+                      }
+                    ]
+                  },
+                  {
+                    "type": "op",
+                    "name": "<",
+                    "args": [
+                      {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                          {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "close"
+                              },
+                              {
+                                "type": "num",
+                                "value": 12
+                              }
+                            ]
+                          },
+                          {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "close"
+                              },
+                              {
+                                "type": "num",
+                                "value": 26
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                          {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                              {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "close"
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 12
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "close"
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 26
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "num",
+                "value": 1
+              },
+              {
+                "type": "op",
+                "name": "?:",
+                "args": [
+                  {
+                    "type": "op",
+                    "name": "&&",
+                    "args": [
+                      {
+                        "type": "op",
+                        "name": "<",
+                        "args": [
+                          {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                              {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "close"
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 12
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "close"
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 26
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "type": "num",
+                            "value": 0
+                          }
+                        ]
+                      },
+                      {
+                        "type": "op",
+                        "name": "<",
+                        "args": [
+                          {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                              {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "close"
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 12
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "close"
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 26
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                              {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "ema",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "close"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 12
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "call",
+                                    "name": "ema",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "close"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 26
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "num",
+                    "value": 2
+                  },
+                  {
+                    "type": "op",
+                    "name": "?:",
+                    "args": [
+                      {
+                        "type": "op",
+                        "name": "&&",
+                        "args": [
+                          {
+                            "type": "op",
+                            "name": "<",
+                            "args": [
+                              {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "ema",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "close"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 12
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "call",
+                                    "name": "ema",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "close"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 26
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "num",
+                                "value": 0
+                              }
+                            ]
+                          },
+                          {
+                            "type": "op",
+                            "name": ">",
+                            "args": [
+                              {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "ema",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "close"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 12
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "call",
+                                    "name": "ema",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "close"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 26
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "offset",
+                                "value": 1,
+                                "args": [
+                                  {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                      {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                          {
+                                            "type": "series",
+                                            "name": "close"
+                                          },
+                                          {
+                                            "type": "num",
+                                            "value": 12
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                          {
+                                            "type": "series",
+                                            "name": "close"
+                                          },
+                                          {
+                                            "type": "num",
+                                            "value": 26
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "num",
+                        "value": 3
+                      },
+                      {
+                        "type": "num",
+                        "value": 4
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "treesHash": "sha256:43b045ae02f297aa3b41acecbf0cc64c469a741ad195b6df806ab15ca63db61d",
+    "scanPlot": "hist",
+    "sources": {
+      "hist": "ema(close, 12) - ema(close, 26)",
+      "hist_cs": "ema(close, 12) - ema(close, 26) > 0 && ema(close, 12) - ema(close, 26) > (ema(close, 12) - ema(close, 26))[1] ? 0 : ema(close, 12) - ema(close, 26) > 0 && ema(close, 12) - ema(close, 26) < (ema(close, 12) - ema(close, 26))[1] ? 1 : ema(close, 12) - ema(close, 26) < 0 && ema(close, 12) - ema(close, 26) < (ema(close, 12) - ema(close, 26))[1] ? 2 : ema(close, 12) - ema(close, 26) < 0 && ema(close, 12) - ema(close, 26) > (ema(close, 12) - ema(close, 26))[1] ? 3 : 4"
+    }
+  },
+  "meta": {
+    "name": "EMA 12 minus EMA 26",
+    "shortName": "EMA 12",
+    "category": "Custom",
+    "description": "(the 12-bar exponential average of close) minus (the 26-bar exponential average of close)",
+    "tags": [
+      "custom"
+    ],
+    "tier": "premium",
+    "repaint": "non-repainting",
+    "freshness": "live",
+    "semantics": 2
+  },
+  "placement": {
+    "target": "pane",
+    "pane": {
+      "height": 0.15
+    }
+  },
+  "inputs": [
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#c9a84c"
+    },
+    {
+      "key": "lineWidth",
+      "type": "int",
+      "label": "Line width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    {
+      "key": "hist_csColor",
+      "type": "color",
+      "label": "hist colour rule colour",
+      "default": "#c9a84c"
+    },
+    {
+      "key": "hist_csWidth",
+      "type": "int",
+      "label": "hist colour rule width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+    }
+  ],
+  "plots": [
+    {
+      "key": "hist",
+      "label": "EMA 12",
+      "style": "histogram",
+      "color": "$color",
+      "width": "$lineWidth",
+      "role": "primary",
+      "legend": {
+        "decimals": 2
+      },
+      "colorMode": "column:hist_cs",
+      "colorPalette": [
+        "#00e676",
+        "#1b5e20",
+        "#d50000",
+        "#ff9800"
+      ]
+    },
+    {
+      "key": "hist_cs",
+      "label": "hist colour rule",
+      "style": "line",
+      "color": "$hist_csColor",
+      "width": "$hist_csWidth",
+      "role": "secondary",
+      "legend": {
+        "decimals": 2
+      },
+      "hidden": true
+    }
+  ]
+}

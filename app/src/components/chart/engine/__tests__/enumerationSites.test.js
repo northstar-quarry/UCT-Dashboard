@@ -771,6 +771,11 @@ const LEDGER = [
   { file: 'app/src/components/chart/builder/authoring/derivedName.js',
     region: 'CALL_WORDS — the short plain word a formula function is said with, in a name and in a settings row',
     anchor: 'export const CALL_WORDS = Object.freeze({', fate: 'keep' },
+  // ⭐ HOUSE LINES (2026-12-12) — which levels mean something on each bounded oscillator (70 / 50 / 30 on an RSI). `keep`:
+  // it is product judgement about six functions; the closed table holds no levels, so nothing can derive it.
+  { file: 'app/src/components/chart/builder/authoring/houseLines.js',
+    region: 'OSCILLATOR_LINES — the guide levels a new build of each bounded oscillator is given',
+    anchor: 'export const OSCILLATOR_LINES = ', fate: 'keep' },
   // ⭐ PHASE 4 (Unified Editing) — `builder/builtinForks.js::SPECS`, "Create custom
   // copy" of a UCT built-in: per built-in, the FORMULA that reproduces its native maths.
   // ⛔ NOTHING CAN DERIVE IT: a native compute is JavaScript, not a tree, and "RSI is
@@ -1369,7 +1374,9 @@ const RETIRED_BY_B4_ALERTS = [
 // v6 form; ledgered `keep`, see its row.
 // ⭐ 29 -> 30 AT OWN-DATA UNITS (hidden set H14, 2026-12-02): `own_data_units.py::PRICE_CALLS`, the formula calls whose
 // value is a price level; ledgered `keep`, see its row.
-const SITE_COUNT = 30  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
+// ⭐ 30 -> 31 AT THE HOUSE LINES (2026-12-12): `builder/authoring/houseLines.js::OSCILLATOR_LINES`, the guide levels of each
+// bounded oscillator; ledgered `keep`, see its row.
+const SITE_COUNT = 31  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1554,7 +1561,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 30 })  // 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 31 })  // 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1657,6 +1664,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["app/src/agent/stateRail.js::IND_TYPE — the words a member says for an indicator, each mapped to the definition it means","keep"],
       ["app/src/components/chart/CustomStatBuilder.jsx::QUICK_PICKS — the custom header stat picker`s one-tap starting points","keep"],
       ["app/src/components/chart/builder/authoring/derivedName.js::CALL_WORDS — the short plain word a formula function is said with, in a name and in a settings row","keep"],
+      ["app/src/components/chart/builder/authoring/houseLines.js::OSCILLATOR_LINES — the guide levels a new build of each bounded oscillator is given","keep"],
       ["app/src/components/chart/builder/builtinForks.js::SPECS — each customizable built-in's parity-proven formula equivalent","keep"],
       ["app/src/components/chart/discoveryCatalog.js::POPULAR_DEF_IDS — the curated `Popular` tab of the Add Indicator library","keep"],
       ["app/src/components/chart/engine/ast/closedTable.json::the closed table — every name a user formula may call","keep"],
@@ -2398,6 +2406,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       // ⭐ FUNCTION WORDS (2026-11-21) — `derivedName.js::CALL_WORDS`, function name -> the short plain
       // word a settings row says it with. Added deliberately; ledgered. See its LEDGER row for the follow-up.
       'app/src/components/chart/builder/authoring/derivedName.js',
+      'app/src/components/chart/builder/authoring/houseLines.js',
       'app/src/components/chart/builder/builtinForks.js',
       'app/src/components/chart/discoveryCatalog.js',
       'app/src/components/chart/engine/ast/interpret.js',
@@ -2513,6 +2522,8 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
         'app/src/components/chart/CustomStatBuilder.jsx',
         // ⭐ FUNCTION WORDS (2026-11-21) — CALL_WORDS; a `.js` under app/src, walkable.
         'app/src/components/chart/builder/authoring/derivedName.js',
+        // ⭐ HOUSE LINES (2026-12-12) — OSCILLATOR_LINES; a `.js` under app/src, walkable.
+        'app/src/components/chart/builder/authoring/houseLines.js',
         'app/src/components/chart/builder/builtinForks.js',
         'app/src/components/chart/discoveryCatalog.js',
         'app/src/components/chart/engine/ast/interpret.js',

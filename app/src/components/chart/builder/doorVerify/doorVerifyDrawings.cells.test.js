@@ -17,8 +17,10 @@ const build = (trees, cells) => ({ contract: 'uct.authoring.patch/1', baseRevisi
 const ask = (trees, cells, extra = {}) => answer({ lane: 'formula', envelope: build(trees, cells), bars: BARS, sym: 'AAPL', tf: 'D', cut: 0, ...extra })
 
 const GOOD = call('sma', s('close'), num(5))
-// a 60-bar high is unknown for 59 bars, so the bars since it are too, and an all-time longest of those is never known
-const NEVER = call('cummax', op('-', call('cumSince', num(1), op('>=', s('high'), call('highest', s('high'), num(60)))), num(1)))
+// the longest run of bars since an event these bars never hold: there is no bar to count from, so it is never known. (Until #5026 the
+// example was the bars since a 60-bar high, blank because the first 59 bars are unknown; the engine now counts from the first high it
+// knows, bar 81 here, and that is right: bars 81 to 85 read 0, bar 118 reads 33.)
+const NEVER = call('cummax', op('-', call('cumSince', num(1), op('>', s('high'), num(100000))), num(1)))
 const TWO = [{ row: 0, col: 0, text: 'Average' }, { row: 0, col: 1, output: 'a' }, { row: 1, col: 0, text: 'Longest' }, { row: 1, col: 1, output: 'b' }]
 
 describe("a formula table's value cells", () => {
@@ -35,13 +37,19 @@ describe("a formula table's value cells", () => {
     const a = ask({ a: GOOD, b: NEVER }, TWO, { parts: true })
     expect(a.columns.b.every((v) => v === null)).toBe(true)
     expect(a.cells[0]).toEqual({ key: 'a', label: 'Average' })
-    expect(a.cells[1].part).toMatch(/^cummax\(cumSince\(1, high >= highest\(high, 60\)\) - 1\)$/)
+    expect(a.cells[1].part).toMatch(/^cumSince\(1, high > 100000\)$/)
     expect(a.cells[1].code).toBe('vwap:before-first-anchor')
+  })
+  it('CONTROL: bars since a 60-bar high are known from the first one these bars know, so no part is named', () => {
+    const longest = call('cummax', op('-', call('cumSince', num(1), op('>=', s('high'), call('highest', s('high'), num(60)))), num(1)))
+    const a = ask({ a: GOOD, b: longest }, TWO, { parts: true })
+    expect([a.columns.b.findIndex((v) => v !== null), a.columns.b[85], a.columns.b[86], a.columns.b[118]]).toEqual([81, 0, 1, 33])
+    expect(a.cells[1]).toEqual({ key: 'b', label: 'Longest' })
   })
   it('a part inside a larger formula is the one named, never a blank written on purpose', () => {
     const inside = op('?:', op('<', s('close'), num(0)), op('/', num(0), num(0)), op('*', NEVER, num(2)))
     const a = ask({ a: GOOD, b: inside }, TWO, { parts: true })
-    expect(a.cells[1].part).toMatch(/^cummax\(/)
+    expect(a.cells[1].part).toMatch(/^cumSince\(/)
   })
   it('CONTROL: not asked, no part is looked for; and a build with no table has no cells', () => {
     expect(ask({ a: GOOD, b: NEVER }, TWO).cells[1]).toEqual({ key: 'b', label: 'Longest' })

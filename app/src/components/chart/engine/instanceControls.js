@@ -65,6 +65,7 @@
 // marker survives that (B2 Task 5's resurrect test). Reversal is an explicit
 // re-add, which `mergeSettingsOverride` already understands.
 
+import { isNumberKey } from './numberSettings.js'
 import { validateInputValue } from './defSchema'
 import { PIN_SCALE_CHOICES } from './placement'
 import { legacyInstanceId, newInstanceId, stackRank, normalizeInstances } from './instances'
@@ -889,6 +890,23 @@ export function setInstanceInput(cs, instanceId, key, value, registry) {
 }
 
 /**
+ * ⭐ (2026-12-12, fix lane U) ONE NUMBER WRITTEN INSIDE A FORMULA, CHANGED ON ONE CHART (`numberSettings.js`): `keys` are the
+ * entries it may write, `entries` the ones it now has (`{}` puts the indicator's own value back). ⛔ The stored
+ * definition, and every other chart, keep theirs. Anything that is not an entry of this shape changes nothing.
+ */
+export function setInstanceNumbers(cs, instanceId, keys, entries, registry) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || !entries || !Array.isArray(keys)) return cs
+  if (!Object.entries(entries).every(([k, v]) => keys.includes(k) && isNumberKey(k) && Number.isFinite(v))) return cs
+  const numbers = { ...(inst.numbers && typeof inst.numbers === 'object' ? inst.numbers : {}) }
+  for (const k of keys) delete numbers[k]
+  Object.assign(numbers, entries)
+  const { numbers: _was, ...rest } = inst
+  const made = Object.keys(numbers).length ? { ...rest, numbers } : rest
+  return withInstances(cs, cs.indicatorInstances.map((i) => (i && i.instanceId === instanceId ? made : i)), registry)
+}
+
+/**
  * Apply a definition PRESET (`def.meta.presets[i]`, a named set of input values)
  * to ONE instance — the settings dialog's generic preset picker calls this.
  *
@@ -1479,6 +1497,43 @@ export function setInstanceAvoidLabelOverlap(cs, instanceId, on) {
       const presentation = { ...(i.presentation || {}) }
       if (on) presentation.avoidLabelOverlap = true
       else delete presentation.avoidLabelOverlap
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
+/** ⭐ (2026-12-12) "Label spacing", per indicator (`objectLabelSpread.js`). On is the default and the absent key. */
+export function setInstanceLabelSpacing(cs, instanceId, on) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || !(inst.presentation && inst.presentation.labelSpacing === false) === !!on) return cs
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId) return i
+      const presentation = { ...(i.presentation || {}) }
+      if (on) delete presentation.labelSpacing
+      else presentation.labelSpacing = false
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
+/** ⭐ (2026-12-12) "Guide lines", per indicator: its fixed levels (an RSI's 70 / 50 / 30, a line at 0), whoever put them there.
+ *  On is the default and the absent key; only `false` is stored. */
+export function setInstanceGuideLines(cs, instanceId, on) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || !(inst.presentation && inst.presentation.guideLines === false) === !!on) return cs
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId) return i
+      const presentation = { ...(i.presentation || {}) }
+      if (on) delete presentation.guideLines
+      else presentation.guideLines = false
       if (Object.keys(presentation).length) return { ...i, presentation }
       const { presentation: _drop, ...rest } = i
       return rest

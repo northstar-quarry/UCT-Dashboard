@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) Text reads on what is behind it: a JavaScript indicator's unset text takes a readable ink, the assistant's Pine cells name one, a member's Pine keeps TradingView's default, and a text under 2:1 is the advice text-unreadable, never a repair.",
+  "mutants": [
+    {
+      "id": "RT-1",
+      "mutant": "a JavaScript cell falls to Pine's near-black again",
+      "file": "app/src/components/chart/engine/objectRenderState.js",
+      "from": "            ?? (auto ? readableInk([p.bgcolor, paint(c.props.bgcolor, undefined)], theme) : defaults.cell.text_color),",
+      "to": "            ?? defaults.cell.text_color,",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTextContrast.test.js",
+      "expectRed": "objectTextContrast"
+    },
+    {
+      "id": "RT-2",
+      "mutant": "a Pine cell is recoloured",
+      "file": "app/src/components/chart/engine/objectRenderState.js",
+      "from": "  const auto = opts.readableText === true",
+      "to": "  const auto = true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTextContrast.test.js",
+      "expectRed": "objectTextContrast"
+    },
+    {
+      "id": "RT-3",
+      "mutant": "the JavaScript run does not ask for readable text",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "    readableText: true,\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTextContrast.test.js",
+      "expectRed": "objectTextContrast"
+    },
+    {
+      "id": "RT-4",
+      "mutant": "the ink ignores what is under the text",
+      "file": "app/src/components/chart/engine/objectTextContrast.js",
+      "from": "  for (const layer of layers) { const c = colourOf(layer); if (c) base = over(c, base) }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTextContrast.test.js",
+      "expectRed": "objectTextContrast"
+    },
+    {
+      "id": "RT-5",
+      "mutant": "a box text keeps the old default",
+      "file": "app/src/components/chart/engine/objectRenderState.js",
+      "from": "          text_color: auto && !o.props.text_color ? readableInk([p.bgcolor], theme) : p.text_color, text_size",
+      "to": "          text_color: p.text_color, text_size",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTextContrast.test.js",
+      "expectRed": "objectTextContrast"
+    },
+    {
+      "id": "RT-6",
+      "mutant": "the finding never fires",
+      "file": "api/services/door_self_verify.py",
+      "from": "ratio < TEXT_FAINT:\n",
+      "to": "False:\n",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"near_black\"",
+      "expectRed": "test_THE_ADVICE_near_black"
+    },
+    {
+      "id": "RT-7",
+      "mutant": "a light panel is read as the dark chart",
+      "file": "api/services/door_self_verify.py",
+      "from": "        bg = t.get(\"bg\") or backdrop(t.get(\"under\") or [])",
+      "to": "        bg = CHART_BG",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"CONTROL_a_readable\"",
+      "expectRed": "test_CONTROL_a_readable"
+    },
+    {
+      "id": "RT-8",
+      "mutant": "a hidden text is a finding",
+      "file": "api/services/door_self_verify.py",
+      "from": "if c is not None and c[3] > 0 and ratio",
+      "to": "if c is not None and ratio",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"CONTROL_a_readable\"",
+      "expectRed": "test_CONTROL_a_readable"
+    },
+    {
+      "id": "RT-9",
+      "mutant": "a marker's text is not read",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if spec.get(\"type\") == \"marker\" and not spec.get(\"hidden\") and spec.get(\"text\"):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"markers_text\"",
+      "expectRed": "test_THE_ADVICE_a_markers"
+    },
+    {
+      "id": "RT-10",
+      "mutant": "a JavaScript build is not checked",
+      "file": "api/services/door_self_verify.py",
+      "from": " + check_text_contrast(full.get(\"drawings\"), meta)\n",
+      "to": "\n",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"WIRING\"",
+      "expectRed": "test_THE_WIRING"
+    },
+    {
+      "id": "RT-11",
+      "mutant": "an unset text is reported as named",
+      "file": "api/services/script_server_lane.py",
+      "from": "or not isinstance(color, str) or len(out) >= limit:",
+      "to": "or len(out) >= limit:",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"A_JAVASCRIPT\"",
+      "expectRed": "test_A_JAVASCRIPT"
+    },
+    {
+      "id": "RT-12",
+      "mutant": "the assistant's cells are never given a colour",
+      "file": "api/services/pine_authoring.py",
+      "from": "            edits.append((got[1] - 1, f\", text_color = {ink}\"))",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_THE_CHART\"",
+      "expectRed": "test_A_CELL_ON_THE_CHART"
+    },
+    {
+      "id": "RT-13",
+      "mutant": "a panel's cell wears the chart's colour",
+      "file": "api/services/pine_authoring.py",
+      "from": "    if all(all(int(x[7:], 16) < 128 for x in s) for s in stacks):",
+      "to": "    if True:",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_A_PANEL\"",
+      "expectRed": "test_A_CELL_ON_A_PANEL"
+    },
+    {
+      "id": "RT-14",
+      "mutant": "a member's own cell is recoloured",
+      "file": "api/services/pine_authoring.py",
+      "from": "        if held and re.sub(r\"\\s+\", \"\", script[m.start():got[1]]) in held:\n            continue\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"MEMBERS_OWN\"",
+      "expectRed": "test_A_MEMBERS_OWN"
+    },
+    {
+      "id": "RT-15",
+      "mutant": "a named colour is named twice",
+      "file": "api/services/pine_authoring.py",
+      "from": "or \"text_color\" in args:",
+      "to": "or False:",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"CONTROL_a_named\"",
+      "expectRed": "test_CONTROL_a_named"
+    },
+    {
+      "id": "RT-16",
+      "mutant": "a white label on teal is called unreadable",
+      "file": "api/services/door_self_verify.py",
+      "from": "TEXT_FAINT = 2.0",
+      "to": "TEXT_FAINT = 3.1",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"CONTROL_a_readable\"",
+      "expectRed": "test_CONTROL_a_readable"
+    }
+  ]
+}

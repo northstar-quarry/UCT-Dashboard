@@ -1348,7 +1348,7 @@ export default function BuilderSheet({
         // colour mode with its colours, a numeric opacity, a fill). Restored INTO
         // the row so the member's own controls stay the authority over it;
         // what the row cannot hold is carried by `preservePresentation` at save.
-        ...restorableRowFields(p),
+        ...restorableRowFields(p, def?.inputs),
         // ⭐ 2026-09-26 — a saved leftward displacement survives an edit-and-resave;
         // without this, reopening would quietly draw the plot late again.
         ...(Number.isInteger(p.displace) && p.displace < 0 ? { displace: p.displace } : {}),
