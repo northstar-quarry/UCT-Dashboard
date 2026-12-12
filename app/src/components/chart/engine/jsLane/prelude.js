@@ -50,7 +50,15 @@ function __pack(hex) {
 var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
 var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step", "barcolor", "arrow"];
 // ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
-function __checkOutputs(outs) {
+// (2026-12-11, dev set A, fix lane U: volatility_regime-005 declared "Choppy level" 61.8 and drew its guide at a
+// literal 61.8, so the setting moved nothing) A LEVEL CAN BE A SETTING: an hline's price names a declared number input
+// (price: "hi"), and the guide line follows that setting on the chart (the stored plot's levels read "$hi").
+var __NUM_INPUTS = ["int", "float", "number"];
+function __levelInput(price, inputs) {
+  return typeof price === "string" && !!inputs && Object.prototype.hasOwnProperty.call(inputs, price)
+    && !!inputs[price] && __NUM_INPUTS.indexOf(String(inputs[price].type)) >= 0;
+}
+function __checkOutputs(outs, inputs) {
   var keys = Object.keys(outs);
   for (var q = 0; q < keys.length; q++) {
     var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
@@ -61,7 +69,9 @@ function __checkOutputs(outs) {
     if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "histogram"))) {
       __refuse("script:output", who + ": barColor: true colours a line or a histogram bar by bar; this output is a " + t);
     }
-    if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price))) __refuse("script:output", who + ": an hline needs price: <a number>");
+    if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price)) && !__levelInput(od.price, inputs)) {
+      __refuse("script:output", who + ": an hline needs price: <a number>, or the name of a declared number input (price: 'level') so the line follows that setting");
+    }
     if (t === "fill") {
       var bt = od.between;
       if (!Array.isArray(bt) || bt.length !== 2 || bt[0] === bt[1]) __refuse("script:output", who + ": a fill needs between: [<edge>, <edge>], two different outputs or built-in series");
@@ -87,7 +97,7 @@ function indicator(def) {
   if (typeof def.compute !== "function") throw new Error("indicator() needs a compute(bar) function");
   if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
-  __checkOutputs(def.outputs);
+  __checkOutputs(def.outputs, def.inputs);
   __def = def;
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
@@ -123,7 +133,27 @@ function __window(src, len, j) {
   for (var k = 0; k < len; k++) { var v = __at(src, j - len + 1 + k); if (v === null) return null; out[k] = v; }
   return out;
 }
-function __sma(src, len, j) { var w = __window(src, len, j); if (!w) return null; var s = 0; for (var k = 0; k < w.length; k++) s += w[k]; return s / w.length; }
+// ⭐ (2026-12-12) the same sum in the same order as over '__window', without building the list: a 170-bar average of a
+// 11,588-bar chart took a second, most of it in those lists. null where any bar of the window has no value
+function __total(src, len, j) {
+  len = Math.floor(len);
+  if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
+  if (j - len + 1 < 0) return null;
+  if (typeof src === "number") { var w = __window(src, len, j); if (!w) return null; var t = 0; for (var q = 0; q < len; q++) t += w[q]; return t; }
+  var a = __src(src), s = 0;
+  for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; s += v; }
+  return s;
+}
+function __extreme(src, len, j, up) {
+  len = Math.floor(len);
+  if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
+  if (j - len + 1 < 0) return null;
+  if (typeof src === "number") return __num(src);
+  var a = __src(src), m = null;
+  for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; if (m === null || (up ? v > m : v < m)) m = v; }
+  return m;
+}
+function __sma(src, len, j) { var s = __total(src, len, j); return s === null ? null : s / Math.floor(len); }
 // a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * prev, seeded by the first full sma
 function __recursive(kind, src, len, alpha, j) {
   var key = kind + "|" + src + "|" + len;
@@ -144,9 +174,9 @@ var __ta = {
   ema: function (src, len) { return __recursive("ema", src, len, 2 / (len + 1), __i); },
   rma: function (src, len) { return __recursive("rma", src, len, 1 / len, __i); },
   wma: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var s = 0, d = 0; for (var k = 0; k < w.length; k++) { s += w[k] * (k + 1); d += k + 1; } return s / d; },
-  sum: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var s = 0; for (var k = 0; k < w.length; k++) s += w[k]; return s; },
-  highest: function (src, len) { var w = __window(src, len, __i); return w ? Math.max.apply(null, w) : null; },
-  lowest: function (src, len) { var w = __window(src, len, __i); return w ? Math.min.apply(null, w) : null; },
+  sum: function (src, len) { return __total(src, len, __i); },
+  highest: function (src, len) { return __extreme(src, len, __i, true); },
+  lowest: function (src, len) { return __extreme(src, len, __i, false); },
   stdev: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var m = 0; for (var k = 0; k < w.length; k++) m += w[k]; m /= w.length; var s = 0; for (var k2 = 0; k2 < w.length; k2++) s += (w[k2] - m) * (w[k2] - m); return Math.sqrt(s / w.length); },
   change: function (src, k) { k = k === undefined ? 1 : k; var a = __at(src, __i), b = __at(src, __i - k); return a === null || b === null ? null : a - b; },
   rsi: function (src, len) {

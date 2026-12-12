@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from api.middleware.auth_middleware import get_current_user
-from api.services import watchlist_alert_service
+from api.services import alert_checkability, watchlist_alert_service
 
 router = APIRouter()
 
@@ -31,13 +31,20 @@ class AlertCreate(BaseModel):
 def list_alerts(active_only: bool = True, user: dict = Depends(get_current_user)):
     # active_only defaults True (back-compat with the bell + useWatchlistAlerts hook);
     # the Alerts widget passes active_only=false to also show recently-triggered rows.
-    return watchlist_alert_service.list_user_alerts(user["id"], active_only=active_only)
+    # `check_note`: why this alert can never be checked, or None (2026-12-12). The row itself is never changed.
+    return alert_checkability.with_notes(
+        watchlist_alert_service.list_user_alerts(user["id"], active_only=active_only), alert_checkability.PRICE)
 
 
 @router.post("/api/watchlist-alerts")
 def create_alert(body: AlertCreate, user: dict = Depends(get_current_user)):
     if body.direction not in ("above", "below"):
         raise HTTPException(status_code=400, detail="direction must be 'above' or 'below'")
+    # ⛔ NEVER AN ACCEPTED ALERT THAT CANNOT FIRE (2026-12-12). The Notebook's door calls this function, so it is covered too.
+    try:
+        alert_checkability.require(body.sym, alert_checkability.PRICE)
+    except alert_checkability.NotCheckable as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     alert_type = body.alert_type if body.alert_type in ("price", "line", "trendline") else "price"
     anchors = None
     if alert_type == "trendline" and None not in (body.anchor_t1, body.anchor_p1, body.anchor_t2, body.anchor_p2):

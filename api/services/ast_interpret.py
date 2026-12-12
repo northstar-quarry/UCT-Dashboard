@@ -894,7 +894,10 @@ REFUSALS: Mapping[str, str] = {
 #: this ceiling either way. The note above says the low number existed to bound
 #: THIS lane; the measurement says this lane was already bounded by its own bar
 #: cap, and that is why the number could move without moving the risk.
-MAX_RECURRENCE_STEPS = 12000000
+MAX_RECURRENCE_STEPS = 30720000   # 32,000 x 960, re-derived 2026-12-12 (``interpret.js::MAX_RECURRENCE_STEPS``)
+#: Coupled values (``accum2`` ... ``accum4``) keep the old number, here and in ``interpret.js::MAX_COUPLED_RECURRENCE_STEPS``: a
+#: step of theirs costs about ten times one value's, and 5,000 bars x 960 x 4 could reach the new one.
+MAX_COUPLED_RECURRENCE_STEPS = 12000000
 
 #: How far back a running value may read its OWN past -- ``self[k]``.
 #:
@@ -1283,6 +1286,27 @@ def _cum_extreme_col(series: Sequence[float], higher: bool) -> List[float]:
         if math.isnan(best) or (v > best if higher else v < best):
             best = v
         out[i] = best
+    return out
+
+
+def _cum_extreme_since_col(series: Sequence[float], condition: Sequence[float], higher: bool) -> List[float]:
+    """⭐⭐ (2026-12-12) -- ``cummaxSince(source, condition)`` / ``cumminSince``: the highest / lowest ``source`` from the
+    most recent bar where ``condition`` was true (that bar included). ``na`` before the first true bar; an ``na``
+    condition is not a restart; an ``na`` source is held. MIRROR OF ``interpret.js::cumExtremeSinceCol``."""
+    out = [NAN] * len(series)
+    anchored, top = False, NAN
+    for i, v in enumerate(series):
+        c = condition[i] if i < len(condition) else NAN
+        if isinstance(c, (int, float)) and math.isfinite(c) and c != 0:
+            anchored, top = True, NAN
+        if not anchored:
+            continue                       # before the first anchor: no extreme
+        if not (isinstance(v, (int, float)) and math.isfinite(v)):
+            continue                       # out[i] stays NaN AND the anchored extreme is held
+        v = float(v)
+        if math.isnan(top) or (v > top if higher else v < top):
+            top = v
+        out[i] = top
     return out
 
 
@@ -3295,6 +3319,8 @@ FN: Dict[str, Callable[..., List[float]]] = {
     "cummax": lambda series: _cum_extreme_col(series, True),
     "cummin": lambda series: _cum_extreme_col(series, False),
     "cumSince": lambda series, condition: _cum_since_col(series, condition),
+    "cummaxSince": lambda series, condition: _cum_extreme_since_col(series, condition, True),
+    "cumminSince": lambda series, condition: _cum_extreme_since_col(series, condition, False),
     "wma": _window_fn("wma", _window_weighted_mean),
     "hma": lambda series, n: _hma_col(series, n),
     "sign": lambda series: [_guarded_sign(v) for v in series],
@@ -5543,7 +5569,8 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
             at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True)
             col = [child[j] if j >= 0 else NAN for j in at]
         columns[name] = col
-        _name_chart_clock(opts, list(child_clock))
+        if any(not math.isfinite(v) for v in col):           # (2026-12-12) a reason for a bar this chart does not have is none
+            _name_chart_clock(opts, list(child_clock))
     out = interpret(leaf_tree, bars, inputs, budget, scalars,
                     dict(opts or {}, **{DAILY_READ_COLUMNS: {"bars": bars if isinstance(bars, list) else [],
                                                               "columns": columns}}))
@@ -6898,9 +6925,10 @@ def _witness_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
     return mask if any(mask) else None
 
 
-#: ⭐⭐ ITEM 4 -- the ceiling ``_walk_two_starts`` compares ``two_start_steps`` against (``interpret.js``'s
-#: ``_twoStartCeiling``); tests may lower it.
-TWO_START_CEILING = [MAX_RECURRENCE_STEPS]
+#: ⭐⭐ ITEM 4 -- a bound on ``two_start_steps`` past which ``_walk_two_starts`` does not run start B (``interpret.js``'s
+#: ``_twoStartCeiling``). None ships (2026-12-12): B costs what A did, and each recurrence has its own ceiling. Priced in
+#: advance, an opening-range script was withheld whole past ~8,000 bars. Tests may lower it.
+TWO_START_CEILING = [math.inf]
 
 
 def two_start_steps(tree: Any, n: int) -> int:
@@ -7100,10 +7128,10 @@ _BUILTIN_WITNESS_CODES = {"rci": (RCI_LEFT_EDGE,), "stochPine": (STOCH_FLAT_WIND
                           **{name: (VWAP_BEFORE_FIRST_ANCHOR,) for name in _ANCHOR_RESET_CALLS}}
 
 
-def _first_anchor_bar(anchor: Sequence[float], n: int) -> int:
+def _first_anchor_bar(anchor: Sequence[float], n: int, start: int = 0) -> int:
     """e95 (unit 2) -- ``interpret.js::firstAnchorBar``: the first bar whose anchor is finite and not 0 (the
     kernel's own reset test, ``_vwap_anchor_col``), or ``n`` when it never fires."""
-    for i in range(n):
+    for i in range(start, n):
         a = anchor[i] if i < len(anchor) else NAN
         if _finite(a) and a != 0:
             return i
@@ -7127,17 +7155,19 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
     found: List[tuple] = []
     # ``unbounded``: under any call that carries state; ``forever``: under one whose value a past bar
     # sets for good (``valuewhenOccurrence``, ``cum``, a recurrence) -- re-review R1
-    stack = [(tree, False, False, False)]
+    # ``hard``: forever for another reason than standing in an anchored call's source; ``resets``: those calls, outermost
+    # first, each with the source argument it was reached through (``interpret.js``, 2026-12-12)
+    stack = [(tree, False, False, False, False, ())]
     seen = set()
     functions = TABLE[FUNCTIONS_SECTION]
     while stack:
-        node, nested, unbounded, forever = stack.pop()
+        node, nested, unbounded, forever, hard, resets = stack.pop()
         if not isinstance(node, dict) or id(node) in seen:
             continue
         seen.add(id(node))
         name = node.get("name")
         if node.get("type") == "call" and name in _BUILTIN_WITNESS_CODES:
-            found.append((node, nested, unbounded, forever))
+            found.append((node, nested, unbounded, forever, hard, resets))
         into = nested or node.get("type") in ("sym", "tf", "tf_live", "ltf")
         spec = functions.get(name) if node.get("type") == "call" and isinstance(name, str) else None
         keeps = bool(spec is not None and (spec.get("lookback") == SERIES_LOOKBACK or _is_stateful_call(node))
@@ -7145,8 +7175,11 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
         opened = unbounded or keeps or bool(spec is not None and name in _WITNESS_CARRIED_CALLS)
         args = node.get("args")
         if isinstance(args, list):
-            for a in args:
-                stack.append((a, into, opened, forever or keeps))
+            resetting = node.get("type") == "call" and name in _ANCHOR_RESET_CALLS
+            for k, a in enumerate(args):
+                source = resetting and k != 1          # argument 1 is the condition
+                stack.append((a, into, opened, forever or keeps, hard or (keeps and not source),
+                              resets + ((node, a),) if source else resets))
     if not found:
         return None
     mask = [0] * n
@@ -7158,8 +7191,9 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
     def col_of(node: Any) -> List[float]:
         return _interpret_column(node, bars, inputs, budget, scalars, inner)
 
-    for node, nested, unbounded, forever in found:
+    for node, nested, unbounded, forever, hard, resets in found:
         args = node.get("args") or []
+        carried, outermost = forever, node
         name = node.get("name")
         is_rci = name == "rci"
         # e95 (unit 2) -- an anchored VWAP, off the listing: unknown before the first bar its anchor fires on this
@@ -7176,8 +7210,17 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             if nested or _reads_recurrence_binding(node):
                 first = n
             else:
-                known = interpret(args[1], bars, inputs, budget, scalars, dict(inner, withheldBarsSink=None))
-                first = _first_anchor_bar([NAN if v is None else v for v in known], n)
+                def known(anchor: Any) -> List[float]:
+                    got = interpret(anchor, bars, inputs, budget, scalars, dict(inner, withheldBarsSink=None))
+                    return [NAN if v is None else v for v in got]
+                first = _first_anchor_bar(known(args[1]), n)
+                if first < n and not hard and resets:
+                    # the gap ends at each enclosing anchored call's own next known reset, where it starts fresh
+                    for call, source in reversed(resets):
+                        gap = max(0, max_lookback(source) - max_lookback(outermost))
+                        first = _first_anchor_bar(known(call["args"][1]), n, first + gap)
+                        outermost = call
+                    carried = False
             code_at = [VWAP_BEFORE_FIRST_ANCHOR if i < first else None for i in range(n)]
         elif _reads_recurrence_binding(node):
             continue      # never reached: a window over ``self`` is refused by the interpreter first
@@ -7196,7 +7239,7 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
                 _, flags, edge = _stoch_pine_scan(col_of(args[0]), col_of(args[1]), col_of(args[2]), w, off_listing)
                 code_at = [STOCH_FLAT_WINDOW if flags[i] == 1 else STOCH_LEFT_EDGE if edge[i] == 1 else None
                            for i in range(n)]
-        reach = max(0, root_reach - max_lookback(node))
+        reach = max(0, root_reach - max_lookback(outermost))
         # only a flat-window flag is carried forever under a smoother; a left-edge flag reaches the
         # tree's own lookback and no further (review N1, ``builtinWitnessMask``)
         last_flat = -math.inf
@@ -7210,7 +7253,7 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             elif code:
                 last_edge = i
             flat_held = last_flat != -math.inf and (unbounded or i - last_flat <= reach)
-            edge_held = last_edge != -math.inf and (forever or i - last_edge <= reach)
+            edge_held = last_edge != -math.inf and (carried or i - last_edge <= reach)
             if flat_held or edge_held:
                 mask[i] = 1
                 held = True
@@ -9905,7 +9948,7 @@ def _interpret_column(ast: Any, bars: List[dict],
         ⛔ Refused BY NAME (``interpret:recurrence``): a bind in a seed, under an
         offset, under a windowed call, or inside a nested recurrence. ``output``
         outside 1…K is ``resolve:window``; ``bars x warmup x K`` past
-        ``MAX_RECURRENCE_STEPS`` is ``interpret:steps``.
+        ``MAX_COUPLED_RECURRENCE_STEPS`` is ``interpret:steps``.
 
         ⚠️ The K outputs share one run per pass (``multi_state_runs``), keyed
         structurally on everything but ``output``.
@@ -9937,7 +9980,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             _refuse("interpret:steps",
                     f"— {node['name']} over {length} bars with a {warmup}-bar warm-up and "
                     f"{K} states had done {work['n']} steps by bar {at} and the ceiling is "
-                    f"{MAX_RECURRENCE_STEPS}")
+                    f"{MAX_COUPLED_RECURRENCE_STEPS}")
 
         def sk(x: Any) -> Any:
             got = _id_of.get(id(x))
@@ -10076,7 +10119,7 @@ def _interpret_column(ast: Any, bars: List[dict],
                 held_from, held_to = i - warmup + 1, i
             for m in range(K):
                 outs[m][i] = state[m]
-            if work["n"] > MAX_RECURRENCE_STEPS:
+            if work["n"] > MAX_COUPLED_RECURRENCE_STEPS:
                 over_ceiling(i)
         multi_state_runs[run_key] = outs
         return outs[output - 1]

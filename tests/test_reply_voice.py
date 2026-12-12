@@ -287,5 +287,6 @@ def test_9_a_refused_build_is_said_in_the_first_person_with_a_way_forward():
 
 def test_9_the_timeout_says_what_to_do_next():
     assert dconv.REFUSALS["internal:timeout"] == dconv.TOOK_TOO_LONG
-    assert dconv.TOOK_TOO_LONG.startswith("I ran out of time") and "main part first" in dconv.TOOK_TOO_LONG
-    assert "Try again." not in dconv.TOOK_TOO_LONG
+    # (2026-12-12, coordinator's ruling) never "just the main part first" over a request with one part; a second try can work
+    assert dconv.TOOK_TOO_LONG.startswith("I ran out of time") and "Try it again" in dconv.TOOK_TOO_LONG
+    assert "main part" not in dconv.TOOK_TOO_LONG

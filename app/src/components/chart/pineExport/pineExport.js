@@ -339,6 +339,8 @@ export const REFUSED_CALLS = Object.freeze({
   // each is a value over whatever history UCT loaded, so it is refused here by name, never translated.
   cummax: 'is the highest value over the history UCT loaded; TradingView reads its own whole history, so an earlier, higher value can enter there and the two are different numbers',
   cummin: 'is the lowest value over the history UCT loaded; TradingView reads its own whole history, so an earlier, lower value can enter there and the two are different numbers',
+  cummaxSince: 'is the highest value since the last bar a condition was true inside the history UCT loaded; before that bar UCT has no value and TradingView may have one, so it has no exact Pine form here',
+  cumminSince: 'is the lowest value since the last bar a condition was true inside the history UCT loaded; before that bar UCT has no value and TradingView may have one, so it has no exact Pine form here',
   cumSince: 'is a running total from the last bar a condition was true inside the history UCT loaded; before that bar UCT has no value and TradingView may have one, so it has no exact Pine form here',
   pivothigh: 'is placed on the pivot bar itself, reading bars after it; Pine\'s `ta.pivothigh` answers only once the pivot is confirmed, so the two sit on different bars',
   pivotlow: 'is placed on the pivot bar itself, reading bars after it; Pine\'s `ta.pivotlow` answers only once the pivot is confirmed, so the two sit on different bars',

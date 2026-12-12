@@ -70,12 +70,22 @@ def test_THE_FINDING_the_members_runtime_permission_reaches_the_bundle(stub):
     assert "runtimePermitted" not in stub["requests"][-1]
 
 
+def test_THE_FINDING_a_pine_check_is_handed_the_charts_strategy_window(stub):
+    """(2026-12-12, canary strategy-008) the values `/api/pine/history-window` gives the chart, never literals here."""
+    from api.services import bars_window
+    dsv.verify_pine("//@version=5\nstrategy('x')\nplot(close)\n", "plot close", CHART, runtime_permitted=True)
+    sent = stub["requests"][-1]
+    assert sent.get("strategyWindowBars") == bars_window.STRATEGY_HISTORY_WINDOW_BARS
+    assert sent.get("listingDepthBars") == bars_window.HISTORY_WINDOW_BARS
+
+
 def test_THE_FINDING_a_skip_has_a_reason_counted_and_traced(stub, monkeypatch):
     v = dsv.verify_pine("//@version=5\nindicator('x')\nplot(close)\n", "plot close", CHART)
     assert not v.ran and v.skipped == "engine:runtime-lane" and dsv.skips() == {"engine:runtime-lane": 1}
     trace: dict = {}
     dsv.trace_skip(trace, v)
-    assert trace == {"verify_skipped": "engine:runtime-lane"}
+    # (#4958) a skip says how long it took, too
+    assert trace.pop("verify_skipped_ms") >= 0 and trace == {"verify_skipped": "engine:runtime-lane"}
     monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(BARS[:12]))
     assert dsv.verify_pine("//@version=5\nindicator('z')\nplot(open)\n", "plot", CHART).skipped == "few-bars"
     assert dsv.skips()["few-bars"] == 1

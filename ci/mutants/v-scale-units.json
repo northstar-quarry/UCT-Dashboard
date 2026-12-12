@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-11, lane V) Lines whose names say different units on one own-pane scale are a finding (scale-mixed, repaired by its own pane; sizes 10x apart stay check_scale's mixed-scale, one authority); raw digits of 1e5 or more are advice for the Format setting, never a repair. (2026-12-12, coordinator: scale-mixed is ADVICE, never a repair, and silent when the member asked for one pane: SU-1 re-pointed, SU-9 and SU-10 added.)",
+  "mutants": [
+    {
+      "id": "SU-1",
+      "mutant": "the units advice is never given",
+      "file": "api/services/door_self_verify.py",
+      "from": "            + ([] if intent.one_pane else check_units(meta, columns)))",
+      "to": "            )",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_different_units\"",
+      "expectRed": "test_THE_ADVICE_different_units"
+    },
+    {
+      "id": "SU-2",
+      "mutant": "different units are not read as mixed",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if ua is not None and ub is not None and ua != ub:",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_count\"",
+      "expectRed": "test_THE_FINDING_a_count"
+    },
+    {
+      "id": "SU-3",
+      "mutant": "a name with no unit counts as a unit",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if ua is not None and ub is not None and ua != ub:",
+      "to": "            if ua != ub:",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_CONTROL_a_name_with_no_unit\"",
+      "expectRed": "test_CONTROL_a_name_with_no_unit"
+    },
+    {
+      "id": "SU-4",
+      "mutant": "the unit check restates the size rule",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if ua is not None and ub is not None and ua != ub:",
+      "to": "            if (ua is not None and ub is not None and ua != ub) or True:",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_ONE_AUTHORITY or test_CONTROL_same_unit\"",
+      "expectRed": "test_ONE_AUTHORITY"
+    },
+    {
+      "id": "SU-5",
+      "mutant": "the price pane is checked for units",
+      "file": "api/services/door_self_verify.py",
+      "from": "    if not isinstance(meta, Mapping) or meta.get(\"pane\") == \"price\":\n        return []\n    drawn = []",
+      "to": "    drawn = []",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_CONTROL_the_price_pane\"",
+      "expectRed": "test_CONTROL_the_price_pane"
+    },
+    {
+      "id": "SU-6",
+      "mutant": "a percent name is not a unit",
+      "file": "api/services/door_self_verify.py",
+      "from": "    (\"percent\", re.compile(r\"%|\\bper\\s*cent\\w*|\\bpct\\b\", re.I)),\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_UNITS or test_THE_FINDING_a_count\"",
+      "expectRed": "test_THE_UNITS"
+    },
+    {
+      "id": "SU-7",
+      "mutant": "raw digits are never offered a format",
+      "file": "api/services/door_self_verify.py",
+      "from": "    return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)",
+      "to": "    return (check_crowded(meta, columns, intent)",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_raw\"",
+      "expectRed": "test_THE_ADVICE_raw"
+    },
+    {
+      "id": "SU-8",
+      "mutant": "a small line is read as raw digits",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if len(vals) >= 10 and _size(vals) >= RAW_DIGITS_AT:",
+      "to": "        if len(vals) >= 10:",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_CONTROL_a_small_line\"",
+      "expectRed": "test_CONTROL_a_small_line"
+    },
+    {
+      "id": "SU-9",
+      "mutant": "different units are a repair again",
+      "file": "api/services/door_self_verify.py",
+      "from": "    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)\n",
+      "to": "    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent) + check_units(meta, columns)\n",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_different_units\"",
+      "expectRed": "test_THE_ADVICE_different_units"
+    },
+    {
+      "id": "SU-10",
+      "mutant": "an ask for one pane is remarked on",
+      "file": "api/services/door_self_verify.py",
+      "from": "            + ([] if intent.one_pane else check_units(meta, columns)))",
+      "to": "            + check_units(meta, columns))",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ASK_for_one_pane\"",
+      "expectRed": "test_THE_ASK_for_one_pane"
+    }
+  ]
+}

@@ -98,7 +98,8 @@ def judge_period(q: dict, cf: dict, months: int, ccy: str) -> dict:
         out["sales"] = "not filed alone"
     else:
         best = min(vals, key=lambda v: abs(v - rev))
-        out["sales"] = "agree" if best and abs(rev / best - 1) <= 0.01 else "differ"
+        out["sales"] = ("agree" if best and abs(rev / best - 1) <= 0.01
+                        else "flagged" if q.get("sales_filed") is not None else "differ")
         out["sales_shown"], out["sales_filed"] = rev, best
     gaap = q.get("eps_gaap") if q.get("eps_gaap") is not None else (
         q.get("eps_actual") if str(q.get("eps_basis") or "").startswith("gaap") else None)
@@ -117,7 +118,7 @@ def judge_period(q: dict, cf: dict, months: int, ccy: str) -> dict:
 def accuracy(request) -> dict:
     from api.services.fundamentals_pit import sec_client as sc
     tickers = sc.company_tickers()
-    rows, tally = [], {"agree": 0, "differ": 0, "not filed alone": 0, "blank": 0}
+    rows, tally = [], {"agree": 0, "flagged": 0, "differ": 0, "not filed alone": 0, "blank": 0}
     for group, syms in SET.items():
         for sym in syms:
             d = request.get(f"{BASE}/api/earnings-intel/{sym}", timeout=60000).json()
@@ -131,8 +132,9 @@ def accuracy(request) -> dict:
                 for k in ("sales", "eps"):
                     tally[p[k]] += 1
             rows.append({"sym": sym, "group": group, "periods": periods})
-    checked = tally["agree"] + tally["differ"]
-    return {"tally": tally, "agree_pct": round(100 * tally["agree"] / checked, 2) if checked else None,
+    # The plan's bar: every figure agrees with the filing OR is flagged on screen with the filed one.
+    checked = tally["agree"] + tally["flagged"] + tally["differ"]
+    return {"tally": tally, "agree_pct": round(100 * (tally["agree"] + tally["flagged"]) / checked, 2) if checked else None,
             "differ": [(r["sym"], p["label"], k, p.get(f"{k}_shown"), p.get(f"{k}_filed"))
                        for r in rows for p in r["periods"] for k in ("sales", "eps") if p[k] == "differ"],
             "companies": rows}
@@ -249,12 +251,24 @@ def speed(context, n: int, goal_ms: int = 60) -> dict:
         t0, t = page.evaluate("[window.__sw.t0, window.__sw.t]")
         out.append((sym, round(t - t0) if t else None))
     page.close()
+    # A fund or an index has no table to time: it answers "no earnings" (not_applicable), and the
+    # timer, which waits for a row, would count it a miss. Left out of the sample, and listed.
+    funds = []
+    for sym, ms in list(out):
+        if ms is None:
+            try:
+                d = context.request.get(f"{BASE}/api/earnings-intel/{sym}", timeout=60000).json()
+            except Exception:  # noqa: BLE001 -- unreadable: it stays a miss
+                continue
+            if d.get("not_applicable"):
+                funds.append(sym)
+    out = [(s, ms) for s, ms in out if s not in funds]
     got = sorted(ms for _, ms in out if ms is not None)
     return {"n": len(out), "missing": [s for s, ms in out if ms is None],
             "p50": got[len(got) // 2] if got else None, "p95": got[max(0, int(len(got) * .95) - 1)] if got else None,
             "max": got[-1] if got else None, "within_goal_pct": round(100 * sum(ms <= goal_ms for ms in got) / len(out), 1) if out else None,
             "over": [(s, ms) for s, ms in out if ms is None or ms > goal_ms], "page_errors": errors[:5],
-            "pack_shards_loaded": shards}
+            "pack_shards_loaded": shards, "not_companies": funds}
 
 
 # ── the score ───────────────────────────────────────────────────────────────
@@ -348,8 +362,9 @@ def main(argv=None) -> int:
                     n = len(fix["fixed"])
                     acc["tally"]["agree"] += n
                     acc["tally"]["differ"] -= n
-                    checked = acc["tally"]["agree"] + acc["tally"]["differ"]
-                    acc["agree_pct"] = round(100 * acc["tally"]["agree"] / checked, 2) if checked else None
+                    t = acc["tally"]
+                    checked = t["agree"] + t.get("flagged", 0) + t["differ"]
+                    acc["agree_pct"] = round(100 * (t["agree"] + t.get("flagged", 0)) / checked, 2) if checked else None
                 except Exception as e:  # noqa: BLE001
                     failed.append(f"autofix: {e!r}"[:200])
             s1.close()

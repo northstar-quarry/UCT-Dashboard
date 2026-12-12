@@ -845,7 +845,8 @@
 
 .etBody {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  padding: 0 0 10px; scrollbar-width: thin;
+  /* the voice orb floats over the panel's bottom-right corner (64px): the last lines must scroll clear of it */
+  padding: 0 0 76px; scrollbar-width: thin;
 }
 .etBody::-webkit-scrollbar { width: 8px; }
 .etBody::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 12%, transparent); border-radius: 4px; }
@@ -921,6 +922,17 @@
 /* ≥100%: gold IS the signal. Two gold cells on one row already say EPS and
    sales both cleared it, so nothing repeats that in a badge. */
 .etGold { color: var(--ut-gold); font-weight: 600; }
+/* The key to the marks above: one quiet line, shown only when a mark is on screen. */
+.etKey {
+  display: flex; flex-wrap: wrap; gap: 4px 14px;
+  margin: 8px var(--et-pad) 4px; padding: 0;
+  color: var(--text-muted, #cfcac0); font-size: 11px; line-height: 1.45;
+}
+.etKeyItem { display: inline-flex; align-items: center; gap: 5px; }
+.etKeyBar {
+  display: inline-block; width: 3px; height: 11px; border-radius: 2px;
+  background: var(--dock-up-text, #3fbf9a);
+}
 /* Compound so semantic colour beats the base .etGrowth colour regardless of
    source order — the same specificity trap .mVal.pos solves in Overview. */
 .etGrowth.pos { color: var(--dock-up-text, #3fc885); }
@@ -968,6 +980,9 @@
   color: var(--text-muted, #cfcac0); font-size: 10.5px; font-weight: 600; cursor: pointer;
 }
 .etMore:hover { color: var(--accent, #c9a84c); text-decoration: underline; }
+
+/* Sales the SEC filing reports under another definition: a quiet mark, the filed figure on hover. */
+.etFlag { margin-left: 2px; color: var(--text-muted, #cfcac0); font-size: 9px; vertical-align: super; }
 
 /* A twice-a-year reporter's latest half, from its own release: a line under the rows, not a row. */
 .etHalfNote {

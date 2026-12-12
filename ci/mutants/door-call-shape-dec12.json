@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The door's fallback when the API rejects a request's shape, and the append-only replay of its thinking (#4969).",
+ "mutants": [
+  {
+   "id": "DS-1",
+   "mutant": "a rejected request is the turn's failure (no fallback)",
+   "file": "api/services/door_call_shape.py",
+   "from": "            if not shape_rejected(exc):\n                raise",
+   "to": "            raise",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_a_rejected_strict_schema_is_sent_again_without_strict\"",
+   "expectRed": "test_a_rejected_strict_schema_is_sent_again_without_strict"
+  },
+  {
+   "id": "DS-2",
+   "mutant": "the last step keeps the model that rejects a forced call",
+   "file": "api/services/door_call_shape.py",
+   "from": "        return dict(request, model=dc.FORCED_DEFAULT_MODEL)",
+   "to": "        return dict(request)",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_the_last_step_sends_exactly_the_call_production_made_before\"",
+   "expectRed": "test_the_last_step_sends_exactly_the_call_production_made_before"
+  },
+  {
+   "id": "DS-3",
+   "mutant": "a spent balance is taken for a shape problem",
+   "file": "api/services/door_call_shape.py",
+   "from": "    return kind in (None, \"invalid_request_error\") and not _NOT_THE_SHAPE.search(str(exc) or \"\")",
+   "to": "    return kind in (None, \"invalid_request_error\")",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_an_error_that_is_not_the_shape_is_the_callers_at_once\"",
+   "expectRed": "test_an_error_that_is_not_the_shape_is_the_callers_at_once"
+  },
+  {
+   "id": "DS-4",
+   "mutant": "any status is a shape problem",
+   "file": "api/services/door_call_shape.py",
+   "from": "    if int(getattr(exc, \"status_code\", 0) or 0) != 400:",
+   "to": "    if int(getattr(exc, \"status_code\", 0) or 0) < 400:",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_an_error_that_is_not_the_shape_is_the_callers_at_once\"",
+   "expectRed": "test_an_error_that_is_not_the_shape_is_the_callers_at_once"
+  },
+  {
+   "id": "DS-5",
+   "mutant": "a rejection is paid for again on every turn",
+   "file": "api/services/door_call_shape.py",
+   "from": "            _FLOOR[(name, repair)] = k\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_what_worked_is_remembered_and_only_what_worked\"",
+   "expectRed": "test_what_worked_is_remembered_and_only_what_worked"
+  },
+  {
+   "id": "DS-6",
+   "mutant": "the step down starts with no time left",
+   "file": "api/services/door_call_shape.py",
+   "from": "            last = k + 1 >= len(steps) or (left is not None and left < FALLBACK_MIN_S)",
+   "to": "            last = k + 1 >= len(steps)",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_no_step_down_without_time_in_the_turn\"",
+   "expectRed": "test_no_step_down_without_time_in_the_turn"
+  },
+  {
+   "id": "DS-7",
+   "mutant": "the first step down keeps the strict schema",
+   "file": "api/services/door_call_shape.py",
+   "from": "if isinstance(t, dict) and not plain else t",
+   "to": "if isinstance(t, dict) else t",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_a_rejected_strict_schema_is_sent_again_without_strict\"",
+   "expectRed": "test_a_rejected_strict_schema_is_sent_again_without_strict"
+  },
+  {
+   "id": "DS-8",
+   "mutant": "the first step down replays the rejected thinking",
+   "file": "api/services/door_call_shape.py",
+   "from": "    msgs = list(request.get(\"messages\") or []) if plain else replay(request.get(\"messages\") or [])",
+   "to": "    msgs = replay(request.get(\"messages\") or [])",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_a_rejected_repair_steps_down_without_the_thinking_blocks\"",
+   "expectRed": "test_a_rejected_repair_steps_down_without_the_thinking_blocks"
+  },
+  {
+   "id": "DS-9",
+   "mutant": "a repair keeps the lane's copy of the conversation, not the one sent",
+   "file": "api/services/door_call_shape.py",
+   "from": "            return (list(prefix) or msgs[:k]) + ",
+   "to": "            return msgs[:k] + ",
+   "rail": "python -m pytest tests/test_door_append_only.py -q -p no:cacheprovider -k \"test_the_formula_lane\"",
+   "expectRed": "test_the_formula_lane"
+  },
+  {
+   "id": "DS-10",
+   "mutant": "the log quotes a member's text",
+   "file": "api/services/door_call_shape.py",
+   "from": "    return re.sub(r\"(['\\\"`])(?:(?!\\1).){41,}\\1\", r\"\\1...\\1\", said)[:240]",
+   "to": "    return said[:240]",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_a_rejection_is_one_loud_line_with_the_apis_words_and_no_member_text\"",
+   "expectRed": "test_a_rejection_is_one_loud_line_with_the_apis_words_and_no_member_text"
+  },
+  {
+   "id": "DS-11",
+   "mutant": "a fallback's answer is charged at the configured model's price",
+   "file": "api/services/door_call_shape.py",
+   "from": "    return said if isinstance(said, str) and cost_guard.is_priced(said) else configured",
+   "to": "    return configured",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_an_answer_is_charged\"",
+   "expectRed": "test_an_answer_is_charged"
+  }
+ ]
+}

@@ -283,7 +283,11 @@ describe('⭐⭐ v2 reads at every depth the product reaches', () => {
     })
   }
 
-  it('⛔⛔ AND THE GUARD IS STILL A GUARD — the grammar\'s own maximum refuses', () => {
+  it('⛔⛔ AND THE GUARD IS STILL A GUARD — past the deepest chart at the grammar\'s own maximum, it refuses', () => {
+    // ⭐⭐ (2026-12-12) R-Q's "the grammar's own maximum must refuse" would be superseded: OWNER APPROVAL PENDING (canary
+    // session_seasonal-006: an indicator drawn on the first bars was refused when the older ones loaded). It was a time
+    // bound; a step costs at least 3.5 times less now, so that maximum on the deepest chart is computed, off the page's
+    // thread. The guard is one bar past it.
     // ⭐ `budget.js::DEFAULT_BUDGET.maxLookback` is 960, so 960 is the widest
     // warm-up this engine will ever admit; `fullBarsFor('30')` is 32,000, the
     // deepest a member can pan to. Their product is 30,720,000 — and it refuses,
@@ -294,7 +298,7 @@ describe('⭐⭐ v2 reads at every depth the product reaches', () => {
     // `budget:lookback` FIRST and would prove the wrong guard. 13,000 bars is
     // just past the daily backfill target, so the shape is reachable rather than
     // hypothetical: 13,000 × 960 = 12,480,000, over the ceiling.
-    const bars = Array.from({ length: 13000 }, (_, i) => ({
+    const bars = Array.from({ length: 32001 }, (_, i) => ({
       t: 1_000_000_000 + i * 86400, o: 100, h: 104, l: 96, c: 100 + Math.sin(i / 7) * 4, v: 1e7,
     }))
     let msg = ''
@@ -311,7 +315,7 @@ describe('⭐⭐ v2 reads at every depth the product reaches', () => {
     } catch (e) { msg = String((e && e.message) || e) }
     expect(msg).toContain('steps')
     expect(msg).toContain(String(MAX_RECURRENCE_STEPS))
-    expect(32000 * 960).toBeGreaterThan(MAX_RECURRENCE_STEPS)
+    expect(MAX_RECURRENCE_STEPS, 'the deepest chart at that maximum computes').toBe(32000 * 960)
   })
 
   it('⛔⛔ and a refusal is RECORDED BY NODE WITH ITS GUARD, never a bare NaN', () => {

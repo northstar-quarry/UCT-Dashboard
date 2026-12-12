@@ -99,13 +99,16 @@ describe('C37 — a theme reference is drawn in the chart\'s OWN colours', () =>
   const cap = load('trend-duration-forecast-chartprime-rddt-1d-2026-09-28')
   const held = () => runOurSide(cap).objects.held
 
-  it('⭐ the member\'s chart colours, whatever they are — and never TradingView\'s', () => {
+  // ⭐ RE-PIN (2026-12-12): the foreground was the chart's text colour whatever its contrast. TradingView's manual defines
+  // `chart.fg_color` as "a grayscale color that provides high contrast with most chart background colors", `#dbdbdb` on a dark
+  // one (concepts/chart-information); the default dark chart's axis grey is 3.3:1. A text colour that reads is still the member's.
+  it('⭐ the member\'s chart colours where they read, else the manual\'s high-contrast one', () => {
     const live = held()
     const bars = toProductBars(cap)
     const fgCells = (theme) => toRenderState(live, { bars, tf: 'D', theme }).tables[0].cells
       .filter((c) => c.col >= 1 && c.row >= 1 && c.row <= 10).map((c) => c.text_color)
     const ours = chartThemeOf(mergeChartSettings({}))
-    expect(ours).toEqual({ fg: CHART_DEFAULTS.textColor.toUpperCase(), bg: CHART_DEFAULTS.background.toUpperCase(), reason: null })
+    expect(ours).toEqual({ fg: '#DBDBDB', bg: CHART_DEFAULTS.background.toUpperCase(), reason: null })
     expect(new Set(fgCells(ours))).toEqual(new Set([ours.fg]))
     // a member who repaints the chart repaints the script with it
     const light = chartThemeOf({ textColor: '#1f2328', background: '#ffffff', bgMode: 'solid' })
@@ -226,7 +229,8 @@ describe('C37 — through the chart binding: the objects repaint when the chart\
   it('⭐ the label wears the chart\'s background and foreground, and follows a change of either', () => {
     const got = drawn({ textColor: '#706b5e', background: '#17181a' })
     expect(got.drawn).toEqual([
-      [['#17181A', '#706B5E']],
+      // the manual's `#dbdbdb` on a dark background: the default axis grey does not read on it (2026-12-12)
+      [['#17181A', '#DBDBDB']],
       [['#FAFAFA', '#101010']],
     ])
     // ⛔ and the layer is TOLD it changed: same bars, same program, a new signature

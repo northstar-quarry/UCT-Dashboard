@@ -83,7 +83,10 @@ def test_the_window_module_holds_exactly_one_assignment_of_the_literal():
 _STRATEGY = "STRATEGY_HISTORY_WINDOW_BARS"
 #: (e100, coordinator ruling 2026-11-26) + the single-symbol strategy route, which runs on the chart's history: it
 #: takes the strategy window on a run from the listing only (`tests/test_pine_strategy_backtest.py` rails both arms).
-_STRATEGY_CONSUMERS = ("api/routers/pine_history_window.py", "api/routers/pine_strategy_backtest.py")
+#: (2026-12-12, 7babf59503) + the door's self-check: it runs a new Pine strategy as the chart does, so it is handed the
+#: window the chart is handed; without it every Pine strategy read "the chart refuses to draw it".
+_STRATEGY_CONSUMERS = ("api/routers/pine_history_window.py", "api/routers/pine_strategy_backtest.py",
+                       "api/services/door_self_verify.py")
 _CHART_DEPTH = "app/src/utils/barsBackfill.js"
 
 

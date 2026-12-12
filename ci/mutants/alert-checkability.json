@@ -1,0 +1,231 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) An alert UCT cannot check is refused at create with the reason, on every door, and an outage is never read as an unknown symbol. UCT breadth is checked by the server alone, never on an earlier session's value. Levels passed while nobody watched are one notice per member, and the two checks together tell a member once.",
+ "mutants": [
+  {
+   "id": "ACK-1",
+   "mutant": "the price door stops asking: an alert on SPX is accepted again",
+   "file": "api/routers/watchlist_alerts.py",
+   "from": "        alert_checkability.require(body.sym, alert_checkability.PRICE)",
+   "to": "        pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_a_price_alert_nothing_can_price_is_refused_and_nothing_is_stored"
+  },
+  {
+   "id": "ACK-2",
+   "mutant": "the indicator door stops asking",
+   "file": "api/routers/indicator_alerts.py",
+   "from": "        alert_checkability.require(body.sym, alert_checkability.BARS, body.tf)",
+   "to": "        pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_an_indicator_alert_with_no_bars_ever_is_refused"
+  },
+  {
+   "id": "ACK-3",
+   "mutant": "the voice tool says \"Alert set\" whatever the answer",
+   "file": "api/services/voice_watchlist_tools.py",
+   "from": "    if not verdict.ok:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_the_notebook_door_and_the_voice_tool_refuse_too"
+  },
+  {
+   "id": "ACK-4",
+   "mutant": "an outage reads as \"no such symbol\"",
+   "file": "api/services/price_alert_evaluator.py",
+   "from": "        return None\n    if sym in rows:",
+   "to": "        return False\n    if sym in rows:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_a_price_service_failure_says_try_again"
+  },
+  {
+   "id": "ACK-5",
+   "mutant": "an answer that could not price SPY either still settles the symbol",
+   "file": "api/services/price_alert_evaluator.py",
+   "from": "    return None if sym in held_back or CONTROL_SYMBOL not in rows else False",
+   "to": "    return None if sym in held_back else False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_a_price_service_failure_says_try_again"
+  },
+  {
+   "id": "ACK-6",
+   "mutant": "a symbol the vendor held back reads as unlisted",
+   "file": "api/services/price_alert_evaluator.py",
+   "from": "    return None if sym in held_back or CONTROL_SYMBOL not in rows else False",
+   "to": "    return None if CONTROL_SYMBOL not in rows else False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_a_price_service_failure_says_try_again"
+  },
+  {
+   "id": "ACK-7",
+   "mutant": "an outage stops every stock, held bars or not",
+   "file": "api/services/alert_checkability.py",
+   "from": "        if _US_TICKER.match(s) and _held_recently(s):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_an_outage_does_not_stop_a_stock_this_server_holds_bars_for"
+  },
+  {
+   "id": "ACK-8",
+   "mutant": "a bar of any age proves a symbol trades",
+   "file": "api/services/alert_checkability.py",
+   "from": "    if not last:\n        return False\n",
+   "to": "    return bool(last)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_old_bars_are_no_evidence"
+  },
+  {
+   "id": "ACK-9",
+   "mutant": "a caret index is accepted on intraday bars nothing fetches",
+   "file": "api/services/alert_checkability.py",
+   "from": " and str(tf or \"\") in (\"D\", \"W\", \"M\"):",
+   "to": ":",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_a_caret_index_gets_daily_bars_and_only_those_alerts"
+  },
+  {
+   "id": "ACK-10",
+   "mutant": "the list marks nothing",
+   "file": "api/services/alert_checkability.py",
+   "from": "    return known.reason if known is not None and known.state == UNSUPPORTED else None",
+   "to": "    return None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_an_existing_alert_that_can_never_fire_says_so_and_is_not_touched"
+  },
+  {
+   "id": "ACK-11",
+   "mutant": "the silent sweep promises bars for SPX again",
+   "file": "api/services/indicator_alert_service.py",
+   "from": "        why = _no_bars_ever(alert)\n        if why:\n            return True, why\n        return True, (\"no bars are stored for this symbol and timeframe yet, \"\n                      \"so nothing can be computed\")\n\n    params = ev._parse_params(alert)",
+   "to": "        return True, (\"no bars are stored for this symbol and timeframe yet, \"\n                      \"so nothing can be computed\")\n\n    params = ev._parse_params(alert)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_the_silent_sweep_stops_saying_yet"
+  },
+  {
+   "id": "ACK-12",
+   "mutant": "the scheduled check skips breadth again",
+   "file": "api/services/price_alert_evaluator.py",
+   "from": "            out.update(breadth_symbols.latest_quotes(breadth))",
+   "to": "            pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_a_breadth_alert_fires_from_the_scheduled_check_alone"
+  },
+  {
+   "id": "ACK-13",
+   "mutant": "yesterday's breadth value is not marked",
+   "file": "api/services/breadth_symbols.py",
+   "from": "        if lv is None and in_session and today is not None and dvals[0][0] != today:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_yesterdays_breadth_value_never_fires_todays_alert"
+  },
+  {
+   "id": "ACK-14",
+   "mutant": "the scheduled check fires on a marked value",
+   "file": "api/services/price_alert_evaluator.py",
+   "from": "                if isinstance(info, dict) and info.get(\"stale\"):",
+   "to": "                if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_yesterdays_breadth_value_never_fires_todays_alert"
+  },
+  {
+   "id": "ACK-15",
+   "mutant": "the page check fires on a marked value",
+   "file": "api/routers/live_prices.py",
+   "from": " and not v.get(\"stale\")}",
+   "to": "}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_the_page_check_skips_yesterdays_breadth_value_too"
+  },
+  {
+   "id": "ACK-16",
+   "mutant": "a negative breadth value is dropped as an empty price",
+   "file": "api/services/price_alert_evaluator.py",
+   "from": "                    if not own and not float(price) > 0:",
+   "to": "                    if not float(price) > 0:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_a_negative_breadth_value_is_a_value_and_a_zero_stock_price_is_not"
+  },
+  {
+   "id": "ACK-17",
+   "mutant": "a zero stock price fires every \"below\" alert",
+   "file": "api/services/price_alert_evaluator.py",
+   "from": "                    if not own and not float(price) > 0:",
+   "to": "                    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_a_negative_breadth_value_is_a_value_and_a_zero_stock_price_is_not"
+  },
+  {
+   "id": "ACK-18",
+   "mutant": "the scheduled check forgets the prior closes: a burst of \"just crossed\"",
+   "file": "api/services/price_alert_evaluator.py",
+   "from": "reports=reports, prev_closes=prev)",
+   "to": "reports=reports)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_levels_passed_while_nobody_watched_are_one_notice_per_member"
+  },
+  {
+   "id": "ACK-19",
+   "mutant": "an alert set today is told as passed earlier",
+   "file": "api/services/watchlist_alert_service.py",
+   "from": "        if made.astimezone(et).date() >= datetime.fromtimestamp(now_sec, et).date():\n            return False\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_an_alert_set_today_past_its_own_level_is_told_as_one_fire"
+  },
+  {
+   "id": "ACK-20",
+   "mutant": "a crossing of today is told as an earlier one",
+   "file": "api/services/watchlist_alert_service.py",
+   "from": "    return prev_close >= level if alert[\"direction\"] == \"above\" else prev_close <= level",
+   "to": "    return True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_levels_passed_while_nobody_watched_are_one_notice_per_member"
+  },
+  {
+   "id": "ACK-21",
+   "mutant": "the alert is turned off without the compare-and-set: both checks deliver",
+   "file": "api/services/watchlist_alert_service.py",
+   "from": "        if cur.rowcount != 1:\n            return None\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_the_page_check_and_the_scheduled_check_together_tell_a_member_once"
+  },
+  {
+   "id": "ACK-22",
+   "mutant": "the notice ignores a suspended routing rule",
+   "file": "api/services/watchlist_alert_service.py",
+   "from": "    if rule is not None and rule.suspended:\n        report = {\"claimed\": True, \"channels\": {\"routing\": \"suspended\"}, \"channels_ok\": 0, \"channels_failed\": 0,",
+   "to": "    if False:\n        report = {\"claimed\": True, \"channels\": {\"routing\": \"suspended\"}, \"channels_ok\": 0, \"channels_failed\": 0,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
+   "expectRed": "test_the_notice_keeps_the_s7_receipts_and_the_members_routing_rule"
+  },
+  {
+   "id": "ACK-23",
+   "mutant": "a refused alert reads as accepted in every surface",
+   "file": "app/src/hooks/useWatchlistAlerts.js",
+   "from": "  if (!res?.ok) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run src/lib/priceAlert.test.jsx",
+   "expectRed": "a refusal is the server's own sentence"
+  },
+  {
+   "id": "ACK-24",
+   "mutant": "the Alerts widget drops the reason",
+   "file": "app/src/pages/charts/widgets/AlertsWidget.jsx",
+   "from": "    setAddRefused(refused)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/lib/priceAlert.test.jsx",
+   "expectRed": "shows the reason and keeps what was typed"
+  },
+  {
+   "id": "ACK-25",
+   "mutant": "a chart menu says \"Alert set\" without reading the answer",
+   "file": "app/src/pages/charts/widgets/ChartWidget.jsx",
+   "from": "setCtxToast(alertRefusal(r) || `Alert set",
+   "to": "setCtxToast(`Alert set",
+   "rail": "cd app && npx vitest run src/lib/priceAlert.test.jsx",
+   "expectRed": "every caller reads the answer"
+  }
+ ]
+}

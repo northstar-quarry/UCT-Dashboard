@@ -998,7 +998,90 @@ function refuse(guard, detail) {
  *  reach is `5,000 × 960 = 4,800,000` steps — BELOW both the old ceiling's
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
-export const MAX_RECURRENCE_STEPS = 12000000
+/** ⭐⭐ (2026-12-12, canary session_seasonal-006) RE-DERIVED: THE MOST A CHART CAN ASK. 12,000,000 -> 30,720,000 = the deepest
+ *  chart (32,000 bars, `barsBackfill.fullBarsFor`) × the longest warm-up the grammar admits (960), so no formula a member
+ *  saved is drawn on the first bars and refused when the older ones load. ⚰️ The old number was a TIME bound, and a step
+ *  costs at least 3.5 times less since (`directStep`, one value carried instead of a list; measured on 30,000 five-minute
+ *  SPY bars: 48-158 ns a step became 13-23), so the worst case is no dearer than the old one was: ~0.7 s, ~2.7 s at a
+ *  quarter of the speed. Anything past the old number is the worker's, never the page's (`hostLaneAsync.js::
+ *  hostLaneRunsOffThread`, railed in `accumMergedWindows.test.js`). ⛔ Still a bound: one bar deeper at the longest warm-up refuses by name. */
+export const MAX_RECURRENCE_STEPS = 32000 * 960
+/** (2026-12-12) …BUT COUPLED VALUES KEEP THE OLD NUMBER (`accum2` … `accum4`, `runMultiState`): a step of theirs costs about ten
+ *  times one value's (~210 ns against ~13; three of them at the new ceiling, 6-7 s each on 32,000 bars, and four times that on a
+ *  slow machine, on every new bar), and the server's 5,000 bars could reach it too. What was refused still is. */
+export const MAX_COUPLED_RECURRENCE_STEPS = 12000000
+/** ⭐⭐⭐ (2026-12-12, lane G's count: opening ranges and session totals drew nothing, or drew after 16 s) THE BARS WHERE A STEP READS NO
+ *  RUNNING VALUE: 1 where the branch this bar takes holds none (a day's first bar, a session that starts again), 0 where it
+ *  does. From such a bar on, every window that holds it is ONE trajectory whatever it was seeded with, so a bar whose window
+ *  holds one is the bar before it and ONE step: the same number, to the bit, as walking the window.
+ *  `updates`: the step's update trees (all must read nothing for the bar to count); `columnOf` answers a subtree that reads no
+ *  running value as a column; `pick` is the very ternary a step uses (`na` picks neither arm, and the answer holds no
+ *  running value either). Returns `last[i]`, the newest such bar at or before i (-1: none), or null when there is never one. */
+function freshBarsOf(updates, { reads, columnOf, pick, length }) {
+  const marksOf = (x) => {                     // true: on every bar; null: on none this can tell; else one mark a bar
+    if (!reads(x)) return true
+    // any other pointwise step (`(restart ? 0 : self) + volume`) holds no running value on the bars where no part of it does
+    if (!x || (x.type !== 'op' && x.type !== 'call') || !Array.isArray(x.args) || !x.args.length) return null
+    if (x.type === 'call' || x.name !== '?:' || x.args.length !== 3 || reads(x.args[0])) {
+      const parts = []
+      for (const a of x.args) { const m = marksOf(a); if (m === null) return null; if (m !== true) parts.push(m) }
+      if (!parts.length) return null
+      const all = new Float64Array(length)
+      for (let j = 0; j < length; j++) all[j] = parts.every((m) => m[j] === 1) ? 1 : 0
+      return all
+    }
+    const a = marksOf(x.args[1])
+    const b = marksOf(x.args[2])
+    if (a === null && b === null) return null
+    const test = columnOf(x.args[0])
+    if (!test) return null
+    const at = (m, j) => (m === true ? 1 : m === null ? 0 : m[j])
+    const out = new Float64Array(length)
+    for (let j = 0; j < length; j++) {
+      const arm = pick(test[j], 1, 2)
+      out[j] = arm === 1 ? at(a, j) : arm === 2 ? at(b, j) : 1
+    }
+    return out
+  }
+  const marks = updates.map(marksOf)
+  if (marks.some((m) => m === null)) return null
+  const last = new Float64Array(length)
+  let newest = -1
+  for (let j = 0; j < length; j++) {
+    if (marks.every((m) => m === true || m[j] === 1)) newest = j
+    last[j] = newest
+  }
+  return newest < 0 ? null : last
+}
+
+/** (2026-12-12) The evaluation's store of `runRecurrence`'s special windows (bars, then the update's tree): the pass's own memo
+ *  holds it, so it lives exactly as long as that does; an evaluation handed none keeps one for itself. */
+const SWITCHED_KEPT_KEY = 'switched-windows'
+function withSwitchedKept(opts) {
+  if (opts && opts.switchedKept instanceof Map) return opts
+  const shared = opts && opts.crossMemo instanceof Map ? opts.crossMemo : null
+  let kept = shared ? shared.get(SWITCHED_KEPT_KEY) : null
+  if (!(kept instanceof Map)) { kept = new Map(); if (shared) shared.set(SWITCHED_KEPT_KEY, kept) }
+  return { ...(opts || {}), switchedKept: kept }
+}
+/** One input as another, by content: a column bar by bar (`NaN` is `NaN`, and -0 is not 0), anything else itself. */
+function sameColumn(a, b) {
+  if (a === b) return true
+  if (!(a instanceof Float64Array) || !(b instanceof Float64Array)) return Object.is(a, b)
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false
+  return true
+}
+
+/** Which arm of `event ? a : b` starts a running value afresh (1 or 2), or null: the test reads no running value, and exactly
+ *  one arm does not either. `reads(node)` says whether a subtree reads it. */
+export function resettingArm(body, reads) {
+  if (!body || body.type !== 'op' || body.name !== '?:' || !Array.isArray(body.args) || body.args.length !== 3) return null
+  const [test, a, b] = body.args
+  if (reads(test) || reads(a) === reads(b)) return null
+  return reads(a) ? 2 : 1
+}
+
 /** (2026-12-12) How many windows of a running value past that ceiling in the WORST case are walked before the rest is priced
  *  from them (`runRecurrence`): enough to tell a value whose windows merge from one whose never do, at most 128 × 960 steps. */
 const STEP_SAMPLE = 128
@@ -3368,6 +3451,29 @@ function cumSinceCol(series, condition) {
   return out
 }
 
+/** ⭐⭐ (2026-12-12, canary session_seasonal-020) — `cummaxSince(source, condition)` / `cumminSince(source, condition)`:
+ *  the highest / lowest `source` from the most recent bar where `condition` was true (that bar included), starting fresh
+ *  on every such bar: "the year's high so far", "the lowest close since the gap". NO WINDOW, and an ordinary column, so
+ *  one can stand inside another (a year's worst drawdown is `cumminSince(close / cummaxSince(close, newyear) - 1,
+ *  newyear)`, which a windowed `accum` could neither reach back to nor nest). `cumSince`'s rules, word for word: `na`
+ *  before the first true bar; an `na` condition is not a restart; an `na` source draws nothing and the extreme is held.
+ *  Tagged `anchor_dependent` with it. Python twin: `ast_interpret._cum_extreme_since_col`. */
+export function cumExtremeSinceCol(series, condition, higher) {
+  const out = nan(series.length)
+  let anchored = false
+  let held = NaN
+  for (let i = 0; i < series.length; i++) {
+    const c = condition[i]
+    if (Number.isFinite(c) && c !== 0) { anchored = true; held = NaN }
+    if (!anchored) continue                // before the first anchor: no extreme
+    const v = series[i]
+    if (!Number.isFinite(v)) continue      // out[i] stays NaN AND the anchored extreme is held
+    if (Number.isNaN(held) || (higher ? v > held : v < held)) held = v
+    out[i] = held
+  }
+  return out
+}
+
 export const FINITE_WINDOW = Object.freeze({
   sma: { reduce: windowMean, span: (n) => n, na: NA.SKIP },
   wma: { reduce: windowWeightedMean, span: (n) => n, na: NA.FFILL },
@@ -4182,6 +4288,8 @@ export const FN = Object.freeze({
   cummax: (series) => cumExtremeCol(series, true),
   cummin: (series) => cumExtremeCol(series, false),
   cumSince: (series, condition) => cumSinceCol(series, condition),
+  cummaxSince: (series, condition) => cumExtremeSinceCol(series, condition, true),
+  cumminSince: (series, condition) => cumExtremeSinceCol(series, condition, false),
   wma: windowFn('wma'),
   // ⭐ HULL — `wma` THREE TIMES, and the two derived windows are computed HERE so
   // the manifest carries one period and the member writes one number. Alan Hull's
@@ -6195,8 +6303,9 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
       placed = p && p.length === n ? Float64Array.from(p, (v) => (typeof v === 'number' ? v : NaN)) : null
     }
     columns[name] = placed || nan(n)
-    // what the child's own masks named on the daily bars is the member's reason too
-    if (clockSink) for (const [code, sentence] of childClock) if (!clockSink.has(code)) clockSink.set(code, sentence)
+    // what the child's own masks named on the daily bars is the member's reason too, (2026-12-12) where a bar of THIS chart
+    // has no value for it: a year-to-date total blank in its daily history's first months was told withheld on bars it draws
+    if (clockSink && columns[name].some((v) => !Number.isFinite(v))) for (const [code, sentence] of childClock) if (!clockSink.has(code)) clockSink.set(code, sentence)
   }
   const out = interpret(leafTree, bars, inputs, budget, scalars,
     { ...(opts || {}), [DAILY_READ_COLUMNS]: { bars: Array.isArray(bars) ? bars : [], columns } })
@@ -6226,6 +6335,7 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
 export function interpret(ast, bars, inputs, budget, scalars, opts) {
   if (!_constantFastPathOff && ast && ast.type === 'num' && typeof ast.value === 'number' && Number.isFinite(ast.value)
     && Array.isArray(bars) && noOwnKeys(inputs)) return toColumn(ast.value, bars.length)
+  if (readsSwitchedState(ast)) opts = withSwitchedKept(opts)
   // ⭐⭐ U-DAILY — a tree that reads a daily value is evaluated by the one function that places it (see above)
   if (treeReadsDaily(ast)) return interpretDailyReads(ast, bars, inputs, budget, scalars, opts)
   // ⭐ C36 — a tree whose `time(<timeframe>)` / `time_close(<timeframe>)` cannot
@@ -6873,6 +6983,8 @@ export const RCI_LEFT_EDGE = 'rci:left-edge'
  *  spelling: the chart-clock channel names it, the per-bar channel carries its bars (`PER_BAR_CLOCK_CODES`), the
  *  runtime lane declines a column it blanks whole by it. Python twin `ast_interpret.VWAP_BEFORE_FIRST_ANCHOR`. */
 export const VWAP_BEFORE_FIRST_ANCHOR = 'vwap:before-first-anchor'
+/** The bars before a carried `var` is known here, the rest drawn (`varOriginMask`; every bar: `var-origin:window`). */
+const VAR_ORIGIN_BARS = 'var-origin:bars'
 /** ⭐⭐ ENGINE 56 — the two per-bar withholding codes this engine adds, ONE spelling each:
  *  the chart-clock channel names them (`CHART_CLOCK_WITHHELD`), the runtime lane refuses by
  *  the same string, and the member door shows it. */
@@ -8222,7 +8334,10 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
     }
   }
   if (!any) return null
-  nameChartClock(opts, [mask.every((m) => m === 1) ? 'var-origin:window' : 'var-origin:bars'], opts.tf)
+  const whole = mask.every((m) => m === 1)
+  nameChartClock(opts, [whole ? 'var-origin:window' : VAR_ORIGIN_BARS], opts.tf)
+  // (2026-12-12) its bars in the per-bar channel: a `var` an event resets is blank until the first reset here and exact after
+  if (!whole) sinkPerBar(opts, VAR_ORIGIN_BARS, mask)
   return mask
 }
 
@@ -8360,13 +8475,27 @@ const BUILTIN_WITNESS_CODES = Object.freeze({
 
 /** ⭐⭐ e95 (unit 2) — THE FIRST BAR AN ANCHORED SUM RESETS ON: the first bar whose anchor is finite and not 0, the
  *  kernel's own reset test (`vwapAnchorAccumulate`), or `n` when it never fires. */
-function firstAnchorBar(anchor, n) {
-  for (let i = 0; i < n; i++) if (Number.isFinite(anchor[i]) && anchor[i] !== 0) return i
+function firstAnchorBar(anchor, n, from = 0) {
+  for (let i = from; i < n; i++) if (Number.isFinite(anchor[i]) && anchor[i] !== 0) return i
   return n
 }
 /** Table functions that carry state with no end (a value read once moves every later answer):
  *  a withheld bar under one withholds every later bar, whatever the declared lookback. */
 const WITNESS_CARRIED_CALLS = new Set(['ema', 'rma', 'rsi', 'atr', 'atrPine', 'adx', 'plusDI', 'minusDI', 'macd'])
+/** ⭐⭐ (2026-12-12) The values counted from the last time an event happened (`cumSince`, and its highest / lowest twins). */
+const SINCE_CALLS = new Set(ANCHOR_RESET_CALLS.filter((name) => /Since$/.test(name)))
+const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** Why a "since" value is blank, in the member's words: `day` is the ISO date it first counts from on this chart, null when
+ *  its event does not happen on the loaded bars at all. */
+function sinceWaitSentence(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(day || ''))
+  return m
+    ? 'A value here counts from the last time its event happened. On this chart that first happens on '
+      + `${MONTH_WORDS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}, so nothing is drawn before then.`
+    : "A value here counts from the last time its event happened, and that hasn't happened on the bars this chart has "
+      + 'loaded, so there is nothing to draw. A chart that goes back further, such as a daily one, can show it.'
+}
+
 /** ⭐⭐ ENGINE 57 — THE BARS WHERE A PINE `ta.stoch` OR A `ta.rci` READS A WINDOW NO CAPTURE
  *  PINS, as a 0/1 column (1 = withheld), or null when no bar is.
  *
@@ -8384,6 +8513,11 @@ const WITNESS_CARRIED_CALLS = new Set(['ema', 'rma', 'rsi', 'atr', 'atrPine', 'a
  *  good (`ta.valuewhen`, `ta.cum`, a recurrence: re-review R1); under a DECAYING smoother it never
  *  does (review N1): past the reach that smoother is where it is over any source that starts on this
  *  chart, and is served the same.
+ *  ⭐⭐ (2026-12-12, canary session_seasonal-020) BARS BEFORE A FIRST KNOWN ANCHOR UNDER ANOTHER ANCHORED CALL'S SOURCE
+ *  (a year's worst drawdown: `cumminSince(close / cummaxSince(close, newyear) - 1, newyear)`) end at that call's OWN
+ *  next known reset, where it starts fresh, never carried for good: its memory ends there (`ANCHOR_RESET_CALLS`). The
+ *  reset must stand where its source is known again (`resetClears`). ⛔ Through its condition, or under any other call
+ *  that keeps a past bar's value for good, the gap is carried forever, as before.
  *  A site inside a read of other bars (`tf`, `tf_live`, `sym`, `ltf`) is not walked here: those
  *  nodes evaluate their child through `interpret` on their own bars, so this mask runs THERE, on the
  *  bars the site reads, and names its code in the same channel (review F5). A site that reads a
@@ -8397,19 +8531,25 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   // `unbounded`: under any call that carries state (a flat-window flag reaches every later bar);
   // `forever`: under one whose value a past bar sets for good (`valuewhenOccurrence`, `cum`, any
   // `series`-lookback call, a recurrence), where a left-edge flag reaches every later bar too
-  const stack = [[tree, false, false, false]]
+  // `hard`: `forever` for some reason other than standing in an anchored call's source; `resets`: those calls, outermost
+  // first, each with the source argument it was reached through
+  const stack = [[tree, false, false, false, false, []]]
   const seen = new Set()
   while (stack.length) {
-    const [node, nested, unbounded, forever] = stack.pop()
+    const [node, nested, unbounded, forever, hard, resets] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
-    if (node.type === 'call' && own(BUILTIN_WITNESS_CODES, node.name)) found.push({ node, nested, unbounded, forever })
+    if (node.type === 'call' && own(BUILTIN_WITNESS_CODES, node.name)) found.push({ node, nested, unbounded, forever, hard, resets })
     const into = nested || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === LTF
     const spec = node.type === 'call' && own(TABLE.functions, node.name) ? TABLE.functions[node.name] : null
     const keeps = !!(spec && (spec.lookback === SERIES_LOOKBACK || isStatefulCall(node)))
       && !WITNESS_CARRIED_CALLS.has(node.name)
     const open = unbounded || keeps || !!(spec && WITNESS_CARRIED_CALLS.has(node.name))
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open, forever || keeps])
+    const resetting = node.type === 'call' && ANCHOR_RESET_CALLS.includes(node.name)
+    if (Array.isArray(node.args)) node.args.forEach((a, k) => {
+      const source = resetting && k !== 1          // argument 1 is the condition (`cumSince(source, condition)`)
+      stack.push([a, into, open, forever || keeps, hard || (keeps && !source), source ? [...resets, { call: node, source: a }] : resets])
+    })
   }
   if (!found.length) return null
   const mask = new Float64Array(n)
@@ -8420,8 +8560,12 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars, for the per-bar channel (`sinkPerBar`)
   let vwapBars = null
-  for (const { node, nested, unbounded, forever } of found) {
+  let sinceFrom = null      // the first bar every "since" value here has counted from, or null when none waits
+  let otherAnchored = false // an anchored VWAP waits here too, or a read whose reason is not the wait: the table's sentence stands
+  for (const { node, nested, unbounded, forever, hard, resets } of found) {
     const args = node.args || []
+    let carried = forever
+    let outermost = node
     // ⭐⭐ e95 (unit 2) — AN ANCHORED VWAP, OFF THE LISTING: unknown before the first bar its anchor fires on this
     // chart (TradingView carries a total from an earlier anchor there), exact from it on (`ANCHOR_RESET_CALLS`).
     // ⛔ Fails closed where this pass cannot read the anchor on the chart's own bars — under another series' request
@@ -8437,8 +8581,18 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       // the chart's first bar (the built-in's `na(src[1])` restart, true on this chart's bar 0 and false on
       // TradingView's) or any other withheld read is NO KNOWN RESET, and the bars until the first known one are withheld
       const known = (tree) => toColumn(interpret(tree, bars, inputs, budget, scalars, { ...inner, withheldBarsSink: undefined }), n)
-      const first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n)
+      let first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n)
+      if (first < n && !hard && resets.length) {
+        // `resetClears`: innermost call outwards, the first known reset at or after the bar its source is known from
+        for (const { call, source } of [...resets].reverse()) {
+          first = firstAnchorBar(known(call.args[1]), n, first + Math.max(0, maxLookback(source) - maxLookback(outermost)))
+          outermost = call
+        }
+        carried = false
+      }
       codeAt = (i) => (i < first ? VWAP_BEFORE_FIRST_ANCHOR : null)
+      if (first > 0 && SINCE_CALLS.has(node.name) && !nested && !readsRecurrenceBinding(node)) sinceFrom = Math.max(sinceFrom ?? 0, first)
+      else if (first > 0) otherAnchored = true
       if (!vwapBars) vwapBars = new Float64Array(n)
     } else {
       // ⛔ never reached: a window over a recurrence's own value is refused by the interpreter
@@ -8456,7 +8610,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
         codeAt = (i) => (flags[i] === 1 ? STOCH_FLAT_WINDOW : edge[i] === 1 ? STOCH_LEFT_EDGE : null)
       }
     }
-    const reach = Math.max(0, rootReach - maxLookback(node))
+    const reach = Math.max(0, rootReach - maxLookback(outermost))
     // ⛔ ONLY A FLAT-WINDOW FLAG IS CARRIED FOREVER BY A SMOOTHER THAT CARRIES STATE (review F4).
     // A LEFT-EDGE flag under a DECAYING smoother (`WITNESS_CARRIED_CALLS`: `ta.ema`, `ta.rma`, …)
     // reaches what the tree's own lookback reaches and no further (review N1): past it, the smoother
@@ -8476,7 +8630,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       if (code === STOCH_FLAT_WINDOW) lastFlat = unbounded && lastFlat !== -Infinity ? lastFlat : i
       else if (code) lastEdge = i
       const flatHeld = lastFlat !== -Infinity && (unbounded || i - lastFlat <= reach)
-      const edgeHeld = lastEdge !== -Infinity && (forever || i - lastEdge <= reach)
+      const edgeHeld = lastEdge !== -Infinity && (carried || i - lastEdge <= reach)
       if (flatHeld || edgeHeld) {
         mask[i] = 1; any = true
         if (isVwap) vwapBars[i] = 1
@@ -8485,6 +8639,10 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   }
   if (!any) return null
   nameChartClock(opts, [...codes].sort(), opts && opts.tf)
+  // ⭐⭐ (2026-12-12) …in the words of what is drawn: a "since" value is not a VWAP, and its member is owed what it waits for
+  if (sinceFrom !== null && !otherAnchored && opts && opts.chartClockSink && typeof opts.chartClockSink.set === 'function') {
+    opts.chartClockSink.set(VWAP_BEFORE_FIRST_ANCHOR, sinceWaitSentence(sinceFrom < n ? barDays(bars)[sinceFrom] : null))
+  }
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars in the per-bar channel (`PER_BAR_CLOCK_CODES`): the headless lane
   // computes the script and the vendor harness grades them "not compared"
   if (vwapBars && vwapBars.some((v) => v === 1)) sinkPerBar(opts, VWAP_BEFORE_FIRST_ANCHOR, vwapBars)
@@ -9579,14 +9737,16 @@ const witnessOpts = (opts) => ({ ...(opts || {}), crossMemo: undefined, probeBas
  *  and a bar where they are not BIT-EQUAL (`listingSame`, `NaN` equal to `NaN`; no tolerance: a tolerance would be a
  *  new number) is withheld beside the walk's own bars, by the walk's code. A value that never forgets (`cum`) is
  *  withheld from the first unknown bar on, now proved per bar instead of assumed.
- *  ⚠️ BOUNDED: start B costs about what start A did, so over `MAX_RECURRENCE_STEPS` (`twoStartSteps`: the tree's
- *  nodes and its recurrences' warm-ups, per bar) it is not run and a running value is withheld from its first unknown
- *  bar on (`walk.carryForward`), never drawn. A running value's argument that reads its own binding (a recurrence's
- *  body) has no column outside it and is not started later; its sites are. Python twin:
+ *  ⭐⭐ NOT PRICED IN ADVANCE (2026-12-12): start B costs what start A did, which was paid to draw the value at all, and each of
+ *  its recurrences has its own ceiling (`MAX_RECURRENCE_STEPS`, counted as walked), which refuses by name as it would in A.
+ *  ⚰️ It was priced as nodes + warm-ups, per bar, against that ceiling, before B was run: an opening-range script of a few
+ *  `var`s passes 12,000,000 at ~8,000 bars though its values start again every morning, and EVERY bar of it was withheld on a
+ *  5-minute chart with its history loaded, where 5,000 bars of the same chart drew. A running value's argument that reads its
+ *  own binding (a recurrence's body) has no column outside it and is not started later; its sites are. Python twin:
  *  `ast_interpret._walk_two_starts`. */
-let _twoStartCeiling = MAX_RECURRENCE_STEPS
-/** Tests: the ceiling `walkTwoStarts` compares against (null restores `MAX_RECURRENCE_STEPS`). */
-export function __twoStartCeilingForTests(steps) { _twoStartCeiling = steps === null ? MAX_RECURRENCE_STEPS : steps }
+let _twoStartCeiling = Infinity
+/** Tests: a bound on `twoStartSteps` past which B is not run at all (null: none, the shipped rule). */
+export function __twoStartCeilingForTests(steps) { _twoStartCeiling = steps === null ? Infinity : steps }
 /** The work of one more evaluation of `tree` over `n` bars: each node once, and each recurrence's warm-up per bar. */
 export function twoStartSteps(tree, n) {
   let work = 0
@@ -9694,7 +9854,9 @@ export const HISTORY_BEFORE_CHART_CODE = 'history:before-chart'
 export const PER_BAR_CLOCK_CODES = Object.freeze([HISTORY_BEFORE_CHART_CODE, 'bar-index:early-bars', 'bar-index:first-bar',
   'running-total:early-bars', WINDOW_EXTREME_LEFT_EDGE, TF_MERGE_NEWEST_CODE,
   // ⭐⭐ e95 (unit 2) — an anchored VWAP's bars before the first anchor inside the loaded history (`builtinWitnessMask`)
-  VWAP_BEFORE_FIRST_ANCHOR])
+  VWAP_BEFORE_FIRST_ANCHOR,
+  // ⭐⭐ (2026-12-12) a `var`'s bars before its first reset inside the loaded history (`varOriginMask`)
+  VAR_ORIGIN_BARS])
 /** OR a code's bars into the plot's per-bar channel, when the caller hands one. */
 function sinkPerBar(opts, code, bars0) {
   const sink = opts && opts.withheldBarsSink
@@ -11435,12 +11597,20 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     const worstIsOver = length * warmup > MAX_RECURRENCE_STEPS
     let walked = 0
     let windows = 0
+    let lastFresh = null
+    const walkedBars = () => {
+      if (lastFresh === null) return length
+      let k = 0
+      for (let i = warmup; i < length; i++) if (!(lastFresh[i] > i - warmup)) k += 1
+      return k
+    }
     const priceWindow = () => {
       windows += 1
       if (walked > MAX_RECURRENCE_STEPS
         // (asked before window STEP_SAMPLE + 1, so `walked` is exactly STEP_SAMPLE whole windows: one that never merges is
         // priced `bars × warmup`, the very product this ceiling always refused)
-        || (worstIsOver && windows === STEP_SAMPLE + 1 && (walked / STEP_SAMPLE) * length > MAX_RECURRENCE_STEPS)) tooManySteps()
+        // …over the bars that are walked at all (`freshBarsOf`: a bar whose window holds a restart is one step)
+        || (worstIsOver && windows === STEP_SAMPLE + 1 && (walked / STEP_SAMPLE) * walkedBars() > MAX_RECURRENCE_STEPS)) tooManySteps()
     }
 
     const isBind = (x) => !!x && typeof x === 'object' && x.type === 'series' && x.name === bind
@@ -11746,6 +11916,62 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       }
       return walk(x, false)
     }
+    // ⭐⭐ (2026-12-12) `stepListing(body, j, history)` with no bar-0 `read`, compiled once like `compile`: the same rules (an
+    // unknown operand, the `'held'` latch, a Pine `bool` test that is never `na`), without a map and a tree walk per bar.
+    let listingTurn = 0
+    let listingRoot = null
+    const listingFns = new Map()
+    const compileListing = (n) => {
+      const k = sk(n)
+      if (listingFns.has(k)) return listingFns.get(k)
+      let fn
+      if (columns.has(k)) {
+        const c = columns.get(k)
+        fn = isColumn(c) ? (j) => c[j] : () => c
+      } else if (isBind(n)) fn = (_j, h) => h[0]
+      else if (n.type === 'offset' && isBind(n.args[0])) fn = (_j, h) => h[n.value]
+      else {
+        const kids = n.args.map(compileListing)
+        const isOp = n.type === 'op'
+        let raw
+        if (isOp && n.name === '?:' && kids.length === 3) {
+          const [test, yes, no] = kids
+          const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+          const neverNa = neverNaBool(n.args[0])
+          raw = (j, h) => {
+            let t = test(j, h)
+            if (neverNa && t !== t) t = pineBoolAt(n.args[0], j)
+            if (t === LISTING_UNKNOWN) return LISTING_UNKNOWN
+            if (heldLatch && t !== t) return no(j, h)
+            const arm = pick(t, 1, 2)
+            return arm === 1 ? yes(j, h) : arm === 2 ? no(j, h) : arm
+          }
+        } else {
+          const size = kids.length
+          const held = new Array(size)
+          const plain = directStep(n, kids.map((_f, i) => () => held[i]), isOp, isOp ? null : POINTWISE[n.name])
+            || (() => (isOp ? applyOpStep(n, held.slice()) : POINTWISE[n.name](...held)))
+          raw = (j, h) => {
+            const values = new Array(size)
+            for (let i = 0; i < size; i += 1) values[i] = kids[i](j, h)
+            for (let i = 0; i < size; i += 1) { if (values[i] === LISTING_UNKNOWN) return LISTING_UNKNOWN; held[i] = values[i] }
+            return plain()
+          }
+        }
+        if ((refs.get(k) || 0) > 1) {
+          let at = -1
+          let last
+          fn = (j, h) => { if (at !== listingTurn) { last = raw(j, h); at = listingTurn } return last }
+        } else fn = raw
+      }
+      listingFns.set(k, fn)
+      return fn
+    }
+    const stepFromHistory = (j, history) => {
+      if (listingRoot === null) listingRoot = compileListing(body)
+      listingTurn += 1
+      return listingRoot(j, history)
+    }
     // ⭐ C12s — a switched mark carries the REAL seed for the listing pass; the
     // bounded window never reads it (its window starts from an unknown state).
     const switchedReal = switchedSeedOf(node.args[rec.seed])
@@ -11761,6 +11987,48 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // (`objectColumns.js::unknownMask`). No member-facing lane passes it: the
     // prefix is still `NaN` everywhere a value is shown.
     if (opts && typeof opts.prefixProbe === 'number') out.fill(opts.prefixProbe, 0, Math.min(warmup, length))
+    // ⭐⭐ (2026-12-12) ONE STEP, COMPILED ONCE, for the two special windows below: each walked the body's tree with a fresh map on
+    // every bar (a session VWAP's three sums: 12 s over 30,000 5-minute bars). One path is taken, as Pine takes it. `stepLost`
+    // says the path met something with no plain answer: a test that is NaN, or the running value where none is known
+    // (`known` false); what that means is each window's own rule. `columnFn(node)` answers a column's value at a bar.
+    let stepLost = false
+    const compileStep = (columnFn) => {
+      const fns = new Map()
+      const state = [NaN]
+      let held = true
+      const of = (n) => {
+        const k = sk(n)
+        if (fns.has(k)) return fns.get(k)
+        let fn
+        if (columns.has(k)) fn = columnFn(n)
+        else if (isBind(n)) fn = (_j, h) => { if (!held) stepLost = true; return h[0] }
+        else {
+          const kids = n.args.map(of)
+          const isOp = n.type === 'op'
+          if (isOp && n.name === '?:' && kids.length === 3) {
+            const [test, yes, no] = kids
+            fn = (j, h) => {
+              const t = test(j, h)
+              if (t !== t) { stepLost = true; return NaN }
+              return t !== 0 ? yes(j, h) : no(j, h)
+            }
+          } else {
+            fn = directStep(n, kids, isOp, isOp ? null : POINTWISE[n.name])
+              || ((j, h) => { const values = kids.map((f) => f(j, h)); return isOp ? applyOpStep(n, values) : POINTWISE[n.name](...values) })
+          }
+        }
+        fns.set(k, fn)
+        return fn
+      }
+      let root = null
+      return (j, v, known) => {
+        if (root === null) root = of(body)
+        stepLost = false
+        held = known
+        state[0] = v
+        return root(j, state)
+      }
+    }
     /** ⭐ C12s — the SWITCHED window, all bars in one pass. See
      *  `switchedVarSeed` for the rule. One forward pass is enough, and it is
      *  exact rather than an approximation of the per-bar window: with one lag,
@@ -11776,29 +12044,30 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
           `— a switched ${node.name}(…) reads \`${bind}[${maxSelfLag}]\`; the reset rule `
           + 'is proved for a body that reads only its previous value')
       }
-      const fill = opts && typeof opts.prefixProbe === 'number' ? opts.prefixProbe : NaN
       const col = nan(length)
-      const unknownState = [LISTING_UNKNOWN]
+      const unknownAt = new Float64Array(length)
+      // `stepListing(body, j, [state], null, true)`, compiled: unknown where the path taken meets a NaN test or an unknown state
+      const raw = compileStep((n) => { const c = columns.get(sk(n)); return isColumn(c) ? (j) => c[j] : () => c })
       let state = LISTING_UNKNOWN
       let lastForget = -Infinity
       let withheld = 0
       for (let j = 0; j < length; j++) {
-        const forgot = stepListing(body, j, unknownState, null, true)
+        const forgot = raw(j, NaN, false)
         let v
-        if (forgot !== LISTING_UNKNOWN) {
+        if (!stepLost) {
           lastForget = j
           v = forgot
         } else if (state === LISTING_UNKNOWN) {
           v = LISTING_UNKNOWN
         } else {
-          v = stepListing(body, j, [state], null, true)
+          v = raw(j, state, true)
+          if (stepLost) v = LISTING_UNKNOWN
         }
         state = v
         if (v !== LISTING_UNKNOWN && lastForget > j - warmup) col[j] = v
-        else { col[j] = fill; withheld += 1 }
+        else { unknownAt[j] = 1; withheld += 1 }
       }
-      if (stepRecord) stepRecord.switched = { withheld }
-      return col
+      return { col, unknownAt, record: { withheld } }
     }
     /** ⭐ H1 — does a TEST in this body read the running value? (`up := close[1] >
      *  up1 ? max(up, up1) : up`). Only such a body takes the range window below;
@@ -11821,10 +12090,6 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
      *  go both ways is answered per side, each with the state narrowed by the
      *  test (`refine`), and the two answers joined. One evaluation per node per
      *  state per step. */
-    const columnAt = (x, j) => {
-      const c = columns.get(sk(x))
-      return isColumn(c) ? c[j] : c
-    }
     /** A SERIES bar this engine holds as `NaN` is "not computable here" — `close[1]`
      *  on the first bar fetched, an indicator's warm-up — and behind the curtain the
      *  bar Pine read there was a real number. So the range window reads it as
@@ -11847,18 +12112,30 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     /** The states for which `cond` answers `branch`, as narrow as this can say
      *  soundly; `null` when no state does. Anything it does not recognise keeps
      *  the state whole — wider, never wrong. */
+    const refineFns = new Map()
     const refine = (cond, branch, st, j) => {
-      if (st === null || !cond || cond.type !== 'op' || !Array.isArray(cond.args)) return st
-      if (cond.name === '!' && cond.args.length === 1) return refine(cond.args[0], !branch, st, j)
-      if ((cond.name === '&&' && branch) || (cond.name === '||' && !branch)) {
-        let s = st
-        for (const a of cond.args) {
-          s = refine(a, branch, s, j)
-          if (s === null) return null
-        }
-        return s
+      let f = refineFns.get(cond)
+      if (f === undefined) { f = narrowerOf(cond); refineFns.set(cond, f) }
+      return f(branch, st, j)
+    }
+    const narrowerOf = (cond) => {
+      const whole = (_branch, st) => st
+      if (!cond || cond.type !== 'op' || !Array.isArray(cond.args)) return whole
+      if (cond.name === '!' && cond.args.length === 1) {
+        const f = narrowerOf(cond.args[0])
+        return (branch, st, j) => (st === null ? st : f(!branch, st, j))
       }
-      if (!RANGE_ORDER.has(cond.name) || cond.args.length !== 2) return st
+      if (cond.name === '&&' || cond.name === '||') {
+        const parts = cond.args.map(narrowerOf)
+        const narrows = cond.name === '&&'             // the branch both sides must answer alike
+        return (branch, st, j) => {
+          if (st === null || branch !== narrows) return st
+          let s = st
+          for (const f of parts) { s = f(branch, s, j); if (s === null) return null }
+          return s
+        }
+      }
+      if (!RANGE_ORDER.has(cond.name) || cond.args.length !== 2) return whole
       let op = cond.name
       let ref = stateReadOf(cond.args[0])
       let other = cond.args[1]
@@ -11867,61 +12144,103 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         other = cond.args[0]
         op = RANGE_FLIP[op]
       }
-      if (!ref || reads(other)) return st
-      const c = columnAt(other, j)
-      if (typeof c !== 'number' || c !== c) return st
-      const S = asRange(st)
-      // `s OP c` holds below `c` for `<`/`<=` and above it for `>`/`>=`
-      // ⭐ engine 78 (#1858): under the Pine compare a branch reaches up to `compareSlack` past `c`
-      // (`s > c` is FALSE for `s` within the epsilon above `c`), so the bound is widened by it: wider is
-      // sound, narrower would drop a state the run can be in. IEEE's slack is 0, as before.
-      const { lo, hi } = compareNarrow(op, branch, S.lo, S.hi, c, binary)
-      let na = false
-      if (S.na) {
-        // `na` compares as 0 (`cmp`); inside `nz(self, k)` it reads as `k` — and a
-        // `k` this engine cannot compute could answer either way, so `na` stays
-        const k = ref.nzDefault ? columnAt(ref.nzDefault, j) : NaN
-        na = k !== k ? (ref.nzDefault ? true : !branch) : ((binary[op](k, c) !== 0) === branch)
+      if (!ref || reads(other)) return whole
+      const at = (x) => { const c = columns.get(sk(x)); return isColumn(c) ? (j) => c[j] : () => c }
+      const bound = at(other)
+      const nzDefault = ref.nzDefault ? at(ref.nzDefault) : null
+      return (branch, st, j) => {
+        if (st === null) return st
+        const c = bound(j)
+        if (typeof c !== 'number' || c !== c) return st
+        const S = asRange(st)
+        // `s OP c` holds below `c` for `<`/`<=` and above it for `>`/`>=`
+        // ⭐ engine 78 (#1858): under the Pine compare a branch reaches up to `compareSlack` past `c`
+        // (`s > c` is FALSE for `s` within the epsilon above `c`), so the bound is widened by it: wider is
+        // sound, narrower would drop a state the run can be in. IEEE's slack is 0, as before.
+        const { lo, hi } = compareNarrow(op, branch, S.lo, S.hi, c, binary)
+        let na = false
+        if (S.na) {
+          // `na` compares as 0 (`cmp`); inside `nz(self, k)` it reads as `k` — and a
+          // `k` this engine cannot compute could answer either way, so `na` stays
+          const k = nzDefault ? nzDefault(j) : NaN
+          na = k !== k ? (nzDefault ? true : !branch) : ((binary[op](k, c) !== 0) === branch)
+        }
+        return rangeNorm(lo, hi, na)
       }
-      return rangeNorm(lo, hi, na)
     }
-    const stepRange = (j, state) => {
-      // a node reached by more than one parent is answered once per state (the
-      // spine is a DAG — C12r); every other node is walked once anyway
-      let memo = null
-      const walk = (n, st) => {
-        const k = sk(n)
-        if (columns.has(k)) return operandAt(n, j)
-        if (isBind(n)) return st
-        const shared = (refs.get(k) || 0) > 1
-        let byState = shared && memo ? memo.get(k) : undefined
-        if (byState && byState.has(st)) return byState.get(st)
-        let v
-        if (n.type === 'op' && n.name === '?:' && n.args.length === 3) {
-          const t = rangeTruth(walk(n.args[0], st))
-          if (t.nan) v = RANGE_TOP
-          else if (!t.zero) v = walk(n.args[1], st)
-          else if (!t.nonzero) v = walk(n.args[2], st)
-          else {
+    // ⭐⭐ (2026-12-12) COMPILED ONCE, like every other step: the tree's shape is fixed, so its columns, its shared nodes and what
+    // a test can narrow are found here and not on each of the bars × starts this runs. A node reached by more than one parent
+    // is answered once per state within one step (`rangeTurn`: the spine is a DAG — C12r).
+    let rangeTurn = 0
+    const rangeFns = new Map()
+    const compileRange = (n) => {
+      const k = sk(n)
+      if (rangeFns.has(k)) return rangeFns.get(k)
+      let fn
+      if (columns.has(k)) {
+        const c = columns.get(k)
+        fn = !isColumn(c) ? () => c : (j) => { const v = c[j]; return v !== v ? RANGE_TOP : v }
+      } else if (isBind(n)) fn = (_j, st) => st
+      else {
+        const kids = n.args.map(compileRange)
+        let raw
+        if (n.type === 'op' && n.name === '?:' && kids.length === 3) {
+          const [test, yes, no] = kids
+          raw = (j, st) => {
+            const t = rangeTruth(test(j, st))
+            if (t.nan) return RANGE_TOP
+            if (!t.zero) return yes(j, st)
+            if (!t.nonzero) return no(j, st)
             const sT = refine(n.args[0], true, st, j)
             const sF = refine(n.args[0], false, st, j)
-            v = rangeJoin(sT === null ? null : walk(n.args[1], sT), sF === null ? null : walk(n.args[2], sF))
-            if (v === null) v = RANGE_TOP
+            const v = rangeJoin(sT === null ? null : yes(j, sT), sF === null ? null : no(j, sF))
+            return v === null ? RANGE_TOP : v
           }
         } else {
-          const values = n.args.map((a) => walk(a, st))
-          v = values.every((x) => typeof x === 'number')
-            ? (n.type === 'op' ? applyOpStep(n, values) : POINTWISE[n.name](...values))
-            : (n.type === 'op' ? rangeOp(n.name, values, binary) : rangeCall(n.name, values))
+          const isOp = n.type === 'op'
+          const size = kids.length
+          const held = new Array(size)
+          const plain = directStep(n, kids.map((_f, i) => () => held[i]), isOp, isOp ? null : POINTWISE[n.name])
+            || (() => (isOp ? applyOpStep(n, held.slice()) : POINTWISE[n.name](...held)))
+          raw = (j, st) => {
+            const values = new Array(size)
+            let numbers = true
+            for (let i = 0; i < size; i += 1) { values[i] = kids[i](j, st); if (typeof values[i] !== 'number') numbers = false }
+            if (!numbers) return isOp ? rangeOp(n.name, values, binary) : rangeCall(n.name, values)
+            for (let i = 0; i < size; i += 1) held[i] = values[i]
+            return plain()
+          }
         }
-        if (shared) {
-          if (!memo) memo = new Map()
-          if (!byState) { byState = new Map(); memo.set(k, byState) }
-          byState.set(st, v)
-        }
-        return v
+        if ((refs.get(k) || 0) > 1) {
+          let at = -1
+          const byState = new Map()
+          fn = (j, st) => {
+            if (at !== rangeTurn) { byState.clear(); at = rangeTurn }
+            if (byState.has(st)) return byState.get(st)
+            const v = raw(j, st)
+            byState.set(st, v)
+            return v
+          }
+        } else fn = raw
       }
-      return walk(body, state)
+      rangeFns.set(k, fn)
+      return fn
+    }
+    const stepRange = (j, state) => {
+      rangeTurn += 1
+      return compileRange(body)(j, state)
+    }
+    /** `stepRange(j, <number>)`, compiled: an unknown COLUMN value is "anything" to that walk, and a step that meets one (or a
+     *  test that is NaN) is handed to the walk itself. */
+    const rangeNumber = compileStep((n) => (j) => {
+      const v = operandAt(n, j)
+      if (typeof v === 'number') return v
+      stepLost = true
+      return NaN
+    })
+    const stepNumber = (j, v) => {
+      const r = rangeNumber(j, v, true)
+      return stepLost ? stepRange(j, v) : r
     }
     const sameState = (a, b) => (typeof a === 'number' ? typeof b === 'number' && (a === b || (a !== a && b !== b))
       : isRangeValue(b) && a.lo === b.lo && a.hi === b.hi && a.na === b.na)
@@ -11952,8 +12271,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
           `— a switched ${node.name}(…) reads \`${bind}[${maxSelfLag}]\`; the reset rule `
           + 'is proved for a body that reads only its previous value')
       }
-      const fill = opts && typeof opts.prefixProbe === 'number' ? opts.prefixProbe : NaN
       const col = nan(length)
+      const unknownAt = new Float64Array(length)
       const collapseAt = new Array(length + 1).fill(Infinity)
       const collapseVal = new Array(length + 1).fill(NaN)
       // `trail[j]` is the state some run held after bar `j`, and `trailOf[j]` that
@@ -11961,7 +12280,24 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       const trail = new Array(length).fill(null)
       const trailOf = new Array(length).fill(-1)
       let rangeSteps = 0
+      // ⭐⭐ (2026-12-12) FIRST, THE BARS A RESTART SETTLES (`freshBarsOf`): from a bar whose step reads no running value the state is
+      // one number, and while each step keeps it one, a bar whose window holds that restart is answered: `settled[t]`. A start
+      // is run below only if some bar of its own window is not: every bar it could publish is inside that window.
+      const restart = freshBarsOf([body], { reads, columnOf: columnOfKid, pick: pineTernaryFor(opts) ? PINE_TERNARY : TERNARY, length })
+      const settled = new Array(length).fill(null)
+      if (restart !== null) {
+        let v = null
+        for (let t = 0; t < length; t++) {
+          if (restart[t] === t) v = stepRange(t, RANGE_TOP)
+          else if (v !== null) v = stepNumber(t, v)
+          if (typeof v !== 'number') v = null
+          if (v !== null && restart[t] > t - warmup) settled[t] = v
+        }
+      }
+      let openFrom = Infinity                  // the first bar at or after `s` that no restart settles
       for (let s = length - 1; s >= 0; s--) {
+        if (settled[s] === null) openFrom = s
+        if (openFrom >= s + warmup) continue
         let st = RANGE_TOP
         for (let j = s; j < length && j < s + warmup; j++) {
           rangeSteps += 1
@@ -11989,11 +12325,11 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       let latestInSegment = -1
       let withheld = 0
       for (let t = 0; t < length; t++) {
-        let v = null
-        if (known !== null) {
-          const r = stepRange(t, known)
+        let v = settled[t]
+        if (v === null && known !== null) {
+          const r = stepNumber(t, known)
           if (typeof r === 'number') v = r
-        }
+        } else if (v !== null && restart[t] > latestInSegment) latestInSegment = restart[t]
         if (v === null) {
           latestInSegment = -1
           if (latestStart[t] >= 0) v = valueAt[t]
@@ -12001,14 +12337,36 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         if (v !== null && latestStart[t] > latestInSegment) latestInSegment = latestStart[t]
         known = v
         if (v !== null && latestInSegment >= t - warmup + 1) col[t] = v
-        else { col[t] = fill; withheld += 1 }
+        else { unknownAt[t] = 1; withheld += 1 }
       }
       // `rangeSteps` — the descending pass's range steps, read by the rail that
       // keeps it near one per bar (`ratchetRecurrence.test.js`)
-      if (stepRecord) stepRecord.switched = { withheld, ranged: true, rangeSteps }
+      return { col, unknownAt, record: { withheld, ranged: true, rangeSteps } }
+    }
+    /** ⭐⭐ (2026-12-12) THE SAME WINDOWS ARE NOT RUN TWICE. The agreement proof and the walks over it evaluate a tree again and again
+     *  over one `bars` array, with another value on the bars nothing is known about; a special window reads its body, its input
+     *  columns and nothing else, so where those are the same numbers the answer is the one already held (an ATR stop was run
+     *  six times over). Compared by content, held as long as the pass's memo is (`withSwitchedKept`), the last two per body. */
+    const switchedAnswer = () => {
+      const inputsOf = [...columns.values()]
+      const same = (e) => e.warmup === warmup && e.binary === binary && e.pine === pineTernaryFor(opts) && e.inputs.length === inputsOf.length
+        && e.inputs.every((v, i) => sameColumn(v, inputsOf[i]))
+      const store = opts && opts.switchedKept instanceof Map ? opts.switchedKept : new Map()
+      let byBody = store.get(bars)
+      if (!byBody) { byBody = new Map(); store.set(bars, byBody) }
+      const kept = byBody.get(body) || []
+      let hit = kept.find(same)
+      if (!hit) {
+        hit = { warmup, binary, pine: pineTernaryFor(opts), inputs: inputsOf, ...(testReadsState ? rangeSwitchedColumn() : switchedColumn()) }
+        byBody.set(body, [hit, ...kept].slice(0, 2))
+      }
+      const col = Float64Array.from(hit.col)
+      // ⭐ C12 — a probe's value on the bars nothing is known about (`opts.prefixProbe`), else `NaN`
+      if (opts && typeof opts.prefixProbe === 'number') for (let i = 0; i < length; i++) if (hit.unknownAt[i]) col[i] = opts.prefixProbe
+      if (stepRecord) stepRecord.switched = { ...hit.record }
       return col
     }
-    const switched = switchedReal ? (testReadsState ? rangeSwitchedColumn() : switchedColumn()) : null
+    const switched = switchedReal ? switchedAnswer() : null
     /** The bounded window's value at bar `i >= warmup` — the definition above.
      *  A switched recurrence answers from its own column (C12s). */
     // ⭐⭐ (2026-12-12) THE WINDOWS ARE RUN BY MERGING, AND THE ANSWER IS THE NAIVE ONE EXACTLY (`runMultiState`'s rule, over
@@ -12093,7 +12451,44 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       if (heldTo < i) heldTo = i
       return held[i]
     }
+    lastFresh = switched || maxSelfLag !== 0 ? null
+      : freshBarsOf([body], { reads, columnOf: columnOfKid, pick: pineTernaryFor(opts) ? PINE_TERNARY : TERNARY, length })
+    let freshAt = -2                    // the last bar answered from a restart, and its value
+    let freshValue = NaN
+    // ⭐⭐ (2026-12-12, canary session_seasonal-006) NEVER AN ANSWER, A COMPARISON: `opts.sinceReset` asks what this value would
+    // be counted from its LAST restart, however far back, for a body `event ? fresh start : carry on`; `NaN` before the
+    // first restart on these bars. One forward pass. `resetWindows.js` alone asks it, to say on which bars the bounded
+    // window above did not reach that restart; no lane that draws passes it.
+    if (opts && opts.sinceReset === true) {
+      const col = nan(length)
+      const arm = resettingArm(body, reads)
+      const test = arm ? columnOfKid(body.args[0]) : null
+      if (!test || maxSelfLag !== 0) return col
+      const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+      let started = false
+      let v = NaN
+      for (let j = 0; j < length; j++) {
+        stepNo += 1
+        if (pick(test[j], 1, 2) === arm) started = true
+        if (!started) continue
+        one[0] = v
+        v = stepBody(j, one)
+        col[j] = v
+      }
+      return col
+    }
     const windowAt = switched ? (i) => switched[i] : (i) => {
+      const r = lastFresh === null ? -1 : lastFresh[i]
+      if (r > i - warmup) {
+        for (let j = freshAt === i - 1 && r < i ? i : r; j <= i; j++) {
+          stepNo += 1
+          walked += 1
+          one[0] = freshValue
+          freshValue = stepBody(j, one)
+        }
+        freshAt = i
+        return freshValue
+      }
       if (!held) { held = new Float64Array(length); cand = new Float64Array(length) }
       priceWindow()
       if (maxSelfLag === 0) return lastValueWindowAt(i)
@@ -12135,7 +12530,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         seed, ambiguousSeed: isAmbiguousVarSeed(seedNode),
         warmup, length, maxSelfLag, out, windowAt, sink: stepRecord,
         prefixProbe: opts && typeof opts.prefixProbe === 'number' ? opts.prefixProbe : null,
-        stepT: (j, history, read) => stepListing(body, j, history, read),
+        stepT: (j, history, read) => (read ? stepListing(body, j, history, read) : stepFromHistory(j, history)),
         ...(switched ? { windowFrom: 0 } : {}),
         // ⭐⭐ LANE B0 r1 — only where bar 0's history IS pinned (v3+): v1/v2 keep every
         // candidate they had (`listingSeedIsUnpinned`, W34-I4b), so their bar 0 stays withheld.
@@ -12175,7 +12570,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
    *  ⛔ WHAT IS REFUSED, BY NAME (`interpret:recurrence`): a bind in a seed; a bind
    *  under an offset (one previous tuple is carried, not a history); a bind under
    *  a windowed call; a bind inside a nested recurrence. `output` outside 1…K is
-   *  `resolve:window`. `bars × warmup × K` past `MAX_RECURRENCE_STEPS` is
+   *  `resolve:window`. `bars × warmup × K` past `MAX_COUPLED_RECURRENCE_STEPS` is
    *  `interpret:steps`.
    *
    *  ⚠️ THE K OUTPUTS SHARE ONE RUN. Two calls that differ only in `output` (a
@@ -12220,7 +12615,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       if (stepRecord) { stepRecord.steps = work; stepRecord.exceeded = true }
       refuse('interpret:steps',
         `— ${node.name} over ${length} bars with a ${warmup}-bar warm-up and ${K} states had done `
-        + `${work} steps by bar ${at} and the ceiling is ${MAX_RECURRENCE_STEPS}`)
+        + `${work} steps by bar ${at} and the ceiling is ${MAX_COUPLED_RECURRENCE_STEPS}`)
     }
 
     // Which nodes read a bind. A NESTED stateful call binds its own names, so the
@@ -12348,7 +12743,28 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       for (let m = 0; m < K; m++) if (!Object.is(st[m], held[m][t])) return false
       return true
     }
+    const lastFresh = freshBarsOf(ms.updates.map((at) => node.args[at]), { reads, columnOf: (x) => { const c = columns.get(sk(x)); return c === undefined ? null : toColumn(c, length) },
+      pick: pineTernaryFor(opts) ? PINE_TERNARY : TERNARY, length })
+    let freshAt = -2
     for (let i = warmup; i < length; i++) {
+      const r = lastFresh === null ? -1 : lastFresh[i]
+      if (r > i - warmup) {
+        // ⭐⭐ (2026-12-12) its window holds a bar where every state starts again: the bar before, and one step (`freshBarsOf`)
+        const on = freshAt === i - 1 && r < i
+        if (on) for (let m = 0; m < K; m++) state[m] = outs[m][i - 1]
+        for (let j = on ? i : r; j <= i; j++) {
+          stepNo += 1
+          work += K
+          for (let m = 0; m < K; m++) next[m] = updates[m](j, state)
+          const t = state
+          state = next
+          next = t
+        }
+        freshAt = i
+        for (let m = 0; m < K; m++) outs[m][i] = state[m]
+        if (work > MAX_COUPLED_RECURRENCE_STEPS) overCeiling(i)
+        continue
+      }
       for (let m = 0; m < K; m++) state[m] = seeds[m][i - warmup]
       let merged = false
       for (let j = i - warmup + 1; j <= i; j++) {
@@ -12386,7 +12802,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         heldTo = i
       }
       for (let m = 0; m < K; m++) outs[m][i] = state[m]
-      if (work > MAX_RECURRENCE_STEPS) overCeiling(i)
+      if (work > MAX_COUPLED_RECURRENCE_STEPS) overCeiling(i)
     }
     if (stepRecord) stepRecord.steps = work
     multiStateRuns.set(runKey, outs)

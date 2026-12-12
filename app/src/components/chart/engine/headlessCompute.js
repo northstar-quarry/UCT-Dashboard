@@ -73,6 +73,7 @@
 //                       closed exactly as `computeFor` does with no `ctx.tf`
 //   symbol              the chart symbol `{ticker, exchange, industry?, sector?, securityType?}`
 //   historyFromListing  `true` when bar 0 is the symbol's first bar (the reference series is)
+//   dailyFrame          the daily bars a daily read on an intraday chart is computed on (the chart's `ctx.dailyFrame`)
 //   newestBarIsForming  default `false`: a headless series is a finished history
 //   events              ⭐ (2026-12-07) `true`: the answer also carries `events` (`eventOutputs`), the door's self-check
 //   inputs              the instance's settings; default `{}`, the definition's own defaults
@@ -145,6 +146,11 @@ function supplyOf(def, otherBars, inputs, tf) {
   return secondary.size ? secondary : null
 }
 
+/** ⭐⭐ (2026-12-12) THE CONTEXT A RUN OF THIS MODULE BINDS, for a caller that also reads the document's DRAWINGS
+ *  (`hostObjects.js::hostObjectReaderOpts(headlessContextOf(def, opts))`): the same symbol, other-symbol supply,
+ *  exchanges and history its columns were computed with, so the two can never read different data. */
+export function headlessContextOf(def, opts) { return contextOf(def, opts || {}) }
+
 function contextOf(def, opts) {
   const ctx = {
     ...(typeof opts.tf === 'string' && opts.tf ? { tf: opts.tf } : {}),
@@ -154,6 +160,12 @@ function contextOf(def, opts) {
     ...(typeof opts.exchangeOf === 'function' ? { exchangeOf: opts.exchangeOf } : {}),
     historyFromListing: opts.historyFromListing === true,
     newestBarIsForming: opts.newestBarIsForming === true,
+    // the daily bars an intraday chart's daily reads are computed on, as `binder.js` hands them (`ctx.dailyFrame`)
+    ...(isObj(opts.dailyFrame) ? { dailyFrame: opts.dailyFrame } : {}),
+    // ⭐⭐ (2026-12-12, canary strategy-008) the window a strategy's broker run starts from, as `binder.js` hands it
+    // (`historyWindowBars`, `listingDepthBars`). ⛔ No default here: a caller that states none keeps the VM's refusal.
+    ...(Number.isInteger(opts.historyWindowBars) && opts.historyWindowBars > 0 ? { historyWindowBars: opts.historyWindowBars } : {}),
+    ...(Number.isInteger(opts.listingDepthBars) && opts.listingDepthBars > 0 ? { listingDepthBars: opts.listingDepthBars } : {}),
   }
   let secondary = supplyOf(def, opts.otherBars, isObj(opts.inputs) ? opts.inputs : {}, opts.tf)
   // (the decision reads the document's own `symbol` against the chart's, `otherSymbols.js::financialDecision`)

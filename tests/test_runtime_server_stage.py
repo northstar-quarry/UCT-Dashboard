@@ -800,13 +800,16 @@ def test_T12_C_asking_changes_nothing(owners, monkeypatch):
 # D. THE LEDGER
 # =====================================================================================
 
-@pytest.mark.parametrize("name,env", [("PINE_RUNTIME_SERVICE_URL", rt.SERVICE_URL_ENV),
-                                      ("PINE_RUNTIME_SERVICE_SECRET", rt.SERVICE_SECRET_ENV)])
-def test_T12_D_the_service_variables_have_knob_rows(name, env):
+# (2026-12-12) both were dark until the service existed. It runs now, and refuses to start without the secret (`auth.mjs`);
+# whether the address is set on web is not verified, so that row is pending, with its reason.
+@pytest.mark.parametrize("name,env,status,where", [
+    ("PINE_RUNTIME_SERVICE_URL", rt.SERVICE_URL_ENV, "pending", []),
+    ("PINE_RUNTIME_SERVICE_SECRET", rt.SERVICE_SECRET_ENV, "armed", ["pine-runtime"])])
+def test_T12_D_the_service_variables_have_knob_rows(name, env, status, where):
     assert name == env
     row = _ledger()["knobs"][name]
     assert row["repo"] == "uct-dashboard"
-    assert row["status"] == "dark" and row["where"] == []
+    assert row["status"] == status and row["where"] == where
     assert "runtime_definitions.py" in row["read_at"]
     assert row["owner_decision"] and len(row["note"]) > 300
     assert row["default"].startswith("unset")

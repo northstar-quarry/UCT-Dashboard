@@ -1,0 +1,22 @@
+//@version=6
+indicator("UCTPROBE_VW_LOOKAHEAD_ON_FORMING", overlay = false)
+// LOOKAHEAD_ON, THE REALTIME HALF (2026-12-11, lane G event_memory-005): what a `lookahead_on` request answers on
+// the NEWEST bar while it is still FORMING, and after it closes. Ours, hand-written for the capture rig. Capture on
+// AMEX:SPY 1D and NYSE:RDDT 1D twice: once mid-session (the newest daily bar forming) and once after the close.
+//   L01  own symbol, "D", high, lookahead_on (the chart's own timeframe)
+//   L02  own symbol, "W", high, lookahead_on (a higher timeframe: the week the bar is inside)
+//   L03  own symbol, "W", high, lookahead_off (control)
+//   L04-L07  the tuple form `[a, b, c, d] = request.security(sym, "D", f(), lookahead_on)`, f a 2-high/2-low function
+//   A00  bar_index · A01 barstate.isconfirmed (controls)
+top2() =>
+    [ta.highest(high, 2), ta.lowest(low, 2), ta.highest(high, 2)[1], ta.lowest(low, 2)[1]]
+plot(request.security(syminfo.tickerid, "D", high, lookahead = barmerge.lookahead_on), "L01_D_high_la_on")
+plot(request.security(syminfo.tickerid, "W", high, lookahead = barmerge.lookahead_on), "L02_W_high_la_on")
+plot(request.security(syminfo.tickerid, "W", high), "L03_W_high_la_off")
+[zh, zl, zh2, zl2] = request.security(syminfo.tickerid, "D", top2(), lookahead = barmerge.lookahead_on)
+plot(zh, "L04_tuple_h")
+plot(zl, "L05_tuple_l")
+plot(zh2, "L06_tuple_h2")
+plot(zl2, "L07_tuple_l2")
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(barstate.isconfirmed ? 1 : 0, "A01_isconfirmed_CONTROL")

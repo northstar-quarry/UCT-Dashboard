@@ -186,13 +186,14 @@ describe('P3 vocab 2 — line style (dashed / dotted)', () => {
     expect(validateUserDefinitions([r.definition]).errors).toEqual([])
   })
 
-  it('2c ASKED "dashed" on a histogram / markers; CLAIMED no line to dash; DID: refused whole, with the op before it (REFUSAL)', () => {
+  it('2c ASKED "dashed" on a histogram / markers; CLAIMED no line to dash; DID: the dash is dropped and counted, the rest applies (ruling 2026-12-12)', () => {
     const d = deepFreeze(twoEmaDoc({}, { style: 'histogram' }))
     const r = applyPatch(d, env(0, [{ op: 'set_levels', values: [0] }, { op: 'set_style', output: 'slow', lineStyle: 'dashed' }]))
-    expect(r.ok).toBe(false)
-    expect(r.definition).toBe(d)
-    expect(r.errors[0]).toMatchObject({ op: 1, code: 'style:line-style-inert' })
-    expect(r.wouldApplyAlone).toEqual([0])
+    expect(r.ok).toBe(true)
+    expect(r.definition.plots.find((p) => p.key === 'slow')).toMatchObject({ style: 'histogram' })
+    expect(r.definition.plots.find((p) => p.key === 'slow').lineStyle).toBeUndefined()
+    expect(JSON.stringify(r.definition)).toContain('"levels":[0]')                 // the op before it stands
+    expect(r.mended).toEqual(['style:line-style-inert'])
     // in the same op that makes it a line, it is fine
     const ok = applyPatch(d, env(0, [{ op: 'set_style', output: 'slow', style: 'line', lineStyle: 'dashed' }]))
     expect(ok.ok).toBe(true)
