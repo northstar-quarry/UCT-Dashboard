@@ -123,7 +123,7 @@
    "id": "F14",
    "mutant": "the chart never asks for the form",
    "file": "app/src/components/chart/engine/binder.js",
-   "from": "registry: registryForChart(asked.registry, asked) }",
+   "from": "registry: registryForSettings(registryForChart(asked.registry, asked)) }",
    "to": "registry: asked.registry }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
    "expectRed": "one saved script draws on the 5-minute chart"

@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) every input a Pine script declares is a setting: rebuilt with the member's value, refused by name where it cannot be.",
+ "mutants": [
+  {
+   "id": "SI-1",
+   "mutant": "a changed setting draws the old value",
+   "file": "app/src/components/chart/engine/astColumns.js",
+   "from": "  if (form) def = form.def\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/settingForm.test.js",
+   "expectRed": "draws what the script with that value typed in draws"
+  },
+  {
+   "id": "SI-2",
+   "mutant": "the key is the script's bare variable name",
+   "file": "app/src/components/chart/engine/settingForm.js",
+   "from": "const KEY = 'script_'",
+   "to": "const KEY = ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/settingForm.test.js",
+   "expectRed": "does not refuse the indicator"
+  },
+  {
+   "id": "SI-3",
+   "mutant": "a value outside the author's limits is built",
+   "file": "app/src/components/chart/engine/settingForm.js",
+   "from": "if (why) return { refused: why } }",
+   "to": "if (false) return { refused: why } }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/settingForm.test.js",
+   "expectRed": "outside the author"
+  },
+  {
+   "id": "SI-4",
+   "mutant": "a build that failed falls back to the saved formulas in silence",
+   "file": "app/src/components/chart/engine/settingForm.js",
+   "from": "  return out ? { def: out } : { refused:",
+   "to": "  return out ? { def: out } : true ? null : { refused:",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/settingForm.test.js",
+   "expectRed": "when the script does not build with it"
+  },
+  {
+   "id": "SI-5",
+   "mutant": "the settings are written into the saved document",
+   "file": "app/src/components/chart/engine/paramInputs.js",
+   "from": "i.fromTimeframe || i.fromSource))",
+   "to": "i.fromTimeframe))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/settingForm.test.js",
+   "expectRed": "a save takes it off"
+  },
+  {
+   "id": "SI-6",
+   "mutant": "a line's own colour is offered twice",
+   "file": "app/src/components/chart/engine/settingForm.js",
+   "from": "(spec.type === 'color' && oneLinesColour(source, spec.key))",
+   "to": "false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/settingForm.test.js",
+   "expectRed": "not a second setting"
+  },
+  {
+   "id": "SI-7",
+   "mutant": "an alert computes the old value under a changed setting",
+   "file": "api/services/alert_user_series.py",
+   "from": "symbol_moved(params) or script_input_moved(params)",
+   "to": "symbol_moved(params)",
+   "rail": "python -m pytest -q tests/test_script_inputs_alert.py",
+   "expectRed": "withheld_by_name"
+  },
+  {
+   "id": "SI-8",
+   "mutant": "a changed colour costs the member the alert",
+   "file": "api/services/alert_user_series.py",
+   "from": "and s.get(\"type\") != \"color\"]",
+   "to": "and True]",
+   "rail": "python -m pytest -q tests/test_script_inputs_alert.py",
+   "expectRed": "CONTROL_at_the_scripts_own_values"
+  }
+ ]
+}

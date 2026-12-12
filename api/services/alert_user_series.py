@@ -849,9 +849,24 @@ def _make_value_fn(def_id: str, plot_key: str,
                         f"against its author's symbol ({r['default']}) only, so it is not armed at another")
         return None
 
+    # ⭐ EVERY OTHER INPUT THE SCRIPT DECLARES (2026-12-12, ``meta.scriptInputs``, ``engine/settingForm.js``): the chart rebuilds
+    # the formulas from the script with the member's value in it. This server has no such build, so an alert on a copy with one
+    # changed is withheld by name, never computed at the script's own value.
+    script_inputs = [s for s in ((definition.get("meta") or {}).get("scriptInputs") or [])
+                     if isinstance(s, Mapping) and isinstance(s.get("key"), str)
+                     and s.get("type") != "color"]                    # (a colour changes no value)
+
+    def script_input_moved(params: Optional[Mapping]) -> Optional[str]:
+        for s in script_inputs:
+            v = (params or {}).get(s["key"])
+            if v is not None and (v != s.get("default") or isinstance(v, bool) != isinstance(s.get("default"), bool)):
+                return (f"{s.get('label') or s['key']} is set to {v}: an alert can compute this indicator only with the script's own "
+                        f"value ({s.get('default')}), so it is not armed at another")
+        return None
+
     def tree_for(params: Optional[Mapping]) -> tuple:
         """``(tree, None)`` for the instance's parameter settings, or ``(None, sentence)``."""
-        sym_why = symbol_moved(params)
+        sym_why = symbol_moved(params) or script_input_moved(params)
         if sym_why:
             return None, sym_why
         # ⭐⭐ (train e95, the 2b bind audit) a knob arm the member picked, asked the admission's gates

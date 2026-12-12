@@ -32,6 +32,7 @@ import { chartStaticRefusals, otherSymbolsDecision } from './evaluability'
 import { semanticsOptsFor } from './definitionSemantics'
 import { resolveInputs, enumIndexOf, treeScalars } from './knobInputs.js'
 import { specializeParams } from './paramInputs.js'
+import { formForSettings, SCRIPT_SETTING_GUARD } from './settingForm.js'
 import { specializeSymbols } from './symbolInputs.js'
 import { calcBarsWindowOf, windowContext, widenToChart, withCalcBarsRecord, calcBarsWindowReport,
   CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from './calcBarsWindow.js'
@@ -879,6 +880,14 @@ export function astLanePlan(def, bars, inputs, ctx) {
   // is refused by name on every column, never computed.
   // ⭐ SETTINGS PARITY (symbol): the instance's choice of each symbol setting (`symbolInputs.js`), then its
   // parameter settings. A choice no binding can serve is refused by name on every column, never fetched.
+  // ⭐ EVERY OTHER INPUT THE SCRIPT DECLARES (`settingForm.js`): the formulas of the script with the member's value in it. (The
+  // chart hands that document in already; this is for every other reader of the same instance.)
+  const form = formForSettings(def, inputs)
+  if (form && form.pending) return { done: {} }
+  if (form && form.refused) {
+    return { done: withColumnErrors({}, Object.fromEntries(astPlotKey(def).map((k) => [k, { guard: SCRIPT_SETTING_GUARD, message: form.refused }]))) }
+  }
+  if (form) def = form.def
   const symbols = specializeSymbols(def, inputs)
   if (!symbols.ok) {
     return { done: withColumnErrors({}, Object.fromEntries(astPlotKey(def).map((k) => [k, { guard: SYMBOL_SETTING_GUARD, message: symbols.message }]))) }

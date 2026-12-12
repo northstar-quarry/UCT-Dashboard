@@ -542,7 +542,13 @@
  *  `f(x) => ta.pivothigh(x, 2, 2)` called in a block drew a wrong value on 745 of 8,526 SPY bars (`ta.pivotlow` 484, `ta.stoch` and
  *  `ta.cross` one or two). It stops by name there, and is drawn as before where the call runs on every bar.
  *  Rail: runtime/__tests__/ownFunctionPivotInAnIf.test.js. */
-export const SCRIPT_ENGINE_VERSION = 109
+/** 110 = (feat/script-inputs-are-settings-1212) EVERY INPUT A PINE SCRIPT DECLARES IS A SETTING. A translated document records the
+ *  script's own inputs (`meta.scriptInputs`, `scriptInputOrder`, keys `script_<name>` / `script_call<n>`: `engine/settingForm.js`),
+ *  so a length, a source or a colour the script reads from `input.*` appears in the settings panel and moves the drawing; at its
+ *  default nothing changes. Saved documents: inputs missing from the panel 844 -> 108 of 4,184; 352 documents read the same at
+ *  defaults; 144 of 144 changed values equal typing the value into the script. An alert or scan on a changed copy reads the new
+ *  value (`alert_user_series.script_input_moved`). Rails: engine/__tests__/settingForm.test.js, tests/test_script_inputs_alert.py. */
+export const SCRIPT_ENGINE_VERSION = 110
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

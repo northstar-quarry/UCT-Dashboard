@@ -214,6 +214,7 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 import { scalarsFor } from './chart/engine/serverCompute'
 import { notifyColumnsLanded } from './chart/engine/serverCompute'
 import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
+import { registerScriptReader } from './chart/engine/settingForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
 import { serverDeclares, subscribeServerDefinitions } from './chart/engine/serverCompute'
@@ -303,7 +304,7 @@ import {
 } from './chart/uctIntelligence'
 import UctIntelligencePanel, { useChartSetups } from './chart/UctIntelligencePanel'
 import { useSignatureIndicators } from '../hooks/useSignatureIndicators'
-import { useInstalledUserDefinitions, startUserDefinitionsBootRequest } from '../hooks/useUserDefinitions'
+import { readUserDefinition, useInstalledUserDefinitions, startUserDefinitionsBootRequest } from '../hooks/useUserDefinitions'
 import { useIsPaid } from '../context/AuthContext'
 import useHistoryUserId from './chart/useHistoryUserId'
 import IndicatorUndoToast from './chart/IndicatorUndoToast'
@@ -2125,6 +2126,11 @@ engineRegistry.registerRuntimeLaneLoader(() => (runtimePaneEnabled()
 registerOrdinaryFormBuilder(
   (source) => import('./chart/builder/memberPane/memberDoorAsync').then((m) => m.doorBuildOnce({ source })).then((landed) => landed && landed.built),
   () => notifyColumnsLanded('ordinary:form'))
+// ⭐⭐ (2026-12-12) and the script behind a saved formula document, read once, only when a setting it folded is changed
+// (`engine/settingForm.js`): the member's own indicators only, as the server serves it
+registerScriptReader(
+  (id) => readUserDefinition(id, { withSource: true }).then((r) => (r && r.ok && r.row ? r.row.pine_source : null)),
+  () => notifyColumnsLanded('setting:script'))
 
 // ⚡ PRELOAD (perf/pine-runtime-chunk-preload) — the same lane, WARMED: its loader chunk imported
 // and its worker spawned (`runtimeAsync.warmRuntimeLane`), so a saved per-bar script is drawn without

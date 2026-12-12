@@ -101,7 +101,8 @@ describe('the first paste of a script the server has not answered for', () => {
     server({ never: true })
     await paste(STRATEGY)
     expect(runLane(drawn())).toBe(false)
-    expect(settingsOf(drawn())).toHaveLength(5)
+    // ⭐ (2026-12-12) the formulas' copy offers every input the script declares too (it folded eight of them: `settingForm.js`)
+    expect(settingsOf(drawn())).toHaveLength(13)
   })
 
   it('⭐ the busy server: "still being checked" past the request\'s own retries, then admitted — the preview ends as the run-lane copy within seconds', async () => {
