@@ -4207,7 +4207,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (!t || t.kind !== 'ident' || !isPunct(all[k + 1], '(')) continue
       const v = String(t.value)
       if (HELD_WORDS.has(v)) continue
-      if (OWN_FN_WRONG.has(v)) wrong = true
+      // ⛔ Pine v4 and earlier write the built-in bare (`pivothigh(x, 2, 2)`): the same call, unless it is the script's own name
+      if (OWN_FN_WRONG.has(v) || (!fnByName.has(v) && OWN_FN_WRONG.has(`ta.${v}`))) wrong = true
       if (fnByName.has(v)) { const f = functions[fnByName.get(v)]; if (!f || f.rt5History || !ownMarkOf(f).proven) proven = false } else if (!OWN_FN_PROVEN.has(v) && !heldCallPure(v, all, k)) proven = false
     }
     return { wrong, proven }

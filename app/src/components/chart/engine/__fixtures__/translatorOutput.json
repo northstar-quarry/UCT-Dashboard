@@ -3,7 +3,8 @@
   "106": "46ece1736bb2d975",
   "107": "2674d0b33bf100d0",
   "108": "9e3539770f1d5e32",
-  "109": "87b66c9a1e02aa68"
+  "109": "87b66c9a1e02aa68",
+  "110": "179ef70a586e4765"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -760,7 +761,7 @@
   ],
   "committed/scalping-strategy-with-williams-r-macd-and-sma-1-minute-only__e247952471.pine": [
    "refused:pine:no-output",
-   "refused:runtime:conditional-history"
+   "dd8cc05e8e6cb87a"
   ],
   "committed/screener-mean-reversion-channel__nTK2sHWDlB.pine": [
    "refused:pine:no-output",
@@ -896,7 +897,7 @@
   ],
   "committed/support-and-resistance__c4792aabd0.pine": [
    "refused:pine:no-output",
-   "refused:runtime:conditional-history"
+   "refused:pine:bool-na-unwitnessed"
   ],
   "committed/support-resistance-mtf-flux-charts__dd04862677.pine": [
    "refused:pine:type",
@@ -1168,7 +1169,7 @@
   ],
   "corpus/nested_if.pine": [
    "8fecf52fc2c05ae7",
-   "ffa9271d10554aaa"
+   "ea52ba112ac36ae8"
   ],
   "corpus/percentrank.pine": [
    "cc973fbd72b4e02f",
@@ -1280,7 +1281,7 @@
   ],
   "e96GetterArith/12_conditional_ta_inside_an_if.pine": [
    "45028f5ff41a3050",
-   "ce168f709dceb806"
+   "d984a4327161e296"
   ],
   "e96GetterArith/13_conditional_ta_inside_a_constant_switch.pine": [
    "073c8caf2b2052cc",
@@ -1304,7 +1305,7 @@
   ],
   "probe/block-local-history": [
    "refused:pine:state",
-   "refused:runtime:conditional-history"
+   "01b8223f0f985698"
   ],
   "probe/force-overlay": [
    "7e729d4d2a7fb5e2",
