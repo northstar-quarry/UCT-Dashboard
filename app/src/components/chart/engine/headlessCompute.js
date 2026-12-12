@@ -154,6 +154,10 @@ function contextOf(def, opts) {
     ...(typeof opts.exchangeOf === 'function' ? { exchangeOf: opts.exchangeOf } : {}),
     historyFromListing: opts.historyFromListing === true,
     newestBarIsForming: opts.newestBarIsForming === true,
+    // ⭐⭐ (2026-12-12, canary strategy-008) the window a strategy's broker run starts from, as `binder.js` hands it
+    // (`historyWindowBars`, `listingDepthBars`). ⛔ No default here: a caller that states none keeps the VM's refusal.
+    ...(Number.isInteger(opts.historyWindowBars) && opts.historyWindowBars > 0 ? { historyWindowBars: opts.historyWindowBars } : {}),
+    ...(Number.isInteger(opts.listingDepthBars) && opts.listingDepthBars > 0 ? { listingDepthBars: opts.listingDepthBars } : {}),
   }
   let secondary = supplyOf(def, opts.otherBars, isObj(opts.inputs) ? opts.inputs : {}, opts.tf)
   // (the decision reads the document's own `symbol` against the chart's, `otherSymbols.js::financialDecision`)

@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "DOOR-EXCHANGE (fix/door-verify-chart-exchange): the door self-check's host-lane run (`doorVerifyEntry.columnsOf`) binds the chart's symbol as the chart does, ticker AND exchange (`chartExchange`), through the one `symbolOf`. Each half broken once must turn the rail red.",
+  "about": "DOOR-EXCHANGE (fix/door-verify-chart-exchange): the door self-check's host-lane run (`doorVerifyEntry.columnsOf`) binds the chart's symbol as the chart does, ticker AND exchange (`chartExchange`), through the one `symbolOf`. Each half broken once must turn the rail red. STRATEGY WINDOW (canary strategy-008): a Pine strategy's self-check is handed the server's strategy window, as the chart's run is.",
   "mutants": [
     {
       "id": "E1",
@@ -28,6 +28,42 @@
       "to": "  return { ticker }",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/doorVerify/__tests__/doorVerifyChartExchange.test.js",
       "expectRed": "exchange"
+    },
+    {
+      "id": "E4",
+      "mutant": "computeHeadless drops the window",
+      "file": "app/src/components/chart/engine/headlessCompute.js",
+      "from": "    ...(Number.isInteger(opts.historyWindowBars) && opts.historyWindowBars > 0 ? { historyWindowBars: opts.historyWindowBars } : {}),",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.strategy.test.js",
+      "expectRed": "window"
+    },
+    {
+      "id": "E5",
+      "mutant": "the self-check hands a strategy no window",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "    const window = isStrategyWindowDefinition(def) ? { historyWindowBars, listingDepthBars } : {}",
+      "to": "    const window = {}",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.strategy.test.js",
+      "expectRed": "window"
+    },
+    {
+      "id": "E6",
+      "mutant": "the request's window is not read",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "    ...(Number.isInteger(req.strategyWindowBars) ? { historyWindowBars: req.strategyWindowBars } : {}),",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.strategy.test.js",
+      "expectRed": "window"
+    },
+    {
+      "id": "E7",
+      "mutant": "the server sends no strategy window",
+      "file": "api/services/door_self_verify.py",
+      "from": "            payload = {**payload, \"strategyWindowBars\": bars_window.STRATEGY_HISTORY_WINDOW_BARS,\n                       \"listingDepthBars\": bars_window.HISTORY_WINDOW_BARS}\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest -q tests/test_door_verify_every_lane.py -k strategy_window",
+      "expectRed": "strategy_window"
     }
   ]
 }

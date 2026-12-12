@@ -27,6 +27,7 @@ import { fetchableOtherSymbols } from '../../engine/otherSymbols.js'
 import { computeHeadless } from '../../engine/headlessCompute.js'
 import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermission.js'
 import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKill.js'
+import { isStrategyWindowDefinition } from '../../engine/strategyWindow.js'
 import { hostObjectRun } from '../../engine/hostObjects.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
@@ -38,7 +39,11 @@ export { symbolOf }
 /** The request's chart: `{sym, tf, exchange}`. */
 function whereOf(req) {
   return { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D',
-    exchange: typeof req.chartExchange === 'string' ? req.chartExchange : '' }
+    exchange: typeof req.chartExchange === 'string' ? req.chartExchange : '',
+    // ⭐⭐ (2026-12-12, canary strategy-008) the window a strategy's broker run starts from, the server's own
+    // `bars_window` values, as the chart reads them (`/api/pine/history-window`)
+    ...(Number.isInteger(req.strategyWindowBars) ? { historyWindowBars: req.strategyWindowBars } : {}),
+    ...(Number.isInteger(req.listingDepthBars) ? { listingDepthBars: req.listingDepthBars } : {}) }
 }
 
 const FAMILIES = ['label', 'line', 'box', 'table']
@@ -167,10 +172,13 @@ function supplyOf(req) {
 /** A runtime-lane run's columns `{key: (number|null)[]}`, or a skip. The chart runs these from the symbol's listing
  *  (`historyFromListing`, as the oracle and the chart's runtime door do); `doorVerifyEntry.columnsOf` does not pass it
  *  (a host-lane run never needs it), and a carried-forward `var` then refuses `runtime:history-start`. */
-function runtimeColumnsOf(def, bars, { sym, tf, exchange }, supply = {}) {
+function runtimeColumnsOf(def, bars, { sym, tf, exchange, historyWindowBars, listingDepthBars }, supply = {}) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: true, ...supply })
+    // ⭐⭐ a strategy document is handed the chart's window, and only a strategy (`binder.js`, `isStrategyWindowDefinition`):
+    // ⚰️ without it every Pine strategy was told "the chart refuses to draw it" where the member's chart draws it
+    const window = isStrategyWindowDefinition(def) ? { historyWindowBars, listingDepthBars } : {}
+    out = computeHeadless(def, bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: true, ...window, ...supply })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
