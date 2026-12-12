@@ -1,0 +1,141 @@
+{
+ "question": {
+  "from": "breadth-004#1",
+  "words": "Nasdaq",
+  "entry": {
+   "role": "uct",
+   "kind": "question",
+   "lines": [
+    "\"Nasdaq\" could mean a few different series UCT serves. Tell me which one you want and I'll build it.",
+    "What should I build for the Nasdaq?"
+   ],
+   "reply": "\"Nasdaq\" could mean a few different series UCT serves. Tell me which one you want and I'll build it.",
+   "questions": [
+    {
+     "id": "q1",
+     "text": "What should I build for the Nasdaq?",
+     "choices": [
+      "Nasdaq net new highs minus new lows",
+      "Nasdaq advancing minus declining issues",
+      "The Nasdaq-100 index (NDX) as a line",
+      "Nasdaq-100 volatility index (VXN)"
+     ]
+    }
+   ]
+  },
+  "sent": "\"Nasdaq\" could mean a few different series UCT serves. Tell me which one you want and I'll build it."
+ },
+ "choice cards": {
+  "from": "multi_timeframe-028#0",
+  "words": "Show 1-hour RSI divergences on my 5 minute chart",
+  "entry": {
+   "role": "uct",
+   "kind": "question",
+   "lines": [
+    "Should the divergence compare closing prices or highs and lows?"
+   ],
+   "reply": "",
+   "questions": [
+    {
+     "id": "divergence_basis",
+     "text": "Should the divergence compare closing prices or highs and lows?",
+     "choices": [
+      "On closing prices",
+      "On highs and lows (wicks)"
+     ]
+    }
+   ]
+  },
+  "sent": "Should the divergence compare closing prices or highs and lows?"
+ },
+ "alert set": {
+  "from": "alerts-003#0",
+  "words": "Set up three alerts: RSI over 70, RSI under 30, and RSI crossing 50",
+  "entry": {
+   "role": "uct",
+   "kind": "created",
+   "lines": [
+    "Built 2 outputs: RSI with Alerts, RSI 14 crosses above 50 or RSI 14 crosses below 50. Details below.",
+    "Using RSI period 14."
+   ],
+   "said": "This draws a blue 14-bar RSI in its own pane, with guide lines at 70, 50 and 30, and sets up your three alerts. The first fires on the bar RSI moves above 70, the second on the bar it drops below 30 (each once per move, not on every bar it stays there), and the third whenever RSI crosses 50 in either direction. The RSI length of 14 can be changed in the settings; change it for both the RSI line a…",
+   "notes": {
+    "uct": [],
+    "assumed": [
+     "RSI length is 14 bars, the usual setting. (on RSI with Alerts)",
+     "The over 70 and under 30 alerts fire on the bar RSI first moves past the level, not on every bar it stays there. (on RSI with Alerts)",
+     "Crossing 50 counts both directions, up and down, in one alert. (on RSI 14 crosses above 50 or RSI 14 crosses below 50)"
+    ]
+   }
+  },
+  "sent": "This draws a blue 14-bar RSI in its own pane, with guide lines at 70, 50 and 30, and sets up your three alerts. The first fires on the bar RSI moves above 70, the second on the bar it drops below 30 (each once per move, not on every bar it stays there), and the third whenever RSI crosses 50 in either direction. The RSI length of 14 can be changed in the settings; change it for both the RSI line and the 50 cross so they stay matched. Want markers on the chart where RSI crosses 50? Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead."
+ },
+ "second indicator": {
+  "from": "multi_part-008#0",
+  "words": "I'd like a MACD with the normal line, signal, histogram, plus a fourth line that is the histogram's own 9 bar slope",
+  "entry": {
+   "role": "uct",
+   "kind": "script",
+   "lines": [
+    "Passed the script check; not run on a chart yet"
+   ],
+   "said": "The purple line, in its own pane, is the 9-bar linear regression slope of the MACD histogram, with a dashed gray level at zero. Above zero the histogram has been trending up over the window (momentum improving); below zero it has been trending down, and the distance from zero shows how fast, in price units per bar. It uses only the chart's own closes, so finished bars do not repaint and only the bar still forming can move. The MACD lengths, the signal length and the slope length can all be changed in the settings. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it. Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead. The indicator you are building stays as it is: one indicator draws in one place, so this is a second indicator of its own, drawn beside it when you add it. Want the line coloured differently above and below zero?",
+   "script": {
+    "runs": true,
+    "companion": true
+   }
+  },
+  "sent": "The purple line, in its own pane, is the 9-bar linear regression slope of the MACD histogram, with a dashed gray level at zero. Above zero the histogram has been trending up over the window (momentum improving); below zero it has been trending down, and the distance from zero shows how fast, in price units per bar. It uses only the chart's own closes, so finished bars do not repaint and only the bar still forming can move. The MACD lengths, the signal length and the slope length can all be changed in the settings. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it. Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead. The indicator you are building stays as it is: one indicator draws in one place, so this is a second indicator of its own, drawn beside it when you add it. Want the line coloured differently above and below zero?"
+ },
+ "build beside it": {
+  "from": "multi_part-008#0",
+  "words": "I'd like a MACD with the normal line, signal, histogram, plus a fourth line that is the histogram's own 9 bar slope",
+  "entry": {
+   "role": "uct",
+   "kind": "created",
+   "lines": [
+    "Built 4 lines: Histogram, MACD 12,26, Signal, Histogram 9-bar slope. Details below.",
+    "Using MACD fastPeriod 12.",
+    "Using MACD slowPeriod 26.",
+    "Using ema period 9."
+   ],
+   "said": "This draws a MACD in its own pane: the MACD line in blue, the signal in orange, and the histogram green above zero and red below. The histogram's 9-bar slope is not drawn as a line in this pane, because it is about 20 times smaller than the MACD and would look flat; its value shows in the header instead, and the line itself is a second indicator in its own pane. The slope is the tilt per bar of a…",
+   "notes": {
+    "uct": [],
+    "assumed": [
+     "MACD fast length is the standard 12. (on MACD 12,26)",
+     "MACD slow length is the standard 26. (on MACD 12,26)",
+     "The signal line is the standard 9-bar exponential average of the MACD line. (on Signal)",
+     "The 9-bar slope is the slope of a straight line fitted to the last 9 histogram values, in histogram units per bar. (on Histogram 9-bar slope)"
+    ]
+   }
+  },
+  "sent": "This draws a MACD in its own pane: the MACD line in blue, the signal in orange, and the histogram green above zero and red below. The histogram's 9-bar slope is not drawn as a line in this pane, because it is about 20 times smaller than the MACD and would look flat; its value shows in the header instead, and the line itself is a second indicator in its own pane. The slope is the tilt per bar of a straight line fitted to the last 9 histogram values, so above zero means the histogram is rising and below zero means it is falling. The 12, 26 and 9 MACD lengths are the standard ones and can be changed in the settings; want an alert when the slope crosses above zero? Checked on 260 AAPL daily bars: 3 lines plot with values and no look-ahead."
+ },
+ "notes": {
+  "from": "breadth-009#0",
+  "words": "Show the count of distribution days on SPY and QQQ side by side as two lines",
+  "entry": {
+   "role": "uct",
+   "kind": "created",
+   "lines": [
+    "Built 2 lines: SPY distribution days, QQQ distribution days. Details below.",
+    "Using sum period 25.",
+    "Using sum period 25."
+   ],
+   "said": "This draws two lines in their own pane: SPY's distribution day count in blue and QQQ's in orange, the same on whatever symbol you chart. Each counts the closes down 0.2% or more on higher volume than the day before over the last 25 sessions, so a rising line means institutional selling is building in that ETF; Not included: O'Neil's rule that drops a distribution day once the index closes 5% abov…",
+   "notes": {
+    "uct": [
+     "“distribution days” is read as UCT's definition: a day the close is down 0.2% or more from the day before, on higher volume than the day before. Describe your own rule to change it.",
+     "Not tested here: O'Neil's count also drops a distribution day once the index closes 5% above that day's close (it otherwise stays 25 sessions); a count over a fixed window of sessions does not test the 5% rally."
+    ],
+    "assumed": [
+     "SPY's count covers the last 25 sessions, this bar included. (on SPY distribution days)",
+     "QQQ's count covers the last 25 sessions, this bar included. (on QQQ distribution days)",
+     "A distribution day is a close down 0.2% or more from the day before, on higher volume than the day before (UCT's definition), tested on each ETF's own price and volume."
+    ]
+   }
+  },
+  "sent": "This draws two lines in their own pane: SPY's distribution day count in blue and QQQ's in orange, the same on whatever symbol you chart. Each counts the closes down 0.2% or more on higher volume than the day before over the last 25 sessions, so a rising line means institutional selling is building in that ETF; Not included: O'Neil's rule that drops a distribution day once the index closes 5% above that day's close. You can change these in the indicator's settings: SUM length 25. Want a guide line at 5, a common warning level? Checked on 260 SPY daily bars: 2 lines plot with values."
+ }
+}

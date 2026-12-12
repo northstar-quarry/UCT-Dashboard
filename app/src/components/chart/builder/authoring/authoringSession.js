@@ -557,7 +557,8 @@ export const SAID_MAX = PATCH_SCHEMA.properties.reply.maxLength
 
 /** The assistant's description of a change, as plain bounded text; '' when there is none. */
 export function saidOf(reply) {
-  const t = typeof reply === 'string' ? reply.replace(/\s+/g, ' ').trim() : ''
+  // the line breaks stay: a short list reads as one (2026-12-12)
+  const t = typeof reply === 'string' ? reply.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : ''
   if (t.length <= SAID_MAX) return t
   const head = t.slice(0, SAID_MAX)
   const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('? '), head.lastIndexOf('! '))

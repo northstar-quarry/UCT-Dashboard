@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { dockPlain, dockText } from './dockText'
 import { saidOf } from '../authoring/authoringSession'
+import RECORDED from './dockText.recorded.json'
 
 const words = 'MACD with its signal line'
 const LONG = `This draws a MACD in its own pane. ${'Above zero means momentum is building. '.repeat(14)}The lengths can be changed in the settings. Want an alert when it crosses? Not included: the broker orders; fees. Checked on 260 AAPL daily bars: 2 lines plot with values and no look-ahead.`
@@ -20,6 +21,28 @@ const SENT = {
   undo: [{ kind: 'undo', lines: ['Undid the last change: EMA 34 is back as it was.'] }, 'Undid the last change: EMA 34 is back as it was.'],
 }
 const said = (s) => s.toLowerCase().replace(/not included: /g, '').split(/(?<=[.?!;])\s+/).map((x) => x.replace(/[.;]$/, '').trim()).filter(Boolean)
+
+describe('recorded answers of the kinds the canary rarely asks', () => {
+  it.each(Object.entries(RECORDED).filter(([k]) => k !== 'notes'))('%s: shown as it was sent', (_kind, { entry, sent, words: ask }) => {
+    const e = entry.kind === 'created' || entry.kind === 'patched' ? { ...entry, said: saidOf(sent) } : entry
+    const shown = dockPlain(e, { current: true, words: ask }).toLowerCase()
+    for (const s of said(sent.replace(/[“”]/g, '"'))) expect(shown.replace(/[“”]/g, '"'), s).toContain(s)
+    for (const q of entry.questions || []) for (const c of q.choices || []) expect(shown).toContain(c.toLowerCase())
+  })
+  it("the door's notes: what was not tested and what was assumed, two at most, never its own praise", () => {
+    const { entry } = RECORDED.notes
+    const n = dockText(entry, { current: true }).notes
+    expect(n).toHaveLength(2)
+    expect(n[0]).toMatch(/^Not tested here: O'Neil's count also drops a distribution day once the index closes 5% above that day's close\.?$/)
+    expect(n[1]).toMatch(/is read as UCT's definition/)
+    const praise = { ...entry, notes: { uct: ["Built to UCT's checked formula for Stochastic Oscillator (k length 14): checked against an independent calculation.", 'The line keeps its name “x”.', 'This value is recomputed from 300 bars back on every bar.'] } }
+    expect(dockText(praise, { current: true }).notes).toEqual([])
+  })
+  it('a short list keeps its line breaks, and its first line is the card', () => {
+    const d = dockText({ kind: 'created', said: saidOf('It marks three things:\n- the gap\n-  the  close\n\n\n\nWant an alert?'), lines: [] }, { current: true })
+    expect([d.meaning, d.text[0]]).toEqual(['It marks three things:', '- the gap\n- the close\n\nWant an alert?'])
+  })
+})
 
 describe('what the door sends and what the dock shows', () => {
   it.each(Object.keys(SENT))('%s: every sentence sent is shown', (kind) => {

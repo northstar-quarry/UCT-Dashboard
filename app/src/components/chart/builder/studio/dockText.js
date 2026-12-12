@@ -14,25 +14,41 @@ const NOTHING_BUILT = /nothing changed\. Ask again\b/i
  *  conversation (said once, never twice). */
 export function saidParts(said) {
   const { lead, doesNot } = splitDoesNot(said)
-  const first = (lead.match(/^.*?[.!?](?=\s|$)/) || [lead])[0]
+  const first = (lead.match(/^.*?[.!?](?=\s|$)/) || lead.match(/^.*/) || [lead])[0]
   const meaning = first.replace(/^(?:I\s+)?Built (?:it|this)?\s*(?:on the price chart|in its own pane)?\s*:\s*/i, '').replace(/^./, (c) => c.toUpperCase())
   return { meaning, rest: lead.slice(first.length).trim(), doesNot }
 }
+/** ⭐ (2026-12-12, coordinator's ruling) THE DOOR'S NOTES A MEMBER NEEDS: what was NOT TESTED, and what was ASSUMED for them (UCT's
+ *  reading of their words, a default it picked). The first kind first, at most two, plain. Every other note ("Built to UCT's
+ *  checked formula ...", a kept name, how a running value is recomputed) stays on the entry and in the log. */
+export const DOOR_NOTES_MAX = 2
+const NOTE_KINDS = [/^Not tested here\b/, /\bis read as UCT's definition\b/, /^Using\b.*\bUCT's standard\b/]
+export function doorNotes(t, reply = '') {
+  const all = (t && t.notes && Array.isArray(t.notes.uct)) ? t.notes.uct.filter((x) => typeof x === 'string') : []
+  const told = reply.toLowerCase()
+  return NOTE_KINDS.flatMap((re) => all.filter((x) => re.test(x)))
+    .map((x) => plainText(x.replace(/\s*\([^()]*\)/g, '').replace(/\s*;[^.]*(?=\.|$)/, '')))
+    .filter((x, i, a) => x && a.indexOf(x) === i && !told.includes(x.toLowerCase()))
+    .slice(0, DOOR_NOTES_MAX)
+}
+
 /**
  * @param {object} t  a transcript entry of the assistant's side
  * @param {{current?: boolean, words?: string}} ctx  `current`: the build the card under it shows; `words`: the member's ask
- * @returns {{meaning: string, text: string[], notIncluded: string[], notes: string[], steps: object[], tone: string|null}}
- *   in the order the dock draws them: `text`, `notIncluded`, `notes`, `steps` (buttons), and `meaning` on the card below
+ * @returns {{meaning: string, text: string[], notIncluded: string[], notes: string[], steps: object[], choices: string[], tone: string|null}}
+ *   in the order the dock draws them: `text`, `notIncluded`, `notes`, `steps` (buttons), and `meaning` on the card below;
+ *   `choices` are a question's answers, which the dock draws as buttons over the box
  */
 export function dockText(t, { current = false, words = '' } = {}) {
-  const out = { meaning: '', text: [], notIncluded: [], notes: [], steps: [], tone: null }
+  const out = { meaning: '', text: [], notIncluded: [], notes: [], steps: [], choices: [], tone: null }
   if (!t) return out
   if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
     const r = friendlyRefusal({ gate: t.gate, reason: t.reason || '', lines: t.lines, words, kind: t.kind })
     return { ...out, tone: r.tone, text: [r.text], steps: r.steps,
       notes: t.kind === 'unsupported' ? consolidatedNotes(t.lines && t.lines[0], (t.lines || []).slice(1), { gate: t.gate }) : [] }
   }
-  if (t.kind === 'question') return { ...out, text: plainLines([t.reply || '', ...((t.questions || []).map((q) => q.text))]) }
+  if (t.kind === 'question') return { ...out, text: plainLines([t.reply || '', ...((t.questions || []).map((q) => q.text))]),
+    choices: (t.questions || []).flatMap((q) => q.choices || []) }
   if (t.kind === 'script' || t.kind === 'script-js') {
     const { lead, doesNot } = splitDoesNot(t.said || '')
     const runs = !!((t.kind === 'script' ? t.script : t.jsScript) || {}).runs
@@ -49,7 +65,7 @@ export function dockText(t, { current = false, words = '' } = {}) {
     const { meaning, rest } = saidParts(said)
     const shown = current ? rest : lead
     const own = lead || plainText((t.lines || [])[0] || 'Updated your indicator.')
-    return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], notIncluded: current ? doesNot : [] }
+    return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], notIncluded: current ? doesNot : [], notes: doorNotes(t, said) }
   }
   // undo, offer settled, saved, flip, opened: the pipeline's own short lines
   return { ...out, text: plainLines(t.lines).slice(0, 3) }
@@ -59,5 +75,5 @@ export function dockText(t, { current = false, words = '' } = {}) {
 export function dockPlain(t, ctx) {
   const d = dockText(t, ctx)
   return [d.meaning, ...d.text, d.notIncluded.length ? `Not included: ${d.notIncluded.join('; ')}.` : '', ...d.notes,
-    d.steps.length ? `[Buttons: ${d.steps.map((s) => s.label).join(' | ')}]` : ''].filter(Boolean).join('\n')
+    d.steps.length || d.choices.length ? `[Buttons: ${[...d.steps.map((s) => s.label), ...d.choices].join(' | ')}]` : ''].filter(Boolean).join('\n')
 }

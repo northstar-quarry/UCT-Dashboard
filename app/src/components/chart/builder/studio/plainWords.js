@@ -69,6 +69,9 @@ export function plainText(input) {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** A reply that may hold a short list: each line plain, the breaks kept. */
+export const plainParagraphs = (text) => String(text == null ? '' : text).split('\n').map((l) => plainText(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+
 /** Several lines, each plain, empty ones and repeats dropped. */
 export function plainLines(lines) {
   const out = []
@@ -298,7 +301,8 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
     // a build that failed (the assistant's change did not hold, or this engine refused it): what to change, and asks to send
     // ⭐⭐ (2026-12-12) in the door's own words when it has them (`first`, always a member's sentence), never a canned "one part at
     // a time" over a request that has one part; a smaller ask is offered only where the request itself names parts
-    return { tone: 'retry', text: withoutAskAgain(first) || 'I couldn’t build that this time, so nothing changed.',
+    // (a refusal with no gate is this window's own builder speaking of keys and columns: under "Details for support" only)
+    return { tone: 'retry', text: (g && withoutAskAgain(first)) || 'I couldn’t build that this time, so nothing changed.',
       steps: [...(g === 'converse:too-large' ? [] : again), ...partsOf(words), { label: 'Describe it a different way', action: 'describe', words }].slice(0, 4) }
   }
   // unsupported (a symbol, a timeframe, data a formula cannot read): the door's own sentence, made plain
@@ -325,10 +329,10 @@ export function consolidatedNotes(reply, notes, { gate = null } = {}) {
  * ⭐⭐ (2026-12-09, communication audit D5) shown under "Not included:", so an item never opens with "No" (a double
  * negative: "Not included: No stop-loss price"). */
 export function splitDoesNot(text) {
-  const t = plainText(text)
+  const t = plainParagraphs(text)
   // ⭐⭐ (2026-12-12, 13 of 433 saved answers) the list is ONE sentence that OPENS with its label and a colon. "A total line is
   // not included yet. Want ...?" was read as a list, and whatever followed a real one (the question, UCT's check) went into it.
-  const m = t.match(/^((?:.*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*(.+?)(?:\.(?:\s+(?=[A-Z`"“])(.*))?)?$/)
+  const m = t.match(/^((?:[\s\S]*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*([^\n]+?)(?:\.?(?:\s+(?=[A-Z`"“])([\s\S]*))?)?$/)
   if (!m) return { lead: t, doesNot: [] }
   const items = m[2].replace(/[.]\s*$/, '').split(/\s*;\s*/).map((x) => x.replace(/^(?:no|not|without)\s+(?:any\s+)?/i, '').trim()).filter(Boolean)
     .map((x) => x.charAt(0).toUpperCase() + x.slice(1))

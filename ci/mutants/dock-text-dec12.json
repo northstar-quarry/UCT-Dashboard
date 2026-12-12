@@ -55,6 +55,42 @@
    "to": "    setMessage((",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.test.jsx",
    "expectRed": "a build that failed can be sent again in one press, and offers the first parts of the request"
+  },
+  {
+   "id": "DT-7",
+   "mutant": "UCT's praise is shown as a note",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "  return NOTE_KINDS.flatMap((re) => all.filter((x) => re.test(x)))",
+   "to": "  return NOTE_KINDS.flatMap(() => all)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "the door's notes: what was not tested and what was assumed, two at most, never its own praise"
+  },
+  {
+   "id": "DT-8",
+   "mutant": "three notes are shown",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "    .slice(0, DOOR_NOTES_MAX)",
+   "to": "    .slice(0, 9)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "the door's notes: what was not tested and what was assumed, two at most, never its own praise"
+  },
+  {
+   "id": "DT-9",
+   "mutant": "a question's answers are not told to a reader without the dock",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "...d.choices].join(' | ')",
+   "to": "].join(' | ')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "question: shown as it was sent"
+  },
+  {
+   "id": "DT-10",
+   "mutant": "line breaks are lost",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "reply.replace(/[^\\S\\n]+/g, ' ')",
+   "to": "reply.replace(/\\s+/g, ' ')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "a short list keeps its line breaks, and its first line is the card"
   }
  ]
 }

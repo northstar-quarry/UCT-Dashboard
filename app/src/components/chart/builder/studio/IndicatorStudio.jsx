@@ -1099,6 +1099,7 @@ export default function IndicatorStudio({
             </p>
           )}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
+          {d.notes.map((n) => <p key={n} className={styles.replyNote} data-testid="create-indicator-door-note">{n}</p>)}
           {!t.bySetting && notMeant(t, [d.meaning, lead].filter(Boolean).join(' '), 'formula')}
         </div>
       )

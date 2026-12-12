@@ -93,6 +93,8 @@ describe('refusals always offer a next step', () => {
     const why = friendlyRefusal({ gate: 'envelope:one-sided-distance', words, lines: ['I tested the distance on both sides of the line, and you asked for one side only, so I changed nothing. Ask again: a second try can get it right.'] })
     expect(why.text).toBe('I tested the distance on both sides of the line, and you asked for one side only, so I changed nothing.')
     expect(why.steps[0].label).toBe('Try again')
+    expect(friendlyRefusal({ gate: null, words, lines: ['"strip" is a yes/no; show it through candle or background colours, or a marker, instead.'] }).text)
+      .toBe('I couldn’t build that this time, so nothing changed.')
   })
   it('an outage offers to try again', () => {
     const r = friendlyRefusal({ gate: 'http:500', words: 'add a 20 ema' })
