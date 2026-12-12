@@ -1318,9 +1318,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             # map in Pine ..." were declined here (this engine's Pine has no matrix or map) and answered in JavaScript.
             # One repair, inside this turn's call limit: the member named Pine, so build it with what the document
             # lists (`NAMED_PINE_REPAIR`); a second decline stands and is handed on as before.
+            from api.services import data_catalogue
             from api.services import definition_conversation as _dcp
             if (not strategy and not limit_repaired and tool_use_id and attempts < MAX_SCRIPT_CALLS
-                    and _dcp.asks_for_pine(message) and _dcp.another_call_fits()):
+                    and _dcp.asks_for_pine(message) and not data_catalogue.impossible_asked(message)
+                    and _dcp.another_call_fits()):      # (never argued with over what no lane serves)
                 limit_repaired = True
                 trace["script"]["named_pine_repaired"] = True
                 messages = messages + [
