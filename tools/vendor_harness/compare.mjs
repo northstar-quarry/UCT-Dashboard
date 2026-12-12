@@ -3028,7 +3028,7 @@ export function gradeStrategy(g) {
     // a slot paired by identity whose value is not a series compared here (a colour, an alert condition) is
     // LISTED with the call it serves, never dropped (2026-11-17: the paint grade grades colours)
     if (Array.isArray(valuesNow.notCompared) && valuesNow.notCompared.length) extra.ungradedValues = valuesNow.notCompared
-    const v = compareValueSeries(valuesNow.series, graded || span)
+    const v = compareValueSeries(valuesNow.series, graded || span, tick)
     if (v.verdict !== 'MATCH') return { ...v, step: 7, graded: covered, ...extra }
     covered.values = valuesNow.series.length
     done = { verdict: 'MATCH', step: 7, reason: `${done.reason}; every value series equal bar by bar`, first: null }
@@ -3050,14 +3050,17 @@ export function gradeStrategy(g) {
 }
 
 // ── step 7: the value series ──────────────────────────────────────────────────
-/** A value's tolerance: the corpus harness's (`REL_TOL`, the unknown-scale floor); `na` only equals `na`. */
-const VALUE_TOL = Object.freeze({ rel: REL_TOL, abs: ABS_FLOOR_UNKNOWN_SCALE })
+/** A value's tolerance: the indicator side's (`tolerancePolicy`: `REL_TOL`, or a millionth of the symbol's tick); `na` only equals `na`.
+ *  ⚰️ (2026-12-12) It had the floor for an UNKNOWN scale (1e-12) though the tick is known here: an open profit of nothing, which
+ *  TradingView's own arithmetic leaves at -1.57e-12 (s2-cross-pct-aapl-1d-2026-12-12, 123 of 123 trades equal), read as a difference. */
+const valueTol = (tick) => ({ rel: REL_TOL, abs: ABS_TICK_FRACTION * tick })
 /**
  * `series`: `[{ title, reference: [{time, value}], ours: [{time, value}], rule? }]`, one per plot of the
  * capture, ALREADY PAIRED by the caller (which refuses a pairing it cannot prove). Every bar of the
  * reference inside `span` must have a bar of ours at that time with an agreeing value.
  */
-function compareValueSeries(series, span) {
+function compareValueSeries(series, span, tick) {
+  const tol = valueTol(tick)
   for (const s of series) {
     const ref = (s.reference || []).filter((p) => inSpan(p.time, span))
     const our = new Map((s.ours || []).filter((p) => inSpan(p.time, span)).map((p) => [p.time, p.value]))
@@ -3066,7 +3069,7 @@ function compareValueSeries(series, span) {
       return { verdict: 'DIVERGE', reason: `value series ${s.title} has ${our.size} bars of ours against ${ref.length}`, first: { time: ref.length ? ref[0].time : null, rule } }
     }
     for (const p of ref) {
-      if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, VALUE_TOL)) {
+      if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, tol)) {
         const o = our.has(p.time) ? our.get(p.time) : undefined
         return { verdict: 'DIVERGE', reason: `value series ${s.title} differs at ${p.time} (reference ${isNa(p.value) ? 'na' : p.value}, ours ${o === undefined ? 'no bar' : isNa(o) ? 'na' : o})`, first: { time: p.time, rule } }
       }
@@ -3106,7 +3109,7 @@ export function strategyFirstDifference({ reference, ours, tick = 0.01, span, gr
       const our = new Map((s.ours || []).map((p) => [p.time, p.value]))
       for (const p of s.reference || []) {
         if (!inS(p.time) || (valueAt !== null && p.time >= valueAt)) continue
-        if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, VALUE_TOL)) valueAt = p.time
+        if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, valueTol(tick))) valueAt = p.time
       }
     }
   }
@@ -3124,7 +3127,7 @@ export function strategyFirstDifference({ reference, ours, tick = 0.01, span, gr
   const closedBefore = (list) => (list || []).filter((t) => t.open !== true && t.exitTime !== null && t.exitTime !== undefined && inB(t.exitTime))
   const tradesExact = compareTrades(closedBefore(reference.trades), closedBefore(ours && ours.trades), tick).verdict === 'MATCH'
   const fillsExact = compareFills(refFills.filter((x) => inB(x.time)), ourFills.filter((x) => inB(x.time)), tick).verdict === 'MATCH'
-  const valuesExact = valuesOk && compareValueSeries(values.series, before).verdict === 'MATCH'
+  const valuesExact = valuesOk && compareValueSeries(values.series, before, tick).verdict === 'MATCH'
   const textsExact = textsGraded && (!textsOk || compareTexts(texts.reference, texts.ours, before).verdict === 'MATCH')
   return { bar, step, prefixExact: tradesExact && fillsExact && valuesExact && textsExact }
 }

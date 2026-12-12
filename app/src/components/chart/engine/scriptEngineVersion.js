@@ -554,6 +554,11 @@
  *  (4) INDEX NAMES (request lane): SPX, RUT, NDX (daily and weekly) and VIX (daily) under TradingView's other spellings;
  *  `DJ:DJI` / `DJCFD:DJI` from our Dow series times 100. `TVC:DJI`, `INDEX:ADVN` / `INDEX:DECN` stay refused.
  *  Rail: indexNames.test.js. */
+/** 111 = (feat/broker-from-held-captures) ORDINARY STRATEGIES ON A STOCK THAT HAS SPLIT RUN TO THE END. 21 broker rules are pinned
+ *  (brokerPins.lock.json 111), each by a capture that MATCHes TradingView on every trade, fill and value: the bar walked on the tick
+ *  grid (B-TICK-PRICES), an exit already past at its entry's open (B-PAST-AT-ENTRY), percent sizes at the rounded close, a stop's
+ *  level or the close plus slippage (B-ROUND-QTY, B-QTY-LEVEL, B-QTY-SLIP), and more (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl).
+ *  The translator's output is unchanged; no strategy served before changes a number. Rail: strategyOffGrid.test.js. */
 /** 112 = (feat/own-functions-in-a-branch; the two parts split from #5101, each from captures and refusing what none proves)
  *  (1) HISTORY IN CODE THAT DOES NOT RUN ON EVERY BAR, on the runtime lane: in an `if` block or one arm of a `?:` (Pine v5
  *  and v6), `ta.stdev`, `ta.median`, `math.sum`, `ta.vwma`, `ta.atr`, `ta.cum`, `ta.crossover`, `ta.crossunder`,

@@ -150,6 +150,16 @@ BIG_ALLOWLIST = {
     "tests/fixtures/vendor/harness/vw-time-session-dst-zones-btcusd-60-2026-12-10.json",
     "tests/fixtures/vendor/harness/vw-time-session-other-tf-spy-5-rth-2026-12-10.json",
     "tests/fixtures/vendor/harness/vw-time-session-other-tf-spy-60-rth-2026-12-10.json",
+
+    # 2026-12-12: five strategy report captures of ordinary strategies on NASDAQ:AAPL 1D from its first bar (1980, 11,587
+    # bars, 6.8-7.9 MB each: the history IS the case, a stock whose older prices fall between ticks). Read by
+    # strategyGrading.test.js / strategyOffGrid.test.js and the pin ledger (evidence_engine.py pins); the other seven of
+    # the session were left out of git for size (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl/EVIDENCE.md).
+    "tests/fixtures/vendor/harness/s2-breakout-stop-aapl-1d-2026-12-12.json",
+    "tests/fixtures/vendor/harness/s2-exit-with-entry-aapl-1d-2026-12-12.json",
+    "tests/fixtures/vendor/harness/s2-on-close-aapl-1d-2026-12-12.json",
+    "tests/fixtures/vendor/harness/s2-pyramid-aapl-1d-2026-12-12.json",
+    "tests/fixtures/vendor/harness/s2-slippage-aapl-1d-2026-12-12.json",
 }
 #: Source files read as text by a person and a parser: a control byte in one is an accident (FOURTH CHECK).
 CONTROL_BYTE_SUFFIXES = (".py", ".js", ".json", ".jsx", ".mjs", ".ts", ".tsx")

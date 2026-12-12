@@ -404,11 +404,11 @@ const SAMPLES = {
   'B-EXIT-LEVELS': [`//@version=6\nstrategy("t")\n${ENTER}    strategy.exit("x", "L", profit = 150, limit = 104)\nplot(strategy.position_size)\n`],
 }
 
-const LEDGER_T7 = ['B-OCA', 'B-ORDER', 'B-TRAIL', 'B-EXIT-QTY']
+const LEDGER_T7 = ['B-OCA', 'B-ORDER', 'B-TRAIL', 'B-EXIT-QTY', 'B-EXIT-LEVELS']
 describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pin', () => {
   afterEach(() => registerStrategyBrokerGate(() => false))
   // coverage C (2026-12-06, engine 99): W9-X1 and W9-X2 MATCH, so B-TRAIL and B-EXIT-QTY join B-OCA and B-ORDER
-  it('each T7 rule is named; the ledger pins B-OCA, B-ORDER, B-TRAIL and B-EXIT-QTY and leaves the four others unpinned', () => {
+  it('each T7 rule is named; the ledger pins B-OCA, B-ORDER, B-TRAIL, B-EXIT-QTY and B-EXIT-LEVELS and leaves the three others unpinned', () => {
     expect(T7_RULES.map((r) => BROKER_RULES[r].capture))
       .toEqual(['W9-X1', 'W9-X2', 'W9-X2', 'W9-X3', 'W9-X4', 'W9-X4', 'Q-S1j', 'Q-S1k'])
     for (const r of LEDGER_T7) expect(Object.keys(RESOLVED.rules), r).toContain(r)
@@ -425,7 +425,7 @@ describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pi
       expect(err.rule).toBe(rule)
       expect(err.message).toContain(BROKER_RULES[rule].capture)
     })
-    it(`${rule}: with the committed ledger - the pinned T7 rules run; the four unpinned rules still stop by name`, () => {
+    it(`${rule}: with the committed ledger - the pinned T7 rules run; the three unpinned rules still stop by name`, () => {
       const r = attempt(src, { pins: 'ledger' })
       if (LEDGER_T7.includes(rule)) { expect(r.err, r.err && r.err.message).toBeUndefined(); expect(r.res.broker.record.rulesUsed).toContain(rule); return }
       expect(r.err && r.err.guard).toBe('runtime:strategy-unpinned')
@@ -455,8 +455,8 @@ describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pi
       expect(err && err.rule, rule).toBe(rule)
     }
   })
-  it('the D7 scorecard stays derived: 53 of every named rule', () => {
+  it('the D7 scorecard stays derived: 74 of every named rule', () => {
     for (const r of T7_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^53 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^74 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

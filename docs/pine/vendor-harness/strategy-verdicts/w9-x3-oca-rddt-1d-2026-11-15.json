@@ -27,6 +27,7 @@
   "B-FIFO",
   "B-FILL",
   "B-GAP",
+  "B-LEVEL-TICK",
   "B-MARGIN",
   "B-MARKET",
   "B-OCA",
@@ -34,6 +35,7 @@
   "B-QTY",
   "B-ROUND",
   "B-SIG",
+  "B-TICK-PRICES",
   "B-TXT-CLOSE-ALL-ID",
   "B-TXT-NO-COMMENT",
   "B-VAL"

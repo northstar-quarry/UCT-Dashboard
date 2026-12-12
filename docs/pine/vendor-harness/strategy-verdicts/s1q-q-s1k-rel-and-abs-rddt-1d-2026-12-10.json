@@ -31,11 +31,13 @@
   "B-FIFO",
   "B-FILL",
   "B-GAP",
+  "B-LEVEL-TICK",
   "B-MARGIN",
   "B-MARKET",
   "B-PATH",
   "B-QTY",
   "B-SIG",
+  "B-TICK-PRICES",
   "B-TXT-NO-COMMENT",
   "B-VAL",
   "MK-LOOK"

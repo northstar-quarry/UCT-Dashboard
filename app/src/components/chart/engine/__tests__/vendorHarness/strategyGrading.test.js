@@ -303,6 +303,13 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   // MK-LOOK-3 (2026-12-11): buy-side levels, a stop and a limit at one level, limit entry vs limit exit, market vs
   // limit exit (a fact capture, gradeMethod none; docs/pine/evidence/2026-12-11-mk3-fill-order/EVIDENCE.md)
   'mk3-fill-order-rddt-1d-2026-12-11': 'Q-S1d',
+  // ordinary strategies on a stock whose older prices fall between ticks, from its first bar in 1980
+  // (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl/EVIDENCE.md)
+  's2-breakout-stop-aapl-1d-2026-12-12': 'Q-S1a',
+  's2-exit-with-entry-aapl-1d-2026-12-12': 'Q-S1e',
+  's2-slippage-aapl-1d-2026-12-12': 'W9-K4',
+  's2-on-close-aapl-1d-2026-12-12': 'W9-P1',
+  's2-pyramid-aapl-1d-2026-12-12': 'Q-S1a',
 })
 
 function committedReportCaptures() {

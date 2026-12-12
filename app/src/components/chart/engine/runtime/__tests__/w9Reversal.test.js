@@ -54,10 +54,10 @@ describe('[B-QTY-REVERSE] the reversal at the v6 default', () => {
     const { err } = run(SCRIPT(), BARS(109), { pins: (id) => id !== 'B-QTY-REVERSE' })
     expect(err && err.rule).toBe('B-QTY-REVERSE')
   })
-  it('a percent other than 100 still stops by name (Q-S1a): witnessed at the v6 default only', () => {
-    const { err } = run(SCRIPT(', default_qty_value = 50'), BARS(109))
-    expect(err && err.probe).toBe('Q-S1a')
-    expect(err.message).toMatch(/while trades are open/)
+  it('[B-QTY-OPEN] a percent other than 100 is sized from the signal bar\'s equity (s1q-q-s1a-reverse-pct50 MATCH)', () => {
+    const { err, rec } = run(SCRIPT(', default_qty_value = 50'), BARS(109))
+    expect(err, err && err.message).toBeUndefined()
+    expect(rec.rulesUsed).toContain('B-QTY-OPEN')
   })
 })
 
@@ -87,10 +87,9 @@ describe('the same side while a trade is open: sized only if it fills', () => {
     const l2 = rec.orders.find((o) => o.id === 'L2')
     expect([l2.status, l2.why, l2.qty]).toEqual(['rejected', 'pyramiding', null])
   })
-  it('with room to pyramid it would fill, and which equity sizes it is not stated: stops by name (Q-S1a)', () => {
+  it('with room to pyramid it is sized from the signal bar\'s equity ([B-QTY-OPEN]); here the funds cannot carry it (Q-S1i)', () => {
     const { err } = run(SCRIPT(', pyramiding = 2', '    strategy.entry("L2", strategy.long)\n'), BARS(109))
-    expect(err && err.probe).toBe('Q-S1a')
-    expect(err.message).toMatch(/`L2` takes a percent-of-equity default size while trades are open/)
+    expect(err && err.probe).toBe('Q-S1i')
   })
 })
 

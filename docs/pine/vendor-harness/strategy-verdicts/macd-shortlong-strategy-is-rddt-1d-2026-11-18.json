@@ -30,6 +30,7 @@
   "B-FIFO",
   "B-FILL",
   "B-GAP",
+  "B-LEVEL-TICK",
   "B-MARGIN",
   "B-MARKET",
   "B-PATH",
@@ -39,6 +40,7 @@
   "B-ROUND",
   "B-ROUND-LEVEL",
   "B-SIG",
+  "B-TICK-PRICES",
   "B-VAL",
   "B-WHEN"
  ],
