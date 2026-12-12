@@ -39,6 +39,7 @@ import { barOpenInstant, etClockAt } from '../indicators.js'
 import { isThemeColour, resolveThemeColour } from './objectTheme.js'
 // ⭐ C37 — the defaults that depend on the script's Pine version.
 import { versionObjectDefaults, namedObjectDefaults } from './objectDefaults.js'
+import { readableInk, labelLayers } from './objectTextContrast.js'
 
 /** Pine's own defaults, so an object drawn with two arguments still looks like
  *  the author's. ⛔ Every one of these is Pine's documented default, not a
@@ -368,6 +369,9 @@ export const RENDER_COLOUR_SLOTS = Object.freeze({ ...THEME_SLOTS, cell: CELL_TH
  * @param {number} [opts.pineVersion]  the script's Pine version, where the
  *                  program states one (`objectDefaultsFor`): the default colours
  *                  TradingView draws for an object the script left uncoloured.
+ * @param {boolean} [opts.readableText]  ⭐ (2026-12-12) a JavaScript indicator's drawings: text that named no
+ *                  colour takes an ink that reads on what is under it (`objectTextContrast.js`), never Pine's
+ *                  default. ⛔ Never set for a Pine script, whose unset text is TradingView's.
  * @returns {{lines, labels, boxes, tables, fills, dropped, counts}}
  */
 export function toRenderState(live, opts = {}) {
@@ -401,6 +405,7 @@ export function toRenderState(live, opts = {}) {
   const byId = new Map()
 
   const defaults = objectDefaultsFor(opts.pineVersion)
+  const auto = opts.readableText === true
   for (const o of live || []) {
     const base = defaults[o.family] || {}
     const p = { ...base, ...o.props }
@@ -442,7 +447,7 @@ export function toRenderState(live, opts = {}) {
         text: p.text === undefined || p.text === null ? '' : String(p.text),
         style: p.style,
         color: p.color,
-        textcolor: p.textcolor,
+        textcolor: auto && !o.props.textcolor ? readableInk(labelLayers(p.style, p.color), theme) : p.textcolor,
         size: p.size,
         textalign: p.textalign,
         ...(p.tooltip ? { tooltip: String(p.tooltip) } : {}),
@@ -490,7 +495,8 @@ export function toRenderState(live, opts = {}) {
         border_style: p.border_style,
         bgcolor: p.bgcolor,
         // ⭐ UIE PHASE 2 (M5) — and where in the box the author put it
-        ...(p.text ? { text: String(p.text), text_color: p.text_color, text_size: p.text_size,
+        ...(p.text ? { text: String(p.text),
+          text_color: auto && !o.props.text_color ? readableInk([p.bgcolor], theme) : p.text_color, text_size: p.text_size,
           text_halign: p.text_halign, text_valign: p.text_valign,
           ...(typeof p.text_formatting === 'string' && p.text_formatting !== 'none'
             ? { text_formatting: p.text_formatting } : {}) } : {}),
@@ -520,7 +526,8 @@ export function toRenderState(live, opts = {}) {
           col: c.col,
           row: c.row,
           text: c.props.text === undefined || c.props.text === null ? '' : String(c.props.text),
-          text_color: paint(c.props.text_color, undefined) ?? defaults.cell.text_color,
+          text_color: paint(c.props.text_color, undefined)
+            ?? (auto ? readableInk([p.bgcolor, paint(c.props.bgcolor, undefined)], theme) : defaults.cell.text_color),
           text_size: c.props.text_size,
           text_halign: c.props.text_halign,
           text_valign: c.props.text_valign,
