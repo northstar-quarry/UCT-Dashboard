@@ -577,6 +577,12 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
                         {`EPS matches the company's own press release in ${meta.eps_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
                       </span>
                     </>}
+                    {meta.eps_filed_checked > 0 && <>
+                      <span className={styles.finProvK}>Filed</span>
+                      <span className={styles.finProvV}>
+                        {`GAAP EPS matches the company's SEC filings in ${meta.eps_filed_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
                     {meta.sales_checked > 0 && <>
                       <span className={styles.finProvK}>Checked</span>
                       <span className={styles.finProvV}>
