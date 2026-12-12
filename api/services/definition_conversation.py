@@ -18007,6 +18007,17 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
+            # ⭐⭐ (2026-12-12, blind test of three routes on 5-minute SPY) ON AN INTRADAY CHART A SCRIPT IS WRITTEN IN JAVASCRIPT
+            # FIRST: the chart draws it whatever its form, and it reads the daily values Pine here cannot. A request that names
+            # Pine stays Pine; a build that fails goes on to the Pine turn below.
+            if (js_open and not asks_for_pine(words) and another_call_fits()
+                    and ast_interpret.is_below_a_day(chart.get("tf") if isinstance(chart, Mapping) else None)):
+                trace["intraday_to_js"] = True
+                written = js()
+                if written.get("ok") and not says_formula_only(written):
+                    return with_pine_offer(written) if isinstance(written.get("script"), Mapping) else written
+                if out_of_time(written):
+                    return written
             # (the JavaScript hand-off of a Pine build the chart cannot draw is `handed_on`'s, for every script route)
             return core_retry(handed_on(script()))
     result = formula_turn()

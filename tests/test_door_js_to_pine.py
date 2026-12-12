@@ -20,11 +20,12 @@ def _ask(conv, words, **kw):                                                    
 
 
 def test_THE_HANDOVER_SAYS_HOW_TO_GET_PINE_once(conv, clean_env, model, lane, monkeypatch):   # noqa: F811
-    refused = dsv.Finding("chart-refuses", dsv.HISTORY_START, "the chart can't draw this script yet")
+    refused = dsv.Finding("chart-refuses", "pine:state", "the chart refuses to draw it")
     monkeypatch.setattr(dsv, "verify_pine", lambda *a, **k: dsv.Verdict(ran=True, findings=[refused]))
     monkeypatch.setattr(dsv, "verify_js", lambda *a, **k: dsv.Verdict(ran=True))
     model([pine_writes(), js_writes()])
-    r = _ask(conv, "Draw a box on each opening range")
+    r = conv.converse("Draw a box on each opening range", user_id="u1", view=empty_view(0), chart={"sym": "SPY", "tf": "D"}, admin=True,
+                      accepts=ACCEPTS_JS)                   # (a daily chart: the Pine draft comes first there)
     assert r["turn"] == "js" and r["reply"].count(dc.JS_PINE_LINE) == 1 == r["envelope"]["reply"].count(dc.JS_PINE_LINE)
 
 
@@ -43,3 +44,28 @@ def test_CONTROL_any_other_change_stays_an_edit_of_the_javascript(conv, clean_en
     client = model([js_writes()])
     _ask(conv, "use 20 bars", script=CARRIED_JS)
     assert tools_called(client)[0] == sjs.TOOL_NAME
+
+
+# ── on an intraday chart the JavaScript lane writes a script first ─────────────────────────────────────────────────────
+
+def _first(conv, client, words, chart):                                               # noqa: F811
+    r = conv.converse(words, user_id="u1", view=empty_view(0), chart=chart, admin=True, accepts=ACCEPTS_JS)
+    return tools_called(client), r
+
+
+def test_INTRADAY_A_SCRIPT_IS_JAVASCRIPT_FIRST_and_says_how_to_get_pine(conv, clean_env, model, lane, monkeypatch):   # noqa: F811
+    monkeypatch.setattr(dsv, "verify_js", lambda *a, **k: dsv.Verdict(ran=True))
+    tools, r = _first(conv, model([js_writes()]), "Draw a box on each opening range", FIVE)
+    assert tools == [sjs.TOOL_NAME] and r["turn"] == "js" and dc.JS_PINE_LINE in r["reply"]
+
+
+def test_CONTROL_a_daily_chart_a_named_pine_and_a_browser_without_javascript_stay_pine(conv, clean_env, model, lane, monkeypatch):   # noqa: F811
+    from tests.test_ai_edit_script_indicators import ACCEPTS
+    monkeypatch.setattr(dsv, "verify_pine", lambda *a, **k: dsv.Verdict(ran=True))
+    tools, _ = _first(conv, model([pine_writes()]), "Draw a box on each opening range", {"sym": "SPY", "tf": "D"})
+    assert tools[0] == sc.TOOL_NAME
+    tools, _ = _first(conv, model([pine_writes()]), "Write a Pine script that boxes each opening range", FIVE)
+    assert tools[0] == sc.TOOL_NAME
+    client = model([pine_writes()])
+    conv.converse("Draw a box on each opening range", user_id="u1", view=empty_view(0), chart=FIVE, admin=True, accepts=ACCEPTS)
+    assert tools_called(client)[0] == sc.TOOL_NAME

@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) scripts on an intraday chart, and Pine for the member who wants it.",
+ "mutants": [
+  {
+   "id": "JP-1",
+   "mutant": "the handover does not say how to get Pine",
+   "file": "api/services/definition_conversation.py",
+   "from": "                return with_pine_offer(written)\n        # ⭐⭐ (2026-12-04, capability matrix A0272",
+   "to": "                return written\n        # ⭐⭐ (2026-12-04, capability matrix A0272",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_THE_HANDOVER\"",
+   "expectRed": "test_THE_HANDOVER"
+  },
+  {
+   "id": "JP-2",
+   "mutant": "\"write it in Pine\" is answered in JavaScript",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if js_prior is not None and asks_for_pine(words):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_WRITE_IT\"",
+   "expectRed": "test_WRITE_IT"
+  },
+  {
+   "id": "JP-3",
+   "mutant": "an intraday script is written in Pine first",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if (js_open and not asks_for_pine(words) and another_call_fits()\n                    and ast_interpret.is_below_a_day(",
+   "to": "            if (False and another_call_fits()\n                    and ast_interpret.is_below_a_day(",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_INTRADAY\"",
+   "expectRed": "test_INTRADAY"
+  },
+  {
+   "id": "JP-4",
+   "mutant": "a daily chart's script is JavaScript too",
+   "file": "api/services/definition_conversation.py",
+   "from": "                    and ast_interpret.is_below_a_day(chart.get(\"tf\") if isinstance(chart, Mapping) else None)):\n                trace[\"intraday_to_js\"]",
+   "to": "                    and True):\n                trace[\"intraday_to_js\"]",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_CONTROL_a_daily\"",
+   "expectRed": "test_CONTROL_a_daily"
+  }
+ ]
+}
