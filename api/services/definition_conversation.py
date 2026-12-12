@@ -903,7 +903,8 @@ _REFUSALS_AUDIT: Mapping[str, str] = {
         "an indicator made here may read at most %d other symbols"
         % int(json.loads(CROSS_CONTEXT_PATH.read_text(encoding="utf-8"))["maxOtherSymbols"])),
     "unsupported:timeframe": (
-        "a formula can read the weekly or monthly timeframe inside it, and no other"),
+        "an indicator here can read 30-minute, 1-hour, 2-hour, 4-hour, daily, weekly or monthly bars on a chart of "
+        "shorter bars, and no other timeframe"),
     "unsupported:symbol-unasked": (
         "the change that came back reads a symbol your request did not name, so nothing "
         "was offered to apply"),
@@ -13171,7 +13172,22 @@ def _check_scopes(where: str, tree: Any) -> None:
                 raise _Refused("unsupported:symbol-ambiguous", f"{where}: sym {value}",
                                member=f"it reads {value}")
         elif value not in codes[kind]:
-            raise _Refused("unsupported:timeframe", f"{where}: {kind} {value!r}",
+            _refuse_unserved_timeframe([(where, node)])
+
+
+def _refuse_unserved_timeframe(trees: List[Tuple[str, Any]]) -> None:
+    """⭐⭐ (2026-12-11, lane L) A TIMEFRAME UCT DOES NOT SERVE IS SAID BY NAME. The envelope's schema lists the codes a
+    `tf` read may name, so "3 hour bars" written as `tf 180` failed the SCHEMA and the member read "couldn't produce a
+    valid change" instead of the timeframe's own sentence. Read off the trees the model wrote; the one
+    place this gate is raised (`_check_scopes` asks it too)."""
+    cc = cross_context()
+    codes = {"tf": {*cc["tfCodes"], *cc["tfBelowADayCodes"], *cc["tfIntradayCodes"]}, "tf_live": set(cc["tfLiveCodes"])}
+    for where, node in ((w, n) for w, t in trees for n in _walk(t)):
+        kind = node.get("type")
+        value = node.get("value")
+        if kind in codes and (not isinstance(value, str) or value not in codes[kind]):
+            raise _Refused("unsupported:timeframe", f"{where}: {kind} {value!r}: UCT serves only {sorted(codes[kind])}. Read the "
+                           "nearest of these and say so, or answer `unsupported` naming the timeframes that can be read.",
                            member=f"it asks for {_member_value(value).strip() or 'another timeframe'}")
 
 
@@ -14635,6 +14651,7 @@ def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, 
     _refuse_scalars(_trees_of(envelope))
     errors = _schema_errors(envelope)
     if errors:
+        _refuse_unserved_timeframe(_trees_of(envelope))
         raise _Refused("envelope:schema", "; ".join(errors + _sym_spelling_hints(envelope)))
     ops = envelope.get("ops") or []
     if envelope.get("questions") and ops:
