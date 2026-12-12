@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Every request of a door turn leaves its seconds in the usage line, the cut ones too (2026-12-12).",
+ "mutants": [
+  {
+   "id": "CT-1",
+   "mutant": "a call that was cut leaves no row, as before",
+   "file": "api/services/door_call_times.py",
+   "from": "                if len(rows) < MAX_ROWS:",
+   "to": "                if len(rows) < MAX_ROWS and failed is None:",
+   "rail": "python -m pytest tests/test_door_call_times.py -q -p no:cacheprovider -k \"test_the_boxed_formula_call_is_in_the_list\"",
+   "expectRed": "test_the_boxed_formula_call_is_in_the_list"
+  },
+  {
+   "id": "CT-2",
+   "mutant": "the usage line drops the rows",
+   "file": "api/services/definition_conversation.py",
+   "from": "        \"call_times\": [dict(t) for t in times or []],",
+   "to": "        \"call_times\": [],",
+   "rail": "python -m pytest tests/test_door_call_times.py -q -p no:cacheprovider -k \"test_the_usage_line_and_the_answer_carry_them\"",
+   "expectRed": "test_the_usage_line_and_the_answer_carry_them"
+  },
+  {
+   "id": "CT-3",
+   "mutant": "a program that throws when it is run has no code of its own again",
+   "file": "api/services/door_repair_log.py",
+   "from": "             (\"throws\", \"stops with an error when UCT runs it\"), (\"output-breaks\", \"an output breaks when UCT runs it\"),",
+   "to": "             (\"output-breaks\", \"an output breaks when UCT runs it\"),",
+   "rail": "python -m pytest tests/test_door_refused_answer_log.py -q -p no:cacheprovider -k \"test_every_check_that_can_turn_a_script_down\"",
+   "expectRed": "test_every_check_that_can_turn_a_script_down"
+  }
+ ]
+}
