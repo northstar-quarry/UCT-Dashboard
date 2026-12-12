@@ -67,7 +67,8 @@ def test_B_the_hand_off_is_marked_before_the_script_lanes_run():
     src = inspect.getsource(dconv._with_script_lane)
     # (speed5) plus the js() helper's own mark: a JavaScript call after any earlier model call is a hand-off
     # (2026-12-10, #4674 picture round 3) plus the picture-parts route: a script call after the parts call is a hand-off
-    assert src.count('trace["handed_off"] = True') == 7      # (2026-12-12) + a need only Pine holds; a refused Pine edit
+    # (2026-12-12) + a need only Pine holds; a refused Pine edit; the time box's own hand-over to a Pine the member named
+    assert src.count('trace["handed_off"] = True') == 8
 
 
 def test_B_the_budget_is_hard_and_compact():
