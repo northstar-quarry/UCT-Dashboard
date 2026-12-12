@@ -787,10 +787,28 @@
 .etControls { flex: 0 0 auto; display: flex; gap: 6px; padding: 2px 12px 8px; }
 .etPick { height: 26px; }
 .etExport { margin-left: auto; display: flex; gap: 4px; }
-.etExportBtn { height: 26px; padding: 0 9px; border: 1px solid var(--divider); border-radius: 6px;
+.etExportBtn { height: 26px; padding: 0 9px; border: 1px solid var(--divider, color-mix(in srgb, var(--text) 10%, transparent)); border-radius: 6px;
   background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .etExportBtn:hover { color: var(--text); }
 .etExportBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.etCols { position: relative; }
+.etColsList {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 190px;
+  display: flex; flex-direction: column; padding: 6px; border-radius: 8px;
+  background: var(--bg-elevated); border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.etColsItem { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 5px;
+  font-size: 12px; color: var(--text); cursor: pointer; white-space: nowrap; }
+.etColsItem:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.etColsItem input { accent-color: var(--ut-gold); margin: 0; }
+/* Chosen columns past the panel's width: the table scrolls sideways, header and rows together. */
+.etHasExtra { overflow-x: auto; }
+/* --et-base-w is what the fixed columns need at each panel width (tracks, gaps and padding):
+   below it the flexible EPS and Sales columns would be squeezed to nothing by the extras. */
+.etHasExtra .etHead, .etHasExtra .etBody {
+  min-width: calc(var(--et-base-w) + var(--et-extra-w, 0px) + var(--et-extra-n, 0) * var(--et-gap));
+}
 
 /* ── the table ───────────────────────────────────────────────────────────── */
 .etTable {
@@ -800,6 +818,7 @@
      would let +1.4K% and +9% settle at different edges, which is the precise
      alignment failure this redesign exists to remove. */
   --et-cols: 66px minmax(0, 1fr) 54px minmax(0, 1fr) 54px;
+  --et-base-w: 400px;
   --et-gap: 8px;
   --et-pad: 12px;
   flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0;
@@ -807,7 +826,8 @@
 .etHead,
 .etRow {
   display: grid;
-  grid-template-columns: var(--et-cols);
+  /* The chosen optional columns follow the fixed ones (--et-extra, set on .etTable by the chooser). */
+  grid-template-columns: var(--et-cols) var(--et-extra,);
   column-gap: var(--et-gap);
   align-items: baseline;
 }
@@ -1068,6 +1088,7 @@
 @container dock (min-width: 470px) {
   .etTable {
     --et-cols: minmax(112px, 1fr) minmax(0, 66px) 58px minmax(0, 76px) 58px 58px;
+    --et-base-w: 500px;   /* 428 tracks + 5 gaps of 8 + 2 x 14 padding = 496 */
     --et-gap: 8px;
     --et-pad: 14px;
   }
@@ -1083,6 +1104,7 @@
 @container dock (min-width: 680px) {
   .etTable {
     --et-cols: minmax(120px, 1fr) minmax(0, 76px) 64px minmax(0, 84px) 64px 70px 76px 66px;
+    --et-base-w: 740px;   /* 620 tracks + 7 gaps of 12 + 2 x 18 padding = 740 */
     --et-gap: 12px;
     --et-pad: 18px;
   }

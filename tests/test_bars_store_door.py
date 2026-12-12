@@ -110,6 +110,8 @@ RAW_REQUIRED = {
     "api/services/bars_split_repair.py": "rescales the rows it reads and writes every one back",
     "api/services/audit.py": "compares the rows AS STORED with the vendor",
     "api/services/bars_regraft.py": "its dry-run diff compares a re-graft against the rows AS STORED, which put_bars replaces",
+    "api/services/spike_share.py": "the worker writes bars-api's repaired high / low back over its OWN open, close and "
+                                   "volume, read from the store (apply_day)",
 }
 #: Modules that call the door AND write the store, whose door reads are NOT written back (read for serving).
 READ_ONLY_OK = {

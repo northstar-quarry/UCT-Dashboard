@@ -149,6 +149,9 @@ function contextOf(def, opts) {
   const ctx = {
     ...(typeof opts.tf === 'string' && opts.tf ? { tf: opts.tf } : {}),
     ...(isObj(opts.symbol) ? { symbol: opts.symbol } : {}),
+    // ⭐ (2026-12-11) our store's exchange for each other symbol (the chart's `useOtherSymbolExchanges`): a bare
+    // `request.security("SPY", ...)` is served only when its listing's exchange is known (`resolveOtherSymbols`, C29)
+    ...(typeof opts.exchangeOf === 'function' ? { exchangeOf: opts.exchangeOf } : {}),
     historyFromListing: opts.historyFromListing === true,
     newestBarIsForming: opts.newestBarIsForming === true,
   }

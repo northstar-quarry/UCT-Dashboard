@@ -138,6 +138,8 @@ def test_the_record_carries_all_of_it(monkeypatch, scaled):
     from api.services import earnings_sec
     monkeypatch.setattr(earnings_sec, "mark", lambda s, qs: qs[0].update(sales_checked="sec"))
     from api.services import earnings_press
+    from api.services import earnings_first
+    monkeypatch.setattr(earnings_first, "note", lambda s, qs: qs[2].update(revised={"eps": 9.0, "on": "2026-01-01"}))
     monkeypatch.setattr(earnings_press, "mark", lambda s, qs: [q.update(eps_checked="press_release") for q in qs[1:3]])
     monkeypatch.setattr(earnings_sec, "repair", lambda s, qs: qs[0].update(revenue_actual=105.0))
     read = []
@@ -181,6 +183,7 @@ def test_the_record_carries_all_of_it(monkeypatch, scaled):
     assert out["summary"]["sales_cagr_3y_pct"] == 0.0
     assert out["quarters"][0]["sales_checked"] == "sec" and out["meta"]["sales_checked"] == 1
     assert out["quarters"][1]["eps_checked"] == "press_release" and out["meta"]["eps_checked"] == 2
+    assert out["quarters"][2]["revised"] == {"eps": 9.0, "on": "2026-01-01"}
     assert out["quarters"][0]["revenue_actual"] == 105.0 and out["quarters"][0]["rev_yoy_pct"] == 5.0  # repaired before growth
     assert out["quarters"][1]["revenue_actual"] == 110.0 and out["quarters"][1]["rev_yoy_pct"] == 10.0  # slips too
     assert out["estimates"][0]["ebitda_estimate"] == 44.0

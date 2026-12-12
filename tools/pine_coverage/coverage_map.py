@@ -414,6 +414,30 @@ def runtime_admitted(u, admission, closed_bars_served=False):
     return not places_orders(u) and a.get("status") in SERVED_ADMISSION and not a.get("historyOnly")
 
 
+def strategy_markers_served(rt_row, u, admission, prod_row=None):
+    """⭐⭐ OWNER RULING (2026-12-11, delegated; MK-LOOK pinned, engine 105): A STRATEGY WHOSE WITNESSED TRADE MARKERS ARE
+    DRAWN IS SERVED, its markers being its output, when its broker run matches TradingView's. The census states that
+    run as the armed counterfactual (`strategyArmed`, ARMED_SCHEMA): `transfers` is the member door attaching it clean,
+    its broker run finishing on the reference bars with EVERY rule it exercised pinned by MATCHing captures, and its
+    trades drawn or disclosed; `markers.status == "ok"` is the member door drawing its markers by the pinned look.
+    The server must admit it (`admission`, as every runtime credit; closed-bar history is served since 2026-12-10).
+    ⛔ A strategy whose markers are refused by name (unpinned, an unwitnessed order kind, a computed comment, a tie)
+    or whose run does not transfer stays unserved."""
+    if not places_orders(u):
+        return False
+    v = None
+    for row in (rt_row, prod_row):
+        cand = (row or {}).get("strategyArmed")
+        if isinstance(cand, dict) and cand.get("schema") == ARMED_SCHEMA:
+            v = cand
+            break
+    if v is None or v.get("transfers") is not True:
+        return False
+    if ((v.get("markers") or {}).get("status")) != "ok":
+        return False
+    return (admission or {}).get("status") in SERVED_ADMISSION
+
+
 def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
     """⭐⭐ 2026-12-09 — WHICH LANE SERVES THIS SCRIPT on production: `host` (the host lane transfers it fully),
     `runtime` (the runtime lane's own clean result, admitted), `runtime-run-half` (the HOST document, clean but for
@@ -426,6 +450,9 @@ def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
     # ⭐⭐ (owner ruling 2026-12-10) the runtime document's own clean result is credited on closed bars too
     if runtime_admitted(u, admission, closed_bars_served=True) and runtime_own_clean(rt_row):
         return "runtime"
+    # ⭐⭐ (owner ruling 2026-12-11) an order-placing strategy whose witnessed markers are drawn (`strategy_markers_served`)
+    if strategy_markers_served(rt_row, u, admission, prod_row):
+        return "strategy-markers"
     if not runtime_admitted(u, admission):
         return None
     if bool((rt_row or {}).get("cleanByRunHalf")) and not host_listed:

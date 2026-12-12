@@ -47,7 +47,7 @@ def ticker_meta(ticker: str, response: Response = None, _get=None):
         meta.get(k) for k in ("name", "sector", "industry", "exchange"))
     if isinstance(meta, dict) and not empty:
         # A complete answer only. An empty one may be a provider that has not answered yet.
-        reference_cache.allow(response, reference_cache.TICKER_META_S)
+        reference_cache.allow(response, reference_cache.TICKER_META_S, reference_cache.TICKER_META_EDGE_STALE_S)
     return mark_if_empty(meta, ticker, empty)
 
 
@@ -97,7 +97,7 @@ def ticker_ipo_follower(ticker: str, response: Response = None):
     # cached before that fact existed is the leader's, which resolves it once more
     if not (isinstance(hit, dict) and hit.get("first_trade_final") is True and "history_from_first_trade" in hit):
         return route_lanes.HAND_OFF
-    reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S)
+    reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S, reference_cache.TICKER_IPO_EDGE_STALE_S)
     return hit
 
 
@@ -111,7 +111,7 @@ def ticker_ipo(ticker: str, response: Response = None):
         if isinstance(out, dict) and out.get("first_trade_final") is True and "history_from_first_trade" in out:
             # Only a FINAL first-trade day is kept. A non-final answer is re-asked (the page polls
             # it every 65 s) until the resolve lands, exactly as before.
-            reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S)
+            reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S, reference_cache.TICKER_IPO_EDGE_STALE_S)
         return out
     except Exception:
         _logger.warning("ticker_ipo endpoint error for %s", ticker, exc_info=True)

@@ -1054,6 +1054,11 @@ def _build(sym: str) -> dict:
         earnings_sec.slips(sym, ordered, filed=not scale)
     except Exception as e:  # noqa: BLE001 -- a repair is an extra
         _log.debug("unit-slip check failed for %s: %s", sym, e)
+    try:                          # sales the feed repeated and no filing settled: blanked, not shown twice
+        from api.services import earnings_sec
+        earnings_sec.repeats(sym, ordered, filed=not scale)
+    except Exception as e:  # noqa: BLE001 -- a repair is an extra
+        _log.debug("repeat check failed for %s: %s", sym, e)
     for q in quarters:
         q["label"] = fiscal_label(q.get("fiscal_year"), q.get("fiscal_quarter"))
 
@@ -1132,6 +1137,11 @@ def _build(sym: str) -> dict:
             earnings_press.mark(sym, quarters)
         except Exception as e:  # noqa: BLE001 -- a check is an extra
             _log.debug("press release check failed for %s: %s", sym, e)
+    try:                          # after every repair: what is shown now, against what was shown first
+        from api.services import earnings_first
+        earnings_first.note(sym, quarters)
+    except Exception as e:  # noqa: BLE001 -- a mark is an extra
+        _log.debug("first-figure check failed for %s: %s", sym, e)
     annual = _annual(sym)
     for part in ("reported", "estimates"):
         if not annual[part] and held:

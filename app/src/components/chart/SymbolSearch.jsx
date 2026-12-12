@@ -43,6 +43,38 @@ export const EXACT_PREFIX_SETTLE_MS = 0
 // first takes the chart's typed slot and its hidden pane, the others are fetched to cover the view.
 // ⭐ (2026-11-28, the lead's typed-prefetch budget) at most TWO: fast typing never has more than two symbols in flight
 export const TYPED_CANDIDATES_K = 2
+// ⭐ (2026-12-11, typed-switch requests on live production: ~10 /api/bars a typed switch for prefixes typed through, A and AM
+// on the way to AMZN, and each text's top completion) HOW LONG THE TEXT MUST HOLD BEFORE THE HOST'S TYPED WARM ASKS THE
+// ORIGIN (`originGate`, told with every intent and candidate list): the device's copy and the edge's pieces go at once, the
+// server's bars, the linked charts' rows and the companions once the text held, or at Enter on it. A new text cancels it.
+// `_EXACT_`: a text that IS a ticker, held 70 ms (the ABBA of 2026-12-11, 1 / 4 / 8 linked charts at 90 and 135 ms a key: 140 for
+// it cost the 1-chart typist; 70 matched or beat production in every block, 4 linked at 90 ms a key 24/28 -> 28/28 within 60 ms).
+export const TYPED_ORIGIN_HOLD_MS = 140
+export const TYPED_ORIGIN_HOLD_EXACT_MS = 70
+// (measurement only, the typed-switch ABBA) `localStorage['uct.typedOriginHold.measure'] = '<ms>,<exact ms>'`
+const ORIGIN_HOLD_MEASURE_KEY = 'uct.typedOriginHold.measure'
+function originHoldFor(exact) {
+  try {
+    const m = /^(\d{1,4}),(\d{1,4})$/.exec(String(globalThis.localStorage?.getItem(ORIGIN_HOLD_MEASURE_KEY) || ''))
+    if (m) return Number(exact ? m[2] : m[1])
+  } catch { /* no storage */ }
+  return exact ? TYPED_ORIGIN_HOLD_EXACT_MS : TYPED_ORIGIN_HOLD_MS
+}
+/** A promise of `text` having held: true once `open()` (the hold passed, or Enter on it), false once `cancel()` (a new text,
+ *  a close, another symbol chosen). Settles once. */
+/** (review of #4891, L2) A told name as `submit` spells the chosen one (canonicalTicker: an alias or a breadth spelling). */
+function toldName(x, breadthAll) {
+  const c = canonicalTicker(String(x || ''), breadthAll)
+  return String(c || x || '').toUpperCase()
+}
+export function makeOriginGate(text) {
+  let settle = null
+  const promise = new Promise((r) => { settle = r })
+  const g = { text, promise, done: false }
+  g.open = () => { if (!g.done) { g.done = true; settle(true) } }
+  g.cancel = () => { if (!g.done) { g.done = true; settle(false) } }
+  return g
+}
 /** (2026-12-11, typed-switch requests on live production: ~71 of a typed ticker's ~186 requests were the dropdown's logos,
  *  every result row of every text typed through) The result rows' logos are asked only once the text has held this long,
  *  and only for the rows on screen (`logoRowsOnScreen`); a scroll releases the rows it brings in. */
@@ -168,6 +200,13 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // The typing pause's timer. `submit` clears it: the Enter commit no longer re-renders the search (its teardown waits
   // for the frame), so a pause still running at Enter would otherwise report the entered text after the switch.
   const intentTimerRef = useRef(0)
+  const originGateRef = useRef(null)   // (2026-12-11) the text's origin gate (makeOriginGate)
+  // (review of #4891) the names told to the host under that gate (the text's intent, its candidate lists): choosing one of
+  // them is the text's own choice, and opens the gate rather than cancelling the warm already running for it
+  const toldUnderGateRef = useRef({ gate: null, names: new Set() })
+  // (the gate reads the breadth catalogue for the text's shape only: its landing is no new text, and does not re-arm the hold)
+  const breadthAllRef = useRef(null)
+  breadthAllRef.current = breadthAll
 
   // Imperative open-with-text — used by ChartPane so typing a letter on the
   // chart opens the search with that letter already entered.
@@ -349,6 +388,22 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     return () => { clearTimeout(t); ctl.abort() }
   }, [query, open, chip, breadthAll, econ, chips, warmsTyped])
 
+  // (2026-12-11) THE TEXT'S ORIGIN GATE, before every effect that tells the host (they read it): opened once the text held
+  // (TYPED_ORIGIN_HOLD_MS), cancelled by the next text or a close; Enter on the text opens it (submit)
+  useEffect(() => {
+    if (!open || !(onTypedIntent || onTypedCandidates)) return undefined
+    const q = query.trim()
+    const clean = q ? canonicalTicker(q, breadthAllRef.current) : ''
+    if (!clean) return undefined
+    const text = String(clean).toUpperCase()
+    const g = makeOriginGate(text)
+    originGateRef.current = g
+    toldUnderGateRef.current = { gate: g, names: new Set() }
+    let exact = false
+    try { exact = knownRef.current.has(text) || isKnownTicker(text) === true } catch { exact = false }
+    const t = setTimeout(g.open, originHoldFor(exact))
+    return () => { clearTimeout(t); if (originGateRef.current === g) originGateRef.current = null; g.cancel() }
+  }, [query, open, onTypedIntent, onTypedCandidates])
   // (2026-12-11) THE RESULT ROWS' LOGOS ONCE THE TEXT HAS HELD: LOGO_HOLD_MS after the text (or its result list) last changed,
   // the rows on screen are released (`logoAt`); a text typed through asks for none. The empty search's popular list is
   // released the same way once the search has been open that long.
@@ -394,7 +449,9 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const delay = !now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0)
     const t = setTimeout(() => {
       lastIntentRef.current = target
-      try { onTypedIntent(target) } catch { /* a warm never breaks search */ }
+      const g = originGateRef.current
+      if (g && toldUnderGateRef.current.gate === g) toldUnderGateRef.current.names.add(toldName(target, breadthAllRef.current))
+      try { onTypedIntent(target, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
     }, delay)
     intentTimerRef.current = t
     return () => clearTimeout(t)
@@ -436,6 +493,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // change: its exact ticker leads. Nothing while the universe is not held (the effect above keeps the old rules), for
   // the economic and breadth chips, or for text that is not ticker-shaped. Told again only when the list changes.
   const lastCandidatesRef = useRef('')
+  const lastCandGateRef = useRef(null)
   useEffect(() => {
     if (!open || !onTypedCandidates || chip === 'economic' || chip === 'breadth') return
     const q = query.trim()
@@ -452,11 +510,15 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // (2026-12-11) a text with no completions after one that had some (Backspace to nothing, a text no ticker starts with):
     // told `[]` once, so the host takes back the names it gave for the text the member deleted
     if (!list.length && !lastCandidatesRef.current) return undefined
-    if (sig === lastCandidatesRef.current) return undefined
+    // (2026-12-11) ...and the same list again for a NEW text: its top one's origin asks wait on this text's gate
+    const g = list.length ? originGateRef.current : null
+    if (sig === lastCandidatesRef.current && (!list.length || g === lastCandGateRef.current)) return undefined
     const t = setTimeout(() => {
       if (!openRef.current) return   // Enter (or a close) came first
       lastCandidatesRef.current = sig
-      try { onTypedCandidates(list) } catch { /* a warm never breaks search */ }
+      lastCandGateRef.current = g
+      if (g && toldUnderGateRef.current.gate === g) for (const x of list) toldUnderGateRef.current.names.add(toldName(x, breadthAllRef.current))
+      try { onTypedCandidates(list, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
     }, TYPED_CANDIDATES_DEBOUNCE_MS)
     return () => clearTimeout(t)
   }, [query, open, chip, onTypedCandidates, breadthAll, sym])
@@ -523,6 +585,14 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // ⛔ (re-check of #3723, for #3719) THIS CLOSE IS A SELECTION: the host is told so (`selected`), and keeps the typed
     // names it gave its hidden layers: the hand-off may show the chosen symbol up to 300 ms later, and the layer
     // prepared on it must still be there for the flip
+    // (2026-12-11) Enter on the typed text releases its origin asks now (they join the switch's own); any other choice drops them
+    const og = originGateRef.current
+    // ⛔ (review of #4891) ...and so does choosing a name already told under this text (CRW typed, the CRWD row clicked, or an
+    // arrowed row whose own re-tell had not run yet): the warm running for it under this gate is the head start of the very
+    // switch being made, and a cancel would abort it (its lake frame, its primes, its linked charts' pieces)
+    const chosen = clean ? String(clean).toUpperCase() : ''
+    const toldHere = !!og && toldUnderGateRef.current.gate === og && toldUnderGateRef.current.names.has(chosen)
+    if (og) { if (chosen && (chosen === og.text || toldHere)) og.open(); else og.cancel() }
     if (clean && clean !== sym) { typedSelectedRef.current = true; onSymbolChange(clean) }
     const close = () => { if (closingRef.current === token) { closingRef.current = false; setOpen(false); setQuery('') } }
     if (document.hidden) close()

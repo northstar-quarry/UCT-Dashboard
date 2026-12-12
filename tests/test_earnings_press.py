@@ -200,3 +200,79 @@ def test_a_release_that_was_not_found_marks_nothing():
 def test_a_figure_too_short_to_be_sales_in_millions_is_not_read_as_them():
     assert not ep.revenue_printed("Total revenue grew 0.5 percent", 500_000)
     assert ep.revenue_printed("Total revenue of $12.5 million", 12_500_000)
+
+
+# ── a foreign filer's 6-K ───────────────────────────────────────────────────
+SUBS_6K = {"filings": {"recent": {
+    "form": ["6-K", "6-K", "6-K", "20-F", "6-K"],
+    "items": ["", "", "", "", ""],
+    "filingDate": ["2026-11-20", "2026-10-31", "2026-10-30", "2026-04-01", "2026-10-29"],
+    "accessionNumber": ["6k-late", "6k-next", "6k-day", "20f", "6k-before"],
+}}}
+INDEX_6K = """<table><tr><td>1</td><td>6-K</td><td><a href="/Archives/x/main6k.htm">main6k.htm</a></td><td>6-K</td></tr>
+<tr><td>2</td><td></td><td><a href="/Archives/x/logo.jpg">logo.jpg</a></td><td>GRAPHIC</td></tr></table>"""
+
+
+def test_a_foreign_filers_6ks_are_its_candidate_reports():
+    assert ep.foreign_reports(SUBS_6K) == [("2026-11-20", "6k-late"), ("2026-10-31", "6k-next"),
+                                           ("2026-10-30", "6k-day"), ("2026-10-29", "6k-before")]
+
+
+def test_a_6k_with_no_exhibit_is_its_own_release():
+    assert ep.exhibit(INDEX_6K) is None
+    assert ep.exhibit(INDEX_6K, main="6-K") == "/Archives/x/main6k.htm"
+    assert ep.exhibit(INDEX, main="6-K") == "/Archives/x/ex991.htm"          # an exhibit still wins
+
+
+class Foreign(Client):
+    """A 6-K filer: the report-day 6-K is a notice, the next day's is the release."""
+
+    def __init__(self, bodies):
+        super().__init__()
+        self.bodies = bodies
+
+    def get_json(self, url):
+        self.read.append(url)
+        return SUBS_6K
+
+    def get_bytes(self, url):
+        self.read.append(url)
+        if url.endswith("-index.htm"):
+            return INDEX_6K.replace("main6k", url.rsplit("/", 1)[1].replace("-index.htm", "")).encode()
+        return self.bodies.get(url.rsplit("/", 1)[1].replace(".htm", ""), "").encode()
+
+
+def test_the_6k_that_prints_the_quarters_figures_is_its_release():
+    c = Foreign({"6k-day": "Notice of annual meeting", "6k-next": APPLE, "6k-late": APPLE})
+    r = ep.refresh([("AAPL", rec())], today=date(2026, 12, 11), client=c)
+    held = store.get(ep._KIND, "AAPL")[0]["2026-09-26"]
+    assert held["url"].endswith("/6k-next.htm") and held["eps"] == 2.10 and r["releases"] == 1
+    assert not any("6k-late" in u or "6k-before" in u for u in c.read)       # outside the days read
+
+
+def test_6ks_that_print_none_of_the_figures_link_nothing():
+    c = Foreign({"6k-day": "Notice of annual meeting", "6k-next": "A change of auditor"})
+    r = ep.refresh([("AAPL", rec())], today=date(2026, 12, 11), client=c)
+    assert store.get(ep._KIND, "AAPL")[0]["2026-09-26"]["url"] is None and r["releases"] == 0
+
+
+def test_a_6k_is_read_only_where_no_results_8k_is():
+    c = Client()
+    ep.refresh([("AAPL", rec())], today=date(2026, 12, 11), client=c)
+    assert store.get(ep._KIND, "AAPL")[0]["2026-09-26"]["url"].endswith("/ex991.htm")
+
+
+def test_at_most_two_6ks_are_read_for_a_report():
+    subs = {"filings": {"recent": {"form": ["6-K"] * 4, "items": [""] * 4,
+                                   "filingDate": ["2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02"],
+                                   "accessionNumber": ["a1", "a2", "a3", "a4"]}}}
+    c = Foreign({"a3": APPLE})
+    c.get_json = lambda url: subs
+    ep.refresh([("AAPL", rec())], today=date(2026, 12, 11), client=c)
+    assert store.get(ep._KIND, "AAPL")[0]["2026-09-26"]["url"] is None
+    assert not any(u.endswith("/a3.htm") for u in c.read)
+
+
+def test_of_two_6k_documents_the_filings_first_is_taken():
+    two = INDEX_6K.replace("</table>", '<tr><td>3</td><td>6-K</td><td><a href="/Archives/x/second.htm">second.htm</a></td><td>6-K</td></tr></table>')
+    assert ep.exhibit(two, main="6-K") == "/Archives/x/main6k.htm"

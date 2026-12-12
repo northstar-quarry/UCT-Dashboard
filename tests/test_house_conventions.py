@@ -40,3 +40,13 @@ def test_only_what_asked_is_handed_to_every_lane():
     rule = hc.conventions_for(msg)[0]
     assert "DRAW ONLY WHAT WAS ASKED" in rule and "never built unasked" in rule
     assert rule in dconv.script_definitions(msg, {"sym": "NVDA", "tf": "D"})
+
+
+def test_THE_CONVENTIONS_a_cross_with_no_direction_is_both_and_a_gap_is_from_the_prior_bar():
+    """(2026-12-11, 1,200-idea eval class #13) both-direction crosses; a gap measured from the prior bar's high / low."""
+    assert "cross_both" in hc.ids_for("mark the crosses of the 10 and 21 EMA")
+    assert "cross_both" not in hc.ids_for("alert when the 10 EMA crosses above the 21")                 # CONTROL
+    assert "gap_prior_bar" in hc.ids_for("box each gap up on heavy volume")
+    assert "gap_prior_bar" not in hc.ids_for("mark a gap up: open at least 3% above the prior close")   # CONTROL: theirs
+    rules = dict((cid, text) for cid, _rx, text in hc.CONVENTIONS)
+    assert "BOTH directions" in rules["cross_both"] and "open > high[1]" in rules["gap_prior_bar"]
