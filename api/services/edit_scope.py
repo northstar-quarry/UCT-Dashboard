@@ -42,6 +42,7 @@ CHANGED_FIELD = {
 #: what ``asked`` says of a change one of UCT's own checks required: held only once a check has sent the answer back
 CHECK_ASKED = "UCT's check"
 
+UNDECLARED = "differs from the version before and is not in `changed`"
 SHIPPED_LINE = "This change also altered {what}. Say \"undo\" to go back to the version before."
 MAX_SAID = 4
 
@@ -396,7 +397,7 @@ def formula_changes(ops: Any, view: Any) -> List[Dict[str, Any]]:
     if not outputs:
         return []
     out: List[Dict[str, Any]] = []
-    for op in ops:
+    for at, op in enumerate(ops):
         if not isinstance(op, Mapping) or op.get("op") not in OP_KIND:
             continue
         name = op["op"]
@@ -419,8 +420,38 @@ def formula_changes(ops: Any, view: Any) -> List[Dict[str, Any]]:
         label = have.get("label")                         # the view carries it as {"untrusted_text": ...}
         label = label.get("untrusted_text") if isinstance(label, Mapping) else label
         names = {key.lower()} | ({str(label).lower()} if label else set())
-        out.append({"part": key, "kind": OP_KIND[name], "names": names, "role": "drawn"})
+        out.append({"part": key, "kind": OP_KIND[name], "names": names, "role": "drawn", "at": at})
     return out
+
+
+#: the ops that only change a part already there, so a patch without one leaves that part exactly as it was
+_PUT_BACK = frozenset(OP_KIND) - {"add_output", "set_input", "remove_input", "set_table"}
+PUT_BACK_LINE = "I left {what} as {was}."
+
+
+def put_back(ops: Any, view: Any, declared: Optional[List[Dict[str, str]]], message: Any,
+             repaired: bool = False) -> Tuple[Any, List[str]]:
+    """⭐⭐ (2026-12-12) ``(ops, parts put back)``: the patch without each op that changes a part the answer never
+    declared. A patch is applied to the version before, so leaving the op out IS that version's part, byte for byte.
+    Only a part already there, only when a declared change stays in the patch, and never a part the answer declares (the
+    requested one): those keep their finding. ``(ops, [])`` otherwise. Never raises."""
+    try:
+        d = view.get("definition") if isinstance(view, Mapping) else None
+        had = {o.get("key") for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping)}
+        changes = formula_changes(ops, view)
+        past = {f["part"] for f in findings(changes, declared, message, repaired) if f["why"] == UNDECLARED}
+        drop = {c["at"]: c["part"] for c in changes if c["part"] in past and ops[c["at"]]["op"] in _PUT_BACK
+                and (ops[c["at"]].get("output") is None or ops[c["at"]]["output"] in had)}
+        if not drop or not [c for c in changes if c["part"] not in past]:
+            return ops, []
+        return [op for i, op in enumerate(ops) if i not in drop], list(dict.fromkeys(drop.values()))
+    except Exception:                                   # noqa: BLE001
+        return ops, []
+
+
+def put_back_line(parts: List[str]) -> str:
+    names = [("the " + p) if p == "levels" else f"\"{p}\"" for p in parts[:MAX_SAID]]
+    return PUT_BACK_LINE.format(what=" and ".join(names), was="it was" if names == [f"\"{parts[0]}\""] else "they were")
 
 
 def _num(v: Any) -> Any:
@@ -465,7 +496,7 @@ def findings(changes: List[Dict[str, Any]], declared: Optional[List[Dict[str, st
             mine = [d for d in declared if (any(_plain(d["part"]) == _plain(n) for n in c["names"]) if id(d) in exact
                                             else _names_it(d["part"], c))]
             if not mine:
-                out.append({"part": c["part"], "kind": c["kind"], "why": "differs from the version before and is not in `changed`"})
+                out.append({"part": c["part"], "kind": c["kind"], "why": UNDECLARED})
             elif c["kind"] == LOGIC and all(d["kind"] == LOOK for d in mine):
                 out.append({"part": c["part"], "kind": c["kind"],
                             "why": "is declared a change of look, but what it computes differs"})

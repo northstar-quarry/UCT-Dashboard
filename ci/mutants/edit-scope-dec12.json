@@ -6,8 +6,8 @@
    "id": "SD-1",
    "mutant": "an undeclared difference is never found",
    "file": "api/services/edit_scope.py",
-   "from": "            if not mine:\n                out.append(",
-   "to": "            if False:\n                out.append(",
+   "from": "            if not mine:",
+   "to": "            if False:",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"slipped_into_a_look_edit\"",
    "expectRed": "test_THE_FINDING_a_condition_slipped_into_a_look_edit_is_found"
   },
@@ -78,8 +78,8 @@
    "id": "SD-9",
    "mutant": "the script lanes never send the edit back",
    "file": "api/services/script_conversation.py",
-   "from": "    if past:\n        return edit_scope.repair_text(past, message)",
-   "to": "    if False:\n        return edit_scope.repair_text(past, message)",
+   "from": "        return edit_scope.repair_text(past, message)",
+   "to": "        return None",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"at_the_door_a_script_edit\"",
    "expectRed": "test_at_the_door_a_script_edit_past_its_declaration_goes_back_once_then_says_so"
   },
@@ -105,8 +105,8 @@
    "id": "SD-12",
    "mutant": "a last-N edit that leaves the marks is never sent back",
    "file": "api/services/script_conversation.py",
-   "from": "    if marks:\n",
-   "to": "    if False:\n",
+   "from": "    if marks:",
+   "to": "    if False:",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"last_N_edit\"",
    "expectRed": "test_THE_FINDING_a_last_N_edit_that_leaves_the_marks_is_found"
   },
@@ -118,6 +118,33 @@
    "to": "        if not was or not now:",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"last_N_edit\"",
    "expectRed": "test_THE_FINDING_a_last_N_edit_that_leaves_the_marks_is_found"
+  },
+  {
+   "id": "SD-14",
+   "mutant": "the door never puts an undeclared change back",
+   "file": "api/services/definition_conversation.py",
+   "from": "                if back:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"last_attempts_undeclared\"",
+   "expectRed": "test_at_the_door_the_last_attempts_undeclared_change_is_put_back_and_said"
+  },
+  {
+   "id": "SD-15",
+   "mutant": "everything undeclared is put back even when nothing asked for is left",
+   "file": "api/services/edit_scope.py",
+   "from": "        if not drop or not [c for c in changes if c[\"part\"] not in past]:",
+   "to": "        if not drop:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"never_put_back\"",
+   "expectRed": "test_CONTROL_what_is_never_put_back"
+  },
+  {
+   "id": "SD-16",
+   "mutant": "a part another op may read is taken out too",
+   "file": "api/services/edit_scope.py",
+   "from": "_PUT_BACK = frozenset(OP_KIND) - {\"add_output\", \"set_input\", \"remove_input\", \"set_table\"}",
+   "to": "_PUT_BACK = frozenset(OP_KIND)",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"never_put_back\"",
+   "expectRed": "test_CONTROL_what_is_never_put_back"
   }
  ]
 }
