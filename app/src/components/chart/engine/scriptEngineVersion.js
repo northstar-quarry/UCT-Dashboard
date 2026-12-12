@@ -524,7 +524,12 @@
  *  price chart has to say so: a saved document without the flag would move it into the indicator's pane. Nothing else the
  *  translator writes changed. Rail: engine/__tests__/objectPriceMap.test.js.
  *  It also carries #5018's refusal (a block local read two or more bars back), which merged under 105. */
-export const SCRIPT_ENGINE_VERSION = 106
+/** 107 = (fix/v-block-name-in-a-loop) `a[k]`, `a` GIVEN ITS VALUE IN A BLOCK THAT SKIPS BARS (or in a function such a block calls) AND
+ *  `k` A LOOP'S COUNTER, IS REFUSED BY NAME. Pine reads what the name held k bars back, a skipped bar carrying the last run's
+ *  value; this lane answered from its runs or from every bar (136 or 383 where TradingView has 354). A constant `k` was refused
+ *  already (#5018). None of 1,141 repository scripts and 59 built ones changes; 167 of 167 host parity cases keep their digests.
+ *  Rail: engine/runtime/__tests__/blockNameInALoop.test.js. */
+export const SCRIPT_ENGINE_VERSION = 107
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
