@@ -11,7 +11,7 @@ import {
   fmtEps, fmtSales, fmtPct, shortLabel,
   growthCell, surpriseCell,
   barsModel, buildRows, headline, hiddenCount, nextReportNote, qualityFacts, expansionModel, tableExport,
-  EXTRA_COLUMNS, chosenColumns, extraTracks,
+  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord,
 } from './earningsRows'
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -768,5 +768,33 @@ describe('the optional columns', () => {
 
   it('a result has no range, analysts or revision', () => {
     for (const k of ['range', 'analysts', 'revision']) expect(col(k).cell(rep({ eps_low: 1, eps_high: 2, eps_analysts: 9, eps_30d: 1 }))).toBeNull()
+  })
+})
+
+describe('a twice-a-year reporter', () => {
+  const half = { period_end: '2026-06-30', months: 6, filed: '2026-09-18', url: 'https://www.sec.gov/x.htm', revenue: 9845018, eps: -1.27 }
+
+  it('names the half, its figures and the release', () => {
+    const n = halfYearNote({ half_year: half })
+    expect(n.text).toBe('Six months to June 30, 2026: sales $9.85M, EPS -$1.27, from the company\'s own release (Sep 18).')
+    expect(n.url).toBe('https://www.sec.gov/x.htm')
+  })
+
+  it('names a release read without a figure we could take, never a blank', () => {
+    const n = halfYearNote({ half_year: { ...half, revenue: null, eps: null } })
+    expect(n.text).toMatch(/^Six months to June 30, 2026: reported in the company's release of Sep 18/)
+  })
+
+  it('says nothing without a half', () => {
+    expect(halfYearNote({})).toBeNull()
+    expect(halfYearNote({ half_year: { none: '2026-12-11' } })).toBeNull()
+  })
+
+  it('calls its periods halves, in the column and the CSV', () => {
+    expect(periodWord({ period_months: 6 })).toBe('Half')
+    expect(periodWord({ period_months: 3 })).toBe('Quarter')
+    expect(periodWord({})).toBe('Quarter')
+    const intel = { period_months: 6, quarters: [], estimates: [] }
+    expect(tableExport(intel).csv.split('\n')[0].startsWith('Half,')).toBe(true)
   })
 })

@@ -969,6 +969,13 @@
 }
 .etMore:hover { color: var(--accent, #c9a84c); text-decoration: underline; }
 
+/* A twice-a-year reporter's latest half, from its own release: a line under the rows, not a row. */
+.etHalfNote {
+  margin: 8px var(--et-pad) 10px; padding: 0;
+  color: var(--text-muted, #cfcac0); font-size: 11px; line-height: 1.45;
+}
+.etHalfNote a { color: var(--accent, #c9a84c); }
+
 /* ── Earnings Quality — label/value pairs, NOT a card grid ───────────────────
    Two columns where there is room, one where there is not. Deliberately shares
    the row rhythm and the hairline of the table above it, so it reads as the

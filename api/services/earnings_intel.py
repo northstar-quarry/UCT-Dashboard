@@ -95,7 +95,7 @@ _log = logging.getLogger(__name__)
 # period (they landed one quarter early: MMC, BK, SNDK, COST printed one quarter twice);
 # a feed that reports in another currency than its estimates (TSM: USD history, TWD
 # consensus) is scaled; growth never crosses EPS bases; four forward quarters.
-_KIND = "earnings_intel_v16"
+_KIND = "earnings_intel_v17"
 _STALE_MAX = 45 * 86400
 # A build that came back without its quarterly series is held only this
 # long, and never written to disk, so a transient provider failure costs
@@ -1207,7 +1207,13 @@ def _build(sym: str) -> dict:
         currency = _ccy_fut.result(timeout=10)
     except Exception:  # noqa: BLE001
         currency = None
-    return {
+    try:                          # a company that reports every six months: its latest half, beside the quarters
+        from api.services import earnings_half
+        half_year = earnings_half.get(sym, quarters)
+    except Exception as e:  # noqa: BLE001 -- an extra
+        _log.debug("half year failed for %s: %s", sym, e)
+        half_year = None
+    payload = {
         "ticker": sym,
         "quarters": quarters,
         "estimates": estimates,
@@ -1218,6 +1224,9 @@ def _build(sym: str) -> dict:
         # foreign filer in them, else the reporting currency. `annual` stays in `currency`.
         "quarters_currency": "USD" if scale else currency,
         "annual": annual,
+        # {"period_end", "months": 6, "filed", "url", "revenue", "eps"} in US dollars, from the
+        # company's own release, when it is newer than the latest quarter; else None.
+        "half_year": half_year,
         "summary": summary,
         "reaction": reaction,
         # Drives the proximity-weighted TTL below. Previously read but never
@@ -1247,6 +1256,65 @@ def _build(sym: str) -> dict:
                 "left unlabelled rather than assumed to follow the calendar year."),
         },
     }
+    try:
+        name_halves(payload)
+    except Exception as e:  # noqa: BLE001 -- a label is an extra
+        _log.debug("half-year labels failed for %s: %s", sym, e)
+    return payload
+
+
+HALF_GAP = (170, 195)            # days between two period ends six months apart
+
+
+QUARTERS_SUM = 0.6              # a year's "Q2" + "Q4" under this share of its sales: two quarters, not two halves
+
+
+def half_yearly(quarters: list, annual: list | None = None) -> bool:
+    """The company reports every six months: its latest reported periods (two or three) all end six
+    months apart and the feed files them as its second and fourth quarters. A feed that reads such a
+    company files each half as a "quarter"; the figures are the half's (RIO "FY2026 Q2" = its H1).
+    Where a year's "Q2" and "Q4" sales and its annual sales are known in one currency, the typical
+    year must add up to about the year: a quarterly filer whose feed lost Q1 and Q3 has the rhythm
+    and adds up to half. (The feed's halves are noisy, 0.6x to 1.3x the year, so only that is read.)"""
+    if annual:
+        by: dict = {}
+        for q in quarters:
+            if q.get("reported") and q.get("fiscal_quarter") in (2, 4) and q.get("revenue_actual"):
+                by.setdefault(q.get("fiscal_year"), {})[q["fiscal_quarter"]] = q["revenue_actual"]
+        sums = [(h[2] + h[4]) / a["revenue"] for a in annual
+                if not a.get("estimate") and a.get("revenue") and len(h := by.get(a.get("fiscal_year"), {})) == 2]
+        if sums and sorted(sums)[len(sums) // 2] < QUARTERS_SUM:
+            return False
+    rep = [q for q in quarters if q.get("reported") and q.get("period_end")][:3]
+    if len(rep) < 2 or any(q.get("fiscal_quarter") not in (2, 4) for q in rep):
+        return False
+    try:
+        ends = [date.fromisoformat(str(q["period_end"])[:10]) for q in rep]
+    except ValueError:
+        return False
+    return all(HALF_GAP[0] <= (a - b).days <= HALF_GAP[1] for a, b in zip(ends, ends[1:]))
+
+
+def name_halves(payload: dict) -> None:
+    """A twice-a-year reporter's periods named as the halves they are, in place: "FY2026 H1" for
+    the feed's Q2 and "H2" for its Q4, on every reported row and estimate, with `period_months`
+    on the record. Their figures, growth and surprises are unchanged: each already compares a half
+    with the same half (and its estimate is the half's)."""
+    quarters = payload.get("quarters") or []
+    same = payload.get("quarters_currency") in (None, payload.get("currency"))
+    months = 6 if half_yearly(quarters, (payload.get("annual") or {}).get("reported") if same else None) else 3
+    payload["period_months"] = months
+    if months != 6:
+        return
+    for q in [*quarters, *(payload.get("estimates") or [])]:
+        fq = q.get("fiscal_quarter")
+        if fq in (2, 4) and q.get("fiscal_year"):
+            q["label"] = f"FY{q['fiscal_year']} H{fq // 2}"
+            q["period_months"] = 6
+    s = payload.get("summary") or {}
+    lab = s.get("next_report_label")
+    if isinstance(lab, str) and lab.endswith((" Q2", " Q4")):
+        s["next_report_label"] = f"{lab[:-3]} H{int(lab[-1]) // 2}"
 
 
 def _summarize(quarters: list, estimates: list) -> dict:
