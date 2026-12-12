@@ -202,6 +202,13 @@ export const CALL_WORDS = Object.freeze({
   atrPine: 'ATR (TradingView)', mfiPine: 'MFI (TradingView)', stochPine: 'Stochastic (TradingView)',
   accum: 'Running value', accum2: 'Linked running values', accum3: 'Linked running values', accum4: 'Linked running values',
 })
+/** What a settings row calls the study a function belongs to (`panelNumbers.js`): a band's three lines are one study. */
+export const STUDY_WORDS = Object.freeze({
+  bbUpper: 'Bollinger', bbLower: 'Bollinger', bbMiddle: 'Bollinger', kcUpper: 'Keltner', kcLower: 'Keltner', kcMiddle: 'Keltner',
+  atrBandUpper: 'ATR band', atrBandLower: 'ATR band', chandelierLong: 'Chandelier', chandelierShort: 'Chandelier',
+  linreg: 'Linear regression', correlation: 'Correlation', vwma: 'VWMA', roc: 'Rate of change', mom: 'Momentum', dpo: 'Detrended price',
+  bbw: 'Bollinger width', sma: 'SMA', ema: 'EMA', wma: 'WMA', rma: 'RMA', hma: 'HMA', rsi: 'RSI', atr: 'ATR', atrPine: 'ATR', macd: 'MACD' })
+
 /**
  * ⛔ FROZEN: the functions that had a plain word in a NAME before 2026-11-21. It is what the `legacy` wording is
  * rebuilt from (these read as their word, every other function as its upper-cased name), so a name saved before

@@ -11,7 +11,7 @@
 // that differs is one entry. A change that would alter the formula's SHAPE cannot be one, so that number is not offered
 // here. `panelNumbers.test.js` holds both, number by number.
 import { settingsOf, settingRefusal } from './derivedSettings'
-import { nameOfTree } from './derivedName'
+import { nameOfTree, STUDY_WORDS } from './derivedName'
 import { outputTrees, nodeAt, replaceAt, parseSlotId } from './slots'
 import { collapseExpansions, expandCalls } from '../../engine/ast/callExpansions'
 import { TABLE } from '../../engine/ast/parse'
@@ -67,13 +67,7 @@ function placesAt(trees, setting, value) {
 const ROLE = Object.freeze({ period: 'length', window: 'length', length: 'length', windowPeriod: 'window', warmupPeriod: 'warm-up',
   fastPeriod: 'fast length', slowPeriod: 'slow length', leftPeriod: 'bars before', rightPeriod: 'bars after', mult: 'multiple', multiplier: 'multiple',
   percentage: 'percentile', tenkanPeriod: 'conversion length', kijunPeriod: 'base length', senkouBPeriod: 'span B length', occurrence: 'times back' })
-/** Functions stored as arithmetic: what they are called here, and what each argument is. The three lines of one band are one
- *  study, so a length or a multiple they share is one number ("Bollinger length"). */
-const STUDY = Object.freeze({
-  bbUpper: 'Bollinger', bbLower: 'Bollinger', bbMiddle: 'Bollinger', kcUpper: 'Keltner', kcLower: 'Keltner', kcMiddle: 'Keltner',
-  atrBandUpper: 'ATR band', atrBandLower: 'ATR band', chandelierLong: 'Chandelier', chandelierShort: 'Chandelier',
-  linreg: 'Linear regression', correlation: 'Correlation', vwma: 'VWMA', roc: 'Rate of change', mom: 'Momentum', dpo: 'Detrended price',
-  bbw: 'Bollinger width', sma: 'SMA', ema: 'EMA', wma: 'WMA', rma: 'RMA', hma: 'HMA', rsi: 'RSI', atr: 'ATR', atrPine: 'ATR', macd: 'MACD' })
+/** The three lines of one band are one study, so a length or a multiple they share is one number ("Bollinger length"). */
 const BAND = Object.freeze({ Bollinger: 1, Keltner: 1, 'ATR band': 1, Chandelier: 1 })
 const SIMPLE = 30
 const said = (tree) => nameOfTree(tree).replace(/ \(TradingView\)/g, '')
@@ -121,12 +115,12 @@ function nameFor(setting, at, labelOf) {
       return `${brief(others[0]) || here} crosses ${up ? 'above' : 'below'}`
     }
     const spec = (TABLE.functions || {})[parent.name] || {}
-    const role = STUDY[parent.name] && BAND[STUDY[parent.name]] ? (setting.whole ? 'length' : 'multiple')
+    const role = STUDY_WORDS[parent.name] && BAND[STUDY_WORDS[parent.name]] ? (setting.whole ? 'length' : 'multiple')
       : ROLE[(spec.argRoles || [])[index]] || (setting.whole ? 'length' : 'multiple')
     // the whole line is this one function and wears a name of its own: the number is the line's ("Signal length")
     const line = labelOf(parent)
     if (line && line.length <= SIMPLE && !/\d/.test(line)) return line.toLowerCase().endsWith(role) ? line : `${line} ${role}`
-    const fn = STUDY[parent.name] || said({ ...parent, args: [] })
+    const fn = STUDY_WORDS[parent.name] || said({ ...parent, args: [] })
     const src = parent.args.find((a) => isObj(a) && a.type !== 'num' && !(a.type === 'series' && ['close', 'high', 'low'].includes(a.name)))
     const of = src && !BAND[fn] ? brief(src) : null
     return `${of === 'Volume' ? `Volume ${fn}` : fn} ${role}${of && of !== 'Volume' ? ` of ${of}` : ''}`
@@ -165,7 +159,7 @@ export function panelNumbers(def) {
     // the lines of one band share their numbers
     // ...and one function of one series, read twice (now, and a bar ago), is one length
     const call = !s.library && !at.offset && isObj(at.parent) && at.parent.type === 'call' ? at.parent : null
-    const band = !call ? null : BAND[STUDY[call.name]] ? `${name}|${s.value}`
+    const band = !call ? null : BAND[STUDY_WORDS[call.name]] ? `${name}|${s.value}`
       : `${call.name}|${at.index}|${s.value}|${JSON.stringify(call.args.filter((a) => a.type !== 'num'))}`
     if (band && bands.has(band)) { const b = bands.get(band); b.slots = [...b.slots, ...s.slots]; continue }
     const row = { ...s, slots: s.slots.slice(), name, output: at.output }
