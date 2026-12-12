@@ -40,7 +40,7 @@
  * own: a holiday is simply a day with no bar, a short week is a week with four.
  */
 
-import { barDateKey } from '../indicators.js'
+import { barDateKey } from '../barDateKey.js'
 
 // ─── dates ──────────────────────────────────────────────────────────────────
 
@@ -54,7 +54,7 @@ const ET_FMT = (() => {
 
 const _etDateByHour = new Map()
 
-/** ⭐⭐⭐ (2026-12-12) THE DATE OF ONE BAR OF A `tf` SERIES. A daily, weekly or monthly bar's is `indicators.js::barDateKey`'s:
+/** ⭐⭐⭐ (2026-12-12) THE DATE OF ONE BAR OF A `tf` SERIES. A daily, weekly or monthly bar's is `barDateKey.js`'s:
  *  its ISO date, or the UTC date of a cash index's MIDNIGHT UTC stamp (SPX, NDX, VIX, RUT: `api/index_bars.py`); any
  *  other time is read in New York (`etDateOf`).
  *  ⚰️ LOOK-AHEAD, LIVE: the stamp was read in New York, the evening BEFORE, so an index's daily bar was filed one day early
