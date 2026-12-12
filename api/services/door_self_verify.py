@@ -674,12 +674,23 @@ def verified_line(facts: Mapping[str, Any]) -> str:
     return f"Checked on {_where(facts)}: {plotted} with values{tail}."
 
 
+#: ⭐⭐ (2026-12-11, set A g07 pine_edit-009 / drawing_set-014) THE MEMBER'S WORDS FOR A REFUSAL. The chart door's own
+#: refusal text (`_refused`: the engine's reason, written for the repair call, "TO UNBLOCK: an unbounded ...") went to
+#: the member cut at 240 characters. The repair keeps the engine's words; the member is told what it means for them.
+REFUSED_SAID = "the chart cannot draw this script as it is written, so none of it shows on the chart"
+
+
+def member_sentence(f: Finding) -> str:
+    """A finding as the MEMBER is told it: a refusal in plain words, any other finding as found."""
+    return REFUSED_SAID if f.code == "chart-refuses" else f.sentence
+
+
 def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
     """The one honest line when a finding stands: what looked off, on which bars. ⭐ (2026-12-09) A drawings finding is
     ALWAYS said, in its own sentence, whatever else was found: the reply may describe a drawing the member will not see."""
     plain = [f for f in findings if f.code not in DRAWING_CODES]
     drawn = [f for f in findings if f.code in DRAWING_CODES]
-    parts = [f"UCT's check on {_where(facts)}: {plain[0].sentence}."] if plain else []
+    parts = [f"UCT's check on {_where(facts)}: {member_sentence(plain[0])}."] if plain else []
     if drawn:
         lead = "UCT's check" if plain else f"UCT's check on {_where(facts)}"
         parts.append(f"{lead}: {drawn[0].sentence}, so any such drawing described here is not shown on the chart.")
