@@ -998,7 +998,18 @@ function refuse(guard, detail) {
  *  reach is `5,000 × 960 = 4,800,000` steps — BELOW both the old ceiling's
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
-export const MAX_RECURRENCE_STEPS = 12000000
+/** ⭐⭐ (2026-12-12, canary session_seasonal-006) RE-DERIVED: THE MOST A CHART CAN ASK. 12,000,000 -> 30,720,000 = the deepest
+ *  chart (32,000 bars, `barsBackfill.fullBarsFor`) × the longest warm-up the grammar admits (960), so no formula a member
+ *  saved is drawn on the first bars and refused when the older ones load. ⚰️ The old number was a TIME bound, and a step
+ *  costs at least 3.5 times less since (`directStep`, one value carried instead of a list; measured on 30,000 five-minute
+ *  SPY bars: 48-158 ns a step became 13-23), so the worst case is no dearer than the old one was: ~0.7 s, ~2.7 s at a
+ *  quarter of the speed. Anything past the old number is the worker's, never the page's (`hostLaneAsync.js::
+ *  hostLaneRunsOffThread`, railed in `accumMergedWindows.test.js`). ⛔ Still a bound: one bar deeper at the longest warm-up refuses by name. */
+export const MAX_RECURRENCE_STEPS = 32000 * 960
+/** (2026-12-12) …BUT COUPLED VALUES KEEP THE OLD NUMBER (`accum2` … `accum4`, `runMultiState`): a step of theirs costs about ten
+ *  times one value's (~210 ns against ~13; three of them at the new ceiling, 6-7 s each on 32,000 bars, and four times that on a
+ *  slow machine, on every new bar), and the server's 5,000 bars could reach it too. What was refused still is. */
+export const MAX_COUPLED_RECURRENCE_STEPS = 12000000
 /** ⭐⭐⭐ (2026-12-12, lane G's count: opening ranges and session totals drew nothing, or drew after 16 s) THE BARS WHERE A STEP READS NO
  *  RUNNING VALUE: 1 where the branch this bar takes holds none (a day's first bar, a session that starts again), 0 where it
  *  does. From such a bar on, every window that holds it is ONE trajectory whatever it was seeded with, so a bar whose window
@@ -12572,7 +12583,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
    *  ⛔ WHAT IS REFUSED, BY NAME (`interpret:recurrence`): a bind in a seed; a bind
    *  under an offset (one previous tuple is carried, not a history); a bind under
    *  a windowed call; a bind inside a nested recurrence. `output` outside 1…K is
-   *  `resolve:window`. `bars × warmup × K` past `MAX_RECURRENCE_STEPS` is
+   *  `resolve:window`. `bars × warmup × K` past `MAX_COUPLED_RECURRENCE_STEPS` is
    *  `interpret:steps`.
    *
    *  ⚠️ THE K OUTPUTS SHARE ONE RUN. Two calls that differ only in `output` (a
@@ -12617,7 +12628,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       if (stepRecord) { stepRecord.steps = work; stepRecord.exceeded = true }
       refuse('interpret:steps',
         `— ${node.name} over ${length} bars with a ${warmup}-bar warm-up and ${K} states had done `
-        + `${work} steps by bar ${at} and the ceiling is ${MAX_RECURRENCE_STEPS}`)
+        + `${work} steps by bar ${at} and the ceiling is ${MAX_COUPLED_RECURRENCE_STEPS}`)
     }
 
     // Which nodes read a bind. A NESTED stateful call binds its own names, so the
@@ -12764,7 +12775,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         }
         freshAt = i
         for (let m = 0; m < K; m++) outs[m][i] = state[m]
-        if (work > MAX_RECURRENCE_STEPS) overCeiling(i)
+        if (work > MAX_COUPLED_RECURRENCE_STEPS) overCeiling(i)
         continue
       }
       for (let m = 0; m < K; m++) state[m] = seeds[m][i - warmup]
@@ -12804,7 +12815,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         heldTo = i
       }
       for (let m = 0; m < K; m++) outs[m][i] = state[m]
-      if (work > MAX_RECURRENCE_STEPS) overCeiling(i)
+      if (work > MAX_COUPLED_RECURRENCE_STEPS) overCeiling(i)
     }
     if (stepRecord) stepRecord.steps = work
     multiStateRuns.set(runKey, outs)

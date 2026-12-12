@@ -93,7 +93,7 @@ import {
   columnErrors, withColumnErrors, otherSymbolsFor, astColumnsGiven,
 } from './astColumns.js'
 import { lowerTfCodesOf } from './lowerTf.js'
-import { hostLaneCostOf } from './hostLaneCost.js'
+import { hostLaneCostOf, MAIN_THREAD_RECURRENCE_STEPS } from './hostLaneCost.js'
 import { computesOnMain, learnCost, resetHostLaneRoute } from './hostLaneRoute.js'
 import { notifyColumnsLanded } from './serverCompute.js'
 import { FIRST_PAGE_ROWS, FIRST_PAGE_PROBE, FIRST_PAGE_POST_ROWS, widenFirstPage } from './firstPage.js'
@@ -225,11 +225,13 @@ const defaultFactory = () => new Worker(new URL('./hostLaneWorker.js', import.me
 
 /** ⭐ THE ESTIMATE'S HALF OF THE ROUTE: is this (specialised) document over #1711's estimate
  *  (`hostLaneCostOf(def).over`, no clock, memoised per document)? Such a document always computes off the
- *  main thread; any other goes where this tab's measurements say (`hostLaneRoute.computesOnMain`). */
-export function hostLaneRunsOffThread(def) {
+ *  main thread; any other goes where this tab's measurements say (`hostLaneRoute.computesOnMain`).
+ *  ⭐ (2026-12-12) And so does one whose running values could walk more than `MAIN_THREAD_RECURRENCE_STEPS` over these
+ *  `rows`: a first paint's few rows measure such a document cheap (its windows are not full yet). */
+export function hostLaneRunsOffThread(def, rows = 0) {
   let c = _costs.get(def)
   if (!c) { c = hostLaneCostOf(def); if (def && typeof def === 'object') _costs.set(def, c) }
-  return c.over === true
+  return c.over === true || c.stepsPerBar * rows > MAIN_THREAD_RECURRENCE_STEPS
 }
 
 function docIdOf(def) {
@@ -558,7 +560,7 @@ export function hostLaneColumns(def, bars, inputs, ctx, extras) {
   // HIDDEN LAYER (`ctx.hostOffMain`, StockChart: nothing paints it now) sends every host document to the worker; its
   // layer reports ready only once nothing of it is left there (`hostLanePendingFor`), so a flip never shows candles
   // without their values
-  const offThread = workerUsable() && (_routeAll || ctx.hostOffMain === true || hostLaneRunsOffThread(plan.def)
+  const offThread = workerUsable() && (_routeAll || ctx.hostOffMain === true || hostLaneRunsOffThread(plan.def, plan.valueRows.length)
     || !computesOnMain(docId, tfOf(plan, ctx), plan.valueRows.length))
   if (!offThread) return answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extras, ckey)
   const job = { kind: 'values', pane, sig, key, ckey, per, plan, inputs, ctx, extras, asked, stop, docId,

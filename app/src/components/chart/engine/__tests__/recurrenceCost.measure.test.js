@@ -89,7 +89,8 @@ describe('C2A.5 — the real cost of a recurrence, per step', () => {
     // 48,000 bars, against `fullBarsFor('30')` = 32,000 and `fullBarsFor('D')` =
     // 12,500. Arithmetic rather than timing, so it still cannot flake.
     const breakEven = Math.floor(MAX_RECURRENCE_STEPS / 250)
-    expect(breakEven).toBe(48000)
+    // (2026-12-12) 48,000 -> 122,880 with the ceiling (`recurrenceSteps.measure.test.js`)
+    expect(breakEven).toBe(122880)
     expect(breakEven).toBeGreaterThan(fullBarsFor('30'))
     expect(breakEven).toBeGreaterThan(fullBarsFor('D'))
   })
