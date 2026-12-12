@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) a daily value read on an intraday chart is checked on the symbol's daily bars.",
+ "mutants": [
+  {
+   "id": "DI-1",
+   "mutant": "the daily bars are not sent",
+   "file": "api/services/door_self_verify.py",
+   "from": "else {}), **daily}) or answer",
+   "to": "else {})}) or answer",
+   "rail": "python -m pytest tests/test_door_verify_daily_on_intraday.py -q -p no:cacheprovider -k \"test_THE_DAILY\"",
+   "expectRed": "test_THE_DAILY"
+  },
+  {
+   "id": "DI-2",
+   "mutant": "today's daily bar counts as finished",
+   "file": "api/services/door_self_verify.py",
+   "from": "bool(newest and today and newest < today)",
+   "to": "bool(newest and today and newest <= today)",
+   "rail": "python -m pytest tests/test_door_verify_daily_on_intraday.py -q -p no:cacheprovider -k \"test_TODAY\"",
+   "expectRed": "test_TODAY"
+  },
+  {
+   "id": "DI-3",
+   "mutant": "a symbol not held is computed without",
+   "file": "api/services/door_self_verify.py",
+   "from": "if len(other) == len(needs) and len(daily.get(\"dailyBars\") or {}) == len(days):",
+   "to": "if len(other) == len(needs):",
+   "rail": "python -m pytest tests/test_door_verify_daily_on_intraday.py -q -p no:cacheprovider -k \"test_ANOTHER\"",
+   "expectRed": "test_ANOTHER"
+  },
+  {
+   "id": "DI-4",
+   "mutant": "a rare signal is repaired",
+   "file": "api/services/door_self_verify.py",
+   "from": "f.code == \"never-fires\" and f.sessions]",
+   "to": "f.code == \"none\" and f.sessions]",
+   "rail": "python -m pytest tests/test_door_verify_daily_on_intraday.py -q -p no:cacheprovider -k \"test_A_SIGNAL\"",
+   "expectRed": "test_A_SIGNAL"
+  },
+  {
+   "id": "DI-5",
+   "mutant": "a daily value is called flat",
+   "file": "api/services/door_self_verify.py",
+   "from": "if f.code != \"plots-flat\"]",
+   "to": "if f.code != \"none\"]",
+   "rail": "python -m pytest tests/test_door_verify_daily_on_intraday.py -q -p no:cacheprovider -k \"test_A_DAILY_VALUE\"",
+   "expectRed": "test_A_DAILY_VALUE"
+  },
+  {
+   "id": "DI-6",
+   "mutant": "the daily frame is never handed to the run",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "return daily && daily.frame ? { dailyFrame: daily.frame } : {}",
+   "to": "return {}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.daily.test.js",
+   "expectRed": "every bar shows the last finished day"
+  },
+  {
+   "id": "DI-7",
+   "mutant": "the symbols needed are not named",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "...(days.length ? { dailyNeeds: days } : {})",
+   "to": "...(days.length ? {} : {})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.daily.test.js",
+   "expectRed": "the symbol is named"
+  }
+ ]
+}

@@ -1055,6 +1055,8 @@ def _where(facts: Mapping[str, Any]) -> str:
 def verified_line(facts: Mapping[str, Any]) -> str:
     """The factual line of a clean run: counts and dates from the run only."""
     events = facts.get("events") or []
+    if facts.get("quiet"):
+        return f"Checked on {_where(facts)}: {facts['quiet']}."
     if events:
         parts = []
         for e in events[:2]:
@@ -1330,6 +1332,16 @@ def within_held(findings: List[Finding], held: Sequence[Mapping[str, Any]], tf: 
     return out
 
 
+def quiet_signals(v: "Verdict") -> None:
+    """⭐⭐ (2026-12-12, dev set A alerts-027: "moves 1 ATR in the first 15 minutes", correct and silent on 17 sessions) A SIGNAL THAT
+    DID NOT FIRE IN THE FEW SESSIONS HELD IS A FACT, NOT A FAULT: rare is what such a signal is for. It is said in the line and
+    never sent to a repair."""
+    quiet = [f for f in v.findings if f.code == "never-fires" and f.sessions]
+    if quiet:
+        v.findings = [f for f in v.findings if f not in quiet]
+        v.facts = {**v.facts, "quiet": quiet[0].sentence}
+
+
 def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
     """``findings`` with each SILENCE finding kept only when the run on the longer history (``again``) found it too.
     ``again`` None (no longer run): every silence finding is dropped, unconfirmed."""
@@ -1477,6 +1489,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
+            quiet_signals(v)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -1601,6 +1614,10 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                                                     ([f for f in v.findings] if len(longer) <= len(rows) else None)),
                                           again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
+            quiet_signals(v)
+            if daily:
+                # (2026-12-12, multi_timeframe-016) a daily value changes once a session: the same on these few is no fault
+                v.findings = [f for f in v.findings if f.code != "plots-flat"]
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)

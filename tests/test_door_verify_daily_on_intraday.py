@@ -23,7 +23,7 @@ def _days(last):
     return out[::-1]
 
 
-def _play(monkeypatch, held, needs=("SPY",)):
+def _play(monkeypatch, held, needs=("SPY",), kind="line", col=None):
     """The check with an engine that needs the daily bars of `needs`; returns the requests it was sent."""
     sent = []
 
@@ -31,7 +31,8 @@ def _play(monkeypatch, held, needs=("SPY",)):
         sent.append(req)
         if set(req.get("dailyBars") or {}) >= set(needs):
             n = len(req["bars"])
-            return {"ok": True, "meta": {"outputs": {"v": {"type": "line", "label": "A"}}}, "columns": {"v": [1.0 * i for i in range(n)]}}
+            return {"ok": True, "meta": {"outputs": {"v": {"type": kind, "label": "A"}}},
+                    "columns": {"v": [1.0 * i for i in range(n)] if col is None else [col] * n}}
         return {"ok": False, "skip": "daily-read:no-daily-bars", "dailyNeeds": list(needs)}
     monkeypatch.setattr(dve, "run", run)
     monkeypatch.setattr(dve, "available", lambda: True)
@@ -60,3 +61,17 @@ def test_ANOTHER_SYMBOL_NOT_HELD_is_a_named_skip(monkeypatch):
     assert not v.ran and v.skipped == "supply-missing"
     _, both = _play(monkeypatch, {"SPY": _days(dt.date(2026, 11, 30)), "QQQ": _days(dt.date(2026, 11, 30))}, needs=("SPY", "QQQ"))
     assert both.ran
+
+
+def test_A_SIGNAL_SILENT_ON_THE_FEW_SESSIONS_HELD_is_said_and_not_repaired(monkeypatch):
+    _, v = _play(monkeypatch, {"SPY": _days(dt.date(2026, 11, 30))}, kind="marker", col=0)
+    assert v.ran and v.findings == []
+    assert dsv.line_for(v) == ("Checked on 3120 SPY 5-minute bars: `A` did not fire in the newest 40 sessions, and older "
+                               "sessions were not checked.")
+
+
+def test_A_DAILY_VALUE_THE_SAME_ON_THE_FEW_SESSIONS_HELD_is_not_called_flat(monkeypatch):
+    _, v = _play(monkeypatch, {"SPY": _days(dt.date(2026, 11, 30))}, col=0)
+    assert v.ran and v.findings == []
+    _, flat = _play(monkeypatch, {"SPY": []}, needs=(), col=0)          # CONTROL: no daily read
+    assert [f.code for f in flat.findings] == ["plots-flat"]

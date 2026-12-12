@@ -15,9 +15,9 @@ const FIVE = []
 for (const day of [1, 2, 3]) {
   for (let i = 0; i < 78; i += 1) FIVE.push({ t: Date.UTC(2026, 11, day, 14, 30) / 1000 + i * 300, o: 50, h: 51, l: 49, c: 50, v: 1000 })
 }
-const DAYS = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 9, 9 + i + Math.floor(i / 5) * 2)))
-  .map((d) => ({ t: d.toISOString().slice(0, 10), o: 1, h: 1, l: 1, c: (d.getUTCMonth() + 1) * 100 + d.getUTCDate(), v: 1 }))
-  .filter((b) => b.t <= '2026-12-03')
+const DAYS = Array.from({ length: 90 }, (_, i) => new Date(Date.UTC(2026, 8, 5 + i)))
+  .filter((d) => d.getUTCDay() % 6 !== 0).map((d) => ({ t: d.toISOString().slice(0, 10), o: 1, h: 1, l: 1, c: (d.getUTCMonth() + 1) * 100 + d.getUTCDate(), v: 1 }))
+  .filter((b) => b.t !== '2026-09-07' && b.t !== '2026-11-26' && b.t <= '2026-12-03')
 const ask = (tree, extra = {}) => answer({ lane: 'formula', envelope: envelope(tree), bars: FIVE, sym: 'SPY', tf: '5', cut: 0, ...extra })
 
 describe('a daily read on an intraday chart', () => {
