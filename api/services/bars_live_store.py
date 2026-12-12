@@ -744,7 +744,7 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
         if epoch is not None and _state["epoch_ms"] == w_epoch == epoch:
             done = _state.get("applied")
             _state["applied"] = (epoch, max(seq, done[1] if done and done[0] == epoch else 0))
-    save_checkpoint()
+    _checkpoint_after_push()
     out = {"accepted": n, "epoch_ms": _state["epoch_ms"]}
     if n1 is not None:
         out["m1"] = n1
@@ -974,10 +974,78 @@ def _checkpoint_body_locked() -> Optional[dict]:
     return body
 
 
+# ⛔ (2026-12-11) THE CHECKPOINT NEVER RUNS INSIDE A PUSH. It ran at the end of every push request (throttled to
+# CKPT_EVERY_S), so the push's answer, and the forwarder's next push, waited on its commit: on production 2026-12-11 one
+# commit held the store's write lock 11.3 s (NFG) and a push behind it answered 503 after 15 s (EQNR). Now the push only
+# wakes the saver thread (`_ckpt_loop`, started by `start()`), which saves at most every CKPT_EVERY_S, never while a push is
+# being applied (`_applying`: so the body is still taken between pushes, after the last one's rows were committed) and
+# only from CKPT_MINUTE_FROM_S to CKPT_MINUTE_TO_S past each minute, away from the burst of pushes that follows a minute's
+# close. ⛔ A crash before a save loses nothing: every acknowledged push was committed before its answer; an older
+# checkpoint only covers fewer tickers (repaired from where it stopped) and a proof that is behind, never ahead.
+# Without the saver (a process that never called `start()`, the tests) a push saves inline, as before.
+CKPT_MINUTE_FROM_S = float(os.environ.get("BARS_LIVE_CKPT_MINUTE_FROM_S", "10"))
+CKPT_MINUTE_TO_S = float(os.environ.get("BARS_LIVE_CKPT_MINUTE_TO_S", "50"))
+#: A push being applied defers the save this long before it looks again.
+CKPT_BUSY_RETRY_S = 0.2
+_ckpt_wake = threading.Event()
+_ckpt_worker: dict = {"thread": None, "gen": 0}
+
+
+def _checkpoint_after_push() -> None:
+    t = _ckpt_worker["thread"]
+    if t is not None and t.is_alive():
+        _ckpt_wake.set()
+    else:
+        save_checkpoint()
+
+
+def _ckpt_due_in(now_mono: Optional[float] = None, now_wall: Optional[float] = None) -> float:
+    """Seconds until the saver may save (0 = now): CKPT_EVERY_S since the last save, no push being applied, and inside
+    the minute's quiet part."""
+    now_mono = _now_mono() if now_mono is None else now_mono
+    now_wall = _now_wall() if now_wall is None else now_wall
+    last = _ckpt["last_mono"]
+    wait = 0.0 if last is None else CKPT_EVERY_S - (now_mono - last)
+    sec = now_wall % 60.0
+    if not (CKPT_MINUTE_FROM_S <= sec < CKPT_MINUTE_TO_S):
+        wait = max(wait, (CKPT_MINUTE_FROM_S - sec) % 60.0)
+    with _lock:
+        busy = bool(_applying)
+    if busy:
+        wait = max(wait, CKPT_BUSY_RETRY_S)
+    return max(0.0, wait)
+
+
+def _ckpt_loop(gen: int) -> None:
+    while _ckpt_worker["gen"] == gen:   # (a new generation, `_reset_for_tests`, ends this one)
+        _ckpt_wake.wait()
+        if _ckpt_worker["gen"] != gen:
+            return
+        try:
+            due = _ckpt_due_in()
+            if due > 0:
+                time.sleep(min(due, 60.0))
+                continue
+            _ckpt_wake.clear()
+            save_checkpoint()
+        except Exception as e:  # noqa: BLE001 - the saver must outlive any one failure
+            _log.warning("[bars-live] checkpoint saver: %s", e)
+            time.sleep(1.0)
+
+
+def _start_ckpt_saver() -> None:
+    t = _ckpt_worker["thread"]
+    if t is None or not t.is_alive():
+        t = threading.Thread(target=_cpu_pin.bg(_ckpt_loop), args=(_ckpt_worker["gen"],), daemon=True,
+                             name="bars-live-ckpt")
+        _ckpt_worker["thread"] = t
+        t.start()
+
+
 def save_checkpoint(force: bool = False) -> bool:
     """Write the coverage checkpoint, at most every CKPT_EVERY_S unless `force`.
-    Taken under the state lock after the push's rows were committed, so every ticker it
-    calls covered has its series on disk through the watermark it records."""
+    Taken under the state lock, between pushes (the saver waits out `_applying`), so every ticker it calls covered has
+    its series on disk through the watermark it records (both are set only after their rows were committed)."""
     if not enabled():
         return False
     now = _now_mono()
@@ -3771,6 +3839,7 @@ def start() -> None:
     if RETAIN1_ENABLED:
         threading.Thread(target=_cpu_pin.bg(_retain1_loop), daemon=True, name="bars-live-retain1").start()
     threading.Thread(target=_cpu_pin.bg(_backfill_loop), daemon=True, name="bars-live-backfill").start()
+    _start_ckpt_saver()
     if enabled1():
         threading.Thread(target=_cpu_pin.bg(_m1_loop), daemon=True, name="bars-live-1m").start()
         threading.Thread(target=_cpu_pin.bg(_seed1_loop), daemon=True, name="bars-live-1m-seed").start()
@@ -3848,6 +3917,9 @@ def _reset_for_tests() -> None:
     _restored = None
     _view = None
     _ckpt.update({"last_mono": None, "saves": 0, "save_errors": 0, "loaded": None, "adopted": 0})
+    _ckpt_worker["gen"] += 1          # a saver a test started ends; pushes save inline again
+    _ckpt_worker["thread"] = None
+    _ckpt_wake.set()
     _daily_ok.update(saved_mono=None, read_mono=None, read=None)
     with _lock:
         for k in _state:

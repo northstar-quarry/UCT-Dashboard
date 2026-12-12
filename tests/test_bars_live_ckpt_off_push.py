@@ -1,0 +1,121 @@
+"""(2026-12-11) The coverage checkpoint never runs inside a push (api/services/bars_live_store.py `_checkpoint_after_push`).
+
+On production 2026-12-11 the checkpoint ran at the end of a push request: one commit held the store's write lock 11.3 s
+(NFG) and the forwarder waited on that push's answer; another push behind a stall answered 503 after 15 s (EQNR).
+  C1 a push returns while the checkpoint's commit is stuck (the saver thread holds it, not the push)
+  C2 ...and the saver does save after the push (nothing stops checkpointing)
+  C3 the saver never takes the body while a push is being applied (between pushes, as the inline save was)
+  C4 the saver waits CKPT_EVERY_S since the last save and saves only in the minute's quiet part
+  C5 CONTROL a crash between a push and the next save loses nothing: the acknowledged push's rows are stored, and the
+     restored proof is behind it, never ahead
+  C6 CONTROL without the saver (a process that never called start(), the tests) a push saves inline, as before
+"""
+import sqlite3
+import threading
+import time
+
+import pytest
+
+from api.services import bars_live_store as bls, bars_sqlite
+
+NB = int(time.time()) // 300 * 300 - 3000
+EPOCH = 7
+
+
+@pytest.fixture
+def live(monkeypatch, tmp_path):
+    monkeypatch.setenv("BARS_LIVE_COVERAGE_ENABLED", "1")
+    monkeypatch.delenv("BARS_LIVE_1M_ENABLED", raising=False)
+    written = []
+
+    def put(tf, by):
+        written.extend((tf, s, r["t"]) for s, rows in by.items() for r in rows)
+        return sum(len(v) for v in by.values())
+    monkeypatch.setattr(bars_sqlite, "put_bars_many", put)
+    db = sqlite3.connect(str(tmp_path / "bars.db"), check_same_thread=False)
+    monkeypatch.setattr(bars_sqlite, "_conn", lambda: db)
+    bls._reset_for_tests()
+    bls.written = written
+    yield bls
+    bls._reset_for_tests()
+    del bls.written
+
+
+def _push(seq, wm_s, rows=()):
+    return bls.ingest({"epoch_ms": EPOCH, "first_full_bucket_ms": NB * 1000, "seq": seq, "acked": seq - 1,
+                       "resend_as_is": True, "watermark_ms": wm_s * 1000 if wm_s else None,
+                       "rows": [list(r) for r in rows]})
+
+
+def test_C1_C2_a_push_returns_while_the_checkpoint_commit_is_stuck_and_the_saver_still_saves(live, monkeypatch):
+    monkeypatch.setattr(live, "CKPT_EVERY_S", 0.0)
+    monkeypatch.setattr(live, "CKPT_MINUTE_FROM_S", 0.0)
+    monkeypatch.setattr(live, "CKPT_MINUTE_TO_S", 60.0)
+    entered, release = threading.Event(), threading.Event()
+
+    def stuck_save(force=False):
+        entered.set()
+        release.wait(10)          # the 11.3 s commit of 2026-12-11, held until the test lets it go
+        return True
+    monkeypatch.setattr(live, "save_checkpoint", stuck_save)
+    live._start_ckpt_saver()
+    try:
+        done = threading.Event()
+        th = threading.Thread(target=lambda: (_push(1, NB + 60, [("AAA", NB, 1, 1, 1, 1, 1)]), done.set()))
+        th.start()
+        assert done.wait(2.0), "C1: the push waited on the checkpoint"
+        assert entered.wait(3.0), "C2: the saver never saved after the push"
+    finally:
+        release.set()
+
+
+def test_C3_the_saver_never_takes_the_body_while_a_push_is_being_applied(live):
+    wall = 1_800_000_020.0                                   # 20 s past a minute: inside the quiet part
+    assert live._ckpt_due_in(now_mono=1000.0, now_wall=wall) == 0
+    live._applying.add((EPOCH, 3))
+    try:
+        assert live._ckpt_due_in(now_mono=1000.0, now_wall=wall) >= live.CKPT_BUSY_RETRY_S
+    finally:
+        live._applying.discard((EPOCH, 3))
+
+
+def test_C4_every_ckpt_s_and_only_in_the_minutes_quiet_part(live):
+    m = 1_800_000_000.0 - (1_800_000_000 % 60)              # a minute's start
+    assert live._ckpt_due_in(now_mono=1000.0, now_wall=m + 2) == pytest.approx(live.CKPT_MINUTE_FROM_S - 2)
+    assert live._ckpt_due_in(now_mono=1000.0, now_wall=m + 55) == pytest.approx(60 - 55 + live.CKPT_MINUTE_FROM_S)
+    assert live._ckpt_due_in(now_mono=1000.0, now_wall=m + 20) == 0
+    live._ckpt["last_mono"] = 995.0                           # saved 5 s ago
+    assert live._ckpt_due_in(now_mono=1000.0, now_wall=m + 20) == pytest.approx(live.CKPT_EVERY_S - 5)
+
+
+def test_C5_control_a_crash_before_the_next_save_loses_nothing(live, monkeypatch):
+    monkeypatch.setattr(live, "save_checkpoint", live.save_checkpoint)
+    _push(1, NB + 60, [("AAA", NB, 1, 1, 1, 1, 1)])         # saved inline (no saver): watermark NB+60
+    live._covered5.add("AAA")
+    live._ckpt["last_mono"] = None
+    assert live.save_checkpoint(force=True) is True
+
+    class _Alive:
+        def is_alive(self):
+            return True
+    live._ckpt_worker["thread"] = _Alive()                   # the saver will save "later": the process dies first
+    _push(2, NB + 120, [("AAA", NB, 1, 2, 1, 2, 2)])
+    assert ("5", "AAA", NB) in live.written and live.written.count(("5", "AAA", NB)) == 2   # acknowledged = stored
+    db = bars_sqlite._conn()
+    live._reset_for_tests()
+    assert bars_sqlite._conn() is db
+    assert live.load_checkpoint() >= 1
+    out = _push(3, None)                                      # the same socket, after the restart (a capped push)
+    assert not out.get("resync")
+    assert live._covered5 == {"AAA"}                          # covered again at once
+    # the restored proof is the older save's: behind the acknowledged push 2, never ahead of what is stored
+    assert live._state["watermark_ms"] == (NB + 60) * 1000
+    _push(4, NB + 180)
+    assert live._state["watermark_ms"] == (NB + 180) * 1000
+
+
+def test_C6_control_without_the_saver_a_push_saves_inline(live, monkeypatch):
+    calls = []
+    monkeypatch.setattr(live, "save_checkpoint", lambda force=False: calls.append(force) or True)
+    _push(1, NB + 60)
+    assert calls == [False]
