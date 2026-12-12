@@ -1486,6 +1486,24 @@ export function setInstanceAvoidLabelOverlap(cs, instanceId, on) {
   }
 }
 
+/** ⭐ (2026-12-12) "Label spacing", per indicator (`objectLabelSpread.js`). On is the default and the absent key. */
+export function setInstanceLabelSpacing(cs, instanceId, on) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || !(inst.presentation && inst.presentation.labelSpacing === false) === !!on) return cs
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId) return i
+      const presentation = { ...(i.presentation || {}) }
+      if (on) delete presentation.labelSpacing
+      else presentation.labelSpacing = false
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
 export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
   if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow'].includes(field)) return cs
   return writePlotEntry(cs, instanceId, plotKey, field, value, registry)

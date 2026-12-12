@@ -71,6 +71,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  adapter reads the SAME vocabulary — a `size = size.small` label on the
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
+import { spreadLabels } from './objectLabelSpread.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
 import { parseHex, contrastRatio } from './oklab.js'
@@ -331,6 +332,51 @@ function drawArrowhead(ctx, fx, fy, x, y, size, c) {
   ctx.restore()
 }
 
+/** A bodied label's box: `padW` wider than its widest line and never narrower than `minW`, `bodyH` tall plus a pitch per
+ *  further line, off its anchor by its pointer. */
+function labelBody(ctx, lb, x, y, lines, g, anchor) {
+  const n = lines.length
+  const textW = n ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0
+  const w = Math.max(textW + g.padW, g.minW)
+  const h = g.bodyH + (n > 1 ? (n - 1) * g.pitch : 0)
+  const pointed = POINTER_STYLES.has(lb.style)
+  const pv = pointed ? g.pointerV : 0
+  const ph = pointed ? g.pointerH : 0
+  return { w, h, pointed, pv, ph, bx: x - (w / 2) + anchor.dx * (w / 2 + ph), by: y - (h / 2) + anchor.dy * (h / 2 + pv) }
+}
+
+/** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
+function labelLifts(ctx, state, { xy, priceToY, height, dx }) {
+  const of = []
+  for (const lb of state.labels || []) {
+    const anchor = LABEL_ANCHOR[lb.style]
+    if (!lb.color || !anchor || anchor.dy === 0 || SHAPE_STYLES.has(lb.style)) continue
+    const p = xy(lb.x, lb.y, lb.bx)
+    if (!p || p.y === null) continue
+    ctx.save()
+    ctx.font = `${fontStyleOf(lb.text_formatting)}${textSizePx(lb.size, 'label', LABEL_FONT_PX)}px -apple-system, Segoe UI, sans-serif`
+    const r = labelBody(ctx, lb, p.x, p.y, lb.text ? labelLines(lb.text) : [], LABEL_GEOMETRY[labelSizeWord(lb.size)], anchor)
+    ctx.restore()
+    of.push({ lb, x: p.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy })
+  }
+  const bars = state.labelBars || []
+  const step = dx && dx.dx > 0 ? dx.dx : 0
+  const blocks = (b) => {
+    const at = b.lb.bx
+    if (!step || !Number.isInteger(at)) return []
+    const reach = Math.min(40, Math.ceil((b.x1 - b.x0) / 2 / step) + 1)
+    const out = []
+    for (let i = Math.max(0, at - reach); i <= Math.min(bars.length - 1, at + reach); i += 1) {
+      const top = priceToY(bars[i].h); const bottom = priceToY(bars[i].l)
+      const x = b.x + (i - at) * step
+      if (Number.isFinite(top) && Number.isFinite(bottom)) out.push({ x0: x - step * 0.4, x1: x + step * 0.4, y0: top, y1: bottom })
+    }
+    return out
+  }
+  const moves = spreadLabels(of, { height, blocks })
+  return new Map(of.map((b, i) => [b.lb, moves[i]]))
+}
+
 /**
  * Paint one render state.
  *
@@ -578,6 +624,8 @@ export function paintObjects(ctx, state, m) {
     drawn.polyline += 1
   }
 
+  // ⭐ (2026-12-12) how far each body stands off its bar so that none covers another (`objectLabelSpread.js`)
+  const lifts = state.labelSpacing ? labelLifts(ctx, state, { xy, priceToY, height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
   for (const lb of state.labels || []) {
     const p = xy(lb.x, lb.y, lb.bx)
     if (!p) { skipped.label += 1; continue }
@@ -650,17 +698,14 @@ export function paintObjects(ctx, state, m) {
     // a BODY: `padW` wider than its widest line and never narrower than `minW`, `bodyH` tall plus a
     // pitch per further line, the text block centred in it as `text_outline`'s is on its anchor; a
     // pointer of `pointerV` (up / down) or `pointerH` (left / right) to the anchor
-    const textW = text ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0
-    const w = Math.max(textW + g.padW, g.minW)
-    const h = g.bodyH + (n > 1 ? (n - 1) * g.pitch : 0)
-    const pointed = POINTER_STYLES.has(lb.style)
-    const pv = pointed ? g.pointerV : 0
-    const ph = pointed ? g.pointerH : 0
-    const bx = p.x - (w / 2) + anchor.dx * (w / 2 + ph)
-    const by = y - (h / 2) + anchor.dy * (h / 2 + pv)
+    const { w, h, pointed, pv, ph, bx, by: by0 } = labelBody(ctx, lb, p.x, y, lines, g, anchor)
+    const lift = (lifts && lifts.get(lb)) || 0
+    const by = by0 + lift
     if (lb.color) {
       ctx.fillStyle = lb.color
       ctx.fillRect(bx, by, w, h)
+      // a body moved off its bar stays joined to it
+      if (lift !== 0) ctx.fillRect(p.x - 0.5, Math.min(y, lift < 0 ? by + h : y), 1, Math.abs((lift < 0 ? by + h : by) - y))
       if (pointed) {
         // the POINTER: its tip on the anchor, its base on the body's near edge
         ctx.beginPath()
