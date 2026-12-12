@@ -73,6 +73,7 @@
 //                       closed exactly as `computeFor` does with no `ctx.tf`
 //   symbol              the chart symbol `{ticker, exchange, industry?, sector?, securityType?}`
 //   historyFromListing  `true` when bar 0 is the symbol's first bar (the reference series is)
+//   dailyFrame          the daily bars a daily read on an intraday chart is computed on (the chart's `ctx.dailyFrame`)
 //   newestBarIsForming  default `false`: a headless series is a finished history
 //   events              ⭐ (2026-12-07) `true`: the answer also carries `events` (`eventOutputs`), the door's self-check
 //   inputs              the instance's settings; default `{}`, the definition's own defaults
@@ -159,6 +160,8 @@ function contextOf(def, opts) {
     ...(typeof opts.exchangeOf === 'function' ? { exchangeOf: opts.exchangeOf } : {}),
     historyFromListing: opts.historyFromListing === true,
     newestBarIsForming: opts.newestBarIsForming === true,
+    // the daily bars an intraday chart's daily reads are computed on, as `binder.js` hands them (`ctx.dailyFrame`)
+    ...(isObj(opts.dailyFrame) ? { dailyFrame: opts.dailyFrame } : {}),
     // ⭐⭐ (2026-12-12, canary strategy-008) the window a strategy's broker run starts from, as `binder.js` hands it
     // (`historyWindowBars`, `listingDepthBars`). ⛔ No default here: a caller that states none keeps the VM's refusal.
     ...(Number.isInteger(opts.historyWindowBars) && opts.historyWindowBars > 0 ? { historyWindowBars: opts.historyWindowBars } : {}),

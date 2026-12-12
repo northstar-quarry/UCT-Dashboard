@@ -335,10 +335,28 @@ def runtime_refusal(skip: Any) -> bool:
             and not skip.startswith(RUNTIME_NOT_A_REFUSAL))
 
 
+#: ⭐⭐ (2026-12-12, the shipping model on 5- and 15-minute charts: 28 Pine builds, 19 refused for this) the refusal of a script that
+#: runs bar by bar where the chart's bars do not reach the symbol's first day, as no intraday chart's do
+HISTORY_START = "runtime:runtime:history-start"
+#: a Pine read of the daily timeframe on a chart that is not daily: what depends on it is withheld (3 of the same 28 came back
+#: as "I couldn't test this one")
+PINE_OTHER_TIMEFRAME = "request:other-timeframe"
+#: a formula's read of a timeframe that is not above the chart's own (the weekly MACD on a weekly chart: refused, unsaid)
+FORMULA_TIMEFRAME = "interpret:timeframe"
+#: what the member is told of each, in place of the engine's own words
+REFUSED_SAYS = {
+    HISTORY_START: ("the chart can't draw this script yet: it carries values from bar to bar since the symbol's first day, and "
+                    "this chart's bars don't reach back that far"),
+    PINE_OTHER_TIMEFRAME: ("the chart does not draw what this script takes from the daily timeframe: a Pine script here reads "
+                           "daily values on a daily chart only"),
+    FORMULA_TIMEFRAME: "the chart refuses to draw it: it reads a timeframe that is not above this chart's own",
+}
+
+
 def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `chart-refuses` (the chart door's own refusal, ``guard`` / ``why``)."""
     why = str(why or "").strip().rstrip(".")[:240]
-    v.findings = [Finding("chart-refuses", guard, "the chart refuses to draw it"
+    v.findings = [Finding("chart-refuses", guard, REFUSED_SAYS.get(guard) or "the chart refuses to draw it"
                           + (f": {why}" if why else f" ({guard})"))]
     v.ran = True
     v.seconds = round(time.monotonic() - started, 4)
@@ -909,7 +927,11 @@ def pine_cannot_draw(tags: Any) -> bool:
     """(2026-12-11) Do these finding tags say the chart's Pine lanes cannot draw the build whatever the rewrite (a paint
     withheld, a Pine form refused: `pine:state` for a market-state machine)? The door then hands it to the JavaScript
     lane, and the Pine lane spends no repair on it. A budget refusal is a rewrite's to fix and is not one."""
-    return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:") for t in (tags or []))
+    # ⭐⭐ (2026-12-12, coordinator ruling on REPAIR-B) nor for a script refused for its history, or for a daily read off a daily
+    # chart: 17 repairs, none drawn, and a plain session total came back as eight nested formulas. The member's first
+    # script stands and the turn's time is the JavaScript lane's.
+    return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:")
+               or t in (f"chart-refuses:{HISTORY_START}", f"chart-refuses:{PINE_OTHER_TIMEFRAME}") for t in (tags or []))
 
 
 #: ⭐⭐ (2026-12-11) the findings that say the member's chart does not draw the build, or a part of it, as written: the
@@ -1622,6 +1644,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 v.findings, v.ran, v.skipped = found, True, f"engine:{answer.get('skip')}"
                 v.seconds = round(time.monotonic() - started, 4)
                 return v
+        if (answer or {}).get("skip") == {"pine": PINE_OTHER_TIMEFRAME, "formula": FORMULA_TIMEFRAME}.get(lane):
+            return _refused(v, str(answer.get("skip")), None, started)      # the member's chart draws nothing of it: said
         if not answer or not answer.get("ok"):
             # skipped by the engine: nothing checked, nothing said to the member (the reason is counted and traced)
             return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")
