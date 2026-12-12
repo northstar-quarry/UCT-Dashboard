@@ -186,7 +186,7 @@ describe('a line\'s label, through the turn', () => {
     const plain = labelsOf(await labelTurn(st, 'two lines', ops, { label: null }))
     expect(plain.k).not.toBe('%K')                                         // control: it showed the indicator's name
     const out = labelsOf(await labelTurn(st, 'two lines', ops))
-    expect(out).toEqual({ k: '%K', d: '%D' })
+    expect(out).toEqual({ k: '%K', d: '%D', levels: 'Levels' })   // the stochastic's 80 / 20 (`houseLines.js`)
   })
 
   it('one line: its label is left to follow the indicator\'s name', async () => {

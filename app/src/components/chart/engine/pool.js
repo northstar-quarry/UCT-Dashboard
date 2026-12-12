@@ -1282,7 +1282,8 @@ export function planBindings(instances, registry, prevBindings, opts) {
     }
     // ⭐ e96 — a guide's colour may be a THEME REFERENCE (a Pine `hline` whose style is not reproduced is
     // drawn in the chart's neutral ink, `hlineLevels.js`), resolved against this chart as a plot's is.
-    const guides = guidePlots(def)
+    // ⭐ (2026-12-12) "Guide lines", per indicator: off takes every fixed level of it away
+    const guides = (inst.presentation && inst.presentation.guideLines === false ? [] : guidePlots(def))
       .filter(p => plotActiveFor(p, def, inst.inputs, declared) && !(plotHidden && plotHidden(p, def, inst.inputs)))
       .map(p => withThemeColour(resolvePlotForInstance(p, inst.inputs), theme))
     const guideSig = guideSignature(guides)

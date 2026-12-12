@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) A new line starts out drawn for what it is: steps, a line at 0, the usual oscillator lines.",
+  "mutants": [
+    {
+      "id": "HL-1",
+      "mutant": "a styled line is second-guessed",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "if (op.style !== undefined) st.newLines.delete(row.key)",
+      "to": "if (false) st.newLines.delete(row.key)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "a new line starts as steps"
+    },
+    {
+      "id": "HL-2",
+      "mutant": "levels asked for are overruled",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "!st.created || st.levelsAsked ||",
+      "to": "!st.created ||",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "keeps what the patch said"
+    },
+    {
+      "id": "HL-3",
+      "mutant": "an edit gives a made indicator lines",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "!st.created || st.levelsAsked",
+      "to": "st.levelsAsked",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "already made is not given"
+    },
+    {
+      "id": "HL-4",
+      "mutant": "the usual lines beside the member's own threshold",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "if (lines.length > 1 && m.rows.some(",
+      "to": "if (false && m.rows.some(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "keeps what the patch said"
+    },
+    {
+      "id": "HL-5",
+      "mutant": "a ratio gets a line at 0",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "(kindOf(scaled[0]) === 'ratio' && b.value === scaled[1])",
+      "to": "true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "not "
+    },
+    {
+      "id": "HL-6",
+      "mutant": "a band is read by its sign",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "return k !== null && k !== 'sum' && k === kindOf(b)",
+      "to": "return true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "not "
+    },
+    {
+      "id": "HL-7",
+      "mutant": "an average of weekly closes over days reads as steps",
+      "file": "app/src/components/chart/builder/authoring/houseLines.js",
+      "from": "return kinds.includes('moves') ? 'moves'",
+      "to": "return false ? 'moves'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "is steps where nothing else"
+    },
+    {
+      "id": "HL-8",
+      "mutant": "the Guide lines switch does nothing",
+      "file": "app/src/components/chart/engine/pool.js",
+      "from": "inst.presentation.guideLines === false ? []",
+      "to": "false ? []",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "takes them off"
+    }
+  ]
+}
