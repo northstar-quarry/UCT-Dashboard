@@ -1,6 +1,6 @@
 // The bars a session next to a holiday is judged on: one an hour for every regular session of 2025 and 2026, from UCT's own
 // market calendar (`lib/marketClock/sessionCalendar.js`), never a date typed here. The truths are read off the same file.
-import { isTradingDay, isHalfDay } from '../../../lib/marketClock/sessionCalendar.js'
+import { isTradingDay, isHalfDay } from '../../lib/marketClock/sessionCalendar.js'
 
 const DAY = 86400000
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10)

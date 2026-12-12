@@ -20,7 +20,7 @@ import { resetScriptColumns, warmScriptLane } from '../engine/scriptColumns'
 import { readTree, readDefinition } from '../engine/jsLane/scriptReads.js'
 import { parseFormula } from '../engine/ast/parse'
 import { recipeBars } from './assistantRecipes'
-import { AFTER, BARS as HOLIDAY_BARS, daysOf } from './cookbookHolidays.testkit.js'
+import { AFTER, BARS as HOLIDAY_BARS, daysOf } from '../../../testing/createIndicator/cookbookHolidays.testkit.js'
 import '../engine/jsLane/install.js'
 
 const ROOT = path.resolve(globalThis.process.cwd(), '..')
