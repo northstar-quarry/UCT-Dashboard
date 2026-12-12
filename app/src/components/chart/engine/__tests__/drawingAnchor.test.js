@@ -1,0 +1,103 @@
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { anchorOptions, drawingsRange, needsScale } from '../drawingAnchor.js'
+import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition'
+import * as registry from '../nativeRegistry'
+import { createBinder } from '../binder'
+import { addInstance } from '../instanceControls'
+import { mergeChartSettings } from '../../chartDefaults'
+import { createFakeChart } from './fakeChart'
+
+beforeAll(() => { vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1') })
+afterAll(() => { vi.unstubAllEnvs() })
+
+const none = { lines: [], labels: [], boxes: [], polylines: [], tables: [] }
+const toX = (t) => t
+
+describe('the range a pane of drawings is fitted to', () => {
+  const line = (x1, y1, x2, y2, more) => ({ x1, y1, x2, y2, ...more })
+  it('holds the drawings in view and no other', () => {
+    const s = { ...none, lines: [line(10, 40, 20, 53), line(-900, 5, -800, 5), line(700, 99, 800, 99)], boxes: [{ left: 5, right: 30, top: 60, bottom: 55 }], labels: [{ x: 50, y: 38 }] }
+    expect(drawingsRange(s, toX, 400)).toEqual({ min: 38, max: 60 })
+  })
+  it('a line extended into the view is in it, and one that starts outside and crosses it', () => {
+    expect(drawingsRange({ ...none, lines: [line(-90, 7, -80, 9, { extend: 'right' })] }, toX, 400)).toEqual({ min: 7, max: 9 })
+    expect(drawingsRange({ ...none, lines: [line(-90, 7, 900, 9)] }, toX, 400)).toEqual({ min: 7, max: 9 })
+    expect(drawingsRange({ ...none, lines: [line(-90, 7, -80, 9, { extend: 'left' })] }, toX, 400)).toBeNull()
+  })
+  it('what stands on the price chart, and a label with no price, do not count', () => {
+    const s = { ...none, lines: [line(10, 1, 20, 2, { overlay: true })], labels: [{ x: 5, y: null }] }
+    expect(drawingsRange(s, toX, 400)).toBeNull(); expect(needsScale(s)).toBe(false)
+    expect(needsScale({ ...none, tables: [{}] })).toBe(false); expect(needsScale({ ...none, boxes: [{}] })).toBe(true); expect(needsScale(null)).toBe(false)
+  })
+  it('one value gets room around it, zero too', () => {
+    expect(drawingsRange({ ...none, lines: [line(1, 50, 2, 50)] }, toX, 400)).toEqual({ min: 49.5, max: 50.5 })
+    expect(drawingsRange({ ...none, lines: [line(1, 0, 2, 0)] }, toX, 400)).toEqual({ min: -1, max: 1 })
+  })
+  it('the series draws nothing, says nothing on the axis, and answers with the range alone', () => {
+    let r = { min: 1, max: 2 }; const o = anchorOptions(() => r, 'right')
+    expect(o).toMatchObject({ lineVisible: false, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, priceScaleId: 'right' })
+    expect(o.autoscaleInfoProvider()).toEqual({ priceRange: { minValue: 1, maxValue: 2 } }); r = null; expect(o.autoscaleInfoProvider()).toBeNull()
+  })
+})
+
+describe('an indicator that only draws keeps a series in its pane', () => {
+  const BARS = Array.from({ length: 10 }, (_, i) => ({ t: 1_700_000_000 + i * 86400, o: 100, h: 102, l: 98, c: 100 + i, v: 1000 }))
+  const SRC = ['//@version=5', 'indicator("t")', 'r = close - open', 'line.new(bar_index - 1, r[1], bar_index, r)'].join('\n')
+  const start = (src = SRC, paneIndex = 1) => {
+    const fake = createFakeChart(); const added = []; const gone = []; const base = fake.chart.timeScale
+    fake.chart.timeScale = () => ({ ...base(), timeToCoordinate: () => 5, width: () => 400 })
+    const add = fake.chart.addSeries.bind(fake.chart); fake.chart.addSeries = (type, options, pane) => { const s = add(type, options, pane); const rec = { s, options, pane, guides: [], data: 0 }; added.push(rec); const g = s.createPriceLine.bind(s); s.createPriceLine = (o) => { rec.guides.push(o.price); return g(o) }; const d = s.setData.bind(s); s.setData = (x) => { rec.data += 1; return d(x) }; return s }
+    const remove = fake.chart.removeSeries.bind(fake.chart); fake.chart.removeSeries = (s) => { gone.push(s); return remove(s) }
+    const door = memberPaneDefinition({ source: src, id: 'u_only-draws', name: 't' }); expect(door.ok, door.guard).toBe(true)
+    const def = registry.installUserDefinitions([door.definition]).installed[0]; const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
+    const cs = addInstance(mergeChartSettings({}), def.id, registry); const instances = cs.indicatorInstances.filter((i) => i.defId === def.id)
+    let state = { ...none, lines: [{ x1: 1, y1: 3, x2: 2, y2: 4 }] }
+    const layer = { set() {}, clear() {}, invalidate() {}, state: () => state }
+    const ctx = { enabled: true, cs, instances, registry, bars: BARS, tf: 'D', symbol: { ticker: 'SPY', exchange: 'NYSE Arca' }, newestBarIsForming: false, adjustTime: (t) => t,
+      applyData: (s, d) => s.setData(d), plan: { fresh: true }, resolvePlacement: () => ({ paneIndex, scaleId: 'right', scaleOptions: {} }), createObjectLayer: () => layer }
+    const id = instances[0].instanceId
+    return { binder, ctx, added, gone, id, hold: (s) => { state = s }, end: () => registry.uninstallUserDefinition(def.id) }
+  }
+  it('in the pane it is placed in, one only, with the chart\'s own times; nothing that reads bindings sees it', () => {
+    const t = start(); try {
+      t.binder.sync(t.ctx); t.binder.sync(t.ctx)
+      const a = t.binder.drawingAnchorOf(t.id); expect(a).toBeTruthy()
+      expect(t.added.filter((x) => x.options.autoscaleInfoProvider && x.options.lineVisible === false)).toHaveLength(1); expect(t.added.find((x) => x.s === a).pane).toBe(1)
+      expect(t.binder.bindings().some((b) => b.series === a)).toBe(false)
+      expect(t.binder.paneBindings().filter((b) => b.series === a)).toEqual([{ instanceId: t.id, plotKey: null, series: a }])
+    } finally { t.end() }
+  })
+  it('it goes with the indicator, with a teardown, and never comes for a table or on the price chart', () => {
+    const t = start(); try {
+      t.binder.sync(t.ctx); const a = t.binder.drawingAnchorOf(t.id)
+      t.binder.sync({ ...t.ctx, instances: [] }); expect(t.gone).toContain(a); expect(t.binder.drawingAnchorOf(t.id)).toBeNull()
+      t.binder.sync(t.ctx); const b = t.binder.drawingAnchorOf(t.id); t.binder.teardown(); expect(t.gone).toContain(b)
+    } finally { t.end() }
+    const only = start(); try { only.hold({ ...none, tables: [{}] }); only.binder.sync(only.ctx); expect(only.binder.drawingAnchorOf(only.id)).toBeNull() } finally { only.end() }
+    const price = start(SRC, 0); try { price.binder.sync(price.ctx); expect(price.binder.drawingAnchorOf(price.id)).toBeNull() } finally { price.end() }
+  })
+  it('an indicator with a plotted series never gets one', () => {
+    const t = start(`${SRC}\nplot(r)`); try { t.binder.sync(t.ctx); expect(t.binder.bindings().length).toBeGreaterThan(0); expect(t.binder.drawingAnchorOf(t.id)).toBeNull() } finally { t.end() }
+  })
+  it('a picture on its way keeps the pane\'s series, and the hide-all toggle hides its guides with it', () => {
+    const t = start(); try {
+      t.binder.sync(t.ctx); const a = t.binder.drawingAnchorOf(t.id); const seen = []; a.applyOptions = (o) => seen.push(o)
+      t.hold(null); t.binder.sync(t.ctx); expect(t.binder.drawingAnchorOf(t.id)).toBe(a)
+      t.binder.sync({ ...t.ctx, indicatorsHidden: true }); t.binder.sync(t.ctx); expect(seen).toEqual([{ visible: false }, { visible: true }])
+    } finally { t.end() }
+  })
+  it('its guide levels hang on that series, once each', () => {
+    const t = start(`${SRC}\nhline(70)\nhline(30)`); try {
+      t.binder.sync(t.ctx); t.binder.sync(t.ctx)
+      const a = t.added.find((x) => x.s === t.binder.drawingAnchorOf(t.id)); expect(a.guides.sort()).toEqual([30, 70])
+    } finally { t.end() }
+  })
+  it('a live tick that opens no bar writes it nothing; a new bar does; a symbol with no bars empties it', () => {
+    const t = start(); try {
+      t.binder.sync(t.ctx); const a = t.added.find((x) => x.s === t.binder.drawingAnchorOf(t.id)); expect(a.data).toBe(1)
+      t.binder.sync({ ...t.ctx, bars: BARS.map((b) => ({ ...b })) }); expect(a.data).toBe(1)
+      t.binder.sync({ ...t.ctx, bars: [...BARS, { ...BARS[9], t: BARS[9].t + 86400 }] }); expect(a.data).toBe(2)
+      t.binder.blankSeries(); expect(a.data).toBe(3); t.binder.sync(t.ctx); expect(a.data).toBe(4)
+    } finally { t.end() }
+  })
+})
