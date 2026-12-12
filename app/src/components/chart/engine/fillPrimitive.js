@@ -73,6 +73,12 @@ export function fillRuns(upper, lower, colors, from, to) {
   // fill segments exactly as it always has and its draw calls cannot move.
   const dyn = len(colors) > 0
   const colourAt = (i) => (dyn ? (colors[i] == null ? null : colors[i]) : undefined)
+  // ⭐⭐ (2026-12-12) THE SPACE LEADING UP TO A BAR TAKES THAT BAR'S COLOUR, so where one colour turns into another the new run
+  // starts at the old one's last bar. READ OFF TRADINGVIEW (AMEX:SPY 1D, a fill that changes colour on every bar:
+  // solid bands, no gaps, the last band in the last bar's colour). ⚰️ A run started at its own first bar, so the space where
+  // the colour changes was never filled: one bar wide at each change, and a colour that moves on every bar (a shade that
+  // deepens with the distance) was drawn as one-pixel stripes.
+  // ⛔ After a bar with NO colour the run still starts at its own first bar (R30): that case was not in the capture.
   const runs = []
   let start = -1
   let runColour
@@ -88,7 +94,7 @@ export function fillRuns(upper, lower, colors, from, to) {
     if (start < 0) { start = i; runColour = c; continue }
     if (dyn && c !== runColour) {
       runs.push({ from: start, to: i - 1, color: runColour })
-      start = i
+      start = i - 1
       runColour = c
     }
   }

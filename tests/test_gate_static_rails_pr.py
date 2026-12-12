@@ -70,6 +70,8 @@ PR_ONLY = {
         "master by two codes on 2026-11-23 because only an advisory job checked it; the gate does not run it",
     "This job mirrors the gate's static steps":
         "this file",
+    "Run the checks below side by side":
+        "it runs the steps below four at a time and checks nothing itself; each step prints its own log and result",
 }
 
 
@@ -140,6 +142,18 @@ def test_the_mirror_is_not_vacuous_and_holds_the_checks_that_went_red():
                          ("The Agent CI workflows, queue verdict and evidence tools keep their rails", "tests/test_agent_ci_evidence.py"),
                          ("This job mirrors the gate's static steps", "tests/test_gate_static_rails_pr.py")):
         assert needle in pr.get(name, ""), f"the PR job no longer runs {needle} as {name!r}"
+
+
+def test_only_the_steps_that_must_run_alone_are_not_run_ahead():
+    """2026-12-12: a step runs ahead when its shell is the side-by-side tool. A new step that lacks it still runs, in its turn."""
+    spec = importlib.util.spec_from_file_location("ci_side_by_side_for_the_mirror", ROOT / "tools" / "ci_side_by_side.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    ahead = [n for n, _ in tool.marked_steps(_doc(PR), PR_JOB)]
+    alone = sorted(set(commands(_steps(PR, PR_JOB))) - set(ahead))
+    assert alone == ["Install the gate's dependencies", "Memory observer file-cache probe (Linux)", "Run the checks below side by side"]
+    names = [s.get("name") for s in _steps(PR, PR_JOB)]
+    assert names.index("Run the checks below side by side") < min(names.index(n) for n in ahead)
 
 
 def test_the_pr_workflow_never_runs_on_a_push_and_never_gates_promotion():
