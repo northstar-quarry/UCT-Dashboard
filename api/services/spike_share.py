@@ -48,7 +48,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 log = logging.getLogger(__name__)
 KEY = "spike-repaired/{ymd}.json.gz"
-VERSION = 2
+#: {ymd: digest} of every published day: the worker reads this one object, and a day only when its digest moved
+INDEX_KEY = "spike-repaired/index.json"
+VERSION = 3
 #: the tiers bars-api's repair writes, and the derived tiers the settle re-derives from them
 BASE_TFS = ("1", "5", "15")
 DERIVED_TFS = ("15", "30", "60")
@@ -60,6 +62,8 @@ BASIS_TOL = 0.005
 IN_CHUNK = 500
 #: how often bars-api's leader looks for a repaired day whose keys changed since it was published, and how far back
 REPUBLISH_S = 600
+#: ...and, while days are still waiting, how soon the next ONE goes (a first deploy finds ~30: never all at once)
+BACKLOG_S = 60
 REPUBLISH_DAYS = 45
 _APPLIED_FILE = "spike_share_applied.json"
 _PUBLISHED_FILE = "spike_share_published.json"
@@ -99,10 +103,30 @@ def _rows_at(c, sym: str, tf: str, keys) -> list:
     return out
 
 
-def day_object(ymd: int) -> dict:
-    """{"v", "ymd", "digest", "tickers": {ticker: {"at", "keys": {tf: [ts]}, "rows": {tf: [[t, o, h, l, c, v]]}}}} of the
-    repair's record for ET day `ymd`, the rows as this store holds them now. Every ticker with a key is named (its rows
-    may be empty), so a receiver can drop the keys the object no longer holds. READ ONLY."""
+def _rows_of(c, sym: str, keys: Dict[str, list]) -> Dict[str, list]:
+    """{tf: [[t, o, h, l, c, v]]}: the stored rows at `keys` ({tf: [ts]}) and the 15m / 30m / 60m buckets holding them."""
+    want: Dict[str, set] = {tf: set(int(k) for k in ks) for tf, ks in keys.items()}
+    base = [int(t) for tf in ("1", "5") for t in keys.get(tf, ())] or [int(t) for t in keys.get("15", ())]
+    for tf in DERIVED_TFS:
+        if tf == "15" and keys.get("15") and not any(keys.get(b) for b in ("1", "5")):
+            continue                                       # a 15m-only day: its keys are the rows
+        want.setdefault(tf, set()).update(_bucket(tf, t) for t in base)
+    rows: Dict[str, list] = {}
+    for tf, ks in want.items():
+        got_rows = [[int(r[0]), *(float(x) for x in r[1:5]), int(r[5] or 0)]
+                    for r in _rows_at(c, sym, tf, ks) if None not in r[1:5]]
+        if got_rows:
+            rows[tf] = got_rows
+    return rows
+
+
+def day_object(ymd: int, prev: Optional[dict] = None, *, now: Optional[float] = None) -> dict:
+    """{"v", "ymd", "digest", "tickers": {ticker: {"at", "keys": {tf: [ts]}, "rows": {tf: [[t, o, h, l, c, v]]}}},
+    "released": {ticker: {"at", "keys", "rows"}}} of the repair's record for ET day `ymd`, the rows as this store holds
+    them now. Every ticker with a key is named (its rows may be empty), so a receiver can drop the keys the object no
+    longer holds. RELEASED (for an undo; latent: bars-api has none today): the keys the previous object `prev` held, or
+    released, that this one does not, with their CURRENT rows and the instant they were released, so the receiver writes
+    them back (`apply_day`) instead of keeping the repair. A key repaired again leaves the released set. READ ONLY."""
     from api.services import bars_sqlite
     c = bars_sqlite._conn()
     try:
@@ -117,21 +141,23 @@ def day_object(ymd: int) -> dict:
         e["at"] = max(e["at"], float(at))
     out = {}
     for sym, e in by.items():
-        want: Dict[str, set] = {tf: set(ks) for tf, ks in e["keys"].items()}
-        base = [int(t) for tf in ("1", "5") for t in e["keys"].get(tf, ())] or e["keys"].get("15", [])
-        for tf in DERIVED_TFS:
-            if tf == "15" and "15" in e["keys"] and not any(e["keys"].get(b) for b in ("1", "5")):
-                continue                                   # a 15m-only day: its keys are the rows
-            want.setdefault(tf, set()).update(_bucket(tf, t) for t in base)
-        rows: Dict[str, list] = {}
-        for tf, ks in want.items():
-            got_rows = [[int(r[0]), *(float(x) for x in r[1:5]), int(r[5] or 0)]
-                        for r in _rows_at(c, sym, tf, ks) if None not in r[1:5]]
-            if got_rows:
-                rows[tf] = got_rows
-        out[sym] = {"at": e["at"], "keys": {tf: sorted(ks) for tf, ks in e["keys"].items()}, "rows": rows}
-    digest = hashlib.sha256(json.dumps(out, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
-    return {"v": VERSION, "ymd": int(ymd), "digest": digest, "tickers": out}
+        out[sym] = {"at": e["at"], "keys": {tf: sorted(ks) for tf, ks in e["keys"].items()},
+                    "rows": _rows_of(c, sym, e["keys"])}
+    now = time.time() if now is None else float(now)
+    released: Dict[str, dict] = {}
+    for src, carried in (((prev or {}).get("released") or {}), True), (((prev or {}).get("tickers") or {}), False):
+        for sym, e in src.items():
+            cur = {tf: set(ks) for tf, ks in (out.get(sym, {}).get("keys") or {}).items()}
+            for tf, ks in (e.get("keys") or {}).items():
+                gone = [int(k) for k in ks if int(k) not in cur.get(tf, set())]
+                if gone:
+                    r = released.setdefault(sym, {"at": float(e.get("at") or now) if carried else now, "keys": {}})
+                    r["keys"][tf] = sorted(set(r["keys"].get(tf, [])) | set(gone))
+    for sym, r in released.items():
+        r["rows"] = _rows_of(c, sym, r["keys"])
+    body = {"tickers": out, "released": released}
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    return {"v": VERSION, "ymd": int(ymd), "digest": digest, **body}
 
 
 def fingerprints(since_ymd: int) -> Dict[int, list]:
@@ -165,9 +191,24 @@ def _write_json_file(name: str, data: dict) -> None:
         log.warning("[spike-share] could not write %s", name)
 
 
-def publish_day(d: date, *, put: Optional[Callable[[str, bytes, str], bool]] = None) -> Optional[dict]:
+def load_index(*, get: Optional[Callable[[str], Optional[bytes]]] = None) -> Optional[Dict[str, str]]:
+    """{ymd: digest} of the published days, or None (not there yet, unreadable). Never raises."""
+    try:
+        if get is None:
+            from api.services import data_sync
+            get = data_sync.get_bytes
+        raw = get(INDEX_KEY)
+        got = json.loads(raw) if raw else None
+        return {str(k): str(v) for k, v in got.items()} if isinstance(got, dict) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def publish_day(d: date, *, put: Optional[Callable[[str, bytes, str], bool]] = None,
+                get: Optional[Callable[[str], Optional[bytes]]] = None) -> Optional[dict]:
     """Write day `d`'s object to R2 (bars-api's leader: after `spike_repair.mark_done`, and again by `republish_step`
-    whenever the day's keys change). Stats, or None when off, not the leader, or R2 not configured. Never raises."""
+    whenever the day's keys change), then its digest into the index. Stats, or None when off, not the leader, or R2 not
+    configured. Never raises."""
     try:
         if not enabled():
             return None
@@ -178,11 +219,17 @@ def publish_day(d: date, *, put: Optional[Callable[[str, bytes, str], bool]] = N
             if not data_sync.credentials_ok():
                 return None
             put = data_sync.put_bytes
+        get = get or data_sync.get_bytes
         ymd = int(d.strftime("%Y%m%d"))
         fp = fingerprints(ymd).get(ymd)                    # read BEFORE the object: a change meanwhile publishes again
-        obj = day_object(ymd)
+        obj = day_object(ymd, load_day(ymd, get=get))
         body = gzip.compress(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("ascii"), 6, mtime=0)
         ok = bool(put(KEY.format(ymd=ymd), body, "application/gzip"))
+        if ok:
+            idx = load_index(get=get) or {}
+            idx[str(ymd)] = obj["digest"]
+            idx = dict(sorted(idx.items())[-2 * REPUBLISH_DAYS:])
+            ok = bool(put(INDEX_KEY, json.dumps(idx, sort_keys=True).encode("ascii"), "application/json"))
         if ok:
             pub = _json_file(_PUBLISHED_FILE)
             pub[str(ymd)] = fp
@@ -195,19 +242,23 @@ def publish_day(d: date, *, put: Optional[Callable[[str, bytes, str], bool]] = N
         return None
 
 
-_republished = {"at": None}
+_republished = {"at": None, "backlog": False}
 
 
-def republish_step(now: Optional[datetime] = None, *, put=None, force: bool = False) -> List[int]:
-    """bars-api's settle loop: every REPUBLISH_S, publish again each day marked repaired whose keys changed since it was
-    published (or that was never published). The days published. Never raises."""
+def republish_step(now: Optional[datetime] = None, *, put=None, get=None, force: bool = False) -> List[int]:
+    """bars-api's settle loop: every REPUBLISH_S (BACKLOG_S while more wait), publish again ONE day marked repaired whose
+    keys changed since it was published (or that was never published), the newest first. The day published, if any.
+    ⛔ The fingerprint sees only the repair's KEYS: it relies on the settle and the reseal reconcile exempting repaired keys
+    (`reseal_backfill._assess`, `_MERGE_OURS_SQL`), so a repaired row does not change under an unchanged key. Never
+    raises."""
     try:
         if not enabled():
             return []
         from api.services import bars_api_roles
         if bars_api_roles.is_follower():
             return []
-        if not force and _republished["at"] is not None and time.monotonic() - _republished["at"] < REPUBLISH_S:
+        wait = BACKLOG_S if _republished["backlog"] else REPUBLISH_S
+        if not force and _republished["at"] is not None and time.monotonic() - _republished["at"] < wait:
             return []
         _republished["at"] = time.monotonic()
         from api.services import spike_repair
@@ -216,12 +267,14 @@ def republish_step(now: Optional[datetime] = None, *, put=None, force: bool = Fa
         fps = fingerprints(since)
         pub = _json_file(_PUBLISHED_FILE)
         done = {y for y in spike_repair.done_days() if y >= since}
-        out = []
-        for ymd in sorted(done | {int(k) for k in pub if int(k) >= since}):
-            if ymd in done and (str(ymd) not in pub or pub[str(ymd)] != fps.get(ymd)):
-                if publish_day(date(ymd // 10000, ymd // 100 % 100, ymd % 100), put=put) is not None:
-                    out.append(ymd)
-        return out
+        waiting = [ymd for ymd in sorted(done, reverse=True)      # the newest first: the one the packs hold now
+                   if str(ymd) not in pub or pub[str(ymd)] != fps.get(ymd)]
+        _republished["backlog"] = len(waiting) > 1
+        if not waiting:
+            return []
+        ymd = waiting[0]                                   # ONE day a call: never ~30 at once in the settle loop
+        got = publish_day(date(ymd // 10000, ymd // 100 % 100, ymd % 100), put=put, get=get)
+        return [ymd] if got is not None else []
     except Exception as e:  # noqa: BLE001
         log.warning("[spike-share] republish failed: %s", type(e).__name__)
         return []
@@ -257,8 +310,11 @@ def _overlay_map(ymd: int) -> Dict[str, Dict[str, Dict[int, list]]]:
     if int(ymd) in _maps:
         return _maps[int(ymd)]
     obj = load_day(ymd) if enabled() else None
-    got = {sym: {tf: {int(r[0]): r for r in rows} for tf, rows in (e.get("rows") or {}).items()}
-           for sym, e in ((obj or {}).get("tickers") or {}).items()}
+    got: Dict[str, dict] = {}
+    for part in ("released", "tickers"):                  # a ticker's current repair wins over an older release
+        for sym, e in ((obj or {}).get(part) or {}).items():
+            for tf, rows in (e.get("rows") or {}).items():
+                got.setdefault(sym, {}).setdefault(tf, {}).update({int(r[0]): r for r in rows})
     if obj is not None:
         _maps.clear()                                       # one night's object at a time
         _maps[int(ymd)] = got
@@ -309,61 +365,87 @@ def _set_day_keys(ymd: int, keys: Dict[tuple, float]) -> int:
     return len(gone)
 
 
+def _plan(sym: str, rows_by_tf: dict, st: dict) -> Tuple[Dict[str, set], Dict[str, list]]:
+    """({tf: keys taken}, {tf: rows to write}) of one ticker's published rows over THIS store's bars: the high / low only,
+    over our open, close and volume, where the two agree on open and close (else counted `basis`); never a bar this
+    store does not hold (`skipped`)."""
+    from api.services import bars_corrections, bars_sqlite
+    taken: Dict[str, set] = {}
+    writes: Dict[str, list] = {}
+    for tf, rows in (rows_by_tf or {}).items():
+        ts = [int(r[0]) for r in rows]
+        if not ts:
+            continue
+        # (read-modify-write: our open, close and volume are written back) the rows AS STORED, never a correction
+        # the store's read door would lay over them (tests/test_bars_store_door.py RAW_REQUIRED)
+        with bars_corrections.raw_reads():
+            held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
+        for r in rows:
+            h0 = held.get(int(r[0]))
+            if h0 is None or None in h0[1:5]:
+                st["skipped"] += 1                          # never a bar this store does not hold
+                continue
+            o, hh, ll, c_, v = float(h0[1]), float(h0[2]), float(h0[3]), float(h0[4]), h0[5]
+            if not (_near(r[1], o) and _near(r[4], c_)):
+                st["basis"] += 1                            # another split basis, or a row from another source
+                continue
+            nh, nl = _hl_over(o, c_, r[2], r[3])
+            taken.setdefault(tf, set()).add(int(r[0]))
+            if round(nh, 4) == round(hh, 4) and round(nl, 4) == round(ll, 4):
+                st["unchanged"] += 1
+                continue
+            writes.setdefault(tf, []).append({"t": int(r[0]), "o": o, "h": nh, "l": nl, "c": c_, "v": v})
+    return taken, writes
+
+
+def _write(sym: str, writes: Dict[str, list], at: float, st: dict, count: str) -> bool:
+    from api.services import bars_sqlite
+    n_all = 0
+    for tf, rows in writes.items():
+        n = int(bars_sqlite.put_bars(sym, tf, rows, checked_at=at) or 0)
+        st[count] += n
+        n_all += n
+    return n_all > 0
+
+
 def apply_day(obj: dict) -> dict:
     """Write one day's object into THIS store (see THE SHARE): the repaired high / low over the worker's own bar, where
     the two agree on open and close; then this store's keys of the day made the object's (a key only where its bar was
-    taken or already held the repair). {"tickers", "rows", "unchanged", "skipped" (not held), "basis", "keys_removed"}."""
-    from api.services import bars_corrections, bars_sqlite
+    taken or already held the repair); then the RELEASED rows (an undo on bars-api) written back by the same rule, with
+    the instant they were released. {"tickers", "rows", "unchanged", "skipped" (not held), "basis", "keys_removed",
+    "released"}."""
+    from api.services import spike_repair
     ymd = int(obj.get("ymd") or 0)
-    st = {"ymd": ymd, "tickers": 0, "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "keys_removed": 0}
+    st = {"ymd": ymd, "tickers": 0, "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "keys_removed": 0,
+          "released": 0}
     keys: Dict[tuple, float] = {}
     for sym, e in (obj.get("tickers") or {}).items():
         sym = str(sym).upper()
         at = float(e.get("at") or 0.0)
-        taken: Dict[str, set] = {}
-        writes: Dict[str, list] = {}
-        for tf, rows in (e.get("rows") or {}).items():
-            ts = [int(r[0]) for r in rows]
-            if not ts:
-                continue
-            # (read-modify-write: our open, close and volume are written back) the rows AS STORED, never a correction
-            # the store's read door would lay over them (tests/test_bars_store_door.py RAW_REQUIRED)
-            with bars_corrections.raw_reads():
-                held = {int(r[0]): r for r in bars_sqlite.get_bars_since(sym, tf, min(ts) - 1) if int(r[0]) <= max(ts)}
-            for r in rows:
-                h0 = held.get(int(r[0]))
-                if h0 is None or None in h0[1:5]:
-                    st["skipped"] += 1                      # never a bar this store does not hold
-                    continue
-                o, hh, ll, c_, v = float(h0[1]), float(h0[2]), float(h0[3]), float(h0[4]), h0[5]
-                if not (_near(r[1], o) and _near(r[4], c_)):
-                    st["basis"] += 1                        # another split basis, or a row from another source
-                    continue
-                nh, nl = _hl_over(o, c_, r[2], r[3])
-                taken.setdefault(tf, set()).add(int(r[0]))
-                if round(nh, 4) == round(hh, 4) and round(nl, 4) == round(ll, 4):
-                    st["unchanged"] += 1
-                    continue
-                writes.setdefault(tf, []).append({"t": int(r[0]), "o": o, "h": nh, "l": nl, "c": c_, "v": v})
+        taken, writes = _plan(sym, e.get("rows"), st)
+        mine: Dict[str, list] = {}
         for tf, ks in (e.get("keys") or {}).items():
             if tf in BASE_TFS:
                 for k in ks:
                     if int(k) in taken.get(tf, ()):
                         keys[(sym, str(tf), int(k))] = at
-        wrote = False
+                        mine.setdefault(str(tf), []).append(int(k))
         if writes:
-            # the keys BEFORE the write (as the repair itself does)
-            from api.services import spike_repair
-            for tf in writes:
-                mine = [k for (s_, t_, k) in keys if s_ == sym and t_ == tf]
-                if mine:
-                    spike_repair.record_keys(sym, tf, mine, at)
-            for tf, rows in writes.items():
-                n = int(bars_sqlite.put_bars(sym, tf, rows, checked_at=at) or 0)
-                st["rows"] += n
-                wrote = wrote or n > 0
-        st["tickers"] += wrote
+            for tf, ks in mine.items():
+                spike_repair.record_keys(sym, tf, ks, at)  # the keys BEFORE the write (as the repair itself does)
+            st["tickers"] += _write(sym, writes, at, st, "rows")
     st["keys_removed"] = _set_day_keys(ymd, keys)
+    for sym, e in (obj.get("released") or {}).items():
+        sym = str(sym).upper()
+        if sym in (obj.get("tickers") or {}):
+            # a ticker repaired again elsewhere that day: only its released keys' own rows (not a shared bucket)
+            rel = {tf: [r for r in rows if not any(k == (sym, tf, int(r[0])) for k in keys)]
+                   for tf, rows in (e.get("rows") or {}).items() if tf in (e.get("keys") or {})}
+        else:
+            rel = e.get("rows")
+        _taken, writes = _plan(sym, rel, st)
+        if writes:
+            _write(sym, writes, float(e.get("at") or 0.0), st, "released")
     return st
 
 
@@ -422,8 +504,11 @@ def run_due(now: Optional[datetime] = None, *, get=None) -> Optional[dict]:
             days.append(int(d.strftime("%Y%m%d")))
             d = ffseed_onemin.prev_session(d)
         applied = load_applied()
+        idx = load_index(get=get)                          # one read; a day only when its digest moved (or no index)
         out = {"asof": asof.isoformat(), "applied": []}
         for ymd in sorted(days):
+            if idx is not None and idx.get(str(ymd)) in (None, applied.get(ymd)):
+                continue
             obj = load_day(ymd, get=get)
             if obj is None or obj.get("digest") == applied.get(ymd):
                 continue                                   # not published yet, or applied as it is
