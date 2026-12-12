@@ -13,4 +13,11 @@ describe('StockChart wires the price-scale watcher', () => {
     expect(SRC).toMatch(/createScaleWatch\(\(\) => \{ if \(layer\) layer\.repaint\(\) \}, chart\)/)
     expect(SRC).toMatch(/onClear: scaleWatch\.stop,/)
   })
+  it('an indicator that only draws is placed by its own pane\'s series, and its pane is known to the arrangement', () => {
+    expect(SRC).toMatch(/const anchor = mine\.length \? null : engineRef\.current\?\.binder\?\.drawingAnchorOf\?\.\(/)
+    expect(SRC).toMatch(/if \(anchor\) mine\.push\(\{ instanceId: inst\.instanceId, series: anchor \}\)/)
+    // its name is pinned in that pane: the row is hidden where nothing of its indicator drew
+    expect(SRC).toMatch(/rendererPaneIndexOf\(key,\n\s+engineRef\.current && engineRef\.current\.binder \? engineRef\.current\.binder\.paneBindings\(\) : null,/)
+    expect(SRC).toMatch(/const only = hit \? hit\.series : engineRef\.current\.binder\.drawingAnchorOf\(key\)/)
+  })
 })

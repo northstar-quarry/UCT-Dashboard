@@ -176,6 +176,13 @@ export const HELPERS = Object.freeze({
   uct_asin: 'uct_asin(float x) => na(x) or x < -1 or x > 1 ? na : math.asin(x)',
   uct_cross_over: 'uct_cross_over(float a, float b) => na(a) or na(b) or na(a[1]) or na(b[1]) ? na : math.sign(a - b) == 1 and math.sign(a[1] - b[1]) != 1 ? 1.0 : 0.0',
   uct_cross_under: 'uct_cross_under(float a, float b) => na(a) or na(b) or na(a[1]) or na(b[1]) ? na : math.sign(a - b) == -1 and math.sign(a[1] - b[1]) != -1 ? 1.0 : 0.0',
+  // `crossAny(a, b)` is Pine's own `ta.cross`, `na` where this bar's pair or the one before it is not known. The call is made
+  // on a line of its own, so it runs on every bar whatever the test answers.
+  uct_cross_any: [
+    'uct_cross_any(float a, float b) =>',
+    '    bool hit = ta.cross(a, b)',
+    '    na(a) or na(b) or na(a[1]) or na(b[1]) ? na : hit ? 1.0 : 0.0',
+  ].join('\n'),
   // `barssince(cond, n)`, as `interpret.js::barsSince` computes it: capped at n, and n only once n
   // readable condition bars were seen; an unknown condition bar restarts the count
   uct_barssince: [
@@ -295,6 +302,7 @@ export const CALL_TABLE = Object.freeze({
   valuewhen: { emit: call('uct_valuewhen'), helpers: ['uct_valuewhen'] },
   crossOver: { emit: call('uct_cross_over'), helpers: ['uct_cross_over'] },
   crossUnder: { emit: call('uct_cross_under'), helpers: ['uct_cross_under'] },
+  crossAny: { emit: call('uct_cross_any'), helpers: ['uct_cross_any'] },
   abs: { emit: call('math.abs') },
   min: { emit: call('math.min') },
   max: { emit: call('math.max') },
@@ -634,17 +642,20 @@ function columnColour(holder, base, cx, part, forPaint) {
     if (!c) refuse(`colour ${JSON.stringify(raw)}`, `of ${part} is not a colour this export can write`)
     return colourLit(c, opacity)
   }
+  // (lane U) a palette entry that is a colour setting is exported as that setting
+  const entry = (raw) => (typeof raw === 'string' && raw.startsWith('$')
+    ? (opacity < 1 ? lit((cx.inputsByKey.get(raw.slice(1)) || {}).default) : colourField(raw, cx, part)) : lit(raw))
   const none = forPaint ? 'na' : (base || 'na')
   if (Array.isArray(holder.colorPalette)) {
     cx.helpers.add('uct_is')
     let expr = none
-    for (let i = holder.colorPalette.length - 1; i >= 0; i -= 1) expr = `uct_is(${col}, ${i}) ? ${lit(holder.colorPalette[i])} : ${expr}`
+    for (let i = holder.colorPalette.length - 1; i >= 0; i -= 1) expr = `uct_is(${col}, ${i}) ? ${entry(holder.colorPalette[i])} : ${expr}`
     return `(${expr})`
   }
   if (holder.colorUp !== undefined && holder.colorDown !== undefined) {
     cx.helpers.add('uct_on')
-    const up = lit(holder.colorUp)
-    const down = lit(holder.colorDown)
+    const up = entry(holder.colorUp)
+    const down = entry(holder.colorDown)
     const unknown = cx.semantics2 ? none : down
     return `(na(${col}) ? ${unknown} : uct_on(${col}) ? ${up} : ${down})`
   }

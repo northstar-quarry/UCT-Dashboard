@@ -151,7 +151,8 @@ def test_THE_CASE_a_script_lane_is_told_the_series_is_not_served_and_the_univers
 
 
 @pytest.mark.parametrize("lane", ["js", "pine"])
-def test_CONTROL_a_script_lane_asked_for_a_served_series_is_told_nothing(unserved, lane):
+def test_CONTROL_a_script_lane_asked_for_a_served_series_is_told_nothing(unserved, lane, monkeypatch):
+    monkeypatch.setattr(dc, "unserved_breadth_families", lambda: {})       # (2026-12-11) a whole family down is its own fact
     from api.services import script_conversation as sc
     from api.services import script_js_conversation as sjs
     ask = "show New 20-Day Highs"

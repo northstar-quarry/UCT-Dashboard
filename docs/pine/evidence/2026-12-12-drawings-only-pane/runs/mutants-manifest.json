@@ -1,0 +1,205 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "DA-1",
+   "mutant": "drawings out of view widen the pane",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "|| (Math.min(...at) > width && !left)) return",
+   "to": ") return",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-2",
+   "mutant": "drawings left of the view widen the pane",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "(Math.max(...at) < 0 && !right) ||",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-3",
+   "mutant": "the price chart's drawings are in the pane's range",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "for (const o of state.lines || []) if (!o.overlay) take",
+   "to": "for (const o of state.lines || []) take",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-4",
+   "mutant": "a label with no price counts",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "if (!o.overlay && o.y !== null) take([o.x], [o.y])",
+   "to": "if (!o.overlay) take([o.x], [o.y === null ? 0 : o.y])",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-5",
+   "mutant": "one value is a range of nothing",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "return min <= max ? roomy({ min, max }) : null",
+   "to": "return min <= max ? { min, max } : null",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-6",
+   "mutant": "a dashboard of tables gets a scale",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "export const needsScale = (state) => !!state &&",
+   "to": "export const needsScale = (state) => !!state ||",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-7",
+   "mutant": "the invisible series writes on the axis",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "lastValueVisible: false, ",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-8",
+   "mutant": "a plotted indicator gets one too",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": " || held.some((b) => b.instanceId === id && b.series)) continue",
+   "to": ") continue",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-9",
+   "mutant": "one is made on the price chart",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (!placed || placed.paneIndex === price) continue",
+   "to": "if (!placed) continue",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-10",
+   "mutant": "the pane loses its series while a run is on its way",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (!needsScale(layer.state()) && !had) continue",
+   "to": "if (!needsScale(layer.state())) continue",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-11",
+   "mutant": "every live tick writes its data again",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (times !== a.times) {",
+   "to": "if (times) {",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-12",
+   "mutant": "a removed indicator leaves its series",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (!keep.has(id)) dropAnchor(id)",
+   "to": "if (!keep) dropAnchor(id)",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-13",
+   "mutant": "a teardown leaves its series",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "  function teardown() {\n    for (const id of [...drawingAnchors.keys()]) dropAnchor(id)\n",
+   "to": "  function teardown() {\n",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-14",
+   "mutant": "the guide levels are lost with the plots",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (!heir) { left.set(carrier.instanceId, carrier.guides); continue }",
+   "to": "if (!heir) continue",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-15",
+   "mutant": "the guide levels are hung again on every pass",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (sig !== a.guides) {",
+   "to": "if (sig) {",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-16",
+   "mutant": "a symbol with no bars keeps the last one's times",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "for (const a of drawingAnchors.values()) { a.times = ''; applySeriesData(a.series, []) }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-17",
+   "mutant": "the hide-all toggle leaves the guides",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (shown !== a.shown) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-18",
+   "mutant": "the chart places them by the candles again",
+   "file": "app/src/components/StockChart.jsx",
+   "from": "              if (anchor) mine.push({ instanceId: inst.instanceId, series: anchor })\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/StockChart.scaleWatchWiring.test.js"
+  },
+  {
+   "id": "DA-19",
+   "mutant": "a pane that only draws has no name",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "if (!pushPaneName(inst)) pushInstanceChips(inst)",
+   "to": "pushInstanceChips(inst)",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  },
+  {
+   "id": "DA-20",
+   "mutant": "the name shows on the price chart too",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "!== 'pane') return false\n",
+   "to": "=== 'x') return false\n",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  },
+  {
+   "id": "DA-21",
+   "mutant": "a plot that says to say nothing is named anyway",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": " || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false",
+   "to": ") return false",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  },
+  {
+   "id": "DA-22",
+   "mutant": "one of UCT's own is named this way",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "!String(def.id).startsWith('u_') ||",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  },
+  {
+   "id": "DA-23",
+   "mutant": "the name is hidden, as where nothing drew",
+   "file": "app/src/components/StockChart.jsx",
+   "from": "engineRef.current.binder.paneBindings() : null",
+   "to": "engineRef.current.binder.bindings() : null",
+   "rail": "cd app && npx vitest run src/components/StockChart.drawnPaneName.test.jsx"
+  },
+  {
+   "id": "DA-24",
+   "mutant": "a reader of panes is not told of it",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "return [...held, ...[...drawingAnchors]",
+   "to": "return [...held, ...[]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
+  },
+  {
+   "id": "DA-25",
+   "mutant": "a placeholder plot reads as switched off",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": " && p.legend && !plotHiddenAt(p, def, inputs))",
+   "to": " && p.legend)",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  }
+ ]
+}

@@ -98,3 +98,14 @@ describe('the "Not included" list ends at its full stop, never at a capital (202
     expect(t.text.join(' ')).toBe('It draws the line. Want an alert on it?')
   })
 })
+
+describe('"not run on a chart yet" is never said of a script UCT\'s own check ran (2026-12-12)', () => {
+  const entry = (extra) => ({ kind: 'script', said: 'Marks each breakout.', lines: [NOT_RUN_HEADLINE], script: { pine: 'x', runs: false }, ...extra })
+  it('the answer\'s own facts say it ran, whatever its words say', () => {
+    expect(dockText(entry({ verified: { bars: 260 } })).notes).toEqual([])
+  })
+  it('CONTROL: with no such run, it is said', () => {
+    expect(dockText(entry({})).notes).toHaveLength(1)
+    expect(dockText(entry({ verified: { bars: 0 } })).notes).toHaveLength(1)
+  })
+})

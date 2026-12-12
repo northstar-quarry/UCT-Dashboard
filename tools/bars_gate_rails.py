@@ -43,19 +43,35 @@ REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.
 EXCLUDED: dict[str, str] = {}
 #: path -> why it runs ALONE, after the files that run side by side (`tools/ci_side_by_side.py`, 2026-12-12): it clashes with
 #: another file on the same machine. Still gated, still required to pass.
-#: They measure time: each holds an answer to a limit of 2 s or less, which a busy machine can miss with nothing wrong.
+#: Two kinds, both about time. Some hold an answer to a limit of 2 s or less, which a busy machine can miss with nothing
+#: wrong. The others test code that decides by how long a step took, or run threads against waits under a second:
+#: test_bars_reader_watch.py read a busy machine as a busy database (merge group of #5042, 2026-12-12).
 SERIAL: dict[str, str] = {
     "tests/test_bar_stream_ingest_telemetry.py": "holds that a busy loop gets over half of a processor's time (0.42 beside three others, #5053's run 48994445337)",
+    "tests/test_bar_stream_liveness.py": "a stream is called dead after a wait under a second",
+    "tests/test_bars_api_follower_never_writes.py": "threads against waits under a second",
+    "tests/test_bars_api_multiproc.py": "threads against waits under a second",
+    "tests/test_bars_boot_warm.py": "threads against waits under a second",
     "tests/test_bars_bydate_index_build.py": "an answer within 1 s",
+    "tests/test_bars_clustered_snapshot.py": "threads against waits under a second",
     "tests/test_bars_cold_small_cap_first_answer.py": "refusals within 0.2 to 1 s",
     "tests/test_bars_derived_tail_local_first.py": "a first answer within 1 s",
+    "tests/test_bars_history_proxy_breaker.py": "threads against waits under a second",
+    "tests/test_bars_live_ckpt_off_push.py": "threads against waits under a second",
     "tests/test_bars_live_derived_15.py": "answers within 0.5 to 1 s",
     "tests/test_bars_live_flush_wake.py": "wakes within 0.5 s of their time",
+    "tests/test_bars_live_reheal.py": "threads against waits under a second",
+    "tests/test_bars_live_settle.py": "threads against waits under a second",
     "tests/test_bars_own_pool.py": "answers within 0.2 s",
+    "tests/test_bars_reader_watch.py": "a read is called contended by how long its rows take",
+    "tests/test_bars_refresh_ends_with_its_test.py": "threads against waits under a second",
     "tests/test_bars_request_deadline.py": "a shed within 0.1 s",
+    "tests/test_bars_review_followups.py": "threads against waits under a second",
     "tests/test_bars_seed_pool_shutdown.py": "a stop within 0.5 s",
     "tests/test_bars_tail_first_and_budget.py": "answers within 0.5 to 2 s",
     "tests/test_bars_warm_pool_shutdown.py": "a stop within 0.5 s",
+    "tests/test_bars_wm_from_live_daily.py": "threads against waits under a second",
+    "tests/test_bars_write_lock_observability.py": "threads against waits under a second",
     "tests/test_intraday_tail_currentness.py": "an answer within 1 s",
 }
 

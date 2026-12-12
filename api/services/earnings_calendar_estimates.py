@@ -1,0 +1,98 @@
+"""The next report's consensus from Finnhub's earnings calendar, for every company at once.
+
+Owner, 2026-12-12: every company should show its estimates; we have free Finnhub, use it. FMP's
+quarterly analyst estimates leave out companies analysts do cover (ARGX: none at FMP, while Finnhub's
+calendar carries $7.46 for its 2027-02-25 report). The record's per-company Finnhub ask runs only when
+FMP is empty and is the first call shed when the shared Finnhub budget is spent, so it came back blank.
+
+Here the calendar is read a week at a time (Finnhub caps a range answer at 1,500 rows, filled from the
+end backward), about fourteen calls once a day, and each company's next report is kept:
+{"date", "eps", "rev", "year", "quarter"}. `earnings_intel` places it on the company's own fiscal
+calendar and uses it only for a quarter FMP gives no estimate for. A week that does not answer keeps
+what was held: it is asked again tomorrow.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from datetime import date, timedelta
+
+from api.services import fundamentals_snapshot_store as snap_store
+
+_log = logging.getLogger(__name__)
+
+_KIND = "earnings_calendar_next"     # symbol -> the company's next report and its consensus
+_DONE = "earnings_calendar_next_done"
+WEEKS = 14                           # a quarter ahead, and the week that has just begun
+KEEP_DAYS = 120
+PAUSE_S = 1.5                        # between weeks: members' Finnhub calls come first
+
+
+def _fetch(start: str, end: str):
+    from api.services.finnhub_client import fh_get
+    return fh_get("/calendar/earnings", {"from": start, "to": end}, timeout=15)
+
+
+def _num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f else None
+
+
+def refresh(today: date | None = None, fetch=_fetch, sleep=time.sleep) -> dict:
+    """Read the coming weeks and keep each company's next report. Once a day."""
+    today = today or date.today()
+    done = snap_store.get(_DONE, "*")
+    if done and done[1] < 20 * 3600:
+        return {"skipped": True}
+    nearest: dict = {}
+    answered = 0
+    for w in range(WEEKS):
+        start = today + timedelta(days=7 * w)
+        try:
+            data = fetch(start.isoformat(), (start + timedelta(days=6)).isoformat())
+        except Exception as e:  # noqa: BLE001 -- a week that fails is asked again tomorrow
+            _log.debug("calendar week %s failed: %s", start, e)
+            data = None
+        rows = (data or {}).get("earningsCalendar") if isinstance(data, dict) else None
+        if rows is not None:
+            answered += 1
+        for r in rows or []:
+            sym = str(r.get("symbol") or "").strip().upper().replace(".", "-")
+            d = str(r.get("date") or "")[:10]
+            eps, rev = _num(r.get("epsEstimate")), _num(r.get("revenueEstimate"))
+            if not sym or len(d) < 10 or d < today.isoformat() or (eps is None and rev is None):
+                continue
+            if sym not in nearest or d < nearest[sym]["date"]:
+                nearest[sym] = {"date": d, "eps": eps, "rev": rev,
+                                "year": r.get("year"), "quarter": r.get("quarter")}
+        if w + 1 < WEEKS:
+            sleep(PAUSE_S)
+    if not answered:
+        return {"weeks": 0, "kept": False}            # Finnhub did not answer: hold what we have
+    changed = 0
+    for sym, row in nearest.items():
+        held = snap_store.get(_KIND, sym)
+        if not held or held[0] != row:
+            snap_store.put(_KIND, sym, row, KEEP_DAYS * 86400)
+            changed += 1
+    snap_store.put(_DONE, "*", {"day": today.isoformat()}, KEEP_DAYS * 86400)
+    return {"weeks": answered, "companies": len(nearest), "changed": changed}
+
+
+def next_report(sym: str, today: date | None = None) -> dict | None:
+    """The company's next report with its consensus, while it is still ahead; None otherwise."""
+    held = snap_store.get(_KIND, (sym or "").strip().upper())
+    row = held[0] if held and isinstance(held[0], dict) else None
+    today = today or date.today()
+    if not row or str(row.get("date") or "") < today.isoformat():
+        return None
+    return row
+
+
+def newer_than(sym: str, age_s: float) -> bool:
+    """A consensus for `sym` was kept after a record of this age was built."""
+    held = snap_store.get(_KIND, (sym or "").strip().upper())
+    return bool(held and held[1] < age_s)
