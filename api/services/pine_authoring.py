@@ -792,6 +792,8 @@ def _ink_for(cell: Optional[str], table: Optional[str], code: str) -> Optional[s
 #: ⭐⭐ (2026-12-12, lane V, A2m canary pine_edit-010) the panel a table the ASSISTANT writes sits on when it names none: the
 #: chart's own background, nearly solid, in any theme. Pine's own default is clear, so its text lay over the candles
 TABLE_PANEL = "color.new(chart.bg_color, 10)"
+#: and its edge, where it draws no lines of its own: a panel with none read as candles cut off
+TABLE_EDGE = "frame_color = color.new(color.gray, 50), frame_width = 1"
 #: a table this long or wide covers the newest bars at Pine's normal text size
 _LONG_ROWS, _WIDE_CELLS = 8, 24
 
@@ -810,8 +812,11 @@ def name_table_panels(script: Any, prior: Any = None) -> Any:
         if not got or (held and re.sub(r"\s+", "", script[m.end() - len("table.new("):got[1]]) in held):
             continue
         args = _by_name(got[0], _TABLE_ARGS)
-        if "bgcolor" not in args:
-            edits.append((got[1] - 1, f", bgcolor = {TABLE_PANEL}"))
+        words = "" if "bgcolor" in args else f", bgcolor = {TABLE_PANEL}"
+        if not {"frame_color", "frame_width", "border_color", "border_width"} & set(args):
+            words += f", {TABLE_EDGE}"
+        if words:
+            edits.append((got[1] - 1, words))
         size = [int(args[k]) if re.fullmatch(r"\d+", args.get(k, "")) else 0 for k in ("rows", "columns")]
         if m.group("name") and (size[0] >= _LONG_ROWS or size[0] * size[1] >= _WIDE_CELLS):
             small.add(m.group("name"))

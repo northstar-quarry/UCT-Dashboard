@@ -51,8 +51,8 @@
       "id": "TP-6",
       "mutant": "the assistant's Pine table stays clear",
       "file": "api/services/pine_authoring.py",
-      "from": "            edits.append((got[1] - 1, f\", bgcolor = {TABLE_PANEL}\"))",
-      "to": "            pass",
+      "from": "words = \"\" if \"bgcolor\" in args else f\", bgcolor = {TABLE_PANEL}\"",
+      "to": "words = \"\"",
       "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_NOTHING\"",
       "expectRed": "test_A_TABLE_ON_NOTHING"
     },
@@ -109,6 +109,78 @@
       "to": "readable.length",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/legendDrawsOnly.test.js",
       "expectRed": "nothing drawn beside"
+    },
+    {
+      "id": "TP-13",
+      "mutant": "the newest bars count like any other",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "const NEWEST_COST = 25",
+      "to": "const NEWEST_COST = 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "newest bars"
+    },
+    {
+      "id": "TP-14",
+      "mutant": "the legend is no obstacle",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "if (meets(b, o)) n += OBSTACLE_COST",
+      "to": "if (false) n += OBSTACLE_COST",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "a legend and buttons"
+    },
+    {
+      "id": "TP-15",
+      "mutant": "it hops for any gain",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "now[1] - best[1] < WORTH_MOVING",
+      "to": "now[1] - best[1] < 1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "only for a clear gain"
+    },
+    {
+      "id": "TP-16",
+      "mutant": "no edge",
+      "file": "app/src/components/chart/engine/objectTableLook.js",
+      "from": "frame_width: 1, padded: true",
+      "to": "frame_width: 0, padded: false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "gets a quiet one"
+    },
+    {
+      "id": "TP-17",
+      "mutant": "a table with its own lines gets a second edge",
+      "file": "app/src/components/chart/engine/objectTableLook.js",
+      "from": "lined || framed ? {}",
+      "to": "false ? {}",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "keeps them"
+    },
+    {
+      "id": "TP-18",
+      "mutant": "a formula cell with no value is withheld again",
+      "file": "app/src/components/chart/engine/objectColumns.js",
+      "from": "if (!reader || !isFormulaTable(definition, definition.objects)) return reader",
+      "to": "if (true) return reader",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "answers \"none\""
+    },
+    {
+      "id": "TP-19",
+      "mutant": "an unsettled value reads as NaN",
+      "file": "app/src/components/chart/engine/objectColumns.js",
+      "from": "v !== v && isNa(node) ? 1 : v",
+      "to": "v",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "answers \"none\""
+    },
+    {
+      "id": "TP-20",
+      "mutant": "a Pine panel has no edge",
+      "file": "api/services/pine_authoring.py",
+      "from": "words += f\", {TABLE_EDGE}\"",
+      "to": "pass",
+      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_NOTHING\"",
+      "expectRed": "test_A_TABLE_ON_NOTHING"
     }
   ]
 }
