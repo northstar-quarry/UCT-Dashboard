@@ -80,6 +80,22 @@ PRICE_BAND_SHARE = 0.5
 LEVEL_SLACK = 0.5
 #: ...and an own-pane line this large prints its raw digits on the axis (volume-023: 22297738.50); it reads in K / M / B
 RAW_DIGITS_AT = 1e5
+#: ⭐⭐ (2026-12-11, lane V) A LEVEL is a line whose value changes on at most this share of its bars (a flat or stepped
+#: price level: an opening-range high, a 52-week high, a pivot). A level at price size that sits off the bars in view is
+#: a CORRECT value the member cannot see (the price axis fits the candles: "Scale price chart only", ON by the owner's
+#: measured TradingView setting), so it is ADVICE (`level-off-view`), never a repair that would move a right number
+#: (event_memory-008's IPO-day high at 757 over bars at 727-740; long_conversation-008's 52-week high).
+LEVEL_CHANGE_SHARE = 0.1
+#: the bars a member sees at the default zoom, and the margin the price axis leaves above and below them (share of span)
+VIEW_BARS = 150
+VIEW_MARGIN = 0.1
+#: ⭐⭐ (2026-12-11, lane V, breadth-016 / state_machine-025) text labels at the default zoom: lightweight-charts' default
+#: bar spacing, and the width a label's character and padding take, to say when two labels on one side overlap
+BAR_SPACING_PX = 6.0
+LABEL_CHAR_PX = 7.0
+LABEL_PAD_PX = 4.0
+#: a `textFrom` label writes a number beside the mark (compactly, `1.2M`): this many characters
+NUMBER_LABEL_CHARS = 5
 
 #: ⭐⭐ (2026-12-10, local rig) A LINE WITH ALMOST NO VALUES IS NOT WORKING. VOL:UDR and VOL:TRIN had 3 finite values
 #: in 1,500 bars and the door said the line "plots with values". Under this share of its bars (on at least
@@ -141,6 +157,9 @@ class Finding:
     code: str
     key: str
     sentence: str
+    #: ⭐ (2026-12-11, lane V, for the architecture lane's look round) the bar indexes (into the run's columns) the finding
+    #: or advice is about; empty when it is about the whole output. A STRUCTURED input: the loop may show them.
+    bars: List[int] = field(default_factory=list)
 
 
 @dataclass
@@ -465,6 +484,9 @@ def check_levels(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequ
     out = []
     for key, spec in levels.items():
         p = float(spec["price"])
+        # (2026-12-11, lane V) a price-pane level at price size is a right number out of view: `level-off-view`
+        if meta.get("pane") == "price" and _at_price_size(p, lo, hi):
+            continue
         if p < lo - slack or p > hi + slack:
             out.append(Finding("level-off-range", key,
                                f"the level `{_label(key, spec)}` at {p:.4g} is outside the series' range "
@@ -541,6 +563,95 @@ def check_raw_digits(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Lis
     return []
 
 
+def _is_level(vals: Sequence[float]) -> bool:
+    """A flat or stepped line: its value changes on at most `LEVEL_CHANGE_SHARE` of its bars."""
+    if len(vals) < 10:
+        return False
+    changes = sum(1 for a, b in zip(vals, vals[1:]) if not _same(a, b))
+    return changes <= LEVEL_CHANGE_SHARE * (len(vals) - 1)
+
+
+def _at_price_size(v: float, low: float, high: float) -> bool:
+    return low * PRICE_SCALE_LOW <= v <= high * PRICE_SCALE_HIGH
+
+
+def check_level_view(meta: Mapping[str, Any], columns: Mapping[str, Any],
+                     bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
+    """⭐⭐ (2026-12-11, lane V) ADVICE: a price-pane level (an `hline`, or a flat or stepped line) at price size that sits
+    off the bars in view. The value is right; the member cannot see it. The sentence names the member's lever."""
+    if not isinstance(meta, Mapping) or meta.get("pane") != "price" or not bars:
+        return []
+    view = list(bars)[-VIEW_BARS:]
+    low, high = min(b["l"] for b in view), max(b["h"] for b in view)
+    margin = VIEW_MARGIN * (high - low)
+    out: List[Finding] = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("hidden"):
+            continue
+        if spec.get("type") == "hline" and isinstance(spec.get("price"), (int, float)):
+            p, off = float(spec["price"]), []
+        elif spec.get("type", "line") in LINE_TYPES and spec.get("type") not in UNDRAWN_TYPES:
+            col = list(columns.get(key) or [])
+            vals = _finite(col)
+            if not _is_level(vals):
+                continue
+            first = max(0, len(col) - len(view))
+            off = [i for i in range(first, len(col)) if isinstance(col[i], (int, float)) and math.isfinite(col[i])
+                   and not (low - margin <= col[i] <= high + margin)]
+            seen = len(_finite(col[first:]))
+            if not seen or len(off) * 2 <= seen:
+                continue
+            p = float(col[off[-1]])
+        else:
+            continue
+        if not _at_price_size(p, low, high) or low - margin <= p <= high + margin:
+            continue
+        side = "above" if p > high else "below"
+        out.append(Finding("level-off-view", key,
+                           f"`{_label(key, spec)}` at {p:.4g} sits {side} the bars in view ({low:.4g} to {high:.4g}), so it "
+                           "is off the chart; turn off Scale price chart only in Chart Settings, or zoom out, to see it",
+                           bars=off))
+    return out
+
+
+def _label_chars(spec: Mapping[str, Any]) -> int:
+    text = spec.get("text")
+    n = len(text) if isinstance(text, str) else 0
+    return n + (NUMBER_LABEL_CHARS if spec.get("textFrom") else 0)
+
+
+def check_labels_overlap(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-11, lane V) ADVICE: text labels on one side of the bars, in the bars in view, closer than their
+    widths at the default zoom overlap into noise. The look may change text length, size or side; never which bars are
+    marked."""
+    sides: Dict[str, List[tuple]] = {}
+    for key, spec in _outputs(meta).items():
+        if spec.get("type") != "marker" or spec.get("hidden"):
+            continue
+        chars = _label_chars(spec)
+        if chars <= 0:
+            continue
+        col = list(columns.get(key) or [])
+        first = max(0, len(col) - VIEW_BARS)
+        width = (chars * LABEL_CHAR_PX + LABEL_PAD_PX) / BAR_SPACING_PX
+        side = spec.get("position") if isinstance(spec.get("position"), str) else "aboveBar"
+        sides.setdefault(side, []).extend((i, width, key, spec) for i in _fired(col) if i >= first)
+    out: List[Finding] = []
+    for side, marks in sides.items():
+        marks.sort(key=lambda m: m[0])
+        hit: set = set()
+        for (i, wi, _, _), (j, wj, _, _) in zip(marks, marks[1:]):
+            if j - i < (wi + wj) / 2:
+                hit.update((i, j))
+        if hit:
+            key, spec = marks[0][2], marks[0][3]
+            out.append(Finding("labels-overlap", key,
+                               f"`{_label(key, spec)}` labels overlap on {len(hit)} of the {len(marks)} labelled bars in "
+                               "view at the default zoom; shorter text, a smaller label or the other side of the bar "
+                               "keeps them apart", bars=sorted(hit)))
+    return out
+
+
 def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
     outs = _outputs(meta)
     if meta.get("pane") == "price":
@@ -557,8 +668,11 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
             # onto the price pane whose 0-100 range overlaps a low-priced stock's band only in part)
             band_lo, band_hi = low - (high - low), high + (high - low)
             inside = sum(1 for v in vals if band_lo <= v <= band_hi)
-            if len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH
-                                    or inside < PRICE_BAND_SHARE * len(vals)):
+            wrong_size = len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH)
+            # (2026-12-11, lane V) a LEVEL at price size off the band is a right value out of view: `level-off-view`
+            if not wrong_size and _is_level(vals):
+                continue
+            if len(vals) >= 10 and (wrong_size or inside < PRICE_BAND_SHARE * len(vals)):
                 out.append(Finding("off-price-scale", key,
                                    f"`{_label(key, spec)}` runs {min(vals):.4g} to {max(vals):.4g} on the price pane "
                                    f"while price runs {low:.4g} to {high:.4g}"))
@@ -753,9 +867,13 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     return out
 
 
-def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
-    """⭐⭐ (2026-12-11, lane V) the LOOK the member may choose to change, never a repair (`Verdict.advice`)."""
-    return check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)
+def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent,
+               bars: Sequence[Mapping[str, Any]] = ()) -> List[Finding]:
+    """⭐⭐ (2026-12-11, lane V) the LOOK the member may choose to change, never a repair (`Verdict.advice`). The
+    architecture lane's look round may act on `level-off-view` and `labels-overlap` through PRESENTATION only (pane,
+    text length, size, side, colour), never a value, a condition or which bars are marked."""
+    return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)
+            + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns))
 
 
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
@@ -1062,7 +1180,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             except ssl.ScriptRefused:
                 prefix = None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
-        v.advice = run_advice(meta, cols, intent_of(message))
+        v.advice = run_advice(meta, cols, intent_of(message), rows)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, full.get("drawings"))
         if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
@@ -1164,7 +1282,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         cols = answer.get("columns") or {}
         prefix = answer.get("prefix") if isinstance(answer.get("prefix"), Mapping) else None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
-        v.advice = run_advice(meta, cols, intent_of(message))
+        v.advice = run_advice(meta, cols, intent_of(message), rows)
         if lane == "pine":
             v.findings += check_drawings(answer.get("drawings"), families) + check_withheld(answer.get("drawings"))
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
