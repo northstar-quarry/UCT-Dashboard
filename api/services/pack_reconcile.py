@@ -56,6 +56,14 @@ worker: what it would change (`pack_reconcile_worker_<mode>.json`). Both log eve
 (`PACK_RECONCILE_PROBE`, default `DEFAULT_PROBES`: the bars above, KO and SPY): bars-api the pack's bar beside its
 stored one and whether it flagged it; the worker its verdict (would_write / write / unchanged / basis / newer_read /
 sealed / not_held / absent).
+RESUME (2026-12-12). bars-api redeploys on every api/ merge, often every 10-16 minutes, and its thread dies with it:
+before, every attempt compared again (~10 min of CPU), re-read the vendor for the same largest symbols, and was killed
+before its publish, so the worker never got the vendor's rows. Now an attempt keeps its finished comparison
+(`_COMPARED_FILE`) and its arbitration after every symbol (`_PROGRESS_FILE`: rows, decided flags, counts), both under
+`step`'s marker; the next attempt of that marker goes on from there (a killed run loses at most one symbol's reads; the
+vendor budget is one budget across attempts) and finally publishes what every attempt decided. Another marker's files
+are dropped; `step` drops this one's once its done file is written. No partial object is published before the end: a
+flag not yet arbitrated goes with bars-api's recorded row, which the vendor's answer later in the run may overrule.
 """
 from __future__ import annotations
 
@@ -112,6 +120,9 @@ DEFAULT_PROBES = ",".join((
 _DONE_FILE = "pack_reconcile_done.json"
 _APPLIED_FILE = "pack_reconcile_applied.json"
 _PUBLISH_FILE = "pack_reconcile_publish.json"
+#: (2026-12-12, RESUME) one attempt's finished comparison (written once) and its arbitration so far (after each symbol)
+_COMPARED_FILE = "pack_reconcile_compared.json"
+_PROGRESS_FILE = "pack_reconcile_progress.json"
 _running = threading.Event()
 
 
@@ -579,7 +590,8 @@ def _session_count(c, sym: str, ymd: int) -> int:
 
 def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, write: bool = False, cap: int = 0,
               stop: Optional[Callable[[], Optional[str]]] = None,
-              vendor_day: Optional[Callable[[str, int], tuple]] = None) -> Tuple[dict, set, dict]:
+              vendor_day: Optional[Callable[[str, int], tuple]] = None, resume: Optional[dict] = None,
+              checkpoint: Optional[Callable[[dict, set, dict, List[str]], None]] = None) -> Tuple[dict, set, dict]:
     """(review HIGH of 7f90b6a6cc) The vendor decides. For the largest flagged symbols (`arbitrate_n`; refused-only
     symbols last), each flagged bar's session is read from the vendor once (5m and native 15m: `calls` counts these
     symbol-days, two vendor calls each; never while the settle runs: `stopped` "settle"), then per flagged bar:
@@ -593,6 +605,11 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
     (`write`) or counted (`bars_api_wrong`). A vendor day holding fewer 5m rows than bars-api stores for it is
     rejected whole (`vendor_partial`: `vendor_short`), and so is one whose native 15m does not cover every 15m bucket
     of its own 5m (`vendor_15m_short`). The vendor's rows count toward `cap` keys (`capped`).
+    (2026-12-12, RESUME) `resume` ({rows, decided, counts, symbols}: an earlier attempt's, `_load_progress`): its
+    symbols are never read again, its rows and decided flags are this run's start, and its counts (`calls` against
+    the budget, `symbols` against `arbitrate_n`, `keys` against `cap`) go on from where it stopped (`resumed`: the
+    symbols it held). `checkpoint(rows, done, counts, symbols)` is called after EVERY symbol arbitrated whole (a symbol
+    cut mid-way is not one), so a run killed mid-way loses at most that symbol's reads.
     ({sym: {tf: {t: row}}} to publish, the flags decided, counts)."""
     from api.services import bars_sqlite, spike_share
     c = conn or bars_sqlite._conn()
@@ -602,15 +619,25 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
     st = {"symbols": 0, "calls": 0, "failed": 0, "vendor_lacks": 0, "vendor_partial": 0, "vendor_short": 0,
           "vendor_15m_short": 0, "vendor_basis": 0,
           "vendor_worker": 0, "vendor_published": 0, "vendor_bars_api": 0, "vendor_neither": 0, "bars_api_wrong": 0,
-          "bars_api_corrected": 0, "cut": None, "keys": 0, "capped": 0}
+          "bars_api_corrected": 0, "cut": None, "keys": 0, "capped": 0, "resumed": 0}
+    rows: Dict[str, Dict[str, Dict[int, list]]] = {}
+    done: set = set()
+    finished: List[str] = []
+    if resume:
+        rows, done, finished = resume["rows"], set(resume["decided"]), list(resume["symbols"])
+        st.update({k: v for k, v in (resume.get("counts") or {}).items() if k in st and isinstance(v, int)})
+        st["resumed"] = len(finished)
+    skip = set(finished)
     by: Dict[str, List[dict]] = {}
     for f in flags:
         by.setdefault(f["sym"], []).append(f)
     order = sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]),
                                       -max(abs(f["dv"]) for f in by[s]), s))
-    rows: Dict[str, Dict[str, Dict[int, list]]] = {}
-    done: set = set()
-    for sym in order[:n_syms]:
+    for sym in order:
+        if sym in skip:                                 # an earlier attempt arbitrated it: never read again
+            continue
+        if st["symbols"] >= n_syms:
+            break
         st["symbols"] += 1
         days: Dict[int, List[dict]] = {}
         for f in by[sym]:
@@ -678,6 +705,9 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
                     st["bars_api_corrected"] += _correct_bars_api(c, sym, fix, vm, at)
                 except Exception as e:  # noqa: BLE001 - bars-api's store stays as it is; the flag stands
                     log.warning("[pack-reconcile] correcting bars-api's %s failed: %s", sym, type(e).__name__)
+        finished.append(sym)
+        if checkpoint:
+            checkpoint(rows, done, st, finished)
     return rows, done, st
 
 
@@ -794,6 +824,56 @@ def load_refused(get) -> set:
         return set()
 
 
+def _drop(*names: str) -> None:
+    for name in names:
+        try:
+            os.remove(_data(name))
+        except OSError:
+            pass
+
+
+def _save_progress(marker: str, rows: dict, done: set, counts: dict, symbols: List[str]) -> None:
+    """(RESUME) The arbitration so far, for a rerun of the same marker: rows as lists (their own key first)."""
+    _write_json(_PROGRESS_FILE, {
+        "marker": marker, "symbols": list(symbols), "decided": sorted([list(f) for f in done]),
+        "counts": {k: v for k, v in counts.items() if isinstance(v, int)},
+        "rows": {s: {tf: [ks[k] for k in sorted(ks)] for tf, ks in by.items()} for s, by in rows.items()}})
+
+
+def _load_progress(marker: Optional[str]) -> Tuple[Optional[dict], Optional[dict]]:
+    """(RESUME) (the comparison, the arbitration) an earlier attempt of THIS marker left (`run`'s, `arbitrate`'s
+    `resume`), each None when there is none. Files of another marker are removed. A file that does not decode is not
+    resumed from."""
+    if not marker:
+        return None, None
+    comp, prog = _read_json(_COMPARED_FILE), _read_json(_PROGRESS_FILE)
+    if comp.get("marker") != marker:
+        comp = None
+        _drop(_COMPARED_FILE)
+    if prog.get("marker") != marker:
+        prog = None
+        _drop(_PROGRESS_FILE)
+    compared = arb = None
+    try:
+        if comp is not None:
+            acc = comp["acc"]
+            if isinstance(acc.get("flags"), list) and isinstance(acc.get("probes"), list) \
+                    and isinstance(acc.get("counted"), dict) and isinstance(comp.get("packs"), list):
+                compared = {"acc": acc, "packs": comp["packs"]}
+    except Exception:  # noqa: BLE001 - compared again
+        compared = None
+    try:
+        if prog is not None:
+            arb = {"symbols": [str(s) for s in prog["symbols"]],
+                   "decided": {(str(f[0]), str(f[1]), str(f[2]), int(f[3])) for f in prog["decided"]},
+                   "counts": dict(prog.get("counts") or {}),
+                   "rows": {str(s): {str(tf): {int(r[0]): list(r) for r in rs} for tf, rs in by.items()}
+                            for s, by in prog["rows"].items()}}
+    except Exception:  # noqa: BLE001 - arbitrated again
+        arb = None
+    return compared, arb
+
+
 def _rss_peak_kb() -> Optional[int]:
     try:
         import resource
@@ -803,9 +883,14 @@ def _rss_peak_kb() -> Optional[int]:
 
 
 def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional[Callable[[str, bytes, str], bool]] = None,
-        now: Optional[float] = None, window: Optional[Callable[[], bool]] = None) -> Optional[dict]:
+        now: Optional[float] = None, window: Optional[Callable[[], bool]] = None,
+        marker: Optional[str] = None) -> Optional[dict]:
     """bars-api's comparison and publish (dry or 1). `window()`: is the quiet window still open (`step` passes it; the
-    run stops when it closes, `stopped` = "window"). Stats, or None (off, no manifest). Never raises."""
+    run stops when it closes, `stopped` = "window"). Stats, or None (off, no manifest). Never raises.
+    (2026-12-12, RESUME) bars-api redeploys on every api/ merge and the thread dies with it, before its publish. With
+    a `marker` (`step`'s), a comparison that finished is kept (`_COMPARED_FILE`) and the arbitration after each symbol
+    (`_PROGRESS_FILE`); a rerun of the same marker compares nothing, reads no symbol an earlier attempt arbitrated, and
+    publishes what every attempt decided (`resumed`). `step` removes both once its done file is written."""
     try:
         m = mode()
         if m == "0":
@@ -834,26 +919,34 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             return None
         watch = probes()
         refused = load_refused(get)
-        acc = {"flags": [], "probes": [], "counted": {}}
-        packs = []
-        for label, tf, entry in pack_entries(main, eth):
-            why = stop()
-            if why:
-                packs.append({"pack": label, "tf": tf, "cut": why, "compared": False})
-                continue
-            data = _pack_bytes(get, entry)
-            if data is None:
-                packs.append({"pack": label, "tf": tf, "error": "unreadable"})
-                continue
-            flags0 = len(acc["flags"])
-            st = compare_pack(data, label, tf, acc, watch=watch, stop=stop)
-            del data
-            if tf in count_tfs():                       # counted only: never published
-                acc["counted"][f"{label}:{tf}"] = acc["counted"].get(f"{label}:{tf}", 0) + st["flagged"]
-                del acc["flags"][flags0:]
-            packs.append(st)
+        compared, progress = _load_progress(marker)
+        if compared is not None:                        # an earlier attempt of this marker finished the comparison
+            acc, packs = compared["acc"], compared["packs"]
+        else:
+            acc = {"flags": [], "probes": [], "counted": {}}
+            packs = []
+            for label, tf, entry in pack_entries(main, eth):
+                why = stop()
+                if why:
+                    packs.append({"pack": label, "tf": tf, "cut": why, "compared": False})
+                    continue
+                data = _pack_bytes(get, entry)
+                if data is None:
+                    packs.append({"pack": label, "tf": tf, "error": "unreadable"})
+                    continue
+                flags0 = len(acc["flags"])
+                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop)
+                del data
+                if tf in count_tfs():                       # counted only: never published
+                    acc["counted"][f"{label}:{tf}"] = acc["counted"].get(f"{label}:{tf}", 0) + st["flagged"]
+                    del acc["flags"][flags0:]
+                packs.append(st)
+            if marker and not any(p.get("cut") for p in packs):     # only a WHOLE comparison is resumed from
+                _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
         write_at = float(now if now is not None else time.time())
-        vrows, decided, arb = arbitrate(acc["flags"], refused=refused, write=(m == "1"), stop=stop, cap=max_rows())
+        save = (lambda rows, done, counts, syms: _save_progress(marker, rows, done, counts, syms)) if marker else None
+        vrows, decided, arb = arbitrate(acc["flags"], refused=refused, write=(m == "1"), stop=stop, cap=max_rows(),
+                                        resume=progress, checkpoint=save)
         obj, cs = build_object(acc["flags"], write_at=write_at, cap=max_rows(), watch=_worker_watch(watch, acc["probes"]),
                                refused=refused, stop=stop, run_mode=m, vendor=(vrows, decided))
         obj["build"], obj["eth_build"] = main.get("build"), (eth or {}).get("build")
@@ -874,6 +967,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
               "tickers": len(obj["tickers"]), "rows": rows, "keys": cs["keys"], "capped": cs["capped"] + arb["capped"],
               "refused_last": cs["refused_last"], "refused_known": len(refused), "counted": acc["counted"],
               "arbitration": arb, "unrecorded": cs["unrecorded"],
+              "resumed": {"compare": compared is not None, "symbols": arb["resumed"]},
               "unarbitrated": len(acc["flags"]) - len(decided & {_fid(f) for f in acc["flags"]}),
               "dv_hist": {f"{p['pack']}:{p['tf']}": p.get("dv_hist") for p in packs if p.get("dv_hist")},
               "breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("breaker")],
@@ -954,9 +1048,10 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
 
         def go():
             try:
-                st = run(get=get, put=put, window=lambda: _quiet(clock()))
+                st = run(get=get, put=put, window=lambda: _quiet(clock()), marker=marker)
                 _write_json(_DONE_FILE, {"marker": marker, "at": time.time(), "ok": bool(st and st.get("uploaded")),
                                          "stopped": (st or {}).get("stopped")})
+                _drop(_COMPARED_FILE, _PROGRESS_FILE)       # (RESUME) this marker is done: nothing to resume
             finally:
                 _running.clear()
         if background:
