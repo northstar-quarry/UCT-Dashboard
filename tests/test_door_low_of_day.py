@@ -38,7 +38,8 @@ def test_THE_CASE_a_day_low_read_off_one_bar_is_found_in_every_lane(lane, words)
 
 
 @pytest.mark.parametrize("words", ["draw a line at the gap-day low", "mark a close under yesterday's low", "a new 20-day low", "the prior day's low",
-                                   "a ratio of today's range to its 20 day average", "shade the current candle's range"])
+                                   "a ratio of today's range to its 20 day average", "shade the current candle's range",
+                                   "a stop at yesterday's low of the day"])
 def test_CONTROL_another_days_low_or_a_daily_bars_range_is_not(words):
     assert "day-from-one-bar" not in codes("js", ONE_BAR["js"], words)
 
