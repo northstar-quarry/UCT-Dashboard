@@ -76,6 +76,18 @@ def test_a_market_that_trades_every_day_keeps_its_midnight_open():
     assert list(run("time", btc)) == [b["t"] for b in btc]
 
 
+def test_one_stray_weekend_row_never_speaks_for_a_series():
+    sat = midnight(dt.date(2025, 4, 26))                       # RUT's history holds this row, a flat copy of Friday's
+    rut = sorted(SPX + [bar(sat, 999)], key=lambda b: b["t"])
+    at = {b["t"]: i for i, b in enumerate(rut)}
+    dow = run("dayofweek", rut)
+    assert [dow[at[sat - 86400]], dow[at[sat + 2 * 86400]]] == [6, 2]
+    whole = sorted(rut + [bar(sat + 86400, 998)], key=lambda b: b["t"])
+    assert not ic.keeps_midnight_instants(rut, "D") and not ic.keeps_midnight_instants(whole, "D")
+    btc = [bar(midnight(dt.date(2025, 1, 1)) + i * 86400, i) for i in range(60) if i % 9 != 3]
+    assert ic.keeps_midnight_instants(btc, "D")
+
+
 def test_it_is_the_date_the_weekly_and_monthly_keying_reads():
     assert [ic.bar_date_key(b["t"], "D") for b in SPX] == ast_interpret._bar_days(SPX)
 
