@@ -464,6 +464,54 @@ _REPORT_LAG_MIN, _REPORT_LAG_LATE = 5, 200
 
 
 # ── forward consensus quarters ──────────────────────────────────────────────
+def _calendar_estimate(sym: str, cal: FiscalCalendar | None, reported: dict, estimates: list,
+                       quarters: list, today: date | None = None) -> list:
+    """The next quarter's consensus from Finnhub's earnings calendar where FMP gave none
+    (`earnings_calendar_estimates`; ARGX 2026-12-12: none at FMP, $7.46 there). Placed by its report
+    date on the company's own calendar; never over an FMP figure, never a quarter already reported,
+    and never a figure ten times off the company's recent ones (a share and an ADS)."""
+    if cal is None:
+        return estimates
+    try:
+        from api.services import earnings_calendar_estimates as ece
+        row = ece.next_report(sym, today)
+    except Exception as e:  # noqa: BLE001 -- an extra source, never a failed build
+        _log.debug("calendar estimate %s failed: %s", sym, e)
+        return estimates
+    if not row:
+        return estimates
+    placed = cal.period_end_for_report(row["date"]) or {}
+    key = (placed.get("fiscal_year"), placed.get("fiscal_quarter"))
+    if not all(key) or key in reported or (reported and key < max(reported)):
+        return estimates
+    eps, rev = row.get("eps"), row.get("rev")
+    recent = [abs(q["eps_actual"]) for q in quarters[:4] if q.get("eps_actual") is not None]
+    if eps is not None and recent and max(recent) >= 0.05 and not 0.1 <= abs(eps) / max(recent) <= 10:
+        eps = None
+    sales = [q["revenue_actual"] for q in quarters[:4] if q.get("revenue_actual")]
+    if rev is not None and (rev <= 0 or (sales and not 0.2 <= rev / max(sales) <= 5)):
+        rev = None
+    if eps is None and rev is None:
+        return estimates
+    for e in estimates:
+        if (e["fiscal_year"], e["fiscal_quarter"]) == key:
+            if e.get("eps_estimate") is None and eps is not None:
+                e["eps_estimate"], e["eps_estimate_source"] = eps, "finnhub-calendar"
+            if e.get("revenue_estimate") is None and rev is not None:
+                e["revenue_estimate"], e["revenue_estimate_source"] = rev, "finnhub-calendar"
+            e["report_date"] = e.get("report_date") or row["date"]
+            return estimates
+    out = estimates + [{
+        "fiscal_year": key[0], "fiscal_quarter": key[1], "label": fiscal_label(*key),
+        "period_end": placed.get("period_end"), "report_date": row["date"],
+        "fiscal_confidence": placed.get("confidence"), "reported": False,
+        "eps_estimate": eps, "revenue_estimate": rev, "eps_actual": None, "revenue_actual": None,
+        "source": "finnhub-calendar",
+    }]
+    out.sort(key=lambda r: (r["fiscal_year"], r["fiscal_quarter"]))
+    return out
+
+
 def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> list:
     """Upcoming quarters with consensus EPS/revenue, oldest-period first.
 
@@ -1131,6 +1179,8 @@ def _build(sym: str) -> dict:
 
     # ── forward quarters, with growth against the year-ago ACTUAL ───────────
     estimates = _forward_quarters(sym, cal, full)
+    if not scale:                 # dollars only: a converted record's estimates are another currency
+        estimates = _calendar_estimate(sym, cal, full, estimates, quarters)
     _add_ranges(sym, estimates)
     estimates = _hold_estimates(estimates, held, full)
     converted = _rescale_estimates(estimates, scale, full)
