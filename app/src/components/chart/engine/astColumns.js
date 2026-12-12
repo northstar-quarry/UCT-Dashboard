@@ -36,6 +36,7 @@ import { calcBarsWindowOf, windowContext, widenToChart, withCalcBarsRecord, calc
   CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from './calcBarsWindow.js'
 import { RUNTIME_OBJECTS_KEY } from './runtime/runtimeObjects'
 import { runtimeOvernightOf } from './runtime/overnightTail.js'
+import { resetWindowOf, resetWindowNote } from './resetWindows.js'
 
 /** ⭐ HEADLESS (R6) — the caller's evaluation counter, as `interpret` reads it (`opts.workSink`).
  *  `{}` without one: the options every chart hands are unchanged. */
@@ -308,6 +309,16 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   // "computes ONE column" throw below has always existed), and handing
   // `interpret` an `undefined` tree would surface as a parse-shaped error about
   // a node, blaming the formula for a document defect.
+  // ⭐⭐ (2026-12-12) a formula's running value that does not reach the point it counts from (`resetWindows.js`), per output
+  const resets = []
+  const noteResets = (key, tree, drawn, crossMemo) => {
+    if (def.meta && def.meta.recurrenceOrigin === PINE_RECURRENCE_ORIGIN) return
+    const row = resetWindowOf(key, tree, drawn, bars, { inputs, budget: docBudget, scalars: undefined,
+      opts: { tf: ctx && ctx.tf, newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null, ...semanticsOptsFor(def),
+        ...(other ? { symbols: other.symbols } : {}), ...(lower ? { lowerTf: lower.supply } : {}), ...dailyFramesOf(ctx),
+        ...(crossMemo ? { crossMemo } : {}) } })
+    if (row) resets.push(row)
+  }
   if (trees) {
     const out = {}
     const errors = {}
@@ -414,6 +425,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
             message: String((err && err.message) || err) }
         continue
       }
+      noteResets(key, bound(trees[key]), out[key], crossMemo)
       // ⭐⭐ C48 — a plot that reads a call in a block that may not run on every
       // bar (`blockRuns.js`): its guard is computed over THESE bars, and where
       // the block runs after a bar it skipped the plot is refused by name —
@@ -439,7 +451,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       }
     }
     refuseColourReaders(def, out, errors)
-    return withWithheldBars(withLowerTf(withChartClock(withOtherSymbols(withColumnErrors(out, errors), other, bars), clock), lower), withheldBars)
+    return withResetWindows(withWithheldBars(withLowerTf(withChartClock(withOtherSymbols(withColumnErrors(out, errors), other, bars), clock), lower), withheldBars), resets)
   }
   if (keys.length !== 1) {
     throw new Error(
@@ -493,7 +505,8 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       ...(lower ? { lowerTf: lower.supply } : {}), ...dailyFramesOf(ctx),
       ...workSinkOf(ctx), chartClockSink: new Map() }))
   if (soleRunsWhy) return withColumnErrors({}, { [keys[0]]: { guard: BLOCK_RUNS_GUARD, message: soleRunsWhy } })
-  return withWithheldBars(withLowerTf(withChartClock(withOtherSymbols({ [keys[0]]: sole }, other, bars), clock), lower), soleWithheld)
+  noteResets(keys[0], bound(def.compute.ast), sole)
+  return withResetWindows(withWithheldBars(withLowerTf(withChartClock(withOtherSymbols({ [keys[0]]: sole }, other, bars), clock), lower), soleWithheld), resets)
 }
 
 /** ⭐⭐ C41 — the lower-timeframe codes THIS binding may read
@@ -652,6 +665,16 @@ export function withheldBarsReport(columns) {
   return (columns && columns[WITHHELD_BARS]) || null
 }
 
+/** (2026-12-12) The key a column map carries its short running values under (`resetWindows.js`), non-enumerable likewise. */
+const RESET_WINDOWS = '__resetWindows'
+function withResetWindows(out, rows) {
+  if (rows.length) Object.defineProperty(out, RESET_WINDOWS, { value: Object.freeze(rows), enumerable: false })
+  return out
+}
+/** Each output whose running value does not reach the point it counts from (`resetWindows.resetWindowOf`'s rows): the chart's
+ *  strip says them (`chartClockReport`), the door's self-check reads them. `[]` when none. */
+export function resetWindowsReport(columns) { return (columns && columns[RESET_WINDOWS]) || [] }
+
 /** The key a column map carries its `time(<timeframe>)` withholdings under —
  *  non-enumerable for the reason `__columnErrors` is. */
 const CHART_CLOCK = '__chartClock'
@@ -689,8 +712,10 @@ export function chartClockReport(columns) {
   const win = calcBarsWindowReport(columns)
   // ⭐⭐ (coordinator ruling 2026-11-20) — and an overnight tail the run was cut before (`runtime/overnightTail.js`)
   const night = runtimeOvernightOf(columns)
-  if (!win && !night) return own
-  const rows = [...((win && win.rows) || []), ...((night && night.rows) || [])]
+  // ⭐⭐ (2026-12-12) and a running value that does not reach the point it counts from, once per sentence
+  const short = [...new Map(resetWindowsReport(columns).map(resetWindowNote).map((r) => [r.reason, r])).values()]
+  if (!win && !night && !short.length) return own
+  const rows = [...((win && win.rows) || []), ...((night && night.rows) || []), ...short]
     .map((r) => ({ code: r.code, reason: r.reason, plots: [] }))
   return Object.freeze({ withheld: Object.freeze([...((own && own.withheld) || []), ...rows]) })
 }
@@ -915,6 +940,7 @@ export const AST_SIDE_RECORDS = Object.freeze({
   [OTHER_SYMBOLS]: (v) => Object.freeze(v),
   [WITHHELD_BARS]: freezeRows,
   [CHART_CLOCK]: (v) => Object.freeze({ ...v, withheld: Object.freeze(v.withheld) }),
+  [RESET_WINDOWS]: (v) => Object.freeze(v),
 })
 
 /** The non-enumerable records a values map carries, as one plain object (null when none). */

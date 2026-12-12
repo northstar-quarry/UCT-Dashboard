@@ -999,6 +999,15 @@ function refuse(guard, detail) {
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
 export const MAX_RECURRENCE_STEPS = 12000000
+/** Which arm of `event ? a : b` starts a running value afresh (1 or 2), or null: the test reads no running value, and exactly
+ *  one arm does not either. `reads(node)` says whether a subtree reads it. */
+export function resettingArm(body, reads) {
+  if (!body || body.type !== 'op' || body.name !== '?:' || !Array.isArray(body.args) || body.args.length !== 3) return null
+  const [test, a, b] = body.args
+  if (reads(test) || reads(a) === reads(b)) return null
+  return reads(a) ? 2 : 1
+}
+
 /** (2026-12-12) How many windows of a running value past that ceiling in the WORST case are walked before the rest is priced
  *  from them (`runRecurrence`): enough to tell a value whose windows merge from one whose never do, at most 128 × 960 steps. */
 const STEP_SAMPLE = 128
@@ -12092,6 +12101,28 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       }
       if (heldTo < i) heldTo = i
       return held[i]
+    }
+    // ⭐⭐ (2026-12-12, canary session_seasonal-006) NEVER AN ANSWER, A COMPARISON: `opts.sinceReset` asks what this value would
+    // be counted from its LAST restart, however far back, for a body `event ? fresh start : carry on`; `NaN` before the
+    // first restart on these bars. One forward pass. `resetWindows.js` alone asks it, to say on which bars the bounded
+    // window above did not reach that restart; no lane that draws passes it.
+    if (opts && opts.sinceReset === true) {
+      const col = nan(length)
+      const arm = resettingArm(body, reads)
+      const test = arm ? columnOfKid(body.args[0]) : null
+      if (!test || maxSelfLag !== 0) return col
+      const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+      let started = false
+      let v = NaN
+      for (let j = 0; j < length; j++) {
+        stepNo += 1
+        if (pick(test[j], 1, 2) === arm) started = true
+        if (!started) continue
+        one[0] = v
+        v = stepBody(j, one)
+        col[j] = v
+      }
+      return col
     }
     const windowAt = switched ? (i) => switched[i] : (i) => {
       if (!held) { held = new Float64Array(length); cand = new Float64Array(length) }
