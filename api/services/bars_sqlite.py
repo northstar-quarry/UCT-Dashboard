@@ -4157,24 +4157,40 @@ class provider_check:
 _stale_sealed_drops = {"rows": 0, "writes": 0}
 
 
-def _drop_stale_sealed(c, ticker: str, tf: str, rows: list, snapped: list, checked_at: float):
-    """Rows of a write checked at `checked_at` minus those inside a seal taken by a NEWER
-    check (see the block above)."""
-    m = series_meta(ticker, tf, _conn_override=c)
+def _sealed_keep(m: dict, tf: str, checked_at: float):
+    """The test a key of a write checked at `checked_at` must pass to be written over series meta `m`: outside a seal
+    taken by a NEWER check. None: every key passes. The one rule of `_drop_stale_sealed` and `sealed_drops`."""
     sealed, sealed_ck = m.get("sealed_through"), m.get("sealed_checked_at")
     if sealed is None or sealed_ck is None or checked_at >= sealed_ck:
-        return rows, snapped
+        return None
     try:
         from api.services import bar_contract
         grid = bar_contract.grid_for(tf)
 
-        def keep(r):
-            b = bar_contract.bucket_bounds(tf, int(r[2]), grid)
+        def keep(ts: int) -> bool:
+            b = bar_contract.bucket_bounds(tf, int(ts), grid)
             return b is None or b[1] > sealed
     except Exception:                                    # noqa: BLE001
+        return None
+    return keep
+
+
+def sealed_drops(ticker: str, tf: str, keys, checked_at: float) -> list:
+    """(2026-12-11, pack_reconcile / settle_share dry) The intraday keys a `put_bars(checked_at=...)` of this series
+    would DROP now (`_drop_stale_sealed`), ascending. A dry pass that never writes would otherwise list them as
+    changes. READ ONLY."""
+    keep = _sealed_keep(series_meta(ticker.upper(), tf), tf, float(checked_at))
+    return [] if keep is None else sorted(int(t) for t in keys if not keep(int(t)))
+
+
+def _drop_stale_sealed(c, ticker: str, tf: str, rows: list, snapped: list, checked_at: float):
+    """Rows of a write checked at `checked_at` minus those inside a seal taken by a NEWER
+    check (see the block above)."""
+    keep = _sealed_keep(series_meta(ticker, tf, _conn_override=c), tf, checked_at)
+    if keep is None:
         return rows, snapped
-    k_rows = [r for r in rows if keep(r)]
-    k_snap = [r for r in snapped if keep(r)]
+    k_rows = [r for r in rows if keep(r[2])]
+    k_snap = [r for r in snapped if keep(r[2])]
     dropped = len(rows) + len(snapped) - len(k_rows) - len(k_snap)
     if dropped:
         _stale_sealed_drops["rows"] += dropped

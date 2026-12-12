@@ -3418,6 +3418,9 @@ def _settle_loop() -> None:
             # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
             from api.services import spike_share as _share
             _share.republish_step()
+            # (2026-12-11) the published device packs against this store, once per pair of builds (PACK_RECONCILE)
+            from api.services import pack_reconcile as _reconcile
+            _reconcile.step()
             # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
             from api.services import bars_vendor_check as _vcheck
             _ymd_due = _vcheck.due(datetime.now(_ET))

@@ -273,3 +273,19 @@ def test_the_publish_reports_its_size_and_keeps_14_days_of_dry_files(env, r2, mo
     assert not (tmp_path / "settle_share_publish_20261001.json").exists()
     assert not (tmp_path / "settle_share_dry_20261001.json").exists()
     assert (tmp_path / "settle_share_publish_20261110.json").exists() and settle_share.KEEP_DAYS == 14
+
+
+def test_the_dry_pass_counts_what_a_newer_seal_would_drop_instead_of_listing_it(env, r2, monkeypatch, tmp_path):
+    """(pack reconcile PR) `put_bars(checked_at=at)` drops a row inside a seal a NEWER provider check of the worker took;
+    the dry pass, which never writes, counted it as a change. Now it is `sealed`, and the write leaves it as it is."""
+    sq, obj = _published(env, r2, monkeypatch, tmp_path)
+    at = obj["tickers"]["SPY"]["at"]
+    for tf in ("5", "15", "30", "60"):
+        sq.record_sealed("SPY", tf, float(_ts(20, 0, (2026, 11, 12))), float(_ts(4, 0) - 1), at + 100)
+    sq.flush_meta()
+    assert sq.series_meta("SPY", "5")["sealed_checked_at"] == at + 100
+    dry = settle_share.apply_day(obj, write=False)
+    assert dry["changes"] == [] and dry["sealed"] == 4
+    old5 = _row(sq, "SPY", "5", T)
+    wet = settle_share.apply_day(obj, write=True)
+    assert wet["sealed"] == 4 and wet["rows"] == 0 and _row(sq, "SPY", "5", T) == old5
