@@ -681,7 +681,8 @@ export function paintObjects(ctx, state, m) {
     if (!p) { skipped.label += 1; continue }
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
     const moved = (lifts && lifts.get(lb)) || null
-    const y = moved && moved.flip ? moved.y : p.y !== null ? p.y : atBar(lb) !== null ? atBar(lb)
+    const standsAtBar = p.y === null && atBar(lb) !== null
+    let y = moved && moved.flip ? moved.y : p.y !== null ? p.y : atBar(lb) !== null ? atBar(lb)
       : (m.band ? m.band.top : 0) + (m.band ? m.band.height : height) * (lb.yloc === 'abovebar' ? 0.12 : 0.88)
     const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
@@ -754,7 +755,12 @@ export function paintObjects(ctx, state, m) {
     // a BODY: `padW` wider than its widest line and never narrower than `minW`, `bodyH` tall plus a
     // pitch per further line, the text block centred in it as `text_outline`'s is on its anchor; a
     // pointer of `pointerV` (up / down) or `pointerH` (left / right) to the anchor
-    const { w, h, pointed, pv, ph, bx, by: by0 } = labelBody(ctx, lb, p.x, y, lines, g, anchor)
+    const { w, h, pointed, pv, ph, bx, by: byAt } = labelBody(ctx, lb, p.x, y, lines, g, anchor)
+    // ⭐ (2026-12-12) ABOVE THE BAR IS THE WHOLE LABEL ABOVE IT, whichever way it points (TradingView, AMEX:SPY 1D: a
+    // `label_up` at `yloc.abovebar` stands clear of the bar, its pointer still up). ⚰️ Its body hung from the anchor over the candle.
+    const clear = !standsAtBar ? 0 : lb.yloc === 'abovebar' ? -Math.max(0, byAt + h - y) : Math.max(0, y - byAt)
+    y += clear
+    const by0 = byAt + clear
     const lift = moved ? moved.dy : 0
     const by = by0 + lift
     if (lb.color) {
