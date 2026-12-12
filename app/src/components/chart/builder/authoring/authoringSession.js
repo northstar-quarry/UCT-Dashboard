@@ -757,7 +757,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const { settleJs } = await import('./jsScriptAnswer')
     const settled = await settleJs(res,
       (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, scriptRefusal: refusal }),
-      { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted) })
+      { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted), words, prior: script ? script.source : null })
     if (signal && signal.aborted) {
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
@@ -892,7 +892,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) a JavaScript companion is run and repaired in the sandbox, and its entry
     // carries the companion mark, so the next turn sends it back (`workingScript.scriptOfEntry`)
     const settled = second.turn === 'js'
-      ? await (await import('./jsScriptAnswer')).settleJs(second, resend, { chart: typeof chartOf === 'function' ? chartOf() : undefined, cancelled: () => !!(signal && signal.aborted) })
+      ? await (await import('./jsScriptAnswer')).settleJs(second, resend, { chart: typeof chartOf === 'function' ? chartOf() : undefined, cancelled: () => !!(signal && signal.aborted), words, prior: script ? script.source : null })
       : await settleScript(second, resend,
         { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
     if (!(signal && signal.aborted)) secondEntry = settled.entry

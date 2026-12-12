@@ -8,6 +8,7 @@
 //
 // ⛔ THE VERDICT IS THE SANDBOX'S, NEVER THE ASSISTANT'S: "Runs on this chart" is said only after a run over the chart's
 // bars returned every declared output; anything else names the sandbox's error.
+import { cornerLine, cornerMetaOf, rememberCorner } from './tablePlace'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
@@ -73,7 +74,7 @@ export async function checkJs(source, chart) {
  * Settle a JavaScript answer: run it, repair it through `resend(refusal)` while it fails (bounded), and return the
  * transcript entry. `{entry, definition}`; `definition` is null when the program never ran.
  */
-export async function settleJs(res, resend, { chart, cancelled = () => false } = {}) {
+export async function settleJs(res, resend, { chart, cancelled = () => false, words, prior = null } = {}) {
   let answer = res
   let rounds = 0
   let check = await checkJs(answer.script.source, chart)
@@ -92,8 +93,10 @@ export async function settleJs(res, resend, { chart, cancelled = () => false } =
         ...(rounds ? [`The assistant rewrote it ${rounds === 1 ? 'once' : `${rounds} times`}.`] : [])],
       jsScript: { source: script.source, name: script.name || '', runs: false, ...(script.replacesBench ? { replacesBench: true } : {}), ...(script.companion ? { companion: true } : {}) } } }
   }
-  const definition = definitionFromScript({ source: script.source, data: script.data, name: script.name, reply: said }, check.meta)
+  const built = definitionFromScript({ source: script.source, data: script.data, name: script.name, reply: said }, check.meta)
+  const definition = { ...built, meta: { ...built.meta, ...cornerMetaOf(script.source, { words, prior }) } }
+  rememberCorner(script.source, definition.meta)
   return { definition, entry: { role: 'uct', kind: 'script-js', said,
-    lines: ['Runs on this chart. UCT computed every bar of it here; nothing was added yet.'],
+    lines: ['Runs on this chart. UCT computed every bar of it here; nothing was added yet.', ...cornerLine(definition.meta, said)],
     jsScript: { source: script.source, name: script.name || '', runs: true, definition, ...(script.replacesBench ? { replacesBench: true } : {}), ...(script.companion ? { companion: true } : {}) } } }
 }
