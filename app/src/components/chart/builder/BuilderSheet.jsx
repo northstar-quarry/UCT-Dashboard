@@ -1129,6 +1129,17 @@ export default function BuilderSheet({
       return autoNameRef.current
     })
   }, [converseName])
+  // ⭐⭐ (2026-12-12) ...AND SO DOES THE SCRIPT'S OWN NAME (`indicator("RSI 14")`). ⚰️ The field stayed "Name it" over a script that
+  // names itself, and what a member typed there was not saved: the script's save never read it (`attachPineAs`).
+  const scriptName = !editRow && scriptDoc && scriptDoc.meta && typeof scriptDoc.meta.name === 'string' ? scriptDoc.meta.name.slice(0, 48) : ''
+  useEffect(() => {
+    if (!scriptName) return
+    setName((cur) => {
+      if (cur && cur !== autoNameRef.current) return cur
+      autoNameRef.current = scriptName
+      return scriptName
+    })
+  }, [scriptName])
   // ⭐ WHICH DOOR IS OPEN, AND NOTHING MORE. `buildMode` decides whether the
   // picker is on screen; it is NOT persisted, NOT written into the document and
   // NOT read back — the saved artifact is the same one either door produces.
@@ -2175,7 +2186,10 @@ export default function BuilderSheet({
       ? options.source : null
     const stampIt = !!(scriptSource && definition && definition.compute && definition.compute.kind === 'ast')
     const base = stampIt ? withEngineStamp(definition) : definition
-    const doc = target ? { ...base, id: target.defId } : base
+    // ⭐ the name in the window, where the member typed one (a script's own name is already the document's)
+    const typed = name.trim()
+    const named = typed && typed !== autoNameRef.current && !(target && target.prior && target.prior.meta && target.prior.meta.name === typed) ? { ...base, meta: { ...base.meta, name: typed } } : base
+    const doc = target ? { ...named, id: target.defId } : named
     const { defs, errors } = validateUserDefinitions([doc])
     if (errors.length || defs.length !== 1) {
       return { ok: false, error: errors.join('\n') || 'The registry refused this definition.' }
@@ -2236,7 +2250,7 @@ export default function BuilderSheet({
     // still renders for a host that stays open (a preview mount passes none).
     onSaved?.(row)
     return { ok: true }
-  }, [settings, onChange, onSaved, editing, pineText, statusHeadline, postStatusHeadline])
+  }, [settings, onChange, onSaved, editing, pineText, statusHeadline, postStatusHeadline, name])
   const attachPine = useCallback((definition, options = null) => attachPineAs(definition, options, true), [attachPineAs])
   const attachPineCopy = useCallback((definition, options = null) => attachPineAs(definition, options, false), [attachPineAs])
   /** ⭐⭐ the indicator on this chart that the open script can take the place of, or null */
@@ -3015,7 +3029,7 @@ export default function BuilderSheet({
               // ⭐ STUDIO R5 — Inspect a bar's `line N` uses this box's own line jump
               lineJumpRef={scriptLineJump}
               // ⭐⭐ the whole script is drawn below: what one formula could not hold is not an error of the script
-              drawn={!!doorDoc}
+              drawn={doorDoc ? fieldsForInstance(doorDoc, null).inputs.map((i) => String(i.label || '').trim()) : false}
               // ⚠️ AN INITIAL VALUE, NOT A CONTROLLED ONE. `initialSource` seeds
               // `PasteBox`'s own state on mount — and seeds `report`,
               // `authorKnobs` and `lastTextRef` with it, which is why restoring

@@ -55,11 +55,11 @@ export const SEVERITY = Object.freeze({
 
 /** What the member reads as the verdict's name. */
 export const OUTCOME_LABEL = Object.freeze({
-  exact: 'Exact import',
-  disclosed: 'Imported, with disclosed differences',
-  partial: 'Partial import',
+  exact: 'Matches the script',
+  disclosed: 'Works, with the differences below',
+  partial: 'Only part of it works',
   unsupported: 'Not supported',
-  error: 'Import failed',
+  error: 'Couldn’t read this script',
 })
 
 /** Ignored-line / note codes, by severity. ⛔ An unlisted code is PRESENTATION:

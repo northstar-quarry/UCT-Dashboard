@@ -471,6 +471,9 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
   // screen in front of them. Same shape as the note this line already carries: it
   // once printed EVERY folded entry and became false the day one could be a knob.
   const plainSkipped = useMemo(() => (active?.fixedInputs || []), [active])
+  // ⛔ an input the drawn script keeps as a setting is not fixed
+  const fixedHere = useMemo(() => (Array.isArray(drawn)
+    ? plainSkipped.filter((f) => !drawn.includes(String(f.title || f.name || '').trim())) : plainSkipped), [plainSkipped, drawn])
 
   // ⭐ THE PASTE WORKER — parsed once per column, not on every render (a long column's parse took ~0.18 s, three
   // renders in a row on the AFTER trace), and, for a report from the worker, parsed there (`pageView.numeric`)
@@ -778,15 +781,12 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
         {anyDialect ? (
           <>
             A TradingView <b>Pine</b> indicator, a thinkorswim <b>thinkScript</b> study, a
-            {' '}<b>TC2000</b> formula, or one of this engine&apos;s own. Everything the screen
-            {' '}would read is listed below, in this engine&apos;s own words, before anything is
-            {' '}saved.
+            {' '}<b>TC2000</b> formula, or a UCT formula. You see what it draws before you add it.
           </>
         ) : (
           <>
             A TradingView indicator that <code>plot()</code>s a value or declares an
-            {' '}<code>alertcondition()</code>. Everything the screen would read is listed below,
-            {' '}in this engine&apos;s own words, before anything is saved.
+            {' '}<code>alertcondition()</code>. You see what it draws before you add it.
           </>
         )}
       </p>
@@ -928,7 +928,7 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
           {report.ok && usable.length > 0 && (
             <fieldset className={styles.outputs}>
               <legend className={styles.legend}>
-                {usable.length === 1 ? 'This script offers one column' : `This script offers ${usable.length} columns`}
+                {usable.length === 1 ? 'What it draws' : 'What it draws. Pick one to use it alone, for a scan:'}
               </legend>
               {report.outputs.map((out, i) => {
                 // ⭐ A HIDDEN ROW IS SHOWN AND NOT OFFERED, which is the whole
@@ -1047,7 +1047,9 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
               when the member most needs the field they must correct — reading
               the live report here would make the control vanish at the moment it
               is wanted, leaving a refusal and nothing to act on. */}
-          {settingFields.length > 0 && (
+          {/* ⭐⭐ (2026-12-12) not over a script the chart draws whole: its settings are changed on the chart, and the window's save
+              never read these fields */}
+          {settingFields.length > 0 && !drawn && (
             <div className={styles.settings} data-testid="pine-settings">
               <p className={styles.folded}>
                 {/* ⚰️ THIS SAID "Lengths", AND THAT WAS TRUE OF ONE DOOR ONLY. On
@@ -1102,13 +1104,13 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
                     be a declared knob, thinkScript because it has no declared knobs
                     at all — so the sentence states the CONSEQUENCE, which is true
                     of both, rather than a cause that is true of one. */}
-                These are written into the formula this engine saves, so they are chosen here
-                {' '}rather than turned afterwards. Leave a field blank to keep the author’s.
+                Set these now: they can’t be changed after you add it. Leave a field blank to keep
+                {' '}the script’s own value.
               </p>
             </div>
           )}
 
-          {active && plainSkipped.length > 0 && (
+          {active && fixedHere.length > 0 && (
             <p className={styles.folded} data-testid="pine-inputs-folded">
               {/* ⭐ SAID OUT LOUD. A knob folded to its default silently would be a
                   formula that means something other than the script the member
@@ -1118,8 +1120,8 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
                   and became a false sentence the moment one could — a member would
                   read "fixed at their defaults" about a control sitting live in
                   their own settings. */}
-              Fixed at their defaults:{' '}
-              {plainSkipped.map((f) => `${f.title || f.name || f.call} = ${f.folded}`).join(' · ')}
+              Can’t be changed here:{' '}
+              {fixedHere.map((f) => `${f.title || f.name || f.call} = ${f.folded}`).join(' · ')}
             </p>
           )}
 
@@ -1313,7 +1315,7 @@ export function ImportBox({
   onPick, disabled = false, initialSource = '', dialect = 'auto', onSourceChange = null,
   onImportTelemetry = null, sym = null, tf = null, savedRow = null, onStatusHeadline = null,
   lineJumpRef = null, engineChart = null,
-  /* ⭐⭐ (2026-12-12) the script as a whole is drawn on the chart under this box */
+  /* ⭐⭐ (2026-12-12) the script as a whole is drawn on the chart under this box: the names of the settings it keeps, or false */
   drawn = false,
 }) {
   return (
