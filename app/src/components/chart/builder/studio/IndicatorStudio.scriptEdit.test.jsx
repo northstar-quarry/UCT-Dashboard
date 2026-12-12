@@ -32,6 +32,7 @@ vi.mock('../authoring/jsScriptAnswer', async (orig) => {
 })
 
 import IndicatorStudio from './IndicatorStudio'
+import { saveUserDefinition } from '../../../../hooks/useUserDefinitions'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
 import { NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { resetScriptLaneForTests, SCRIPT_LANE_PATH, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
@@ -121,6 +122,37 @@ describe('a saved JavaScript indicator, reopened and changed by asking', () => {
     expect(store.calls[0].opts).toEqual({ baseVersion: 1 })
     expect(store.calls[0].doc).toMatchObject({ id: 'u_00000000j001', compute: { kind: 'script', source: jsSource(2) } })
     expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ receipt: expect.anything() }))
+  })
+})
+
+describe('"Add to chart" on a new JavaScript indicator', () => {
+  async function built(onClose = vi.fn()) {
+    mount({ converse: vi.fn(async () => ({ ok: true, disposition: 'answer', turn: 'js', reply: 'Draws the stop.',
+      script: { source: jsSource(1), name: 'Stop line' }, notUnderstood: [], unavailable: [] })), onClose })
+    fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: 'draw my stop' } })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
+    return screen.findByTestId('create-indicator-standin-add')
+  }
+  it('says it is adding while the save runs, and pressing again saves nothing more', async () => {
+    let finish
+    saveUserDefinition.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    saveUserDefinition.mockClear()
+    const onClose = vi.fn()
+    const add = await built(onClose)
+    await act(async () => { fireEvent.click(add); fireEvent.click(add) })
+    expect(add.textContent).toBe('Adding...')
+    expect(add.disabled).toBe(true)
+    await act(async () => { fireEvent.click(add) })
+    expect(saveUserDefinition).toHaveBeenCalledTimes(1)
+    await act(async () => { finish({ ok: true, row: { def_id: 'u_00000000n002', version: 1, rev: 1 } }) })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+  it('a save that fails says so and can be pressed again', async () => {
+    saveUserDefinition.mockImplementationOnce(async () => { throw new Error('offline') })
+    const add = await built()
+    await act(async () => { fireEvent.click(add) })
+    expect(screen.getByRole('alert').textContent).toMatch(/could not be saved just now, so nothing was added/)
+    expect([add.textContent, add.disabled]).toEqual(['Add to chart', false])
   })
 })
 
