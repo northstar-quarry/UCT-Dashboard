@@ -77,8 +77,8 @@
       "id": "L9",
       "mutant": "a market that trades every day is read as dates",
       "file": "app/src/components/chart/indicators.js",
-      "from": "    if (dow === 0 || dow === 6) return true\n",
-      "to": "",
+      "from": "  return held.size * 2 > upTo(last) - upTo(first - 1)\n",
+      "to": "  return false\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
       "expectRed": "trades every day"
     },
@@ -86,10 +86,37 @@
       "id": "L10",
       "mutant": "Python: a market that trades every day is read as dates",
       "file": "api/services/indicator_compute.py",
-      "from": "        if (int(t) // 86400 + 3) % 7 >= 5:\n            return True\n",
-      "to": "",
+      "from": "    return len(held) * 2 > up_to(max(days)) - up_to(min(days) - 1)\n",
+      "to": "    return False\n",
       "rail": "python -m pytest -q tests/test_daily_bar_date.py",
       "expectRed": "trades_every_day"
+    },
+    {
+      "id": "L11",
+      "mutant": "one stray weekend speaks for the whole series",
+      "file": "app/src/components/chart/indicators.js",
+      "from": "  return held.size * 2 > upTo(last) - upTo(first - 1)\n",
+      "to": "  return true\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
+      "expectRed": "one stray weekend row"
+    },
+    {
+      "id": "L12",
+      "mutant": "Python: one stray weekend speaks for the whole series",
+      "file": "api/services/indicator_compute.py",
+      "from": "    return len(held) * 2 > up_to(max(days)) - up_to(min(days) - 1)\n",
+      "to": "    return True\n",
+      "rail": "python -m pytest -q tests/test_daily_bar_date.py",
+      "expectRed": "one_stray_weekend_row"
+    },
+    {
+      "id": "L13",
+      "mutant": "one stray Saturday is enough",
+      "file": "app/src/components/chart/indicators.js",
+      "from": "  if (!sat || !sun) return false\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
+      "expectRed": "one stray weekend row"
     }
   ]
 }

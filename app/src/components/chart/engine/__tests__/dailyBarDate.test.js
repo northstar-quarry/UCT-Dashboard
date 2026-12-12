@@ -2,7 +2,7 @@
 // their date (`api/index_bars.py`), every other source's by the ISO date. Both are that date, in every reader: a formula's
 // calendar fields, a script's `time`, the weekly and monthly keying, a drawing's place. Synthetic bars.
 import { describe, expect, it } from 'vitest'
-import { barDateKey, barOpenInstant, computeClock, computePeriodCalendar } from '../../indicators.js'
+import { barDateKey, barOpenInstant, computeClock, computePeriodCalendar, keepsMidnightInstants } from '../../indicators.js'
 import { barDays, interpret } from '../ast/interpret.js'
 import { parseFormula } from '../ast/parse.js'
 import { makeBarClock } from '../objectRenderState.js'
@@ -67,6 +67,22 @@ describe('⛔ and nothing else is', () => {
     const btc = Array.from({ length: 30 }, (_, i) => bar(Date.UTC(2025, 0, 1) / 1000 + i * DAY, i))
     expect(run('time', btc)).toEqual(btc.map((b) => b.t))
     expect(makeBarClock(btc, 'D').timeAtInstant(btc.at(-1).t + 9 * DAY)).toBe(btc.at(-1).t + 9 * DAY)
+  })
+  it('⛔ one stray weekend row never speaks for a series (RUT holds a Saturday, 2025-04-26, a flat copy of Friday\'s)', () => {
+    const sat = Date.UTC(2025, 3, 26) / 1000
+    const rut = [...SPX, bar(sat, 999)].sort((a, b) => a.t - b.t)
+    const day = (t) => rut.findIndex((b) => b.t === t)
+    expect(run('dayofweek', rut)[day(sat - DAY)]).toBe(6)
+    expect(run('dayofweek', rut)[day(sat + 2 * DAY)]).toBe(2)
+    expect(keepsMidnightInstants(rut, 'D')).toBe(false)
+    // and not even a whole stray weekend, nor on a window that holds little else
+    expect(keepsMidnightInstants([...rut, bar(sat + DAY, 998)].sort((a, b) => a.t - b.t), 'D')).toBe(false)
+    expect(keepsMidnightInstants(rut.slice(day(sat) - 1, day(sat) + 2), 'D')).toBe(false)
+    expect(keepsMidnightInstants(rut.slice(day(sat) - 1, day(sat) + 1), 'D')).toBe(false)
+  })
+  it('a market that trades every day, with days missing, is still one', () => {
+    const btc = Array.from({ length: 60 }, (_, i) => bar(Date.UTC(2025, 0, 1) / 1000 + i * DAY, i)).filter((_, i) => i % 9 !== 3)
+    expect(keepsMidnightInstants(btc, 'D')).toBe(true)
   })
   it('a YYYYMMDD int is still refused, every day of a century', () => {
     for (let d = Date.UTC(1950, 0, 1); d < Date.UTC(2050, 0, 1); d += DAY * 1000) {

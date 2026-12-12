@@ -1889,17 +1889,25 @@ def bar_date_key(t, tf: Optional[str] = None) -> Optional[str]:
 
 
 def keeps_midnight_instants(bars, tf: Optional[str] = None) -> bool:
-    """⛔ ...except in a market that trades every day, whose daily bar really opens at 00:00 UTC: a daily series holding a
-    weekend bar at midnight UTC keeps its instants. MIRROR OF ``indicators.js::keepsMidnightInstants``."""
+    """⛔ ...except in a market that trades every day, whose daily bar really opens at 00:00 UTC: its series keeps its
+    instants. Weekends are a regular part of it: it holds Saturdays and Sundays, and more than half of those between its
+    first bar and its last (one stray weekend row, as RUT's history holds, never speaks for a series). MIRROR OF
+    ``indicators.js::keepsMidnightInstants``, which tells the rest."""
     if tf != "D":
         return False
+    days: List[int] = []
     for bar in bars or []:
         t = bar.get("t") if isinstance(bar, dict) else None
         if isinstance(t, (bool, str)) or bar_date_key(t, tf) is None:
             return False
-        if (int(t) // 86400 + 3) % 7 >= 5:
-            return True
-    return False
+        days.append(int(t) // 86400)
+    held = {d for d in days if (d + 3) % 7 >= 5}              # 0 = Monday (1970-01-01 was a Thursday)
+    if {(d + 3) % 7 for d in held} != {5, 6}:
+        return False
+
+    def up_to(d: int) -> int:                                 # the weekend days up to a day number
+        return (d + 3) // 7 * 2 + max(0, (d + 3) % 7 - 4)
+    return len(held) * 2 > up_to(max(days)) - up_to(min(days) - 1)
 
 
 def bar_open_instant(t, tf: Optional[str] = None, midnight_instants: bool = False) -> Optional[float]:

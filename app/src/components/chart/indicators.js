@@ -1745,17 +1745,31 @@ export const DAILY_SESSION_OPEN_ET_MINUTE = 9 * 60 + 30
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 
 /** ⛔ …EXCEPT IN A MARKET THAT TRADES EVERY DAY, whose daily bar really opens at 00:00 UTC (TradingView's BITSTAMP:BTCUSD,
- *  captured): a daily series holding a weekend bar at midnight UTC keeps its instants. Our own crypto bars carry dates
- *  (`api/crypto_bars.py`), so this reads a series from elsewhere. An index has no weekend bar. */
+ *  captured): its series keeps its instants. Our own crypto bars carry dates (`api/crypto_bars.py`), so this reads a series
+ *  from elsewhere. WEEKENDS ARE A REGULAR PART OF IT: it holds Saturdays and Sundays, and more than half of those between
+ *  its first bar and its last.
+ *  ⚰️ "A weekend bar" was the first rule, and RUT's stored history holds one bad row, Saturday 2025-04-26 (a flat copy of
+ *  Friday's): that one row read its whole series as instants again. One row never speaks for a series. */
 export function keepsMidnightInstants(bars, tf) {
   if (tf !== 'D' || !Array.isArray(bars)) return false
+  let first = null
+  let last = null
+  const held = new Set()
+  let sat = false
+  let sun = false
   for (let i = 0; i < bars.length; i++) {
     const t = bars[i] ? bars[i].t : undefined
     if (typeof t !== 'number' || t % 86400 !== 0) return false
-    const dow = new Date(t * 1000).getUTCDay()
-    if (dow === 0 || dow === 6) return true
+    const day = t / 86400
+    if (first === null || day < first) first = day
+    if (last === null || day > last) last = day
+    const w = (((day + 4) % 7) + 7) % 7            // 0 = Sunday (1970-01-01 was a Thursday)
+    if (w === 0) { sun = true; held.add(day) } else if (w === 6) { sat = true; held.add(day) }
   }
-  return false
+  if (!sat || !sun) return false
+  // the weekend days up to a day number (days since a Monday): five weekdays, then two
+  const upTo = (d) => { const x = d + 3; const k = Math.floor(x / 7); return k * 2 + Math.max(0, x - k * 7 - 4) }
+  return held.size * 2 > upTo(last) - upTo(first - 1)
 }
 
 export function barOpenInstant(t, tf, midnightInstants = false) {
