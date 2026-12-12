@@ -1,0 +1,15 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A request whose timeframe or symbol a setting chooses is read at the member's setting (fix/request-follows-member-settings).",
+  "mutants": [
+    {
+      "id": "Q1",
+      "mutant": "the request reader is built without the member's settings",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        if (inputs && typeof inputs === 'object') targetReader.inputValues = inputs\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/requestFollowsSettings.test.js",
+      "expectRed": "the moved setting draws"
+    }
+  ]
+}

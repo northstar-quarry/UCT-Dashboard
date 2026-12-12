@@ -8281,6 +8281,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         targetReader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod, aboveDailyReads: true,
           intradayHtfReads: intradayHtfAdmitted(),
           aboveDailyExpressions: dailyExpressionAdmitted() })
+        // ⭐⭐ (2026-12-12) AT THE MEMBER'S SETTINGS, as every other resolver here (`makeResolver`). ⚰️ This reader alone was
+        // built without them, so a symbol or a timeframe the script CHOOSES by a setting (`tf = weekly ? "W" : "M"`) was
+        // requested at the author's default: a member who unticked "Weekly" kept the weekly values, with nothing said.
+        if (inputs && typeof inputs === 'object') targetReader.inputValues = inputs
         t = targetReader.requestTargetOf(node)
       } catch { return null } // a refusal on the way is "not the identity": the path below names it
       if (t && t.lower !== true && !reachesSlotThroughEnv(t.positional[0], scope)
