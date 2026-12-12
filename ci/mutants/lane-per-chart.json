@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) one saved script, the lane its chart can draw (engine/ordinaryForm.js), and the ordinary lane's cheap restarts, compiled special windows and unpriced proof (interpret.js).",
+ "mutants": [
+  {
+   "id": "F1",
+   "mutant": "one coupled value that starts again is taken for all of them",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (marks.every((m) => m === true || m[j] === 1)) newest = j",
+   "to": "    if (marks.some((m) => m === true || m[j] === 1)) newest = j",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+   "expectRed": "nor where each starts again on a bar of its own"
+  },
+  {
+   "id": "F2",
+   "mutant": "a restart one bar outside the window is used",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "      if (r > i - warmup) {\n        for (let j = freshAt === i - 1 && r < i ? i : r; j <= i; j++) {",
+   "to": "      if (r >= i - warmup) {\n        for (let j = freshAt === i - 1 && r < i ? i : r; j <= i; j++) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+   "expectRed": "a restart just outside the window is not used"
+  },
+  {
+   "id": "F3",
+   "mutant": "a bar whose window holds no restart is drawn",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "        if (v !== null && latestInSegment >= t - warmup + 1) col[t] = v",
+   "to": "        if (v !== null && latestInSegment >= t - warmup - 30) col[t] = v",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+   "expectRed": "a capped session high: every bar drawn is the window"
+  },
+  {
+   "id": "F4",
+   "mutant": "a step that read the unknown value counts as settled",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "fn = (_j, h) => { if (!held) stepLost = true; return h[0] }",
+   "to": "fn = (_j, h) => h[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+   "expectRed": "every bar drawn is the window"
+  },
+  {
+   "id": "F5",
+   "mutant": "a window run over other numbers answers for these",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false\n  return true",
+   "to": "  return true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+   "expectRed": "the same windows asked twice over other numbers are run again"
+  },
+  {
+   "id": "F6",
+   "mutant": "the proof is priced in advance again",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "let _twoStartCeiling = Infinity",
+   "to": "let _twoStartCeiling = MAX_RECURRENCE_STEPS",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a first-hour range is drawn on a long 5-minute history"
+  },
+  {
+   "id": "F7",
+   "mutant": "an intraday chart runs the saved document",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "  return tf !== 'D' || (",
+   "to": "  return tf === 'D' && (",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "every chart that does not start at the listing"
+  },
+  {
+   "id": "F8",
+   "mutant": "a daily chart asks before its history is in",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "ctx.bars.length >= fullBarsFor('D')",
+   "to": "ctx.bars.length >= 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a daily one only once its whole history is in"
+  },
+  {
+   "id": "F9",
+   "mutant": "an element held for differing from TradingView is drawn by the formulas",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "  if (heldWithholdsOf(source, 'runtime').length || runtimeKillOf({ defId: def.id, source })) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a script with an element held"
+  },
+  {
+   "id": "F10",
+   "mutant": "a changed setting is dropped",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "  if (!folded.length) return base\n",
+   "to": "  if (folded.length < 99) return base\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a setting the formulas folded is drawn at the member"
+  },
+  {
+   "id": "F11",
+   "mutant": "another picture is drawn",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "  const same = pictureOf(def) === pictureOf(form)\n",
+   "to": "  const same = true\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "or one that draws another picture"
+  },
+  {
+   "id": "F12",
+   "mutant": "the form is drawn without being installed",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "(form && form !== ORDINARY_PENDING && installed(registry, form))",
+   "to": "(form && form !== ORDINARY_PENDING && form)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "computes while the form is built"
+  },
+  {
+   "id": "F13",
+   "mutant": "the chart refuses the script by name while its form is being built",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "ordinaryFormOf(def, inputs) === ORDINARY_PENDING ? {} :",
+   "to": "false ? {} :",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "computes while the form is built"
+  },
+  {
+   "id": "F14",
+   "mutant": "the chart never asks for the form",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "registry: registryForChart(asked.registry, asked) }",
+   "to": "registry: asked.registry }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "one saved script draws on the 5-minute chart"
+  },
+  {
+   "id": "F15",
+   "mutant": "the self-check runs the formulas where the chart runs the script",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "  if (reachesListing || !isRunFromListing(def)",
+   "to": "  if (!isRunFromListing(def)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+   "expectRed": "is saved as the run, which the check runs on a daily chart"
+  },
+  {
+   "id": "F16",
+   "mutant": "the self-check runs the saved document on an intraday chart",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "    const def = definitionOnChart(pane, chartReachesListing(where.tf))\n    if (!def) return { ok: false, skip: 'pine-refused' }",
+   "to": "    const def = definitionOnChart(pane, true)\n    if (!def) return { ok: false, skip: 'pine-refused' }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+   "expectRed": "on a 5-minute chart the check reads what the chart draws there"
+  }
+ ]
+}

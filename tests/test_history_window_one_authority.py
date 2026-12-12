@@ -78,12 +78,15 @@ def test_the_window_module_holds_exactly_one_assignment_of_the_literal():
 # ─── ⭐⭐ (coordinator ruling 2026-11-19, D9 strategy-only) THE SECOND, NAMED CONSTANT ───────────────────────────
 # `STRATEGY_HISTORY_WINDOW_BARS`: the window a strategy run on a member's chart takes. It must never leak into the
 # shared consumers (the scan sweep, the screener backtest, the alert lanes keep 5,000), it has exactly its named
-# consumers (the chart lane's endpoint; since e100 the single-symbol strategy route, on a run from the listing only),
+# consumers (the chart lane's endpoint; since e100 the single-symbol strategy route, on a run from the listing only;
+# the door's self-check, which runs a script as the chart does),
 # and it equals the daily depth the chart loads, so a full daily chart is never cut off its listing by the window.
 _STRATEGY = "STRATEGY_HISTORY_WINDOW_BARS"
 #: (e100, coordinator ruling 2026-11-26) + the single-symbol strategy route, which runs on the chart's history: it
 #: takes the strategy window on a run from the listing only (`tests/test_pine_strategy_backtest.py` rails both arms).
-_STRATEGY_CONSUMERS = ("api/routers/pine_history_window.py", "api/routers/pine_strategy_backtest.py")
+#: (2026-12-12) + the door's self-check, which hands its run the window the chart hands it (`door_self_verify.py`).
+_STRATEGY_CONSUMERS = ("api/routers/pine_history_window.py", "api/routers/pine_strategy_backtest.py",
+                       "api/services/door_self_verify.py")
 _CHART_DEPTH = "app/src/utils/barsBackfill.js"
 
 
@@ -93,7 +96,7 @@ def _names_strategy_window(tree: ast.AST) -> bool:
                or (isinstance(n, ast.Attribute) and n.attr == _STRATEGY) for n in ast.walk(tree))
 
 
-def test_the_strategy_window_has_exactly_its_one_consumer():
+def test_the_strategy_window_has_exactly_its_named_consumers():
     readers = []
     for p in sorted((_ROOT / "api").rglob("*.py")):
         rel = p.relative_to(_ROOT).as_posix()
