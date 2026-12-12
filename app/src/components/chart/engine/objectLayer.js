@@ -277,7 +277,10 @@ export function createObjectLayer(host) {
       // ⛔ THE RAW COORDINATE BESIDE THE MAPPED ONE. "we drew off-screen" has two
       // possible causes — the object's coordinate is wrong, or the mapping is —
       // and only showing both can tell them apart.
-      const probe = (state.lines || [])[0] || (state.labels || [])[0] || (state.boxes || [])[0]
+      // ⭐ (2026-12-12) the newest line that STARTS in view, where there is one: the oldest of 500 is off the plot and
+      // unpainted, so it says nothing about what the member sees.
+      const inView = (l) => { const x = map.timeToX(l.x1); return x !== null && x >= 0 && x <= w }
+      const probe = [...(state.lines || [])].reverse().find(inView) || (state.lines || [])[0] || (state.labels || [])[0] || (state.boxes || [])[0]
       if (probe) {
         const rx = probe.x1 !== undefined ? probe.x1 : probe.x !== undefined ? probe.x : probe.left
         canvas.setAttribute('data-uct-objects-probe',
