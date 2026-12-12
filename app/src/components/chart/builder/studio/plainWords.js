@@ -336,7 +336,8 @@ export function splitDoesNot(text) {
   const t = plainParagraphs(text)
   // ⭐⭐ (2026-12-12, 13 of 433 saved answers) the list is ONE sentence that OPENS with its label and a colon. "A total line is
   // not included yet. Want ...?" was read as a list, and whatever followed a real one (the question, UCT's check) went into it.
-  const m = t.match(/^((?:[\s\S]*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*([^\n]+?)(?:\.?(?:\s+(?=[A-Z`"“])([\s\S]*))?)?$/)
+  // ⛔ It ends at its full stop, never at a capital: "the percent counted over S&P 500 members only" was torn in two at the S.
+  const m = t.match(/^((?:[\s\S]*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*([^\n]+?)(?:\.(?:\s+(?=[A-Z`"“])([\s\S]*))?)?$/)
   if (!m) return { lead: t, doesNot: [] }
   const items = m[2].replace(/[.]\s*$/, '').split(/\s*;\s*/).map((x) => x.replace(/^(?:no|not|without)\s+(?:any\s+)?/i, '').trim()).filter(Boolean)
     .map((x) => x.charAt(0).toUpperCase() + x.slice(1))
