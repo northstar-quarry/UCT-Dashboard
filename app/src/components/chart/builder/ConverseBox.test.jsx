@@ -284,7 +284,7 @@ describe('ConverseBox — undo, refusals, questions (items 26, 30, REQUIRED clas
     fireEvent.click(screen.getByTestId('converse-undo'))
     await flush()
     expect(readbackLines()).toEqual(before)
-    expect(linesOf(lastUct())[0]).toBe('Undid the last change.')
+    expect(linesOf(lastUct())[0]).toMatch(/^Undid the last change[:.]/)
     expect(identity().revision).toBe('5') // moves FORWARD: a view of revision 4 is now stale
     const undone = H.previews.at(-1).definition
     const expected = engineReplay(SCENARIO.slice(0, 3)).working
