@@ -503,7 +503,7 @@ def _sparse(col: Any) -> bool:
 #: what makes a formula's value present on some bars only BY ITS OWN RULE
 _PICKS_BARS = frozenset({"?:", "&&", "||", "!", ">", ">=", "<", "<=", "==", "!=", "na", "valuewhen", "valuewhenOccurrence",
                          "barssince", "accum", "accum2", "accum3", "accum4", "vwapAnchor", "vwapAnchorDev", "pivothigh",
-                         "pivotlow", "crossOver", "crossUnder", "cumSince"})
+                         "pivotlow", "crossOver", "crossUnder", "crossAny", "cumSince"})
 
 
 def plain_read(lane: str, built: Any, key: str) -> bool:

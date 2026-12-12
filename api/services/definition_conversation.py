@@ -4063,7 +4063,7 @@ _EVERY_BAR_ASK = re.compile(r"\bevery\s+bar\b|\beach\s+bar\b|\ball\s+bars\b|\bwh
                             r"\bthe\s+whole\s+time\b|\bbars?\s+where\b", re.I)
 _SIGNAL_LABEL = re.compile(r"\b(?:buy|sell|long|short|entry|exit|signal)s?\b", re.I)
 _BOOL_OPS = frozenset({">", "<", ">=", "<=", "==", "!=", "&&", "||", "!"})
-_TRANSITION_CALLS = frozenset({"crossOver", "crossUnder", "barssince", "rising", "falling", "change", "valuewhen"})
+_TRANSITION_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "barssince", "rising", "falling", "change", "valuewhen"})
 
 
 def _marks_a_transition(tree: Any) -> bool:
@@ -4893,7 +4893,7 @@ def _marks_a_first(tree: Any) -> bool:
     arm on the bar before that says something else (`close > sma && close[1] > 0`) marks no first."""
     for node in _walk(tree):
         args = node.get("args") or []
-        if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder"):
+        if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder", "crossAny"):
             return True
         if node.get("type") == "op" and node.get("name") == "&&" and len(args) == 2 \
                 and any(_first_beside(before, now, args[1 - i]) for i in (0, 1)
@@ -5441,7 +5441,7 @@ _EVENT_COLOUR = re.compile(
 _EVENT_LABEL = re.compile(
     r"\b(?:turn(?:s|ed|ing)?|cross(?:es|ed|ing|overs?|unders?)?|flip(?:s|ped|ping)?|start(?:s|ed|ing)?|"
     r"begin(?:s|ning)?|began)\b", re.I)
-_CROSS_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "rising", "falling"})
+_CROSS_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "crossover", "crossunder", "rising", "falling"})
 #: Reads the probe cannot make on plain bars (another timeframe, another symbol): such a tree is not held (M1).
 _PROBE_UNREAD = frozenset({"tf", "tf_live", "tf_merge", "ltf", "sym"})
 
@@ -5584,7 +5584,7 @@ def _is_flip(tree: Any, settings: Any = ()) -> bool:
 
 
 #: ⭐⭐ (re-review of 2026-12-02, U1) the calls that are a crossing on their own bar
-_CROSSING_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "cross"})
+_CROSSING_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "crossover", "crossunder", "cross"})
 
 
 def _is_level_state(node: Any) -> bool:

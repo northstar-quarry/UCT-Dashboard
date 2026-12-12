@@ -743,6 +743,19 @@
       "yields": "bool",
       "sentence": "{0} crossing below {1}"
     },
+    "crossAny": {
+      "args": [
+        "series",
+        "series"
+      ],
+      "argRoles": [
+        "left",
+        "right"
+      ],
+      "lookback": 1,
+      "yields": "bool",
+      "sentence": "{0} crossing {1} in either direction"
+    },
     "cumFrom": {
       "args": [
         "series",
@@ -3767,6 +3780,7 @@
       "rci",
       "stochPine",
       "boolNaWithheld",
+      "crossAny",
       "tieNewest",
       "sessionOpen",
       "sessionHigh",
@@ -3810,7 +3824,7 @@
     "hlc3": "ALREADY EXPRESSIBLE: `(high + low + close) / 3`. This is the TYPICAL PRICE `cci` and `mfi` compute internally, so a declared `hlc3` would also be a fourth place that formula lives.",
     "ohlc4": "ALREADY EXPRESSIBLE: `(open + high + low + close) / 4`.",
     "variance": "ALREADY EXPRESSIBLE: `stdev(x, n) * stdev(x, n)`. ⚠️ AND THE DIVISOR IS THE POINT — this table's `stdev` is the POPULATION deviation (divisor `n`), stated where it is implemented and matched in both lanes, so the square of it is the POPULATION variance. A declared `variance` computed independently would be one refactor away from disagreeing with the `stdev` it is supposed to be the square of.",
-    "cross": "ALREADY EXPRESSIBLE: `crossOver(a, b) || crossUnder(a, b)`. ⚠️ The `||` is the table's logical OR over a 0/1 column (`_booleans`), so the result is 0/1/NaN exactly as each half is — a declared `cross` would have to reproduce that domain and could get it wrong.",
+    "cross": "DECLARED ABOVE AS `crossAny` (2026-12-12). ⚰️ This line called it already expressible as `crossOver(a, b) || crossUnder(a, b)`, and that is not TradingView's `ta.cross`: the pair fires when two series LEAVE a tie on the side they came from, `ta.cross` only when the SIDE changes (probe `vw-cross-whole`, Pine v4 / v5 / v6, 0 misses). The last side is memory of any length, so no formula over a window states it.",
     "_ichimokuSpanA_note": "NOT EXCLUDED — declared above. It is listed here only to record that its window is `max(tenkan, kijun)` in the textbook and `senkouB` in the shipped implementation, and the shipped one is what `arg4` declares.",
     "_ichimoku_forward_cloud": "THE STANDARD 26-BAR FORWARD DISPLACEMENT OF THE CLOUD IS NOT DRAWN BY THIS PRODUCT AND IS THEREFORE NOT DECLARABLE. `indicators.js` records the deviation deliberately (`spanA`/`spanB` sit over the price that produced them, not 26 bars ahead) and `compute_ichimoku_raw` mirrors it. Declaring `forward: arg3` on the two spans would brand them `preview-repaints` for a displacement the compute does not perform — a badge describing maths that does not run. ⭐ `ichimokuChikou` IS declared with a `forward`, because that one really does read `close[j + kijun]`, and it is the table's first and only entry whose repaint verdict is `preview-repaints` rather than `non-repainting`.",
     "_vwap_was_here": "VWAP WAS EXCLUDED HERE UNTIL 2026-08-26, and the reason it gave was correct at the time: *\"deciding it needs the bar's TIMESTAMP, and `series` declares five fields and `t` is not one of them. Making vwap callable means either declaring the anchor as an argument kind this table does not have, or admitting a window `maxLookback` cannot sum.\"* Both halves are answered now, and neither by an exception. The WINDOW is `lookback: \"session\"` (task W2a.3), which is not `argN` and never could be -- how many bars a session holds is a property of the calendar and the timeframe -- and `sessionMaxBars` is the number `maxLookback` sums. The TIMESTAMP arrives because `vwap()` takes NO ARGUMENTS: the fabricated `t` the old note names is a property of packing bars out of argument columns, so an entry with no columns to pack is handed the real bar array instead (`reads: \"bars\"`, see `_functions_bar_readers`). ⚠️ THE ANCHOR-AS-AN-ARGUMENT HALF IS STILL TRUE AND `avwap` LIVES WITH IT: an epoch spelled as an `int` is the only anchor this grammar can hold, and it is bounded at the binding rather than declared away.",

@@ -524,7 +524,16 @@
  *  price chart has to say so: a saved document without the flag would move it into the indicator's pane. Nothing else the
  *  translator writes changed. Rail: engine/__tests__/objectPriceMap.test.js.
  *  It also carries #5018's refusal (a block local read two or more bars back), which merged under 105. */
-export const SCRIPT_ENGINE_VERSION = 106
+/** 107 = (#5030, fix/top-level-call-read-in-block) TWO LIVE FAULTS.
+ *  (1) A CALL WRITTEN AT THE TOP RUNS ON EVERY BAR, WHEREVER ITS VALUE IS READ, on the runtime lane: `n = ta.barssince(x)`,
+ *  `ta.valuewhen` and `fixnan` read only inside an `if` were copied into the block and stepped on the block's bars alone, so the
+ *  column was blank or wrong with nothing said (RDDT 1D: wrong on 24, 109 and 140 of about 325 runs). The binding is now
+ *  computed once, on its own line. Rail: runtime/__tests__/topLevelCallInBlock.test.js.
+ *  (2) `ta.cross` FIRES WHEN THE SIDE CHANGES, A TIE KEEPING THE LAST SIDE (the table function `crossAny`, both twins and the
+ *  runtime kernel). It was `crossover or crossunder`, which also fires on leaving a tie to the side it came from: on SPY a
+ *  rounded close against its rounded average differed on 594 bars beside 1,509 real crossings. Graded on `vw-cross-whole`
+ *  (Pine v4 / v5 / v6, RDDT and SPY daily, 0 misses). Rails: runtime/__tests__/crossTie.test.js, tests/test_cross_any_parity.py. */
+export const SCRIPT_ENGINE_VERSION = 107
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
