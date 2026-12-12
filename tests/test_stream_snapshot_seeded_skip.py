@@ -182,3 +182,40 @@ def test_k7_a_trade_for_a_seeded_minute_clears_seeded_only():
     b.push_aggregate("ZZA", {"t": T0 + 2 * MIN + 100, "p": 99.0, "s": 5}, "T")   # a late print for the seeded minute
     got = m2()
     assert got and got[0]["final"] and got[0]["v"] == 1002 and got[0]["h"] == 10.5, got
+
+
+# ── (2026-12-12) a symbol ingest holds nothing for yet: the add time stands in for the mark ──
+#   K8 a key for a symbol no client was charting (no mark yet: hwm None) skips its old seeded-only finals too; the kill
+#      switch sends them as before. The control: ingest held nothing for the symbol when the key was added.
+
+def _run_k8(monkeypatch, enabled):
+    if enabled is not None:
+        monkeypatch.setenv("STREAM_SNAPSHOT_SKIP_SEEDED_ENABLED", enabled)
+    rig = Rig(seeding=True, fetcher=lambda s: _seed_bars())
+    out = {}
+
+    async def go():
+        c = FakeConn([hello("pod-a"), desired(1, OWN)])          # ZZA wanted upstream, no trade of it seen yet
+        t = await run_until(c, rig.srv, lambda: "ZZA" in rig.rt._sym_routes)
+        out["hwm_before"] = rig.rt.bc.hwm_ms("ZZA")
+        rig.now[0] = T0 + 14 * MIN + 500            # a member opens ZZA minutes after its seeded buckets closed
+        c.inbox.put_nowait(desired(1, OWN, CHART))
+        await until(lambda: ("ZZA", "1") in rig.rt._key_routes)
+        out["hwm_at_add"] = rig.rt.bc.hwm_ms("ZZA")
+        rig.trade("ZZA", T0 + 14 * MIN + 600, 6.1, 10)    # its first live trade, after the key was added
+        await until(lambda: sum(rig.rt.counters[k] for k in ("seeds_applied", "seed_reoffers", "snapshot_seeded_skipped")) >= 1)
+        await asyncio.sleep(0.1)
+        out["new"] = _finals(c)
+        await c.close()
+        await asyncio.wait_for(t, 2)
+        await rig.rt.stop_reader()
+    asyncio.run(go())
+    return out
+
+
+def test_k8_a_symbol_ingest_holds_nothing_for_skips_its_old_seeded_finals(monkeypatch):
+    on = _run_k8(monkeypatch, None)
+    assert on["hwm_before"] is None and on["hwm_at_add"] is None, "CONTROL: ingest held no mark for the symbol when its key was added"
+    assert not [t for t in on["new"] if t in SEEDED_OLD], f"old seeded finals were sent: {on['new']}"
+    off = _run_k8(monkeypatch, "0")
+    assert [t for t in SEEDED_OLD if t in off["new"]] == SEEDED_OLD, f"the kill switch must send them: {off['new']}"

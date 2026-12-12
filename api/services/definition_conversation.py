@@ -18359,7 +18359,8 @@ def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, 
         (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
       - a Pine shade the member asked to be see-through, written opaque, is given transparency 80
         (`reply_claims.translucent_pine`); the admission verdict is re-read for the changed script.
-    (A formula's background shade is always drawn at `SIGNAL_BG_OPACITY`, whatever colour the op names.)
+    (A formula's background shade is always drawn translucent: `SIGNAL_BG_OPACITY` for an opaque colour, else the
+    colour's own alpha floored at `SIGNAL_BG_MIN_OPACITY`, never the two multiplied -- `authoringIntent.signalBgPaintOf`.)
     Returns a NEW result; never raises (the result as it came)."""
     from api.services import reply_claims
     out = dict(result)
@@ -19221,6 +19222,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                         member="the turn as a whole is too large to send")
 
     market_date = dc._market_date()
+    if picture:
+        # ⭐⭐ (2026-12-11, picture-018) the indicator the picture's legend names, read by the plan call, is the build's core
+        from api.services import picture_parts as _pp_named
+        content += _pp_named.named_note(picture.get("plan") or trace.get("picture_plan_read"))
     messages: List[dict] = [{"role": "user", "content": picture_content(picture, content) if picture else content}]
     # ⭐ the browser refused the patch this door offered for this same turn: the model answers THAT
     replayed = browser_refusal(refused_by_browser, revision, view) if refused_by_browser is not None else None

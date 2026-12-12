@@ -927,6 +927,20 @@ def _drop_halves(merged: dict) -> None:
 _SPLITS = (2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 100)
 
 
+GAAP_ZERO_FLOOR = 0.10           # an adjusted EPS this far from zero beside a GAAP 0.00 is a feed placeholder
+
+
+def _gaap_placeholders(quarters: list) -> None:
+    """A GAAP EPS of exactly 0.00 beside an adjusted EPS of a dime or more is the feed's placeholder
+    for a figure it does not have yet (COST's FY2027 Q1 the day after it reported: $4.93 adjusted,
+    0.00 GAAP; 25 such quarters on 2026-12-11), not a result: it is left blank, never shown as zero."""
+    for q in quarters:
+        a = q.get("eps_actual")
+        if q.get("eps_gaap") == 0 and a is not None and abs(a) >= GAAP_ZERO_FLOOR:
+            q["eps_gaap"] = None
+            q["eps_gaap_note"] = "feed_placeholder"
+
+
 def _split_basis(quarters: list) -> None:
     """Put the older estimates on the basis of the actuals, in place, after a split the estimates were not adjusted
     for (AMCR's 1-for-5: $0.80 reported against $0.16, a "+400%" beat). Read from the record alone: the oldest
@@ -1043,6 +1057,8 @@ def _build(sym: str) -> dict:
             break
     quarters = ordered[:_QUARTERS_BACK]
     _split_basis(quarters)
+    _gaap_placeholders(quarters)
+    annual = _annual(sym)         # read before the repairs: a year's sales confirm its quarters
     if not scale:                 # a figure placed twice by the feed takes the one filed (before growth reads it)
         try:
             from api.services import earnings_sec
@@ -1056,7 +1072,7 @@ def _build(sym: str) -> dict:
         _log.debug("unit-slip check failed for %s: %s", sym, e)
     try:                          # sales the feed repeated and no filing settled: blanked, not shown twice
         from api.services import earnings_sec
-        earnings_sec.repeats(sym, ordered, filed=not scale)
+        earnings_sec.repeats(sym, ordered, filed=not scale, annual=None if scale else annual.get("reported"))
     except Exception as e:  # noqa: BLE001 -- a repair is an extra
         _log.debug("repeat check failed for %s: %s", sym, e)
     for q in quarters:
@@ -1130,6 +1146,7 @@ def _build(sym: str) -> dict:
         try:
             from api.services import earnings_sec
             earnings_sec.mark(sym, quarters)
+            earnings_sec.rounded_from_year(ordered, annual.get("reported"))
         except Exception as e:  # noqa: BLE001 -- a check is an extra
             _log.debug("SEC check failed for %s: %s", sym, e)
         try:                      # the company's own release, after the filed sales (which win)
@@ -1142,7 +1159,6 @@ def _build(sym: str) -> dict:
         earnings_first.note(sym, quarters)
     except Exception as e:  # noqa: BLE001 -- a mark is an extra
         _log.debug("first-figure check failed for %s: %s", sym, e)
-    annual = _annual(sym)
     for part in ("reported", "estimates"):
         if not annual[part] and held:
             annual[part] = (held.get("annual") or {}).get(part) or []

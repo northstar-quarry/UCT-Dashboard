@@ -193,3 +193,66 @@ def test_no_news_service_is_no_error(wire, monkeypatch, tmp_path):
     monkeypatch.setenv("TXN_DB_PATH", str(tmp_path / "none.db"))
     ef.tick(NOW)
     assert not (tmp_path / "none.db").exists()
+
+
+# ── the second wire: Wall St Engine's posts, from the tweet store ──────────
+@pytest.fixture
+def posts(wire, tmp_path, monkeypatch):
+    say, shown = wire
+    path = str(tmp_path / "tweets.db")
+    monkeypatch.setenv("TWEET_DB_PATH", path)
+    cn = sqlite3.connect(path)
+    cn.execute("CREATE TABLE tweets (id TEXT PRIMARY KEY, author_handle TEXT, text TEXT, created_at INTEGER, "
+               "is_retweet INTEGER DEFAULT 0)")
+    n = [0]
+
+    def post(text, handle="WallStEngine", at=NOW, retweet=0):
+        n[0] += 1
+        cn.execute("INSERT INTO tweets VALUES (?,?,?,?,?)", (str(n[0]), handle, text, int(at), retweet))
+        cn.commit()
+    yield say, post, shown
+    cn.close()
+
+
+WSE = ("ZZQA CORP $ZZQA Q3\u201927 EARNINGS HIGHLIGHTS\n\n\U0001f539 Revenue: $550.0M (Est. $540.0M) \U0001f7e2\n"
+       "\U0001f539 Adj. EPS: $2.70 (Est. $2.36) \U0001f7e2")
+
+
+def test_a_wall_st_engine_post_becomes_a_preliminary_quarter(posts):
+    say, post, shown = posts
+    post(WSE)
+    assert ef.tick(NOW) is True
+    q = shown()["ZZQA"]
+    assert (q["label"], q["eps_actual"], q["revenue_actual"], q["preliminary"]) == ("FY2027 Q3", 2.70, REV, True)
+    assert ef.tick(NOW) is False                               # a post is read once
+
+
+def test_a_post_names_its_company_by_cashtag_only(posts):
+    say, post, shown = posts
+    post(WSE.replace("$ZZQA ", ""))                            # "ZZQA CORP" alone is not read as a symbol
+    post(WSE, handle="SomeoneElse")                            # nor anyone else's post
+    post(WSE, retweet=1)                                       # nor a repost
+    ef.tick(NOW)
+    assert "ZZQA" not in shown()
+
+
+def test_the_two_wires_that_disagree_cancel_the_figure(posts):
+    say, post, shown = posts
+    say(FULL)
+    post(WSE.replace("$2.70", "$2.90"))
+    ef.tick(NOW)
+    q = shown()["ZZQA"]
+    assert q["eps_actual"] is None and q["revenue_actual"] == REV
+
+
+def test_each_post_is_read_once_not_every_ten_seconds(posts, monkeypatch):
+    say, post, shown = posts
+    post(WSE)
+    reads = []
+    real = ef.read
+    monkeypatch.setattr(ef, "read", lambda part: reads.append(part) or real(part))
+    ef.tick(NOW)
+    n = len(reads)
+    ef.tick(NOW + 10)
+    ef.tick(NOW + 20)
+    assert n >= 1 and len(reads) == n

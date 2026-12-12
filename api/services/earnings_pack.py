@@ -143,9 +143,13 @@ def defects(payload: dict) -> list[str]:
     for q in qs:
         if q.get("eps_actual") is None and q.get("revenue_actual") is None:
             out.append(f"{q.get('label')}: reported with no figures")
-    from api.services.earnings_sec import repeated
+    from api.services.earnings_sec import both_real, repeated
+    annual = (payload.get("annual") or {}).get("reported")
+    filed = payload.get("quarters_currency") in (None, payload.get("currency"))
     for a, b in zip(qs, qs[1:]):
-        if repeated(a, b):     # the build blanks these (earnings_sec.repeats): one left is a record built before it
+        # The build blanks these (earnings_sec.repeats): one left is a record built before it, unless
+        # the filings confirm both quarters (INTU's $4,354M twice, two real quarters).
+        if repeated(a, b) and not both_real(payload.get("ticker") or "", a, b, qs, annual if filed else None, filed):
             out.append(f"{a.get('label')} repeats {b.get('label')}'s revenue")
     ekeys = [(e.get("fiscal_year"), e.get("fiscal_quarter")) for e in ests]
     if len(set(ekeys)) != len(ekeys):
