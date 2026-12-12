@@ -138,6 +138,7 @@ import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighb
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
 import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
+import { drawnHidden, drawnSig, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
 import { runtimeFormingIdsOf } from './runtimeKill'
@@ -1573,7 +1574,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // shows it, decided by the ONE reader every plot is (`knobBind.js::plotHiddenAt`); its layer then comes off
         // with every other paint this pass does not keep alive
         if (plotHiddenAt(p, def, inst.inputs)) return
-        const computed = paintColoursFor(withPackedTheme(p, chartThemeOf(ctx.cs)), inst.instanceId, columns, n,
+        // switched off by the member on this chart (`drawnColours.js`)
+        if (drawnHidden(inst, `paint:${i}`)) return
+        const computed = paintColoursFor(withPackedTheme(withPaintColours(p, inst, i), chartThemeOf(ctx.cs)), inst.instanceId, columns, n,
           { unknownNone: unknownColourRule(def) })
         if (!computed) return
         const colours = paintRenderColours(p, computed, n)
@@ -1855,9 +1858,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
         const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}${tablePanelOn(def, inst) ? ':panel' : ''}${tablePositionOf(def, inst) || ''}`
-          + markSig + tablesSig(inst)
+          + markSig + tablesSig(inst) + drawnSig(inst)
         noteTables(inst.instanceId, rstate)
-        const rset = attempt(() => rlayer.set(withTablesPlaced(rstate, inst), rsig, {
+        const rset = attempt(() => rlayer.set(withObjectsStyled(withTablesPlaced(rstate, inst), inst), rsig, {
           liveIds: rIds,
           createdBars: rBars,
           lane: 'runtime',
@@ -2053,7 +2056,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         why: runHalfWhy ? { ...(hostWhy || {}), [RUN_HALF_WHY_KEY]: runHalfWhy } : hostWhy,
       })
       noteTables(inst.instanceId, hstate)
-      if (!attempt(() => layer.set(withTablesPlaced(hstate, inst), sig + markSig + tablesSig(inst), meta)).ok) markersCleared()
+      if (!attempt(() => layer.set(withObjectsStyled(withTablesPlaced(hstate, inst), inst), sig + markSig + tablesSig(inst) + drawnSig(inst), meta)).ok) markersCleared()
     }
     for (const [id, layer] of objectLayers) {
       if (alive.has(id)) continue
@@ -3586,8 +3589,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       }
       if (isFillHost) {
         const kept = new Map()
-        for (const hp of ((b.def && b.def.plots) || [])) {
-          if (!hp || !plotHiddenAt(hp, b.def, b.inst && b.inst.inputs)) continue
+        for (const hp0 of ((b.def && b.def.plots) || [])) {
+          if (!hp0 || !plotHiddenAt(hp0, b.def, b.inst && b.inst.inputs) || drawnHidden(b.inst, hp0.key)) continue
+          const hp = withDrawnColours(hp0, b.inst)
           const hw = hp.fill && typeof hp.fill.with === 'string' && fillActiveFor(hp.fill, b) ? hp.fill.with : null
           if (!hw || hw === hp.key) continue
           const upper = displacedColumn(columns.get(bindingKey(b.instanceId, hp.key)), drawShiftOf(hp, b.def, b.inst && b.inst.inputs))
@@ -3938,7 +3942,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (was && was.host !== priceSeriesNow) for (const h of was.fills.values()) attempt(() => was.host.detachPrimitive(h.primitive))
       const kept = new Map()
       const shiftOf = (key) => drawShiftOf(((def && def.plots) || []).find((p) => p && p.key === key), def, inst.inputs)
-      for (const hp of hidden) {
+      for (const hp0 of hidden) {
+        if (drawnHidden(inst, hp0.key)) continue
+        const hp = withDrawnColours(hp0, inst)
         const upper = displacedColumn(columns.get(bindingKey(id, hp.key)), drawShiftOf(hp, def, inst.inputs))
         const lower = displacedColumn(columns.get(bindingKey(id, hp.fill.with)), shiftOf(hp.fill.with))
         if (!upper || !lower || !registry.hasAnyFinite(upper) || !registry.hasAnyFinite(lower)) continue

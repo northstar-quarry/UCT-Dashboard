@@ -54,7 +54,7 @@ import OptionsSourcePicker from './OptionsSourcePicker'
 import { Fragment, cloneElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  NOT_WIRED, readEnabled, indTarget, signTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
+  NOT_WIRED, readEnabled, indTarget, signTarget, drawnTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
   fieldsForInstance, sectionize, initialCollapsed, evalActiveWhen,
   visiblePresets, isPlotHidden, textInputCommit, textInputDraft,
 } from './indicatorRegistry'
@@ -92,7 +92,9 @@ import useEconomicCatalog from './engine/useEconomicCatalog'
 import UIcon from '../ui/UIcon'
 import Switch from '../ui/Switch'
 import DrawnThings from './DrawnThings'
-import { drawnSummary, sampleKind } from './engine/drawnEntries'
+import { colourRows } from './drawnRows'
+import { coloursOfPlot, coloursSaid, computedColours, computedRevision, subscribeComputed, drawnColour, drawnDash, drawnHidden, drawnWidth, paintsOf } from './engine/drawnColours'
+import { drawnSummary, guideName, sampleKind } from './engine/drawnEntries'
 // ⛔ NOT A SECOND SEARCH. `useSymbolDiscovery` is the SAME hook `SourceField`'s
 // picker uses — same two endpoints, same debounce, same abort discipline, same
 // facade adapters — so "what does QQQ match" has one answer on both surfaces.
@@ -252,7 +254,7 @@ import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
 import { labelSpacingOn } from './engine/objectLabelSpread.js'
 import { drawsHouseTable, tablePanelOn } from './engine/objectTableLook.js'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, setInstanceTable, setInstanceTablePanel, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, setInstanceTable, setInstanceTablePanel, setInstanceDrawn, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -445,6 +447,7 @@ export default function ChartSettingsIndicators({
 }) {
   // ⭐ The prefix for each catalogue result's state id (`aria-describedby`).
   const resultIdBase = useId()
+  useSyncExternalStore(subscribeComputed, computedRevision)   // a script's per-bar colours are known once it has drawn
   useEffect(() => { if (!NumbersView) loadNumbers().catch(() => {}) }, [])
   // 'active' — what the chart draws, plus the ways in.
   // 'browse'  — the catalogue, entered by focusing/typing in search or picking a
@@ -3015,7 +3018,7 @@ export default function ChartSettingsIndicators({
     const lockNotes = [...new Set(core.map((f) => f.disabled).filter(Boolean))].map((why) => <div key={why} className={styles.insNote}>{why}</div>)
     const lookRow = (plotStyle || []).find((el) => el.props['data-field'] === '__lookPreset__') || null
     const drawnRows = [signColors, look.map((f) => renderField(row, f)), appearance, (plotStyle || []).filter((el) => el !== lookRow)]
-    const summary = def && /^u_/.test(String(def.id || '')) ? drawnSummary(drawn.map((e) => e.sample.kind).filter((k) => k !== 'background')) : ''
+    const summary = def && /^u_/.test(String(def.id || '')) ? drawnSummary(drawn.filter((e) => !e.guide && !e.unseen && !e.fill).map((e) => e.sample.kind).filter((k) => k !== 'background')) : ''
     const where = readOnly.filter((f) => f.key === '__where__')
     return (
       <div className={styles.insPanel} id={inspectorDomId(row.id)} data-inspector-for={row.id}>
@@ -3135,9 +3138,10 @@ export default function ChartSettingsIndicators({
 
           {/* ─── WHAT IT DRAWS — one entry per line, marker and table ──────── */}
           <DrawnThings key={`drawn:${row.id}`} def={def} entries={drawn} rows={drawnRows} label={row.label} styles={styles} Icon={Icon}
-            look={lookRow && <span className={styles.drawnLook} data-field="__lookPreset__">{lookRow.props.children[1]}</span>}
+            look={lookRow && <span className={styles.drawnLook} data-field="__lookPreset__"><span aria-hidden="true">Apply a look</span>{lookRow.props.children[1]}</span>}
             idBase={`ins-drawn-${resultIdSafe(row.id)}`}
-            tables={instForDoors ? { inst: instForDoors,
+            tables={instForDoors ? { inst: instForDoors, said: coloursSaid(def, row.values), swatch: drawnSwatch(row),
+              onDrawn: (thing, field, v) => commitWrite(setInstanceDrawn(settings, row.instanceId, thing, field, v)),
               onWrite: (home, field, v) => commitWrite(setInstanceTable(settings, row.instanceId, home, field, v)) } : null} />
 
           {/* ─── ON THE CHART — where it draws ─────────────────────────────── */}
@@ -3964,43 +3968,78 @@ export default function ChartSettingsIndicators({
    * `resolveSignColors` falls through to `cs.candles`, so switching UCT Chart
    * Theme repaints these bars with no migration and no stale hex.
    */
+  /** One colour an indicator draws, through the window's own picker. */
+  const drawnSwatch = (row) => (thing, from, label, value) => colorSwatch(drawnTarget(row.instanceId, thing, from), label, value)
+
   /** What an indicator draws, one entry each (`DrawnThings`): its name, how it looks now, and its own eye where a member may
    *  hide it alone (an indicator drawing one thing is hidden by the eye at the top). */
   const drawnEntriesOf = (row, def, inst) => {
     if (!def || !Array.isArray(def.plots)) return []
     const declared = declaredFor(def)
+    const computed = inst ? computedColours(inst.instanceId) : {}
+    const said = coloursSaid(def, row.values)
+    const unsaid = (c) => !said.has(c.from)
     const refs = (p) => p.$refs || {}
     const plots = def.plots.filter((p) => p && p.hidden !== true && !isPlotHidden(def, p, declared)
-      && (p.style !== 'hlines' || refs(p).color))
+      && (p.style !== 'hlines' || inst || refs(p).color))
     const titles = plotTitlesOf(def)
     const mayHide = inst && row.engineOwned ? plots.filter((p) => availableStyles(p, {}).length > 0) : []
+    const guideSets = plots.filter((p) => p.style === 'hlines').length
     const seen = new Map()
-    return plots.map((p) => {
-      const base = titles.get(p.key) || p.label || 'Plot'
+    const own = (thing, colours, name) => (inst && typeof colorSwatch === 'function' && colours.length
+      ? colourRows({ thing, colours, inst, swatch: drawnSwatch(row), label: name, styles }) : [])
+    const lines = plots.map((p) => {
+      const guide = p.style === 'hlines'
+      const base = guide ? guideName(p) : titles.get(p.key) || p.label || 'Plot'
       const n = (seen.get(base) || 0) + 1
       seen.set(base, n)
       const set = (field) => (refs(p)[field] && row.values ? row.values[refs(p)[field]] : undefined)
       const sign = inst ? resolveSignColors(inst, p, (settings && settings.candles) || null) : null
-      const rule = p.colorMode && !sign && Array.isArray(p.palette) ? p.palette.filter((c) => typeof c === 'string') : []
       const style = inst ? resolvePlotStyle(inst, p, {}) : null
-      const hidden = !!inst && plotHiddenByMember(inst, p)
+      const hidden = !!inst && (guide ? drawnHidden(inst, p.key) || (inst.presentation || {}).guideLines === false : plotHiddenByMember(inst, p))
       const pres = (inst && inst.presentation) || {}
+      // the colours its author wrote into it, which no setting declares (a signed histogram's pair has its own rows)
+      const written = sign ? [] : coloursOfPlot(p, computed[p.key]).filter(unsaid)
+      const look = inst ? plotColorOverride(inst, p) : null
+      const at = (i) => (written[i] ? drawnColour(inst, p.key, written[i].from) : undefined)
+      // a line its author wrote in no colour at all (a value kept for an alert or the legend) is said to be one, last
+      const worn = (sign && sign.up) || look || at(0) || set('color') || p.color
+      const unseen = !guide && !p.colorMode && /^#[0-9a-f]{6}00$/i.test(String(worn))
       return {
-        id: p.key, name: n > 1 ? `${base} ${n}` : base, hidden,
+        id: p.key, guide, unseen, name: `${n > 1 ? `${base} ${n}` : base}${unseen ? ' (not drawn)' : ''}`, hidden, extra: own(p.key, written, n > 1 ? `${base} ${n}` : base),
         sample: {
           kind: p.style === 'hlines' ? 'line' : sampleKind(style, p),
-          color: (sign && sign.up) || (inst && plotColorOverride(inst, p)) || rule[0] || set('color') || p.color,
-          down: (sign && sign.down) || rule[1],
-          width: (inst && plotLineWidthOverride(inst, p)) || set('width') || pres.lineWidth || p.width,
-          dash: (inst && plotLineStyleOverride(inst, p)) || set('lineStyle') || pres.lineStyle || p.lineStyle || (p.style === 'hlines' ? 'dashed' : null),
+          color: (sign && sign.up) || look || at(0) || set('color') || p.color,
+          down: (sign && sign.down) || at(1),
+          width: (guide ? drawnWidth(inst, p.key) : inst && plotLineWidthOverride(inst, p)) || set('width') || pres.lineWidth || p.width,
+          dash: (guide ? drawnDash(inst, p.key) : inst && plotLineStyleOverride(inst, p)) || set('lineStyle') || pres.lineStyle || p.lineStyle || (p.style === 'hlines' ? 'dashed' : null),
           shape: ((pres.plots || {})[p.key] || {}).markerShape || (p.marker && p.marker.shape),
         },
-        onShown: mayHide.length > 1 && mayHide.includes(p) ? (show) => {
+        onShown: guide ? (inst ? (show) => commitWrite(guideSets === 1 ? setInstanceGuideLines(settings, row.instanceId, show) : setInstanceDrawn(settings, row.instanceId, p.key, 'hidden', show ? null : true)) : null) : mayHide.length > 1 && mayHide.includes(p) ? (show) => {
           const next = setInstancePlotLook(settings, row.instanceId, p.key, 'hidden', show ? null : true, registry)
           if (next !== settings) onChange?.({ ...next, preset: 'custom' })
         } : null,
       }
     })
+    const paints = paintsOf(def, computed).map((p) => {
+      const at = (i) => (p.colours[i] ? drawnColour(inst, p.id, p.colours[i].from) : undefined)
+      return {
+        id: p.id, name: p.name, hidden: drawnHidden(inst, p.id), extra: own(p.id, p.colours.filter(unsaid), p.name),
+        sample: { kind: p.kind === 'barcolor' ? 'candles' : 'background', color: at(0), down: at(1) },
+        onShown: inst ? (show) => commitWrite(setInstanceDrawn(settings, row.instanceId, p.id, 'hidden', show ? null : true)) : null,
+      }
+    })
+    // a fill between two lines, declared on an output that draws no line (a script's `fill`)
+    const fills = def.plots.filter((p) => p && p.hidden === true && p.fill && typeof p.fill.with === 'string').map((p, i) => {
+      const colours = coloursOfPlot(p, computed[p.key]).filter(unsaid)
+      const name = p.label && p.label !== p.key && !/^out\d+$/.test(p.label) ? p.label : `Fill${i ? ` ${i + 1}` : ''}`
+      return {
+        id: p.key, fill: true, name, hidden: drawnHidden(inst, p.key), extra: own(p.key, colours, name),
+        sample: { kind: 'area', color: colours[0] ? drawnColour(inst, p.key, colours[0].from) : undefined },
+        onShown: inst ? (show) => commitWrite(setInstanceDrawn(settings, row.instanceId, p.key, 'hidden', show ? null : true)) : null,
+      }
+    })
+    return [...lines.filter((e) => !e.unseen), ...fills, ...paints, ...lines.filter((e) => e.unseen)]
   }
 
   const signColorControl = useCallback((row) => {

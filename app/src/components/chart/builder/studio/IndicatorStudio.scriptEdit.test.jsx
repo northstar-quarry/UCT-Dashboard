@@ -34,6 +34,7 @@ vi.mock('../authoring/jsScriptAnswer', async (orig) => {
 import IndicatorStudio from './IndicatorStudio'
 import { saveUserDefinition } from '../../../../hooks/useUserDefinitions'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
+import { modelTurn, initialConversationState } from '../authoring/authoringSession'
 import { NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { resetScriptLaneForTests, SCRIPT_LANE_PATH, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
 
@@ -313,5 +314,69 @@ describe('(2026-12-12, canary multi_part-008) an indicator written beside the on
     await send('put the slow one on its own scale')
     expect(await screen.findByTestId('create-indicator-standin')).toBeTruthy()
     expect(screen.queryByTestId('create-indicator-beside-add')).toBeNull()
+  })
+})
+
+// ⭐⭐ (2026-12-12) the door takes "mark the gaps" as a change of the member's script, and they could have meant a new one: one quiet way
+// out that keeps BOTH. The old script comes back first, so nothing is lost whatever the new build answers.
+describe('"Make this a separate indicator instead"', () => {
+  const js = (n, extra = {}, script = {}) => ({ ok: true, disposition: 'answer', turn: 'js', reply: `Version ${n}.`,
+    script: { source: jsSource(n), name: 'Stop line', ...script }, notUnderstood: [], unavailable: [], ...extra })
+  const say = async (text) => {
+    fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: text } })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
+    await act(async () => {})
+  }
+  const press = async () => { await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-make-separate')) }); await act(async () => {}) }
+  const answers = (...list) => { let i = 0; return vi.fn(async () => list[Math.min(i++, list.length - 1)]) }
+
+  it('puts the script back, sends the same words with nothing carried, and offers the new one beside it', async () => {
+    const converse = answers(js(1), js(2, { couldBeNew: true }), js(9, {}, { companion: true }))
+    mount({ converse })
+    await say('draw my stop'); await say('mark the gaps')
+    expect(converse.mock.calls[1][0].script.source).toBe(jsSource(1))
+    await press()
+    const sent = converse.mock.calls[2][0]
+    expect(sent).toMatchObject({ message: 'mark the gaps', asNew: true, snippets: [] })
+    expect(sent.script).toBeUndefined()
+    // both stand: the old script drawn and addable, the new one addable on its own
+    expect(screen.getAllByTestId('create-indicator-standin-add')).toHaveLength(1)
+    expect(screen.getByTestId('create-indicator-beside-add').textContent).toBe('Add to chart')
+    // and the next message is about the old one, as it was
+    await say('make it dashed')
+    expect(converse.mock.calls[3][0].script).toEqual({ lane: 'js', source: jsSource(1), name: 'Stop line' })
+  })
+  it('on a saved indicator the new one is stored as its own, never as the next version', async () => {
+    store.calls.length = 0
+    const def = definitionFromScript({ source: jsSource(1), name: 'Stop line' }, JS_META, { id: 'u_00000000j001' })
+    mount({ editRow: { def_id: 'u_00000000j001', version: 1, definition: { ...def, id: 'u_00000000j001', version: 1 } },
+      converse: answers(js(2, { couldBeNew: true }), js(9, {}, { companion: true })) })
+    await say('mark the gaps'); await press()
+    expect(screen.queryByTestId('create-indicator-standin-save-version')).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-beside-add')) })
+    expect(store.calls).toHaveLength(1)
+    expect(store.calls[0].defId).toBeFalsy()
+    expect(store.calls[0].doc.compute.source).toBe(jsSource(9))
+  })
+  it('a new build that fails leaves the old script as it was', async () => {
+    const converse = answers(js(1), js(2, { couldBeNew: true }), { ok: false, gate: 'converse:js-rounds', reason: 'It could not be built.', notUnderstood: [], unavailable: [] }, js(3))
+    mount({ converse })
+    await say('draw my stop'); await say('mark the gaps'); await press(); await say('make it dashed')
+    expect(converse.mock.calls[3][0].script.source).toBe(jsSource(1))
+  })
+  it('a turn that came with a picture is never offered it: the words alone say nothing', async () => {
+    const st = initialConversationState()
+    const turn = (image) => modelTurn(st, () => st, 'recreate this', { converse: answers(js(2, { couldBeNew: true })), ...(image ? { image } : {}) })
+    expect((await turn({ media_type: 'image/png', data: 'x' })).entries[0].couldBeNew).toBeUndefined()
+    expect((await turn(null)).entries[0].couldBeNew).toBe(true)
+  })
+  it('CONTROL: no flag, or an older answer, offers nothing', async () => {
+    mount({ converse: answers(js(1), js(2, { couldBeNew: true }), js(3)) })
+    await say('draw my stop')
+    expect(screen.queryByTestId('create-indicator-make-separate')).toBeNull()
+    await say('mark the gaps')
+    expect(screen.getByTestId('create-indicator-make-separate').textContent).toBe('Make this a separate indicator instead')
+    await say('make it dashed')
+    expect(screen.queryByTestId('create-indicator-make-separate')).toBeNull()
   })
 })

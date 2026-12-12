@@ -48,6 +48,11 @@ export function ownerOf(field, def, owners = inputOwners(def)) {
     if (TABLE.test(name)) return { entry: `table:${m[2]}`, ...(m[1] === 'tableShown' ? { shown: true } : { label: WORDS[m[1]] }) }
     return WORDS[m[1]] ? { entry: m[2], label: WORDS[m[1]], more: MORE.has(m[1]) } : null
   }
+  // the one set of lines across the pane: its eye is the "Guide lines" switch
+  if (name === '__guideLines__') {
+    const guides = (def && Array.isArray(def.plots) ? def.plots : []).filter((p) => p && p.style === 'hlines')
+    return guides.length === 1 ? { entry: guides[0].key, shown: true } : null
+  }
   const drawn = (def && Array.isArray(def.plots) ? def.plots : []).filter((p) => p && p.hidden !== true && p.style !== 'hlines')
   // an appearance the definition declares for its one line (the moving average's stroke, width and overlap)
   if (['lineStyle', 'lineWidth', 'overlap'].includes(name) && !owners.has(name)) {
@@ -58,6 +63,9 @@ export function ownerOf(field, def, owners = inputOwners(def)) {
   const plots = new Set(reads.map(([k]) => k))
   if (plots.size !== 1) return null
   const fields = [...new Set(reads.map(([, f]) => f))]
+  // a line coloured by a rule wears its own colour only on the bars the rule says nothing about
+  const at = drawn.find((p) => p.key === reads[0][0])
+  if (fields.length === 1 && fields[0] === 'color' && at && String(at.colorMode || '').startsWith('column:')) return { entry: at.key, label: 'Color on other bars' }
   return { entry: reads[0][0], label: fields.length === 1 ? REF_WORDS[fields[0]] : undefined }
 }
 
@@ -67,6 +75,13 @@ export function drawnSummary(kinds) {
   const parts = [['line', count('line') + count('step') + count('area')], ['histogram', count('histogram')], ['marker', count('marker')], ['candle series', count('candles')], ['table', count('table')]]
     .filter(([, n]) => n).map(([w, n]) => (n === 1 ? `1 ${w}` : `${n} ${w === 'candle series' ? w : `${w}s`}`))
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] || ''
+}
+
+/** What the lines drawn across a pane are called: their own label, or, where that is only their numbers ("70 / 30"), "Level 50". */
+export function guideName(plot) {
+  const own = String((plot && plot.label) || '').trim()
+  const levels = plot && Array.isArray(plot.levels) ? plot.levels : []
+  return /[a-z]/i.test(own) ? own : `${levels.length > 1 ? 'Levels' : 'Level'} ${own || levels.join(' / ')}`.trim()
 }
 
 /** The kind of sample an output's row shows. `style` is the member's word (`resolvePlotStyle`), else the author's. */

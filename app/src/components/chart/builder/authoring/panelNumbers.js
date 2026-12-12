@@ -102,6 +102,8 @@ function plumbing(setting, at) {
 
 /** What to call one number, without repeating its value: "RSI length", "MACD fast length", "RSI 14 crosses above". */
 function nameFor(setting, at, labelOf) {
+  if (setting.joined === 'lookback') return 'Lookback'
+  if (setting.joined === 'slope') return 'Slope over (bars)'
   if (setting.library) return setting.library.label && !/: /.test(setting.caption) ? setting.library.label : setting.caption
   const { parent, index, output } = at
   const brief = (t) => { const w = said(t); return w.length <= SIMPLE ? w : labelOf(t) }
@@ -109,6 +111,7 @@ function nameFor(setting, at, labelOf) {
   if (at.offset) return `${brief(at.node.args[0]) || here}, bars back`
   if (!isObj(parent)) return here
   const others = parent.args.filter((_a, j) => j !== index)
+  if (setting.joined === 'level') return `${brief(others[0]) || here} ${setting.cross ? 'crosses' : 'level'}`
   if (parent.type === 'call') {
     if (parent.name === 'crossOver' || parent.name === 'crossUnder') {
       const up = (parent.name === 'crossOver') === (index === 1)
@@ -162,7 +165,8 @@ export function panelNumbers(def) {
     const band = !call ? null : BAND[STUDY_WORDS[call.name]] ? `${name}|${s.value}`
       : `${call.name}|${at.index}|${s.value}|${JSON.stringify(call.args.filter((a) => a.type !== 'num'))}`
     if (band && bands.has(band)) { const b = bands.get(band); b.slots = [...b.slots, ...s.slots]; continue }
-    const row = { ...s, slots: s.slots.slice(), name, output: at.output }
+    const isLevel = !at.offset && isObj(at.parent) && ['>', '>=', '<', '<=', 'crossOver', 'crossUnder'].includes(at.parent.name)
+    const row = { ...s, slots: s.slots.slice(), name, output: at.output, isLevel }
     if (band) bands.set(band, row)
     list.push(row)
   }
@@ -177,7 +181,7 @@ export function panelNumbers(def) {
     const sign = s.negated ? -1 : 1
     const all = places.map(keyOf)
     out.push({
-      id: s.id, slots: s.slots, name: s.name.charAt(0).toUpperCase() + s.name.slice(1), output: s.output, hint: s.captionFull, value: s.value, whole: s.whole, min: s.min, keys: all,
+      id: s.id, slots: s.slots, level: s.isLevel === true, name: s.name.charAt(0).toUpperCase() + s.name.slice(1), output: s.output, hint: s.captionFull, value: s.value, whole: s.whole, min: s.min, keys: all,
       refusal: (v) => settingRefusal(s, v),
       write: (v) => {
         if (settingRefusal(s, v)) return null
@@ -193,7 +197,13 @@ export function panelNumbers(def) {
     const shown = p.levels.map((v, i) => [v, i]).filter(([v]) => typeof v === 'number' && Number.isFinite(v) && v !== 0)
     shown.forEach(([v, i], n) => {
       const key = levelKey(p.key, i, v)
-      out.push({ id: key, name: shown.length > 1 ? `Guide level ${n + 1}` : 'Guide level', hint: 'A line drawn across the pane', value: v, whole: false, min: null, keys: [key],
+      // the line drawn at a level the formula tests moves with that level; the line's own box moves the line alone
+      const tested = out.find((r) => r.level && r.value === v && !r.guide)
+      if (tested) {
+        const { write } = tested
+        Object.assign(tested, { guide: key, keys: [...tested.keys, key], write: (x) => { const w = write(x); return w && x !== v ? { ...w, [key]: x } : w } })
+      }
+      out.push({ id: key, drawnLevel: true, name: shown.length > 1 ? `Guide level ${n + 1}` : 'Guide level', hint: 'A line drawn across the pane', value: v, whole: false, min: null, keys: [key],
         refusal: (x) => (Number.isFinite(x) ? null : 'Enter a number.'), write: (x) => (!Number.isFinite(x) ? null : x === v ? {} : { [key]: x }),
         read: (numbers) => (isObj(numbers) && Number.isFinite(numbers[key]) ? numbers[key] : v) })
     })

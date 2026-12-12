@@ -5,8 +5,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import ChartSettingsModal from './ChartSettingsModal'
 import { mergeChartSettings } from './chartDefaults'
 import { sortRows } from './drawnRows'
+import { listEngineIndicators } from './indicatorRegistry'
 import { applyPatch } from './builder/authoring'
-import { drawnSummary, ownerOf, sampleKind } from './engine/drawnEntries'
+import { drawnSummary, guideName, ownerOf, sampleKind } from './engine/drawnEntries'
+import { planBindings } from './engine/pool'
 import { noteTables } from './engine/drawnTables'
 import { parseFormula } from './engine/ast/parse'
 import { setIndicatorEnabled } from './engine/instanceControls'
@@ -17,11 +19,12 @@ afterEach(() => { cleanup(); registry.clearUserDefinitions() })
 const P = (s) => parseFormula(s).ast
 const ID = 'u_0000000000d1'
 
-function install(outputs, ...ops) {
+function install(outputs, ...ops) { return installAs(outputs, (d) => d, ...ops) }
+function installAs(outputs, change, ...ops) {
   const r = applyPatch(null, { contract: 'uct.authoring.patch/1', baseRevision: 0, assumptions: [], ops: [{ op: 'create', name: 'Two lines',
     placement: 'pane', outputs: Object.entries(outputs).map(([key, f]) => ({ key, tree: P(f) })) }, ...ops] }, { gateCtx: { tf: 'D', symbol: 'AAPL' } })
   expect(r.status, JSON.stringify(r.errors)).toBe('applied')
-  const { errors } = registry.installUserDefinitions([stampSemantics({ ...r.definition, id: ID, version: 1 }, { prior: null })])
+  const { errors } = registry.installUserDefinitions([stampSemantics({ ...change(r.definition), id: ID, version: 1 }, { prior: null })])
   expect(errors).toEqual([])
 }
 let latest
@@ -40,7 +43,7 @@ describe('what it draws', () => {
     install({ a: 'rsi(close, 14)', b: 'sma(rsi(close, 14), 9)' }, { op: 'rename_output', output: 'b', label: 'Signal' })
     const panel = open()
     expect([...panel.querySelectorAll('section')].map((s) => s.dataset.section).filter((s) => s !== 'numbers' && s !== 'core')).toEqual(['appearance', 'chart'])
-    expect([...panel.querySelectorAll('[data-drawn]')].map((e) => e.dataset.drawn)).toEqual(['a', 'b'])
+    expect([...panel.querySelectorAll('[data-drawn]')].map((e) => e.dataset.drawn)).toEqual(['a', 'b', 'levels'])
     const button = within(entry('Signal')).getByRole('button', { name: 'Signal' })
     expect(button.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(button)
@@ -51,6 +54,54 @@ describe('what it draws', () => {
     expect([...body.querySelectorAll('[data-field]')].filter((f) => !f.closest('[hidden]')).map(label).slice(-2)).toEqual(['Decimals', 'Number format'])
     fireEvent.click(within(entry('RSI 14')).getByRole('button', { name: 'RSI 14' }))
     expect(button.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('⭐ the lines across the pane are one entry: their colour, width and stroke, hidden or shown, drawn so', () => {
+    install({ a: 'rsi(close, 14)' }, { op: 'set_levels', values: [70, 30] })
+    const before = open()
+    expect(before.querySelector('[data-drawn="a"]').dataset.open).toBe('true')                      // one output: its settings stay in view
+    const levels = () => entry('Levels')
+    fireEvent.click(within(levels()).getByRole('button', { name: 'Levels' }))
+    const body = within(within(levels()).getByRole('group', { name: 'Levels' }))
+    expect([...levels().querySelectorAll('[data-field]')].map(label)).toEqual(['Color', 'Width', 'Line style'])
+    fireEvent.change(body.getByLabelText(/Levels width$/), { target: { value: '3' } })
+    fireEvent.change(body.getByLabelText(/Levels line style$/), { target: { value: 'dotted' } })
+    const def = registry.getDefinition(ID)
+    const key = def.plots.find((p) => p.style === 'hlines').key
+    expect(inst().presentation.drawn).toEqual({ [key]: { width: 3, style: 'dotted' } })
+    const guides = () => planBindings([inst()], registry, null, {}).bind.flatMap((b) => b.guides)
+    expect(guides().map((g) => [g.levels, g.width, g.lineStyle])).toEqual([[[70, 30], 3, 'dotted']])
+    fireEvent.click(within(levels()).getByRole('switch'))
+    expect(guides()).toEqual([])
+    fireEvent.click(within(levels()).getByRole('switch'))
+    expect(guides()).toHaveLength(1)
+  })
+  it('a line written in no colour at all is said to be not drawn, last, until it is given one', () => {
+    installAs({ a: 'rsi(close, 14)', b: 'sma(rsi(close, 14), 9)' }, (d) => ({ ...d, inputs: d.inputs.map((i) => (i.key === d.plots[0].color.slice(1) ? { ...i, default: '#78787800' } : i)) }),
+      { op: 'rename_output', output: 'b', label: 'Signal' })
+    open()
+    const names = () => [...document.body.querySelectorAll('[data-drawn] [class*="drawnName"]')].map((e) => e.textContent)
+    expect(names()).toEqual(['Signal', 'Levels', 'RSI 14 (not drawn)'])
+    expect(entry('Signal').dataset.open).toBe('true')
+  })
+  it('⭐ an indicator on the chart that declares no setting still has its row and its panel; one that is not, has none', () => {
+    installAs({ a: 'rsi(close, 14)' }, (d) => ({ ...d, inputs: [], plots: d.plots.map((p) => (p.style === 'hlines' ? p : { ...p, color: '#FF0000', width: 1 })) }))
+    expect(registry.getDefinition(ID).inputs).toEqual([])
+    expect(listEngineIndicators(mergeChartSettings({}), registry).some((r) => r.defId === ID)).toBe(false)
+    open()
+    expect(entry('RSI 14')).toBeTruthy()
+  })
+  it('lines named by their numbers alone are said as levels', () => {
+    expect([guideName({ label: '70 / 30', levels: [70, 30] }), guideName({ label: '50', levels: [50] }), guideName({ label: 'Oversold', levels: [30] })]).toEqual(['Levels 70 / 30', 'Level 50', 'Oversold'])
+  })
+  it('a line coloured by a rule says where its own colour is worn', () => {
+    const def = { inputs: [{ key: 'c', type: 'color' }], plots: [{ key: 'a', style: 'line', color: '$c', $refs: { color: 'c' }, colorMode: 'column:b', colorUp: '#FFFFFF' }] }
+    expect(ownerOf('c', def)).toEqual({ entry: 'a', label: 'Color on other bars' })
+    expect(ownerOf('c', { ...def, plots: [{ ...def.plots[0], colorMode: undefined }] }).label).toBe('Color')
+    // the one set of lines across the pane: its "Guide lines" switch is that entry's eye
+    const levels = { plots: [{ key: 'a', style: 'line' }, { key: 'lv', style: 'hlines', levels: [70] }] }
+    expect(ownerOf('__guideLines__', levels)).toEqual({ entry: 'lv', shown: true })
+    expect(ownerOf('__guideLines__', { plots: [...levels.plots, { key: 'lw', style: 'hlines', levels: [30] }] })).toBeNull()
   })
 
   it('a change inside an entry is written to that line of that chart, and the sample follows', () => {
@@ -98,6 +149,48 @@ describe('what it draws', () => {
     expect((inst().presentation || {}).tables).toBeUndefined()
     act(() => noteTables(id, at('top_right', 'bottom_left')))
     expect([...document.body.querySelectorAll('[data-drawn^="table:"]')].map((e) => e.textContent.replace('Position', '').slice(0, 19))).toEqual(['Table (bottom left)T', 'Table (top right)Top'].map((s) => s.slice(0, 19)))
+  })
+})
+
+describe('every colour it draws', () => {
+  const pick = (swatchTitle, hex) => {
+    fireEvent.click(screen.getByTitle(swatchTitle))
+    const box = screen.getByLabelText('Hex color')
+    fireEvent.change(box, { target: { value: hex.slice(1) } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    fireEvent.blur(box)
+  }
+  it('⭐ a rule\'s colours sit with their line, a background is its own entry: both change on this chart alone', () => {
+    installAs({ a: 'rsi(close, 14)', up: 'rsi(close, 14) > 50' }, (d) => ({ ...d,
+      plots: d.plots.map((p) => (p.key === 'a' ? { ...p, colorMode: 'column:up', colorUp: '#089981', colorDown: '#F23645' } : { ...p, hidden: true })),
+      paints: [{ kind: 'bgcolor', title: 'Background states', colorMode: 'column:up', colorUp: '#089981', colorDown: 'transparent', opacity: 0.25 }] }))
+    const before = JSON.stringify(registry.getDefinition(ID))
+    open()
+    const line = entry('RSI 14')
+    expect([...line.querySelectorAll('[data-field^="__drawn__:a|"]')].map(label)).toEqual(['Color when true', 'Color otherwise'])
+    const back = document.body.querySelector('[data-drawn="paint:0"]')
+    expect(back.textContent).toContain('Background states')
+    expect(back.querySelector('[data-sample]').dataset.sample).toBe('background')
+    const title = line.querySelector('[data-field="__drawn__:a|#089981"] [data-color-swatch]').title
+    expect(title).toBe('RSI 14 Color when true')
+    pick(title, '#0000FF')
+    expect(inst().presentation.colors).toEqual({ a: { '#089981': '#0000FF' } })
+    expect(entry('RSI 14').querySelector('[data-sample] path').getAttribute('stroke')).toBe('#0000FF')
+    fireEvent.click(within(document.body.querySelector('[data-drawn="paint:0"]')).getByRole('switch'))
+    expect(inst().presentation.drawn).toEqual({ 'paint:0': { hidden: true } })
+    expect(JSON.stringify(registry.getDefinition(ID))).toBe(before)
+  })
+  it('what a script drew is an entry per kind, with the colours it used, a width for lines and its own eye', () => {
+    install({ a: 'rsi(close, 14)' })
+    open()
+    act(() => noteTables(inst().instanceId, { tables: [], lines: [{ color: '#089981' }], labels: [{ color: '#F23645', textcolor: '#FFFFFF' }] }))
+    expect([...document.body.querySelectorAll('[data-drawn^="drawn:"]')].map((e) => e.dataset.drawn)).toEqual(['drawn:line', 'drawn:label'])
+    const labels = document.body.querySelector('[data-drawn="drawn:label"]')
+    expect([...labels.querySelectorAll('[data-field]')].map(label)).toEqual(['Color 1', 'Color 2'])
+    fireEvent.change(screen.getByLabelText(/Drawn lines width$/), { target: { value: '3' } })
+    expect(inst().presentation.drawn).toEqual({ line: { width: 3 } })
+    fireEvent.click(within(document.body.querySelector('[data-drawn="drawn:label"]')).getByRole('switch'))
+    expect(inst().presentation.drawn.label).toEqual({ hidden: true })
   })
 })
 

@@ -974,7 +974,10 @@ export function listEngineIndicators(settings, registry) {
   for (const def of (Array.isArray(defs) ? defs : [])) {
     if (!def || typeof def.id !== 'string') continue
     const declared = fieldsFromDefinition(def)
-    if (!declared.length) continue
+    const live = liveInstancesFor(def.id, settings)
+    // (2026-12-12) one that declares no setting is still on the chart: what it draws is coloured, hidden and removed from
+    // its row. Only the offer to turn it on is left out, as it was.
+    if (!declared.length && !live.length) continue
     // ⛔ A CONTROL THE BLOB CANNOT CARRY IS GREYED, WITH THE REASON. `ichimoku`
     // declares three periods `CHART_DEFAULTS.indicators.ichimoku` has never had,
     // and it is UN-FLIPPED — its hand-written block calls `computeIchimoku(bars)`
@@ -996,7 +999,6 @@ export function listEngineIndicators(settings, registry) {
     // BRANCHES. Two branches is two row shapes to keep in step, and the row a
     // fresh chart shows — the "turn it on" control — is the one every earlier
     // regression in this function landed on (B5 Task 9's blank Period box).
-    const live = liveInstancesFor(def.id, settings)
     // ⭐ RS split U1 — a `meta.requiresServer` definition the live server has
     // not listed gets no "turn it on" row: that row is an OFFER, and the server
     // cannot compute it yet. An instance already on the chart keeps its rows —
@@ -1305,6 +1307,19 @@ export function indTarget(rowId, field) {
  */
 export function signTarget(rowId, which) {
   return `indsg:${rowId}:${which}`
+}
+
+/** The target of one colour an indicator draws that no input declares (`engine/drawnColours.js`): its own lane, as a sign
+ *  colour is, because it is presentation. `thing` may hold a colon (`paint:0`), `from` (`#RRGGBB`) never does. */
+export function drawnTarget(rowId, thing, from) {
+  return `inddr:${rowId}|${thing}|${from}`
+}
+export const isDrawnTarget = (target) => typeof target === 'string' && target.startsWith('inddr:')
+export function splitDrawnTarget(target) {
+  const parts = String(target).slice('inddr:'.length).split('|')
+  const from = parts.pop()
+  const thing = parts.pop()
+  return { rowId: parts.join('|'), thing, from }
 }
 
 /** Is this a swatch target for a signed histogram's up/down pair? */

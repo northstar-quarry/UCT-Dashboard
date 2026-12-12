@@ -12,6 +12,7 @@
 // nothing is computed again. Absent means as drawn; no document or input is touched.
 
 import { TABLE_ANCHORS } from './objectCanvas'
+import { familiesIn } from './drawnColours'
 
 export const TABLE_PLACES = Object.freeze(Object.keys(TABLE_ANCHORS))
 
@@ -40,22 +41,26 @@ export function withTablesPlaced(state, inst) {
 /** The choices' part of a layer's signature: a change repaints, no choice leaves it as it was. */
 export const tablesSig = (inst) => (inst && inst.presentation && inst.presentation.tables ? `|t:${JSON.stringify(inst.presentation.tables)}` : '')
 
-// ─── WHICH TABLES AN INDICATOR DRAWS ──────────────────────────────────────────
-// A script's tables exist only once it has run, so the settings panel reads what the chart drew last:
-// session state, kept while the indicator is loading or its tables are hidden.
+// ─── WHAT A SCRIPT DREW ───────────────────────────────────────────────────────
+// A script's tables, labels and boxes exist only once it has run, so the settings panel reads what the chart drew last:
+// session state, kept while the indicator is loading or its things are hidden.
 const drawn = new Map()
 const listeners = new Set()
 const NONE = Object.freeze([])
+const NOTHING = Object.freeze({ homes: NONE, families: Object.freeze({}) })
 
-/** Record the tables one instance's picture holds, before the member's choices. */
+/** Record what one instance's picture holds, before the member's choices: its tables and each family's colours. */
 export function noteTables(instanceId, state) {
   if (!instanceId || !state) return
   const homes = [...new Set((state.tables || []).filter((t) => (t.cells || []).length).map(homeOf))].sort()
-  const was = drawn.get(instanceId) || NONE
-  if (homes.join() === was.join()) return
-  if (homes.length) drawn.set(instanceId, Object.freeze(homes))
-  else drawn.delete(instanceId)
+  const families = familiesIn(state)
+  const sig = JSON.stringify([homes, families])
+  const was = drawn.get(instanceId)
+  if (was ? was.sig === sig : !homes.length && !Object.keys(families).length) return
+  drawn.set(instanceId, { homes: Object.freeze(homes), families: Object.freeze(families), sig })
   for (const fn of [...listeners]) fn()
 }
-export const tablesDrawn = (instanceId) => drawn.get(instanceId) || NONE
+export const tablesDrawn = (instanceId) => (drawn.get(instanceId) || NOTHING).homes
+/** `{family: {colours, more}}` of what the chart drew last (`drawnColours.FAMILIES`). */
+export const familiesDrawn = (instanceId) => (drawn.get(instanceId) || NOTHING).families
 export const subscribeTables = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
