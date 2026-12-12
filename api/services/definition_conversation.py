@@ -600,8 +600,8 @@ GUARD_AUDIT: Mapping[str, str] = {
     # ⭐⭐ (2026-12-11, REPORT-1200 follow-up edits) a follow-up that only ADDS took away something drawn (`edit_preserve`;
     # a WORDING gate: soft on the last attempt, the build ships with a line saying what was taken away)
     "envelope:unasked-removal": (
-        "the assistant's edit also took away part of the indicator that your words did not name, so nothing was offered "
-        "to apply"),
+        "the assistant also took away part of the indicator that your words did not name, so nothing was offered to "
+        "apply"),
     "envelope:removal-unmade": (
         "the assistant said it removed something from the chart that its change leaves drawn, so nothing was offered "
         "to apply"),
