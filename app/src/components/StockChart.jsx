@@ -210,6 +210,8 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 // header, a row's `card` opens a three-line About page in the same popover,
 // and Learn links resolve through the app's one Desk-video builder.
 import { scalarsFor } from './chart/engine/serverCompute'
+import { notifyColumnsLanded } from './chart/engine/serverCompute'
+import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
 import { serverDeclares, subscribeServerDefinitions } from './chart/engine/serverCompute'
@@ -2115,6 +2117,12 @@ const useChartBars = BARSTORE ? useBarSnapshotBars : useLegacyChartBars
 engineRegistry.registerRuntimeLaneLoader(() => (runtimePaneEnabled()
   ? import('./chart/engine/runtime/runtimeAsync.js').then((m) => m.ensureRuntimeLane())
   : Promise.reject(new Error('the runtime pane is switched off'))))
+
+// ⭐⭐ (2026-12-12) HOW SUCH A DOCUMENT GETS THE FORM A CHART WITHOUT THE LISTING DRAWS (`engine/ordinaryForm.js`): the
+// member door's own build of its script, in the door's worker, asked only when a chart needs it.
+registerOrdinaryFormBuilder(
+  (source) => import('./chart/builder/memberPane/memberDoorAsync').then((m) => m.doorBuildOnce({ source })).then((landed) => landed && landed.built),
+  () => notifyColumnsLanded('ordinary:form'))
 
 // ⚡ PRELOAD (perf/pine-runtime-chunk-preload) — the same lane, WARMED: its loader chunk imported
 // and its worker spawned (`runtimeAsync.warmRuntimeLane`), so a saved per-bar script is drawn without
