@@ -76,19 +76,19 @@
   },
   {
    "id": "LF-9",
-   "mutant": "the server drops a rename that follows the line's reads",
+   "mutant": "the server drops a rename that follows a replaced formula",
    "file": "api/services/definition_conversation.py",
-   "from": "isinstance(new_tree, Mapping) and _reads(old_tree) != _reads(new_tree)",
-   "to": "False",
-   "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"may_be_renamed\"",
-   "expectRed": "test_THE_FINDING_a_line_that_reads_something_else_may_be_renamed"
+   "from": "    replaced = _formulas_replaced(ops, current_trees)",
+   "to": "    replaced = set()",
+   "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"formula_is_replaced\"",
+   "expectRed": "test_THE_FINDING_a_line_whose_formula_is_replaced_may_be_renamed"
   },
   {
    "id": "LF-10",
    "mutant": "a name the member gave may be rewritten",
    "file": "api/services/definition_conversation.py",
-   "from": "        if had not in cue_names and not any(_named_after_intent(had or \"\", a) for a in asked if had) and _reads_moved(",
-   "to": "        if _reads_moved(",
+   "from": " in replaced and not _member_named(current.get(o.get(\"output\")), cue_names, asked):",
+   "to": " in replaced:",
    "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"stays_theirs\"",
    "expectRed": "test_CONTROL_a_name_the_member_gave_stays_theirs"
   },
@@ -100,6 +100,24 @@
    "to": "    void (applyDerivedNaming && namingBefore); if (false) st.changes.push(...applyDerivedNaming(st.model, namingBefore, { renamedDefinition",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
    "expectRed": "a table header and a setting that name the same thing"
+  },
+  {
+   "id": "LF-12",
+   "mutant": "a moved number counts as a new formula",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"#\" if k == \"value\" and tree.get(\"type\") == \"num\" else _shape(v)",
+   "to": "_shape(v)",
+   "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"number_or_a_look\"",
+   "expectRed": "test_CONTROL_a_number_or_a_look_is_no_new_formula"
+  },
+  {
+   "id": "LF-13",
+   "mutant": "a kept name never says whose it is",
+   "file": "api/services/definition_conversation.py",
+   "from": "RENAME_YOURS_NOTE if _member_named(old, *said) else RENAME_KEPT_NOTE",
+   "to": "RENAME_KEPT_NOTE",
+   "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"dropped_rename\"",
+   "expectRed": "test_a_dropped_rename_says_what_stayed_and_never_what_was_asked"
   }
  ]
 }
