@@ -166,7 +166,15 @@ def script_scan_spec(definition: Any) -> dict:
         raise scan_definition.ScanRefused(
             "cadence", "this JavaScript indicator reads UCT data a saved scan does not read yet: " + data_why[1]
             + ". The same indicator works on a chart.", passing=data_why[0] == ast_data_supply.UNAVAILABLE)
-    symbols, _timeframes = ssl.script_reads(definition)
+    symbols, timeframes = ssl.script_reads(definition)
+    from api.services import ast_interpret
+    below = [t for t in timeframes if t == ast_interpret.DAILY_READ or t in ast_interpret.INTRADAY_HTF_CODES]
+    if below:
+        raise scan_definition.ScanRefused(
+            "cadence",
+            "this JavaScript indicator reads %s, which only a chart below a day holds. A saved scan is run on daily bars, "
+            "so it would answer nothing for every symbol. On a daily scan read the bar itself (`bar.close`); the same "
+            "indicator works on an intraday chart." % " and ".join("`bar.tf('%s')`" % t for t in below))
     if symbols:
         raise scan_definition.ScanRefused(
             "symbol",
