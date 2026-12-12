@@ -272,7 +272,7 @@ DOORS: dict[str, Door] = {
         "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
         "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call; ONE call "
         "per turn, only while the turn has room (definition_conversation.soft_repair_fits / schema_repair_fits); "
-        "model definition_concierge.MODEL, max_tokens 200, effort low, 0 HTTP retries, timeout 20 s cut to the "
+        "model definition_concierge.MODEL, max_tokens 4000 (asked once more at 8000 when cut off there), effort low, 0 HTTP retries, timeout 20 s cut to the "
         "turn's time left (>= 3 s)",
         gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
     # 2026-12-10 (master red, the census found it; registration only): the owner's picture work (ef6c69a80381,
@@ -286,9 +286,22 @@ DOORS: dict[str, Door] = {
         "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
         "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call, spend "
         "recorded after it (cost_guard.record + definition_concierge._record_spend); ONE call per read_parts; "
-        "model definition_concierge.MODEL, max_tokens 700 (PLAN_MAX_TOKENS); effort low (PLAN_EFFORT) only when "
+        "model definition_concierge.MODEL, max_tokens 700 (PLAN_MAX_TOKENS) + 4000 for thinking "
+        "(door_call_shape.output_cap), a reply cut at the cap asked for once more; effort low (PLAN_EFFORT) only when "
         "definition_concierge.door_effort_kwargs() returns its kwargs (CONVERSE_EFFORT is not `model`), otherwise "
         "no effort is sent; 0 HTTP retries, timeout 25 s (PLAN_TIMEOUT_S) cut to the turn's time left (>= 3 s)"),
+    # 2026-12-12 (master red, the census found it; registration only): the render compare of a picture turn.
+    "api/services/picture_compare.py": Door(
+        "operator", "the render-compare call of a picture turn inside POST /api/user-definitions/converse "
+        "(definition_conversation -> picture_compare.compare), made only for a build from a member's picture that can "
+        "be drawn, with time left in the turn",
+        "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
+        "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call, spend "
+        "recorded after it (cost_guard.record + definition_concierge._record_spend); ONE call per compare; model "
+        "definition_concierge.MODEL, max_tokens 600 (COMPARE_MAX_TOKENS) + 4000 for thinking "
+        "(door_call_shape.output_cap), a reply cut at the cap asked for once more; effort COMPARE_EFFORT only when "
+        "definition_concierge.door_effort_kwargs() returns its kwargs; 0 HTTP retries, timeout COMPARE_TIMEOUT_S cut to "
+        "the turn's time left (>= 3 s)"),
     # 2026-12-10 (plan "capable of anything", step 1): the intent spec of a /converse turn, one call, behind
     # DOOR_SPEC (unset = off in production). HOUSE COST: UCT checking its own work is never charged to the member's
     # `concierge:<user>` allowance; it is written under its own BACKGROUND ledger ticker and listed in the turn's usage.
@@ -299,7 +312,7 @@ DOORS: dict[str, Door] = {
         "HOUSE cost: catalyst cost_guard.may_synthesize (the background limit of the shared $15 ceiling) checked "
         "before the call; ledger ticker `_DOOR_SPEC` (door_spec.HOUSE_TICKER), NEVER the member's `concierge:<user>` "
         "allowance; ONE call per turn, only inside a /converse turn the door admitted; model "
-        "definition_concierge.MODEL, max_tokens 3000, effort low (DOOR_SPEC_EFFORT), 0 HTTP retries, timeout 45 s",
+        "definition_concierge.MODEL, max_tokens 3000 + 4000 for thinking (door_call_shape.output_cap), effort low (DOOR_SPEC_EFFORT), 0 HTTP retries, timeout 45 s",
         gap="no ai_meters key and no population cap: one call per admitted /converse turn, under the background "
             "limit"),
     "api/services/uct_agent/turn.py": Door(

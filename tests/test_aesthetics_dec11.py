@@ -91,8 +91,8 @@ def test_CONTROL_a_real_finding_still_outranks_the_advice():
 
 
 def test_THE_RULE_an_edit_never_changes_what_a_signal_means():
-    r = rules.SIGNAL_KEEP_RULE
-    for phrase in ("NEVER CHANGE WHAT A SIGNAL MEANS", "only to a mark the member asks for in this message",
+    r = rules.EDIT_SCOPE_RULE                   # (2026-12-12) the one edit rule holds it
+    for phrase in ("NEVER CHANGE WHAT A SIGNAL MEANS", "apply only to a mark the member asks for in this message",
                    "fires on exactly the same bars", "keep it as it is and say in the reply"):
         assert phrase in r
     for lane in ("formula", "js", "script"):

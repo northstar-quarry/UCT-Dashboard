@@ -188,6 +188,9 @@ SNAPSHOT_DOWNLOAD_ATTEMPTS = int(os.environ.get("DATA_SYNC_DOWNLOAD_ATTEMPTS", "
 
 def _client():
     """Lazy-construct the boto3 S3 client. Returns None if credentials missing."""
+    from api.services import held_only
+    if held_only.active():
+        return None                         # a check that waits never goes to R2 (its retries held a member 65 s)
     endpoint = os.environ.get("DATA_SYNC_ENDPOINT_URL")
     access_key = os.environ.get("DATA_SYNC_ACCESS_KEY")
     secret_key = os.environ.get("DATA_SYNC_SECRET_KEY")

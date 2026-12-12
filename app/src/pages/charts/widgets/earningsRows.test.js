@@ -50,7 +50,10 @@ describe('formatting', () => {
   it('scales sales to the right magnitude', () => {
     expect(fmtSales(4.146e10)).toBe('$41.46B')
     expect(fmtSales(9.3e9)).toBe('$9.30B')
-    expect(fmtSales(5.21e7)).toBe('$52M')
+    expect(fmtSales(5.21e7)).toBe('$52.10M')       // under $100M: two decimals (SFHG read "$11M")
+    expect(fmtSales(11_238_150)).toBe('$11.24M')
+    expect(fmtSales(99_999_999)).toBe('$100M')     // rounds into the next band, never "$100.00M"
+    expect(fmtSales(8.68e8)).toBe('$868M')
     expect(fmtSales(null)).toBe('—')
   })
 
@@ -797,5 +800,16 @@ describe('a twice-a-year reporter', () => {
     expect(periodWord({})).toBe('Quarter')
     const intel = { period_months: 6, quarters: [], estimates: [] }
     expect(tableExport(intel).csv.split('\n')[0].startsWith('Half,')).toBe(true)
+  })
+})
+
+describe('sales the SEC files under another definition', () => {
+  it('flag the cell with the filed figure and never replace it', () => {
+    const rows = buildRows({ quarters: [quarter(2026, 3, { revenue_actual: 22301e6, sales_filed: 23192e6 })], estimates: [] }, 'quarterly')
+    const r = rows.find(x => x.kind === 'row')
+    expect(r.sales).toBe('$22.30B')
+    expect(r.salesFlag).toBe("The SEC filing's revenue line is $23.192B: a different definition of sales")
+    const plain = buildRows({ quarters: [quarter(2026, 3, { revenue_actual: 22301e6 })], estimates: [] }, 'quarterly').find(x => x.kind === 'row')
+    expect(plain.salesFlag).toBeNull()
   })
 })

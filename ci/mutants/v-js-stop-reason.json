@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) A JavaScript indicator that failed says why and what to do on the chart; it never reads as still running.",
+  "mutants": [
+    {
+      "id": "SR-1",
+      "mutant": "a failed run still reads as running",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "  if (Object.keys(columnErrors(cols)).length) return null\n  return { what: 'values', sentence: SCRIPT_COMPUTING",
+      "to": "  return { what: 'values', sentence: SCRIPT_COMPUTING",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneStopReason.test.js",
+      "expectRed": "a refused run is never"
+    },
+    {
+      "id": "SR-2",
+      "mutant": "the reason never reaches the chart",
+      "file": "app/src/components/chart/engine/nativeRegistry.js",
+      "from": "return _scriptLane && _scriptLane.stopOf ? _scriptLane.stopOf(def, cols) : null",
+      "to": "return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneStopReason.test.js",
+      "expectRed": "says its error"
+    },
+    {
+      "id": "SR-3",
+      "mutant": "the line is not named",
+      "file": "app/src/components/chart/engine/jsLane/jsRun.js",
+      "from": "const where = at ? `${msg}, line ${at[1]}` : msg",
+      "to": "const where = msg",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneStopReason.test.js",
+      "expectRed": "says its error"
+    },
+    {
+      "id": "SR-4",
+      "mutant": "every stop reads the same",
+      "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
+      "from": "say ? say(clean(first.message)) : clean(first.message)",
+      "to": "clean(first.message)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneStopReason.test.js",
+      "expectRed": "each say their own reason"
+    }
+  ]
+}

@@ -1033,6 +1033,14 @@ _TURN_DEADLINE: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextV
 #: True when the last model call made on this thread was given the TURN's remaining time as its read bound (shorter than
 #: the client's own), set by `_call_timeout`.
 _TURN_BOUND_CALL: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_turn_bound_call", default=False)
+#: (2026-12-11) the per-call deadline in force for the next door call, and whether it (not the turn) cut the last one
+_CALL_CAP_S: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_call_cap_s", default=None)
+_CALL_CAP_FIRED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_call_cap_fired", default=False)
+
+
+def turn_ceiling_s() -> float:
+    """The turn's wall-clock ceiling, read now (a deployment or rig may set `TURN_CEILING_S`)."""
+    return float(TURN_CEILING_S)
 
 
 def turn_seconds_left() -> Optional[float]:
@@ -1198,6 +1206,29 @@ def _turn_cut_error(cause: Optional[BaseException] = None) -> BaseException:
 
 
 def door_create(shared: Any, **request: Any) -> Any:
+    """ONE door model call, in ANY lane, in the door's CALL SHAPE (`door_call_shape`: today's forced call, or the
+    `auto` prototype, which re-asks once when no tool was called). See `_door_create_once`."""
+    from api.services import door_call_shape
+    once = lambda **r: _door_create_once(shared, **r)        # noqa: E731
+    share = door_call_shape.deadline_share() if door_call_shape.is_auto() else 0.0
+    if not share or turn_seconds_left() is None:
+        return door_call_shape.create(once, request, turn_seconds_left)
+    # ⭐ (2026-12-11) THE PER-CALL DEADLINE (`door_call_shape.deadline_share`): this call may run `share` of the turn's
+    # ceiling; cut there with room left, ONE re-ask at effort low runs on the rest of the turn's own bound.
+    cap = _CALL_CAP_S.set(share * turn_ceiling_s())
+    try:
+        return door_call_shape.create(once, request, turn_seconds_left)
+    except Exception:
+        left = turn_seconds_left()
+        if not _CALL_CAP_FIRED.get() or left is None or left < door_call_shape.FALLBACK_MIN_LEFT_S:
+            raise
+    finally:
+        _CALL_CAP_S.reset(cap)
+    door_call_shape.STATS["deadline_fallbacks"] += 1
+    return door_call_shape.create(once, door_call_shape.fallback_request(request), turn_seconds_left)
+
+
+def _door_create_once(shared: Any, **request: Any) -> Any:
     """ONE door model call, in ANY lane: the answer message, or the SDK's error (an `APITimeoutError` when the turn's
     bound cut it, with `_TURN_BOUND_CALL` set). Streamed inside a bounded turn (see above), else `bounded_client`'s
     unstreamed call. The answer is the same `Message` either way (`get_final_message`)."""
@@ -1207,6 +1238,11 @@ def door_create(shared: Any, **request: Any) -> Any:
         return bounded_client(shared).messages.create(**request)
     import httpx
     wall = max(1.0, left - max(TURN_MARGIN_S, STREAM_RESERVE_S))
+    capped = _CALL_CAP_S.get()
+    capped = capped is not None and capped < wall
+    if capped:
+        wall = max(1.0, _CALL_CAP_S.get())
+    _CALL_CAP_FIRED.set(False)
     base = getattr(shared, "timeout", None)
     read = base.read if isinstance(base, httpx.Timeout) else base
     silence = float(read) if isinstance(read, (int, float)) and not isinstance(read, bool) and read > 0 else wall
@@ -1243,6 +1279,7 @@ def door_create(shared: Any, **request: Any) -> Any:
         finally:
             timer.cancel()
     _TURN_BOUND_CALL.set(True)                      # the TURN's bound ended it: the turn's timeout, as unstreamed
+    _CALL_CAP_FIRED.set(capped)                     # ... or the per-call deadline, short of the turn's
     raise _turn_cut_error(cause)
 
 
@@ -3717,18 +3754,22 @@ def one_sided_ask(message: Any) -> bool:
 
 def _abs_of_a_distance(node: Any) -> bool:
     """Is there an abs() in this tree of a distance between a price series and a computed line (an average, a band)?
-    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one."""
-    def walk(n: Any):
+    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one. ⛔⛔ (2026-12-12, canary state_machine-007: 3 of 3
+    hits in four arms were false) Nor is abs(state): a running value (`accum`) HOLDS a state built from a distance, it
+    is not one, so abs(trend) < 1 ("neutral") is never read through to the price inside it."""
+    def walk(n: Any, into_state: bool = True):
         if isinstance(n, Mapping):
             yield n
+            if not into_state and n.get("type") == "call" and n.get("name") == "accum":
+                return
             for v in n.values():
-                yield from walk(v)
+                yield from walk(v, into_state)
         elif isinstance(n, list):
             for v in n:
-                yield from walk(v)
+                yield from walk(v, into_state)
     for n in walk(node):
         if n.get("type") == "call" and n.get("name") == "abs":
-            inner = list(walk(n.get("args") or []))
+            inner = list(walk(n.get("args") or [], into_state=False))
             has_price = any(x.get("type") == "series" for x in inner)
             has_line = any(x.get("type") == "call" and x.get("name") not in ("abs", "nz") for x in inner)
             if has_price and has_line:
@@ -6536,9 +6577,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
 
 def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any,
                         working: Any = None) -> List[str]:
-    """The factual line of a CLEAN run (counts and dates from the run, never the model), or nothing."""
+    """The factual line of a CLEAN run (counts and dates from the run, never the model), the plain sentence that the check
+    was meant to run and did not finish (`door_self_verify.SELF_CHECK_UNFINISHED_LINE`), or nothing."""
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
-    line = door_self_verify.line_for(verdict) if verdict.ok else None
+    line = door_self_verify.line_for(verdict) if verdict.ok or door_self_verify.unfinished(verdict) else None
     return [line] if line else []
 
 
@@ -14893,7 +14935,8 @@ def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, marke
     if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
         spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
     else:
-        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL,
+        from api.services import door_call_shape
+        spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL),
                                   in_tokens, out_tokens,
                                   cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
         dc._record_spend(user_id, market_date, spent)
@@ -17234,13 +17277,27 @@ def _bench_output_words(view: Any) -> set:
 
 
 def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
-    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's?"""
+    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's, or
+    one of its lines or settings more fully than any line of the bench?
+
+    ⭐⭐ (2026-12-12) "make the histogram slope line orange", for a slope drawn beside a MACD: "histogram" is also a line of
+    the bench, and "slope" may still be in the bench's NAME, so the words reached the formula, which has no such line.
+    The title the words say most of is the one meant; a tie stays with the bench."""
     if not isinstance(message, str):
         return False
     said = _vocab_words(message)
     names, _words = _script_vocabulary(prior)
     bench = _bench_output_words(view)
-    return bool((said & names) - bench) and not (said & bench)
+    if (said & names) - bench and not (said & bench):
+        return True
+    _titles, captions = _script_strings(str(prior.get("source") or ""))
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    lines = [o.get("label") for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping) and not o.get("role")]
+
+    def most(labels: List[Any]) -> int:
+        plain = [x.get("untrusted_text") if isinstance(x, Mapping) else x for x in labels]
+        return max((len(said & {w for w in _vocab_words(str(x or "")) if w not in _NAME_STOP}) for x in plain), default=0)
+    return most(captions) > most(lines)
 
 
 def _picture_compare(picture: Any, built: Any, chart: Any, **kw: Any) -> Any:
