@@ -48,7 +48,7 @@ import { stampSemantics } from '../engine/definitionSemantics'
 import { memberError, memberSaveError, conversationEditability, memberRefusal, chartRefusalWords } from './authoring/memberWords'
 import { logStudioAction, definitionKinds, clientFailureOf } from './authoring/studioTelemetry'
 import { outputNamer } from './authoring/readback'
-import { nameFromAssistant, settingTurn, typedUndoTurn, presetTurn } from './authoring/authoringSession'
+import { nameFromAssistant, undoneSentence, settingTurn, typedUndoTurn, presetTurn } from './authoring/authoringSession'
 import { settingsOf } from './authoring/derivedSettings'
 import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
@@ -601,7 +601,7 @@ export default function ConverseBox({
     const next = undo(cur)
     commit(next)
     setPartial(null)
-    say({ role: 'uct', kind: 'undo', lines: ['Undid the last change.', ...readback(next.working, next, gateCtx).lines] })
+    say({ role: 'uct', kind: 'undo', lines: [next.working ? undoneSentence('Undid the last change', cur, next, gateCtx) : 'Undid the last change. The chart preview is cleared.'] })
   }, [commit, say, gateCtx])
 
   // ⭐ SETTINGS (2026-11-17) — the tunable numbers of the indicator this conversation built, derived
