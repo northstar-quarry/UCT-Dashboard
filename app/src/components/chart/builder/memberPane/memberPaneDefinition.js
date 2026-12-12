@@ -1942,7 +1942,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // ⛔ A SETTING NEVER COSTS A SCRIPT ITS FORMULAS: a record the install door refuses, or that alone would take the document past
   // the store's cap, is left out, not the document.
   const recorded = (doc) => {
-    const declared = projectMemberDocument(doc).inputs
+    // ⛔ read off the formula half alone: what it records never depends on a run half being there
+    const declared = projectMemberDocument(withoutRunHalf(doc)).inputs
     const manifest = (doc.compute && doc.compute.paramManifest) || {}
     const scriptInputs = foldedInputsOf(source, runtimeInputSpecsOf(source), declared, manifest)
     if (!scriptInputs.length) return doc

@@ -36,7 +36,8 @@ export function withScriptLock(def, readable) {
 export function withScriptInputs(def) {
   const have = new Set(((def && def.inputs) || []).map((i) => i && i.key))
   const locked = !!(def && def.meta && def.meta.scriptInputsLocked)
-  const add = entriesOf(def).filter((s) => !have.has(s.key)).map((s) => ({ ...s, fromSource: s.key,
+  // (a run half declares the inputs its drawings read by their bare names: never a second time here)
+  const add = entriesOf(def).filter((s) => !have.has(s.key) && !have.has(s.name)).map((s) => ({ ...s, fromSource: s.key,
     ...(locked ? { locked: OWNER_ONLY } : {}) }))
   if (!add.length) return def
   return { ...def, inputs: inScriptOrder([...(Array.isArray(def.inputs) ? def.inputs : []), ...add], def.meta.scriptInputOrder) }
@@ -47,8 +48,9 @@ export function withScriptInputs(def) {
 function inScriptOrder(inputs, order) {
   if (!Array.isArray(order) || !order.length) return inputs
   const at = new Map(order.map((k, i) => [k, i]))
-  const own = inputs.filter((i) => i && at.has(i.key)).sort((a, b) => at.get(a.key) - at.get(b.key))
-  return [...inputs.filter((i) => !(i && at.has(i.key))), ...own]
+  const place = (i) => (i ? at.get(i.key) ?? at.get(`${KEY}${i.key}`) : undefined)       // (a run half's input: the bare name)
+  const own = inputs.filter((i) => place(i) !== undefined).sort((a, b) => place(a) - place(b))
+  return [...inputs.filter((i) => place(i) === undefined), ...own]
 }
 
 /** The keys of a document's settings in the order the script declares them: a name the document keys by itself, by a folded length's
