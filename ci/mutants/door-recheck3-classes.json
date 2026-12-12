@@ -24,8 +24,8 @@
    "id": "RC3-3",
    "mutant": "T165: the one retry is never made",
    "file": "api/services/definition_conversation.py",
-   "from": "        if not dc.transport_retryable(exc) or not another_call_fits() or (",
-   "to": "        if True or not another_call_fits() or (",
+   "from": "        if not dc.transport_retryable(exc) or not another_call_fits(\"formula\") or (",
+   "to": "        if True or not another_call_fits(\"formula\") or (",
    "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T165_a_call_that_failed_before\"",
    "expectRed": "connect-refused"
   },
@@ -33,7 +33,7 @@
    "id": "RC3-4",
    "mutant": "T165: a retry is made with no room left in the turn",
    "file": "api/services/definition_conversation.py",
-   "from": "        if not dc.transport_retryable(exc) or not another_call_fits() or (",
+   "from": "        if not dc.transport_retryable(exc) or not another_call_fits(\"formula\") or (",
    "to": "        if not dc.transport_retryable(exc) or (",
    "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T165_ONE_retry\"",
    "expectRed": "test_RECHECK3_T165_ONE_retry"
@@ -60,7 +60,7 @@
    "id": "RC3-7",
    "mutant": "T199: a repair is started whatever is left of the turn",
    "file": "api/services/definition_conversation.py",
-   "from": "        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)\n",
+   "from": "        final = attempts >= MAX_MODEL_CALLS or not another_call_fits(\"formula_repair\")      # (a replay is always the last call's)\n",
    "to": "        final = attempts >= MAX_MODEL_CALLS\n",
    "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_no_room\"",
    "expectRed": "no_room_for_a_repair_answers"

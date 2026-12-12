@@ -52,7 +52,7 @@ MID = [{"op": "set_output_tree", "output": "value", "tree": _deep(4)}]
 
 
 def test_a_reemitted_small_edit_is_repaired(conv, model, monkeypatch):
-    monkeypatch.setattr(conv, "soft_repair_fits", lambda *_a: True)
+    monkeypatch.setattr(conv, "soft_repair_fits", lambda *_: True)
     monkeypatch.setattr(conv, "REEMIT_OPS_CHARS", 100)
     client = model([emits(env(1, MID)), emits(env(1, SMALL))])
     r = conv.converse("make the line thicker", user_id="u1", view=_view())
@@ -61,7 +61,7 @@ def test_a_reemitted_small_edit_is_repaired(conv, model, monkeypatch):
 
 
 def test_no_room_accepts_the_patch_as_it_is(conv, model, monkeypatch):
-    monkeypatch.setattr(conv, "soft_repair_fits", lambda *_a: False)
+    monkeypatch.setattr(conv, "soft_repair_fits", lambda *_: False)
     monkeypatch.setattr(conv, "REEMIT_OPS_CHARS", 100)
     client = model([emits(env(1, MID)), emits(env(1, SMALL))])
     r = conv.converse("make the line thicker", user_id="u1", view=_view())

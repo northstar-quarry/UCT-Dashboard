@@ -35,7 +35,7 @@ def arm(monkeypatch, js_ok=True):
 
     monkeypatch.setattr(sjs, "js_turn", js_turn)
     monkeypatch.setattr(dc, "second_indicator_script", pine)
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True, raising=False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True, raising=False)
     return seen
 
 

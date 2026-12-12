@@ -86,7 +86,7 @@ def test_CONTROL_an_unnamed_build_the_chart_withholds_still_goes_to_javascript(c
 
 
 def test_CONTROL_no_room_no_repair(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_: False)
     client = model([pine_declines()])
     r = conv.converse(NAMED, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert tools_called(client) == [sc.TOOL_NAME] and r["ok"] is False and r["gate"] == sc.DECLINED_GATE

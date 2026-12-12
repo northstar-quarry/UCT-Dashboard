@@ -286,7 +286,7 @@ def test_THE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_verified(
 @quickjs
 def test_THE_TURN_without_room_it_ships_with_the_honest_line(model, monkeypatch):
     from api.services import definition_conversation as dconv
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_: False)
     model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
     r = _turn()
     assert r["ok"] and len(model["messages"]) == 1

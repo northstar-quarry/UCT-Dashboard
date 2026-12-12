@@ -4,10 +4,10 @@
  "mutants": [
   {
    "id": "RR-1",
-   "mutant": "a repair is expected to take 1.5 x a long first call again",
+   "mutant": "a repair must leave its 75th percentile even when nothing is built",
    "file": "api/services/definition_conversation.py",
-   "from": "    expected = max(EXPECTED_SECOND_CALL_MIN_S, min(REPAIR_EXPECTED_MAX_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get()))",
-   "to": "    expected = max(EXPECTED_SECOND_CALL_MIN_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get())",
+   "from": "    return row[1 if (kept_build.held() if held is None else held) else 0]",
+   "to": "    return row[1]",
    "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_repair_is_expected_to_take_at_most_its_measured_length\"",
    "expectRed": "test_a_repair_is_expected_to_take_at_most_its_measured_length"
   },
@@ -24,8 +24,8 @@
    "id": "RR-3",
    "mutant": "the JavaScript lane keeps the long rule for a refused program",
    "file": "api/services/script_js_conversation.py",
-   "from": "            if not dconv.refused_repair_fits():",
-   "to": "            if not dconv.another_call_fits():",
+   "from": "            if not dconv.refused_repair_fits(\"js_repair\"):",
+   "to": "            if not dconv.call_fits(\"js\", \"js\"):",
    "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no\"",
    "expectRed": "test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no"
   }

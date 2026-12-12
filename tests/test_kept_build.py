@@ -150,7 +150,7 @@ def test_a_program_sent_back_for_its_reply_ships_when_that_call_fails(conv, clea
 
 def test_a_turn_past_its_ceiling_answers_with_the_program_it_had(conv, clean_env, model, lane, monkeypatch):
     monkeypatch.setattr(dc, "TURN_CEILING_S", 6.0)
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True)
     late = threading.Event()
 
     def slow():
@@ -245,7 +245,7 @@ def _review(monkeypatch, box, scores, first_run=RAN):
     """`picture_review` with a repair that builds; ``scores`` are the comparer's, one per build. Returns its answer and
     what a turn cut DURING the second compare would have been answered with."""
     from api.services import picture_compare as pc
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True)
     monkeypatch.setattr(pc, "recheck_enabled", lambda: True)
     program = lambda n: {"ok": True, "turn": "js", "script": {"source": n, "name": n}, "reply": n, "parts": []}   # noqa: E731
     first, during, left = program("first"), [], list(scores)
@@ -289,7 +289,7 @@ def test_a_turn_cut_while_the_second_indicator_is_written_says_how_to_add_it(mon
     change = {"ok": True, "disposition": "change", "turn": "patch", "reply": "A 50 SMA.", "envelope": {"reply": "A 50 SMA."}}
     kb.hold(lambda: change, "formula", RAN)
     monkeypatch.setattr(dc, "second_indicator_ask", lambda r: "a 14 RSI")
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_: True)
     cut = []
     monkeypatch.setattr(dc, "second_indicator_script", lambda *a, **k: (cut.append(box["kept"][0]), {"ok": False})[1])
     dc.with_second_indicator(change, script_open=True)

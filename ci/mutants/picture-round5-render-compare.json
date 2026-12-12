@@ -38,7 +38,7 @@
    "id": "P5",
    "mutant": "the compare is made when its repair would not fit the turn",
    "file": "api/services/definition_conversation.py",
-   "from": "        diff = (compare(result) if callable(compare) and not agreed and not stopped and another_call_fits()",
+   "from": "        diff = (compare(result) if callable(compare) and not agreed and not stopped and another_call_fits(\"compare\", lane + \"_repair\")",
    "to": "        diff = (compare(result) if callable(compare) and not agreed and not stopped",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_no_compare_is_made_when_its_repair_would_not_fit"
   },

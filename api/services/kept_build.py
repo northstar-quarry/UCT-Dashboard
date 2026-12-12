@@ -50,6 +50,12 @@ def enabled() -> bool:
     return os.environ.get(SWITCH, "").strip() != "0"
 
 
+def held() -> bool:
+    """Has this turn a finished build in hand: what the member gets if every later call fails?"""
+    box = _BOX.get()
+    return box is not None and not box.get("closed") and box.get("kept") is not None and enabled()
+
+
 def hold(make: Callable[[], Any], lane: str, checked: Any) -> None:
     """Hold the whole answer ``make()`` returns: the one the lane would ship with no further call. ``checked`` is the
     build's own check on the chart's bars (`door_self_verify.Verdict`)."""

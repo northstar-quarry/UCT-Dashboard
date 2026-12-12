@@ -135,7 +135,7 @@ EMA_ONLY = '//@version=5\nindicator("EMA 20", overlay=true)\nplot(ta.ema(close, 
 
 
 def test_A_a_hint_repair_that_would_run_the_turn_long_is_not_started(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(dc, "soft_repair_fits", lambda last_call_s: False)
+    monkeypatch.setattr(dc, "soft_repair_fits", lambda *_: False)
     client = model([ew.writes(EMA_WITH_QQQ, reply="The 20 EMA.", name="EMA 20"),
                     ew.writes(EMA_ONLY, reply="The 20 EMA.", name="EMA 20")])
     r = ew.ask(conv, "write a pine script that plots the 20 EMA")
@@ -149,12 +149,11 @@ def test_A_CONTROL_with_room_the_unasked_read_is_still_repaired(conv, clean_env,
     assert len(client.calls) == 2 and r["script"]["pine"] == EMA_ONLY
 
 
-def test_A_the_budget_is_the_turn_so_far_plus_one_more_call_like_the_last(monkeypatch):
+@pytest.mark.parametrize("into, fits", [(5.0, True), (29.0, True), (31.0, False)])
+def test_A_the_budget_is_the_turn_so_far_plus_a_repair_of_its_measured_length(into, fits):
     import time
-    started = time.monotonic() - 5.0                   # 5 s into a bounded turn
-    token = dc._TURN_DEADLINE.set(started + dc.TURN_CEILING_S)
+    token = dc._TURN_DEADLINE.set(time.monotonic() - into + dc.TURN_CEILING_S)
     try:
-        assert dc.soft_repair_fits(30.0) is True        # ~35 s: inside 45
-        assert dc.soft_repair_fits(42.0) is False       # ~47 s: past it
+        assert dc.soft_repair_fits("js_repair") is fits      # 15 s at the median, inside 45
     finally:
         dc._TURN_DEADLINE.reset(token)

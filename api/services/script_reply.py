@@ -110,10 +110,10 @@ def with_notes(said: str, src: Any) -> str:
 
 # -- the reply-only call ------------------------------------------------------------------------------------------------
 def call_fits(last_call_s: Any) -> bool:
-    """Room for the reply call: the hint rule (`soft_repair_fits`) or the schema-repair rule (`schema_repair_fits`)."""
+    """Room for the reply call: the hint rule (`soft_repair_fits`) or the repair rule (`schema_repair_fits`)."""
     try:
         from api.services import definition_conversation as dconv
-        return bool(dconv.soft_repair_fits(last_call_s) or dconv.schema_repair_fits())
+        return bool(dconv.soft_repair_fits() or dconv.schema_repair_fits())
     except Exception:                              # noqa: BLE001
         return False
 

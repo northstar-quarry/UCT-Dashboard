@@ -24,25 +24,25 @@
    "id": "TB-3",
    "mutant": "the turn's own timeout is taken for the box's cut",
    "file": "api/services/definition_conversation.py",
-   "from": "    boxed_out = box is not None and out_of_time(result) and _CALL_CAP_FIRED.get()",
-   "to": "    boxed_out = box is not None and out_of_time(result)",
+   "from": "    boxed_out = box is not None and not result.get(\"ok\") and _CALL_CAP_FIRED.get()",
+   "to": "    boxed_out = box is not None and not result.get(\"ok\")",
    "rail": "python -m pytest tests/test_door_formula_time_box.py -q -p no:cacheprovider -k \"test_a_turns_own_timeout_is_not_handed_on\"",
    "expectRed": "test_a_turns_own_timeout_is_not_handed_on"
   },
   {
    "id": "TB-4",
-   "mutant": "the repair call is boxed too",
+   "mutant": "a later formula call is boxed although a build is in hand",
    "file": "api/services/definition_conversation.py",
-   "from": "        _FORMULA_BOX.set(None)",
-   "to": "        pass",
-   "rail": "python -m pytest tests/test_door_formula_time_box.py -q -p no:cacheprovider -k \"test_only_the_first_call_is_boxed_and_the_next_turn_starts_clean\"",
-   "expectRed": "test_only_the_first_call_is_boxed_and_the_next_turn_starts_clean"
+   "from": "        box = None if kept_build.held() else formula_box_s()",
+   "to": "        box = formula_box_s()",
+   "rail": "python -m pytest tests/test_door_formula_time_box.py -q -p no:cacheprovider -k \"test_a_later_formula_call_is_boxed_while_nothing_is_built\"",
+   "expectRed": "test_a_later_formula_call_is_boxed_while_nothing_is_built"
   },
   {
    "id": "TB-5",
    "mutant": "a box that leaves a script no room",
    "file": "api/services/definition_conversation.py",
-   "from": "    return box if left - box - TURN_MARGIN_S >= BOXED_SCRIPT_MIN_S else None",
+   "from": "    return box if box >= FORMULA_BOX_MIN_S else None",
    "to": "    return box",
    "rail": "python -m pytest tests/test_door_formula_time_box.py -q -p no:cacheprovider -k \"test_no_box_when_too_little_is_left_for_a_script\"",
    "expectRed": "test_no_box_when_too_little_is_left_for_a_script"
@@ -60,8 +60,8 @@
    "id": "TB-7",
    "mutant": "the box without the repair rule: a refused program is not repaired after the cut",
    "file": "api/services/script_js_conversation.py",
-   "from": "            if not dconv.refused_repair_fits():",
-   "to": "            if not dconv.another_call_fits():",
+   "from": "            if not dconv.refused_repair_fits(\"js_repair\"):",
+   "to": "            if False or not dconv.call_fits(\"js\", \"js\"):",
    "rail": "python -m pytest tests/test_door_formula_time_box.py -q -p no:cacheprovider -k \"test_THE_BOX_NEEDS_THE_REPAIR_RULE\"",
    "expectRed": "test_THE_BOX_NEEDS_THE_REPAIR_RULE"
   }
