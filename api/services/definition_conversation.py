@@ -15863,6 +15863,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           picture=picture)),
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
+            result = move_takes_the_line(result, message, view, script)
             result = move_keeps_the_bench(result, message, view)
             if unread is not None:
                 from api.services import picture_parts as _pp_unread
@@ -17170,6 +17171,46 @@ def as_companion(answer: Dict[str, Any]) -> Dict[str, Any]:
 #: said when a move's script is kept beside the bench instead of replacing it (`move_keeps_the_bench`)
 MOVE_BESIDE_LINE = ("Your indicator is kept as it was: the line you moved is drawn in a pane of its own beside it, "
                     "and nothing was removed.")
+
+
+#: said when the line a new indicator redraws was taken out of the built one in the same answer
+MOVE_TAKEN_LINE = ("I took \"{label}\" out of {of} and drew it as an indicator of its own, on its own scale. Say \"undo\" "
+                   "to put it back.")
+#: ...and when it could not be, or the member asked for a second copy
+DRAWN_TWICE_LINE = "\"{label}\" is still drawn in {of} too. To take it out there, ask: remove {label}."
+_A_SECOND_COPY = re.compile(r"\b(?:also|too|as\s+well|copy|duplicate|both|keep|second)\b", re.I)
+
+
+def move_takes_the_line(result: Any, message: Any, view: Any, script: Any = None) -> Any:
+    """⭐⭐ (2026-12-12, canary A2m multi_part-008) A LINE THAT GETS A PANE OF ITS OWN LEAVES THE ONE IT WAS IN. A formula
+    draws in one place, so "put the slope on its own scale" is written as a new indicator, and the line stayed in the old
+    one as well, unsaid. When the new script draws a line the built formula already draws, and only that
+    (`edit_scope.line_drawn_twice`), the answer is BOTH: the patch that takes it out, and the new indicator beside it
+    (`second_indicator`, which the window draws after applying the change; its Undo puts the line back). Where it cannot
+    be taken out cleanly, or the words ask for a copy, the reply says it is drawn twice. Never raises."""
+    try:
+        made = result.get("script") if isinstance(result, Mapping) and result.get("ok") else None
+        lane = {"js": "js", "script": "pine"}.get(str((result or {}).get("turn")))
+        if not isinstance(made, Mapping) or lane is None or _view_is_empty(view):
+            return result
+        if isinstance(script, Mapping) and script.get("source"):
+            return result                               # an edit of the script beside it, not a new line
+        from api.services import edit_scope, script_conversation as sc
+        twice = edit_scope.line_drawn_twice(view, made.get("source") if lane == "js" else made.get("pine"), lane)
+        revision = view.get("revision")
+        if twice is None:
+            return result
+        if not twice["removable"] or not isinstance(revision, int) or _A_SECOND_COPY.search(str(message or "")):
+            return {**result, "reply": sc.said_with_line(result.get("reply"), DRAWN_TWICE_LINE.format(**twice))}
+        said = MOVE_TAKEN_LINE.format(**twice)
+        beside = as_companion({k: result[k] for k in ("ok", "disposition", "turn", "reply", "script", "envelope") if k in result})
+        return {**{k: v for k, v in result.items() if k not in ("script", "verified")}, "disposition": "change",
+                "turn": "patch", "reply": said, "second_indicator": beside,
+                "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "disposition": "change", "reply": said,
+                             "ops": [{"op": "remove_output", "output": twice["key"]}]}}
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the moved-line check failed")
+        return result
 
 
 def move_keeps_the_bench(result: Any, message: Any, view: Any) -> Any:

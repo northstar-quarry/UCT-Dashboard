@@ -467,6 +467,53 @@ def _num(v: Any) -> Any:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
 
 
+def _label_of(output: Mapping[str, Any]) -> str:
+    label = output.get("label")
+    return str((label.get("untrusted_text") if isinstance(label, Mapping) else label) or output.get("key") or "")
+
+
+def _hex(text: Any) -> Optional[str]:
+    m = re.search(r"#[0-9a-fA-F]{6}", str(text or ""))
+    return m.group(0).lower() if m else None
+
+
+def line_drawn_twice(view: Any, source: Any, lane: str) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-12, canary A2m multi_part-008, both reps: "put the slope on its own scale" drew the slope as a new
+    indicator of its own and left the old one where it was) THE SAME LINE IN TWO INDICATORS: the built formula's output
+    that a NEW script draws again as its only line, as ``{"key", "label", "of", "removable"}``, or None. The same line is
+    the same label, or the same colour with two words of the label in common. ``removable``: the formula keeps another
+    line, and nothing else it draws hangs on this one. Read off the two builds; never raises."""
+    try:
+        d = view.get("definition") if isinstance(view, Mapping) else None
+        outputs = [o for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping)]
+        seen = [o for o in outputs if not o.get("role") and (o.get("presentation") or {}).get("hidden") is not True]
+        level = re.compile(r"\btype : ['\"]h(?:line)?['\"]|^hline \(")
+        drawn = [(n, p) for n, p in parts_of(source, lane).items() if p["role"] == "drawn" and not level.search(p["text"])]
+        if len(drawn) != 1 or not seen:
+            return None
+        name, part = drawn[0]
+        label = re.search(r"\blabel : ([\"'`])(.*?)\1", part["text"])
+        new = _plain(label.group(2) if label else name)
+        for o in seen:
+            old = _plain(_label_of(o))
+            same = old == new or (_hex((o.get("presentation") or {}).get("color")) == _hex(part["text"]) is not None
+                                  and len(set(old.split()) & set(new.split())) >= 2)
+            if same:
+                key = o.get("key")
+                hangs = any((x.get("presentation") or {}).get("fill", {}).get("with") == key or x.get("of") == key
+                            for x in outputs)
+                return {"key": key, "label": _label_of(o), "of": _name_of(d), "removable": bool(
+                    len(seen) > 1 and not hangs and o.get("primary") is not True)}
+        return None
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def _name_of(d: Mapping[str, Any]) -> str:
+    name = d.get("name")
+    return str((name.get("untrusted_text") if isinstance(name, Mapping) else name) or "your indicator")
+
+
 # ------------------------------------------------------------------------------------------- declared against found
 def _plain(text: Any) -> str:
     return re.sub(r"[^a-z0-9%$.]+", " ", str(text or "").lower()).strip()

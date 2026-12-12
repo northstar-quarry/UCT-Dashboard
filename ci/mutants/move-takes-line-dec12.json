@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A line that gets a pane of its own leaves the indicator it was in (2026-12-12, canary A2m multi_part-008): one answer takes it out of the built formula and draws it beside it, or says it is drawn twice.",
+ "mutants": [
+  {
+   "id": "MV-1",
+   "mutant": "the door never takes the moved line out",
+   "file": "api/services/definition_conversation.py",
+   "from": "            result = move_takes_the_line(result, message, view, script)",
+   "to": "            result = result",
+   "rail": "python -m pytest tests/test_move_takes_line_dec12.py -q -p no:cacheprovider -k \"answer_carries_both\"",
+   "expectRed": "test_at_the_door_the_answer_carries_both"
+  },
+  {
+   "id": "MV-2",
+   "mutant": "the colour alone makes it the same line",
+   "file": "api/services/edit_scope.py",
+   "from": "len(set(old.split()) & set(new.split())) >= 2)",
+   "to": "True)",
+   "rail": "python -m pytest tests/test_move_takes_line_dec12.py -q -p no:cacheprovider -k \"same_line_alone\"",
+   "expectRed": "test_CONTROL_anything_but_the_same_line_alone_is_as_it_came"
+  },
+  {
+   "id": "MV-3",
+   "mutant": "a line the rest hangs on is taken out",
+   "file": "api/services/edit_scope.py",
+   "from": "len(seen) > 1 and not hangs and o.get(\"primary\") is not True)",
+   "to": "True)",
+   "rail": "python -m pytest tests/test_move_takes_line_dec12.py -q -p no:cacheprovider -k \"drawn_twice\"",
+   "expectRed": "test_where_it_cannot_leave_cleanly_the_reply_says_it_is_drawn_twice"
+  },
+  {
+   "id": "MV-4",
+   "mutant": "a script that draws more than the line takes it out too",
+   "file": "api/services/edit_scope.py",
+   "from": "        if len(drawn) != 1 or not seen:",
+   "to": "        if not drawn or not seen:",
+   "rail": "python -m pytest tests/test_move_takes_line_dec12.py -q -p no:cacheprovider -k \"same_line_alone\"",
+   "expectRed": "test_CONTROL_anything_but_the_same_line_alone_is_as_it_came"
+  },
+  {
+   "id": "MV-5",
+   "mutant": "a copy the member asked for is read as a move",
+   "file": "api/services/definition_conversation.py",
+   "from": " or _A_SECOND_COPY.search(str(message or \"\")):",
+   "to": ":",
+   "rail": "python -m pytest tests/test_move_takes_line_dec12.py -q -p no:cacheprovider -k \"drawn_twice\"",
+   "expectRed": "test_where_it_cannot_leave_cleanly_the_reply_says_it_is_drawn_twice"
+  }
+ ]
+}
