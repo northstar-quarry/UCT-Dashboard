@@ -58,10 +58,30 @@ def test_CONTROL_an_unnamed_decline_goes_to_javascript_with_no_repair(conv, clea
     assert r["turn"] == "js"
 
 
-def test_CONTROL_a_second_decline_is_handed_on_as_before(conv, clean_env, model, lane):
+def test_THE_CASE_a_second_named_decline_stands_with_the_javascript_build_offered(conv, clean_env, model, lane):
     client = model([pine_declines(), pine_declines(), js_writes()])
     r = conv.converse(NAMED, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
-    assert tools_called(client) == [sc.TOOL_NAME, sc.TOOL_NAME, sjs.TOOL_NAME]
+    assert tools_called(client) == [sc.TOOL_NAME, sc.TOOL_NAME]          # never swapped to JavaScript silently
+    assert r["ok"] is False and r["gate"] == sc.DECLINED_GATE and dc.NAMED_LANE_OFFER in r["reason"]
+
+
+def test_THE_CASE_a_named_pine_build_the_chart_withholds_stays_pine(conv, clean_env, model, lane, monkeypatch):
+    from api.services import door_self_verify
+    monkeypatch.setattr(door_self_verify, "pine_cannot_draw", lambda tags: True)
+    client = model([pine_writes(), js_writes()])
+    r = conv.converse("Pine: use arrays to keep the last 20 pivot highs", user_id="u1", view=empty_view(0), chart=AAPL,
+                      admin=True, accepts=ACCEPTS_JS)
+    assert sjs.TOOL_NAME not in tools_called(client)
+    assert r["ok"] is True and r["turn"] == "script" and dc.NAMED_LANE_OFFER in r["reply"]
+
+
+def test_CONTROL_an_unnamed_build_the_chart_withholds_still_goes_to_javascript(conv, clean_env, model, lane,
+                                                                              monkeypatch):
+    from api.services import door_self_verify
+    monkeypatch.setattr(door_self_verify, "pine_cannot_draw", lambda tags: True)
+    client = model([pine_writes(), js_writes()])
+    r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
+    assert tools_called(client) == [sc.TOOL_NAME, sjs.TOOL_NAME]
     assert r["turn"] == "js"
 
 
