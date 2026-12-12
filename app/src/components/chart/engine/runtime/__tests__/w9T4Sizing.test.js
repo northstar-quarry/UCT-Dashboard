@@ -278,10 +278,13 @@ describe('W9-T4 what the sizing hypothesis does not reach refuses by name (Q-S1a
     expect(r.err.message).toMatch(/Q-S1a/)
     return r.err
   }
-  it('a percent order placed while a trade is open', () => {
-    const e = stop('//@version=5\nstrategy("t", pyramiding = 2, default_qty_type = strategy.percent_of_equity, default_qty_value = 10)\n'
-      + 'if bar_index == 3 or bar_index == 6\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n')
-    expect(e.message).toMatch(/available equity/)
+  it('a percent stop-limit entry placed while a trade is open (a market one is witnessed: [B-QTY-OPEN])', () => {
+    const src = (args) => '//@version=5\nstrategy("t", pyramiding = 2, default_qty_type = strategy.percent_of_equity, default_qty_value = 10)\n'
+      + `if bar_index == 3 or bar_index == 6\n    strategy.entry("L", strategy.long${args})\nplot(strategy.position_size)\n`
+    stop(src(', stop = bar_index == 6 ? close + 1 : na, limit = bar_index == 6 ? close + 0.5 : na'))
+    const r = attempt(src(''))
+    expect(r.err).toBeUndefined()
+    expect(r.res.broker.record.rulesUsed).toContain('B-QTY-OPEN')
   })
   it('a limit entry with a cash default', () => {
     const e = stop('//@version=5\nstrategy("t", default_qty_type = strategy.cash, default_qty_value = 10000)\n'
@@ -415,7 +418,7 @@ describe('W9-T4 pin before serve (D1): nothing T4 adds serves without its pin', 
   it('the D7 scorecard is unchanged by T4: 0 of every named rule, derived', () => {
     expect(BROKER_RULE_IDS).toContain('B-QTY')
     expect(strategyScorecardWording()).not.toBe(strategyScorecardWording({ ledger: { rules: {} } }))
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^53 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^74 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })
 

@@ -70,10 +70,10 @@
   },
   {
    "id": "R6",
-   "mutant": "a limit entry beyond the market at an off-grid open is rounded too",
+   "mutant": "a limit entry beyond the market at an off-grid open is filled without asking its own rule",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "if (m.immediate && m.type !== 'stop') unwitnessed(",
-   "to": "if (false) unwitnessed(",
+   "from": "{ if (m.type === 'limit') limitEntry(); else unwitnessed(",
+   "to": "{ if (m.type === 'limit') {} else unwitnessed(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9ValueReadbacks.test.js"
   },
   {
@@ -280,8 +280,8 @@
    "id": "D8",
    "mutant": "D11: unpaired plots no longer break the proof of the prefix",
    "file": "tools/vendor_harness/compare.mjs",
-   "from": "const valuesExact = valuesOk && compareValueSeries(values.series, before).verdict",
-   "to": "const valuesExact = !valuesOk || compareValueSeries(values.series, before).verdict",
+   "from": "const valuesExact = valuesOk && compareValueSeries(values.series, before, tick).verdict",
+   "to": "const valuesExact = !valuesOk || compareValueSeries(values.series, before, tick).verdict",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrade.test.js"
   },
   {
@@ -304,7 +304,7 @@
    "id": "G1",
    "mutant": "step 7 compares nothing (a differing value is equal)",
    "file": "tools/vendor_harness/compare.mjs",
-   "from": "if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, VALUE_TOL)) {",
+   "from": "if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, tol)) {",
    "to": "if (!our.has(p.time)) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrade.test.js"
   },
@@ -328,8 +328,8 @@
    "id": "G4",
    "mutant": "step 7 ignores the graded range (method b compares every bar)",
    "file": "tools/vendor_harness/compare.mjs",
-   "from": "const v = compareValueSeries(valuesNow.series, graded || span)",
-   "to": "const v = compareValueSeries(valuesNow.series, undefined)",
+   "from": "const v = compareValueSeries(valuesNow.series, graded || span, tick)",
+   "to": "const v = compareValueSeries(valuesNow.series, undefined, tick)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrade.test.js"
   },
   {

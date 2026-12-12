@@ -36,10 +36,13 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
   it('ONE AUTHORITY: brokerPins.resolved.json is the resolution of brokerPins.json (2)', () => {
     expect(PINS_SRC.rules).toEqual(RESOLVED.rules)
     expect(Object.keys(RESOLVED.rules).sort()).toEqual([
-      'B-CANCEL', 'B-CLOSE', 'B-COMM-CONTRACT', 'B-COMM-ORDER', 'B-COMM-PCT', 'B-DEFAULTS', 'B-DIR', 'B-ENTRY-ORDER', 'B-EXEC', 'B-EXIT-BIND',
-      'B-EXIT-GAP-ORDER', 'B-EXIT-LIFE', 'B-EXIT-NA', 'B-EXIT-QTY', 'B-EXIT-QTY-BASE', 'B-FIFO', 'B-FILL', 'B-FUNDS', 'B-FUNDS-REVERSE', 'B-FUNDS-SHORT', 'B-GAP', 'B-MARGIN', 'B-MARGIN-CALL',
-      'B-MARGIN-CALL-ALL', 'B-MARGIN-ZERO', 'B-MARKET', 'B-OCA', 'B-ORDER', 'B-PATH', 'B-PYR', 'B-QTY', 'B-QTY-REVERSE', 'B-QTY-REVERSE-M0',
-      'B-REVERSE', 'B-RISK-ALLOW', 'B-RISK-DDOWN', 'B-ROUND', 'B-ROUND-LEVEL', 'B-ROUND-TRAIL', 'B-SIG', 'B-SLIPPAGE', 'B-START-DEEP', 'B-TICK-HIST', 'B-TRAIL', 'B-TRAIL-PLACED',
+      'B-CANCEL', 'B-CLOSE', 'B-CLOSE-ENTER', 'B-COMM-CONTRACT', 'B-COMM-ORDER', 'B-COMM-PCT', 'B-DEFAULTS', 'B-DIR', 'B-ENTRY-ORDER', 'B-EXEC',
+      'B-EXIT-BIND', 'B-EXIT-GAP-ORDER', 'B-EXIT-LEVELS', 'B-EXIT-LIFE', 'B-EXIT-NA', 'B-EXIT-QTY', 'B-EXIT-QTY-BASE', 'B-FIFO', 'B-FILL', 'B-FUNDS',
+      'B-FUNDS-REVERSE', 'B-FUNDS-SHORT', 'B-GAP', 'B-IMMEDIATE', 'B-IMMEDIATE-MISS', 'B-LEVEL-TICK', 'B-MARGIN', 'B-MARGIN-CALL',
+      'B-MARGIN-CALL-ALL', 'B-MARGIN-ZERO', 'B-MARKET', 'B-MODIFY', 'B-OCA', 'B-ORDER', 'B-PAST-AT-ENTRY', 'B-PATH', 'B-POC', 'B-POC-COST',
+      'B-POC-PYR', 'B-PYR', 'B-QTY', 'B-QTY-COMM', 'B-QTY-LEVEL', 'B-QTY-OPEN', 'B-QTY-REVERSE', 'B-QTY-REVERSE-M0', 'B-QTY-SLIP', 'B-REVERSE',
+      'B-RISK-ALLOW', 'B-RISK-DDOWN', 'B-ROUND', 'B-ROUND-ENTRY', 'B-ROUND-LEVEL', 'B-ROUND-LIMIT', 'B-ROUND-LONG', 'B-ROUND-MARK', 'B-ROUND-QTY',
+      'B-ROUND-TRAIL', 'B-SIG', 'B-SLIP-PRICE', 'B-SLIPPAGE', 'B-START-DEEP', 'B-TICK-HIST', 'B-TICK-PRICES', 'B-TRAIL', 'B-TRAIL-PLACED',
       'B-TXT-CLOSE-ALL-ID', 'B-TXT-CLOSE-ID', 'B-TXT-ENTRY-CLOSE-ID', 'B-TXT-NO-COMMENT', 'B-V3', 'B-V4-MARGIN0', 'B-VAL', 'B-WHEN',
       // ⭐ MK-LOOK (engine 105): the presentation rule, pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers equal)
       'MK-LOOK',
@@ -50,12 +53,12 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
     const { err, res } = attempt(SCRIPT) // no brokerPinned: the committed ledger
     expect(err).toBeUndefined()
     expect(res.broker.record.rulesUsed).toEqual(expect.arrayContaining(['B-VAL', 'B-FILL', 'B-MARKET']))
-    // a script that exercises an UNPINNED rule (B-POC-COST, under process_orders_on_close with a cost) still stops
-    const POC = '//@version=5\nstrategy("t", process_orders_on_close = true, commission_type = strategy.commission.percent, commission_value = 0.1)\n'
-      + 'if bar_index == 3\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n'
-    const r = attempt(POC)
+    // a script that exercises an UNPINNED rule (B-CLOSE-QTY, a close of part of the position) still stops
+    const PART = '//@version=5\nstrategy("t")\nif bar_index == 3\n    strategy.entry("L", strategy.long, qty = 4)\n'
+      + 'if bar_index == 6\n    strategy.close("L", qty = 1)\nplot(strategy.position_size)\n'
+    const r = attempt(PART)
     expect(r.err && r.err.guard).toBe('runtime:strategy-unpinned')
-    expect(['B-POC', 'B-POC-COST']).toContain(r.err.rule)
+    expect(r.err.rule).toBe('B-CLOSE-QTY')
   })
   it('every rule the run used, taken out of the pin set one at a time, stops the run naming THAT rule', () => {
     const full = attempt(SCRIPT, { pins: ALL })

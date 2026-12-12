@@ -265,9 +265,14 @@ describe('⭐⭐ what the broker will not guess', () => {
     expect(e.guard).toBe(BROKER_UNSETTLED_GUARD)
     expect(e.message).toMatch(/Q-S1n/)
   })
-  it('[Q-S1d] two market orders filling on one tick stop the run', () => {
+  it('[B-CLOSE-ENTER] a close then an opposite entry on one tick are two fills, the close first (Q-S1d, captured)', () => {
+    const { cols } = run(`${V5}if bar_index == 2\n    strategy.entry("L", strategy.long, qty = 2)\n`
+      + 'if bar_index == 5\n    strategy.close("L")\n    strategy.entry("S", strategy.short, qty = 3)\nplot(strategy.position_size)\n')
+    expect([cols[0][5], cols[0][6]]).toEqual([2, -3])
+  })
+  it('[Q-S1d] the same two the other way round (the entry placed first) still stop the run', () => {
     const e = stopOf(`${V5}if bar_index == 2\n    strategy.entry("L", strategy.long)\n`
-      + 'if bar_index == 5\n    strategy.close("L")\n    strategy.entry("S", strategy.short)\nplot(strategy.position_size)\n')
+      + 'if bar_index == 5\n    strategy.entry("S", strategy.short)\n    strategy.close("L")\nplot(strategy.position_size)\n')
     expect(e.guard).toBe(BROKER_UNSETTLED_GUARD)
     expect(e.message).toMatch(/Q-S1d/)
   })
@@ -277,12 +282,12 @@ describe('⭐⭐ what the broker will not guess', () => {
       + 'plot(strategy.position_size)\n', B)
     expect(e.message).toMatch(/Q-S1c/)
   })
-  it('[Q-S1l] an off-grid fill is not guessed: position_size still serves, netprofit stops', () => {
+  it('[B-ROUND-LONG] a long\'s stop between ticks fills at the tick below, and every read of the trade serves (Q-S1l, captured)', () => {
     const B = barsOf([[100, 101, 99, 100], [100, 101, 99, 100], [100, 101, 99, 100], [100, 101, 95, 96], [96, 97, 95, 96]])
     const src = `${V5}if bar_index == 1\n    strategy.entry("L", strategy.long)\n    strategy.exit("x", "L", stop = 97.123)\n`
     expect(run(`${src}plot(strategy.position_size)\n`, B).cols[0][3]).toBe(0)
-    const e = stopOf(`${src}plot(strategy.netprofit)\n`, B)
-    expect(e.message).toMatch(/Q-S1l/)
+    // in at 100 on bar 2, out at 97.12 on bar 3
+    expect(run(`${src}plot(strategy.netprofit)\n`, B).cols[0][3]).toBeCloseTo(97.12 - 100, 9)
   })
   it('[Q-S1i] a position larger than the funds (v6 margin 100) stops the run', () => {
     const e = stopOf('//@version=6\nstrategy("t", default_qty_type = strategy.fixed, default_qty_value = 5000)\n'

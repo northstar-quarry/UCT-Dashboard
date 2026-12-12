@@ -223,6 +223,8 @@ def test_CONTROL_admission_is_a_door_not_a_pin(monkeypatch):
     MATCHing capture pins (a rule absent from `brokerPins.resolved.json`), and the census holds that the member is
     refused by name at its report (`runtime:strategy-unpinned`). Here: such a strategy IS admitted (so the census
     control is reached), and the control rule is indeed unpinned.
+    ⚰️ (2026-12-12, engine 110) the control rule WAS B-POC-COST, which w9-p1-on-close now pins (MATCH); it is B-CLOSE-QTY
+    (a `strategy.close` of part of a position, capture row W9-X2), which no MATCHing capture pins.
     ⚰️ (2026-12-11) the control rule WAS B-EXIT-QTY, which master's ledger now pins; it is B-POC-COST
     (process_orders_on_close with costs, capture row W9-P1), which no MATCHing capture pins.
     ⚰️ Until 2026-11-19 (the strategy unit) the control was B-EXIT-NA on macd-shortlong and stop-loss-and-take-profit:
@@ -230,7 +232,7 @@ def test_CONTROL_admission_is_a_door_not_a_pin(monkeypatch):
     verdicts = _server_verdicts(monkeypatch)
     pins = json.loads((ROOT / "app" / "src" / "components" / "chart" / "engine" / "runtime" / "brokerPins.resolved.json")
                       .read_text(encoding="utf-8"))["rules"]
-    assert "B-POC-COST" not in pins
+    assert "B-CLOSE-QTY" not in pins
     assert "B-EXIT-NA" in pins
     for key in ("tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy",):
         assert verdicts[key][0] is True, f"{key}: {verdicts[key][1]}"
