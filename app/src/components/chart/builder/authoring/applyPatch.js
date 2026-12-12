@@ -59,6 +59,7 @@ import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
 import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree } from './colorRules'
 import { FILL_DEFAULT_OPACITY } from '../../engine/fillPaint'
+import { asksForStrength, changesOnlyOnHigherClose, readingLines, softShade, wholeRange } from './houseLines'
 import { STYLE_PRESETS, STYLE_PRESET_NAMES, presetOps } from './stylePresets'
 import { tableProgram, tableSpecOf, tableSpecProblem, cellOutputKeys } from './tables'
 import {
@@ -637,6 +638,7 @@ const OPS = {
     // wears a colour a member chose
     st.model.rows.filter(isNumberLine).forEach((row, n) => { row.color = lineColorAt(n) })
     st.created = true
+    for (const k of keys) st.newLines.add(k)
     // ⭐ a name / label the member gave in their own words is CUSTOM (derivedName.js)
     if (memberNamed(st.memberNames, st.model.name)) st.renamedDefinition = true
     // ⭐ …AND IT IS THE NAME EVEN WHEN THE MODEL PUT ANOTHER ON THE CREATE. ⚰️ Measured
@@ -675,6 +677,7 @@ const OPS = {
       ? { ...newRow(op.key, op.label, op.hidden), [NEW_LINE_FLAG]: true }
       : newRow(op.key, op.label, op.hidden)
     st.model.rows.push(row)
+    st.newLines.add(op.key)
     Object.assign(row, gateTree(op.tree, scopeOf(st.model), op.key, gateCtxOf(st)))
     // ⭐ a number line added beside others takes the first colour none of them wears (`LINE_COLORS`)
     if (isNumberLine(row)) row.color = nextLineColor(st.model.rows.filter((r) => r !== row))
@@ -867,6 +870,7 @@ const OPS = {
     const from = look()
     for (const f of ['color', 'width', 'style', 'hidden']) if (op[f] !== undefined) row[f] = op[f]
     if (op.hidden !== undefined) st.hiddenSet.add(row.key)
+    if (op.style !== undefined) st.newLines.delete(row.key)          // a style asked for is never second-guessed
     // ⭐ P3 — solid is the default and is written as NO field, so an undashed
     // plot stays byte-identical to one that never had a line style.
     if (op.lineStyle === 'solid') delete row.lineStyle
@@ -954,6 +958,7 @@ const OPS = {
   // ─── ⭐ P3 — levels and fills: presentation the Builder already writes ────
 
   set_levels(st, op, i) {
+    st.levelsAsked = true
     if (!st.model) throw err('definition:none', 'There is no definition yet.')
     const values = op.values
     if (!values.every((n) => typeof n === 'number' && Number.isFinite(n))) {
@@ -1562,6 +1567,47 @@ function tableOnlyOnPrice(st, ops) {
     text: 'nothing in this build draws a line, so its table sits on the price chart instead of opening an empty pane' })
 }
 
+/** ⭐⭐ (2026-12-12, lane V) A NEW LINE STARTS OUT DRAWN FOR WHAT IT IS (`houseLines.js`): steps for a value that changes only
+ *  when a higher timeframe closes, and the lines a new pane is read against (0 under a momentum, 70 / 50 / 30 under an RSI). Both are ordinary
+ *  settings afterwards (the line's style, the pane's levels). ⛔ ONLY WHAT THIS PATCH MADE and nobody styled: a stored
+ *  indicator is never restyled by an edit, and a level the patch set, a histogram's own base, or a condition of its own thresholds is enough. */
+function drawNewLinesForWhatTheyAre(st) {
+  const m = st.model
+  // a background this patch put there is a faint tint, unless the member's words name a strength
+  if (Array.isArray(m.paints) && !asksForStrength(st.ctx.memberWords)) {
+    const had = new Set(((st.basePaints) || []).map((p) => JSON.stringify(p)))
+    m.paints = m.paints.map((p) => {
+      if (!p || p.kind !== 'bgcolor' || had.has(JSON.stringify(p))) return p
+      if (Number.isFinite(p.opacity)) return p           // a signal's own shade keeps its own rule (`signalBgPaintOf`)
+      const soft = { ...p }
+      for (const k of ['color', 'colorUp', 'colorDown']) if (typeof soft[k] === 'string' && soft[k] !== NO_PAINT) soft[k] = softShade(soft[k])
+      if (Array.isArray(soft.colorPalette)) soft.colorPalette = soft.colorPalette.map(softShade)
+      return soft
+    })
+  }
+  const isNew = m.rows.filter((r) => st.newLines.has(r.key) && r.ast)
+  for (const row of isNew) {
+    if (row.hidden === true || row.marker || row.style !== 'line' || !isNumberLine(row) || !changesOnlyOnHigherClose(row.ast)) continue
+    row.style = 'stepline'
+    st.changes.push({ op: null, kind: 'line-stepped', output: row.key })
+    st.engineAssumptions.push({ output: row.key, source: 'engine',
+      text: 'drawn as steps: it changes only when the higher timeframe closes' })
+  }
+  // a new pane of a bounded reading shows all of its range, tall enough to read it
+  const range = st.created && !m.placement ? wholeRange(m.rows.filter((r) => isNumberLine(r) && !r.marker).map((r) => r.ast)) : null
+  if (range) m.placement = { target: 'pane', pane: { height: 0.28 }, scale: range }
+  if (!st.created || st.levelsAsked || (m.levels && m.levels.length) || (m.placement && m.placement.target === 'price')) return
+  const shown = m.rows.filter((r) => isNumberLine(r) && !r.marker)
+  if (shown.some((r) => r.style === 'histogram' || r.style === 'baseline')) return
+  const lines = readingLines(shown.map((r) => r.ast))
+  if (!lines) return
+  // thresholds of the member's own ("mark RSI under 25") are the ones to read; the usual ones beside them would mislead
+  if (lines.length > 1 && m.rows.some((r) => r.ast && treeOutputType(r.ast).type === OUTPUT_TYPES.CONDITION)) return
+  m.levels = lines
+  st.changes.push({ op: null, kind: 'levels-set', from: [], to: [...lines], reason: 'house' })
+  st.engineAssumptions.push({ output: shown[0].key, source: 'engine', text: lines.length === 1 ? 'with a line at 0, where it changes sign' : `with the usual lines at ${lines.join(', ')}` })
+}
+
 function runOps(input, ops, ctx) {
   const st = {
     model: null, ctx, changes: [], touched: new Set(), removed: new Set(), requested: new Set(),
@@ -1569,7 +1615,7 @@ function runOps(input, ops, ctx) {
     engineAssumptions: [], replacedForeign: {}, created: false, intentTouched: false, fills: new Set(),
     fillOpacityNamed: new Set(),
     renamedDefinition: false, renamedOutputs: new Set(), memberNames: memberNamePhrases(ctx.memberWords),
-    newPaints: new Set(), hiddenSet: new Set(), calcTouched: false,
+    newPaints: new Set(), hiddenSet: new Set(), newLines: new Set(), levelsAsked: false, calcTouched: false,
   }
   let namingBefore = null
   if (input) {
@@ -1592,6 +1638,7 @@ function runOps(input, ops, ctx) {
     // The row model BEFORE the patch — what a carried field's conflict is judged against.
     st.baseModel = plan.carry.length ? JSON.parse(JSON.stringify(st.model)) : null
   }
+  st.basePaints = st.model && st.model.paints ? clone(st.model.paints) : null
   for (let i = 0; i < ops.length; i += 1) {
     try {
       OPS[ops[i].op](st, clone(ops[i]), i)
@@ -1603,6 +1650,7 @@ function runOps(input, ops, ctx) {
   if (!st.model) return { ok: false, errors: [{ op: null, code: 'definition:none', message: 'There is no definition yet; the first turn must create one.' }] }
   hidePaintedConditionLines(st)
   tableOnlyOnPrice(st, ops)
+  drawNewLinesForWhatTheyAre(st)
   // ⭐⭐ THE NAME DESCRIBES THE RESULT (derivedName.js): an auto name and auto
   // labels are re-derived from the patched trees; a custom one is kept.
   st.changes.push(...applyDerivedNaming(st.model, namingBefore,

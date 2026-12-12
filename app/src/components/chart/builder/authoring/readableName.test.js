@@ -191,7 +191,7 @@ describe('a line\'s label, through the turn', () => {
     // with or without the dock's seam (2026-12-12: the engine asks the same question itself)
     expect(labelsOf(await labelTurn(st, 'two lines', ops, { label: null }))).toEqual({ k: '%K', d: '%D' })
     const out = labelsOf(await labelTurn(st, 'two lines', ops))
-    expect(out).toEqual({ k: '%K', d: '%D' })
+    expect(out).toEqual({ k: '%K', d: '%D', levels: 'Levels' })   // the stochastic's 80 / 20 (`houseLines.js`)
   })
 
   it('one line: its label is left to follow the indicator\'s name', async () => {

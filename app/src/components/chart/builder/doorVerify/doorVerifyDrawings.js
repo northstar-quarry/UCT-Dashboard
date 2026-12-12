@@ -29,6 +29,8 @@ import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermissio
 import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKill.js'
 import { isStrategyWindowDefinition } from '../../engine/strategyWindow.js'
 import { hostObjectReaderOpts, hostObjectRun } from '../../engine/hostObjects.js'
+import { toRenderState } from '../../engine/objectRenderState.js'
+import { drawnTexts } from '../../engine/objectTextContrast.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
 
@@ -79,6 +81,22 @@ export function drawingReaderOpts(def, where, supply = {}) {
 function unknownHere(run) {
   const by = run && run.withheldBy ? run.withheldBy : {}
   return Array.isArray(by['objects:off-listing']) && by['objects:off-listing'].length ? 'objects:off-listing' : null
+}
+
+/** ⭐ (2026-12-12, lane V) the chart a member starts with (`chartDefaults.js`), which a script's texts are judged on. */
+export const DEFAULT_THEME = Object.freeze({ fg: '#706b5e', bg: '#17181a' })
+
+/** Every text the script leaves on the chart with the colour behind it (`objectTextContrast.js::drawnTexts`), drawn by the
+ *  chart's own render state (Pine's defaults included), or []. Never throws. */
+function textsOf(def, bars, where, supply) {
+  try {
+    const host = hostObjectRun(def, bars, drawingReaderOpts(def, where, supply))
+    if (!host || !host.run || !Array.isArray(host.run.live)) return []
+    const state = toRenderState(host.run.live, { bars, tf: where.tf, theme: DEFAULT_THEME, pineVersion: host.reader.program.pineVersion })
+    return drawnTexts(state, DEFAULT_THEME)
+  } catch {
+    return []
+  }
 }
 
 /** What the host object program leaves on the chart after the last bar: `{live: {family: count}}`, `{live: null,
@@ -156,6 +174,7 @@ export function drawingsOf(source, bars, where = {}, supply = {}) {
       causes: causesOf(pane),
       ops,
       ...(ops > 0 ? liveOf(def, bars, where, supply) : { live: null }),
+      texts: ops > 0 ? textsOf(def, bars, where, supply) : [],
       withheld: withheldOf(def),
     }
   } catch {
