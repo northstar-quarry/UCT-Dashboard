@@ -37,4 +37,14 @@ describe('plot 1 of several lines', () => {
     applyDerivedNaming(model, null, NONE)
     expect(model.rows[0].label).toBe('')
   })
+
+  it('⭐ alerts-025: a line beside a marker output wears its own name, not the indicator\'s', () => {
+    const model = {
+      name: 'Two Closes Below 10 SMA', scanKey: 'ma',
+      rows: [row('ma', 'sma(close, 10)', '10 SMA'), row('sig', 'close < sma(close, 10)', '2 closes below', { style: 'markers' })],
+    }
+    applyDerivedNaming(model, null, NONE)
+    expect(model.rows[0].label).not.toBe('')
+    expect(model.rows[0].label).toMatch(/SMA 10|10 SMA/)
+  })
 })
