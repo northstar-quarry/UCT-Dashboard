@@ -72,6 +72,16 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "UCT_AGENT_SHORTCUT_TARGETS_ENABLED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/turn.py::shortcut_targets_enabled ('1' after strip is on)",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "since": "2026-12-10",
+      "default": "unset (off)",
+      "note": "DARK (owner rule: if not sure, yield to the planner; never guess). When '1', /api/agent/config carries `shortcut_targets: true`; the browser reads it as `=== true` (agentClient.serverShortcutTargets). Then the browser's shortcut path YIELDS to the planner (writes nothing) where its chart target is not settled by the board: an anaphor ('it', 'that') with no unique antecedent, a set-ticker whose symbol is read from the board, or a position read from cell edges with no unique cell (useAgent shortcutNotSure; a compound judges each step's own clause). Unset or any other value: the key is ABSENT and every shortcut is master's, byte for byte. Not armed: no arming is authorised. Rails: tests/test_uct_agent_shortcut_targets.py, app/src/agent/agentShortcutTargets.test.jsx, app/src/agent/agentShortcutTargetsConfirmAlt.test.jsx. ARM (only on an owner decision): set UCT_AGENT_SHORTCUT_TARGETS_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
+    },
     "UCT_AGENT_TARGET_ROLES_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn.py::target_roles_enabled (via agent_config `target_roles`; exactly '1' is on)",

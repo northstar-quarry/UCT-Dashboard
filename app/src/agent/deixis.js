@@ -742,7 +742,7 @@ function theOneLeft(ex, backed, text = '', charts = []) {
 //   · outside the exclusions, the words name exactly ONE chart by symbol (a ticker on two charts names none), it comes before the
 //     first anaphor, and it is not a chart the words leave out
 //   · no click, or the click IS that chart (a click elsewhere is never silently overruled: asked, as before)
-const ANAPHOR = /\b(?:it|that\s+(?:chart|one|ticker|stock|symbol|name))\b/gi
+export const ANAPHOR = /\b(?:it|that\s+(?:chart|one|ticker|stock|symbol|name))\b/gi
 // (a keep verb opens a clause of its own even with no comma: "change AMD to weekly leave NVDA alone")
 const ANA_SPLIT = /[,;:.!?—–]|\s-\s|\b(?:but|and then|then|and)\b|(?=\b(?:leave|keep|don['’]?t|do\s+not|hands\s+off|never\s+touch)\b)/gi
 const KEEP_CLAUSE = /^\s*(?:please\s+)?(?:leave|keep|let|don['’]?t|do\s+not|never|not|stop|skip|ignore|exclude|avoid|hands\s+off)\b|\b(?:not|never|no)\b|n['’]t\b/i

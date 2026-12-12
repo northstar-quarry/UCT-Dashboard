@@ -1,0 +1,37 @@
+{
+ "recordedOn": "06c556940f3d54c84126b9da2616a1efcd727b70",
+ "recordedWith": "the COMPOUND-GOLDEN block of app/src/agent/agentShortcutTargets.test.jsx, copied verbatim into a scratch test on a detached worktree of that master commit (without #4713); 3 runs, identical",
+ "sha256Of": "JSON of { widgets, charts, turns, bodies (every planner request body), records (every ledger record body; telemetry *_ms values masked), outcome (the reply; clock times masked) }",
+ "cases": {
+  "TWO|null||switch the AMD chart to NVDA then make the NVDA chart weekly": {
+   "turns": 0,
+   "records": 2,
+   "outcome": "UCT Agent<time>Chart (AMD): Changed symbol to NVDADone 1 of 2 steps, then stopped at “make the NVDA chart weekly”: Which chart should “make the NVDA chart weekly” apply to? Name it and ask again. Not done: “make the NVDA chart weekly”.",
+   "sha256": "95cf6909b930dacd89df6d5d9475d3e97588d480a4071775515555cacf6f4c00"
+  },
+  "TWO|null||make the AMD chart weekly then put it on log scale": {
+   "turns": 0,
+   "records": 2,
+   "outcome": "UCT Agent<time>Chart (AMD): Switched timeframe to WeeklyChart (AMD): Changed scale to LogarithmicAll 2 steps done.",
+   "sha256": "257b18ff2125aaeb2273eccbaba0ac5968a1208dc0d04433d28310a8c515ee60"
+  },
+  "TWO|cl||make the AMD chart weekly then put it on log scale": {
+   "turns": 0,
+   "records": 2,
+   "outcome": "UCT Agent<time>Chart (AMD): Switched timeframe to WeeklyChart (NVDA): Changed scale to LogarithmicAll 2 steps done.",
+   "sha256": "6688de50855e7a60fed684f80752f9eb7edbc086eb9428888f8f2f895c11387f"
+  },
+  "TWO|null||make the left chart weekly then undo that": {
+   "turns": 0,
+   "records": 2,
+   "outcome": "UCT Agent<time>Chart (NVDA): Switched timeframe to WeeklyUndoneUndid: Chart (NVDA): Switched timeframe to WeeklyAll 2 steps done.",
+   "sha256": "c61544ff7c96328dd6067cd28d1b6e3a7b234d521edba64c7f3661af8d3583db"
+  },
+  "TWO|cl||make the AMD chart weekly then add rsi to it": {
+   "turns": 1,
+   "records": 0,
+   "outcome": "UCT Agent<time>«the model was asked»",
+   "sha256": "0415694fb6d70c1254a6902f4c3fe23956353416ad292a01f2bb611e918e0078"
+  }
+ }
+}

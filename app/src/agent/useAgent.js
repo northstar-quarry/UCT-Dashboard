@@ -31,9 +31,9 @@ import { useUserDefinitions, USER_DEFINITIONS_KEY } from '../hooks/useUserDefini
 import { mutate } from 'swr'
 import { setOwnedDefinitionSource } from './capabilities/indicatorEdits'
 import { setAuthoringSources, setExceptSetReader, setAddsIdentifiedReader, draftAmbiguity, selectDraft, isDraftAction, lastSaved, screenModelOps, PROPOSAL_TTL_MS, saveReferent, splitSaveAs, renameBeforeSave, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
-import { fastParse, matchPosition } from './fastPath'
+import { fastParse, matchPosition, extractTarget } from './fastPath'
 import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
-import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
+import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers, ANAPHOR } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { anchorRelSpans } from './spatialCheck'
@@ -104,7 +104,7 @@ import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
 import { serverV2LayoutRefs } from './agentClient'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverV2Fastpath, serverPlanRepair, serverRailRepair, serverRevertException, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverV2Fastpath, serverPlanRepair, serverRailRepair, serverShortcutTargets, serverRevertException, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner, gateLeftOut } from './steps'
 import { v2Yields, v2KeepsKind } from './v2FastpathYield'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
@@ -2955,6 +2955,68 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     } catch { return 'failed' }                                          // ⛔ fail closed: an unread gate never writes instantly
   }
 
+  // ⭐ SHORTCUT TARGETS (owner 12-09: ONE target rule across every shortcut family; UCT_AGENT_SHORTCUT_TARGETS_ENABLED → config
+  // `shortcut_targets`, DARK, default off). The legacy readers resolve a write's chart their own way per branch (named ticker,
+  // position, order, deixis, subject, the only chart); on, EVERY legacy fast-path write first runs THE SAME gate the NLM-1
+  // instant writes run (instantGateRef: the G1/G2 target rails the model's plan runs, on the member's TYPED words). A write the
+  // rails would ask about or re-aim is not sure: the shortcut YIELDS (the message goes on to the planner, exactly as when no
+  // reader takes it), never a guess and never a new question here. Off: nothing below runs; every write is master's.
+  const shortcutYieldRef = useRef(null)
+  // (`clause`: the words of the one step these ops come from — a compound's rails read its own clause, never another step's
+  // position or pronoun; the shared gate reads the whole message, as it does for NLM-1's instant writes)
+  shortcutYieldRef.current = async (ops, typed, where, clause = typed) => {
+    if (!serverShortcutTargets() || !ops?.length) return null
+    const why = shortcutNotSure(ops, clause) || await instantGateRef.current(ops, typed)
+    if (why) mark('shortcut:yield', `${where}:${why}`)
+    return why
+  }
+  // The SHORTCUT-ONLY family rails, on what the readers already read (no word list of their own). Each names a case the shared
+  // gate passes because it trusts the same reading the shortcut made (12-09 probes, W1 / W3 / W4 / W5):
+  //   anaphor-click  the words carry an anaphor (deixis's own ANAPHOR: "it", "that one / chart / …") while this conversation's
+  //                  chart is NOT the clicked one, and the write is not on the conversation's chart;
+  //   set-ticker     a symbol ON THIS BOARD the words name (deixis.targetTickers) is the very word that makes them read as a
+  //                  set (deixis.wordsNameASet: with that word gone they no longer do) — "make ALL weekly" with ALL on the
+  //                  board — and the write reaches charts that do not show it;
+  //   position       the position the reader took (fastPath.extractTarget) checked against the board's real cell edges: the
+  //                  write is on a chart that does not touch those edges, or a one-edge word ("the top chart") fits several
+  //                  charts while the write is on fewer and the words name no set.
+  // A rail that fires only YIELDS (the shortcut writes nothing; the planner gets the turn) — it never refuses or re-aims.
+  const shortcutNotSure = (ops, typed) => {
+    try {
+      const live = host?.charts?.list?.() || []
+      const written = chartsWrittenOn(host, ops)
+      if (!written.size) return null
+      const sel = selectedChart(host)
+      const subj = chartSubjectOf(memoryRef.current, host)
+      const words = String(typed)
+      if (words.search(ANAPHOR) >= 0 && subj && sel && subj !== sel && [...written].some(c => c !== subj)) return 'anaphor-click'
+      const symOf = (ref) => String(live.find(x => x.ref === ref)?.symbol || '').toUpperCase()
+      const onBoard = new Set(live.map(c => String(c.symbol || '').toUpperCase()).filter(Boolean))
+      if (wordsNameASet(words)) {
+        const tokens = words.split(/\s+/)
+        // the board symbols the words name: the target reader's (targetTickers), plus a symbol typed EXACTLY as the board shows it
+        // (upper case) — a compare phrase ("stop comparing on ALL") reads its symbols as compare subjects, not targets, so
+        // targetTickers alone returns none there (12-10, master's derived table gained chart.compare)
+        const typedSyms = tokens.map(w => w.replace(/[^A-Za-z0-9.]/g, '')).filter(w => w && w === w.toUpperCase() && onBoard.has(w))
+        const setTickers = [...new Set([...targetTickers(words, live, new Map(), lexiconFor(host).words), ...typedSyms])].filter(t => onBoard.has(t))
+          .filter(t => !wordsNameASet(tokens.filter(w => w.toUpperCase().replace(/[^A-Z0-9.]/g, '') !== t).join(' ')))
+        if (setTickers.length && [...written].some(c => !setTickers.includes(symOf(c)))) return 'set-ticker'
+      }
+      const pos = extractTarget(words, host)?.target?.position
+      if (pos && live.length && live.every(c => c.cell)) {
+        const minX = Math.min(...live.map(c => c.cell.x)), minY = Math.min(...live.map(c => c.cell.y))
+        const maxX = Math.max(...live.map(c => c.cell.x + c.cell.w)), maxY = Math.max(...live.map(c => c.cell.y + c.cell.h))
+        const edge = { top: (c) => c.cell.y === minY, bottom: (c) => c.cell.y + c.cell.h === maxY, left: (c) => c.cell.x === minX, right: (c) => c.cell.x + c.cell.w === maxX }
+        const parts = String(pos).split('-').filter(k => edge[k])
+        if (parts.length) {
+          const fits = live.filter(c => parts.every(k => edge[k](c))).map(c => c.ref)
+          if ([...written].some(c => !fits.includes(c)) || (fits.length > 1 && written.size < fits.length && parts.length === 1 && !wordsNameASet(words))) return 'position'
+        }
+      }
+      return null
+    } catch { return 'failed' }                                          // fail closed: an unread rail never writes instantly
+  }
+
   // ⭐ PHASE 2 — A MULTI-STEP REQUEST (agent/compound.js): read in full before anything runs, then step by step on the
   // live board, each step through the ordinary execute (own plan, policy, receipt, Undo). A step that does not fully
   // land — refused, failed, asking, or waiting for approval — STOPS the request: what was done and what was not is
@@ -3395,6 +3457,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // a question or an authoring answer is waiting (those words answer THAT). A reference that cannot hold
       // is said plainly (`say`); one it cannot read goes on to the instant path / the model as before.
       const epochNow = epochOf(host)
+      // SHORTCUT TARGETS: the gate reads the member's TYPED words (never an NLM-1 rewrite of them)
+      const typedNow = String(raw || '').trim()
+      const shortcutYields = (ops, where) => shortcutYieldRef.current(ops, typedNow, where)
       // GATE C: the member CORRECTING the Agent ("no, I meant the weekly", "not that one") — kept as context
       // for the model (session memory → conversation_memory.recent_corrections); never acted on by itself
       if (CORRECTION.test(text)) memoryRef.current.noteCorrection(text)
@@ -3431,7 +3496,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member: text, outcome: moveTo.say, outcomeData: { kind: 'retarget-refused' }, telemetry: { path: 'fast', refused: true, voice } })
         return
       }
-      if (moveTo?.ops) {
+      if (moveTo?.ops && !(await shortcutYields(moveTo.ops, 'retarget'))) {
         const reversed = await doUndo(moveTo.undoId, { member: text, voice })
         if (!reversed) return
         lastActionsRef.current = moveTo.ops.map(o => o.action)
@@ -3454,11 +3519,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member: text, outcome: multi.text, outcomeData: { kind: 'clarify-multichart' }, telemetry: { path: 'fast', disposition: 'clarify', voice } })
         return
       }
-      if (multi?.kind === 'ops') {
+      if (multi?.kind === 'ops' && !(await shortcutYields(multi.ops, 'multichart'))) {
         lastActionsRef.current = multi.ops.map(o => o.action)
         return await execute(multi.ops, { path: 'fast', mode: multi.mode, member: text, voice, onTarget: multi.note || null })
       }
-      if (multi?.kind === 'steps') {
+      if (multi?.kind === 'steps' && !(await shortcutYields(multi.steps?.[0]?.ops || [], 'multichart-steps'))) {
         // one chart reused, then a NEW chart proposed — the second step only if the first one landed
         const [first, second] = multi.steps
         lastActionsRef.current = [...first.ops, ...second.ops].map(o => o.action)
@@ -3524,7 +3589,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member: text, outcome: follow.text, outcomeData: { kind: 'clarify-target', actions: follow.ops.map(o => o.action) }, telemetry: { path: 'fast', clarified: true, voice } })
         return
       }
-      if (follow?.kind === 'ops') {
+      if (follow?.kind === 'ops' && !(await shortcutYields(follow.ops, 'follow-up'))) {
         if (follow.pick) memoryRef.current.notePick(follow.pick)
         lastActionsRef.current = follow.ops.map(o => o.action)
         // (D19) the charts it is not on are NAMED in the receipt; a chart with two matches is asked about after the rest ran
@@ -3584,8 +3649,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (fast?.kind === 'confirm' && !pendingRef.current && !v2Yields('confirmAlternate', v2Owns)) {
         const alt = fastParse(text, { host, controlWords: false })
         if (alt?.kind === 'ops' && alt.ops.every(o => o.target)) {
-          lastActionsRef.current = alt.ops.map(o => o.action)
-          return await execute(alt.ops, { path: 'fast', mode: 'apply', member: text, voice })
+          // SHORTCUT TARGETS: a capability's own reading that is not sure on target goes to the planner (never "nothing waiting")
+          if (await shortcutYields(alt.ops, 'confirm-alt')) fast = null
+          else {
+            lastActionsRef.current = alt.ops.map(o => o.action)
+            return await execute(alt.ops, { path: 'fast', mode: 'apply', member: text, voice })
+          }
         }
       }
       if (fast?.kind === 'confirm' || fast?.kind === 'subset' || fast?.kind === 'dismiss') {
@@ -3596,6 +3665,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       // Ops whose capability already resolved the target (a named saved list) run as-is.
+      if (fast?.kind === 'ops' && fast.ops.every(o => o.target) && (await shortcutYields(fast.ops, 'resolved'))) fast = null
       if (fast?.kind === 'ops' && fast.ops.every(o => o.target)) {
         lastActionsRef.current = fast.ops.map(o => o.action)
         return await execute(fast.ops, { path: 'fast', mode: 'apply', member: text, voice })
@@ -3611,7 +3681,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           record({ member: text, outcome: made.ask, outcomeData: { kind: 'clarify-referent' }, telemetry: { path: 'fast', disposition: 'clarify', voice } })
           return
         }
-        if (made?.ops) {
+        if (made?.ops && (await shortcutYields(made.ops, 'created-ref'))) fast = null
+        else if (made?.ops) {
           mark('nlm1:created-ref')
           lastActionsRef.current = made.ops.map(o => o.action)
           return await execute(made.ops, { path: 'fast', mode: 'apply', member: text, voice })
@@ -3641,11 +3712,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
         if (fastOps.every(o => o.target || pick[getCapability(o.action)?.target])) {
           const ops = fastOps.map(o => (o.target ? o : { ...o, target: pick[getCapability(o.action).target] }))
-          lastActionsRef.current = ops.map(o => o.action)
-          return await execute(ops, { path: 'fast', mode: 'apply', member: text, voice })
+          if (await shortcutYields(ops, 'multi-kind')) fast = null
+          else {
+            lastActionsRef.current = ops.map(o => o.action)
+            return await execute(ops, { path: 'fast', mode: 'apply', member: text, voice })
+          }
         }
       }
-      if (fast?.kind === 'ops' && kindsOf(fast.ops).length === 1) {
+      if (fast?.kind === 'ops' && kindsOf(fast.ops).length === 1) singleKind: {
         const kind = getTargetKind(kindsOf(fast.ops)[0])
         const charts = kind ? kind.list(host) : []
         if (charts.length === 0) {
@@ -3669,6 +3743,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // (a set named by CHART refs — a whole line, AUDIT probe 17 F-a — matches each kind's entry through its chart)
         const allOf = fast.target?.refs ? charts.filter(c => fast.target.refs.includes(c.ref) || fast.target.refs.includes(chartRefOf(kind, c))) : charts
         if (fast.target?.all && allOf.length > 1 && fast.target?.refs) {
+          if (await shortcutYields(allOf.flatMap(c => fast.ops.map(o => ({ ...o, target: c.ref }))), 'named-set')) { fast = null; break singleKind }
           return await execute(allOf.flatMap(c => fast.ops.map(o => ({ ...o, target: c.ref }))), { path: 'fast', mode: 'apply', member: text, voice })
         }
         // ⛔ a named set that does not reach two entries here is never widened to every chart below: it is asked
@@ -3689,6 +3764,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           // charts on the board the Agent can't reach (inactive tabs, floating) are NAMED on the receipt
           const away = (() => { try { return host?.charts?.unreachableCount?.() || 0 } catch { return 0 } })()
           const awayNote = away ? `${away} other chart${away === 1 ? '' : 's'} on this board (an inactive chart tab, or a floating or popped-out chart) ${away === 1 ? 'was' : 'were'} not changed.` : null
+          if (await shortcutYields(charts.flatMap(c => fast.ops.map(o => ({ ...o, target: c.ref }))), 'all')) { fast = null; break singleKind }
           return await execute(charts.flatMap(c => fast.ops.map(o => ({ ...o, target: c.ref }))),
             { path: 'fast', mode: 'apply', member: text, voice, onTarget: awayNote })
         }
@@ -3732,6 +3808,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
         // W2-B3: the follow-up groups ride along after a lone-target fast op too ("describe this setup" → "and on the
         // weekly?"), as every other fast branch above already records
+        if (await shortcutYields(fast.ops.map(o => ({ ...o, target: candidates[0].ref })), 'one-target')) { fast = null; break singleKind }
         lastActionsRef.current = fast.ops.map(o => o.action)
         return await execute(fast.ops.map(o => ({ ...o, target: candidates[0].ref })), { path: 'fast', mode: 'apply', member: text, voice, onTarget: implicitTarget })
       }
@@ -3780,7 +3857,20 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const reworded = text !== typed
         const unread = reworded && compound.steps.some(st => preUnread(st, readStepRef.current))
         if (!unread) {
-          const ran = await runCompound(compound.steps, { member: text, voice, whole: reworded })
+          const gated = serverShortcutTargets()
+          // SHORTCUT TARGETS: BEFORE anything runs, every step whose writes already name an existing chart is gated; one the rails
+          // would ask about or re-aim hands the WHOLE message to the planner with nothing written. A step that only refers to a chart
+          // an earlier step creates is gated again as it runs (runCompound's own all-or-nothing gate and take-back).
+          let preYield = null
+          if (gated) {
+            for (const st of compound.steps) {
+              let ops = []
+              try { ops = (readStepRef.current(st, null)?.ops || []).filter(o => o && o.target) } catch { ops = [] }
+              if (ops.length && (preYield = await shortcutYieldRef.current(ops, typed, 'compound-preflight', st.text || typed))) break
+            }
+          }
+          const ran = preYield ? { fallback: true } : await runCompound(compound.steps, { member: text, voice, whole: reworded || gated,
+            ...(gated ? { gate: (ops, _wrote, i) => shortcutYieldRef.current(ops, typed, 'compound', compound.steps[i]?.text || typed) } : {}) })
           if (!ran?.fallback) return ran
         }
         mark('nlm1:rewrite-declined', 'compound')

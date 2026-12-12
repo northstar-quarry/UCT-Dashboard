@@ -1,0 +1,62 @@
+{
+ "TWO|null||make the left chart weekly": {
+  "turns": 0,
+  "sha256": "bf32e180b1a9d1daa7d277866ac11ce65fd0c88e45ce0a5c92df3cf3eed97422"
+ },
+ "TWO|cl||add rsi to the AMD chart": {
+  "turns": 0,
+  "sha256": "bbdf8fb4b432ea58c291c3e3117737cf0108e1c4df07de724841bbeb9c092806"
+ },
+ "TWO|null||add rsi to nvda": {
+  "turns": 1,
+  "sha256": "c7d64e8e932e9321082e5903b26d7c3ef4ebb7cd9bb0662ea9412ced8d99df76"
+ },
+ "TWO|cl|switch the AMD chart to weekly|put it on log scale": {
+  "turns": 0,
+  "sha256": "dc09850e21e0a729affa54ad972d01ef558626e0c617185c56b90e0f1c823bd8"
+ },
+ "TWO|cl|add rsi to the AMD chart|make that one weekly": {
+  "turns": 0,
+  "sha256": "6bee7c8b6044c2e2d0de7457865ebb523702cf8e1d4b3893427438dd3fc18c60"
+ },
+ "TWO|cl|make the AMD chart weekly|now add rsi": {
+  "turns": 0,
+  "sha256": "fe4a16c93506a7797bfeb037a9b9aa4ffd4b5f71ff4c404f36fe29afd5213db6"
+ },
+ "TWO|null||add the same rsi as NVDA to AMD": {
+  "turns": 1,
+  "sha256": "443bf8a628901f3ddbc5e3b5d26c0cb1b452a270d91609787ee902d2aa7168dc"
+ },
+ "TWO|null||make AMD weekly like NVDA": {
+  "turns": 1,
+  "sha256": "72d38c29d92d10ee7d5adec65aa6e78ce56c986c17b543571807b04e34e4e5eb"
+ },
+ "FOUR|null||make all charts weekly": {
+  "turns": 0,
+  "sha256": "10a425dce9e69e2aa160d217af764f3d3384daf229a65365ad00540e52e450c8"
+ },
+ "FOUR|null||add rsi to the third chart": {
+  "turns": 0,
+  "sha256": "672443f8ff97426ede4e5cca942526ba18eb8bfa835c6d018c095ad14681128f"
+ },
+ "FOUR|null||make the top chart weekly": {
+  "turns": 0,
+  "sha256": "c077a02ed2172cbcb8538ec478998e680e99b47db18d7a175c862f8f57d43d31"
+ },
+ "ALL|null||make ALL weekly": {
+  "turns": 0,
+  "sha256": "5075aa66e5b846076f6a8b13bf467e2b85dc57976c0de9654ec8c38e907de675"
+ },
+ "L|null||make the top chart weekly": {
+  "turns": 0,
+  "sha256": "964444f762dd121977d8606c486f93d0a6630cee36b8871914206d65dfc09640"
+ },
+ "FOUR|null||put rsi on the chart next to SPY": {
+  "turns": 1,
+  "sha256": "7abaf488689398371e4fa21a054240f24d96756761e7bd3711b1c38ebadd0e1f"
+ },
+ "TWO|null||make the left chart weekly then put the right chart on log scale": {
+  "turns": 0,
+  "sha256": "e280f075f98c1c5bfeaba34e058c58ab04879620bce1e43110f62a630557796a"
+ }
+}
