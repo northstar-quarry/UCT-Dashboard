@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The reply-only call ends on a whole sentence (2026-12-12): its token cap holds every recorded reply, and a capped one drops its unfinished sentence.",
+ "mutants": [
+  {
+   "id": "RW-1",
+   "mutant": "the reply call stops at the old cap",
+   "file": "api/services/script_reply.py",
+   "from": "REPLY_CALL_MAX_TOKENS = 600\n",
+   "to": "REPLY_CALL_MAX_TOKENS = 200\n",
+   "rail": "python -m pytest tests/test_door_empty_reply.py -q -p no:cacheprovider -k \"cap_holds_every\"",
+   "expectRed": "test_the_cap_holds_every_recorded_reply"
+  },
+  {
+   "id": "RW-2",
+   "mutant": "a capped reply keeps its unfinished last sentence",
+   "file": "api/services/script_reply.py",
+   "from": "    if cut_off:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_door_empty_reply.py -q -p no:cacheprovider -k \"stopped_at_the_token_cap\"",
+   "expectRed": "test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence"
+  },
+  {
+   "id": "RW-3",
+   "mutant": "the call never says its answer was capped",
+   "file": "api/services/script_reply.py",
+   "from": "getattr(msg, \"stop_reason\", None) == \"max_tokens\")",
+   "to": "False)",
+   "rail": "python -m pytest tests/test_door_empty_reply.py -q -p no:cacheprovider -k \"stopped_at_the_token_cap\"",
+   "expectRed": "test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence"
+  }
+ ]
+}

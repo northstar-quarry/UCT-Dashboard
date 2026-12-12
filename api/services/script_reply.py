@@ -23,8 +23,11 @@ logger = logging.getLogger(__name__)
 
 from api.services import reply_voice  # noqa: E402 -- the shared reply rules
 
-#: the reply call's whole output (2-4 short sentences fit under this; a rail holds it at 200 or less for cost)
-REPLY_CALL_MAX_TOKENS = 200
+#: ⭐⭐ (2026-12-12) the reply call's whole output. It was 200, and 34 of 35 recorded calls needed more (median 327, most
+#: 545): the API stops there, so the member's reply ended mid-sentence, its settings and its limits gone. (The eval rig
+#: showed the same cap the other way round: its CLI goes on past the cap and hands back only the last piece, so the
+#: reply began mid-word: volume-001 "e is read. ...".) A rail holds it at 600 or less for cost.
+REPLY_CALL_MAX_TOKENS = 600
 REPLY_CALL_EFFORT = "low"
 #: the reply call's own read bound, cut further to what the turn has left
 REPLY_CALL_TIMEOUT_S = 20.0
@@ -112,8 +115,15 @@ def call_fits(last_call_s: Any) -> bool:
         return False
 
 
-def _clean(text: Any, cap: int) -> str:
+def _clean(text: Any, cap: int, cut_off: bool = False) -> str:
+    """The reply as said: prose only, at most ``cap`` characters. ``cut_off``: the answer stopped at the token cap, so
+    its last sentence is unfinished and is left out; nothing finished is nothing said."""
     out = re.sub(r"\s+", " ", str(text or "")).strip().strip('"').strip()
+    if cut_off:
+        said = reply_voice.sentences(out)
+        while said and said[-1].strip()[-1:] not in ".!?":
+            said.pop()
+        out = " ".join(s.strip() for s in said)
     if not out or "```" in out or re.search(r"[{};]\s*$|^\s*(?://|#|indicator\s*\()", out):
         return ""                                  # code or nothing: the template says it
     if len(out) > cap:
@@ -175,7 +185,7 @@ def model_reply(message: str, code: Any, lane: str, *, last_call_s: Any, user_id
                       "cache_creation_tokens": cache_write, "usd": round(spent, 6), "reply_call": True})
         text = "".join(str(getattr(b, "text", "") or "") for b in (getattr(msg, "content", None) or [])
                        if getattr(b, "type", None) == "text")
-        out.update({"reply": _clean(text, cap_chars), "usd": spent, "input": ins, "output": outs})
+        out.update({"reply": _clean(text, cap_chars, getattr(msg, "stop_reason", None) == "max_tokens"), "usd": spent, "input": ins, "output": outs})
         trace["reply_call"] = "said" if out["reply"] else "empty"
         return out
     except Exception as exc:                       # noqa: BLE001 -- the template is the answer

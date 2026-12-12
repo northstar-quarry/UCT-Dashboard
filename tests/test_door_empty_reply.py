@@ -128,9 +128,34 @@ def test_reply_call_is_cheap_toolless_and_low_effort(client, monkeypatch):
     got, calls = _reply()
     assert got["reply"].startswith("It marks each close") and len(calls) == 1 and calls[0]["reply_call"]
     kw = client.calls[0]
-    assert kw["max_tokens"] == sr.REPLY_CALL_MAX_TOKENS <= 200 and "tools" not in kw
+    assert kw["max_tokens"] == sr.REPLY_CALL_MAX_TOKENS <= 600 and "tools" not in kw
     assert kw.get("output_config", {"effort": "low"})["effort"] == "low"
     assert "request.security" in kw["messages"][0]["content"] and "20 EMA" in kw["messages"][0]["content"]
+
+
+WHOLE = "It marks each close above the 20 EMA. It does not repaint."
+
+
+@pytest.mark.parametrize("text,said", [(WHOLE + " You can change the len", WHOLE), (WHOLE, WHOLE),
+                                       ("It marks each close above the", "")])
+def test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence(client, monkeypatch, text, said):
+    """(2026-12-12) 34 of 35 recorded reply calls ran past the old 200-token cap: the reply stopped mid-sentence"""
+    import types
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    real = client.messages.create if hasattr(client, "messages") else client.create
+    holder = client.messages if hasattr(client, "messages") else client
+    client.text = text
+
+    def capped(**kw):
+        msg = real(**kw)
+        msg.stop_reason = "max_tokens"
+        return msg
+    monkeypatch.setattr(holder, "create", types.MethodType(lambda self, **kw: capped(**kw), holder), raising=False)
+    assert _reply()[0]["reply"] == said
+
+
+def test_the_cap_holds_every_recorded_reply():
+    assert sr.REPLY_CALL_MAX_TOKENS >= 545               # the longest of the 35 recorded calls
 
 
 def test_reply_call_is_not_made_without_room(client, monkeypatch):
