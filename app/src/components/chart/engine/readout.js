@@ -639,7 +639,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     const resolved = resolvePlotColor(plot, inputs, def, chipThemeOf(opts))
     const decimals = Number.isInteger(plot.legend.decimals) ? plot.legend.decimals : DEFAULT_DECIMALS
     // ⭐ THE DECLARATION TRAVELS WITH THE CHIP — see `chipValueText`.
-    const compact = plot.legend.compact === true
+    const compact = plot.legend.compact === true || e.millions === true
     const percent = plot.legend.percent === true
     // ⭐ F3 — and so does `showValue: false` (`valueHidden`): the chip keeps its
     // `value` (the line-end tag and the info-value reader still read the number),
@@ -1012,6 +1012,7 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   const entries = (Array.isArray(bindings) ? bindings : [])
     .filter(b => b && b.series)
     .map(b => ({ defId: b.defId, plotKey: b.plotKey, series: b.series, lastValue: b.lastValue, instanceId: b.instanceId,
+      ...(b.millions === true ? { millions: true } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
       ...(typeof b.frame === 'string' && b.frame ? { frame: b.frame } : {}),
       ...(typeof b.observationAt === 'function' ? { observationAt: b.observationAt } : {}) }))
