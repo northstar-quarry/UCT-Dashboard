@@ -35,6 +35,8 @@ DECLARED = {
     # on seeded probe bars, to tell an event from a state, never a Pine document
     # (2026-12-06, mixed-scale gate) +1: a new pane's model-built output trees on probe bars, to compare sizes
     "api/services/definition_conversation.py": ("native", 2),
+    # (2026-12-12) a JavaScript scan's UCT data reads (`ScanData`): a bare read tree, never a Pine document
+    "api/services/screener/scan_script.py": ("native", 2),
 }
 LANE_NAMES = {"ast_interpret", "_lane", "_ai", "A"}
 
