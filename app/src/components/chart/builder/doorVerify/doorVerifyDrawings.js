@@ -31,6 +31,9 @@ import { isStrategyWindowDefinition } from '../../engine/strategyWindow.js'
 import { hostObjectReaderOpts, hostObjectRun } from '../../engine/hostObjects.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
+import { tableSpecOfDefinition } from '../authoring/tables.js'
+import { outputTreeOf } from '../../engine/outputType.js'
+import { printFormula } from '../../engine/ast/pine.js'
 
 // ⭐⭐ (2026-12-11, 600 set A drawing_set-006 / strategy-001 / strategy-004) the chart's symbol as the chart binds it,
 // ticker AND exchange: `symbolOf` lives beside `columnsOf` in `doorVerifyEntry.js` (the ONE authority), re-exported here.
@@ -312,8 +315,78 @@ function withheldOnSkip(req, out) {
   }
 }
 
-/** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`. Never throws. */
-export function answer(req) {
+/** ⭐⭐ (2026-12-12, canary stats_table-008: a "Longest recovery" row with no number beside it, in 7 of 16 turns, described as if it
+ *  had one) THE VALUE CELLS OF A FORMULA'S TABLE, each with the output it shows and the words beside it, so the server can say
+ *  which have nothing to show on the newest bar. Null for no table, or for one not written by this door. */
+export function tableCellsOf(def) {
+  const spec = tableSpecOfDefinition(def)
+  if (!spec || spec === 'imported') return null
+  const words = spec.cells.filter((c) => typeof c.text === 'string' && c.text.trim())
+  return spec.cells.filter((c) => typeof c.output === 'string').map((c) => {
+    const left = words.filter((w) => w.row === c.row && w.col < c.col).sort((a, b) => b.col - a.col)[0]
+    const head = words.filter((w) => w.col === c.col && w.row < c.row).sort((a, b) => a.row - b.row)[0]
+    const label = [left && left.text.trim(), head && head.text.trim()].filter(Boolean).join(', ')
+    return { key: c.output, ...(label ? { label } : {}) }
+  })
+}
+
+/** A part of a formula that only means something inside `accum` (its `self`), so it cannot be computed alone. */
+const needsSelf = (t) => (t.type === 'series' && t.name === 'self')
+  || (t.type === 'call' && t.name === 'accum' ? needsSelf(t.args[0]) : (t.args || []).some(needsSelf))
+const MAX_PARTS = 120
+const MAX_BLANK_CELLS = 3
+
+/** ⭐⭐ WHICH PART OF A FORMULA HAS NO VALUE: the smallest part with none on any bar whose own inputs all have some, as written,
+ *  with the engine's own name for what it withheld. Null when none stands out (or it cannot be computed alone). */
+export function blankPartOf(def, key, bars, where, supply = {}) {
+  try {
+    const nodes = []
+    const walk = (t) => {
+      if (!t || typeof t !== 'object' || !t.type || needsSelf(t) || nodes.length >= MAX_PARTS) return -1
+      const at = nodes.push({ t }) - 1
+      nodes[at].kids = (t.args || []).map(walk).filter((k) => k >= 0)
+      return at
+    }
+    if (walk(outputTreeOf(def, key)) < 0 || nodes.length >= MAX_PARTS) return null
+    const parts = { ...def, objects: undefined, events: undefined, plots: nodes.map((n, i) => ({ key: `n${i}`, style: 'line' })),
+      compute: { kind: 'ast', trees: Object.fromEntries(nodes.map((n, i) => [`n${i}`, n.t])) } }
+    const out = computeHeadless(parts, bars, { tf: where.tf, symbol: symbolOf(where), ...supply })
+    if (!out || !Array.isArray(out.outputs)) return null
+    const byKey = new Map(out.outputs.map((o) => [o.key, o]))
+    const some = nodes.map((n, i) => (byKey.get(`n${i}`)?.values || []).some((v) => v !== null && Number.isFinite(v)))
+    // (a deliberate `na`, written 0/0, has none by design)
+    const at = nodes.findIndex((n, i) => !some[i] && n.kids.length && n.kids.every((k) => some[k])
+      && !(n.t.name === '/' && n.kids.length === 2 && n.kids.every((k) => nodes[k].t.type === 'num')))
+    if (at < 0) return null
+    const code = (byKey.get(`n${at}`).withheld || []).map((w) => w.code)[0]
+    return { part: printFormula(nodes[at].t).slice(0, 240), ...(code ? { code } : {}) }
+  } catch {
+    return null
+  }
+}
+
+function withCells(req, out) {
+  try {
+    if (!out || out.ok !== true || !req || req.lane !== 'formula') return out
+    const where = whereOf(req)
+    const def = definitionOf(req, where).definition
+    const cells = def ? tableCellsOf(def) : null
+    if (!cells || !cells.length) return out
+    if (req.parts !== true) return { ...out, cells }
+    // asked on the longer run only: an early blank is usually a warm-up
+    const blank = [...new Set(cells.map((c) => c.key))]
+      .filter((k) => Array.isArray(out.columns[k]) && !out.columns[k].some((v) => v !== null)).slice(0, MAX_BLANK_CELLS)
+    const why = new Map(blank.map((k) => [k, blankPartOf(checkedOf(def), k, req.bars, where, supplyOf(req))]))
+    return { ...out, cells: cells.map((c) => (why.get(c.key) ? { ...c, ...why.get(c.key) } : c)) }
+  } catch {
+    return out
+  }
+}
+
+/** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`; for a formula, its table's `cells`. Never throws. */
+export function answer(req) { return withCells(req, answerOf(req)) }
+
+function answerOf(req) {
   if (req && req.lane === 'pine' && req.runtimePermitted === true) {
     latchRuntimePanePermission({ pine_runtime_pane_enabled: true })
     // the server's lists and this script's verdict, latched as the browser latches its own reads of them

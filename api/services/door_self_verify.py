@@ -53,7 +53,7 @@ INTRADAY_CAP = 400
 #: bar", "never fired", "draw nothing", while the member's chart (about 1,500 daily bars) draws them, and the reply then
 #: repeated the false finding. A finding of these codes is kept only when a second run on the longer history agrees.
 SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat",
-                 "state-stuck")
+                 "state-stuck", "cell-empty")
 CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: (2026-12-11, data-fed) at most this many other symbols are read for one check (the chart's own fetch budget is
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
@@ -72,7 +72,7 @@ CONFIRM_INTRADAY_CAP = 5000
 CHART_INTRADAY_BARS = 20000
 #: what the findings of an ABSENCE say, and what they may say where fewer sessions were checked than the chart loads
 ABSENT_SAYS = {"plots-empty": (" on any bar", ""), "never-fires": (" never fired", " did not fire"),
-               "drawings-none": (" on any of these bars", "")}
+               "drawings-none": (" on any of these bars", ""), "cell-empty": (" on any bar", "")}
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
 #: the look-ahead re-run is skipped when the first run alone took longer than this (the speed budget wins)
@@ -187,6 +187,8 @@ class Finding:
     bars: List[int] = field(default_factory=list)
     #: (2026-12-12) the sessions an absence was looked for in, where the member's chart may load more (`within_held`)
     sessions: int = 0
+    #: (2026-12-12) what only the repair is told of it: the part of the formula at fault, in the engine's words
+    detail: str = ""
 
 
 @dataclass
@@ -1044,6 +1046,47 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
     return found
 
 
+def blank_cells(cells: Any, columns: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The value cells of a formula's table (`doorVerifyDrawings.js::tableCellsOf`) with nothing to show on the newest bar."""
+    out = []
+    for c in cells if isinstance(cells, list) else []:
+        col = columns.get(c.get("key")) if isinstance(c, Mapping) else None
+        if isinstance(col, list) and col and col[-1] is None:
+            out.append({**c, "never": all(v is None for v in col)})
+    return out
+
+
+def _cell_name(cell: Mapping[str, Any]) -> str:
+    return str(cell.get("label") or cell.get("key"))
+
+
+def check_cells(cells: Any, columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-12, canary stats_table-008: 7 of 16 turns drew a "Longest recovery" row with no number and described it)
+    A table cell whose value never exists. One blank only today is a fact for the line (`verified_line`), never a fault."""
+    out = []
+    for c in blank_cells(cells, columns):
+        if c["never"] and all(f.key != c["key"] for f in out):
+            part = c.get("part")
+            out.append(Finding("cell-empty", c["key"], f"the table cell `{_cell_name(c)}` has no value on any bar",
+                               detail=(f"In it, `{part}` has no value although everything it reads has one." if part else "")
+                               + (f" {UNKNOWN_START_HINT}" if c.get("code") == UNKNOWN_START else "")))
+    return out
+
+
+def _cell_facts(facts: Dict[str, Any], cells: Any, columns: Mapping[str, Any]) -> Dict[str, Any]:
+    """``facts`` with how many table values were checked and which are blank on the newest bar; unchanged with no table."""
+    if not isinstance(cells, list) or not cells:
+        return facts
+    return {**facts, "cells": len(cells), "blank": [_cell_name(c) for c in blank_cells(cells, columns)]}
+
+
+#: the engine's name for a running total or extreme it cannot know: its source, or its first reset, is before the first bar
+UNKNOWN_START = "vwap:before-first-anchor"
+UNKNOWN_START_HINT = ("A running total or an all-time extreme (cumSince, cummax, cummin) stays unknown for ever when its source "
+                      "or its condition is unknown on the first bars. Use a window instead (highest, lowest, sum or barssince "
+                      "over the bars asked about), and keep the cell.")
+
+
 # ------------------------------------------------------------------------------------------------------- the words
 
 def _where(facts: Mapping[str, Any]) -> str:
@@ -1055,6 +1098,9 @@ def _where(facts: Mapping[str, Any]) -> str:
 def verified_line(facts: Mapping[str, Any]) -> str:
     """The factual line of a clean run: counts and dates from the run only."""
     events = facts.get("events") or []
+    cells = facts.get("blank") or []
+    blank = (", ".join(f"`{b}`" for b in cells[:3]) + f" in the table {'is' if len(cells) == 1 else 'are'} blank on the newest bar"
+             if cells else "")
     if events:
         parts = []
         for e in events[:2]:
@@ -1062,10 +1108,15 @@ def verified_line(facts: Mapping[str, Any]) -> str:
                 parts.append(f"`{e['label']}` fired {e['count']} time{'s' if e['count'] != 1 else ''}, most recently "
                              f"{e['last']}")
         if parts:
-            return f"Checked on {_where(facts)}: " + "; ".join(parts) + "."
+            return f"Checked on {_where(facts)}: " + "; ".join(parts) + (f"; {blank}" if blank else "") + "."
     lines = facts.get("lines") or 0
     plotted = f"{lines} line plots" if lines == 1 else f"{lines} lines plot"
     tail = " and no look-ahead" if facts.get("lookahead_checked") else ""
+    if facts.get("cells"):
+        # ⚰️ (2026-12-12) a table was checked as "0 lines plot with values": nothing was said of what the member looks at
+        n = facts["cells"]
+        shown = blank or ("the table's value shows" if n == 1 else f"all {n} table values show")
+        return f"Checked on {_where(facts)}: " + (f"{plotted} with values, and " if lines else "") + f"{shown}."
     return f"Checked on {_where(facts)}: {plotted} with values{tail}."
 
 
@@ -1101,6 +1152,7 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
         hint += f" {door_build_rules.OUTCOME_AFTER_EVENT_RULE}"
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    hint += "".join(f" {f.detail}" for f in findings[:3] if f.detail)
     held = next((f.sessions for f in findings if f.sessions), 0)
     if held:
         hint += f" {HELD_HISTORY_HINT.format(n=held)}"
@@ -1549,10 +1601,13 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.advice = run_advice(meta, cols, intent_of(message), rows)
         if lane == "pine":
             v.findings += check_drawings(answer.get("drawings"), families) + check_withheld(answer.get("drawings"))
-        v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        cells = answer.get("cells")
+        v.findings += check_cells(cells, cols)
+        v.facts = _cell_facts(_facts(sym, tf, rows, meta, cols, prefix is not None), cells, cols)
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.disclosures = _disclosures(answer.get("disclosures"))
-        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states):
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
+                             or v.facts.get("blank")):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
@@ -1563,13 +1618,14 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                                           for k in supplied_keys}
                     extra["exchanges"] = exchanges
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
-                                "rerunMs": 0, **extra})
+                                "rerunMs": 0, **({"parts": True} if cells else {}), **extra})
                 if ans2 and ans2.get("ok"):
                     meta2, cols2 = ans2.get("meta") or {}, ans2.get("columns") or {}
                     again = run_checks(meta2, cols2, longer, intent_of(message), None)
                     if lane == "pine":
                         again += check_drawings(ans2.get("drawings"), families)
-                    v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
+                    again += check_cells(ans2.get("cells"), cols2)
+                    v.facts = {**_cell_facts(_facts(sym, tf, longer, meta2, cols2, False), ans2.get("cells"), cols2),
                                "lookahead_checked": v.facts.get("lookahead_checked", False)}
                     v.record = run_record(meta2, cols2, ans2.get("drawings"))
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
