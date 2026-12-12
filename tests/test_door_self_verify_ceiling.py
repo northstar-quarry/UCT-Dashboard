@@ -53,11 +53,11 @@ def test_checks_left_behind_are_capped_and_the_cap_clears_when_they_end(monkeypa
     release, calls = threading.Event(), []
     monkeypatch.setattr(dsv, "CHECK_CEILING_S", 0.02)
     monkeypatch.setattr(dsv, "_verify_js", lambda *a, **k: calls.append(1) or release.wait(10) and dsv.Verdict(ran=True))
-    for _ in range(dsv.ABANDONED_MAX + 2):
-        assert dsv.verify_js("x", "ask", None).skipped == "ceiling"
+    for i in range(dsv.ABANDONED_MAX + 2):
+        assert dsv.verify_js(f"x{i}", "ask", None).skipped == "ceiling"
     assert len(calls) == dsv.ABANDONED_MAX
     release.set()
-    for t in list(dsv._ABANDONED):
+    for t, _k in list(dsv._ABANDONED):
         t.join(5)
     monkeypatch.setattr(dsv, "CHECK_CEILING_S", 5)
     assert dsv.verify_js("x", "ask", None).ran
@@ -67,3 +67,51 @@ def test_a_check_that_breaks_is_a_skip(monkeypatch):
     monkeypatch.setattr(threading, "excepthook", lambda *_: None)
     monkeypatch.setattr(dsv, "_verify_js", lambda *a, **k: 1 / 0)
     assert dsv.verify_js("x", "ask", None).skipped == "error"
+
+
+def test_THE_SAME_build_asked_again_while_its_check_waits_does_not_wait_again(monkeypatch):
+    release, calls = threading.Event(), []
+    monkeypatch.setattr(dsv, "_verify_formula", lambda *a, **k: calls.append(1) or release.wait(10) and dsv.Verdict(ran=True))
+    try:
+        for reply in ("a", "b", "c"):                          # the notes the door adds change the reply, not the ops
+            assert dsv.verify_formula({"ops": [1], "reply": reply}, "ask", None).skipped == "ceiling"
+        assert len(calls) == 1
+        assert dsv.verify_formula({"ops": [2]}, "ask", None).skipped == "ceiling" and len(calls) == 2       # CONTROL
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("reason,said", [("ceiling", True), ("error", True), ("engine:no-answer", True),
+                                         ("declares-reads", False), ("no-chart", False), ("few-bars", False),
+                                         ("off", False), ("edit-unsent", False), ("engine:pane", False),
+                                         ("no-change", False), ("", False)])
+def test_THE_MEMBER_is_told_only_when_a_check_was_meant_to_run_and_did_not_finish(monkeypatch, reason, said):
+    from api.services import definition_conversation as dc
+    v = dsv.Verdict(skipped=reason)
+    assert dsv.line_for(v) == (dsv.SELF_CHECK_UNFINISHED_LINE if said else None)
+    monkeypatch.setattr(dsv, "_verify_formula", lambda *a, **k: v)
+    assert dc.self_verified_notes({"ops": [1]}, "ask", None, None) == ([dsv.SELF_CHECK_UNFINISHED_LINE] if said else [])
+
+
+def test_the_time_a_skipped_check_took_is_kept(monkeypatch, caplog):
+    release, trace = threading.Event(), {}
+    monkeypatch.setattr(dsv, "_verify_js", lambda *a, **k: release.wait(10) and dsv.Verdict(ran=True))
+    with caplog.at_level("INFO"):
+        dsv.trace_skip(trace, dsv.verify_js("x", "ask", None))
+    release.set()
+    assert trace["verify_skipped"] == "ceiling" and 150 <= trace["verify_skipped_ms"] < 3000
+    assert "reason=ceiling ms=" in caplog.text
+
+
+@pytest.mark.parametrize("turn,extra", [
+    ("patch", {"envelope": {"ops": [{"op": "create", "name": "RSI", "placement": "pane", "outputs": []}]}}),
+    ("js", {"script": {"name": "RSI", "source": "outputs: []"}}),
+    ("script", {"script": {"name": "RSI", "pine": "//@version=5\nindicator('RSI')\nplot(ta.rsi(close, 14))"}})])
+def test_the_sentence_is_the_doors_own_and_the_reply_passes_leave_it(turn, extra):
+    from api.services import reply_claims, reply_voice_truth
+    line = dsv.SELF_CHECK_UNFINISHED_LINE
+    assert reply_claims.DOOR_LINE.match(line)
+    reply = f"The RSI(14) in its own pane. {line}"
+    out = reply_voice_truth.truthful({"ok": True, "turn": turn, "disposition": "change", "reply": reply, **extra},
+                                     "plot the RSI")
+    assert line in out["reply"], out["reply"]

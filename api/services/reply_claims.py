@@ -847,7 +847,8 @@ DOOR_LINE = re.compile(
     r"^(?:Checked\s+on\b|UCT's\s+check\b|Numbers\s+I\s+chose\b|On\s+the\s+chart:|Not\s+(?:included|drawn)\b|"
     r"I\s+wrote\s+this\s+from\b|A\s+correction\s+to\b|It\s+keeps\s+only\s+the\s+newest\b|A\s+pivot\s+is\s+confirmed\b|"
     r"Its\s+loops\s+come\s+to\b|Only\s+sessions\s+where\b|Approximated:|Not\s+included\s*/|This\s+does\s+not:|"
-    r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b)", re.I)
+    r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b|"
+    r"I\s+couldn't\s+test\s+this\s+one\s+on\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
 
 
 def _claim_said(sentence: str, start: int) -> bool:
