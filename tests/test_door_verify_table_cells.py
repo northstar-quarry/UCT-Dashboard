@@ -48,27 +48,28 @@ def test_A_CELL_THAT_NEVER_HAS_A_VALUE_is_found_and_its_repair_is_told_the_part(
 def test_A_WARM_UP_IS_NOT_A_FAULT_the_longer_history_decides(monkeypatch):
     _, v = _run(monkeypatch, lambda n: [None] * min(n, 600) + [1.0] * max(0, n - 600))
     assert v.findings == []
-    assert dsv.line_for(v) == "Checked on 1500 AAPL daily bars: all 2 table values show."
+    assert v.ok and dsv.line_for(v) is None                      # (2026-12-12) a table that works is not reported on
 
 
 def test_BLANK_ONLY_NOW_IS_SAID_and_not_repaired(monkeypatch):
     _, v = _run(monkeypatch, lambda n: [1.0] * (n - 5) + [None] * 5)
     assert v.findings == []
-    assert dsv.line_for(v) == "Checked on 1500 AAPL daily bars: `Longest recovery` in the table is blank on the newest bar."
+    assert dsv.line_for(v) == "On the newest bar, `Longest recovery` in the table is blank."
 
 
 def test_A_BLANK_CELL_IS_SAID_beside_the_signals_too():
     facts = {"sym": "AAPL", "tf": "D", "bars": 260, "cells": 2, "blank": ["Avg up move"],
              "events": [{"key": "e", "label": "Inside day", "count": 3, "last": "22 Jan"}]}
-    assert dsv.verified_line(facts).endswith("fired 3 times, most recently 22 Jan; `Avg up move` in the table is blank on the newest bar.")
+    assert dsv.verified_line(facts) == ("On the last 260 daily bars, `Inside day` fired 3 times, most recently 22 Jan. "
+                                        "On the newest bar, `Avg up move` in the table is blank.")
 
 
-def test_THE_LINE_counts_table_values_beside_the_lines(monkeypatch):
+def test_THE_LINE_says_nothing_of_lines_and_table_values_that_show(monkeypatch):
     full = lambda n: [1.0] * n                           # noqa: E731
     _, v = _run(monkeypatch, full, lines=2)
-    assert "2 lines plot with values, and all 2 table values show." in dsv.line_for(v)
+    assert v.ok and v.facts["cells"] == 2 and dsv.line_for(v) is None
     _, none = _run(monkeypatch, full, cells=None, lines=2)
-    assert "2 lines plot with values" in dsv.line_for(none) and "table" not in dsv.line_for(none)
+    assert none.ok and dsv.line_for(none) is None
 
 
 def test_THE_PARTS_are_asked_for_on_the_longer_run_only(monkeypatch):

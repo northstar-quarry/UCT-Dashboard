@@ -76,8 +76,7 @@ def test_THE_REGRESSION_a_crowded_mark_on_an_edit_is_never_repaired(case, messag
                         facts={"bars": len(col), "sym": "SPY", "tf": "1d", "events": [], "lines": 0})
     assert verdict.ok                                             # the build stands as built
     line = v.line_for(verdict)
-    assert line.startswith("Checked on ")                         # the reply says it was checked...
-    assert "A choice for you" in line and "first bar of each run" in line   # ...and offers the thinning, never does it
+    assert line.startswith("A choice for you") and "first bar of each run" in line   # the reply offers the thinning, never does it
     assert v.public_facts(verdict)["advice"] == ["marks-crowded"]
     assert v.public_facts(verdict)["findings"] == []
 

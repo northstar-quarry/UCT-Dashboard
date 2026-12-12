@@ -1576,8 +1576,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             verdict = verified(source)
             trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             checked = door_self_verify.line_for(verdict)
-            if checked and checked not in said:
-                said = f"{said} {checked}".strip()
+            for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
+                if note and note not in said:
+                    said = f"{said} {note}".strip()
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []

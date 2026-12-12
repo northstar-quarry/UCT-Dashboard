@@ -290,7 +290,7 @@ async function loadEngine() {
  * The transcript entry for a script answer: the ENGINE's verdict first, then its reasons, then
  * what the assistant said it wrote, labelled as the assistant's.
  */
-export function scriptEntry({ script, reply, verdict, rounds = 0 }) {
+export function scriptEntry({ script, reply, verdict, rounds = 0, verified = null }) {
   const lines = [verdict.headline, ...verdict.withheld, ...verdict.notes]
   const checking = isChecking(verdict)
   if (checking && PENDING_REASON_LINES[verdict.pendingReason]) lines.push(PENDING_REASON_LINES[verdict.pendingReason])
@@ -306,6 +306,8 @@ export function scriptEntry({ script, reply, verdict, rounds = 0 }) {
   }
   return {
     role: 'uct', kind: 'script', lines, said: typeof reply === 'string' ? reply : '',
+    // ⭐ (2026-12-12) UCT's own check ran it on this many bars (the server's `verified`): never "not run on a chart yet" then
+    ...(verified && Number(verified.bars) > 0 ? { verified: { bars: Number(verified.bars) } } : {}),
     script: {
       name: script.name || '', pine: script.pine, runs: verdict.runs, attaches: verdict.attaches, state: verdict.state,
       // (only when true: an entry that is not being checked is the shape it always was)
@@ -437,5 +439,5 @@ export async function settleScript(first, repair, { check = checkWithItsAdmissio
     verdict = again
     if (stuck) break
   }
-  return { entry: scriptEntry({ script: answer.script, reply: answer.reply, verdict, rounds }), rounds, verdict }
+  return { entry: scriptEntry({ script: answer.script, reply: answer.reply, verdict, rounds, verified: answer.verified }), rounds, verdict }
 }
