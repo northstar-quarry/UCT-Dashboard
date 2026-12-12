@@ -599,5 +599,14 @@ def get_earnings_intel_endpoint(ticker: str = Depends(ticker_path)):
         return {"ticker": sym, **na,
                 "quarters": [], "estimates": [],
                 "annual": {"reported": [], "estimates": []}, "summary": {}}
+    # An index reports no earnings either (VIX: 4.6 s of vendor calls for an empty table, measured
+    # 2026-12-12). Only where no listed company has the symbol: an index row can share a company's.
+    if ticker_search_index.instrument_type(sym) == "index":
+        from api.services import earnings_pack
+        if earnings_pack.listed_company(sym) is False:
+            return {"ticker": sym, "not_applicable": "index",
+                    "reason": f"{sym} is an index; an index does not report earnings",
+                    "quarters": [], "estimates": [],
+                    "annual": {"reported": [], "estimates": []}, "summary": {}}
     from api.services.earnings_intel import get_earnings
     return get_earnings(sym)
