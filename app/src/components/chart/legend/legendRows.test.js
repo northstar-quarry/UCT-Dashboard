@@ -3,7 +3,7 @@
 // One legend row per NAME an indicator prints. Owner, 2026-11-16: Uncharted Clouds (2 drawn
 // averages + 21 hidden fill anchors) printed 22 rows that all read "Uncharted Clouds".
 import { describe, it, expect } from 'vitest'
-import { legendRows, LEGEND_ROW_VALUES_MAX } from './legendRows'
+import { priceStackChips, legendRows, LEGEND_ROW_VALUES_MAX } from './legendRows'
 
 const chip = (instanceId, plotKey, label, extra = {}) => ({
   defId: 'd', instanceId, plotKey, label, color: '#fff', decimals: 2, value: 1, hidden: false, text: `${label} 1.00`, ...extra,
@@ -102,5 +102,25 @@ describe('legendRows', () => {
 
   it('states how many values one row may print', () => {
     expect(LEGEND_ROW_VALUES_MAX).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('priceStackChips: the price legend also holds the way back to what is switched off', () => {
+  const host = (c) => c.pane ?? null
+  const chip = (instanceId, plotKey, rest = {}) => ({ instanceId, plotKey, label: plotKey, hidden: false, ...rest })
+  const ids = (chips, off = []) => priceStackChips(chips, host, (id) => off.includes(id)).map((c) => `${c.instanceId}.${c.plotKey}`)
+  it('lists what draws on price, hidden or not, and leaves a pane its own rows', () => {
+    expect(ids([chip('ema', 'a'), chip('bb', 'b', { hidden: true }), chip('rsi', 'r', { pane: 'rsi' })], ['bb'])).toEqual(['ema.a', 'bb.b'])
+  })
+  it('lists an indicator switched off in its own pane, the volume pane or another indicator\'s', () => {
+    const off = ['rsi', 'volMa', 'guest']
+    expect(ids([chip('rsi', 'r', { pane: 'rsi', hidden: true }), chip('volMa', 'v', { pane: 'volume', hidden: true }),
+      chip('guest', 'g', { pane: 'macd', hidden: true })], off)).toEqual(['rsi.r', 'volMa.v', 'guest.g'])
+  })
+  it('one row for one indicator, however many outputs it has', () => {
+    expect(ids([chip('macd', 'macd', { pane: 'macd', hidden: true }), chip('macd', 'signal', { pane: 'macd', hidden: true })], ['macd'])).toEqual(['macd.macd'])
+  })
+  it('⛔ not one output turned off inside an indicator that is still on', () => {
+    expect(ids([chip('macd', 'macd', { pane: 'macd' }), chip('macd', 'signal', { pane: 'macd', hidden: true })])).toEqual([])
   })
 })

@@ -76,6 +76,7 @@ import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer } from './markerPrimitive'
+import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
 // ⭐⭐ C3B — the object lifecycle, on the chart. Same injection discipline as the
@@ -3283,7 +3284,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           || rescalePriceFormat(b.def, b.inst, b.plot && b.plot.key, rescaleOf(b.def)
             ? attempt(() => scalarsFor(b.def, resolveInputs(b.def, (b.inst && b.inst.inputs) || {}), { sym: ctx.sym, tf: ctx.tf })).value
             : null)
-          || (_onCandleAxis && ctx.mainPriceFormat) || null,
+          || (_onCandleAxis && ctx.mainPriceFormat)
+          || (readsInMillions(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx) ? MILLIONS_FORMAT : null),
         // ⭐ ONLY A CANDLE READS THESE, and resolving them HERE is what keeps the
         // chart's own palette the default: `cs.candles` is the member's candle
         // colour, so a secondary instrument wears it until they override it on
@@ -3829,6 +3831,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         guideSig: b.guideSig,
         paneIndex,
         scaleId,
+        // …its values are read in millions, in the legend as on the axis (`memberReadings.js`)
+        ...(p.options.priceFormat === MILLIONS_FORMAT ? { millions: true } : {}),
         // The crosshair legend's developing-bar fallback — see `lastPointValue`.
         // Carried on the BINDING because that is the only place the column and
         // the series are both in hand; `readout.js` is pure and gets no other

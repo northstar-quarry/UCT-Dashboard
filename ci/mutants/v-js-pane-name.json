@@ -6,8 +6,8 @@
       "id": "PN-1",
       "mutant": "the default is not given at install",
       "file": "app/src/components/chart/engine/nativeRegistry.js",
-      "from": "defs.push(withScriptReadings(def))",
-      "to": "defs.push(def)",
+      "from": "defs.push(withMeaningfulReadings(withScriptReadings(def)))",
+      "to": "defs.push(withMeaningfulReadings(def))",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
       "expectRed": "has a named row"
     },
