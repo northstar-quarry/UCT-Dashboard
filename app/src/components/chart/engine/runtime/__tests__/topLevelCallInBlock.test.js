@@ -120,12 +120,7 @@ function moved(source) {
       if (!b || b.length !== a.length) continue
       pairs += 1
       const blank = a.filter((c, k) => c.every(Number.isNaN) && !b[k].every(Number.isNaN)).length
-      const bad = a.reduce((n, c, k) => {
-        // a crossing over a series still warming up is `na` as a column and false (0) as a step: nothing is drawn either way.
-        // Allowed only BEFORE the column's first value, and only against 0: a column with no value at all is never excused.
-        const first = c.findIndex((v) => !Number.isNaN(v))
-        return n + c.filter((v, j) => differ(v, b[k][j]) && !(first > 0 && j < first && b[k][j] === 0)).length
-      }, 0)
+      const bad = a.reduce((n, c, k) => n + c.filter((v, j) => differ(v, b[k][j])).length, 0)
       if (bad) out.push(`\`${r.name}\` (line ${r.line}, ${draws ? 'drawing' : 'plot'} build): ${bad} values move${blank ? `, ${blank} columns drawn blank` : ''}`)
     }
   }
@@ -145,6 +140,12 @@ describe('2 — a real script and its rewrite draw the same values', () => {
     expect(got.reduce((n, g) => n + g.pairs, 0)).toBeGreaterThan(5)
     expect(got.flatMap((g) => g.out)).toEqual([])
   }, T)
+  /** Scripts whose rewrite moves for a DIFFERENT, named cause. A new line here needs its cause, found and reported. */
+  const OTHER_CAUSE = {
+    // `not (x < lowest(x[1], 5))` while the window warms up: the column keeps `na` through `not`, a Pine v6 comparison with
+    // `na` is false and its `not` true. Four divergence markers on bars 4 to 21; nothing after the warm-up.
+    'momentum-volatility-scanner__4d1deaa855.pine': /^`smoothedRsi` \(line 48, plot build\): \d+ values move$/,
+  }
   it('the committed scripts', () => {
     let pairs = 0
     const bad = []
@@ -152,7 +153,7 @@ describe('2 — a real script and its rewrite draw the same values', () => {
       if (!(Number((s.match(/@version\s*=\s*(\d)/) || [])[1]) >= 4)) continue
       const g = moved(s)
       pairs += g.pairs
-      bad.push(...g.out.map((x) => `${f}: ${x}`))
+      bad.push(...g.out.filter((x) => !(OTHER_CAUSE[f] && OTHER_CAUSE[f].test(x))).map((x) => `${f}: ${x}`))
     }
     expect(pairs).toBeGreaterThan(20)
     expect(bad).toEqual([])
