@@ -22,8 +22,9 @@
 // C3A's markers: the container, the two coordinate functions and the frame
 // scheduler. A host that cannot provide them gets no drawings and no error —
 // the columns, the legend and the scan are untouched.
-import { paintObjects, layoutTables, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
-import { renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
+import { paintObjects, layoutTables, TABLE_ANCHORS, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
+import { AUTO_POSITION, cornerFor } from './objectTableCorner.js'
+import { anchorStyle, renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
 import { registerTableLayer, restackTables, TABLE_STACK_GAP } from './objectTableStack'
 
@@ -140,6 +141,28 @@ export function createObjectLayer(host) {
   let tableStats = { tables: 0, cells: 0, skipped: 0 }
   let lastRightInset = null
 
+  // ⭐⭐ (2026-12-12) A TABLE NOBODY PLACED TAKES THE CORNER THAT HIDES LEAST (`objectTableCorner.js`): chosen when it is first
+  // drawn and again once a pan or zoom has settled, never on the frames in between.
+  let corner = null
+  let settle = 0
+  const placeAuto = (map, pane, w, h) => {
+    if (typeof map.tableRoom !== 'function') return
+    const el = typeof tableRoot.querySelectorAll === 'function' ? tableRoot.querySelector('[data-uct-table-auto]') : null
+    const size = el ? { w: el.offsetWidth, h: el.offsetHeight } : null
+    if (!size || !size.w || !size.h) return
+    const top = pane ? Math.max(pane.top, Number(ins.top) || 0) : Number(ins.top) || 0
+    const area = { left: 0, top, right: w - (lastRightInset || 0), bottom: pane ? pane.top + pane.height : h }
+    let next = corner
+    try { next = cornerFor({ size, area, current: corner, margin: TABLE_MARGIN_EDGE, ...map.tableRoom(pane === map.pane) }) } catch { return }
+    if (next === corner) return
+    corner = next
+    for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) {
+      for (const k of ['left', 'right', 'top', 'bottom', 'transform']) t.style[k] = ''
+      Object.assign(t.style, anchorStyle(TABLE_ANCHORS[corner]))
+      t.setAttribute('data-uct-table-position', corner)
+    }
+  }
+
   const draw = () => {
     frame = 0
     if (dead || !state) return
@@ -227,6 +250,13 @@ export function createObjectLayer(host) {
         fit.scaled ? `${fit.factor.toFixed(3)}${fit.wrap ? ':wrap' : ''}` : 'none')
       setPaneScaled(String((host.instanceId) || '1'), !!fit.scaled)
     }
+    if (tables.some((t) => t.auto)) {
+      if (corner === null) placeAuto(map, pane, w, h)
+      else {
+        clearTimeout(settle)
+        settle = setTimeout(() => { if (!dead) { placeAuto(mapping() || map, pane, w, h); restackTables(container) } }, 400)
+      }
+    }
     if (tables.length) restackTables(container)
     const ctx = canvas.getContext ? canvas.getContext('2d') : null
     if (!ctx) return
@@ -280,7 +310,8 @@ export function createObjectLayer(host) {
       const changed = next !== state || signature !== lastSig
       state = next || null
       lastSig = signature
-      tables = state ? layoutTables(state) : []
+      tables = (state ? layoutTables(state) : []).map((t) => (t.position !== AUTO_POSITION ? t
+        : { ...t, auto: true, position: corner || 'top_right', anchor: TABLE_ANCHORS[corner || 'top_right'] }))
       // ⛔ REBUILT ON STATE, AND ONLY ON STATE — including the state going away,
       // which is what takes a switched-off indicator's dashboard off the pane.
       // A layer that stopped updating but left its last table there reads as
@@ -330,6 +361,7 @@ export function createObjectLayer(host) {
     tableStats: () => tableStats,
     clear() {
       dead = true
+      clearTimeout(settle)
       if (frame) { cancel(frame); frame = 0 }
       state = null
       tables = []

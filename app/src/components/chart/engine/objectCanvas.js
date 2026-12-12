@@ -797,6 +797,7 @@ export function layoutTables(state) {
       frame_width: t.frame_width,
       border_color: t.border_color,
       border_width: t.border_width,
+      ...(t.padded ? { padded: true } : {}),
     }
   })
 }

@@ -227,7 +227,7 @@ import SourceField from './SourceField'
 // VITE_INDICATOR_TEMPLATES_ENABLED=1; see IndicatorTemplatesBar.jsx).
 import IndicatorTemplatesBar from './IndicatorTemplatesBar'
 import { applyInstanceStylePreset, presetOutputsOf, PRESET_MENU } from './instanceStylePreset'
-import { drawsHouseTable, tablePanelOn } from './engine/objectTableLook.js'
+import { drawsHouseTable, tablePanelOn, tablePositionOf, TABLE_PLACES } from './engine/objectTableLook.js'
 import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
   plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
@@ -247,7 +247,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceTablePanel, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceTablePanel, setInstanceTablePosition, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3562,6 +3562,21 @@ export default function ChartSettingsIndicators({
                 if (next !== settings) onChange?.({ ...next, preset: 'custom' })
               }}
             />
+          </span>
+        </div>,
+        <div className={styles.insField} data-field="__tablePosition__" data-measure="medium" key="table-position">
+          <span className={styles.insFieldLabel}>Table position</span>
+          <span className={styles.insFieldCtl}>
+            <select
+              className={styles.indSelect} value={tablePositionOf(def, inst) || ''} aria-label={`${row.label} table position`}
+              onChange={(e) => {
+                const next = setInstanceTablePosition(settings, row.instanceId, e.target.value || null)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            >
+              <option value="">As built</option>
+              {TABLE_PLACES.map(([k, words]) => <option key={k} value={k}>{words}</option>)}
+            </select>
           </span>
         </div>,
       )

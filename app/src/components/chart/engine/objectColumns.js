@@ -42,7 +42,7 @@ import {
   runtimeErrorStopOf,
 } from './astColumns.js'
 import { bindConstsFor } from './ast/bind'
-import { otherSymbolRefusalOfTree, withChartNewestDay } from './otherSymbols'
+import { isPineOriginDoc, otherSymbolRefusalOfTree, withChartNewestDay } from './otherSymbols'
 import { periodReadsObjectRefusal } from './periodReads'
 import { blockRunsRefusal, BLOCK_RUNS_GUARD } from './blockRuns'
 // ⭐ C43 — a cycle on purpose (that module reads `unknownMask` below): both sides
@@ -623,7 +623,33 @@ function chartClockRows(map) {
  * @returns {{program, readNode, readTime, failed, form}} or null when there is
  *        nothing to read. `readTime` is the runtime's reader for a bare `time`.
  */
+/** ⭐⭐ (2026-12-12) A FORMULA'S OWN TABLE (`builder/authoring/tables.js` wrote it; never a Pine translation). */
+const isFormulaTable = (def, p) => def.compute && def.compute.kind === 'ast' && !isPineOriginDoc(def)
+  && p.pineVersion === undefined && !(p.colls || []).length && (p.regs || []).length === 1 && p.regs[0].family === 'table'
+
+/** What draws an object document. ⭐⭐ (2026-12-12, stats_table-008 "Longest recovery") In a formula's own table every cell
+ *  answers for "no value yet" itself (a dash), so none is withheld: "unknown" is the question of a Pine `var` this lane has
+ *  not warmed up, and asking it here left a label with nothing beside it and no word of why. */
 export function objectReaderFor(definition, bars, opts = {}) {
+  const reader = objectReaderOf(definition, bars, opts)
+  if (!reader || !isFormulaTable(definition, definition.objects)) return reader
+  const graph = reader.form === 'graph' ? definition.compute.graph : null
+  const asksNa = new Map()
+  const isNa = (node) => {
+    if (!asksNa.has(node)) {
+      const t = graph ? nodeTree(graph, node) : definition.objects.trees[node]
+      asksNa.set(node, !!t && t.type === 'call' && t.name === 'na')
+    }
+    return asksNa.get(node)
+  }
+  return { ...reader, readUnknown: undefined, readUnknownOther: undefined,
+    readNode: (node, bar, loopVars) => {
+      const v = reader.readNode(node, bar, loopVars)
+      return v !== v && isNa(node) ? 1 : v     // "is there no value?" over a value not known yet: there is none to show
+    } }
+}
+
+function objectReaderOf(definition, bars, opts = {}) {
   const stored = definition && definition.objects
   if (!stored || !Array.isArray(stored.ops) || !stored.ops.length) return null
   // ⭐ SETTINGS PARITY (2c) — a setting only the run half reads has been moved: this program

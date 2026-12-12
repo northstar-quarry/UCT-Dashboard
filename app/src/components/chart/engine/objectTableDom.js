@@ -138,6 +138,7 @@ export function buildTable(tb, doc) {
   const el = doc.createElement('table')
   el.setAttribute('data-uct-object-table', String(tb.id))
   el.setAttribute('data-uct-table-position', String(tb.position || 'top_right'))
+  if (tb.auto) el.setAttribute('data-uct-table-auto', '')
   setStyle(el, {
     ...anchorStyle(tb.anchor),
     borderCollapse: 'collapse',
@@ -157,6 +158,8 @@ export function buildTable(tb, doc) {
     ...(px1(tb.frame_width) && cssColourOrNone(tb.frame_color)
       ? { border: `${px1(tb.frame_width)}px solid ${tb.frame_color}` }
       : {}),
+    // a panel of our own (`objectTableLook.js`) has room inside its edge; collapsed borders would swallow the padding
+    ...(tb.padded ? { borderCollapse: 'separate', padding: '4px', borderRadius: '4px' } : {}),
   })
 
   const tbody = doc.createElement('tbody')

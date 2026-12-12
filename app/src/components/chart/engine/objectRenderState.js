@@ -547,7 +547,8 @@ export function toRenderState(live, opts = {}) {
           ...(c.props.rowspan > 1 ? { rowspan: c.props.rowspan } : {}),
         })),
       }
-      tables.push(opts.tablePanel === true ? withTableLook(table, shown.map((c) => c.props), theme) : table)
+      tables.push(opts.tablePanel === true ? withTableLook(table, shown.map((c) => c.props), theme, opts.tablePosition)
+        : opts.tablePosition ? { ...table, position: opts.tablePosition } : table)
     } else if (o.family === 'linefill') {
       // ⛔ A FILL WITHOUT BOTH ITS LINES IS NOT A FILL. If either reference has
       // been deleted or was dropped for a bad coordinate, this is dropped too —

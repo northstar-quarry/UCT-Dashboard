@@ -26,13 +26,26 @@ export const drawsHouseTable = (def) => !!(def && def.compute
 export const tablePanelOn = (def, instance) => drawsHouseTable(def)
   && !(instance && instance.presentation && instance.presentation.tablePanel === false)
 
+/** The corner the member picked for this indicator's tables ("Table position"), or null: as built. */
+export const tablePositionOf = (def, instance) => {
+  const p = drawsHouseTable(def) && instance && instance.presentation ? instance.presentation.tablePosition : null
+  return TABLE_PLACES.some(([k]) => k === p) ? p : null
+}
+export const TABLE_PLACES = Object.freeze([['auto', 'Automatic'], ['top_left', 'Top left'], ['top_center', 'Top centre'],
+  ['top_right', 'Top right'], ['bottom_left', 'Bottom left'], ['bottom_center', 'Bottom centre'], ['bottom_right', 'Bottom right']])
+
 const named = (c) => { const k = colourOf(c); return !!(k && k.a > 0) }
 
 /** One render-state table with the look laid under what it names. `raw` are the cells' props as the program wrote them. */
-export function withTableLook(table, raw, theme) {
+export function withTableLook(table, raw, theme, position = null) {
   const panel = named(table.bgcolor) ? table.bgcolor : `${backdrop([], theme)}${PANEL_ALPHA}`
   const small = table.cells.length >= WIDE_TABLE_CELLS || new Set(table.cells.map((c) => c.row)).size >= LONG_TABLE_ROWS
-  return { ...table, bgcolor: panel, cells: table.cells.map((c, i) => ({ ...c,
+  // an edge in the axis's own quiet tone, with a little room inside, where the table drew no lines of its own: without one
+  // the panel read as candles cut off
+  const lined = named(table.border_color) && table.border_width > 0
+  const framed = named(table.frame_color) && table.frame_width > 0
+  const edge = lined || framed ? {} : { frame_color: `${colourOf(theme && theme.fg) ? theme.fg : '#787B86'}80`, frame_width: 1, padded: true }
+  return { ...table, ...edge, ...(position ? { position } : {}), bgcolor: panel, cells: table.cells.map((c, i) => ({ ...c,
     ...(raw[i].text_color === undefined || raw[i].text_color === PLAIN ? { text_color: readableInk([panel, c.bgcolor], theme) } : {}),
     // names down the left edge, numbers lined up on the right, where nobody chose (centred columns read ragged)
     ...(c.text_halign === undefined || c.text_halign === null ? { text_halign: c.col === 0 ? 'left' : 'right' } : {}),
