@@ -2847,7 +2847,7 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
       // (2026-12-02, E1) the window-free running extremes and the anchored running total
       'cummax_high', 'cummin_low', 'cumsince_volume_at_new_high',
       // (2026-12-12) the running extremes since an event, one standing inside the other
-      'cummaxsince_high_since_new_year', 'cumminsince_year_drawdown',
+      'cummaxsince_high_since_new_low', 'cumminsince_drawdown_since_new_high',
     ])
   })
 

@@ -786,7 +786,8 @@ describe('the manifest', () => {
     // ⭐ 300 -> 301 (2026-11-22, e95 unit 2b): the bar half 151 -> 152 (`refusedArm`); 152 + 149 = 301.
     // E1 (2026-12-02) 301 -> 304: the bar half 152 -> 155; 155 + 149 = 304.
     // RULING-ISNEW-CLOSED (2026-12-11) 304 -> 305: the bar half 155 -> 156 (`isnew`); 156 + 149 = 305.
-    expect(declared.size).toBe(305)
+    // (2026-12-12) `cummaxSince`, `cumminSince`: 305 -> 307.
+    expect(declared.size).toBe(307)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     // ⚠️ `tableVersion` WENT 1 -> 2 ON 2026-08-26, AND THE CRITERION IN THIS
