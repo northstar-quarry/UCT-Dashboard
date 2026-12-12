@@ -4021,10 +4021,18 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       L().onEnvelope(env, 'model', refMap)
       const sources = res.data.usage?.citations || []
       const talk = env.disposition === 'answer' || env.disposition === 'unsupported'
+      // ⭐ a2x-08 (12-09, real-model comparison: "buy 100 shares of X" — an answer in words, no outcome, a false "done" in 3 of
+      // 4 arms): a reply that RAN NOTHING gets the same fixed "Not done: …" lines a plan with ops gets (notDone.js: the
+      // member's own words name a part, and no action covers it — here none ran at all), said and recorded ('not-done') at
+      // the turn's end. When the model ITSELF declared the request unsupported (no action can do it), the fixed line IS the
+      // reply: its prose is not shown, so no sentence of it can claim a change that never happened (F-16 / F-23).
+      const talkNotDone = talk ? notDoneLines(`${askedFor || ''} ${text}`, { actions: [] }) : []
+      const fixedReply = env.disposition === 'unsupported' && talkNotDone.length > 0
       // the final reply replaces whatever streamed (or the streamed line goes, for anything else)
-      const streamed = live.settle(talk ? { text: env.reply, sources } : null)
+      const streamed = live.settle(talk && !fixedReply ? { text: env.reply, sources } : null)
       if (talk) {
-        if (!streamed) push({ role: 'agent', text: env.reply, sources })
+        if (talkNotDone.length) notDoneRef.current = [...(notDoneRef.current || []), ...talkNotDone]
+        if (!streamed && !fixedReply) push({ role: 'agent', text: env.reply, sources })
         return
       }
       // the member's words this question is about stay with it, for the answer (screenUnnamedTargets)
