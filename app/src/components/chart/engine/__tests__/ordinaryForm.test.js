@@ -8,7 +8,7 @@ import { __permitRuntimePaneForTests } from '../runtimePaneGate'
 import { __allowEveryRuntimeScriptForTests } from '../runtimeKill'
 import { __setHeldWithholdsForTests, __ignoreHeldWithholdsForTests } from '../heldWithholds'
 import { sha256Hex } from '../ast/parse'
-import { hostLaneRunsOffThread } from '../hostLaneAsync'
+import { hostLaneRunsOffThread, isHostLanePending } from '../hostLaneAsync'
 import { astLaneColumns } from '../astColumns'
 import { createBinder } from '../binder'
 import { addInstance } from '../instanceControls'
@@ -293,6 +293,22 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
       view.computeFor(installed[0], BARS, {}, INTRADAY)
       expect(ordinaryFormOf(installed[0], {})).toBe(ORDINARY_PENDING)
     } finally { registry.uninstallUserDefinition('u_lab') }
+  })
+  it('⭐⭐ a live tick keeps the picture, series and all, until the run lands', () => {
+    let busy = false
+    registry.registerRuntimeLane((...a) => (busy ? {} : runtimeColumnsFor(...a)))
+    const view = registryForChart(registry, INTRADAY)
+    const first = view.computeFor(saved, BARS.map((b) => ({ ...b })), {}, INTRADAY)
+    const tick = [...BARS.slice(0, -1), { ...BARS[BARS.length - 1], c: 600 }]
+    busy = true
+    const held = view.computeFor(saved, tick, {}, INTRADAY)
+    expect(isHostLanePending(held)).toBe(true)
+    expect(Array.from(held.value)).toEqual(Array.from(first.value))
+    expect(view.computeFor(saved, tick, { minutes: 30 }, INTRADAY), 'never another setting\'s picture').toEqual({})
+    const other = registryForChart(registry, { ...INTRADAY, sym: 'QQQ' })
+    expect(other.computeFor(saved, tick, {}, { ...INTRADAY, sym: 'QQQ' }), 'nor another symbol\'s').toEqual({})
+    busy = false
+    expect(isHostLanePending(view.computeFor(saved, tick, {}, INTRADAY))).toBe(false)
   })
   it('a run refused on a short chart is asked again once the chart holds half as many bars again', async () => {
     const short = { ...INTRADAY, bars: BARS.slice(0, 60) }     // not one whole day: nothing is settled

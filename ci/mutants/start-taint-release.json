@@ -217,6 +217,24 @@
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
    "expectRed": "written another way too"
+  },
+  {
+   "id": "K25",
+   "mutant": "the picture is dropped while a tick is computed",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "    return was && was.key === key ? heldPictureAnswer(was.cols, was.bars, bars) : cols\n",
+   "to": "    return cols\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a live tick keeps the picture"
+  },
+  {
+   "id": "K26",
+   "mutant": "another setting's picture is kept",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "    return was && was.key === key ? heldPictureAnswer(",
+   "to": "    return was ? heldPictureAnswer(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a live tick keeps the picture"
   }
  ]
 }

@@ -400,6 +400,13 @@ export function realignOnTime(cols, fromRows, toRows) {
 const PENDING_EMPTY = Object.freeze({ stale: false })
 const PENDING_STALE = Object.freeze({ stale: true })
 
+/** ⭐ The picture a pane last drew, as a pending answer for these rows: placed by bar time, its series held as they are until the
+ *  new values land (`binder.js`, `heldIds`). For a lane whose own pending answer holds nothing (`ordinaryForm.js`). */
+export function heldPictureAnswer(cols, fromRows, rows) {
+  const out = fromRows === rows ? copyOut(cols) : realignOnTime(cols, fromRows, rows)
+  Object.defineProperty(out, HOST_PENDING_KEY, { value: PENDING_STALE, enumerable: false })
+  return out
+}
 function pendingAnswer(pane, sig, rows) {
   const p = pictureOf(pane, sig)
   if (!p || !p.cols) {

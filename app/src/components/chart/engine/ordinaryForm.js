@@ -22,6 +22,7 @@
 import { heldWithholdsOf } from './heldWithholds.js'
 import { runtimeKillOf } from './runtimeKill.js'
 import { fullBarsFor } from '../../../utils/barsBackfill.js'
+import { heldPictureAnswer } from './hostLaneAsync.js'
 
 /** A form being built, as the chart reads it: the pane says it is computing. */
 export const ORDINARY_PENDING = Object.freeze({ ordinaryPending: true })
@@ -212,6 +213,18 @@ function viewOf(registry) {
   const refusedOn = new WeakMap()
   const runs = (def) => isRunFromListing(def) && !drawsObjects(def)
     && !(refusedOn.has(def) && view.bars < refusedOn.get(def) * 1.5)
+  // the saved document -> its settings -> the picture its run last drew here. ⭐ A live tick runs the script again, in its worker:
+  // until it lands the chart keeps what it draws, and its series are left alone. ⚰️ The run's own "not yet" is an empty answer,
+  // and an opening range (a line in hundreds of pieces) was taken down and built again on every tick
+  const lastDrawn = new WeakMap()
+  const keepDrawn = (def, inputs, bars, cols) => {
+    const errors = typeof registry.columnErrors === 'function' && cols ? registry.columnErrors(cols) : null
+    if (!cols || (errors && Object.keys(errors).length)) return cols
+    const key = JSON.stringify(inputs || {})
+    const was = lastDrawn.get(def)
+    if (Object.keys(cols).length) { lastDrawn.set(def, { key, bars, cols }); return cols }
+    return was && was.key === key ? heldPictureAnswer(was.cols, was.bars, bars) : cols
+  }
   const formFor = (id, inputs) => {
     const def = real(id)
     if (!isRunFromListing(def) || runs(def)) return def
@@ -227,7 +240,7 @@ function viewOf(registry) {
       if (!isRunFromListing(def)) return registry.computeFor(def, bars, inputs, c)
       if (runs(def)) {
         const cols = registry.computeFor(def, bars, inputs, c)
-        if (!refusedForHistory(registry, cols)) return cols
+        if (!refusedForHistory(registry, cols)) return keepDrawn(def, inputs, bars, cols)
         refusedOn.set(def, Array.isArray(bars) ? bars.length : 0)
         const form = ordinaryFormOf(def, inputs)
         // (the refusal is the member's answer only where the script has no other form)
