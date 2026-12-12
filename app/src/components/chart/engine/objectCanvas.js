@@ -346,7 +346,7 @@ function labelBody(ctx, lb, x, y, lines, g, anchor) {
 }
 
 /** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
-function labelLifts(ctx, state, { xy, priceToY, height, dx }) {
+function labelLifts(ctx, state, { xy, priceToY, top, height, dx }) {
   const of = []
   for (const lb of state.labels || []) {
     const anchor = LABEL_ANCHOR[lb.style]
@@ -378,7 +378,7 @@ function labelLifts(ctx, state, { xy, priceToY, height, dx }) {
     }
     return out
   }
-  const moves = spreadLabels(of, { height, blocks })
+  const moves = spreadLabels(of, { top, height, blocks })
   return new Map(of.map((b, i) => [b.lb, { ...moves[i], y: b.farY }]))
 }
 
@@ -472,8 +472,19 @@ export function paintObjects(ctx, state, m) {
   if (clipped) {
     ctx.save()
     ctx.beginPath()
-    ctx.rect(0, 0, plotRight, height)
+    // …and to the pane the drawings are in, where the host names it: never over the pane beside it
+    if (m.band) ctx.rect(0, m.band.top, plotRight, m.band.height)
+    else ctx.rect(0, 0, plotRight, height)
     ctx.clip()
+  }
+  /** ⭐ (2026-12-12) ARE THE DRAWINGS WHOSE TIME IS IN VIEW IN THE PANE AT ALL? Asked of each box, line and label where the
+   *  host names the pane (`m.band`). `drawn` never said: it counted 69 labels standing 43 million pixels off the plot. */
+  const inPane = { time: 0, pane: 0 }
+  const place = (x0, x1, y0, y1) => {
+    if (!m.band) return
+    const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)]
+    const [top, end] = [m.band.top, m.band.top + m.band.height]
+    if (r >= 0 && l <= plotRight) { inPane.time += 1; if (b >= top && t <= end) inPane.pane += 1 }
   }
   /** How far right an `extend`ed edge runs — the pane, never a guess. */
   const RIGHT = width
@@ -492,6 +503,7 @@ export function paintObjects(ctx, state, m) {
     let x2 = c.x
     if (b.extend === 'right' || b.extend === 'both') x2 = RIGHT
     if (b.extend === 'left' || b.extend === 'both') x1 = LEFT
+    place(x1, x2, a.y, c.y)
     ctx.save()
     if (b.bgcolor) {
       ctx.fillStyle = b.bgcolor
@@ -548,6 +560,7 @@ export function paintObjects(ctx, state, m) {
       if (x2 !== x1) { y1 -= ((x1 - LEFT) * (y2 - y1)) / (x2 - x1) }
       x1 = LEFT
     }
+    place(x1, x2, y1, y2)
     ctx.save()
     ctx.strokeStyle = l.color
     ctx.lineWidth = Math.max(1, l.width || 1)
@@ -630,17 +643,18 @@ export function paintObjects(ctx, state, m) {
   }
 
   // ⭐ (2026-12-12) how far each body stands off its bar so that none covers another (`objectLabelSpread.js`)
-  const lifts = state.labelSpacing ? labelLifts(ctx, state, { xy, priceToY, height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
+  const lifts = state.labelSpacing ? labelLifts(ctx, state, { xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
   for (const lb of state.labels || []) {
     const p = xy(lb.x, lb.y, lb.bx)
     if (!p) { skipped.label += 1; continue }
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
     const moved = (lifts && lifts.get(lb)) || null
     const y = moved && moved.flip ? moved.y : p.y !== null ? p.y
-      : (lb.yloc === 'abovebar' ? height * 0.12 : height * 0.88)
+      : (m.band ? m.band.top : 0) + (m.band ? m.band.height : height) * (lb.yloc === 'abovebar' ? 0.12 : 0.88)
     const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
     const g = LABEL_GEOMETRY[word]
+    place(p.x, p.x, y, y)
     ctx.save()
     ctx.font = `${fontStyleOf(lb.text_formatting)}${px}px -apple-system, Segoe UI, sans-serif`
     // ⭐ text is placed by its TOP, as TradingView places it (every measured offset is a top)
@@ -784,6 +798,7 @@ export function paintObjects(ctx, state, m) {
     skipped,
     // ⛔ only when a label overflows: the painter's report is pinned by golden (labelSingleLine.golden.json)
     ...(labelOverflowRight > 0 ? { labelOverflowRight: Math.ceil(labelOverflowRight) } : {}),
+    ...(m.band ? { inPane } : {}),
     bbox: Number.isFinite(bbox.x0)
       ? { x0: Math.round(bbox.x0), y0: Math.round(bbox.y0), x1: Math.round(bbox.x1), y1: Math.round(bbox.y1) }
       : null,

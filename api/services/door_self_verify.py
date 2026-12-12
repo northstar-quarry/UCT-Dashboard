@@ -36,10 +36,11 @@ import os
 import re
 import threading
 import time
+import zoneinfo
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from api.services import bars_window
+from api.services import bars_window, held_only
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,18 @@ SUPPLY_MAX_KEYS = 8
 #: the skips a lint still speaks on: the build was not run only because of a read this check cannot supply
 LINT_ON_SKIPS = ("declares-reads", "supply-missing", "ceiling")
 SUPPLY_LEAD = 60
-CONFIRM_INTRADAY_CAP = 1500
+#: (2026-12-12) ONE check's whole lookup of other symbols and exchanges, every symbol and both runs together. Past it what is
+#: not in hand is not checked: the member waits on the answer, never on a lookup (canary breadth-004 spent 65 s here).
+LOOKUP_LIMIT_S = 3.0
+#: ⭐⭐ (2026-12-12, the intraday count: a working hour-by-hour table, an opening range and two counters were said to have
+#: "no value on any bar" from 1,500 five-minute bars, about 8 sessions) the deepest run the JavaScript sandbox takes. A run
+#: this deep costs what the short one does (about half a second, mostly the process's own start).
+CONFIRM_INTRADAY_CAP = 5000
+#: how many intraday bars the member's chart loads by itself (`utils/historyPrepend.js::LAKE_PREFETCH_TARGET_BARS`)
+CHART_INTRADAY_BARS = 20000
+#: what the findings of an ABSENCE say, and what they may say where fewer sessions were checked than the chart loads
+ABSENT_SAYS = {"plots-empty": (" on any bar", ""), "never-fires": (" never fired", " did not fire"),
+               "drawings-none": (" on any of these bars", "")}
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
 #: the look-ahead re-run is skipped when the first run alone took longer than this (the speed budget wins)
@@ -173,6 +185,8 @@ class Finding:
     #: ⭐ (2026-12-11, lane V, for the architecture lane's look round) the bar indexes (into the run's columns) the finding
     #: or advice is about; empty when it is about the whole output. A STRUCTURED input: the loop may show them.
     bars: List[int] = field(default_factory=list)
+    #: (2026-12-12) the sessions an absence was looked for in, where the member's chart may load more (`within_held`)
+    sessions: int = 0
 
 
 @dataclass
@@ -353,6 +367,8 @@ def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
     "latest event" anchor latched on the first), on every lane, ALSO when the run was skipped (a build that declares a
     data read is not run here, and the earnings anchor is exactly such a build): a lint is a finding like any other, so
     the lane's one repair carries it and the honest line says it. Never raises."""
+    # a line with almost no values is short of data only when it IS a data series (`plain_read`)
+    v.findings = [f for f in v.findings if f.code != "plots-sparse" or plain_read(lane, built, f.key)]
     try:
         if not v.ran and v.skipped not in LINT_ON_SKIPS:
             return v                                   # not checked here at all (no chart, no bars): nothing said
@@ -423,7 +439,7 @@ _TF_WORDS = {"D": "daily", "W": "weekly", "M": "monthly"}
 
 
 def tf_word(tf: str) -> str:
-    return _TF_WORDS.get(tf, f"{tf}")
+    return _TF_WORDS.get(tf, f"{tf}-minute" if str(tf).isdigit() else f"{tf}")   # ("3000 SPY 5 bars")
 
 
 # ------------------------------------------------------------------------------------------------------------ checks
@@ -441,14 +457,41 @@ def _sparse(col: Any) -> bool:
     return not (warmup and len(at) >= SPARSE_MIN_VALUES)
 
 
-def _follows_events(col: Any, starts: set) -> bool:
-    """⭐⭐ (2026-12-12, canary A2m strategy-008, both runs) Is this line drawn ONLY from the build's own signals? "`Gap day low`
-    has a value on only 1 of 260 bars, so it is not working" was said of a stop line drawn while a trade is open: few
-    trades, few values, on purpose. Every unbroken run of its values begins on, or next to, a bar a signal fired on."""
-    col = list(col or [])
-    has = [isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in col]
-    begins = [i for i, on in enumerate(has) if on and (i == 0 or not has[i - 1])]
-    return bool(starts) and bool(begins) and all({i - 1, i, i + 1} & starts for i in begins)
+#: what makes a formula's value present on some bars only BY ITS OWN RULE
+_PICKS_BARS = frozenset({"?:", "&&", "||", "!", ">", ">=", "<", "<=", "==", "!=", "na", "valuewhen", "valuewhenOccurrence",
+                         "barssince", "accum", "accum2", "accum3", "accum4", "vwapAnchor", "vwapAnchorDev", "pivothigh",
+                         "pivotlow", "crossOver", "crossUnder", "cumSince"})
+
+
+def plain_read(lane: str, built: Any, key: str) -> bool:
+    """⭐⭐ (2026-12-12, canary strategy-008 on every arm) Is this output another series read as it comes (a formula over a
+    ``sym`` read that picks no bars)? Only such a line can be short of DATA. A line over the chart's own bars, or one with
+    a condition of its own, has a value wherever its rule gives one: "`Gap day low` has a value on only 5 of 1499 bars, so
+    it is not working" was said of a stop drawn while a trade is open, and every such warning read in the saved replies (a
+    Santa window, a price target, a point of control) was a rule's gaps. A script's line is never called one: its rule
+    cannot be read off it."""
+    if lane != "formula" or not isinstance(built, Mapping):
+        return False
+    tree = None
+    for o in built.get("ops") or []:
+        if not isinstance(o, Mapping):
+            continue
+        for m in (o.get("outputs") or []) if o.get("op") == "create" else [o]:
+            if isinstance(m, Mapping) and m.get("tree") and str(m.get("key") or m.get("output")) == key:
+                tree = m["tree"]
+    if tree is None:
+        return False
+    names, reads, stack = set(), False, [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, list):
+            stack.extend(n)
+        elif isinstance(n, Mapping):
+            reads = reads or n.get("type") == "sym"
+            if n.get("type") in ("op", "call"):
+                names.add(n.get("name"))
+            stack.extend(v for v in n.values() if isinstance(v, (list, Mapping)))
+    return reads and not names & _PICKS_BARS
 
 
 #: ⭐ (2026-12-11, gallery high-52w-proximity / market-direction-ftd on the JavaScript lane) outputs a check must not judge
@@ -478,7 +521,6 @@ _GUIDE_NAME = re.compile(r"^\s*(?:[-+]?\d+(?:\.\d+)?\s*%?|(?:zero|mid|centre|cen
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
     edges = _fill_edges(meta)
-    signals = {i for k, s in _outputs(meta).items() if s.get("type") in EVENT_TYPES for i in _fired(columns.get(k))}
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
             continue
@@ -487,8 +529,6 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
         elif _sparse(columns.get(key)):
-            if _follows_events(columns.get(key), signals):
-                continue
             out.append(Finding("plots-sparse", key,
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
@@ -1113,8 +1153,18 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
     parts = [f"UCT's check on {_where(facts)}: {plain[0].sentence}."] if plain else []
     if drawn:
         lead = "UCT's check" if plain else f"UCT's check on {_where(facts)}"
-        parts.append(f"{lead}: {drawn[0].sentence}, so any such drawing described here is not shown on the chart.")
+        # (2026-12-12) an absence looked for in some sessions only says nothing of the rest of the chart
+        so = "" if drawn[0].sessions else ", so any such drawing described here is not shown on the chart"
+        parts.append(f"{lead}: {drawn[0].sentence}{so}.")
     return " ".join(parts)
+
+
+#: ⭐⭐ (2026-12-12, dev set A volume-029: an average's minimum was cut from 5 earlier sessions to 2 because "nothing
+#: plotted" on this check's few sessions) the repair of an absence the check could not follow to the chart's whole history
+HELD_HISTORY_HINT = ("Only {n} sessions were checked and the member's chart can hold more. If what is missing only needs "
+                     "more sessions than that, the build is right: send the same build unchanged, never a shorter lookback "
+                     "or a smaller minimum, and tell the member how many sessions it needs. Change it only if it would "
+                     "stay empty on any amount of history.")
 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
@@ -1127,6 +1177,9 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
         hint += f" {door_build_rules.OUTCOME_AFTER_EVENT_RULE}"
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    held = next((f.sessions for f in findings if f.sessions), 0)
+    if held:
+        hint += f" {HELD_HISTORY_HINT.format(n=held)}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
         hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
@@ -1271,8 +1324,66 @@ def exchanges_of(lane: str, keys: Sequence[str]) -> Dict[str, str]:
     return {k: e for k, e in found.items() if e}
 
 
+class Lookup:
+    """What one check reads besides the chart's own bars: from held data only (``held_only``), and within ``LOOKUP_LIMIT_S``
+    in all. A read still running at the limit is left to its own daemon thread and answers nothing; nothing is asked after."""
+
+    def __init__(self, limit: Optional[float] = None) -> None:
+        self.left = LOOKUP_LIMIT_S if limit is None else limit
+
+    def ask(self, default: Any, fn: Any, *args: Any) -> Any:
+        if self.left <= 0:
+            return default
+        box: List[Any] = []
+
+        def read() -> None:
+            try:
+                with held_only.reading():
+                    box.append(fn(*args))
+            except Exception:                          # noqa: BLE001 -- not read: not checked
+                logger.warning("door_self_verify: a lookup failed", exc_info=True)
+
+        began = time.monotonic()
+        t = threading.Thread(target=read, name="door-lookup", daemon=True)
+        t.start()
+        t.join(self.left)
+        self.left -= time.monotonic() - began
+        if t.is_alive():
+            self.left = 0.0
+            logger.warning("door_self_verify: the lookup of other symbols stopped at its limit (%s)", args[:1])
+            return default
+        return box[0] if box else default
+
+
 def confirm_cap(tf: str) -> int:
     return CONFIRM_CAP.get(tf, CONFIRM_INTRADAY_CAP)
+
+
+_ET = zoneinfo.ZoneInfo("America/New_York")
+
+
+def sessions_in(bars: Sequence[Mapping[str, Any]]) -> int:
+    """How many New York days these intraday bars cover."""
+    times = [b.get("t") for b in bars]
+    return len({_dt.datetime.fromtimestamp(t / 1000.0 if t > 1e11 else t, tz=_ET).date() for t in times
+                if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t)})
+
+
+def within_held(findings: List[Finding], held: Sequence[Mapping[str, Any]], tf: str) -> List[Finding]:
+    """⭐⭐ (2026-12-12, coordinator ruling) ``findings`` with each ABSENCE said of the sessions it was looked for in, when the
+    check ran on fewer intraday bars (``held``) than the member's chart loads: a 20-session table on 15 held sessions is
+    blank here and full on the chart. "Has no value on any bar" was said of bars nobody had checked."""
+    if tf in BAR_CAP or len(held) >= CHART_INTRADAY_BARS:
+        return findings
+    n = sessions_in(held)
+    out = []
+    for f in findings:
+        whole, part = ABSENT_SAYS.get(f.code, ("", ""))
+        if whole and f.sentence.endswith(whole):
+            f = replace(f, sessions=n, sentence=f"{f.sentence[:-len(whole)]}{part} in the newest {n} "
+                                                f"session{'s' if n != 1 else ''}, and older sessions were not checked")
+        out.append(f)
+    return out
 
 
 def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
@@ -1421,6 +1532,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     again = None
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
+            v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -1458,7 +1570,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
         cut = LOOKAHEAD_CUT if not live and len(rows) > 2 * LOOKAHEAD_CUT else 0
         # ⭐⭐ (2026-12-11) the chart's own exchange, as the chart binds its symbol (`doorVerifyDrawings.symbolOf`)
-        own_exchange = read_exchange(sym)
+        lookup = Lookup()
+        own_exchange = lookup.ask(None, read_exchange, sym)
         if own_exchange:
             payload = {**payload, "chartExchange": own_exchange}
         if lane == "pine":
@@ -1484,12 +1597,12 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
             other = {}
             for key in needs:
-                got = read_other(key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
+                got = lookup.ask([], read_other, key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
             if len(other) == len(needs):
                 supplied_keys = list(other)
-                exchanges = exchanges_of(lane, supplied_keys)
+                exchanges = lookup.ask({}, exchanges_of, lane, supplied_keys)
                 answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf,
                                   "cut": 0, "otherBars": other, "exchanges": exchanges}) or answer
             else:
@@ -1523,7 +1636,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             if len(longer) > len(rows):
                 extra = {}
                 if supplied_keys:
-                    extra["otherBars"] = {k: dve.chart_bars(read_other(k, tf, len(longer) + SUPPLY_LEAD))
+                    extra["otherBars"] = {k: dve.chart_bars(lookup.ask([], read_other, k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
                     extra["exchanges"] = exchanges
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
@@ -1539,6 +1652,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     ([f for f in v.findings] if len(longer) <= len(rows) else None)),
                                           again)
+            v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)

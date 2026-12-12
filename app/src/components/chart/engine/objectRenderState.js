@@ -33,7 +33,7 @@
 // ⭐ THE ONE AUTHORITY ON WHEN A DATE-KEYED DAILY BAR OPENED, and the New York
 // calendar it is read in. The clock columns read the same two, so an `xloc.bar_time`
 // coordinate built from `time` and the bar that `time` came from cannot disagree.
-import { barOpenInstant, etClockAt } from '../indicators.js'
+import { barDateKey, barOpenInstant, etClockAt, keepsMidnightInstants } from '../indicators.js'
 // ⭐ C37 — `chart.fg_color` / `chart.bg_color` are resolved HERE, against the
 // chart the objects are about to be drawn on (`objectTheme.js`).
 import { isThemeColour, resolveThemeColour } from './objectTheme.js'
@@ -72,6 +72,9 @@ export const OBJECT_DEFAULTS = Object.freeze({
 })
 
 const defaultsMemo = new Map()
+/** A drawing that asked for the price chart (`force_overlay = true`) carries it; every other one carries nothing. */
+const onPrice = (p) => (p.force_overlay === true ? { overlay: true } : {})
+
 /** ⭐ C37 — `OBJECT_DEFAULTS` with the witnessed defaults of `pineVersion` laid
  *  over it (`objectDefaults.js`), plus `cell` (a table cell's own). An unknown
  *  or absent version is the base, unchanged. */
@@ -214,6 +217,9 @@ export function makeBarClock(bars, tf) {
   // open) is that bar, as TradingView places an `xloc.bar_time` coordinate. A
   // date-keyed series opens where `barOpenInstant` says (the clock columns' rule); an
   // instant-keyed one at its own time. `null` where a bar's open is unknown.
+  // ⭐⭐ (2026-12-12) …and so is a daily, weekly or monthly bar keyed by the MIDNIGHT UTC of its date (a cash index's,
+  // `indicators.js::barDateKey`): its `time` is its session's open, and its slot on the chart is still the midnight
+  const dated = !stringly && n > 0 && !keepsMidnightInstants(bars, tf) && raw.every((t) => barDateKey(t, tf) !== null)
   const opens = new Array(n)
   for (let i = 0; i < n; i += 1) {
     const o = stringly ? barOpenInstant(raw[i], tf) : epoch[i]
@@ -275,7 +281,7 @@ export function makeBarClock(bars, tf) {
       if (k >= 0) return raw[k]
       // ⭐ A SERIES KEYED BY INSTANTS IS ALREADY IN THIS UNIT: the instant IS the
       // time, in range or not, and the chart decides whether it holds a slot there.
-      if (!stringly) return sec
+      if (!stringly && !dated) return sec
       // ⭐⭐ A SERIES KEYED BY DATES places an instant on the date whose session
       // OPENED at it — `barOpenInstant`, the one rule the clock columns use, so
       // `label.new(time, …, xloc.bar_time)` lands on the bar whose `time` it read.
@@ -298,7 +304,8 @@ export function makeBarClock(bars, tf) {
       // A projection has no loaded span to fall inside, and the chart's future
       // slots are keyed by date: only a session open can name one. Dropped and
       // counted (and disclosed — `objectRenderNotice.js`).
-      return barOpenInstant(iso, tf) === sec ? iso : null
+      if (barOpenInstant(iso, tf) !== sec) return null
+      return dated ? Date.UTC(p.y, p.m - 1, p.d) / 1000 : iso
     },
   }
 }
@@ -423,7 +430,7 @@ export function toRenderState(live, opts = {}) {
       }
       const row = {
         id: o.id, x1, y1, x2, y2, extend: p.extend, color: p.color, style: p.style, width: p.width,
-        bx1: barOf(p.x1, p.xloc), bx2: barOf(p.x2, p.xloc),
+        bx1: barOf(p.x1, p.xloc), bx2: barOf(p.x2, p.xloc), ...onPrice(p),
       }
       lines.push(row)
       byId.set(o.id, row)
@@ -454,6 +461,7 @@ export function toRenderState(live, opts = {}) {
         // ⭐ P2 — `text_formatting` (`bold` / `italic` / `bold_italic`), as a cell's.
         ...(typeof p.text_formatting === 'string' && p.text_formatting !== 'none'
           ? { text_formatting: p.text_formatting } : {}),
+        ...onPrice(p),
       })
     } else if (o.family === 'box') {
       const left = xOf(p.left, p.xloc, clock)
@@ -480,6 +488,7 @@ export function toRenderState(live, opts = {}) {
       const br = barOf(p.right, p.xloc)
       boxes.push({
         id: o.id,
+        ...onPrice(p),
         left: lo,
         right: hi,
         bleft: swapped ? br : bl,
@@ -570,7 +579,7 @@ export function toRenderState(live, opts = {}) {
         continue
       }
       polylines.push({
-        id: o.id, points: placed, curved: p.curved === true, closed: p.closed === true,
+        id: o.id, ...onPrice(p), points: placed, curved: p.curved === true, closed: p.closed === true,
         line_color: p.line_color, fill_color: p.fill_color, line_style: p.line_style, line_width: p.line_width,
       })
     }

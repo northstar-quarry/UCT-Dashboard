@@ -100,15 +100,17 @@ export const OBJECT_FAMILIES = Object.freeze(['line', 'label', 'box', 'table', '
  * not updatable by accident.
  */
 export const FAMILY_PROPS = Object.freeze({
-  line: Object.freeze(['x1', 'y1', 'x2', 'y2', 'xloc', 'extend', 'color', 'style', 'width']),
+  // ⭐ (2026-12-12) `force_overlay` (line, label, box): the drawing stands on the price chart whatever pane its indicator is
+  // in (`engine/objectPriceMap.js`). Written only where a script sets it true, so every earlier document reads as before.
+  line: Object.freeze(['x1', 'y1', 'x2', 'y2', 'xloc', 'extend', 'color', 'style', 'width', 'force_overlay']),
   // ⭐ P2 — `text_formatting` (label, box) and `text_halign` / `text_valign` (box):
   // the painter already draws them (`objectCanvas.js`); the vocabulary was the gap,
   // so `box.new(…, text_halign = text.align_left)` was named unsupported and drawn centred.
   label: Object.freeze(['x', 'y', 'text', 'xloc', 'yloc', 'color', 'style', 'textcolor',
-    'size', 'textalign', 'tooltip', 'text_formatting']),
+    'size', 'textalign', 'tooltip', 'text_formatting', 'force_overlay']),
   box: Object.freeze(['left', 'top', 'right', 'bottom', 'xloc', 'extend',
     'border_color', 'border_width', 'border_style', 'bgcolor', 'text', 'text_color', 'text_size',
-    'text_halign', 'text_valign', 'text_formatting']),
+    'text_halign', 'text_valign', 'text_formatting', 'force_overlay']),
   table: Object.freeze(['position', 'columns', 'rows', 'bgcolor',
     'border_color', 'border_width', 'frame_color', 'frame_width']),
   linefill: Object.freeze(['line1', 'line2', 'color']),

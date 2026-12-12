@@ -837,3 +837,10 @@ def test_route_latency_states_the_worst_case_per_timeframe(client):
         assert set(wc.values()) == {60}
     else:
         assert wc["5"] == 60 + 300
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(monkeypatch):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""
+    from api.services import price_alert_evaluator
+    monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)

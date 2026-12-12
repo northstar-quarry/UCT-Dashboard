@@ -999,6 +999,15 @@ function refuse(guard, detail) {
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
 export const MAX_RECURRENCE_STEPS = 12000000
+/** Which arm of `event ? a : b` starts a running value afresh (1 or 2), or null: the test reads no running value, and exactly
+ *  one arm does not either. `reads(node)` says whether a subtree reads it. */
+export function resettingArm(body, reads) {
+  if (!body || body.type !== 'op' || body.name !== '?:' || !Array.isArray(body.args) || body.args.length !== 3) return null
+  const [test, a, b] = body.args
+  if (reads(test) || reads(a) === reads(b)) return null
+  return reads(a) ? 2 : 1
+}
+
 /** (2026-12-12) How many windows of a running value past that ceiling in the WORST case are walked before the rest is priced
  *  from them (`runRecurrence`): enough to tell a value whose windows merge from one whose never do, at most 128 × 960 steps. */
 const STEP_SAMPLE = 128
@@ -6220,8 +6229,9 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
       placed = p && p.length === n ? Float64Array.from(p, (v) => (typeof v === 'number' ? v : NaN)) : null
     }
     columns[name] = placed || nan(n)
-    // what the child's own masks named on the daily bars is the member's reason too
-    if (clockSink) for (const [code, sentence] of childClock) if (!clockSink.has(code)) clockSink.set(code, sentence)
+    // what the child's own masks named on the daily bars is the member's reason too, (2026-12-12) where a bar of THIS chart
+    // has no value for it: a year-to-date total blank in its daily history's first months was told withheld on bars it draws
+    if (clockSink && columns[name].some((v) => !Number.isFinite(v))) for (const [code, sentence] of childClock) if (!clockSink.has(code)) clockSink.set(code, sentence)
   }
   const out = interpret(leafTree, bars, inputs, budget, scalars,
     { ...(opts || {}), [DAILY_READ_COLUMNS]: { bars: Array.isArray(bars) ? bars : [], columns } })
@@ -6898,6 +6908,8 @@ export const RCI_LEFT_EDGE = 'rci:left-edge'
  *  spelling: the chart-clock channel names it, the per-bar channel carries its bars (`PER_BAR_CLOCK_CODES`), the
  *  runtime lane declines a column it blanks whole by it. Python twin `ast_interpret.VWAP_BEFORE_FIRST_ANCHOR`. */
 export const VWAP_BEFORE_FIRST_ANCHOR = 'vwap:before-first-anchor'
+/** The bars before a carried `var` is known here, the rest drawn (`varOriginMask`; every bar: `var-origin:window`). */
+const VAR_ORIGIN_BARS = 'var-origin:bars'
 /** ⭐⭐ ENGINE 56 — the two per-bar withholding codes this engine adds, ONE spelling each:
  *  the chart-clock channel names them (`CHART_CLOCK_WITHHELD`), the runtime lane refuses by
  *  the same string, and the member door shows it. */
@@ -8247,7 +8259,10 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
     }
   }
   if (!any) return null
-  nameChartClock(opts, [mask.every((m) => m === 1) ? 'var-origin:window' : 'var-origin:bars'], opts.tf)
+  const whole = mask.every((m) => m === 1)
+  nameChartClock(opts, [whole ? 'var-origin:window' : VAR_ORIGIN_BARS], opts.tf)
+  // (2026-12-12) its bars in the per-bar channel: a `var` an event resets is blank until the first reset here and exact after
+  if (!whole) sinkPerBar(opts, VAR_ORIGIN_BARS, mask)
   return mask
 }
 
@@ -8392,6 +8407,20 @@ function firstAnchorBar(anchor, n, from = 0) {
 /** Table functions that carry state with no end (a value read once moves every later answer):
  *  a withheld bar under one withholds every later bar, whatever the declared lookback. */
 const WITNESS_CARRIED_CALLS = new Set(['ema', 'rma', 'rsi', 'atr', 'atrPine', 'adx', 'plusDI', 'minusDI', 'macd'])
+/** ⭐⭐ (2026-12-12) The values counted from the last time an event happened (`cumSince`, and its highest / lowest twins). */
+const SINCE_CALLS = new Set(ANCHOR_RESET_CALLS.filter((name) => /Since$/.test(name)))
+const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** Why a "since" value is blank, in the member's words: `day` is the ISO date it first counts from on this chart, null when
+ *  its event does not happen on the loaded bars at all. */
+function sinceWaitSentence(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(day || ''))
+  return m
+    ? 'A value here counts from the last time its event happened. On this chart that first happens on '
+      + `${MONTH_WORDS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}, so nothing is drawn before then.`
+    : "A value here counts from the last time its event happened, and that hasn't happened on the bars this chart has "
+      + 'loaded, so there is nothing to draw. A chart that goes back further, such as a daily one, can show it.'
+}
+
 /** ⭐⭐ ENGINE 57 — THE BARS WHERE A PINE `ta.stoch` OR A `ta.rci` READS A WINDOW NO CAPTURE
  *  PINS, as a 0/1 column (1 = withheld), or null when no bar is.
  *
@@ -8456,6 +8485,8 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars, for the per-bar channel (`sinkPerBar`)
   let vwapBars = null
+  let sinceFrom = null      // the first bar every "since" value here has counted from, or null when none waits
+  let otherAnchored = false // an anchored VWAP waits here too, or a read whose reason is not the wait: the table's sentence stands
   for (const { node, nested, unbounded, forever, hard, resets } of found) {
     const args = node.args || []
     let carried = forever
@@ -8485,6 +8516,8 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
         carried = false
       }
       codeAt = (i) => (i < first ? VWAP_BEFORE_FIRST_ANCHOR : null)
+      if (first > 0 && SINCE_CALLS.has(node.name) && !nested && !readsRecurrenceBinding(node)) sinceFrom = Math.max(sinceFrom ?? 0, first)
+      else if (first > 0) otherAnchored = true
       if (!vwapBars) vwapBars = new Float64Array(n)
     } else {
       // ⛔ never reached: a window over a recurrence's own value is refused by the interpreter
@@ -8531,6 +8564,10 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   }
   if (!any) return null
   nameChartClock(opts, [...codes].sort(), opts && opts.tf)
+  // ⭐⭐ (2026-12-12) …in the words of what is drawn: a "since" value is not a VWAP, and its member is owed what it waits for
+  if (sinceFrom !== null && !otherAnchored && opts && opts.chartClockSink && typeof opts.chartClockSink.set === 'function') {
+    opts.chartClockSink.set(VWAP_BEFORE_FIRST_ANCHOR, sinceWaitSentence(sinceFrom < n ? barDays(bars)[sinceFrom] : null))
+  }
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars in the per-bar channel (`PER_BAR_CLOCK_CODES`): the headless lane
   // computes the script and the vendor harness grades them "not compared"
   if (vwapBars && vwapBars.some((v) => v === 1)) sinkPerBar(opts, VWAP_BEFORE_FIRST_ANCHOR, vwapBars)
@@ -9740,7 +9777,9 @@ export const HISTORY_BEFORE_CHART_CODE = 'history:before-chart'
 export const PER_BAR_CLOCK_CODES = Object.freeze([HISTORY_BEFORE_CHART_CODE, 'bar-index:early-bars', 'bar-index:first-bar',
   'running-total:early-bars', WINDOW_EXTREME_LEFT_EDGE, TF_MERGE_NEWEST_CODE,
   // ⭐⭐ e95 (unit 2) — an anchored VWAP's bars before the first anchor inside the loaded history (`builtinWitnessMask`)
-  VWAP_BEFORE_FIRST_ANCHOR])
+  VWAP_BEFORE_FIRST_ANCHOR,
+  // ⭐⭐ (2026-12-12) a `var`'s bars before its first reset inside the loaded history (`varOriginMask`)
+  VAR_ORIGIN_BARS])
 /** OR a code's bars into the plot's per-bar channel, when the caller hands one. */
 function sinkPerBar(opts, code, bars0) {
   const sink = opts && opts.withheldBarsSink
@@ -12138,6 +12177,28 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       }
       if (heldTo < i) heldTo = i
       return held[i]
+    }
+    // ⭐⭐ (2026-12-12, canary session_seasonal-006) NEVER AN ANSWER, A COMPARISON: `opts.sinceReset` asks what this value would
+    // be counted from its LAST restart, however far back, for a body `event ? fresh start : carry on`; `NaN` before the
+    // first restart on these bars. One forward pass. `resetWindows.js` alone asks it, to say on which bars the bounded
+    // window above did not reach that restart; no lane that draws passes it.
+    if (opts && opts.sinceReset === true) {
+      const col = nan(length)
+      const arm = resettingArm(body, reads)
+      const test = arm ? columnOfKid(body.args[0]) : null
+      if (!test || maxSelfLag !== 0) return col
+      const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+      let started = false
+      let v = NaN
+      for (let j = 0; j < length; j++) {
+        stepNo += 1
+        if (pick(test[j], 1, 2) === arm) started = true
+        if (!started) continue
+        one[0] = v
+        v = stepBody(j, one)
+        col[j] = v
+      }
+      return col
     }
     const windowAt = switched ? (i) => switched[i] : (i) => {
       if (!held) { held = new Float64Array(length); cand = new Float64Array(length) }

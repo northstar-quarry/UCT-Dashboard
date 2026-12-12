@@ -31,7 +31,7 @@ import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // other surface — it is a data attribute nothing styles.
 import { RENDER_UNAVAILABLE } from '../lib/captureSafety'
 import { touchTodayPack } from '../lib/todayPackClient'
-import useSWR, { mutate as globalMutate } from 'swr'
+import useSWR from 'swr'
 import { createWindowedChart, createWindowedMarkers, renderWindowRows } from './chart/windowedChart'
 import { MIN_BAR_SPACING } from './chart/zoomOutLimit'
 /** Apply a render-window decision (rows, or null for every bar) to a facade chart once. */
@@ -146,8 +146,10 @@ import { detectSwingPivots, sensitivityToParams } from './chart/swingPivots'
 import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
 import { createObjectLayer } from './chart/engine/objectLayer'
+import { createScaleWatch } from './chart/priceScaleWatch.js'
+import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { makeRoomForLabels } from './chart/labelRoom'
-import { resolvePlacement, resolvePreset, objectPriceHost } from './chart/engine/placement'
+import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
 // ⚠️ `engineOwnedDefIds` is NOT imported here any more (B5 Task 4). It is not
 // dead — it keeps its own suite in `engine/instances.test.js` — but StockChart's
@@ -2056,7 +2058,8 @@ import { sourceCapabilityOf } from './chart/engine/sourceCapability'
 import { observationReadout, economicStatusLine } from './chart/economic/econUi'
 import { runtimePaneEnabled } from './chart/engine/runtimePaneGate'
 import { armRuntimeLaneWarm } from './chart/engine/runtimeLaneWarm'
-import { readSuccessBody } from '../lib/responseBody'
+import { alertRefusal, REFUSAL_MS } from '../lib/priceAlert'
+import { createPriceAlert } from '../hooks/useWatchlistAlerts'
 import { archiveHref } from '../utils/traderArchive'
 import { createAdaptiveFrameLoop } from './chart/adaptiveFrameLoop'
 import ReadoutIsland from './chart/ReadoutIsland'
@@ -9340,6 +9343,7 @@ function StockChartBody({
     getBars: useCallback(() => drawBarsRef.current || [], []),
   })
 
+  const chartToastRef = useRef(null)            // (showChartToast is declared further down)
   const handleSetDrawingAlert = useCallback(async (drawing, direction, opts) => {
     if (!sym || !drawing) return
     // ⭐ `opts.level` IS THE ONLY THING A FIB ALERT ADDS. The geometry call
@@ -9364,25 +9368,8 @@ function StockChartBody({
     const body = { sym, direction: dir, ...geom }
     if (opts?.bound !== false && drawing.id) body.drawing_id = boundIdFor(drawing.id, level ?? null)
     try {
-      const res = await fetch('/api/watchlist-alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      // TERM-033: the body of an already-SUCCESSFUL create, as a tagged outcome. An
-      // unreadable one skips the optimistic prepend; the revalidation below reads the truth.
-      const read = res.ok ? await readSuccessBody(res) : null
-      const created = read?.ok ? read.body : null
-      // Instant: prepend into the Alerts widget's SWR cache, then revalidate every
-      // watchlist-alerts cache so the new alert shows immediately (no 30s poll wait).
-      if (created?.id) {
-        globalMutate(
-          '/api/watchlist-alerts?active_only=false',
-          (cur) => (Array.isArray(cur) ? [created, ...cur] : cur),
-          { revalidate: true },
-        )
-      }
-      globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
+      const refused = alertRefusal(await createPriceAlert(body))
+      if (refused) chartToastRef.current?.(refused, REFUSAL_MS)
     } catch { /* non-fatal */ }
   }, [sym, resolvedTf])
 
@@ -15074,7 +15061,11 @@ function StockChartBody({
         // provide it draws no lines, labels or boxes and everything else — the
         // columns, the legend, the scan — is untouched. One canvas per INSTANCE,
         // because two copies of one indicator are two independent lifetimes.
-        createObjectLayer: (inst) => createObjectLayer({
+        createObjectLayer: (inst) => {
+          let layer = null
+          const scaleWatch = createScaleWatch(() => { if (layer) layer.repaint() }, chart)
+          layer = createObjectLayer({
+          onClear: scaleWatch.stop,
           instanceId: inst && inst.instanceId,
           container: chart.chartElement ? chart.chartElement() : null,
           // ⭐⭐ THE CHROME THIS HOST FLOATS OVER ITS OWN CHART, so a table
@@ -15128,8 +15119,9 @@ function StockChartBody({
             let pane = null
             let mainPane = null
             // ⭐ PIN TO SCALE — an instance on a scale of its own ("No scale", or a 3-07 own scale)
-            // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'.
-            let priceHost = series
+            // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'. One in a
+            // pane of its own places them there, by that pane's scale (`objectPriceMap.js`).
+            let maps = { own: { toY: (p) => series.priceToCoordinate(p), band: null }, over: null, follow: [series] }
             try {
               const rectOf = (lwPane) => {
                 const pel = lwPane?.getHTMLElement?.()
@@ -15143,11 +15135,15 @@ function StockChartBody({
               const shown = mine.find((b) => b.series.options?.()?.visible !== false) || mine[0]
               mainPane = rectOf(series.getPane?.())
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
-              priceHost = objectPriceHost(mine, series)
-            } catch { pane = null; mainPane = null; priceHost = series }
+              maps = drawingMaps(mine, series, rectOf)
+            } catch { pane = null; mainPane = null }
+            // …and follows those scales: a paint is owed whenever one moves (`priceScaleWatch.js`)
+            scaleWatch.follow(...maps.follow)
             return {
               timeToX: (t) => ts.timeToCoordinate(adjustTime(t)),
-              priceToY: (p) => priceHost.priceToCoordinate(p),
+              priceToY: maps.own.toY,
+              band: maps.own.band,
+              over: maps.over ? { priceToY: maps.over.toY, band: maps.over.band } : null,
               width: el ? el.clientWidth : 0,
               height: el ? el.clientHeight : 0,
               rightInset,
@@ -15155,7 +15151,9 @@ function StockChartBody({
               mainPane,
             }
           },
-        }),
+          })
+          return layer
+        },
         plan: { noop: _noop, incr: _incr || _append, fresh: _freshChart },   // (an append writes update()s too: never spread)
         // ⭐⭐ (switch smoothness, 2026-11-20) a heavy pass may hand the indicator series it already drew their data
         // over several tasks (`binder.js`, `SERIES_DATA_DEFER_MIN_ROWS`): only while the candles are built from the
@@ -18299,11 +18297,12 @@ function StockChartBody({
   const cursorPriceRef = useRef(null)
   const [chartToast, setChartToast] = useState(null)
   const chartToastTimer = useRef(null)
-  const showChartToast = useCallback((msg) => {
+  const showChartToast = useCallback((msg, ms = 1900) => {
     setChartToast(msg)
     clearTimeout(chartToastTimer.current)
-    chartToastTimer.current = setTimeout(() => setChartToast(null), 1900)
+    chartToastTimer.current = setTimeout(() => setChartToast(null), ms)
   }, [])
+  chartToastRef.current = showChartToast
 
   const openAddList = useCallback(async () => {
     setAddListOpen(true)
@@ -18329,13 +18328,10 @@ function StockChartBody({
     const last = arr.length ? arr[arr.length - 1]?.c : null
     const direction = (last != null && price < last) ? 'below' : 'above'
     try {
-      const r = await fetch('/api/watchlist-alerts', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sym, target_price: Number(price.toFixed(legendDigitsRef.current)), direction }),
-      })
-      // Refresh every watchlist-alerts cache so the Alerts widget shows it instantly.
-      if (r.ok) globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
-      showChartToast(r.ok ? `Alert ${direction} ${price.toFixed(legendDigitsRef.current)}` : 'Alert failed')
+      const refused = alertRefusal(await createPriceAlert(
+        { sym, target_price: Number(price.toFixed(legendDigitsRef.current)), direction }))
+      if (refused) showChartToast(refused, REFUSAL_MS)
+      else showChartToast(`Alert ${direction} ${price.toFixed(legendDigitsRef.current)}`)
     } catch { showChartToast('Alert failed') }
   }, [sym, showChartToast])
   altActionsRef.current = {

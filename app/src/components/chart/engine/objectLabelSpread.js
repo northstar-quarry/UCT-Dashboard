@@ -21,10 +21,10 @@ const OTHER_SIDE_PX = 30
  * @param boxes   `{x0, x1, y0, y1, dir, other?}` in the order drawn (oldest first); `dir` -1 a label above its bar, 1 below;
  *                `other` the `{y0, y1}` it would have on the bar's other side
  * @param blocks  `(box) => [{x0, x1, y0, y1}]`, the candles a box would stand over
- * @param height  the plot's height: a label is not pushed out of it
+ * @param top, height  where the labels' pane starts and ends: a label is not pushed out of it
  * @returns {{dy: number, flip: boolean}[]} how far each body moves down the screen (negative: up), and whether it changed side
  */
-export function spreadLabels(boxes, { height, blocks = () => [] }) {
+export function spreadLabels(boxes, { top = 0, height, blocks = () => [] }) {
   // ⛔ where an indicator uses both sides, the side says something (above in an uptrend, below in a downtrend): none changes it
   const oneSided = boxes.every((b) => b.dir === boxes[0].dir)
   const out = boxes.map(() => ({ dy: 0, flip: false }))
@@ -37,7 +37,7 @@ export function spreadLabels(boxes, { height, blocks = () => [] }) {
       let dy = 0
       for (let n = 0; n <= walls.length; n += 1) {
         const now = { x0: b.x0, x1: b.x1, y0: at.y0 + dy, y1: at.y1 + dy }
-        if (Math.abs(dy) > MOST_PX || now.y0 < 0 || now.y1 > height) return null
+        if (Math.abs(dy) > MOST_PX || now.y0 < top || now.y1 > height) return null
         const hit = walls.find((w) => meets(now, w))
         if (!hit) return { now, dy }
         dy = dir < 0 ? hit.y0 - GAP - at.y1 : hit.y1 + GAP - at.y0

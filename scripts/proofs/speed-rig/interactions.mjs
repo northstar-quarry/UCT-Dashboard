@@ -24,6 +24,8 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
+import { settleAfterSamplerStart } from './samplerSettle.mjs'
+
 export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
@@ -558,6 +560,7 @@ export async function runActs(ctx) {
     traceSink.events = []; traceSink.on = true; traceSink.done = null
     await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: cats } })
     await sleep(50)
+    await settleAfterSamplerStart(run, sleep, cats)   // the sampler's own start, off the input (samplerSettle.mjs)
     return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`).catch(() => null)
   }
   const traceStop = async (i) => {

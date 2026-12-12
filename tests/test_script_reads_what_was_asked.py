@@ -282,10 +282,11 @@ def test_the_repair_is_one_and_shares_the_turns_call_limit(conv, clean_env, mode
     client = model([writes(wrong_shape), writes(OWN_DAILY)])
     r = ask(conv, YESTERDAY_WORDS)
     assert r["ok"] is True and len(client.calls) == sc.MAX_SCRIPT_CALLS == 2 and r["script"]["pine"] == OWN_DAILY
-    # and a rewrite of the wrong shape after the repair is not offered at all (the limit is the limit)
+    # and a rewrite of the wrong shape after the repair gets no third call (the limit is the limit). ⭐⭐ (2026-12-12) the
+    # script that built first is the answer then, never a refusal (`kept_build`): as when the repair keeps the read
     client = model([writes(OWN_DAILY), writes(WITHOUT.replace("version=5", "version=6"))])
     r = ask(conv, YESTERDAY_WORDS)
-    assert r["ok"] is False and r["gate"] == sc.SHAPE_GATE and len(client.calls) == 2
+    assert r["ok"] is True and r["script"]["pine"] == OWN_DAILY and len(client.calls) == 2
 
 
 def test_a_script_with_no_request_is_never_sent_back(conv, clean_env, model, lane):
