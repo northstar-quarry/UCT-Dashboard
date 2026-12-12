@@ -399,7 +399,7 @@ def test_THE_RAIL_the_saved_browser_turn_takes_the_nested_drop_in_one_call(conv,
 # ── the finished days off daily bars, joined with today (the engine lane's pattern, #4997) ───────────────────────────
 DAYS = []
 _d = dt.date(2023, 11, 1)
-while len(DAYS) < 320:
+while len(DAYS) < 380:                                              # past 1 April 2025: a month and a quarter turn alone
     if _d.weekday() < 5:
         DAYS.append(_d)
     _d += dt.timedelta(days=1)
@@ -445,6 +445,13 @@ def test_THE_CASE_a_years_volume_high_or_low_on_5_minute_bars_is_whole_and_inclu
 def test_CONTROL_where_the_bars_reach_the_reset_it_is_read_on_them(tree, chart):
     e = patch(tree)
     assert dc.mend_period_totals(e, chart) == (e, 0)
+
+
+def test_CONTROL_a_total_that_starts_with_another_value_is_not_the_periods_volume():
+    """It starts with the bar's volume and then adds twice of it: no plain volume since January."""
+    e = patch(rolled(fresh=ser("volume"), added=op("*", ser("volume"), num(2))), MARK)
+    got, _n = dc.mend_period_totals(e, {"tf": "5"})
+    assert '"tf"' not in json.dumps(tree_of(got))
 
 
 def test_CONTROL_a_sum_of_each_bars_move_never_joins_days_to_minutes():
