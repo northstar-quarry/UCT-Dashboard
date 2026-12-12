@@ -266,7 +266,7 @@ def r2(monkeypatch):
     monkeypatch.setattr(data_sync, "put_bytes", put)
     monkeypatch.setattr(data_sync, "_client", lambda: None)
     monkeypatch.setattr(eth, "_tries", {})
-    monkeypatch.setattr(eth, "_rebuilt", set())
+    monkeypatch.setattr(eth, "_rebuilt", set(), raising=False)
     monkeypatch.setattr(ffseed, "universe", lambda: ["AAA"])
     from api.services import ffseed_intraday
     monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: YES)
@@ -409,7 +409,8 @@ def held_without_1m(monkeypatch, r2):
     _mutable(monkeypatch, table)
     from api.services import ffseed_onemin
     whole = [False]
-    monkeypatch.setattr(ffseed_onemin, "post_market_whole", lambda asof, syms: whole[0] and asof == ASOF and syms == ["AAA"])
+    monkeypatch.setattr(ffseed_onemin, "post_market_whole", lambda asof, syms: whole[0] and asof == ASOF and syms == ["AAA"],
+                        raising=False)
     m = eth.run_due(NOW)
     assert m and "1" not in m["tfs"] and set(m["tfs"]) == {"5", "15", "30", "60"}, "NON-VACUITY: the 1m was refused"
     return store, puts, table, whole

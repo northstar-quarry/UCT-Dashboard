@@ -864,7 +864,7 @@ def test_the_post_market_pass_asks_the_extended_packs_for_its_order_and_only_it_
     monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 20, 45)))
     monkeypatch.setattr(ffseed, "fill_universe", lambda: ["AAPL", "ABC", "MSFT", "ZZZ"])
     monkeypatch.setattr(ffseed, "universe", lambda: ["AAPL", "ABC", "MSFT", "ZZZ"])
-    monkeypatch.setattr(ffseed_eth, "pack_symbols", lambda asof: ["ZZZ", "MSFT"] if asof == FRI else [])
+    monkeypatch.setattr(ffseed_eth, "pack_symbols", lambda asof: ["ZZZ", "MSFT"] if asof == FRI else [], raising=False)
     asked, _st = _post_market_pass(None, 2, eth=True)
     assert asked == ["ZZZ", "MSFT"]
     t = [0.0]
