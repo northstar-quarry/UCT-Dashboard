@@ -7657,60 +7657,30 @@
   },
   {
    "id": "22-price-crosses-ma",
-   "source": "crossOver(close, sma(close, 50)) || crossUnder(close, sma(close, 50)) ? 1 : 0",
+   "source": "crossAny(close, sma(close, 50)) ? 1 : 0",
    "ast": {
     "type": "op",
     "name": "?:",
     "args": [
      {
-      "type": "op",
-      "name": "||",
+      "type": "call",
+      "name": "crossAny",
       "args": [
        {
-        "type": "call",
-        "name": "crossOver",
-        "args": [
-         {
-          "type": "series",
-          "name": "close"
-         },
-         {
-          "type": "call",
-          "name": "sma",
-          "args": [
-           {
-            "type": "series",
-            "name": "close"
-           },
-           {
-            "type": "num",
-            "value": 50
-           }
-          ]
-         }
-        ]
+        "type": "series",
+        "name": "close"
        },
        {
         "type": "call",
-        "name": "crossUnder",
+        "name": "sma",
         "args": [
          {
           "type": "series",
           "name": "close"
          },
          {
-          "type": "call",
-          "name": "sma",
-          "args": [
-           {
-            "type": "series",
-            "name": "close"
-           },
-           {
-            "type": "num",
-            "value": 50
-           }
-          ]
+          "type": "num",
+          "value": 50
          }
         ]
        }

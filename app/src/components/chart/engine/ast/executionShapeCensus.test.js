@@ -187,6 +187,7 @@ const WINDOW_COMPOSITE = {
 const OFFSET_ONE = {
   change: 'v - v[1]',
   crossOver: 'crossing — a,b against a[1],b[1]',
+  crossAny: 'crossingAny — a,b against a[1],b[1] and the side last held',
   crossUnder: 'crossing — a,b against a[1],b[1]',
   // ⭐ (2026-09-30, C38) the same read at a PER-BAR count: `v[k]`, which the
   // runtime lane already executes (`vm.js` `READ_*_DYN`, C29).

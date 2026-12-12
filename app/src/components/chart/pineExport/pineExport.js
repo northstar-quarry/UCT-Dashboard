@@ -176,6 +176,13 @@ export const HELPERS = Object.freeze({
   uct_asin: 'uct_asin(float x) => na(x) or x < -1 or x > 1 ? na : math.asin(x)',
   uct_cross_over: 'uct_cross_over(float a, float b) => na(a) or na(b) or na(a[1]) or na(b[1]) ? na : math.sign(a - b) == 1 and math.sign(a[1] - b[1]) != 1 ? 1.0 : 0.0',
   uct_cross_under: 'uct_cross_under(float a, float b) => na(a) or na(b) or na(a[1]) or na(b[1]) ? na : math.sign(a - b) == -1 and math.sign(a[1] - b[1]) != -1 ? 1.0 : 0.0',
+  // `crossAny(a, b)` is Pine's own `ta.cross`, `na` where this bar's pair or the one before it is not known. The call is made
+  // on a line of its own, so it runs on every bar whatever the test answers.
+  uct_cross_any: [
+    'uct_cross_any(float a, float b) =>',
+    '    bool hit = ta.cross(a, b)',
+    '    na(a) or na(b) or na(a[1]) or na(b[1]) ? na : hit ? 1.0 : 0.0',
+  ].join('\n'),
   // `barssince(cond, n)`, as `interpret.js::barsSince` computes it: capped at n, and n only once n
   // readable condition bars were seen; an unknown condition bar restarts the count
   uct_barssince: [
@@ -295,6 +302,7 @@ export const CALL_TABLE = Object.freeze({
   valuewhen: { emit: call('uct_valuewhen'), helpers: ['uct_valuewhen'] },
   crossOver: { emit: call('uct_cross_over'), helpers: ['uct_cross_over'] },
   crossUnder: { emit: call('uct_cross_under'), helpers: ['uct_cross_under'] },
+  crossAny: { emit: call('uct_cross_any'), helpers: ['uct_cross_any'] },
   abs: { emit: call('math.abs') },
   min: { emit: call('math.min') },
   max: { emit: call('math.max') },

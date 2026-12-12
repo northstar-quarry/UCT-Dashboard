@@ -660,7 +660,7 @@ def bar_index_verdict(tree: Any) -> dict:
             if c is None or c != math.floor(c):
                 raise _BarIndexUnprovable()
             return lin(alg.atom(node), x["p1"])
-        if name in ("crossOver", "crossUnder"):
+        if name in ("crossOver", "crossUnder", "crossAny"):
             a, b = sub(args[0]), sub(args[1])
             if a.get("na") or b.get("na"):
                 return fixed(node)
