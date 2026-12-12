@@ -18,7 +18,7 @@
       "from": "    if (!anchored) continue                // before the first anchor: no extreme",
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
-      "expectRed": "starts fresh"
+      "expectRed": "the kernel itself"
     },
     {
       "id": "S3",
@@ -54,7 +54,7 @@
       "from": "            continue                       # before the first anchor: no extreme",
       "to": "            pass",
       "rail": "python -m pytest -q tests/test_running_extremes_since.py",
-      "expectRed": "test_the_years_high_and_low_so_far"
+      "expectRed": "unknown_condition"
     },
     {
       "id": "S7",

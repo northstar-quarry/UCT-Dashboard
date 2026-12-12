@@ -3,7 +3,7 @@
 // stand inside another (a year's worst drawdown). Values written out by hand; the Python twin is railed by
 // `tests/test_running_extremes_since.py` and the cross-lane corpus.
 import { describe, expect, it } from 'vitest'
-import { interpret, maxLookback } from '../ast/interpret.js'
+import { cumExtremeSinceCol, interpret, maxLookback } from '../ast/interpret.js'
 import { parseFormula } from '../ast/parse.js'
 
 const N = 900          // three years of weekdays, and far past the 300 bars an `accum` is usually given
@@ -63,6 +63,12 @@ describe('running extremes since an event', () => {
     expect(got[first + 1]).toBe(BARS[first + 1].h)
     expect(got[first + 9]).toBeNaN()
     eq(got, byHand(holed.map((b) => b.h), RESET, Math.max))
+  })
+  it('the kernel itself gives nothing before the first event (the witness mask over it would hide one that did)', () => {
+    expect(Array.from(cumExtremeSinceCol([5, 3, 4], [0, 1, 0], true))).toEqual([NaN, 3, 4])
+  })
+  it('an unknown condition on a lower value is no restart', () => {
+    expect(Array.from(cumExtremeSinceCol([3, 2, 1], [1, NaN, 0], true))).toEqual([3, 3, 3])
   })
   it('no look-ahead: bar i from the bars up to i is the whole run\'s bar i', () => {
     const whole = run(DRAWDOWN)

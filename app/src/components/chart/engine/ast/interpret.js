@@ -3372,7 +3372,7 @@ function cumSinceCol(series, condition) {
  *  newyear)`, which a windowed `accum` could neither reach back to nor nest). `cumSince`'s rules, word for word: `na`
  *  before the first true bar; an `na` condition is not a restart; an `na` source draws nothing and the extreme is held.
  *  Tagged `anchor_dependent` with it. Python twin: `ast_interpret._cum_extreme_since_col`. */
-function cumExtremeSinceCol(series, condition, higher) {
+export function cumExtremeSinceCol(series, condition, higher) {
   const out = nan(series.length)
   let anchored = false
   let held = NaN

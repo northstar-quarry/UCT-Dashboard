@@ -70,8 +70,9 @@ def test_a_gap_ends_only_where_it_is_known_to():
 
 
 def test_the_kernel_holds_over_a_hole_and_an_unknown_condition_is_no_restart():
-    col = ast_interpret._cum_extreme_since_col([5.0, 3.0, NAN, 4.0, 2.0, 9.0], [0.0, 1.0, 0.0, NAN, 0.0, 1.0], True)
-    assert math.isnan(col[0]) and math.isnan(col[2]) and [col[1], col[3], col[4], col[5]] == [3.0, 4.0, 4.0, 9.0]
+    # the unknown condition stands on a LOWER value (2 under a held 3): a restart there would answer 2
+    col = ast_interpret._cum_extreme_since_col([5.0, 3.0, NAN, 2.0, 1.0, 9.0], [0.0, 1.0, 0.0, NAN, 0.0, 1.0], True)
+    assert math.isnan(col[0]) and math.isnan(col[2]) and [col[1], col[3], col[4], col[5]] == [3.0, 3.0, 3.0, 9.0]
 
 
 def test_the_door_takes_it_and_it_is_inside_the_budget():
