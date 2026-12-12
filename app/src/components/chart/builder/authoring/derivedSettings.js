@@ -218,6 +218,22 @@ export function runningValueOwns(tree, segs) {
   return null
 }
 
+// ─── ⭐⭐ (2026-12-11, dev set A, fix lane U) AN ENGINE SEARCH BOUND IS NOT A SETTING ────────────────────────────
+// session_seasonal-023's only setting read "Value when length 300", and event_memory-006's "Value when 500": the window
+// `valuewhen` takes is a bound this engine needs (Pine's `ta.valuewhen` has none: "the most recent time X" searches
+// as far back as it must), never something the member asked for or would tune. It stays in the formula.
+// ⛔ `barssince`'s window is NOT here: "within the last 20 bars" is the member's own number (`barssince(c, 20) < 20`).
+export const SEARCH_BOUNDS = Object.freeze({ valuewhen: 2 })
+
+/** Is the number at `segs` the search bound of the call that holds it (`SEARCH_BOUNDS`)? */
+export function searchBound(tree, segs) {
+  if (!Array.isArray(segs) || !segs.length) return false
+  const parent = nodeAt(tree, segs.slice(0, -1))
+  const at = segs[segs.length - 1]
+  return isObj(parent) && parent.type === 'call' && Object.prototype.hasOwnProperty.call(SEARCH_BOUNDS, parent.name)
+    && SEARCH_BOUNDS[parent.name] === at
+}
+
 /** Why `value` is outside what a library setting can be, in a member's words; null when it can. */
 function libraryRefusal(setting, value) {
   const { min, max, integer } = setting.library
@@ -266,6 +282,7 @@ export function settingsOfTrees(list, { inputs = [] } = {}) {
     }
     if (lib.inside(segs.filter((x) => x !== 'n'))) continue                // the formula's own number, not a setting
     if (runningValueOwns(tree, segs)) continue                             // a running value's own number: checked with it
+    if (searchBound(tree, segs)) continue                                  // an engine search bound (valuewhen's window)
     if (fixedZero(tree, segs)) continue                                    // a zero that spells or guards "no value"
     const offset = segs[segs.length - 1] === 'n'
     const at = offset ? segs.slice(0, -1) : segs

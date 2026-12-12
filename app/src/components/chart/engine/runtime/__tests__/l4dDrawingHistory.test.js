@@ -98,12 +98,15 @@ describe('L4d — W3N-D1a/b/c: the drawing build serves sma / ema / rma in an `i
   }, T)
 })
 
-describe('L4d — W3N-D1d: a block local\'s `[1]` read by a drawing is refused by name', () => {
-  it('the probe refuses runtime:conditional-history in the product build', () => {
-    const b = build(PROBE('d'), BARS)
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe(R4)
-  })
+// ⭐⭐ (2026-12-11) W3N-D1d SERVED: the previous RUN (`pineRuntimeFrontend.js::blockLocalRunsBack`); graded on every bar
+// of both captures in `w3nBlockLocalRunsBack.test.js`.
+describe('L4d — W3N-D1d: a block local\'s `[1]` read by a drawing is the previous RUN, equal to the vendor', () => {
+  it('the probe over the committed 636 RDDT bars: every label equals the vendor (bar, y, text)', () => {
+    const ours = labelsOf(PROBE('d'), BARS)
+    const want = rowOf('W3N-D1d', 'rddt').prefix
+    expect(ours).toHaveLength(want.labels)
+    expect(canon(ours)).toBe(want.digest)
+  }, T)
   it('CONTROL: the vendor witness is the previous RUN, which the every-bar column (the previous BAR) is not', () => {
     const want = rowOf('W3N-D1d', 'rddt').prefix.yDigest
     const prevBar = []
@@ -127,7 +130,6 @@ describe('L4d — only the witnessed kinds, and only in an `if` block of the mai
     ['ta.stdev', ['if close > open', '    label.new(bar_index, ta.stdev(close, 3), "x")']],
     ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
     ['ta.change (served to a PLOT in a `?:` arm only)', ['if close > open', '    label.new(bar_index, ta.change(close), "x")']],
-    ['a block local [1]', ['if close > open', '    x = close * 2', '    label.new(bar_index, x[1], "x")']],
     ['ta.sma in a `?:` arm (the witnesses are `if` blocks)', ['label.new(bar_index, close > open ? ta.sma(close, 3) : na, "x")']],
   ])('%s refuses runtime:conditional-history', (_n, body) => {
     expect(refusal(...body)).toBe(R4)

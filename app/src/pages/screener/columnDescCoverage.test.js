@@ -82,7 +82,8 @@ const MUST_DOCUMENT = [
   'hv_20', 'hv_60', 'ad_net_25', 'pocket_pivots_20', 'days_since_pocket_pivot', 'corr_rel_last',
   // 2026-11-23 beats, insiders & funds — three held stores with three different
   // clocks (a report date, a filing date, a quarterly fund report).
-  'eps_surprise_last', 'eps_beat_streak', 'insider_buys_30d', 'insider_buy_value_30d', 'fund_net_adds',
+  'eps_surprise_last', 'eps_beat_streak', 'sales_surprise_last', 'sales_beat_streak', 'eps_growth_next_q',
+  'sales_growth_next_q', 'guide_eps_vs_est', 'insider_buys_30d', 'insider_buy_value_30d', 'fund_net_adds',
   // 2026-11-23 held-store columns — each read from a store with its own population and clock (the options
   // log, GRPS's industries, the FINRA list, a two-week dividend window, a tracked subset of stocks).
   'iv_rank', 'iv_percentile', 'group_rank', 'group_rank_of', 'group_rank_chg_4w', 'short_interest_chg_pct',
@@ -249,7 +250,7 @@ describe('member-facing column descriptions', () => {
 
   it('says each beats, insiders & funds column\'s store and clock, and never prints a missing value as 0', () => {
     const BIF = MUST_DOCUMENT.slice(MUST_DOCUMENT.indexOf('eps_surprise_last'), MUST_DOCUMENT.indexOf('fund_net_adds') + 1)
-    expect(BIF).toHaveLength(5)
+    expect(BIF).toHaveLength(10)
     for (const key of BIF) expect(descFor(key), key).toMatch(/Blank/)
     expect(descFor('eps_beat_streak')).toMatch(/same rule as the earnings season view/)
     expect(descFor('insider_buys_30d')).toMatch(/0 means none was filed/)
@@ -260,6 +261,14 @@ describe('member-facing column descriptions', () => {
     expect(COLUMN_DEFS.eps_surprise_last.fmt(-2.5)).toBe('-2.5%')
     expect(COLUMN_DEFS.eps_beat_streak.fmt(1)).toBe('1 qtr')
     expect(COLUMN_DEFS.eps_beat_streak.fmt(4)).toBe('4 qtrs')
+    // 2026-12-12: these five showed members their internal names and raw numbers
+    expect(COLUMN_DEFS.sales_surprise_last.fmt(3.14)).toBe('+3.1%')
+    expect(COLUMN_DEFS.sales_beat_streak.fmt(2)).toBe('2 qtrs')
+    expect(COLUMN_DEFS.guide_eps_vs_est.fmt(-5)).toBe('-5.0%')
+    for (const key of ['eps_growth_next_q', 'sales_growth_next_q']) {
+      expect(descFor(key), key).toMatch(/A forecast, not a result/)
+      expect(COLUMN_DEFS[key].fmt(null), key).toBe('—')
+    }
     expect(COLUMN_DEFS.insider_buys_30d.fmt(0)).toBe('0')
     expect(COLUMN_DEFS.insider_buy_value_30d.fmt(1250000)).toBe('$1M')
     expect(COLUMN_DEFS.insider_buy_value_30d.fmt(null)).toBe('—')
