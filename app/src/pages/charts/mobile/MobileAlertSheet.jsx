@@ -3,6 +3,7 @@ import Sheet from '../../../components/mobile/Sheet'
 import UIcon from '../../../components/ui/UIcon'
 import haptics from '../../../components/mobile/haptics'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../../../lib/priceAlert'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import styles from './MobileCharts.module.css'
 
@@ -32,7 +33,8 @@ function AlertBody({ sym, onClose }) {
   const active = getAlertsForSym(sym)
   const live = prices?.[sym]?.price
   const [value, setValue] = useState(() => (Number.isFinite(live) ? String(live >= 1 ? live.toFixed(2) : live.toFixed(4)) : ''))
-  const [status, setStatus] = useState(null)   // null | 'done' | 'error'
+  const [status, setStatus] = useState(null)   // null | 'done' | 'error' | 'refused'
+  const [refusal, setRefusal] = useState('')    // the server's own sentence
 
   const price = Number.parseFloat(value)
   const valid = Number.isFinite(price) && price > 0
@@ -40,7 +42,8 @@ function AlertBody({ sym, onClose }) {
   const fire = async (direction) => {
     if (!valid) return
     try {
-      await createAlert(sym, price, direction)
+      const refused = alertRefusal(await createAlert(sym, price, direction))
+      if (refused) { setStatus('refused'); setRefusal(refused); return }
       haptics.success()
       setStatus('done')
       setTimeout(onClose, 900)
@@ -84,6 +87,7 @@ function AlertBody({ sym, onClose }) {
         </button>
       </div>
       {status === 'done' && <div className={styles.alertOk}>Alert set — you’ll get a ping when it hits.</div>}
+      {status === 'refused' && <div className={styles.alertErr} role="alert">{refusal}</div>}
       {status === 'error' && <div className={styles.alertErr}>Couldn’t save the alert — try again.</div>}
 
       {active.length > 0 && (

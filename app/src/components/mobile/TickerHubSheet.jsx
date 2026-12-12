@@ -5,6 +5,7 @@ import { useTickerHub } from './TickerHubContext'
 import { useFlagged } from '../../hooks/useFlagged'
 import useLivePrices from '../../hooks/useLivePrices'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../../lib/priceAlert'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
@@ -67,6 +68,7 @@ function TickerHubBody({ sym, onClose }) {
 
   const [tf, setTf] = useState('D')
   const [alertOpen, setAlertOpen] = useState(false)
+  const [alertRefused, setAlertRefused] = useState(null)
   const [alertDir, setAlertDir] = useState('above')
   const [alertPrice, setAlertPrice] = useState('')
   const [showFund, setShowFund] = useState(false)
@@ -84,10 +86,12 @@ function TickerHubBody({ sym, onClose }) {
     try { localStorage.setItem('charts_mobile_sym', sym) } catch { /* noop */ }
     go('/charts')
   }
-  const submitAlert = () => {
+  const submitAlert = async () => {
     const p = parseFloat(alertPrice)
     if (!p || p <= 0) return
-    createAlert(sym, p, alertDir)
+    const refused = alertRefusal(await createAlert(sym, p, alertDir))
+    setAlertRefused(refused)
+    if (refused) return
     setAlertPrice('')
     setAlertOpen(false)
   }
@@ -270,6 +274,7 @@ function TickerHubBody({ sym, onClose }) {
             >Set</button>
           </div>
         )}
+        {alertOpen && alertRefused && <div role="alert" className={styles.alertRefused}>{alertRefused}</div>}
 
         {/* Compass voice (real; self-hides if no VoiceProvider) */}
         <div className={styles.compassRow}>

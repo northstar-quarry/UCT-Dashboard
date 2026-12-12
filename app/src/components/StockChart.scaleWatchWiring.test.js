@@ -1,0 +1,16 @@
+// The two facts only StockChart supplies (2026-12-12): the object layer's watcher follows the series its drawings are placed
+// by, read on every paint, and what it calls is the same-frame `repaint`, not the next-frame `invalidate`.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+
+const SRC = readFileSync(path.join(process.cwd(), 'src/components/StockChart.jsx'), 'utf8').replace(/\r\n/g, '\n')
+
+describe('StockChart wires the price-scale watcher', () => {
+  it('follows the host the drawings are placed by, repaints in the same frame, and lets go on clear', () => {
+    const mapping = SRC.slice(SRC.indexOf('priceHost = objectPriceHost('), SRC.indexOf('priceToY: (p) => priceHost'))
+    expect(mapping).toMatch(/\n\s+scaleWatch\.follow\(priceHost\)\n/)
+    expect(SRC).toMatch(/createScaleWatch\(\(\) => \{ if \(layer\) layer\.repaint\(\) \}\)/)
+    expect(SRC).toMatch(/onClear: scaleWatch\.stop,/)
+  })
+})

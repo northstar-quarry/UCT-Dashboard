@@ -92,8 +92,8 @@ export const FULL_LABEL_MIN_PX = 62
 export function compactQuarter(label) {
   const s = String(label ?? '').trim()
   if (!s) return ''
-  const fy = s.match(/^FY\s*(\d{4})\s*Q([1-4])$/i)
-  if (fy) return `Q${fy[2]} '${fy[1].slice(2)}`
+  const fy = s.match(/^FY\s*(\d{4})\s*([QH])([1-4])$/i)
+  if (fy && (fy[2].toUpperCase() === 'Q' || fy[3] <= '2')) return `${fy[2].toUpperCase()}${fy[3]} '${fy[1].slice(2)}`
   const q = s.match(/\bQ([1-4])\b/i)
   const y = s.match(/\b(\d{4})\b/)
   if (q && y) return `Q${q[1]} '${y[1].slice(2)}`
