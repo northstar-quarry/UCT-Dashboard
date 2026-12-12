@@ -39,9 +39,10 @@ describe('a running value whose window is shorter than the way back to its resta
     expect(resetWindowsReport(run(YTD(100)))[0].barsShort).toBe(short)
   })
   it('bars before the first restart are not judged, even where the value has a number there', () => {
-    // New Year on bar 356 of these 460: short from 356 + 101 to the end
+    // New Year on bar 356 of these 460. This one starts at 0, not at its first bar's volume, so it holds 100 bars, not 101:
+    // short from 356 + 100 to the end
     const cols = run('accum(0, year != year[1] ? volume : nz(self, 0) + volume, 100)', BARS.slice(40))
-    expect(resetWindowsReport(cols)[0]).toMatchObject({ barsShort: 460 - 457, restarts: 1 })
+    expect(resetWindowsReport(cols)[0]).toMatchObject({ barsShort: 460 - 456, restarts: 1 })
   })
   it('changes no value', () => {
     const bare = run(YTD(100), BARS, { recurrenceOrigin: 'pine' }).a

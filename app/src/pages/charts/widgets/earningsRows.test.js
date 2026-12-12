@@ -50,7 +50,10 @@ describe('formatting', () => {
   it('scales sales to the right magnitude', () => {
     expect(fmtSales(4.146e10)).toBe('$41.46B')
     expect(fmtSales(9.3e9)).toBe('$9.30B')
-    expect(fmtSales(5.21e7)).toBe('$52M')
+    expect(fmtSales(5.21e7)).toBe('$52.10M')       // under $100M: two decimals (SFHG read "$11M")
+    expect(fmtSales(11_238_150)).toBe('$11.24M')
+    expect(fmtSales(99_999_999)).toBe('$100M')     // rounds into the next band, never "$100.00M"
+    expect(fmtSales(8.68e8)).toBe('$868M')
     expect(fmtSales(null)).toBe('—')
   })
 

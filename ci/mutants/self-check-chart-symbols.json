@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The door's self-check resolves another symbol through the chart's own routing and producers (fix/self-check-reads-chart-symbols), from held data only; what it cannot read is not checked.",
+  "mutants": [
+    {
+      "id": "Y1",
+      "mutant": "the check asks the stock store for the name as written",
+      "file": "api/services/door_self_verify.py",
+      "from": "        rows = bars_route.held_series(key, tf, cap) or []",
+      "to": "        from api.services import local_bars\n        rows = local_bars.read_bars(key, tf, cap) or []",
+      "rail": "python -m pytest -q tests/test_self_check_reads_chart_symbols.py",
+      "expectRed": "index_is_read_under_every_name"
+    },
+    {
+      "id": "Y2",
+      "mutant": "a breadth series is cold-built on a check",
+      "file": "api/routers/bars.py",
+      "from": "        if not (fam == \"breadth_published\" and name.upper() in _breadth_syms.SYMBOLS) and not _breadth_syms.series_held(name):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q tests/test_self_check_reads_chart_symbols.py",
+      "expectRed": "never_cold_built"
+    },
+    {
+      "id": "Y3",
+      "mutant": "a family it does not read falls back to the stock store",
+      "file": "api/routers/bars.py",
+      "from": "    if fam == PROVIDER:\n        from api.services import local_bars",
+      "to": "    if True:\n        from api.services import local_bars",
+      "rail": "python -m pytest -q tests/test_self_check_reads_chart_symbols.py",
+      "expectRed": "cannot_read"
+    },
+    {
+      "id": "Y4",
+      "mutant": "an index is fetched from the vendor on a check",
+      "file": "api/routers/bars.py",
+      "from": "        return _index_bars.held_index_bars(name, tf, bars)",
+      "to": "        return _index_bars.fetch_index_bars(name, tf, bars)['bars']",
+      "rail": "python -m pytest -q tests/test_self_check_reads_chart_symbols.py",
+      "expectRed": "no_vendor_is_asked"
+    },
+    {
+      "id": "Y5",
+      "mutant": "a UCT breadth series is the rebuilt history, not the published record",
+      "file": "api/routers/bars.py",
+      "from": "        return _bpub.build_bars(ticker, tf, bars)",
+      "to": "        from api.services import breadth_symbols as _b\n        return _b.build_breadth_bars(ticker, tf, bars)",
+      "rail": "python -m pytest -q tests/test_self_check_reads_chart_symbols.py",
+      "expectRed": "published_record"
+    }
+  ]
+}

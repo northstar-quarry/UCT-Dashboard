@@ -1436,6 +1436,21 @@ def _kick_series_refresh(sym: str, metric: str,
             _bg_inflight.discard(key)
 
 
+def series_held(sym: str) -> bool:
+    """(2026-12-12) Is this breadth series already built here (memory or disk), so `build_breadth_bars` answers without a
+    cold build (2-10 s)?"""
+    key = (sym or "").strip().upper()
+    if key not in _METRIC_OF:
+        row = resolve(key)
+        if not row:
+            return False
+        key = (row.get("symbol") or key).upper()
+    hit = _breadth_cache.get(_daily_key(key))
+    if hit and hit.get("series"):
+        return True
+    return bool((_disk_load(key) or {}).get("series"))
+
+
 def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional[int] = None,
                        to: Optional[str] = None) -> dict:
     """Serve close-to-close OHLC candles for a breadth pseudo-ticker — CACHE-FIRST.

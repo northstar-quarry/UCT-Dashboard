@@ -204,7 +204,7 @@ plot(${src})
     // (`cummax`, `cummin`, `cumSince`): no Pine script spells them (Pine's `ta.max(source)` is chart-anchored and stays
     // its own question). Excused BY DERIVATION from the manifest's `extreme_dependent` roster plus `cumSince`, and paid
     // for the same way: each must be reachable from the NATIVE door.
-    const doorOwn = new Set([...((TABLE._requirement_tags.extreme_dependent || {}).calls || []), 'cumSince'])
+    const doorOwn = new Set([...((TABLE._requirement_tags.extreme_dependent || {}).calls || []), 'cumSince', 'cummaxSince', 'cumminSince'])
     for (const name of doorOwn) {
       const row = ROWS.find((r) => r.name === name)
       expect(row && row.native.status, `${name} must be reachable natively to be excused`).toBe('reachable')

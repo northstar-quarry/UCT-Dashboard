@@ -23,6 +23,7 @@ import MobileChartTypeSheet, { selectedTypeKey, chartTypePatch } from './MobileC
 import MobileIndicatorSheet from './MobileIndicatorSheet'
 import MobileAlertSheet from './MobileAlertSheet'
 import MobileMoreSheet from './MobileMoreSheet'
+import MobileCompanySheet from './MobileCompanySheet'
 import { chartJournalCapture } from '../widgets/chartJournalCapture'
 import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
 import MobileLayoutsSheet from './MobileLayoutsSheet'
@@ -703,6 +704,14 @@ export default function MobileChartsApp({
         onEnterMultiChart={onEnterMultiChart}
         onOpenCompare={chartWidget && chartApiById ? () => setCompareOpen(true) : undefined}
         onOpenVersionHistory={versionHistoryAvailable ? onOpenVersionHistory : undefined}
+        onOpenCompany={() => setSheet('company')}
+        className={sheetTheme}
+      />
+      <MobileCompanySheet
+        open={sheet === 'company'}
+        onClose={closeSheet}
+        sym={sym}
+        onPickSymbol={(t) => { setGroupSym(color, t) }}
         className={sheetTheme}
       />
       {compareOpen && (
