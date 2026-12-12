@@ -26,6 +26,7 @@ const STORE = path.join(process.cwd(), 'src/components/chart/engine/__fixtures__
 const DIRS = ['corpus/committed', 'app/src/components/chart/engine/runtime/__fixtures__/hostParity/corpus', 'app/src/components/chart/engine/ast/__fixtures__/e96GetterArith']
 /** Constructs the corpus does not hold: add a line when a change would otherwise move nothing here. */
 const PROBES = {
+  'probe/guarded-walk-back': '//@version=6\nindicator("t")\nvar float x = 0.0\nx := close * 2 - open\nlast = math.min(4, bar_index - 2)\ns = 0.0\nif last >= 1\n    for k = 1 to last\n        s := s + x[k]\nplot(s)\n',
   'probe/block-local-history': '//@version=6\nindicator("t")\nvar float s = 0.0\nif close > open\n    a = high - low\n    s := a[2] + s\nplot(s)\n',
   'probe/force-overlay': '//@version=6\nindicator("t")\nr = ta.rsi(close, 14)\nplot(r)\nif ta.crossunder(r, 40)\n    label.new(bar_index, low, "L", force_overlay = true)\n    line.new(bar_index, r, bar_index + 1, r)\n    box.new(bar_index, high, bar_index + 1, low, force_overlay = true)\n',
 }

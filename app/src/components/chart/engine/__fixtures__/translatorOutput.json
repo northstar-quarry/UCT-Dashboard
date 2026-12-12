@@ -1,6 +1,7 @@
 {
  "engines": {
-  "106": "46ece1736bb2d975"
+  "106": "46ece1736bb2d975",
+  "107": "3075c703206cef63"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -1282,6 +1283,10 @@
   "e96GetterArith/13_conditional_ta_inside_a_constant_switch.pine": [
    "073c8caf2b2052cc",
    "e281a6b3de6ef9cd"
+  ],
+  "probe/guarded-walk-back": [
+   "refused:pine:reassign",
+   "cc86446b02574bf2"
   ],
   "probe/block-local-history": [
    "refused:pine:state",
