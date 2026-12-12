@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "W3N-D1d SERVED (feat/draw-block-local-history): a block local's `x[k]`, read in its own block of the main body, is its value k runs of the block back (`pineRuntimeFrontend.js::blockLocalRunsBack`), graded on every bar of vw-w3n-draw-block-history-d-{rddt,spy}-1d-2026-11-15 (plot and labels, both builds); every other shape keeps its refusal, and a function body's drawing build now refuses it by name. Each gate broken once must turn the rail red.",
+  "mutants": [
+    {
+      "id": "B1",
+      "mutant": "the served path is not asked (back to the refusal)",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        const served = servedCondCall(node, scope) || blockLocalRunsBack(node, scope)",
+      "to": "        const served = servedCondCall(node, scope)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "W3N-D1d"
+    },
+    {
+      "id": "B2",
+      "mutant": "x[k] reads k + 1 runs back",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    const idx = pushCarried2({ fn: 'valuewhen', n: k, name: `${node.arg.name}[${k}] per run of its block` })",
+      "to": "    const idx = pushCarried2({ fn: 'valuewhen', n: k + 1, name: `${node.arg.name}[${k}] per run of its block` })",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "W3N-D1d"
+    },
+    {
+      "id": "B3",
+      "mutant": "a read in another region or level is served too",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!b || b.kind !== 'expr' || !(b.r4 > 0) || b.r4 !== r4Level() || b.region !== r4Region) return null",
+      "to": "    if (!b || b.kind !== 'expr' || !(b.r4 > 0)) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "W3N-D1d"
+    },
+    {
+      "id": "B4",
+      "mutant": "a read inside a ?: arm is served",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (owner !== null || loopDepth > 0 || r4Level() <= 0 || armDepth > 0 || inRequestValue || atObjectDoor) return null",
+      "to": "    if (owner !== null || loopDepth > 0 || r4Level() <= 0 || inRequestValue || atObjectDoor) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "W3N-D1d"
+    },
+    {
+      "id": "B5",
+      "mutant": "a local with its own history is served",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (lexCondHistory(b.node)) return null\n    const at = locate(node.tok)",
+      "to": "    const at = locate(node.tok)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "W3N-D1d"
+    },
+    {
+      "id": "B6",
+      "mutant": "a bool local is served (numeric shape skipped)",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!numericShape(b.node, scope)) return null\n",
+      "to": "\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "W3N-D1d"
+    },
+    {
+      "id": "B7",
+      "mutant": "the function-body drawing build refusal is dropped",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        if (bl) conditionalHistoryGuard(`\\`${bl}[\u2026]\\``, locate(node.tok))",
+      "to": "        if (bl && false) conditionalHistoryGuard(`\\`${bl}[\u2026]\\``, locate(node.tok))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "W3N-D1d"
+    },
+    {
+      "id": "B8",
+      "mutant": "a comparison counts as a number",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      case 'binary': return ['+', '-', '*', '/', '%'].includes(n.op) &&",
+      "to": "      case 'binary': return ['+', '-', '*', '/', '%', '>', '<'].includes(n.op) &&",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "W3N-D1d"
+    }
+  ]
+}
