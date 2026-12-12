@@ -47,7 +47,8 @@ INTRADAY_CAP = 400
 #: percentile, a streak table, a breakout line after its first breakout): on 260 bars they read "has no value on any
 #: bar", "never fired", "draw nothing", while the member's chart (about 1,500 daily bars) draws them, and the reply then
 #: repeated the false finding. A finding of these codes is kept only when a second run on the longer history agrees.
-SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat")
+SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat",
+                 "state-stuck")
 CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: (2026-12-11, data-fed) at most this many other symbols are read for one check (the chart's own fetch budget is
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
@@ -840,6 +841,32 @@ STATE_STUCK_SHARE = 0.9
 STATE_STUCK_MIN_BARS = 100
 #: the state colours a JavaScript build paints bar by bar (packed colour words in the run's columns)
 STATE_COLOUR_TYPES = ("background", "barcolor")
+#: ⭐⭐ (2026-12-11, 600 set A state_machine-004, fix lane G) ...or ONE UNBROKEN RUN in one state over at least this share of
+#: its bars: "Extended" with no exit held 1,322 of 1,499 AAPL bars (88%, under the share above) in a single run. The
+#: set's passing state machines' longest runs stay well under it; a balanced 300/400 split is 57%.
+STATE_LONGEST_RUN_SHARE = 0.6
+#: ...and a STATE CODE is a state too: a line or value of whole numbers with at most this many values (a Pine stage
+#: machine plots its stage number, state_machine-001 / style_heavy-005), not only a colour
+STATE_CODE_MAX_VALUES = 8
+
+
+def _state_code(vals: Sequence[float]) -> bool:
+    """Do these values read as a state code: whole numbers, at most `STATE_CODE_MAX_VALUES` of them?"""
+    head = vals[:2000]
+    return bool(head) and all(abs(v - round(v)) < 1e-9 for v in head) and len({round(v) for v in head}) <= STATE_CODE_MAX_VALUES
+
+
+def _longest_run(col: Any) -> int:
+    """The longest run of one value over the defined bars of ``col`` (an undefined bar neither breaks nor counts)."""
+    best = run = 0
+    prev = None
+    for v in col or []:
+        if not (isinstance(v, (int, float)) and math.isfinite(v)):
+            continue
+        run = run + 1 if prev is not None and v == prev else 1
+        prev = v
+        best = max(best, run)
+    return best
 
 
 def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
@@ -852,19 +879,27 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         return []
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
-        if spec.get("type") not in STATE_COLOUR_TYPES or spec.get("hidden"):
-            continue
+        kind = spec.get("type", "line")
         coloured = _finite(columns.get(key))
         if len(coloured) < STATE_STUCK_MIN_BARS:
+            continue
+        if not (kind in STATE_COLOUR_TYPES and not spec.get("hidden")
+                or kind in LINE_TYPES and _state_code(coloured)):
             continue
         counts: Dict[float, int] = {}
         for v in coloured:
             counts[v] = counts.get(v, 0) + 1
         top = max(counts.values())
-        if len(counts) >= 2 and top >= STATE_STUCK_SHARE * len(coloured):
+        if len(counts) < 2:
+            continue                                   # one value: a highlight or `plots-flat`, not a machine
+        if top >= STATE_STUCK_SHARE * len(coloured):
             out.append(Finding("state-stuck", key,
                                f"`{_label(key, spec)}` shows one state on {top} of its {len(coloured)} coloured bars, so "
                                f"once entered it almost never leaves"))
+        elif (run := _longest_run(columns.get(key))) >= STATE_LONGEST_RUN_SHARE * len(coloured):
+            out.append(Finding("state-stuck", key,
+                               f"`{_label(key, spec)}` stays in one state for {run} bars in a row of its {len(coloured)}, "
+                               f"so once entered it never leaves"))
     return out
 
 
@@ -1074,6 +1109,13 @@ def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[F
     return [f for f in findings if f.code not in SILENCE_CODES or (f.code, f.key) in seen]
 
 
+def with_long_states(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
+    """⭐⭐ (2026-12-11, fix lane G) A STATE MACHINE IS JUDGED ON THE CHART'S LONGER HISTORY: ``findings`` with every
+    `state-stuck` of the run on that history (``again``), and none of the check's short year (a lock shows over years;
+    one year of a strong uptrend is legitimately one stage). Never raises."""
+    return [f for f in findings if f.code != "state-stuck"] + [f for f in (again or []) if f.code == "state-stuck"]
+
+
 # ----------------------------------------------------------------------------------------------------- the JS lane
 
 _LIVE_RX = re.compile(r"\bbar\s*\.\s*(isLast|count)\b")
@@ -1188,7 +1230,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.advice = run_advice(meta, cols, intent_of(message), rows)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, full.get("drawings"))
-        if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
@@ -1202,8 +1244,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                 except ssl.ScriptRefused:
                     again = None
-            v.findings = confirmed(v.findings, again if again is not None else
-                                   (list(v.findings) if len(longer) <= len(rows) else None))
+            v.findings = with_long_states(confirmed(v.findings, again if again is not None else
+                                                    (list(v.findings) if len(longer) <= len(rows) else None)), again)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -1293,7 +1335,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.disclosures = _disclosures(answer.get("disclosures"))
-        if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
@@ -1313,8 +1355,9 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False)}
                     v.record = run_record(meta2, cols2, ans2.get("drawings"))
-            v.findings = confirmed(v.findings, again if again is not None else
-                                   ([f for f in v.findings] if len(longer) <= len(rows) else None))
+            v.findings = with_long_states(confirmed(v.findings, again if again is not None else
+                                                    ([f for f in v.findings] if len(longer) <= len(rows) else None)),
+                                          again)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)
