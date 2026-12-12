@@ -1515,6 +1515,28 @@ function hidePaintedConditionLines(st) {
   }
 }
 
+/**
+ * ⭐⭐ (2026-12-11, lane V, visual quality) A TABLE-ONLY BUILD NEVER OPENS AN EMPTY PANE. A statistics table whose
+ * numbers come from hidden outputs (`create placement: 'pane'`, every output `hidden`, then `set_table`) draws
+ * nothing in the pane it asked for: the member gets a blank strip under the chart with a table in its corner
+ * (dev set A stats_table-015 / -029, graded "opens an empty lower pane"). When NOTHING in the build draws a line --
+ * every output hidden, no marker, no level, no paint -- and it carries the door's own table, the build sits on the
+ * price chart, where the table floats over the chart the member is reading. Disclosed. ⛔ A placement the member
+ * named in this change (`set_placement`) is never overruled, and a build that draws anything keeps its pane.
+ */
+function tableOnlyOnPrice(st, ops) {
+  const m = st.model
+  if (!m || (m.placement && m.placement.target === 'price')) return
+  if (ops.some((o) => o && o.op === 'set_placement')) return
+  if (!tableSpecOfModel(m)) return
+  if (!m.rows.length || m.rows.some((r) => r.hidden !== true || r.marker)) return
+  if ((Array.isArray(m.levels) && m.levels.length) || (Array.isArray(m.paints) && m.paints.length)) return
+  m.placement = { target: 'price' }
+  st.changes.push({ op: null, kind: 'placement-set', from: 'pane', to: 'price', reason: 'table-only' })
+  st.engineAssumptions.push({ output: m.rows[0].key, source: 'engine',
+    text: 'nothing in this build draws a line, so its table sits on the price chart instead of opening an empty pane' })
+}
+
 function runOps(input, ops, ctx) {
   const st = {
     model: null, ctx, changes: [], touched: new Set(), removed: new Set(), requested: new Set(),
@@ -1555,6 +1577,7 @@ function runOps(input, ops, ctx) {
   }
   if (!st.model) return { ok: false, errors: [{ op: null, code: 'definition:none', message: 'There is no definition yet; the first turn must create one.' }] }
   hidePaintedConditionLines(st)
+  tableOnlyOnPrice(st, ops)
   // ⭐⭐ THE NAME DESCRIBES THE RESULT (derivedName.js): an auto name and auto
   // labels are re-derived from the patched trees; a custom one is kept.
   st.changes.push(...applyDerivedNaming(st.model, namingBefore,
