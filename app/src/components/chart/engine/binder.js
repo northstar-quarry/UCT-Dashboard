@@ -91,6 +91,7 @@ import { startLatchedOf } from './runtime/startLatched.js'
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
+import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { anchorOptions, drawingsRange, needsScale } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
@@ -3277,7 +3278,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           || rescalePriceFormat(b.def, b.inst, b.plot && b.plot.key, rescaleOf(b.def)
             ? attempt(() => scalarsFor(b.def, resolveInputs(b.def, (b.inst && b.inst.inputs) || {}), { sym: ctx.sym, tf: ctx.tf })).value
             : null)
-          || (_onCandleAxis && ctx.mainPriceFormat) || null,
+          || (_onCandleAxis && ctx.mainPriceFormat)
+          || (readsInMillions(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx) ? MILLIONS_FORMAT : null),
         // ⭐ ONLY A CANDLE READS THESE, and resolving them HERE is what keeps the
         // chart's own palette the default: `cs.candles` is the member's candle
         // colour, so a secondary instrument wears it until they override it on
@@ -3822,6 +3824,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         guideSig: b.guideSig,
         paneIndex,
         scaleId,
+        // …its values are read in millions, in the legend as on the axis (`memberReadings.js`)
+        ...(p.options.priceFormat === MILLIONS_FORMAT ? { millions: true } : {}),
         // The crosshair legend's developing-bar fallback — see `lastPointValue`.
         // Carried on the BINDING because that is the only place the column and
         // the series are both in hand; `readout.js` is pure and gets no other

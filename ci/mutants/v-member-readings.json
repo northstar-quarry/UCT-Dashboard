@@ -1,0 +1,93 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "MR-1",
+   "mutant": "an arrow keeps its 0.00",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "!isEvent(def, p) && ",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-2",
+   "mutant": "an invisible line keeps its value",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": " && !isUnseen(p)\n",
+   "to": "\n",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-3",
+   "mutant": "a yes/no at a price keeps its 0.00",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "return isTruthType(outputTypeOf(def, p.key).type)",
+   "to": "return false",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-4",
+   "mutant": "a dot of a plotted value loses it",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "const isGlyph = (p) => p.style === 'markers' && !!p.marker",
+   "to": "const isGlyph = (p) => p.style === 'markers' || !!p.marker",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-5",
+   "mutant": "a line coloured by bar is unseen",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "p.colorMode === undefined && ",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-6",
+   "mutant": "UCT's own lose theirs",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "if (!def || !String(def.id).startsWith('u_') ||",
+   "to": "if (!def ||",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-7",
+   "mutant": "a price is cut to millions",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "!onPrice && !!def",
+   "to": "!!def",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-8",
+   "mutant": "a chosen format is overruled",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "\n  && plot.valueFormat === undefined",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-9",
+   "mutant": "small values read in K",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "const MILLION = 1e6",
+   "to": "const MILLION = 1e3",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-10",
+   "mutant": "a saved formula is installed as it was",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "    }\n    defs.push(withMeaningfulReadings(def))\n  }",
+   "to": "    }\n    defs.push(def)\n  }",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-11",
+   "mutant": "the legend says the number in full",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": " || e.millions === true",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  }
+ ]
+}
