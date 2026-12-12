@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) A JavaScript indicator on a chart longer than one run reads draws on the newest bars, on the right candles, and says where it starts.",
+  "mutants": [
+    {
+      "id": "NB-1",
+      "mutant": "a long chart is refused again",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "  const win = scriptWindowOf(all)\n",
+      "to": "  const win = all\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
+      "expectRed": "draws on the newest bars"
+    },
+    {
+      "id": "NB-2",
+      "mutant": "the values land on the wrong candles",
+      "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
+      "from": "    wide.set(col, by)",
+      "to": "    wide.set(col, 0)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
+      "expectRed": "draws on the newest bars"
+    },
+    {
+      "id": "NB-3",
+      "mutant": "the drawings stay at the window's own count",
+      "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
+      "from": "withRuntimeObjects(out, shifted(drawn, by))",
+      "to": "withRuntimeObjects(out, drawn)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
+      "expectRed": "its drawings stand"
+    },
+    {
+      "id": "NB-4",
+      "mutant": "the start is never said",
+      "file": "app/src/components/chart/engine/nativeRegistry.js",
+      "from": "  if (win) out.push(win)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
+      "expectRed": "says where it starts"
+    },
+    {
+      "id": "NB-5",
+      "mutant": "the OLDEST bars are read",
+      "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
+      "from": "bars.slice(-SCRIPT_WINDOW_BARS)",
+      "to": "bars.slice(0, SCRIPT_WINDOW_BARS)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
+      "expectRed": "draws on the newest bars"
+    },
+    {
+      "id": "NB-6",
+      "mutant": "a chart that fits is cut too",
+      "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
+      "from": "  if (bars.length <= SCRIPT_WINDOW_BARS) return bars\n",
+      "to": "  if (bars.length < SCRIPT_WINDOW_BARS) return bars\n  if (bars.length === SCRIPT_WINDOW_BARS) return bars.slice(1)\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
+      "expectRed": "says where it starts"
+    },
+    {
+      "id": "NB-7",
+      "mutant": "an intraday day is read in UTC",
+      "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
+      "from": "'America/New_York'",
+      "to": "'UTC'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
+      "expectRed": "the day is the bar"
+    }
+  ]
+}

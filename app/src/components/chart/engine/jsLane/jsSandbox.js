@@ -11,6 +11,7 @@
 import { PRELUDE } from './prelude.js'
 import { scriptReadPlan, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
 import BOUNDS from './drawingBounds.json'
+import { SCRIPT_WINDOW_BARS } from './scriptWindow.js'
 
 /** ⭐⭐ (2026-11-30, gap #2) the drawing caps every run is handed (`drawingBounds.json`, the one source: the server lane and
  *  the model's contract read the same file). */
@@ -32,8 +33,9 @@ function readKeysOf(reads) {
 
 /** The limits every run gets (Deepvue's are ~1 s and 64 MiB per call; ours are per whole run of every bar). */
 export const LIMITS = Object.freeze({ deadlineMs: 2000, memoryBytes: 64 * 1024 * 1024, stackBytes: 512 * 1024 })
-/** The most bars one run reads (a run is O(bars), each helper O(length)). */
-export const MAX_BARS = 5000
+/** The most bars one run reads (a run is O(bars), each helper O(length)). ⛔ The chart never hands it more: a longer chart
+ *  runs on its newest bars and says so (`scriptWindow.js`). */
+export const MAX_BARS = SCRIPT_WINDOW_BARS
 /** The longest script accepted. */
 export const MAX_SOURCE_CHARS = 60000
 
