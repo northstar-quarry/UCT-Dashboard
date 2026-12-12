@@ -1969,6 +1969,20 @@ def _freshness(sym: str, tf: str, tier: str, saved_at) -> dict:
 
 
 # ── Public serve ─────────────────────────────────────────────────────────────
+def held_index_bars(ticker: str, tf: str = "D", bars: int = 600) -> Optional[list]:
+    """(2026-12-12) The index bars this server already holds (memory, then disk), as `fetch_index_bars` serves them (its
+    unfinished newest bar withheld the same way), and NEVER a vendor call or a refresh. None when none are held."""
+    from api.services.cache import cache
+    sym = (ticker or "").upper().strip()
+    if sym not in INDEX_MAP or not TF_MAP.get(tf):
+        return None
+    entry = cache.get(f"idxbars_{sym}_{tf}") or _load_disk(sym, tf) or {}
+    if not entry.get("series"):
+        return None
+    out = _settled_partial_withheld(entry["series"], tf, entry.get("saved_at"), _now())
+    return out[-bars:] or None
+
+
 def fetch_index_bars(ticker: str, tf: str = "D", bars: int = 600,
                      since: Optional[int] = None) -> dict:
     """Cache-first index bars. Reads the full cached series, slices to `bars`, and

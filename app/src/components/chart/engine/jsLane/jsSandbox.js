@@ -137,8 +137,11 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
         if (named) throw new ScriptLaneError(named.guard, named.message)
         if (msg.indexOf('UCT-READS-UNDECLARED:') >= 0) throw new ScriptLaneError(SCRIPT_READS_UNDECLARED, msg.slice(msg.indexOf('UCT-READS-UNDECLARED:') + 21).trim())
         if (/out of memory/i.test(msg)) throw new ScriptLaneError('script:memory', 'the script used more memory than a script may')
-        if (/SyntaxError/.test(msg)) throw new ScriptLaneError('script:syntax', msg)
-        throw new ScriptLaneError('script:runtime', msg)
+        // the line of the script's own file the error names, for its author (QuickJS's stack: `at compute (indicator.js:12)`)
+        const at = /indicator\.js:(\d+)/.exec(String((e && e.stack) || ''))
+        const where = at ? `${msg}, line ${at[1]}` : msg
+        if (/SyntaxError/.test(msg)) throw new ScriptLaneError('script:syntax', where)
+        throw new ScriptLaneError('script:runtime', where)
       }
       const v = vm.dump(r.value)
       r.value.dispose()

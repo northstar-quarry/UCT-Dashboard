@@ -63,16 +63,28 @@ export function scriptOfEntry(entry) {
 /** The index of the entry holding the working script, or -1. */
 function carrierIndex(list) {
   let companion = -1
+  let formula = false
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const e = list[i]
     const s = scriptOfEntry(e)
+    // ⭐⭐ (2026-12-12) A COMPANION RIDES WITH THE FORMULA THROUGH EVERY LATER EDIT OF IT. A formula edit or an Undo after
+    // it ended this search, so the indicator drawn beside the bench was forgotten: "make the slope orange" could not
+    // reach it. Past the newest formula entry only a companion is looked for, back to where this indicator began.
+    if (formula) {
+      if (s && s.companion) return i
+      if (e && (e.kind === 'created' || e.kind === NEW_INDICATOR_KIND)) return -1
+      continue
+    }
     // ⭐⭐ (2026-12-07 diag Set H 4f75960, 5) A COMPANION NEVER DISPLACES THE MEMBER'S SCRIPT: an "add X in its own pane"
     // follow-up on a JavaScript script was answered with an indicator of its own, and it became the working script, so
     // a later recolour went to it instead of the original. The original stays primary; a companion is the working
     // script only when no script was carried before it (a formula on the bench: diag fc76b4b class V).
     if (s && s.companion) { if (companion < 0) companion = i; continue }
     if (s) return i
-    if (endsTheScript(e)) return companion
+    if (endsTheScript(e)) {
+      if (companion >= 0 || e.kind === 'created' || e.kind === NEW_INDICATOR_KIND) return companion
+      formula = true
+    }
   }
   return companion
 }

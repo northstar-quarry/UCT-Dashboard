@@ -23,7 +23,8 @@ import { formatCompact, isForeignCurrency } from '../../../lib/presentation/pres
 const STRIP_SALES_TIERS = [
   { at: 1e12, suffix: 'T', decimals: 1 },
   { at: 1e9, suffix: 'B', decimals: 1 },
-  { at: 1e6, suffix: 'M', decimals: 'round' },
+  // Under $100M, one decimal as billions get here ("$11.2M", never a bare "$11M" that hides change).
+  { at: 1e6, suffix: 'M', decimals: m => (m < 99_950_000 ? 1 : 'round') },
   { at: 1e3, suffix: 'K', decimals: 'round' },
 ]
 export function stripSales(v) {
@@ -93,6 +94,16 @@ export const CELL_PX = 160
  * axis that runs the same way, so reversing it would put the newest quarter
  * above the oldest bars.
  */
+// A period's place in time: fiscal year and quarter when the record carries them, else the label
+// ("FY2027 Q4", "FY2026 H2"), else the report date. Halves sit where their quarter would.
+function periodOrder(e) {
+  if (Number.isFinite(e?.fiscal_year) && Number.isFinite(e?.fiscal_quarter)) return e.fiscal_year * 4 + e.fiscal_quarter
+  const m = /FY(\d{4})\s*([QH])(\d)/.exec(e?.label || '')
+  if (m) return Number(m[1]) * 4 + (m[2] === 'H' ? Number(m[3]) * 2 : Number(m[3]))
+  const t = Date.parse(e?.report_date || '')
+  return Number.isFinite(t) ? 1e6 + t / 864e5 : Infinity
+}
+
 export function stripCells(intel, max) {
   if (!intel) return []
   const ccy = quartersCurrency(intel)
@@ -114,7 +125,11 @@ export function stripCells(intel, max) {
     }))
   // At most a third of the strip: four quarters ahead must never push out what happened.
   const ahead = Math.max(1, Math.floor(max / 3))
-  const estimates = (intel.estimates || []).slice(0, ahead).map(e => ({
+  // ⛔ NEAREST FIRST. earnings-intel lists estimates furthest-out first (reading down to the
+  // present), so taking the head showed NVDA's FY29 Q3 and Q2 beside FY27 Q3 and skipped the
+  // two quarters a member is waiting on. The panel sorts the same way (earningsRows `at`).
+  const nearestFirst = [...(intel.estimates || [])].sort((a, b) => periodOrder(a) - periodOrder(b))
+  const estimates = nearestFirst.slice(0, ahead).map(e => ({
     key: `e:${e.label}`,
     label: stripLabel(e.label),
     est: true,

@@ -449,6 +449,7 @@
   "script:timeframe",
   "script:too-long",
   "script:too-many-bars",
+  "script:work-limit",
   "sentence:arity",
   "sentence:function",
   "sentence:name",
