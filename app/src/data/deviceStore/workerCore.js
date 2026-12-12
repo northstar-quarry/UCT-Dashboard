@@ -600,13 +600,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (!engine) return null
     }
     const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
-    // ⭐ NO HELD FILE CAN ANSWER: THE EDGE'S PIECE (2026-12-12, piece.js; OFF unless the page asked `piece: true`). Only the
-    // member's own read (urgent) of one symbol, and only once the held files answered null (a held symbol's read is the one
-    // read it always was: no second decode), fetches one; the engine then serves it with every rule of a pack's row. A
-    // background warm, a readMany, a held file's symbol and a symbol a held ext pack lacks never fetch.
-    if (req.op === 'read' && req.urgent === true && req.piece === true && pieces) {
+    // ⭐ NO HELD FILE CAN ANSWER: THE EDGE'S PIECE (2026-12-12, piece.js; OFF unless the page asked `piece: true`). Only once
+    // the held files answered null (a held symbol's read is the one read it always was: no second decode). The member's own
+    // read (urgent: a key press, the typed text's top name at each keystroke) waits for it, and the engine then serves it
+    // with every rule of a pack's row. A BACKGROUND read (a list's neighbours, a row a pointer rests on, the typed text's
+    // other completions) only STARTS one, inside the fetcher's background budget, and answers null now: the next urgent read
+    // of the key finds it held. A readMany, a held file's symbol and a symbol a held ext pack lacks never fetch.
+    if (req.op === 'read' && req.piece === true && pieces) {
       const first = rd(req.sym)
       if (first != null) return first
+      if (req.urgent !== true) {
+        try { pieces.want(req.sym, req.tf, { ext, background: true }).catch(() => false) } catch { /* a warm only */ }
+        return null
+      }
       try { if (!(await pieces.want(req.sym, req.tf, { ext }))) return null } catch { return null }   // a miss: the network answers
       if (!engine) return null
     }

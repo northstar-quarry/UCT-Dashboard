@@ -58,6 +58,10 @@ ours, and every other miss seen, explained and owned.
    (app/src/data/deviceStore/piece.js, `localStorage uct.deviceStore.piece = 1`, default off). A piece is 18 ms warm
    at the edge and ~300 ms cold, against 60-990 ms for `/api/bars` on the same symbols, so a cold piece beats the
    network only sometimes: prewarming the pieces at the edge after each build is what makes it a <= 60 ms path.
+   (12-12, stacked on #5122) The typed text's top name already reads the device urgently at every keystroke
+   (typedLocal.js), so its piece is asked from the keystroke; at the 4-fetch cap the newest guess now takes the
+   oldest other symbol's place, and background reads (list neighbours, a hovered row) start a low-priority piece
+   without waiting for it (1 at a time, 24 per 5 min).
 4. **Main-thread cost on multi-chart.** 8-linked typed switches are at p50 59 ms: React render, layout effects and
    `setData` scale with the rows held. Next lever: view-sized rows and coalesced commits (perf/linked8-view).
 5. **Bars rewritten after the close.** Late prints and vendor aggregate replacements change closed live-built bars

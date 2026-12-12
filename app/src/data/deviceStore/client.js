@@ -149,7 +149,9 @@ export const FEED_AT_OPEN_KEY = 'uct.deviceStore.feedAtOpen'
  * browser does not hold (a new device before its downloads finish, ext packs removed for room or switched off) is read
  * from the edge as one small piece (`/api/seed/v1/<build>/<tf>/sym/<s-SYMBOL>`) on the member's own read, and the leader
  * serves it with every rule of a pack's row. '1' here: on in this browser; '0': off; anything else: PIECES_DEFAULT. Read
- * ONCE per page load (a worker has no localStorage); only URGENT reads carry `piece: true`.
+ * ONCE per page load (a worker has no localStorage). Every read carries `piece: true`; the leader waits for the piece only
+ * on an URGENT one (the switch, the typed text's top name at each keystroke) and only starts it for a background one (a
+ * list's neighbours, a hovered row), inside a budget (piece.js PIECE_BG_BUDGET).
  */
 export const PIECES_KEY = 'uct.deviceStore.piece'
 /** OFF until a sweep with the key set (and the ext packs off, `uct.deviceStore.ext` = '0') has read it clean. */
@@ -285,7 +287,8 @@ export function createDeviceClient({
   try { extOff = extPacks() === false } catch { extOff = false }
   /** `ext: false` on a message when this browser switched the ext packs off (read once, above); else nothing. */
   const NO_EXT = extOff ? Object.freeze({ ext: false }) : Object.freeze({})
-  /** `piece: true` on an URGENT read when this browser takes the edge's pieces (PIECES_KEY, read once); else nothing. */
+  /** `piece: true` on every read when this browser takes the edge's pieces (PIECES_KEY, read once); else nothing. The
+   *  leader waits for a piece only on an URGENT read; a background one only starts it (workerCore, piece.js). */
   let piecesWanted = false
   try { piecesWanted = pieces() === true } catch { piecesWanted = false }
   const PIECE = piecesWanted ? Object.freeze({ piece: true }) : Object.freeze({})
@@ -600,7 +603,7 @@ export function createDeviceClient({
       if (background) backgroundOut++
       // (the urgent lane says so: the member's own read pauses the leader's pack download; the leader's feed replay
       // yields to it every slice and never waits on its I/O, workerCore)
-      _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true, ...PIECE }) }, readTimeoutMs).then((res) => {
+      _call({ op: 'read', sym, tf, ...NO_EXT, ...PIECE, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()
