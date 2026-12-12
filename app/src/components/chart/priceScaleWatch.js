@@ -9,10 +9,14 @@
 // frame behind.
 // It is the chart's, not the engine's: pattern drawings and Chart IQ marks ask it too, and it draws nothing itself.
 
-const keyOf = (s) => { try { return `${s.coordinateToPrice(0)}|${s.coordinateToPrice(200)}` } catch { return 'gone' } }
+const priceKey = (s) => { try { return `${s.coordinateToPrice(0)}|${s.coordinateToPrice(200)}` } catch { return 'gone' } }
+const timeKey = (chart) => { try { const r = chart.timeScale().getVisibleLogicalRange(); return r ? `${r.from}|${r.to}` : '' } catch { return '' } }
 
-/** Calls `onMoved` when the price scale of a followed series is no longer the one last painted with. */
-export function createScaleWatch(onMoved) {
+/** Calls `onMoved` when the price scale of a followed series is no longer the one last painted with.
+ *  With `chart`, the time range counts too. ⚰️ A pan that left the price scale alone was painted a frame late: the range
+ *  event asks for the NEXT frame, so a label trailed its candle by one step for as long as the member dragged. */
+export function createScaleWatch(onMoved, chart = null) {
+  const keyOf = (s) => (chart ? `${priceKey(s)}|${timeKey(chart)}` : priceKey(s))
   let at = []
   let owed = false
   const tell = () => {

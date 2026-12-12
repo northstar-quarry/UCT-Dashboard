@@ -15078,7 +15078,7 @@ function StockChartBody({
         // because two copies of one indicator are two independent lifetimes.
         createObjectLayer: (inst) => {
           let layer = null
-          const scaleWatch = createScaleWatch(() => { if (layer) layer.repaint() })
+          const scaleWatch = createScaleWatch(() => { if (layer) layer.repaint() }, chart)
           layer = createObjectLayer({
           onClear: scaleWatch.stop,
           instanceId: inst && inst.instanceId,

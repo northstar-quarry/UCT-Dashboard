@@ -19,6 +19,13 @@ describe('a drawing follows the price scale', () => {
     s.top = 370; s.paint(); s.paint(); expect(moved).toHaveBeenCalledTimes(0); await told(); expect(moved).toHaveBeenCalledTimes(1)
     s.paint(); await told(); expect(moved).toHaveBeenCalledTimes(1)
   })
+  it('with the chart, a pan that leaves the price scale alone is followed in the same frame too; without it, it is not', async () => {
+    let from = 5; const chart = { timeScale: () => ({ getVisibleLogicalRange: () => ({ from, to: 90 }) }) }
+    const both = vi.fn(); const price = vi.fn(); const a = seriesAt(360); const b = seriesAt(360)
+    createScaleWatch(both, chart).follow(a); createScaleWatch(price).follow(b)
+    from = 6; a.paint(); b.paint(); await told()
+    expect([both.mock.calls.length, price.mock.calls.length]).toEqual([1, 0])
+  })
   it('sees a scale that only stretched, its top where it was', async () => {
     const moved = vi.fn(); const s = seriesAt(360); createScaleWatch(moved).follow(s)
     s.step = 0.2; s.paint(); await told(); expect(moved).toHaveBeenCalledTimes(1)

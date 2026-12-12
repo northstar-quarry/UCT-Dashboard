@@ -128,6 +128,22 @@
    "from": "              maps = drawingMaps(mine, series, rectOf)\n",
    "to": "",
    "rail": "cd app && npx vitest run src/components/StockChart.pinScaleWiring.test.js"
+  },
+  {
+   "id": "OP-19",
+   "mutant": "a pan is painted a frame late again",
+   "file": "app/src/components/chart/priceScaleWatch.js",
+   "from": "(chart ? `${priceKey(s)}|${timeKey(chart)}` : priceKey(s))",
+   "to": "priceKey(s)",
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
+  },
+  {
+   "id": "OP-20",
+   "mutant": "a translator change under the same engine number passes",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (word === 'true') props[k]",
+   "to": "if (word === 'never') props[k]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/translatorOutput.test.js"
   }
  ]
 }
