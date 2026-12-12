@@ -10,12 +10,32 @@ except ImportError:
     _requests = None
 
 _cik_map_cache: dict[str, str] = {}
+_ticker_cik_cache: dict[str, str] = {}     # EVERY ticker the file lists -> its CIK
 _cik_map_fetched_date: str = ""
+
+
+def _maps(data: dict) -> tuple[dict, dict]:
+    """({cik: the company's FIRST ticker}, {every ticker: cik}) from `company_tickers.json`.
+
+    One company lists several tickers (its common stock, then warrants, units, preferreds). A
+    {cik: ticker} map built by overwriting kept the LAST, often a warrant, and every other ticker,
+    the common stock among them, could not be resolved: TSGB (CIK 1905956) answered "no SEC filer",
+    2026-12-12. (MMC, BK, HOLX and EXAS are absent from the file itself: the FMP tier is for them.)"""
+    by_cik, by_ticker = {}, {}
+    for v in (data or {}).values():
+        try:
+            cik, t = str(v["cik_str"]), str(v["ticker"]).upper()
+        except (KeyError, TypeError):
+            continue
+        if t:
+            by_cik.setdefault(cik, t)
+            by_ticker.setdefault(t, cik)
+    return by_cik, by_ticker
 
 
 def _fetch_cik_ticker_map() -> dict[str, str]:
     """Return {cik_str: ticker} mapping from SEC's public JSON. Cached daily."""
-    global _cik_map_cache, _cik_map_fetched_date
+    global _cik_map_cache, _cik_map_fetched_date, _ticker_cik_cache
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if _cik_map_fetched_date == today and _cik_map_cache:
         return _cik_map_cache
@@ -27,7 +47,7 @@ def _fetch_cik_ticker_map() -> dict[str, str]:
         )
         r.raise_for_status()
         data = r.json()
-        _cik_map_cache = {str(v["cik_str"]): v["ticker"] for v in data.values()}
+        _cik_map_cache, _ticker_cik_cache = _maps(data)
         _cik_map_fetched_date = today
     except Exception:
         pass
@@ -149,8 +169,9 @@ def _ticker_to_cik_bulk() -> dict[str, str]:
     # (never the ticker — an earlier version padded the wrong side and produced
     # {'320193': '000000AAPL'}, which the unit tests could not see because they
     # stubbed this very function).
-    return {str(t).upper(): str(c).zfill(10)
-            for c, t in _fetch_cik_ticker_map().items() if t}
+    by_cik = _fetch_cik_ticker_map()
+    pairs = _ticker_cik_cache.items() if _ticker_cik_cache else ((t, c) for c, t in by_cik.items() if t)
+    return {str(t).upper(): str(c).zfill(10) for t, c in pairs}
 
 
 _PROFILE_PATH = "/stable/profile"
