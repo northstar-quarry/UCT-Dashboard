@@ -1629,10 +1629,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 dc.note_model_answered()
                 extra_state["last_call_s"] = last_call_s
             except Exception as exc:                   # noqa: BLE001 -- never raises out
-                gate = dc.model_failure_gate(exc)
+                gate = dconv.TIMEOUT_GATE if dconv.cut_by_the_turn(exc) else dc.model_failure_gate(exc)
                 logger.warning("[converse:js] model call failed: %s", type(exc).__name__)
                 dc.charge_unreported(exc, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
-                return ship(*fallback) if fallback is not None else _refused(gate, **extra())
+                return ship(*fallback) if fallback is not None else _refused(
+                    gate, dconv.REFUSALS[gate] if gate == dconv.TIMEOUT_GATE else None, **extra())
             usage = getattr(msg, "usage", None)
             cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
             cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
@@ -1683,6 +1684,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             f"[js:{NAMED_READ_GATE}] " + dconv.named_read_repair(*swapped))
                     continue
+                door_repair_log.refused("js", NAMED_READ_GATE, trace["js"])
                 return _refused(NAMED_READ_GATE, dconv.REFUSALS.get(NAMED_READ_GATE), **extra())
             # ⭐⭐ (2026-12-02 capability sweep, T011 / T050) a proprietary name's program says it is an approximation
             # ⭐⭐ (2026-12-06 exam class Q) an answer with NO usable tool call (prose, or a program cut at the output
@@ -1758,7 +1760,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     and _edit.unchanged(prior.get("source"), source))
             if (answered or same) and _edit.repaint_unanswered(message, reply):
                 # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left
-                if extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+                if extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits("js_repair"):
                     trace["js"]["repaint_repaired"] = True
                     messages = _with_repair(messages, tool_use_id, answer,
                                             _edit.REPAINT_REPAIR.replace("[script:explain]", "[js:explain]"))
@@ -1779,7 +1781,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["unchanged"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
-            hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
+            hint_fits = dconv.soft_repair_fits("js_repair")   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None:                    # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
                 hold(answer, reply, source)
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
@@ -1802,7 +1804,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 continue
             # ⭐⭐ (frontier F040) an empty reply is asked for once while a call is left; the program is the fallback
             if (problem is None and not reply and fallback is None and extra_state["attempts"] < MAX_CALLS
-                    and dconv.another_call_fits()):
+                    and dconv.another_call_fits("js_repair")):
                 fallback = (answer, reply, source)
                 trace["js"]["empty_reply"] = True
                 messages = _with_repair(messages, tool_use_id, answer, EMPTY_REPLY_REPAIR)
@@ -1853,13 +1855,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             door_repair_log.came_back("js", answer, problem, TOOL["input_schema"])
-            if not dconv.refused_repair_fits():
+            if not dconv.refused_repair_fits("js_repair") and not (fallback is None and dconv.last_repair_fits()):
                 # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
                 trace["js"]["no_room_for_repair"] = True
                 break
             messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
         if fallback is not None:
             return ship(*fallback)
+        door_repair_log.refused("js", SHAPE_GATE, trace["js"])
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
         logger.exception("[converse:js] turn failed: %s", dc.crash_site())
