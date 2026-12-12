@@ -3,6 +3,8 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import * as reg from './nativeRegistry'
 import { legendChips } from './readout.js'
+import { withScriptReadings } from './jsLane/scriptReadings.js'
+import { legendRows } from '../legend/legendRows.js'
 import { seriesOptionsForPlot } from './pool.js'
 import { definitionFromScript } from '../builder/authoring/jsScriptAnswer.js'
 
@@ -19,6 +21,12 @@ describe('a JavaScript indicator in its own pane', () => {
     expect(reg.installUserDefinitions([made()]).errors).toEqual([])
     const chips = legendChips([], null, reg.getDefinition, [inst])
     expect(chips.map((c) => [c.plotKey, c.label])).toEqual([['slope', expect.stringContaining('Histogram slope')]])
+  })
+  it('twelve lines are one named row, the way a Pine script of twelve reads, not twelve rows', () => {
+    const outputs = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`l${i}`, { type: 'line', label: `Line ${i}` }]))
+    reg.installUserDefinitions([definitionFromScript({ source: 'indicator({})', name: 'Ribbon' }, { ...META, outputs }, { id: ID })])
+    const rows = legendRows(legendChips([], null, reg.getDefinition, [inst]))
+    expect([rows.length, rows[0].chip.label, rows[0].more.length]).toEqual([1, 'Ribbon', 11])
   })
   it('a line that asked to stay out of the legend stays out', () => {
     const d = made(); d.plots[0].legend = { hide: true }
@@ -37,5 +45,6 @@ describe('a JavaScript indicator in its own pane', () => {
     expect(JSON.stringify(d)).toBe(before)
     expect(reg.getDefinition(ID)).toBe(first)
     expect(reg.registryGeneration()).toBe(gen)
+    expect(withScriptReadings(d)).toBe(withScriptReadings(d))   // the installer's same-object check stays free
   })
 })
