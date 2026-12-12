@@ -69,3 +69,37 @@ def test_IT_RUNS_a_runtime_lane_script_reading_another_symbol_is_supplied_too(en
     v = dsv.verify_pine(BARE_RUNTIME, "the lowest SPY low since the chart starts", AAPL, runtime_permitted=True)
     assert v.ran and not v.skipped, (v.skipped, v.findings)
     assert v.facts.get("lines") == 1, v.facts
+
+
+# ⭐⭐ (2026-12-11, gallery market-direction-ftd rebuilt on the #4846 engine) A DATA-FED PINE RUN KEEPS THE DRAWING FACTS. The
+# supplied run (`suppliedAnswer`) answered columns only, so the chart door's own "`bgcolor` is not drawn" disclosure and
+# the drawing-loss facts were never read: the FTD background (the whole build) went out "checked" with nothing tinted.
+PAINTED = ('//@version=6\nindicator("SPY tint", overlay=true)\ns = request.security("SPY", "D", close)\n'
+           'bgcolor(s > s[1] ? color.new(color.green, 85) : na)\nplot(close / s, "Ratio")\n')
+
+
+def test_IT_RUNS_a_data_fed_pine_answer_carries_the_drawing_facts(engine, monkeypatch):
+    from api.services import door_verify_engine as dve
+    _store(monkeypatch, "NYSE Arca")
+    rows = dve.chart_bars(list(_bars(260)))
+    answer = dve.run({"lane": "pine", "source": PAINTED, "bars": rows, "sym": "AAPL", "tf": "D", "cut": 0,
+                      "otherBars": {"SPY": rows}, "exchanges": {"SPY": "NYSE Arca"}})
+    assert answer and answer.get("ok") and answer.get("supplied") == ["SPY"], answer
+    assert isinstance(answer.get("drawings"), dict) and "withheld" in answer["drawings"], answer.get("drawings")
+
+
+def test_a_withheld_paint_on_a_data_fed_run_is_a_finding(engine, monkeypatch):
+    """the Python half reads the supplied answer's drawing facts as it reads a chart-only one's"""
+    from api.services import door_verify_engine as dve
+    _store(monkeypatch, "NYSE Arca")
+    real = dve.run
+
+    def withheld(request, **k):
+        got = real(request, **k)
+        if got and got.get("ok") and got.get("supplied"):
+            got = {**got, "drawings": {**(got.get("drawings") or {}),
+                                       "withheld": ["`bgcolor` (line 4): `bgcolor` (line 4) is not drawn: test"]}}
+        return got
+    monkeypatch.setattr(dve, "run", withheld)
+    v = dsv.verify_pine(PAINTED, "tint the background when SPY rises", AAPL)
+    assert dsv.PAINT_WITHHELD in [f.code for f in v.findings], (v.skipped, v.findings)

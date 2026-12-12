@@ -175,8 +175,10 @@ describe('(4) a request below the chart\'s timeframe is the host\'s C27 refusal,
       expect(r.message).toContain('intraday bars')
     } finally { vi.unstubAllEnvs() }
   })
-  it('⛔ a code no capture shows read below a chart (`"30"`) keeps `lower-tf:unwitnessed`', () => {
-    expect(refusalOf(src('30')).guard).toBe('lower-tf:unwitnessed')
+  it('⛔ a witnessed code (`"30"`, vw-lower-tf-1-30) whose store window is unmeasured keeps `lower-tf:store-unmeasured`', () => {
+    // (2026-12-11) "30" below a daily chart is witnessed now; what still holds it on this lane is the store-data
+    // ruling (store-unmeasured), kept OFF while the data question is studied
+    expect(refusalOf(src('30')).guard).toBe('lower-tf:store-unmeasured')
   })
   it('⛔ CONTROL — the same request at a HIGHER timeframe still meets the state check', () => {
     expect(refusalOf(src('W')).guard).toBe('runtime:request-with-state')

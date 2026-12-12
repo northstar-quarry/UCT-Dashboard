@@ -485,11 +485,17 @@ def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = Non
 #: ⭐⭐ (2026-12-08 h2h H12) "from THE LAST earnings" is ONE anchor: the latest report's own read, never a restart at
 #: every report (said with the days-since rule whenever the vocabulary serves that read)
 LATEST_REPORT_READ = "EV-FRL-D0"
+#: ⭐⭐ (2026-12-11, class-slice blind grade event_memory-024: "remember the lowest low since the last earnings report and
+#: plot it as a support line" was one line from the latest report only; with the EDGAR past sessions served (#4825), a
+#: line read bar by bar restarts at each report, so its history shows every quarter)
 LATEST_REPORT_RULE = (
-    "ONE REPORT OR EACH: anything 'from / since / at the last (latest, most recent) earnings' is anchored on ONE report, "
-    "the first bar {latest} is known (nothing before it), never restarted at every report; 'each / every earnings' "
-    "restarts at each report. A report made before the open is known on its own session; say which session the anchor "
-    "sits on.")
+    "ONE REPORT OR EACH: an ANCHORED drawing 'from / at the last (latest, most recent) earnings' (an anchored VWAP, a "
+    "level or zone from the report) is anchored on ONE report, the first bar {latest} is known (nothing before it), "
+    "never restarted at every report. A running value read bar by bar 'since the last earnings' (the lowest low, the "
+    "highest high, the return or the volume since the report) is, on each bar, since the report latest AS OF THAT BAR: "
+    "it restarts at EACH report, read from the every-report days-since read (the session where it is lower than the bar "
+    "before), so its history shows every quarter; 'each / every earnings' always restarts at each report. A report made "
+    "before the open is known on its own session; say which session the anchor sits on.")
 
 
 def days_since_rule(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:

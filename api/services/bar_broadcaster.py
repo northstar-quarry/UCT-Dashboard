@@ -167,7 +167,7 @@ _STRAGGLER_MS = 2_000
 
 class _Minute:
     """One minute of one symbol. Prices are None until an eligible print/bar."""
-    __slots__ = ("o", "o_ts", "h", "l", "c", "c_ts", "v", "last_ts", "auth", "seeded")
+    __slots__ = ("o", "o_ts", "h", "l", "c", "c_ts", "v", "last_ts", "auth", "seeded", "rest")
 
     def __init__(self):
         self.o = None
@@ -180,12 +180,33 @@ class _Minute:
         self.last_ts = None   # unix ms of the latest T trade seen for this minute
         self.auth = False     # True = AM / completed-REST bar (T can no longer change it)
         self.seeded = False   # True = a REST partial covered this minute's start (coverage)
+        self.rest = False     # True = its authoritative values are a seed's REST bar, not the stream's own AM
 
 
 def _default_tape_probe(sym: str, at_ms: int) -> bool:
     """Coverage: does the vendor's tape hold a print at/after `at_ms` yet? Raises on error."""
     from api.services import bars_fetch
     return bars_fetch.tape_reaches(sym, at_ms)
+
+
+def rest_post_close_mark_from_env() -> bool:
+    """BARS_REST_POST_CLOSE_MARK_ENABLED == '1' (read when a BarBroadcaster is built). Set it on stream-ingest ONLY: a
+    web pod's local broadcaster reads the same variable. Over the ingest feed the mark travels in the batch's opaque
+    `ext.rpc`, never in the strict bar, so it may be armed in any deploy order: a reader without it relays as before."""
+    return os.environ.get("BARS_REST_POST_CLOSE_MARK_ENABLED", "0").strip() == "1"
+
+
+def _post_close(start_ms: int) -> bool:
+    """The bucket starting at `start_ms` lies in its ET day's POST-MARKET: from the regular close (16:00, 13:00 on an
+    early close) to the extended close four hours later. Never raises (False)."""
+    try:
+        from datetime import datetime
+        from api.services import bar_rollup
+        dt = datetime.fromtimestamp(int(start_ms) / 1000, bar_rollup._et_zone())
+        close = bar_rollup._rth_close_min(dt.year * 10000 + dt.month * 100 + dt.day)
+        return close <= dt.hour * 60 + dt.minute < close + 240
+    except Exception:  # noqa: BLE001 - unknown: send as before
+        return False
 
 
 def seed_days(now_s: float) -> tuple[str, str]:
@@ -232,7 +253,8 @@ class BarBroadcaster:
                  clock_ms: Optional[Callable[[], int]] = None,
                  scheduler: Optional[Callable[[float, Callable[[], None]], None]] = None,
                  seed_fetcher: Optional[Callable[[str], list]] = None,
-                 publisher: Optional[Callable[[asyncio.Queue, asyncio.AbstractEventLoop, dict], None]] = None):
+                 publisher: Optional[Callable[[asyncio.Queue, asyncio.AbstractEventLoop, dict], None]] = None,
+                 mark_rest_post_close: Optional[bool] = None):
         # sym -> {minute_ms -> _Minute}: THE state. Every tf's bar is derived from it.
         self._minutes: dict[str, dict[int, _Minute]] = {}
         # sym -> highest event timestamp seen (trade ts, or AM minute end) — the
@@ -269,6 +291,10 @@ class BarBroadcaster:
         # frame twice (e.g. the closed bucket re-marked at the boundary).
         self._last_sent: dict[tuple[str, str], dict[int, dict]] = {}
         self._emit_throttle_ms: int = emit_throttle_ms_from_env()
+        # `rest_post_close` on the frames it applies to (see `_rest_post_close_ended`); BARS_REST_POST_CLOSE_MARK_ENABLED=1
+        # on stream-ingest (over the feed it rides in the batch's `ext.rpc`: no deploy order)
+        self._mark_rpc: bool = (mark_rest_post_close if mark_rest_post_close is not None
+                                else rest_post_close_mark_from_env())
         # (sym, key) -> newest contract `rev` dispatched (HLC ms; see `_dispatch`).
         self._rev: dict[tuple[str, str], int] = {}
         self._clock_ms = clock_ms or (lambda: int(_time.time() * 1000))
@@ -379,8 +405,37 @@ class BarBroadcaster:
                     continue
                 b = self._derive(su, k, st)
                 if b is not None:
-                    out.append(b)
+                    out.append(self._mark(su, k, st, b))
             return out
+
+    # ⭐ AFTER THE REGULAR CLOSE, AN ENDED BUCKET BUILT FROM THE SEED'S REST MINUTES IS SENT MARKED `rest_post_close`
+    # (2026-12-11). With extended hours on, 20-35% of chart switches after the close repainted ~0.2 s after the first paint:
+    # a just-ended post-market bar's volume (sometimes its price) jumped (META 60m 16:00 119,202 -> 286,780; GEV 15m 16:45
+    # 1,277 -> 11,588, 691.00 -> 691.76). The first paint is the store (the stream's own minute bars, saved as each ended);
+    # the second was a snapshot / seed flush built from the seed's read of the vendor's minute bars, which for a while carry
+    # late prints at the closing price that the vendor later withdraws: in 98 of 98 disagreeing bars the smaller number won,
+    # and the vendor's own minute bars read at 22:15 / 22:25 ET said META 16:00-16:59 = 119,222 and GEV 16:45-16:59 =
+    # 1,277, as the store did. The server cannot tell that case from a GAP FILL (a reconnect's re-seed is how a client gets
+    # the minutes it missed), so it SAYS what the bar is and the client decides: a marked final is dropped where the chart
+    # already holds a final for that bucket (the store's), and applied where it holds none or a forming one. A reader that
+    # ignores the field behaves as before. Unmarked as ever: regular hours and the pre-market, the developing bucket, and an
+    # ended bucket the stream built from its own AM / trades.
+    def _mark(self, sym: str, k: str, start: int, bar: dict) -> dict:
+        """`bar` with `rest_post_close: True` where `_rest_post_close_ended` (and the mark is on); else `bar` itself."""
+        if self._mark_rpc and self._rest_post_close_ended(sym, k, start):
+            return {**bar, "rest_post_close": True}
+        return bar
+
+    def _rest_post_close_ended(self, sym: str, k: str, start: int) -> bool:
+        """(caller holds _lock) The bucket `start` of key `k` has ENDED (in the symbol's trade time), lies in the
+        post-market, and a minute of it holds a seed's REST bar rather than the stream's own (see above)."""
+        tf, sess = _KEY_SPEC[k]
+        end = tv_bucket_bounds(start, tf, sess)[1]
+        hwm = self._hwm.get(sym)
+        if hwm is None or end > hwm or not _post_close(start):
+            return False
+        mins = self._minutes.get(sym) or {}
+        return any((x := mins.get(m)) is not None and x.rest for m in range(start, end, _MINUTE_MS))
 
     def unsubscribe(self, sym: str, tf: str, q: asyncio.Queue, session: str = "rth") -> None:
         sym = sym.upper()
@@ -920,6 +975,7 @@ class BarBroadcaster:
             st.o, st.h, st.l, st.c, st.v = bar["o"], bar["h"], bar["l"], bar["c"], bar["v"]
             st.o_ts, st.c_ts = m, m + _MINUTE_MS - 1
             st.auth = True
+            st.rest = bool(from_seed)
             # An AM means the minute is over in trade time; a seed only proves it began.
             self._bump_hwm(sym, m if from_seed else m + _MINUTE_MS - 1)
         else:
@@ -1036,6 +1092,8 @@ class BarBroadcaster:
                 bars = []
                 for s in starts:
                     b = self._derive(sym, k, s)
+                    if b is not None:
+                        b = self._mark(sym, k, s, b)
                     if b is not None and sent.get(s) != b:
                         sent[s] = b
                         bars.append(b)

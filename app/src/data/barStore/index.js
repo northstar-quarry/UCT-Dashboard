@@ -472,9 +472,12 @@ export function getBarStore() {
       const r = _default?.registry
       if (!r) return null
       const st = r.stats()
+      // (review of #4773, LOW) the ledger in its own try: a key it cannot read never drops the registry's whole row
+      let ledger = null
+      try { ledger = _default?.ledger?.() ?? null } catch { ledger = null }
       // `held`: the bars no budget may drop (a chart or a pin on them); `ledger`: every bar by what holds it (registry.ledger)
       return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols(), held: st.held,
-        ledger: _default?.ledger?.() ?? null }
+        ledger }
     })
   }
   return _default

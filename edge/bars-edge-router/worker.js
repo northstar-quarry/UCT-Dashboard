@@ -37,7 +37,7 @@ import { LIVE1M_PREFIX, handleLive1m } from "./live1m.js";
 import { SEED_PREFIX_PATH, handleSeed } from "./seed.js";
 import { isStreamPath, handleStream } from "./stream.js";
 import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
-import { referenceRouteOf, handleReference, GATE_PAID } from "./reference.js";
+import { referenceRouteOf, handleReference, GATE_PAID, underReferencePrefix, referencePassThrough } from "./reference.js";
 import { isPackPath, handlePack } from "./packs.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
          TIER_ORIGIN_HEADER, TIER_HANDOFF, isTierHandoff } from "./tail.js";
@@ -624,6 +624,8 @@ export default {
         waitUntil: ctx && ctx.waitUntil ? (p) => ctx.waitUntil(p) : null,
       });
     }
+    // anything else under a reference prefix: untouched, but never with the edge-only stale directive (review of #4850 M1)
+    if (underReferencePrefix(url.pathname)) return referencePassThrough(request);
     const m = url.pathname.match(/^\/api\/bars(?:-history)?\/([^\/?#]+)/);
     if (!m) return fetch(request);
 

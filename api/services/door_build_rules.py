@@ -462,6 +462,22 @@ SHAPE_RULE = (
     "from its pivot until the bar price closes through it, then stops (or is removed); only unbroken ones reach the "
     "last bar.")
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (SHAPE_RULE,) for k in ("script", "js")})
+def _js_max_drawings() -> int:
+    """The JavaScript sandbox's drawing cap, read from its one file (`drawingBounds.json`), never restated."""
+    from api.services import script_server_lane
+    return script_server_lane.drawing_caps()["maxDrawings"]
+
+
+#: ⭐⭐ (2026-12-11, class-slice grade event_memory-012) a gap line per gap, filled ones never freed: refused on the
+#: member's chart past 500 drawings (`script:object-cap`), though it passed a 260-bar check
+DRAWING_LIFECYCLE_RULE = (
+    "A DRAWING MADE PER EVENT IS FREED WHEN ITS EVENT RESOLVES: a filled gap's, broken level's or expired zone's line, "
+    "box or label is removed (JavaScript bar.remove(id); Pine line.delete / box.delete / label.delete) or reused under "
+    "the same id, and the drawings still alive are capped to the newest N, a setting the reply names. A JavaScript "
+    f"chart holds at most {_js_max_drawings()} drawings at once and refuses a script that keeps more; a Pine script "
+    "keeps only the newest max_lines_count / max_boxes_count / max_labels_count (set it to what the build needs, at "
+    "most 500).")
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (DRAWING_LIFECYCLE_RULE,) for k in ("script", "js")})
 #: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
@@ -480,11 +496,18 @@ OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_R
 #: state_machine-021 at 500, event_memory-011 the 4th test never reached) or counting bars for events (stats_table-002);
 #: a mark on every bar of a run (alerts-021, alerts-026, multi_part-021); named states shown only as a colour
 #: (state_machine-026, -028, -029).
+#: ⭐ (2026-12-11, class-slice blind grade) two regressions of the first wording, fixed in it: "a later stage can fall
+#: back" made a trade machine's Extended fall back to Triggered (state_machine-004, forward-only asked); a label on every
+#: change where the member named the one stage to label (state_machine-009); and a Rally Attempt that never expired
+#: (state_machine-003).
 STATE_EXIT_RULE = (
     "EVERY STATE HAS A WAY OUT. Each state or held level a build keeps (a stage, a regime, Extended, Topping, an "
     "active breakout level, a pivot) leaves by the exit the member named or, when none was named, the one a trader "
-    "assumes (a newer breakout or pivot of the same kind replaces the held one; a later stage can fall back to the one "
-    "before it; an extended state ends when price returns to its average): no state or level stays frozen for years. "
+    "assumes (a newer breakout or pivot of the same kind replaces the held one; stages that form a CYCLE, such as market "
+    "stages 1 to 4, move on to the next stage when its condition holds; a TRADE's or setup's stages move only FORWARD and "
+    "end on their stop, target or reset, then return to the start, never falling back a stage; a stage that must be "
+    "followed within N bars (a follow-through day on day 4 to 7 of a rally attempt) expires back to the start when N "
+    "bars pass without it): no state or level stays frozen for years. "
     "A regime with N named states can reach all N (a three-state hysteresis keeps Neutral between its two bands, never "
     "a two-state toggle), and a bull/bear machine is built for BOTH sides unless the member names one.")
 COUNT_RULE = (
@@ -501,7 +524,8 @@ ONSET_RULE = (
 STATE_NAME_RULE = (
     "NAMED STATES ARE SHOWN BY NAME. A build with named states draws a label (or a text marker) naming the new state "
     "on the bar it changes, besides any colour for the state's span, and the legend or reply says which colour is which "
-    "state. A colour, a line level or a number code (1, 2, 3) alone never names a state.")
+    "state. A colour, a line level or a number code (1, 2, 3) alone never names a state. When the member says which "
+    "states get a label or a mark (\"label only the Resumed bar\"), only those do.")
 RULES += (STATE_EXIT_RULE, COUNT_RULE, ONSET_RULE, STATE_NAME_RULE)   # (2026-12-11) 1,200 set A class #7
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #12 "build every requested part", 19 FAIL items) two shapes of a part
@@ -561,6 +585,21 @@ ROLLING_STAT_RULE = (
     "start\") is the value over its value on the first bar shown, or on a start-date setting, times 100. A per-stock "
     "figure (its up and down volume) is read from the stock's own bars, never from a market-wide series.")
 RULES += (ROLLING_STAT_RULE,)   # (2026-12-11) 1,200 set A class #10
+
+#: ⭐⭐ (2026-12-11, REPORT-1200 aesthetics, the lowest dimension at 53.7/100) the clutter and number formats the graders
+#: named: a text label on every bar overlapping into noise (state_machine-001, event_memory-012), per-day drawings kept
+#: for all history (drawing_set-013, -020), and raw share counts or long decimals in labels (event_memory-031).
+CLUTTER_RULE = (
+    "KEEP THE CHART READABLE. A text label goes on the bars where something HAPPENS (an event, a state change, the "
+    "newest bar), never on every bar of a run; keep at most the newest 50 labels, boxes or drawn lines unless the "
+    "member asks for all history, and say the cap in the reply; never put a marker and a label for the same thing on "
+    "the same bar.")
+NUMBER_FORMAT_RULE = (
+    "FORMAT EVERY NUMBER A LABEL OR TABLE SHOWS: volume, shares and dollars with K / M / B (1.2M, 3.4B), a percent with "
+    "% and at most two decimals, a price to the symbol's tick (two decimals), a count as a whole number. Never print a "
+    "raw value with many decimals or an unformatted share count.")
+
+RULES += (CLUTTER_RULE, NUMBER_FORMAT_RULE)   # (2026-12-11) 1,200 set A aesthetics
 
 
 def text(lane: str = "script") -> str:

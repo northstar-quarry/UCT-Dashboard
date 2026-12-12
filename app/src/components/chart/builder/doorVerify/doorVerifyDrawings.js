@@ -79,6 +79,30 @@ function withheldOf(def) {
   return out.slice(0, 4)
 }
 
+// ⭐⭐ (2026-12-11, picture round 6) WHERE EACH DRAWING STANDS, for the picture door's render-and-compare
+// (`api/services/picture_compare.py`): the boxes, lines, labels and tables the host object program leaves on the chart
+// after the last bar, each with its family and its props in the bundle's own words (bar-index coordinates; a drawing
+// placed by `xloc.bar_time` is left out: the render places by bar), at most `max`. Asked for (`placed: <max>`), never
+// sent otherwise: the self-check's answer is unchanged.
+const PLACED_FAMILIES = ['label', 'line', 'box', 'table']
+
+/** The placed drawings `[{kind, props, cells?}]` (at most `max`), or null when they could not be computed. */
+export function placedOf(def, bars, { sym, tf }, max) {
+  try {
+    const host = hostObjectRun(def, bars, { tf, symbol: { ticker: sym }, newestBarIsForming: false })
+    if (!host || !host.run || !Array.isArray(host.run.live)) return null
+    const out = []
+    for (const o of host.run.live) {
+      if (out.length >= max) break
+      if (!o || !PLACED_FAMILIES.includes(o.family) || !o.props || o.props.xloc === 'bar_time') continue
+      out.push({ kind: o.family, props: { ...o.props }, ...(o.family === 'table' ? { cells: o.cells || [] } : {}) })
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
 /** The drawing facts of a Pine script the chart door draws on the host lane, or null. Never throws. */
 export function drawingsOf(source, bars, where = {}) {
   try {
@@ -223,7 +247,11 @@ export function suppliedAnswer(req, out) {
     const bars = Array.isArray(req.bars) ? req.bars : []
     const full = suppliedColumns(built.definition, bars, where, req)
     if (full.skip) return { ok: false, skip: `supplied:${full.skip}`, why: full.why }
-    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys }
+    // ⭐⭐ (2026-12-11, gallery market-direction-ftd) the supplied run keeps a Pine script's drawing facts, as a chart-only
+    // run does (`answer`): the chart door's "is not drawn" disclosures were never read on a data-fed build
+    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where) : undefined
+    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys,
+      ...(drawings !== undefined ? { drawings } : {}) }
   } catch {
     return null
   }
@@ -267,7 +295,14 @@ export function answer(req) {
     if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
     const bars = Array.isArray(req.bars) ? req.bars : []
     const where = { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D' }
-    return { ...out, drawings: drawingsOf(req.source, bars, where) }
+    const drawings = drawingsOf(req.source, bars, where)
+    const max = Number.isInteger(req.placed) && req.placed > 0 ? Math.min(req.placed, 1000) : 0
+    if (max && drawings && drawings.ops > 0) {
+      const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
+      const def = pane && pane.ok === true ? pane.definition : null
+      drawings.placed = def ? placedOf(def, bars, where, max) : null
+    }
+    return { ...out, drawings }
   } catch {
     return out
   }

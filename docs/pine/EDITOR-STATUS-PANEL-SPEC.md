@@ -139,7 +139,7 @@ falls to `unknown`, so a new guard must be given a family when it ships.
 
 | family | guards (prefix or exact) | label | Why: |
 |---|---|---|---|
-| `request` | `pine:request`, `runtime:request*`, `other-symbol:*`, `lower-tf:*` | Data from another symbol or timeframe | This asks for prices from another symbol or timeframe that we cannot supply exactly yet, so the value is withheld rather than guessed. |
+| `request` | `pine:request`, `runtime:other-symbol-column`, `runtime:request*`, `other-symbol:*`, `lower-tf:*` | Data from another symbol or timeframe | This asks for prices from another symbol or timeframe that we cannot supply exactly yet, so the value is withheld rather than guessed. |
 | `period` | `bind:period-reads` | Values that depend on the chart's timeframe | This reads the chart's own timeframe. It was translated at one timeframe, so on a chart where that reading differs, the plot is withheld rather than drawn with the other timeframe's value. |
 | `strategy` | `pine:strategy-*`, `pine:declaration-strategy`, `runtime:strategy-*` | Strategy orders and backtests | Strategy orders, fills and the backtest do not run here yet. The plots in a strategy can still be drawn. |
 | `drawing` | `pine:drawing`, `pine:enum-na`, `pine:enum-named-call`, `pine:enum-unreadable`, `pine:text-size-points`, `pine:prop-unreadable`, `pine:text-size-points-unwitnessed`, `pine:object-*`, `runtime:object*` | Lines, labels, boxes and tables | We cannot yet make this drawing exactly the way TradingView does, so it is not drawn. |
