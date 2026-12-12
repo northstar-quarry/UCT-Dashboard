@@ -112,6 +112,7 @@ export function registerOrdinaryFormBuilder(build, landed) {
   _built.clear()
   _asked.clear()
   _refused = new WeakMap()
+  _raced = new WeakSet()
   _queue = Promise.resolve()
 }
 
@@ -197,6 +198,11 @@ let _refused = new WeakMap()
 /** ⭐ A first run not back by now is raced by the ordinary form, and the first of the two to land is drawn: a run may take longer
  *  than the form to say that it draws nothing here. */
 const RACE_AFTER_MS = 400
+// ⭐ (2026-12-12) THE RACE IS RUN ON A SCRIPT'S FIRST LOAD ONLY, never on a timeframe switch: building the ordinary form on the main
+// thread while the run is still working made a switch 1 to 1.4 s slower (SuperTrend strategy on 5 minutes, a 1-hour build), and a
+// switch must never be slower. After the first load each chart awaits its run, as before the race, and a timeframe where the
+// run was refused keeps its ordinary form (`_refused`)
+let _raced = new WeakSet()
 
 const _views = new WeakMap()              // registry -> `symbol|timeframe` -> the one that chart reads
 /**
@@ -227,6 +233,8 @@ function viewOf(registry, tf) {
   const firstAsked = new WeakMap()
   const raced = (def, bars, inputs, c) => {
     if (!firstAsked.has(def)) {
+      if (_raced.has(def)) return
+      _raced.add(def)
       firstAsked.set(def, Date.now())
       setTimeout(() => { if (!lastDrawn.has(def) && runs(def)) _landed() }, RACE_AFTER_MS)
       return

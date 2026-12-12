@@ -378,6 +378,19 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
       expect(builds).toEqual([])
       expect(ask().def).toBe(saved)
     })
+    it('a timeframe switch is never raced: the chart waits for its run, as before the race (a switch is never slower)', async () => {
+      const { state, ctx, ask } = slow('R3')
+      ask()
+      vi.advanceTimersByTime(400); state.busy = false
+      expect(Object.keys(ask().cols).length).toBeGreaterThan(0)    // the first load: the run landed first
+      state.busy = true
+      const other = { ...ctx, tf: '15', bars: ctx.bars.map((b) => ({ ...b })) }
+      drawnOn(other)
+      vi.advanceTimersByTime(5000); drawnOn(other)
+      await settle()
+      expect(builds, 'no ordinary form built for the switch').toEqual([])
+      expect(drawnOn(other).def).toBe(saved)
+    })
   })
 })
 

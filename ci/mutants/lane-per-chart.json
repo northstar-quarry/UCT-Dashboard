@@ -181,6 +181,15 @@
    "to": "for (const rs of carried) if (false) attempt(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/gapRunsCost.test.js",
    "expectRed": "a window that moves on drops the runs behind it"
+  },
+  {
+   "id": "RC-1",
+   "mutant": "a timeframe switch is raced again (a switch would be slower)",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "      if (_raced.has(def)) return\n",
+   "to": "",
+   "expectRed": "a timeframe switch is never raced",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js"
   }
  ]
 }
