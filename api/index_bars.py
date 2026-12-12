@@ -369,6 +369,13 @@ def _fetch_yf_daily(yahoo_sym: str, divisor: float) -> List[Dict[str, Any]]:
     return [b for b in _fetch_yf(yahoo_sym, "1d", PERIOD_MAP["1d"], divisor) if b["t"] >= start]
 
 
+def _weekday_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """(2026-12-12) Daily rows without one dated on a Saturday or Sunday: no cash index has such a session. ⚰️ RUT's vendor
+    history holds one, 2025-04-26, a flat copy of Friday's close. ⛔ Weekends only: VIX really trades on most NYSE holidays
+    (23 of them in its history), so an exchange closure is no reason to drop a row."""
+    return [b for b in rows if (int(b["t"]) // 86400 + 3) % 7 < 5]
+
+
 def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[Dict[str, Any]]:
     """Fetch the full available index series for (sym, tf): daily from FMP first
     (owner ruling 2026-11-14), everything else and every FMP miss from yfinance, with
@@ -382,10 +389,7 @@ def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[D
     if not interval:
         return []
     if interval == "1d":
-        out = _fetch_fmp_daily(yahoo_sym, divisor)
-        if out:
-            return out
-        return _fetch_yf_daily(yahoo_sym, divisor)
+        return _weekday_rows(_fetch_fmp_daily(yahoo_sym, divisor) or _fetch_yf_daily(yahoo_sym, divisor))
     period = PERIOD_MAP.get(interval, "60d")
     out = _fetch_yf(yahoo_sym, interval, period, divisor)
     is_proxy = False
