@@ -723,8 +723,10 @@ function refusalWithNextStep(refusal, errors, working, gaps) {
  *          definition (the preview acknowledgement resets, the "updated" cue fires).
  */
 /** ⭐⭐ (2026-12-10, picture round 2) a script answer's one planned follow-up (`converseClient.nextStepOf`), on its entry */
-function plannedStep(res) {
-  return { ...(res && res.nextStep ? { nextStep: res.nextStep } : {}), ...(res && res.couldBeNew === true ? { couldBeNew: true } : {}) }
+function plannedStep(res, image = null) {
+  return { ...(res && res.nextStep ? { nextStep: res.nextStep } : {}), 
+    // (the words of a turn with a picture say nothing without it, and a press sends the words alone: no such way out there)
+    ...(res && res.couldBeNew === true && !image ? { couldBeNew: true } : {}) }
 }
 
 export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null, asNew = false } = {}) {
@@ -760,7 +762,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
-    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res) }, { script: true })
+    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res, image) }, { script: true })
   }
   if (turn.outcome === OUTCOMES.ANSWER && res && res.script && typeof res.script.pine === 'string') {
     // ⭐ THE ANSWER IS A SCRIPT (`scriptAnswer.js`): this window's own engine judges it. While it
@@ -779,7 +781,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
-    return said(settled.verdict.runs, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res) }, { script: true, rounds: settled.rounds })
+    return said(settled.verdict.runs, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res, image) }, { script: true, rounds: settled.rounds })
   }
   if (turn.outcome === OUTCOMES.ANSWER && res && res.savedValue) {
     // ⭐ 2026-11-30 — "what does my saved indicator ATR Extension say on NVDA": the door recognised the question and

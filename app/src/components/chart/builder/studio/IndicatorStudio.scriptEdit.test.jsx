@@ -34,6 +34,7 @@ vi.mock('../authoring/jsScriptAnswer', async (orig) => {
 import IndicatorStudio from './IndicatorStudio'
 import { saveUserDefinition } from '../../../../hooks/useUserDefinitions'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
+import { modelTurn, initialConversationState } from '../authoring/authoringSession'
 import { NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { resetScriptLaneForTests, SCRIPT_LANE_PATH, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
 
@@ -362,6 +363,12 @@ describe('"Make this a separate indicator instead"', () => {
     mount({ converse })
     await say('draw my stop'); await say('mark the gaps'); await press(); await say('make it dashed')
     expect(converse.mock.calls[3][0].script.source).toBe(jsSource(1))
+  })
+  it('a turn that came with a picture is never offered it: the words alone say nothing', async () => {
+    const st = initialConversationState()
+    const turn = (image) => modelTurn(st, () => st, 'recreate this', { converse: answers(js(2, { couldBeNew: true })), ...(image ? { image } : {}) })
+    expect((await turn({ media_type: 'image/png', data: 'x' })).entries[0].couldBeNew).toBeUndefined()
+    expect((await turn(null)).entries[0].couldBeNew).toBe(true)
   })
   it('CONTROL: no flag, or an older answer, offers nothing', async () => {
     mount({ converse: answers(js(1), js(2, { couldBeNew: true }), js(3)) })
