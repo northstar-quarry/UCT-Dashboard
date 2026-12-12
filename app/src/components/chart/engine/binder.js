@@ -101,6 +101,7 @@ import { setRuntimeErrorNotice } from './runtimeErrorNotice'
 // job past its watchdog says so on the strip (`hostLaneAsync.js`).
 import { isHostLanePending, hostLaneStopOf, hostObjectsOffThread } from './hostLaneAsync.js'
 import { registryForChart, definitionOfInstance } from './ordinaryForm.js'
+import { registryForSettings } from './settingForm.js'
 // W9-T13b: a strategy run's record, published for the (dark) report panel
 import { setStrategyRecord } from './strategyReportNotice'
 import { runtimeStrategyOf } from './runtime/strategyRecord.js'
@@ -2375,7 +2376,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   function sync(asked) {
     // ⭐⭐ (2026-12-12) ONE SAVED SCRIPT, THE LANE THIS CHART CAN DRAW: every lookup below reads this chart's registry
     // (`ordinaryForm.js`), the page's own wherever the saved document draws
-    const ctx = asked && asked.registry ? { ...asked, registry: registryForChart(asked.registry, asked) } : asked
+    const ctx = asked && asked.registry ? { ...asked, registry: registryForSettings(registryForChart(asked.registry, asked)) } : asked
     // every series this pass sets (or queues) is drawn for this symbol (`drawnSym`)
     passSym = String((ctx && ctx.sym) || '').toUpperCase()
     // The renderer has had a frame with the last layout: did it keep it?

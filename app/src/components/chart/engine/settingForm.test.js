@@ -1,0 +1,133 @@
+// ⭐⭐ (2026-12-12) every input a Pine script declares is a setting: at the defaults nothing changes; a changed one draws what the script
+// with that value typed in draws; one that cannot be applied is refused by name.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { memberPaneDefinition } from '../builder/memberPane/memberPaneDefinition'
+import * as registry from './nativeRegistry'
+import { columnErrors as columnErrorsOf } from './astColumns'
+import { registerOrdinaryFormBuilder } from './ordinaryForm'
+import { formForSettings, registerScriptReader, registryForSettings, withInputValue, withScriptInputs } from './settingForm'
+import { stripParamInputs } from './paramInputs'
+
+const SCRIPT = `//@version=6
+indicator("Slope", overlay=true)
+len = input.int(10, "Average length", minval=1)
+back = input.int(5, "Bars back", minval=1, maxval=50, tooltip="How far back to compare", group="Slope")
+src = input.source(close, "Source")
+a = ta.sma(src, len)
+plot(a, "Average")
+plot(a > a[back] ? low : na, "Rising")
+`
+const BARS = Array.from({ length: 260 }, (_, i) => { const c = 100 + 12 * Math.sin(i / 9) + i / 20; return { t: 1700000000 + i * 86400, o: c - 0.4, h: c + 1.1, l: c - 1.3, c, v: 1e6 + i } })
+const settle = async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve() }
+const install = (source, id = 'u_00000000set1') => {
+  const b = memberPaneDefinition({ source, id }); expect(b.ok, b.reason).toBe(true)
+  return registry.installUserDefinitions([b.definition]).installed[0]
+}
+const columns = (def, inputs) => registry.computeFor(def, BARS, inputs, {})
+const values = (cols) => Object.fromEntries(Object.entries(cols).map(([k, v]) => [k, Array.from(v, (x) => (Number.isFinite(x) ? +x.toFixed(8) : null))]))
+
+beforeEach(() => {
+  registerOrdinaryFormBuilder(async (source) => memberPaneDefinition({ source, id: 'u_form' }), () => {})
+  registerScriptReader(async () => SCRIPT, () => {})
+})
+afterEach(() => { registerOrdinaryFormBuilder(null); registerScriptReader(null); registry.uninstallUserDefinition('u_00000000set1'); registry.uninstallUserDefinition('u_00000000set2') })
+
+describe('every declared input is a setting', () => {
+  it('the look-back and the source are offered beside the length, with the author\'s words and limits', () => {
+    const byLabel = Object.fromEntries(install(SCRIPT).inputs.map((i) => [i.label, i]))
+    expect(Object.keys(byLabel)).toEqual(expect.arrayContaining(['Average length', 'Bars back', 'Source']))
+    expect(byLabel['Bars back']).toMatchObject({ key: 'script_back', name: 'back', type: 'int', default: 5, min: 1, max: 50, fromSource: 'script_back' })
+    expect(byLabel.Source.default).toBe('close')
+  })
+  it('is declared on load only: a save takes it off, and the record stays', () => {
+    const def = install(SCRIPT)
+    const saved = stripParamInputs(def)
+    expect(saved.inputs.some((i) => i.fromSource)).toBe(false)
+    expect(saved.meta.scriptInputs.map((s) => s.key)).toEqual(['script_back', 'script_src'])
+    expect(withScriptInputs(withScriptInputs(saved)).inputs.filter((i) => i.key === 'script_back')).toHaveLength(1)
+  })
+  it('at the defaults no script is read and the saved document itself computes', () => {
+    registerScriptReader(() => { throw new Error('read') }, () => {})
+    const def = install(SCRIPT)
+    expect(formForSettings(def, {})).toBeNull()
+    expect(formForSettings(def, { script_back: 5, script_src: 'close' })).toBeNull()
+  })
+})
+
+describe('a script variable named like a word of the formula language', () => {
+  it('does not refuse the indicator', () => {
+    const def = install('//@version=6\nindicator("X", overlay=true)\nln = input.int(5, "Bars back")\nplot(close[ln], "Then")\n')
+    expect(def.inputs.map((i) => i.label)).toContain('Bars back')
+    expect(Object.values(values(columns(def, {})))[0].filter((x) => x !== null).length).toBeGreaterThan(200)
+  })
+})
+
+describe('a changed setting', () => {
+  it.each([['script_back', 12], ['script_src', 'hl2']])('%s: draws what the script with that value typed in draws', async (key, value) => {
+    const def = install(SCRIPT); const spec = def.meta.scriptInputs.find((s) => s.key === key)
+    const before = values(columns(def, {}))
+    expect(formForSettings(def, { [key]: value })).toEqual({ pending: true })
+    await settle(); formForSettings(def, { [key]: value }); await settle()
+    const got = values(columns(def, { [key]: value }))
+    const typed = install(withInputValue(SCRIPT, spec, value), 'u_00000000set2')
+    expect(got).toEqual(values(columns(typed, {})))
+    expect(got).not.toEqual(before)
+    // and the chart's own registry draws the instance from that document, under the saved id
+    const drawn = registryForSettings(registry).definitionFor({ defId: def.id, inputs: { [key]: value } })
+    expect(drawn.id).toBe(def.id)
+    expect(drawn).not.toBe(def)
+  })
+  it('works together with a length the formulas do hold', async () => {
+    const def = install(SCRIPT); const len = def.inputs.find((i) => i.label === 'Average length').key
+    const want = { script_back: 12, [len]: 20 }
+    columns(def, want); await settle(); columns(def, want); await settle()
+    const typed = install(SCRIPT.replace('input.int(10,', 'input.int(20,').replace('input.int(5,', 'input.int(12,'), 'u_00000000set2')
+    expect(values(columns(def, want))).toEqual(values(columns(typed, {})))
+  })
+})
+
+describe('colours', () => {
+  const COLOURS = `//@version=6
+indicator("Tint", overlay=true)
+up = input.color(color.green, "Up colour")
+dn = input.color(#FF0000, "Down colour")
+one = input.color(color.blue, "Average colour")
+a = ta.sma(close, 20)
+plot(a, "Average", color=one)
+plot(close, "Close", color = close > a ? up : dn)
+`
+  it('one a rule reads is a setting; one line\'s own colour is that line\'s, not a second setting', () => {
+    const def = install(COLOURS)
+    expect(def.meta.scriptInputs.map((s) => [s.name, s.type])).toEqual([['up', 'color'], ['dn', 'color']])
+  })
+  it('a changed one is drawn in the rule, with the values untouched', async () => {
+    registerScriptReader(async () => COLOURS, () => {})
+    const def = install(COLOURS); const want = { script_up: '#112233' }
+    const before = values(columns(def, {}))
+    formForSettings(def, want); await settle(); formForSettings(def, want); await settle()
+    const form = formForSettings(def, want).def
+    expect(JSON.stringify(form)).toMatch(/112233/i)
+    expect(JSON.stringify(def.compute) + JSON.stringify(def.plots)).not.toMatch(/112233/)
+    const same = values(columns(def, want))
+    for (const p of def.plots.filter((x) => !x.hidden)) expect(same[p.key]).toEqual(before[p.key])
+  })
+})
+
+describe('a value that cannot be applied is refused by name, never drawn as the old one', () => {
+  const said = (cols) => Object.values(columnErrorsOf(cols) || {}).map((e) => e.message)
+  it('outside the author\'s limits', () => {
+    expect(said(columns(install(SCRIPT), { script_back: 900 }))[0]).toContain('Bars back must be at most 50')
+  })
+  it('on a copy whose script this member cannot read', async () => {
+    registerScriptReader(async () => null, () => {})
+    const def = install(SCRIPT)
+    columns(def, { script_back: 12 }); await settle()
+    expect(said(columns(def, { script_back: 12 }))[0]).toMatch(/only the script’s owner can change/)
+  })
+  it('when the script does not build with it', async () => {
+    registerOrdinaryFormBuilder(async () => ({ ok: false }), () => {})
+    const def = install(SCRIPT)
+    columns(def, { script_back: 12 }); await settle(); columns(def, { script_back: 12 }); await settle()
+    expect(said(columns(def, { script_back: 12 }))[0]).toContain('can’t be drawn with Bars back at 12')
+  })
+})

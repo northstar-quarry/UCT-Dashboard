@@ -1,0 +1,205 @@
+// app/src/components/chart/engine/settingForm.js
+//
+// ─── ⭐⭐ EVERY INPUT A PINE SCRIPT DECLARES IS A SETTING (2026-12-12) ─────────────────────────────
+//
+// A simple script is saved as FORMULAS, and the formula lane keeps an input as a setting only where it is a threshold or a
+// window it can point at (`paramInputs.js`). ⚰️ Any other one (a look-back offset, a pivot's sides, a source) was written into the
+// formula as a fixed number: 388 of 1,167 saved builds lost a setting their script declares.
+//
+// The document now records what it folded (`meta.scriptInputs`, the specs the bar-by-bar lane reads from the same script). Here:
+//   * on load each is declared as an ordinary input (`fromSource`; never stored: `stripParamInputs`);
+//   * at the defaults NOTHING changes: the saved formulas compute, and no script is read;
+//   * a changed one is written into the script where its default stood, and the formulas the member door builds from THAT script
+//     are drawn (`ordinaryForm.formOfSource`, the one way a script is rebuilt in this app), under the same id, plots and settings.
+// ⛔ A value that cannot be applied is refused BY NAME, never drawn as the old one under the new setting.
+// ⛔ The server cannot rebuild a script: an alert on a copy with one changed is refused there (`alert_user_series.py`).
+import { blockStatements, lexPine } from './ast/pine.js'
+import { ORDINARY_PENDING, formOfSource } from './ordinaryForm.js'
+
+export const SCRIPT_SETTING_GUARD = 'setting:script-input'
+
+/** ⛔ A setting's key is never the script's bare variable name: `ln`, `high` or `close` is a word of the formula language, and an
+ *  input of that name refuses the whole indicator. `name` is the variable; the key is this. */
+const KEY = 'script_'
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
+const entriesOf = (def) => (def && isObj(def.meta) && Array.isArray(def.meta.scriptInputs) ? def.meta.scriptInputs : [])
+  .filter((s) => isObj(s) && typeof s.key === 'string' && s.key && typeof s.name === 'string' && s.default !== undefined)
+
+/** The document with the inputs its formulas folded declared as settings (idempotent; a key already declared is left alone). */
+export function withScriptInputs(def) {
+  const have = new Set(((def && def.inputs) || []).map((i) => i && i.key))
+  const add = entriesOf(def).filter((s) => !have.has(s.key)).map((s) => ({ ...s, fromSource: s.key }))
+  return add.length ? { ...def, inputs: [...(Array.isArray(def.inputs) ? def.inputs : []), ...add] } : def
+}
+
+/** `key = input*( <default>`: where the default stands in `source`, or null when it is not one token on one such line. */
+function defaultSpan(source, key) {
+  let found = null
+  const { tokens, indents } = lexPine(source)
+  const p = (t, v) => t && t.kind === 'punct' && t.value === v
+  const visit = (list) => {
+    for (const st of list || []) {
+      const toks = st.header || []
+      for (let i = 0; i + 3 < toks.length; i += 1) {
+        const named = toks[i].kind === 'ident' && toks[i].value === key && p(toks[i + 1], '=') && toks[i + 2].kind === 'ident'
+          && (toks[i + 2].value === 'input' || String(toks[i + 2].value).startsWith('input.')) && p(toks[i + 3], '(')
+        if (!named) continue
+        let at = i + 4
+        if (toks[at] && toks[at].value === 'defval' && p(toks[at + 1], '=')) at += 2
+        const minus = p(toks[at], '-')
+        const last = minus ? at + 1 : at
+        const end = toks[last + 1]
+        found = found || !end || !(p(end, ',') || p(end, ')')) ? false
+          : { from: toks[at].index, to: end.index, kind: toks[last].kind }
+      }
+      if (st.sub && st.sub.length) visit(st.sub)
+    }
+  }
+  try { visit(blockStatements(tokens, indents, 0)) } catch { return null }
+  return found || null
+}
+
+const textOf = (spec, v) => {
+  if (spec.type === 'bool') return typeof v === 'boolean' ? String(v) : null
+  if (spec.type === 'int' || spec.type === 'float') return typeof v === 'number' && Number.isFinite(v) ? String(v) : null
+  if (spec.type === 'color') return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toUpperCase() : null
+  if (spec.bare) return typeof v === 'string' && /^[a-z]\w*$/.test(v) ? v : null      // a source: a bar series' own name
+  return typeof v === 'string' && !/["\\\n]/.test(v) ? `"${v}"` : null
+}
+
+/** The script with one input's default written as `value`, or null when it cannot be placed. */
+export function withInputValue(source, spec, value) {
+  const src = String(source || '').replace(/\r\n?/g, '\n')
+  const next = textOf(spec, value)
+  const span = next === null ? null : defaultSpan(src, spec.name)
+  return span ? src.slice(0, span.from) + next + src.slice(span.to) : null
+}
+
+/** Is this colour read once, as ONE plotted line's `color =`? Then it is that line's own Colour setting already. */
+function oneLinesColour(source, name) {
+  const { tokens } = lexPine(source)
+  const reads = tokens.map((t, i) => [t, i]).filter(([t, i]) => t.kind === 'ident' && t.value === name
+    && !(tokens[i + 1] && tokens[i + 1].value === '=' && tokens[i + 2] && /^input(\.|$)/.test(String(tokens[i + 2].value))))
+  if (reads.length !== 1) return false
+  const at = reads[0][1]
+  if (!(tokens[at - 1] && tokens[at - 1].value === '=' && tokens[at - 2] && tokens[at - 2].value === 'color')) return false
+  let depth = 0
+  for (let i = at - 1; i > 0; i -= 1) {
+    const v = tokens[i].kind === 'punct' ? tokens[i].value : null
+    if (v === ')') depth += 1
+    else if (v === '(') { if (depth === 0) return /^(plot|plotshape|plotchar|plotarrow|hline)$/.test(String(tokens[i - 1].value)); depth -= 1 }
+  }
+  return false
+}
+
+/** What a build records: the inputs `source` declares (`specs`) that `declared` (the document as it loads) does not offer. */
+export function foldedInputsOf(source, specs, declared, manifest) {
+  const have = new Set((declared || []).map((i) => i && i.key))
+  const params = new Set((declared || []).map((i) => i && i.fromParam).filter(Boolean))
+  for (const [id, m] of Object.entries(manifest || {})) if (params.has(id) && m && m.sourceName) have.add(m.sourceName)
+  const out = []
+  for (const spec of specs || []) {
+    if (have.has(spec.key) || (spec.type === 'color' && oneLinesColour(source, spec.key))) continue
+    const span = defaultSpan(String(source || '').replace(/\r\n?/g, '\n'), spec.key)
+    if (!span) continue
+    // (`session` is a type of the bar-by-bar document alone: here it is the text the script holds)
+    const base = { ...spec, key: `${KEY}${spec.key}`, name: spec.key }
+    const entry = spec.type !== 'color' && span.kind === 'ident' && typeof spec.default === 'string' ? { ...base, bare: true }
+      : spec.type === 'session' ? { ...base, type: 'string' } : base
+    if (withInputValue(source, entry, spec.default) !== null) out.push(entry)
+  }
+  return out
+}
+
+/** Why `value` is not one this setting takes, in the member's words, or null. */
+function refusedValue(s, value) {
+  const name = s.label || s.key
+  if (s.type === 'int' || s.type === 'float') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return `${name} must be a number`
+    if (s.type === 'int' && !Number.isInteger(value)) return `${name} must be a whole number`
+    if (typeof s.min === 'number' && value < s.min) return `${name} must be at least ${s.min}`
+    if (typeof s.max === 'number' && value > s.max) return `${name} must be at most ${s.max}`
+  }
+  if (s.type === 'color' && !/^#[0-9a-f]{6}$/i.test(String(value))) return `${name} must be a colour`
+  if (Array.isArray(s.options) && !s.options.some((o) => (Array.isArray(o) ? o[0] : isObj(o) ? o.value : o) === value)) {
+    return `${name} has no choice called ${String(value)}`
+  }
+  return null
+}
+
+let _read = null
+const _scripts = new Map()                 // `id@version` -> the script | null (not readable here)
+/** `read(id) => Promise<script | null>`: the member's own saved script. `landed()` when one arrives. */
+let _landed = () => {}
+export function registerScriptReader(read, landed) {
+  _read = typeof read === 'function' ? read : null
+  _landed = typeof landed === 'function' ? landed : () => {}
+  _scripts.clear()
+}
+function scriptOf(def) {
+  if (!_read) return null
+  const at = `${def.id}@${def.version ?? ''}`
+  if (!_scripts.has(at)) {
+    _scripts.set(at, ORDINARY_PENDING)
+    const read = _read
+    const land = (s) => { if (read === _read) { _scripts.set(at, typeof s === 'string' && s.trim() ? s : null); _landed() } }
+    Promise.resolve().then(() => read(def.id)).then(land, () => land(null))
+  }
+  return _scripts.get(at)
+}
+
+const lines = (def) => (def.plots || []).filter((p) => isObj(p) && p.hidden !== true).map((p) => `${p.key}:${p.style || 'line'}`).sort().join('|')
+const _as = new WeakMap()
+/** The rebuilt form as THIS document: same id, version and name. Null when it draws other lines (then it is another indicator). */
+function asDocument(def, form) {
+  let by = _as.get(def)
+  if (!by) { by = new WeakMap(); _as.set(def, by) }
+  if (!by.has(form)) {
+    by.set(form, lines(def) !== lines(form) ? null : { ...form, id: def.id, version: def.version, compute: { ...form.compute, rev: def.compute.rev },
+      meta: { ...form.meta, ...(def.meta && def.meta.name ? { name: def.meta.name } : {}) } })
+  }
+  return by.get(form)
+}
+
+/**
+ * What this instance's settings draw: null (nothing folded was changed: the document itself), `{def}`, `{pending: true}`, or
+ * `{refused}` (the sentence a member reads).
+ */
+export function formForSettings(def, inputs) {
+  if (!def || !def.compute || def.compute.kind !== 'ast' || !isObj(inputs)) return null
+  const moved = entriesOf(def).filter((s) => inputs[s.key] !== undefined && inputs[s.key] !== null && inputs[s.key] !== s.default)
+  if (!moved.length) return null
+  for (const s of moved) { const why = refusedValue(s, inputs[s.key]); if (why) return { refused: why } }
+  const names = moved.map((s) => s.label || s.key).join(', ')
+  const script = scriptOf(def)
+  if (script === ORDINARY_PENDING) return { pending: true }
+  if (script === null) return { refused: `${names} can’t be changed here: only the script’s owner can change this setting` }
+  let text = script
+  for (const s of moved) { text = text === null ? null : withInputValue(text, s, inputs[s.key]) }
+  const form = text === null ? null : formOfSource(text)
+  if (form === ORDINARY_PENDING) return { pending: true }
+  const out = form && asDocument(def, form)
+  return out ? { def: out } : { refused: `the script can’t be drawn with ${moved.map((s) => `${s.label || s.key} at ${String(inputs[s.key])}`).join(' and ')}` }
+}
+
+const _views = new WeakMap()
+/** The registry a chart reads, each instance answered by the document its settings draw. */
+export function registryForSettings(registry) {
+  if (!registry || typeof registry.getDefinition !== 'function') return registry
+  if (!_views.has(registry)) {
+    const base = (inst) => (typeof registry.definitionFor === 'function' ? registry.definitionFor(inst) : registry.getDefinition(inst.defId))
+    _views.set(registry, { ...registry,
+      definitionFor: (inst) => {
+        const def = base(inst)
+        const form = formForSettings(def, inst.inputs)
+        return form && form.def ? installed(registry, form.def) || def : def
+      } })
+  }
+  return _views.get(registry)
+}
+const _installed = new WeakMap()
+function installed(registry, form) {
+  if (typeof registry.validateUserDefinitions !== 'function') return form
+  if (!_installed.has(form)) _installed.set(form, registry.validateUserDefinitions([form]).defs[0] || null)
+  return _installed.get(form)
+}

@@ -113,7 +113,7 @@ export function registerOrdinaryFormBuilder(build, landed) {
 }
 
 /** ⭐ One build at a time: the door's service stops a running build for a newer script's. */
-function formOfSource(source) {
+export function formOfSource(source) {
   if (_built.has(source)) return _built.get(source)
   if (!_builder) return null
   if (!_asked.has(source)) {

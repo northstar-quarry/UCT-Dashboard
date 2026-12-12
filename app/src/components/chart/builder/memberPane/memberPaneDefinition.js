@@ -62,6 +62,8 @@ import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamilies
   HELD_WITHHOLDS_STAMP, heldWithholdsStamp, heldRefusalReason } from '../../engine/heldWithholds'
 import { hostLaneCostOf } from '../../engine/hostLaneCost'
 import { sameDrawnSurface } from './costRoute'
+import { projectMemberDocument } from '../../engine/memberDocumentProjection'
+import { foldedInputsOf } from '../../engine/settingForm'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 // ⭐ ENGINE 53 — the run half's door reads the store's cap as the save door counts it.
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
@@ -1968,6 +1970,12 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // Now the SAME validation the install door runs is asked here (`hostInstallRefusalOf`): a
   // refused document is a host refusal with the guard that decided it, offered to the runtime
   // lane exactly as any other host refusal is, and read verbatim when that lane declines.
+  // ⭐⭐ (2026-12-12) THE INPUTS THESE FORMULAS FOLDED, RECORDED: each is a setting on load (`engine/settingForm.js`)
+  const offered = projectMemberDocument(docOut)
+  const scriptInputs = foldedInputsOf(source, runtimeInputSpecsOf(source).specs, offered.inputs, docOut.compute && docOut.compute.paramManifest)
+  const recorded = scriptInputs.length ? { ...docOut, meta: { ...docOut.meta, scriptInputs } } : docOut
+  // ⛔ A SETTING NEVER COSTS A SCRIPT ITS FORMULAS: a record the install door refuses is left out, not the document
+  if (scriptInputs.length && !hostInstallRefusalOf(recorded, rows)) docOut = recorded
   const installWhy = hostInstallRefusalOf(docOut, rows)
   if (installWhy) {
     if (runtimePaneEnabled()) {
