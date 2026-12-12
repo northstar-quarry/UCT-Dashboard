@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The model is told the colour that is on the chart (2026-12-12): a line coloured by a rule is never handed over as its base colour.",
+ "mutants": [
+  {
+   "id": "VD-1",
+   "mutant": "the model is handed the view with the undrawn colour",
+   "file": "api/services/definition_conversation.py",
+   "from": "        _block(\"uct_indicator_data\", view_as_drawn(view)),",
+   "to": "        _block(\"uct_indicator_data\", view),",
+   "rail": "python -m pytest tests/test_view_as_drawn_dec12.py -q -p no:cacheprovider -k \"at_the_door\"",
+   "expectRed": "test_at_the_door_the_request_never_calls_a_ruled_line_by_its_base_colour"
+  },
+  {
+   "id": "VD-2",
+   "mutant": "states that leave bars uncoloured are said to colour every bar",
+   "file": "api/services/definition_conversation.py",
+   "from": "(rule.get(\"rule\") == \"states\" and bool(rule.get(\"otherwise\")))",
+   "to": "rule.get(\"rule\") == \"states\"",
+   "rail": "python -m pytest tests/test_view_as_drawn_dec12.py -q -p no:cacheprovider -k \"ruled_line_is_never_told\"",
+   "expectRed": "test_THE_FINDING_a_ruled_line_is_never_told_as_its_base_colour"
+  },
+  {
+   "id": "VD-3",
+   "mutant": "a line with no rule loses its colour too",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if not isinstance(rule, Mapping) or \"color\" not in look:",
+   "to": "            if \"color\" not in (look or {}):",
+   "rail": "python -m pytest tests/test_view_as_drawn_dec12.py -q -p no:cacheprovider -k \"plain_line\"",
+   "expectRed": "test_CONTROL_a_plain_line_and_anything_odd_are_told_as_they_are"
+  }
+ ]
+}

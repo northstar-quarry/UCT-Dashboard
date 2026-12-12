@@ -9089,6 +9089,34 @@ def compacted_views(view: Any) -> List[Tuple[str, Dict[str, Any]]]:
     return out
 
 
+#: the colour rules that colour every bar, so the line's base colour is never on the chart
+_RULES_EVERY_BAR = frozenset({"sign", "rising", "condition", "ramp", "imported"})
+
+
+def view_as_drawn(view: Any) -> Any:
+    """⭐⭐ (2026-12-12, set A: ten replies called a green and red line "gold") THE COLOUR THE MODEL IS TOLD IS THE COLOUR ON
+    THE CHART. An output with a colour rule still carries its base colour (UCT's gold by default), and the view handed
+    the model both: it repeated the one that is never drawn. Where a rule colours every bar, `color` now says so and
+    the base colour has a name of its own; where states leave bars uncoloured, the base colour is said to be for those.
+    A copy; the view the door works with is never changed. Anything unreadable is returned as it came."""
+    try:
+        outputs = view["definition"]["outputs"]
+        told = []
+        for o in outputs:
+            look = o.get("presentation") if isinstance(o, Mapping) else None
+            rule = look.get("colorRule") if isinstance(look, Mapping) else None
+            if not isinstance(rule, Mapping) or "color" not in look:
+                told.append(o)
+                continue
+            every = rule.get("rule") in _RULES_EVERY_BAR or (rule.get("rule") == "states" and bool(rule.get("otherwise")))
+            told.append({**o, "presentation": {
+                **look, "color": "its colorRule, on every bar" if every else "its colorRule; colorElsewhere where no state holds",
+                "colorIfRuleRemoved" if every else "colorElsewhere": look["color"]}})
+        return {**view, "definition": {**view["definition"], "outputs": told}}
+    except Exception:                                  # noqa: BLE001 -- no definition, or a shape this does not know
+        return view
+
+
 def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
               state: Mapping[str, Any], snippets: List[Mapping[str, str]], cookbook_blocks: bool = True) -> str:
     """The ONE place request data enters the conversation."""
@@ -9099,7 +9127,7 @@ def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
         DATA_PREAMBLE,
         _block(REQUEST_BLOCK, message),
         _block("uct_language_notes", notes),
-        _block("uct_indicator_data", view),
+        _block("uct_indicator_data", view_as_drawn(view)),
         _block("uct_authoring_state", state),
         _block("uct_recent_turns", snippets),
     ] + ([_block("uct_cookbook", blocks)] if blocks else []))
