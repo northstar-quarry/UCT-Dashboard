@@ -533,7 +533,12 @@
  *  runtime kernel). It was `crossover or crossunder`, which also fires on leaving a tie to the side it came from: on SPY a
  *  rounded close against its rounded average differed on 594 bars beside 1,509 real crossings. Graded on `vw-cross-whole`
  *  (Pine v4 / v5 / v6, RDDT and SPY daily, 0 misses). Rails: runtime/__tests__/crossTie.test.js, tests/test_cross_any_parity.py. */
-export const SCRIPT_ENGINE_VERSION = 107
+/** 108 = (fix/v-block-name-in-a-loop) `a[k]`, `a` GIVEN ITS VALUE IN A BLOCK THAT SKIPS BARS (or in a function such a block calls) AND
+ *  `k` A LOOP'S COUNTER, IS REFUSED BY NAME. Pine reads what the name held k bars back, a skipped bar carrying the last run's
+ *  value; this lane answered from its runs or from every bar (136 or 383 where TradingView has 354). A constant `k` was refused
+ *  already (#5018). None of 1,141 repository scripts and 59 built ones changes; 167 of 167 host parity cases keep their digests.
+ *  Rail: engine/runtime/__tests__/blockNameInALoop.test.js. */
+export const SCRIPT_ENGINE_VERSION = 108
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
