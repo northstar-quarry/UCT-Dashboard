@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "RULING-ISNEW-CLOSED (2026-12-11, coordinator option 2): barstate.isnew is a clock column, 1 on closed history (witnessed by barstate-full-spy-1d-closed-2026-09-10) and BLANK on the newest bar for RULING-0927's reason, in both barstate modes, both languages and both lanes. Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "ISN-1",
+      "mutant": "the calendar mode answers the newest bar 1",
+      "file": "app/src/components/chart/indicators.js",
+      "from": "      cols.isnew[i] = i === lastI ? NA : 1",
+      "to": "      cols.isnew[i] = 1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/ruling0927.test.js",
+      "expectRed": "so the pane, the screen and the runtime lane serve history"
+    },
+    {
+      "id": "ISN-2",
+      "mutant": "the vendor mode answers the newest bar 1",
+      "file": "app/src/components/chart/indicators.js",
+      "from": "        cols.isnew[i] = i < lastI ? 1 : NA",
+      "to": "        cols.isnew[i] = 1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/ruling0927.test.js",
+      "expectRed": "vendor barstate mode serves the same column"
+    },
+    {
+      "id": "ISN-3",
+      "mutant": "the runtime lane answers the newest bar from a blank bool (0)",
+      "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+      "from": "  const isnewHeld = rows.length > 0 && readsIsNew(compute.source)",
+      "to": "  const isnewHeld = false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/ruling0927.test.js",
+      "expectRed": "so the pane, the screen and the runtime lane serve history"
+    },
+    {
+      "id": "ISN-4",
+      "mutant": "the Python mirror answers the newest bar 1",
+      "file": "api/services/indicator_compute.py",
+      "from": "        cols[\"isnew\"] = [None if i == last_i else 1.0 for i in range(n)]",
+      "to": "        cols[\"isnew\"] = [1.0 for i in range(n)]",
+      "rail": "python -m pytest tests/test_ast_clock_parity.py -q -p no:cacheprovider",
+      "expectRed": "test_every_clock_column_matches_the_other_lane_bar_for_bar"
+    }
+  ]
+}
