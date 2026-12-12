@@ -3,10 +3,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { answer, drawingReaderOpts, placedOf, READER_INPUTS_NOT_SUPPLIED } from './doorVerifyDrawings.js'
+import { answer, drawingReaderOpts, placedOf } from './doorVerifyDrawings.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { hostObjectReaderOpts } from '../../engine/hostObjects.js'
 import { headlessContextOf } from '../../engine/headlessCompute.js'
+
+/** The chart's reader inputs this check cannot supply. ⛔ Every name `hostObjectReaderOpts` reads is supplied by
+ *  `headlessContextOf` or listed here: a drawing that needs one of these is NOT CHECKED, never blank. Kept in this rail, not
+ *  in the product: `barIndexFromFirstBar` is the harness's statement and no member surface may name it (C45). */
+const READER_INPUTS_NOT_SUPPLIED = ['lowerTf', 'barIndexFromFirstBar']
 
 const FLAG = fs.readFileSync(path.resolve(process.cwd(), 'src/components/chart/engine/objectsOnlyPaneGate.js'), 'utf8')
   .match(/(VITE_[A-Z0-9_]+)\s*===\s*'1'/)[1]

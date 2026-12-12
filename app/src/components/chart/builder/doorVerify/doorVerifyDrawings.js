@@ -74,11 +74,6 @@ export function drawingReaderOpts(def, where, supply = {}) {
   return hostObjectReaderOpts(headlessContextOf(def, { tf: where.tf, symbol: symbolOf(where), ...supply }), undefined)
 }
 
-/** The chart's reader inputs (`hostObjectReaderOpts`) this check cannot supply. ⛔ Every name that function reads is
- *  supplied by `headlessContextOf` or listed here (railed): a drawing that needs one of these is NOT CHECKED, never blank.
- *  A document reading a lower timeframe is skipped whole before its drawings are asked (`lower-tf:*`). */
-export const READER_INPUTS_NOT_SUPPLIED = Object.freeze(['lowerTf', 'barIndexFromFirstBar'])
-
 /** ⛔ Why "nothing is drawn" is not known here, or null: the run stands on fewer bars than the member's chart loads, and
  *  the object program withheld what depends on them (`objects:off-listing`). */
 function unknownHere(run) {
