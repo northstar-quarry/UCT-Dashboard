@@ -1524,6 +1524,17 @@ function vouchedDataDoc(def, reads) {
     otherSymbols: reads.map((t) => ({ ticker: t, spellings: [formulaDataReadOf(t).venue] })) } }
 }
 
+/** The Pine lane's decision on the vouched reads, and on them ALONE. ⚰️ (2026-12-12, "earnings markers ... relative strength
+ *  against SPY") the document still names its other symbols, so that lane also decided `SPY`, which carries no Pine
+ *  spelling here, and refused it (`other-symbol:unspelled`): an indicator reading an earnings figure and another symbol
+ *  drew nothing. Its other symbols are the caller's to decide. */
+function resolveVouched(def, reads, ctx) {
+  const r = resolveOtherSymbols(vouchedDataDoc(def, reads), ctx)
+  const own = new Set(reads)
+  return { symbols: Object.fromEntries(Object.entries(r.symbols).filter(([t]) => own.has(t))),
+    served: r.served.filter((t) => own.has(t)), refused: r.refused.filter((x) => own.has(x.ticker)) }
+}
+
 // ─── ⭐⭐ E107 (2026-11-30) — UCT DATA ON A CHART BELOW A DAY: THE LAST FINISHED DAY (U-DAILY) ─────────────────────────
 //
 // A data read (financial, corporate events, `USI:` breadth) is dated by SESSION, so on a chart below a day it is read the
@@ -1574,7 +1585,7 @@ export function dataReadsOnDailyBars(def, tickers, ctx, dailyBars) {
   if (!reads.length) return { symbols: {}, refused: [], pending: false, sig: '' }
   const doc = vouchedDataDoc(def, reads)
   const secondary = ctx && ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
-  const r = resolveOtherSymbols(doc, { secondary, exchangeOf: ctx && ctx.exchangeOf, symbol: ctx && ctx.symbol,
+  const r = resolveVouched(def, reads, { secondary, exchangeOf: ctx && ctx.exchangeOf, symbol: ctx && ctx.symbol,
     framed: false, tf: 'D', chartBars: dailyBars })
   return { symbols: r.symbols, refused: r.refused, pending: r.refused.some((x) => x.pending === true),
     sig: otherSymbolsSignature(doc, secondary, 'D') }
@@ -1736,7 +1747,7 @@ export function resolveFormulaSymbols(def, ctx = {}) {
     served.push(ticker)
   }
   if (vouched.length) {
-    const r = resolveOtherSymbols(vouchedDataDoc(def, vouched), ctx)
+    const r = resolveVouched(def, vouched, ctx)
     Object.assign(symbols, r.symbols)
     served.push(...r.served)
     refused.push(...r.refused)

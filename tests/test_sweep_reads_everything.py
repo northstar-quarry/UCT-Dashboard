@@ -19,8 +19,8 @@ Held here:
      and signals are the alert column's, the not-held symbol is counted by its code;
   5. THE RECORD: ``SECTOR:A50`` in a sweep equals the alert lane's column from the record's first session, withholds
      before it, and the whole-market inputs are read ONCE per sweep (``universe_pit.SweepReader``);
-  6. WHAT STAYS REFUSED, BY NAME: a member's private series, a symbol's daily options document, a UCT series mixed
-     with a financial document.
+  6. WHAT STAYS REFUSED, BY NAME: a member's private series, a symbol's daily options document. A UCT series and a
+     financial document in one formula are read now, each placed on its own (7).
 """
 from __future__ import annotations
 
@@ -280,8 +280,6 @@ def test_the_record_is_read_once_per_sweep_never_once_per_symbol(record, monkeyp
     (["MY:CPI"], fds.PRIVATE),
     (["EV-FIV-D0"], fds.SWEEP),
     (["EV-FSI-D0"], fds.SWEEP),
-    (["SECTOR:A50", "EV-FED-Q0"], aus.MIXED_DATA_VENUES),
-    (["UCTHS", "EV-FED-QB4"], aus.MIXED_DATA_VENUES),
 ])
 def test_what_a_sweep_still_refuses_it_refuses_by_name(tickers, code):
     from api.services import scan_definition
@@ -295,7 +293,8 @@ def test_what_a_sweep_still_refuses_it_refuses_by_name(tickers, code):
 
 
 @pytest.mark.parametrize("tickers", [["EV-FED-Q0"], ["EV-FRV-QB7", "EV-FED-Y0"], ["SECTOR:ETF"], ["INDUSTRY:RANK"],
-                                     ["THEME:A50"], ["VOL:TRIN"], ["UCTHS", "VOL:UVOL", "SECTOR:A50"]])
+                                     ["THEME:A50"], ["VOL:TRIN"], ["UCTHS", "VOL:UVOL", "SECTOR:A50"],
+                                     ["SECTOR:A50", "EV-FED-Q0"], ["UCTHS", "EV-FED-QB4"]])
 def test_what_a_sweep_now_reads_the_scan_door_admits(tickers):
     from api.services import scan_definition
     assert fds.sweep_refusal(tickers) is None
@@ -304,9 +303,30 @@ def test_what_a_sweep_now_reads_the_scan_door_admits(tickers):
 
 
 def test_the_refusal_codes_are_distinct_and_said():
-    codes = [fds.NOT_ON_SERVER, fds.TIMEFRAME, fds.UNAVAILABLE, fds.SWEEP, fds.NOT_HELD, fds.PRIVATE,
-             aus.MIXED_DATA_VENUES]
+    codes = [fds.NOT_ON_SERVER, fds.TIMEFRAME, fds.UNAVAILABLE, fds.SWEEP, fds.NOT_HELD, fds.PRIVATE]
     assert len(set(codes)) == len(codes) and all(c.startswith("data-read:") for c in codes)
     from api.services.screener import backtest as bt
     assert bt.REFUSALS["data_not_held"] != bt.REFUSALS["data_read"]
     assert bt.REFUSALS["data_not_held"] not in bt.REFUSALS["data_read"]
+
+
+# ═══ 7. a UCT series and a company's filings in one formula ══════════════════════════════════════════════════════════
+
+def test_a_uct_series_less_a_filing_in_a_sweep_is_each_part_placed_on_its_own(record, door):
+    """⭐ (2026-12-12) refused as ``data-read:mixed-venues`` while the chart refused the mix. In a sweep the mix is each part's
+    own column (each held to the alert lane and the chart above), combined bar by bar, and the sweep reads each part once."""
+    chart = bars()
+    a, b = _sym("SECTOR:A50"), FORMULAS["epsGrowth0"]
+    tree = _op("-", a, b)
+    # AAA and BBB are the record's members; each holds a copy of a fixture issuer's real filings, under its own name
+    like = {"AAA": "NVDA", "BBB": "MSFT"}
+    copy = lambda s: {**held(like[s]), "symbol": s}  # noqa: E731
+    for s in ("AAA", "BBB"):
+        whole, left, right = (sweep_column(t, chart, s, held_doc=copy) for t in (tree, a, b))
+        want = [None if x is None or y is None else x - y for x, y in zip(left, right)]
+        assert whole == want
+        assert any(v is not None for v in whole) and any(v is None for v in whole), s
+        # and the alert lane's value function, the same number on the store's bar keys
+        door["doc"] = {**document(like[s]), "symbol": s}
+        fn = aus._make_value_fn("u_00000000f304", "value", _definition(tree))
+        assert _plain(fn.column(_ints(chart), {}, "D", s)) == whole
