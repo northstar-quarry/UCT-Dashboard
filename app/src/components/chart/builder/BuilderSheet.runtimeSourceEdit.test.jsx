@@ -158,7 +158,7 @@ describe('⛔ an edit that fails, or is abandoned, writes nothing', () => {
     expect(screen.getByTestId('pine-member-pane-refusal').textContent.length).toBeGreaterThan(0)
     // (2026-12-12) grey, with the reason beside it, rather than gone
     expect(screen.getByRole('button', { name: 'Save changes' }).disabled).toBe(true)
-    expect(screen.getByTestId('pine-member-pane-why-not').textContent).toMatch(/can’t draw this script yet/)
+    expect(screen.getByTestId('pine-member-pane-why-not').textContent).toMatch(/^(Can’t be drawn yet|UCT can’t draw this script yet)/)
     expect(writes()).toEqual([])
   })
 
@@ -167,7 +167,7 @@ describe('⛔ an edit that fails, or is abandoned, writes nothing', () => {
     await type('//@version=5\nindicator("x"\nplot(close')
     // (2026-12-12) grey, with the reason beside it, rather than gone
     expect(screen.getByRole('button', { name: 'Save changes' }).disabled).toBe(true)
-    expect(screen.getByTestId('pine-member-pane-why-not').textContent).toMatch(/can’t draw this script yet/)
+    expect(screen.getByTestId('pine-member-pane-why-not').textContent).toMatch(/^(Can’t be drawn yet|UCT can’t draw this script yet)/)
     expect(writes()).toEqual([])
   })
 

@@ -43,7 +43,7 @@
 import { withoutGuardIds } from '../../engine/ast/guardIdText'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { refusalWords } from '../scriptRefusalWords'
+import { refusalWords, refusedBecause } from '../scriptRefusalWords'
 import ChartPane from '../../pane/ChartPane'
 import * as engineRegistry from '../../engine/nativeRegistry'
 import { addInstance } from '../../engine/instanceControls'
@@ -413,7 +413,7 @@ export default function MemberPane({
   const cannotKeep = !!(built && built.ok && built.saveable !== false && oversize && !oversize.saveAs)
   const offered = !!(onAttach && built && built.ok && keptForAdd(built))
   // ⛔ WHY IT CANNOT BE PRESSED, beside it. One of these is said whenever the button is grey.
-  const whyNot = refused ? 'UCT can’t draw this script yet. The reason is under the code.'
+  const whyNot = refused ? refusedBecause(built.reason)
     : cannotKeep ? null
       : (!built || building || !stored) ? 'Checking this script…'
         : !offered ? 'This script can be previewed here, but not saved.'

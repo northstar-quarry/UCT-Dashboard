@@ -92,7 +92,8 @@ describe('one save, and it works', () => {
   })
   it('a script that cannot be drawn: the button is grey and the reason stands beside it, with no work notes', async () => {
     await open(BROKEN)
-    await waitFor(() => expect(screen.getByTestId('pine-member-pane-why-not').textContent).toMatch(/can’t draw this script yet/), { timeout: 8000 })
+    await waitFor(() => expect(screen.getByTestId('pine-member-pane-why-not').textContent)
+      .toBe('Can’t be drawn yet: UCT doesn’t have this Pine function: ta.nosuchthing.'), { timeout: 8000 })
     expect((await main()).disabled).toBe(true)
     const said = (await screen.findByTestId('pine-refusal')).textContent
     expect(said).toContain('ta.nosuchthing')
