@@ -6263,10 +6263,16 @@ def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any)
     (`SOFT_GATES`): on the last attempt the build ships and the door says what was taken away."""
     from api.services import edit_preserve
     lost = edit_preserve.unasked_removals(envelope, message, view)
-    if not lost:
+    # ⭐⭐ (2026-12-11, edit scope) ...and what it CHANGES that the words do not reach (`edit_preserve.unasked_changes`):
+    # one gate, one repair, one line, whichever of the two the patch did
+    changed = edit_preserve.unasked_changes(envelope, message, view)
+    if not lost and not changed:
         return
-    refused = _Refused("envelope:unasked-removal", edit_preserve.repair_text(lost),
-                       soft={"cut": [], "note": edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))})
+    said = " ".join(([edit_preserve.repair_text(lost)] if lost else [])
+                    + ([edit_preserve.change_text(changed, message)] if changed else []))
+    note = " ".join(([edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))] if lost else [])
+                    + ([edit_preserve.CHANGED_LINE.format(what="; ".join(changed))] if changed else []))
+    refused = _Refused("envelope:unasked-removal", said, soft={"cut": [], "note": note})
     if _soft_refusal(refused):
         return
     raise refused
