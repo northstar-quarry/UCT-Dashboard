@@ -259,6 +259,23 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
   return rows.slice(0, k).map((r) => r.s)
 }
 
+/** (2026-12-12, the pack presence probe) The `n` busiest tickers of the cap universe (popularity, 1 = busiest), [] while no
+ *  list is held. Every bars pack carries them, so a sample of their keys says whether a pack's pre-seed is in the store. */
+export function universeSample(n = 64) {
+  if (!_cap || !(n > 0)) return []
+  // (a tie, and every ticker with no popularity, stays A-Z: `_cap` is sorted and Array.prototype.sort is stable)
+  return [..._cap].sort((a, b) => (_pop.get(a) || Infinity) - (_pop.get(b) || Infinity)).slice(0, n)
+}
+/** (review of #4854, L2) ...from what this browser already holds (memory, else its saved copy): NEVER a fetch, so a pack's
+ *  presence probe adds no request on a first open and nothing that can hang the pack's lock. [] when neither is held. */
+export function cachedUniverseSample(n = 64) {
+  if (!_cap) {
+    const c = _readCache()
+    if (c) { _adopt(c.symbols, c.pop); _checkedAt = Number(c.at) || 0; _v = c.v ?? null }
+  }
+  return universeSample(n)
+}
+
 /** Tests: forget the list (and, with `cache`, this browser's copy). */
 export function __resetTickerUniverseForTests({ cache = true } = {}) {
   _list = null; _set = null; _loading = null; _checkedAt = 0; _v = null; _pop = new Map()

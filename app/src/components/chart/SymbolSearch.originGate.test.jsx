@@ -4,11 +4,13 @@
 //   O2 the next key cancels the text's gate (false), and the next text has its own
 //   O3 Enter on the text opens its gate at once
 //   O4 the measurement key sets the holds
-//   O5 (review of #4794) a row the arrow keys highlight is told with an OPEN gate, even when it was told under the text's
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
+//   O5 (review of #4794) a row the arrow keys highlight, told under the text's gate, OPENS that gate (the warm kept, not re-told)
+//   G8 (review of #4891) choosing a name told under the text (CRW typed, the CRWD row clicked) OPENS its gate, never cancels
+//   G9 a name told under an EARLIER text, chosen before anything is told of it under the new one: the new gate CANCELS
+//   G10 Enter on an arrowed candidate row before its own re-tell: the gate OPENS (the row was told in the text's list)
+import { render, screen, fireEvent, cleanup, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { within } from '@testing-library/react'
-import SymbolSearch, { TYPED_ORIGIN_HOLD_MS, TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_CANDIDATES_DEBOUNCE_MS, makeOriginGate, OPEN_ORIGIN_GATE } from './SymbolSearch'
+import SymbolSearch, { TYPED_ORIGIN_HOLD_MS, TYPED_ORIGIN_HOLD_EXACT_MS, TYPED_CANDIDATES_DEBOUNCE_MS, makeOriginGate } from './SymbolSearch'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const POP = { v: 't', symbols: ['CRBG', 'CRBN', 'CRM', 'CRWD', 'CRS', 'AAPL', 'F', 'FA'], pop: [40, 300, 2, 3, 90, 1, 5, 6] }
@@ -119,21 +121,85 @@ describe('the typed text\'s origin gate', () => {
     expect(s.v, 'an exact ticker: 20 ms').toBe(true)
   })
 
-  it("O5 a row the arrow keys highlight is told with an OPEN gate, though the text's own gate told it first", async () => {
-    // CRW's one completion is CRWD: told at once under CRW's gate (pending, 140 ms). Arrowing onto the CRWD row is the
-    // member's choice: it is told again, its gate already open, so Enter on the row keeps the warm's head start
+  it("O5 a row the arrow keys highlight, told under the text's gate, opens that gate: its warm asks the origin at once", async () => {
+    // CRW's one completion is CRWD: told at once under CRW's gate. Arrowing onto the CRWD row is the member's choice, no
+    // text typed through: the gate opens then (not at the hold's end, not only at Enter), and CRWD is not told again (the
+    // warm already running for it is the one released, not replaced)
     global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
-    const { input, onTypedIntent } = await openSearch()
+    // the holds long, so only the arrow can open the gate inside this test
+    localStorage.setItem('uct.typedOriginHold.measure', '9000,9000')
+    const { input, onTypedIntent, onSymbolChange } = await openSearch()
     fireEvent.change(input, { target: { value: 'crw' } })
     await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
     const first = onTypedIntent.mock.calls.filter((c) => c[0] === 'CRWD')
     expect(first.length, 'NON-VACUITY: the unique completion was told under the text').toBe(1)
-    expect(first[0][1].originGate, 'NON-VACUITY: under the text gate, not the open one').not.toBe(OPEN_ORIGIN_GATE)
+    expect(first[0][1] && first[0][1].originGate, "NON-VACUITY: told under the text's gate").toBeInstanceOf(Promise)
+    const s1 = watch(first[0][1].originGate)
+    await wait(30)
+    expect(s1.v, 'NON-VACUITY: still pending before the arrow').toBe('pending')
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     await wait(30)
-    const calls = onTypedIntent.mock.calls.filter((c) => c[0] === 'CRWD')
-    expect(calls.length, 'the highlighted row is told again').toBe(2)
-    expect(calls[1][1].originGate).toBe(OPEN_ORIGIN_GATE)
-    expect(await OPEN_ORIGIN_GATE).toBe(true)
+    expect(onSymbolChange, 'NON-VACUITY: nothing chosen, only highlighted').not.toHaveBeenCalled()
+    expect(s1.v, "the arrow opened the text's gate").toBe(true)
+    expect(onTypedIntent.mock.calls.filter((c) => c[0] === 'CRWD').length, 'not told again: the running warm is kept').toBe(1)
+  })
+
+  it("G8 choosing a completion row told under the text opens the text's gate: the warm running for it is not aborted", async () => {
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    // the holds long, so the gate is still pending when the row is clicked: only the click can settle it
+    localStorage.setItem('uct.typedOriginHold.measure', '9000,9000')
+    const { input, onTypedIntent, onTypedCandidates, onSymbolChange } = await openSearch()
+    fireEvent.change(input, { target: { value: 'crw' } })
+    const row = await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    const told = [...onTypedIntent.mock.calls, ...onTypedCandidates.mock.calls.map((c) => [c[0] && c[0][0], c[1]])].filter((c) => c[0] === 'CRWD' && c[1] && c[1].originGate)
+    expect(told.length, 'NON-VACUITY: CRWD was told under the text').toBeGreaterThan(0)
+    const s1 = watch(told[0][1].originGate)
+    await wait(0)
+    expect(s1.v, 'NON-VACUITY: still pending before the click').toBe('pending')
+    fireEvent.click(row)
+    await wait(0)
+    expect(onSymbolChange, 'NON-VACUITY: the row was chosen').toHaveBeenCalledWith('CRWD')
+    expect(s1.v, "the text's gate opened, not cancelled").toBe(true)
+  })
+
+  it('G9 a name told under an earlier text, chosen before anything is told of it under the new text: the new gate cancels', async () => {
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    localStorage.setItem('uct.typedOriginHold.measure', '9000,9000')
+    const { input, onTypedIntent, onTypedCandidates, onSymbolChange } = await openSearch()
+    fireEvent.change(input, { target: { value: 'crw' } })
+    await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(onTypedIntent.mock.calls.some((c) => c[0] === 'CRWD'), 'NON-VACUITY: CRWD told under CRW').toBe(true)
+    fireEvent.change(input, { target: { value: 'crx' } })       // a new text: CRWD is no candidate of it
+    await wait(200)                                              // (CRX's own intent told, after its settle; its answer listed)
+    const row = await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    const crx = onTypedIntent.mock.calls.find((c) => c[0] === 'CRX')
+    expect(crx && crx[1] && crx[1].originGate, "NON-VACUITY: CRX's gate").toBeInstanceOf(Promise)
+    const s2 = watch(crx[1].originGate)
+    await wait(0)
+    expect(s2.v, 'NON-VACUITY: pending before the choice').toBe('pending')
+    fireEvent.click(row)
+    await wait(0)
+    expect(onSymbolChange).toHaveBeenCalledWith('CRWD')
+    expect(s2.v, "the new text's gate cancels: CRWD was never told under it").toBe(false)
+  })
+
+  it("G10 Enter on an arrowed candidate row before the highlight's own re-tell: the gate opens", async () => {
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : String(url).includes('/api/ticker-search') ? { results: [{ ticker: 'CRM', name: 'Salesforce' }, { ticker: 'CRWD', name: 'CrowdStrike' }] } : { symbols: [] }) }))
+    localStorage.setItem('uct.typedOriginHold.measure', '9000,9000')
+    const { input, onTypedCandidates, onSymbolChange } = await openSearch()
+    fireEvent.change(input, { target: { value: 'cr' } })
+    await within(screen.getByRole('dialog')).findByRole('button', { name: /^CRWD/ })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    const last = onTypedCandidates.mock.calls.at(-1)
+    expect(last && last[0], "NON-VACUITY: CRWD is one of the text's candidates").toContain('CRWD')
+    const s1 = watch(last[1].originGate)
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })                // in the same task: the highlight's re-tell has not run
+    await wait(0)
+    expect(onSymbolChange).toHaveBeenCalledWith('CRWD')
+    expect(s1.v, "the text's gate opened").toBe(true)
   })
 })

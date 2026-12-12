@@ -189,7 +189,10 @@ describe('C41 — AMEX:SPY 1D: the probe\'s served rows against TradingView\'s o
     // `vw-time-tf-spy-15-2026-10-01` and `vw-time-tf-spy-5-2026-10-01` (3,300 regular-
     // session bars each), so every session those hold whole grades — and every graded
     // bar is TradingView's number. Everything before them is unknown, never a number.
-    const GRADED = { L05: 125, L06: 41 }
+    // ⚰️ RE-PINNED 2026-12-11 (#4733), with the reason: `vw-time-session-other-tf-spy-{5,60}-rth-2026-12-10` added
+    // regular-session SPY sub-hour bars, so more sessions are held whole. Both rows now grade 209 bars, every one
+    // TradingView's number (0 wrong, 0 numbers where the vendor reads na); the rest stay withheld.
+    const GRADED = { L05: 209, L06: 209 }
     for (const row of ['L05', 'L06']) {
       const g = grade(columnOf(run, row), vendorRow(SPY_1D, row))
       expect(g.wrong, row).toEqual([])
@@ -328,8 +331,9 @@ describe('C41 — what stays refused, by name', () => {
     expect(refusal('plot(request.security("AMEX:SPY", "60", close))').message).toContain(R.OTHER_SYMBOL)
     expect(refusal('plot(request.security_lower_tf(syminfo.tickerid, "60", close))').message)
       .toContain(R.INTRABAR_ARRAY)
-    expect(refusal('plot(request.security(syminfo.tickerid, "30", close))').message).toContain(R.UNWITNESSED)
-    expect(refusal('plot(request.security(syminfo.tickerid, "1", close))').message).toContain(R.UNWITNESSED)
+    // "1" / "30" below D are witnessed (vw-lower-tf-1-30, 2026-12-11); a monthly chart is not
+    expect(refusal('plot(request.security(syminfo.tickerid, "60", close))', { strict: true, basePeriod: 'M' }).message).toContain(R.UNWITNESSED)
+    expect(String((refusal('plot(request.security(syminfo.tickerid, "30", close))') || {}).message || '')).not.toContain(R.UNWITNESSED)
   })
 
   it('⛔ an expression the intraday series cannot answer the way TradingView\'s does', () => {
@@ -523,7 +527,7 @@ describe('C41 — `VITE_PINE_LOWER_TF_ENABLED` off: refused by name, nothing ser
       expect(refusal('plot(request.security(syminfo.tickerid, "60", close, lookahead = barmerge.lookahead_on))')).toContain(R.LOOKAHEAD)
       expect(refusal('plot(request.security_lower_tf(syminfo.tickerid, "60", close))')).toContain(R.INTRABAR_ARRAY)
       expect(refusal('plot(request.security("AMEX:SPY", "60", close))')).toContain(R.OTHER_SYMBOL)
-      expect(refusal('plot(request.security(syminfo.tickerid, "30", close))')).toContain(R.UNWITNESSED)
+      expect(refusal('plot(request.security(syminfo.tickerid, "60", close))', { strict: true, basePeriod: 'M' })).toContain(R.UNWITNESSED)
       expect(refusal('plot(request.security(syminfo.tickerid, "15", close))', { strict: true, basePeriod: '60' }))
         .toContain(R.INTRADAY_CHART)
       expect(refusal(READ, {})).toContain(R.SCREEN)

@@ -13,6 +13,7 @@ A company is in one of three states:
 from __future__ import annotations
 
 import logging
+import re
 from collections import Counter
 from datetime import date, timedelta
 
@@ -28,6 +29,7 @@ STALE_DAYS = 135                  # a quarter is ~91 days; a company this long w
 HALF_YEARLY = 140                 # reports this far apart, as a rule: a company that reports twice a year
 DUE_WINDOW = 30                   # a report dated this close, either side, is due rather than missed
 FULL_QUARTERS = 8
+HALF_YEAR_WAIT = 300              # a twice-a-year reporter: its year's results come up to ~9 months after its half
 
 
 def _days(a: str, b: date) -> int | None:
@@ -52,8 +54,14 @@ def judge(payload: dict | None, held_out: list[str] | None, today: date) -> tupl
         return "missing", [why]
     latest = reported[0]
     age = _days(latest.get("report_date"), today)
+    half = payload.get("half_year") or {}
+    if half.get("period_end"):       # a company that reports every six months: its half is its report
+        h = _days(half.get("filed"), today)
+        age = h if h is not None and (age is None or h < age) else age
+        reasons.append(f"reports every six months: six months to {half['period_end']} shown")
     nxt = _days((payload.get("summary") or {}).get("next_report_date") or payload.get("next_report_date"), today)
-    if age is not None and age > allowed(reported) and not (nxt is not None and abs(nxt) <= DUE_WINDOW):
+    wait = HALF_YEAR_WAIT if payload.get("period_months") == 6 else allowed(reported)
+    if age is not None and age > wait and not (nxt is not None and abs(nxt) <= DUE_WINDOW):
         return "missing", [f"no report since {str(latest.get('report_date'))[:10]}"]
     blank = [k for k, f in (("EPS", "eps_actual"), ("sales", "revenue_actual")) if latest.get(f) is None]
     if len(blank) == 2:
@@ -62,12 +70,17 @@ def judge(payload: dict | None, held_out: list[str] | None, today: date) -> tupl
         reasons.append(f"{latest.get('label')}: no {blank[0]}")
     if not payload.get("estimates"):
         reasons.append("no analyst estimates")
-    if len(reported) < FULL_QUARTERS:
+    if payload.get("period_months") == 6:              # two years is four halves
+        if len(reported) < FULL_QUARTERS // 2:
+            reasons.append(f"{len(reported)} halves on record")
+    elif len(reported) < FULL_QUARTERS:
         reasons.append(f"{len(reported)} quarters on record")
     return ("noted" if reasons else "complete"), reasons
 
 
 _SINCE_KINDS = (("is not in the record", "a filing the record does not carry"),
+                ("reports yearly", "reports yearly, year shown"),
+                ("six-month results are due", "reports every six months, next half not due yet"),
                 ("the company is late", "the company is late"),
                 ("foreign filer", "foreign interim results not carried"),
                 ("nothing filed since", "nothing filed"),
@@ -85,7 +98,9 @@ def kind(reason: str) -> str:
             if phrase in reason:
                 return f"no report since: {short}"
         return "no report since"
-    if reason.endswith("quarters on record"):
+    if reason.startswith("reports every six months: six months to"):
+        return "reports every six months, half shown"
+    if reason.endswith(("quarters on record", "halves on record")):
         return "short history"
     if reason.startswith("FY") and ": " in reason:
         return "latest quarter: " + reason.split(": ", 1)[1]
@@ -123,11 +138,13 @@ _FOREIGN = ("20-F", "20-F/A", "6-K", "40-F")
 SAME_QUARTER_DAYS = 21                          # the 10-Q that follows the release is the same quarter
 
 
-def since(filings: list[tuple[str, str]], last: str) -> tuple[str, str]:
+def since(filings: list[tuple[str, str]], last: str, due: str | None = None,
+          today: date | None = None) -> tuple[str, str]:
     """(state, reason) for a company with no report since `last`, from [(form, filing date)]
     of what it filed with the SEC. A late notice or nothing at all is the company's own state
     (the record is as current as the company); interim results a foreign filer files by 6-K, or
-    a 10-Q the record does not carry, are ours to name as missing."""
+    a 10-Q the record does not carry, are ours to name as missing; unless `due`, the day a
+    twice-a-year reporter's next half must be furnished by, is still ahead (the company is not late)."""
     after = sorted(((f, d) for f, d in filings if d > last), key=lambda x: x[1])
     forms = {f for f, _ in after}
     try:
@@ -136,11 +153,13 @@ def since(filings: list[tuple[str, str]], last: str) -> tuple[str, str]:
         cut = last
     results = [(f, d) for f, d in after if f in _RESULTS and d > cut]
     if results:
-        return "missing", f"a {results[0][0]} filed {results[0][1]} is not in the record"
+        return "missing", f"a {results[-1][0]} filed {results[-1][1]} is not in the record"   # the latest
     late = [(f, d) for f, d in after if f.startswith("NT ")]
     if late:
         return "noted", f"the company is late: {late[-1][0]} filed {late[-1][1]}"
     if forms & set(_FOREIGN):
+        if due and today and today.isoformat() <= due:
+            return "noted", f"reports every six months: the next six-month results are due by {due}"
         return "missing", "foreign filer: its interim results (6-K) are not carried"
     return "noted", f"nothing filed since {last}"
 
@@ -152,9 +171,38 @@ def _sec_filings(cik: int) -> list[tuple[str, str]]:
     return list(zip(r.get("form", []), r.get("filingDate", [])))
 
 
-def _explain(listed: dict, lookup, tickers) -> None:
+_ANNUAL_FORMS = ("20-F", "40-F")
+
+
+def annual_held(payload: dict | None, form: str, filed: str) -> int | None:
+    """The fiscal year of the record's annual results that an annual report (20-F / 40-F) filed on
+    `filed` is the report OF, when the record holds it: filed in year Y, it reports the year that
+    ended in Y - 1 (or in Y, for a year ending early in it). None when the record lacks it."""
+    if form not in _ANNUAL_FORMS:
+        return None
+    years = [a.get("fiscal_year") for a in ((payload or {}).get("annual") or {}).get("reported") or []
+             if isinstance(a.get("fiscal_year"), int) and not a.get("estimate")]
+    try:
+        y = int(filed[:4])
+    except (TypeError, ValueError):
+        return None
+    return max(years) if years and max(years) >= y - 1 else None
+
+
+def _half_due(payload: dict | None) -> str | None:
+    """When a company that may report every six months owes its next half: from its latest period."""
+    rep = [q for q in (payload or {}).get("quarters") or [] if q.get("reported")]
+    if not rep or (payload or {}).get("period_months") != 6:
+        return None                  # only a record that reads twice a year: a quarter missed is missing
+    from api.services import earnings_half
+    return earnings_half.due(rep[0].get("period_end"))
+
+
+def _explain(listed: dict, lookup, tickers, shown: dict | None = None, today: date | None = None) -> None:
     """Replace "no report since" with what the company filed since, in place. Read only for
-    those companies (a few dozen a night); one that cannot be read keeps its first reason."""
+    those companies (a few dozen a night); one that cannot be read keeps its first reason. An
+    annual report whose year the record's annual results already hold is not a hole: the
+    company reports yearly, and the year is shown."""
     for sym, entry in listed.items():
         first = entry["why"][0]
         if not first.startswith("no report since "):
@@ -164,10 +212,15 @@ def _explain(listed: dict, lookup, tickers) -> None:
             entry["why"] = [f"{first}; not an SEC filer"]
             continue
         try:
-            state, reason = since(lookup(cik), first[len("no report since "):])
+            state, reason = since(lookup(cik), first[len("no report since "):],
+                                  _half_due((shown or {}).get(sym)), today)
         except Exception as e:  # noqa: BLE001 -- one company's filings never stop the report
             _log.debug("coverage lookup %s: %s", sym, e)
             continue
+        m = re.match(r"a (\S+) filed (\d{4}-\d{2}-\d{2}) is not in the record$", reason)
+        fy = annual_held((shown or {}).get(sym), m.group(1), m.group(2)) if m else None
+        if fy is not None:
+            state, reason = "noted", f"reports yearly: its {m.group(1)} filed {m.group(2)} is in the record as FY{fy}"
         entry["state"], entry["why"] = state, [f"{first}: {reason}"]
 
 
@@ -187,7 +240,7 @@ def report(syms, shown: dict, bad: dict, today: date | None = None, lookup=None,
         if tickers is None:
             from api.services.fundamentals_pit import sec_client
             tickers = sec_client.company_tickers()
-        _explain(listed, lookup or _sec_filings, tickers)
+        _explain(listed, lookup or _sec_filings, tickers, shown, today)
     except Exception as e:  # noqa: BLE001 -- without the SEC, the reasons stay as judged
         _log.debug("coverage explain: %s", e)
     for sym in syms:

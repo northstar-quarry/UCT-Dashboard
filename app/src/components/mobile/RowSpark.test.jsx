@@ -157,6 +157,29 @@ describe('on a browser the bar packs do not reach (lib/lightPacks.js)', () => {
     await screen.findByTestId('row-spark')
   })
 
+  test('TERM-033: a file read that THREW is logged once, and is still not "no sparkline": a later row asks again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      idbGet.mockResolvedValue(null)
+      sparkPack.mockRejectedValueOnce(new Error('chunk did not load')).mockRejectedValueOnce(new Error('again'))
+        .mockResolvedValue({ asof: '2026-12-09', tickers: { THREW: '+AQgv_' } })
+      for (let i = 0; i < 2; i++) {
+        const { unmount } = render(<RowSpark sym="THREW" />)
+        await waitFor(() => expect(sparkPack).toHaveBeenCalledTimes(i + 1))
+        await act(async () => {})
+        expect(screen.queryByTestId('row-spark')).toBeNull()
+        unmount()
+      }
+      const logged = warn.mock.calls.filter((c) => String(c[0]).includes('[RowSpark]'))
+      expect(logged, 'logged once a page, not once a row').toHaveLength(1)
+      expect(String(logged[0][0])).toContain('chunk did not load')
+      render(<RowSpark sym="THREW" />)
+      await screen.findByTestId('row-spark')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('CONTROL: where the packs are, the file is never asked for', async () => {
     light = false
     idbGet.mockResolvedValue(null)

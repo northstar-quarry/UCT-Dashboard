@@ -1236,6 +1236,10 @@
    "call": "rsi(close, 14)"
   },
   {
+   "name": "session.isfirstbar",
+   "call": "session.isfirstbar"
+  },
+  {
    "name": "session.isfirstbar_regular",
    "call": "session.isfirstbar_regular"
   },

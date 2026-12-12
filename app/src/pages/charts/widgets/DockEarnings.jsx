@@ -37,6 +37,7 @@ import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
   barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
+  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord,
 } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -88,7 +89,56 @@ function Move({ cell, at }) {
   )
 }
 
-function Row({ row, open, onToggle, sym, annual, onGoToDate }) {
+// ── the column chooser ──────────────────────────────────────────────────────
+const COLUMNS_KEY = 'uct.earnings.columns'
+
+function readColumns() {
+  try { return JSON.parse(localStorage.getItem(COLUMNS_KEY) || '[]') } catch { return [] }
+}
+
+/** "Columns": a checklist of the optional columns. Kept on this device, for every symbol. */
+function ColumnsMenu({ chosen, onChange }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [open])
+  const on = new Set(chosen.map(c => c.key))
+  return (
+    // Escape is the menu's own key (focus is on its button or a box), not a page-wide listener.
+    <span className={styles.etCols} ref={box}
+      onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }}>
+      <button type="button" className={styles.etExportBtn} aria-expanded={open} aria-haspopup="true"
+        onClick={() => setOpen(o => !o)}>
+        {chosen.length ? `Columns (${chosen.length})` : 'Columns'}
+      </button>
+      {open && (
+        <div className={styles.etColsList} role="group" aria-label="Optional columns">
+          {EXTRA_COLUMNS.map(c => (
+            <label key={c.key} className={styles.etColsItem} title={c.title}>
+              <input type="checkbox" checked={on.has(c.key)}
+                onChange={() => onChange(on.has(c.key) ? [...on].filter(k => k !== c.key) : [...on, c.key])} />
+              {c.name}
+            </label>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+function Extra({ cell }) {
+  return (
+    <span className={`${styles.etGrowth} ${styles.etMove} ${cell ? TONE[cell.tone] || '' : styles.etEmpty}`}>
+      {cell ? cell.text : '—'}
+    </span>
+  )
+}
+
+function Row({ row, open, onToggle, sym, annual, onGoToDate, extras = [] }) {
   const expandable = row.expandable
   return (
     <>
@@ -125,6 +175,7 @@ function Row({ row, open, onToggle, sym, annual, onGoToDate }) {
           <Move cell={row.salesSurprise} at={styles.etWide} />
           <Move cell={row.reaction} at={styles.etMid} />
         </>)}
+        {extras.map(c => <Extra key={c.key} cell={c.cell(row)} />)}
       </div>
       {open && <Detail q={row.source} ccy={row.ccy} sym={sym} onGoToDate={annual ? null : onGoToDate} />}
     </>
@@ -304,6 +355,11 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
   const [openKey, setOpenKey] = useState(null)
   const [methodOpen, setMethodOpen] = useState(false)
   const [copied, setCopied] = useState(null)
+  const [columnKeys, setColumnKeys] = useState(readColumns)
+  const pickColumns = useCallback((keys) => {
+    setColumnKeys(keys)
+    try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(keys)) } catch { /* a full or blocked store keeps the choice for this view */ }
+  }, [])
   const bodyRef = useRef(null)
   const moreRef = useRef(null)
 
@@ -345,8 +401,11 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
   }, [])
 
   const annual = mode === 'annual'
+  const extras = useMemo(() => (annual ? [] : chosenColumns(columnKeys)), [annual, columnKeys])
+  const extraGrid = extraTracks(extras)
   const rows = useMemo(() => buildRows(intel, mode, limit, growth), [intel, mode, limit, growth])
   const facts = useMemo(() => headline(intel), [intel])
+  const halfNote = useMemo(() => halfYearNote(intel), [intel])
   const bars = useMemo(() => [barsModel(intel, 'eps'), barsModel(intel, 'sales')], [intel])
   // Every fact in Earnings Quality is derived from QUARTERS — an acceleration
   // run, a beat rate, a margin against the year-ago quarter. Rendering
@@ -398,7 +457,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
     : 'Change against the same fiscal period one year earlier.'
   const row = r => r.kind === 'section'
     ? <SectionHead key={r.key} row={r} />
-    : <Row key={r.key} row={r} sym={sym} annual={annual} onGoToDate={onGoToDate}
+    : <Row key={r.key} row={r} sym={sym} annual={annual} onGoToDate={onGoToDate} extras={extras}
         open={openKey === r.key}
         onToggle={() => setOpenKey(openKey === r.key ? null : r.key)} />
 
@@ -424,6 +483,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
         )}
         {intel && rows.length > 0 && (
           <span className={styles.etExport}>
+            {!annual && <ColumnsMenu chosen={extras} onChange={pickColumns} />}
             <button type="button" className={styles.etExportBtn} onClick={copyTable}
               title="Copy every period as a table, to paste into a spreadsheet or a note.">
               {copied === 'ok' ? 'Copied' : copied === 'fail' ? 'Copy failed' : 'Copy'}
@@ -434,9 +494,10 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
         )}
       </div>
 
-      <div className={`${styles.etTable}${annual ? ' ' + styles.etAnnual : ''}`}>
+      <div className={`${styles.etTable}${annual ? ' ' + styles.etAnnual : ''}${extras.length ? ' ' + styles.etHasExtra : ''}`}
+        style={extras.length ? { '--et-extra': extraGrid.tracks, '--et-extra-w': `${extraGrid.px}px`, '--et-extra-n': extraGrid.n } : undefined}>
         <div className={styles.etHead}>
-          <span>{annual ? 'Year' : 'Quarter'}</span>
+          <span>{annual ? 'Year' : periodWord(intel)}</span>
           <span className={styles.etHeadR}>EPS</span>
           <span className={styles.etHeadR} title={growthTitle}>{growthLabel}</span>
           <span className={styles.etHeadR}>Sales</span>
@@ -446,6 +507,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
             <span className={`${styles.etHeadR} ${styles.etWide}`} title="How far sales came in above or below the consensus.">Sales surp.</span>
             <span className={`${styles.etHeadR} ${styles.etMid}`} title="The stock's move, close to close, in the session that reacted to the report.">Reaction</span>
           </>}
+          {extras.map(c => <span key={c.key} className={styles.etHeadR} title={c.title}>{c.label}</span>)}
         </div>
 
         <div className={styles.etBody} ref={bodyRef}>
@@ -469,6 +531,13 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
           ) : (
             <>
               {rows.filter(r => r.kind === 'row' && !r.estimate).map(row)}
+
+              {!annual && halfNote && (
+                <p className={styles.etHalfNote}>
+                  {halfNote.text}
+                  {halfNote.url && <> <a href={halfNote.url} target="_blank" rel="noopener noreferrer">Read the release</a></>}
+                </p>
+              )}
 
               {(hidden > 0 || expanded) && (
                 <button type="button" className={styles.etMore} ref={moreRef}
