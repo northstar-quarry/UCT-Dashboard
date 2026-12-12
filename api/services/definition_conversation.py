@@ -18276,6 +18276,21 @@ def asks_for_javascript(message: Any) -> bool:
         return False
 
 
+_NAMES_PINE = re.compile(r"(?<![\w-])(?:[Pp]ine|PINE(?=\s*(?:SCRIPT|V\d)))(?:\s*script)?(?![\w-])")  # case kept: PINE alone is a ticker
+_DECLINES_PINE = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:a\s+)?pine\b", re.I)
+
+
+def asks_for_pine(message: Any) -> bool:
+    """⭐⭐ (2026-12-11, 600-idea dev set A, lane L) Does the member name the Pine lane ("in Pine", "Pine:", "the Pine
+    version", "a Pine script")? A bare all-caps PINE is a ticker, never the lane; a negated mention ("not in Pine",
+    "rather than Pine") names nothing. Never raises (False)."""
+    try:
+        return (isinstance(message, str) and _NAMES_PINE.search(message) is not None
+                and _DECLINES_PINE.search(message) is None)
+    except Exception:                              # noqa: BLE001 -- the ordinary routing decides
+        return False
+
+
 def names_a_uct_series(message: Any) -> bool:
     """⭐⭐ (2026-12-04, capability matrix pilot rerun A0766, local rig) Does the request name a UCT data series by its
     catalogue name ("AAII Bearish", "Aluminum COT · Commercials")? A Pine script here cannot read one: asked to "label
