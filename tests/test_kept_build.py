@@ -241,7 +241,7 @@ def test_a_build_nobody_judged_still_beats_none(box):
     assert kb.answer(None, box) == BUILT
 
 
-def _review(monkeypatch, box, scores):
+def _review(monkeypatch, box, scores, first_run=RAN):
     """`picture_review` with a repair that builds; ``scores`` are the comparer's, one per build. Returns its answer and
     what a turn cut DURING the second compare would have been answered with."""
     from api.services import picture_compare as pc
@@ -249,7 +249,7 @@ def _review(monkeypatch, box, scores):
     monkeypatch.setattr(pc, "recheck_enabled", lambda: True)
     program = lambda n: {"ok": True, "turn": "js", "script": {"source": n, "name": n}, "reply": n, "parts": []}   # noqa: E731
     first, during, left = program("first"), [], list(scores)
-    kb.hold(lambda: first, "js", RAN)
+    kb.hold(lambda: first, "js", first_run)
 
     def redo(note, prior):
         kb.hold(lambda: program("repaired"), "js", RAN)
@@ -273,6 +273,13 @@ def test_a_picture_turn_cut_while_the_repair_is_compared_ships_the_first(monkeyp
 def test_a_better_repair_is_the_held_build(monkeypatch, box):
     answer, during = _review(monkeypatch, box, [30, 60])
     assert during == ["first"] and answer["script"]["source"] == "repaired"
+    assert box["kept"][0]["script"]["source"] == "repaired"
+
+
+def test_a_repair_chosen_over_a_build_that_failed_on_the_chart_is_held(monkeypatch, box):
+    """The first build was never held (it stopped on the chart's bars), so only the choice itself can hold the repair."""
+    answer, during = _review(monkeypatch, box, [30, 60], first_run=FAILS)
+    assert answer["script"]["source"] == "repaired" and during == ["repaired"]
     assert box["kept"][0]["script"]["source"] == "repaired"
 
 

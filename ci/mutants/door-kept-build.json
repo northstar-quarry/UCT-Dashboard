@@ -152,7 +152,7 @@
    "file": "api/services/definition_conversation.py",
    "from": "                kept_build.settle(better)",
    "to": "                pass",
-   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_better_repair_is_the_held_build"
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_repair_chosen_over_a_build_that_failed"
   },
   {
    "id": "K20",
