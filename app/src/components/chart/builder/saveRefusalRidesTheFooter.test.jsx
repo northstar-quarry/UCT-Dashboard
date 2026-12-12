@@ -143,7 +143,8 @@ describe('a refused save explains itself where the member is looking', () => {
     // supposed to touch.
     expect(box.textContent).toContain(REFUSAL)
     expect(box.contains(box.querySelector('button'))).toBe(true)
-    expect(box.closest('[class*="footer"]')).toBeNull()
+    // ⭐ (2026-12-12) ...and the button itself is in the footer now: under the chart it was below the window's edge
+    expect(box.closest('[class*="footer"]')).not.toBeNull()
   })
 
   it('⛔ the LIST error stays where it is — it answers the list, not the button', async () => {

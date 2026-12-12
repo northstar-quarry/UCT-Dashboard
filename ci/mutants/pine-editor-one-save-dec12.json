@@ -60,7 +60,7 @@
    "id": "OS-7",
    "mutant": "the main button adds beside instead of swapping",
    "file": "app/src/components/chart/builder/BuilderSheet.jsx",
-   "from": "const swapped = swapFrom ? swapInstances(settings, swapFrom, installed[0].id, engineRegistry) : settings",
+   "from": "const swapped = options && options.inPlaceOf ? swapInstances(settings, options.inPlaceOf, installed[0].id, engineRegistry) : settings",
    "to": "const swapped = settings",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
    "expectRed": "the main button swaps it"

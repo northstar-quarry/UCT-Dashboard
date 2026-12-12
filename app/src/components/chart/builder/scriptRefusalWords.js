@@ -11,5 +11,5 @@ export function refusalWords(message) {
   const said = withoutGuardIds(String(message == null ? '' : message)).replace(FOR_US, '')
     .replace(/this Pine function maps to nothing the engine grammar declares\s*[—:-]\s*/i, 'UCT doesn’t have this Pine function yet: ')
     .replace(/\bthe bounded accumulator\b/gi, 'a single formula').trim()
-  return said ? said.charAt(0).toUpperCase() + said.slice(1) : 'UCT can’t read this part of the script yet.'
+  return said || 'UCT can’t read this part of the script yet.'
 }

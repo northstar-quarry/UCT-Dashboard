@@ -107,7 +107,7 @@ import * as engineRegistry from '../engine/nativeRegistry'
 import { validateUserDefinitions, installUserDefinitions } from '../engine/nativeRegistry'
 import { addInstance } from '../engine/instanceControls'
 import { isOnChart, swapInstances } from '../engine/instanceSwap'
-import { memberPaneEnabled } from '../engine/memberPaneGate'
+import CopyCode from './CopyCode'
 import { detectDialect } from '../engine/ast/dialect'
 import {
   useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline, dismissRecheck,
@@ -2164,7 +2164,7 @@ export default function BuilderSheet({
   // refuses a stale one), re-installed under its id so every chart showing it draws
   // the revision (as a formula edit does), and no second instance added. Its other
   // action (`attachPineCopy`) is the create this door has always made.
-  const attachPineAs = useCallback(async (definition, options = null, revise = false, swapFrom = null) => {
+  const attachPineAs = useCallback(async (definition, options = null, revise = false) => {
     const target = revise && editing && editing.runtime ? editing : null
     // ⭐⭐ SAVED-SCRIPT AUTO-UPGRADE — a formula-lane document built from a script is
     // stamped with the engine that translated it and saved WITH that script
@@ -2213,7 +2213,7 @@ export default function BuilderSheet({
       // the revision is now the version an edit is based on
       setEditing({ defId: storedDoc.id, version: Number(row.version) || target.version + 1, prior: storedDoc, runtime: true })
     } else if (settings && onChange) {
-      const swapped = swapFrom ? swapInstances(settings, swapFrom, installed[0].id, engineRegistry) : settings
+      const swapped = options && options.inPlaceOf ? swapInstances(settings, options.inPlaceOf, installed[0].id, engineRegistry) : settings
       onChange(swapped !== settings ? swapped : addInstance(settings, installed[0].id, engineRegistry))
     }
     // ⭐⭐ THE HAND-BACK `save()` HAS ALWAYS MADE, FROM THE DOOR THAT WAS SKIPPING
@@ -2241,7 +2241,7 @@ export default function BuilderSheet({
   const attachPineCopy = useCallback((definition, options = null) => attachPineAs(definition, options, false), [attachPineAs])
   /** ⭐⭐ the indicator on this chart that the open script can take the place of, or null */
   const swapFrom = !editing && replaces && onChange && isOnChart(settings, replaces.defId) ? replaces : null
-  const attachPineInPlace = useCallback((definition, options = null) => attachPineAs(definition, options, false, replaces && replaces.defId),
+  const attachPineInPlace = useCallback((definition, options = null) => attachPineAs(definition, { ...options, inPlaceOf: replaces && replaces.defId }, false),
     [attachPineAs, replaces])
   // ⭐ STUDIO R4 — a script saved before the sentence was recorded gets it when its author opens it
   // again, as long as the box still holds exactly what was saved (an edited box is about a
@@ -2469,13 +2469,12 @@ export default function BuilderSheet({
   // ⭐⭐ (2026-12-12) ONE SAVE. While the script door holds a Pine script and no formula was taken from it, what is saved is the whole
   // script, so the footer shows THAT save (the pane draws its own buttons there) and not the formula's. ⚰️ Both were shown: the formula's
   // grey with no reason, the working one below the window's edge.
-  const scriptDoor = open && view === 'editor' && !converseActive && memberPaneEnabled() && !!sym && !!tf && !!pineText.trim()
+  const [paneLive, setPaneLive] = useState(false)
+  const scriptDoor = open && view === 'editor' && !converseActive && paneLive && !!pineText.trim()
     && ((editing && editing.runtime) || (origin === 'pine' && !editing && !source.trim() && detectDialect(pineText) === 'pine'))
-  const [footNotes, setFootNotes] = useState(null)
-  const [footButtons, setFootButtons] = useState(null)
+  const [footSave, setFootSave] = useState(null)
   const [footWhy, setFootWhy] = useState(null)
-  const foot = useMemo(() => (scriptDoor && footNotes && footButtons ? { notes: footNotes, buttons: footButtons, why: footWhy } : null),
-    [scriptDoor, footNotes, footButtons, footWhy])
+  const foot = useMemo(() => (scriptDoor && footSave ? { save: footSave, why: footWhy } : null), [scriptDoor, footSave, footWhy])
   if (!open) return null
 
   const isEditor = view === 'editor'
@@ -3003,6 +3002,7 @@ export default function BuilderSheet({
                 )}
                 {buildMode === 'pine' && (
                   <div className={styles.panel} data-panel="Script">
+            <CopyCode text={pineText} className={`${styles.ghostBtn} ${styles.copyCode}`} testId="script-copy" />
             <ImportBox
               // ⭐ UIE PHASE 5 (M1) — a script opened for edit seeds a FRESH box (its
               // source is an initial value, read on mount)
@@ -3574,6 +3574,7 @@ export default function BuilderSheet({
             onAttach={attachPine}
             onDocument={setScriptDoc}
             foot={foot}
+            onLive={setPaneLive}
             {...(swapFrom ? { attachLabel: 'Replace it on my chart', onAttach: attachPineInPlace, doneLabel: 'Saved, and it has taken the other one’s place.',
               onAttachCopy: attachPine, copyLabel: 'Add as its own' } : {})}
             // ⭐ UIE PHASE 5 (M1) — editing a stored script: the save is its revision,
@@ -4190,7 +4191,6 @@ export default function BuilderSheet({
             </div>
           )}
 
-          {scriptDoor && <div ref={setFootNotes} className={styles.footNotes} />}
           <div className={styles.actions}>
             {saveHint && isEditor && !scriptDoor
               ? <p className={styles.saveHint} data-testid="save-hint">{saveHint}</p>
@@ -4209,7 +4209,7 @@ export default function BuilderSheet({
                 save is not offered: it would PUT the formula draft over the script. The
                 script's own save is the member pane's ("Save changes").
                 ⭐ DIRECTION A — the primary is a soft-bright button, never gold. */}
-            {scriptDoor && <span ref={setFootButtons} className={styles.footButtons} />}
+            {scriptDoor && <div ref={setFootSave} />}
             {isEditor && !scriptDoor && !(editing && editing.runtime) && <button
               type="button"
               className={styles.saveBtn}
