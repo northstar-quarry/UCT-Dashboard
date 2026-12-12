@@ -20322,8 +20322,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # what this member chose before stands in for the question (and is said, below)
     asked_words = message                          # ⭐⭐ T072: the member's own words, before the door fills a default
     message, understood_turn, as_before = remembered_defaults(message, understood_turn, view, chart, memory)
-    message, understood_turn, standard_used = standard_defaults(
-        message, understood_turn, view, chart, usual_of=lambda qid: _usual_for(qid, saved, user_id))
+    # ⭐⭐ (2026-12-12, picture-009) NEVER ON A PICTURE TURN: the picture answers it, as it answers the question itself (`asking`,
+    # below). ⚰️ "Use an EMA instead of the WMA you see" was sent with UCT's 50 added to the member's words: the legend in the
+    # picture said 55, the build used 50, and the reply said "I took your 50".
+    standard_used: List[Tuple[str, ...]] = []
+    if not picture:
+        message, understood_turn, standard_used = standard_defaults(
+            message, understood_turn, view, chart, usual_of=lambda qid: _usual_for(qid, saved, user_id))
     if standard_used:
         trace["standard"] = [u[0] for u in standard_used]
     if as_before:
