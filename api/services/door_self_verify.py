@@ -53,7 +53,7 @@ INTRADAY_CAP = 400
 #: bar", "never fired", "draw nothing", while the member's chart (about 1,500 daily bars) draws them, and the reply then
 #: repeated the false finding. A finding of these codes is kept only when a second run on the longer history agrees.
 SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat",
-                 "state-stuck")
+                 "state-stuck", "cell-empty")
 CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: (2026-12-11, data-fed) at most this many other symbols are read for one check (the chart's own fetch budget is
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
@@ -72,7 +72,7 @@ CONFIRM_INTRADAY_CAP = 5000
 CHART_INTRADAY_BARS = 20000
 #: what the findings of an ABSENCE say, and what they may say where fewer sessions were checked than the chart loads
 ABSENT_SAYS = {"plots-empty": (" on any bar", ""), "never-fires": (" never fired", " did not fire"),
-               "drawings-none": (" on any of these bars", "")}
+               "drawings-none": (" on any of these bars", ""), "cell-empty": (" on any bar", "")}
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
 #: the look-ahead re-run is skipped when the first run alone took longer than this (the speed budget wins)
@@ -187,6 +187,8 @@ class Finding:
     bars: List[int] = field(default_factory=list)
     #: (2026-12-12) the sessions an absence was looked for in, where the member's chart may load more (`within_held`)
     sessions: int = 0
+    #: (2026-12-12) what only the repair is told of it: the part of the formula at fault, in the engine's words
+    detail: str = ""
 
 
 @dataclass
@@ -1087,14 +1089,67 @@ def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Inte
             + ([] if intent.one_pane else check_units(meta, columns)))
 
 
+def a_held_level(meta: Mapping[str, Any], column: Any, bars: Sequence[Mapping[str, Any]]) -> bool:
+    """⭐⭐ (2026-12-12, event_memory-008 "remember the opening range ... and plot them forever": 5 of 5 right builds called flat,
+    two of them 66 s turns) Is this one value a PRICE on the price pane (within the bars' range, as wide again each
+    way)? A level remembered is a flat line by design."""
+    vals, lows, highs = _finite(column), _finite([b.get("l") for b in bars]), _finite([b.get("h") for b in bars])
+    if meta.get("pane") != "price" or not vals or not lows or not highs:
+        return False
+    room = max(highs) - min(lows)
+    return room > 0 and min(lows) - room <= vals[0] <= max(highs) + room
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
              + check_states(meta, columns, intent))
+    found = [f for f in found if f.code != "plots-flat" or not a_held_level(meta, columns.get(f.key), bars)]
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found
+
+
+def blank_cells(cells: Any, columns: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The value cells of a formula's table (`doorVerifyDrawings.js::tableCellsOf`) with nothing to show on the newest bar."""
+    out = []
+    for c in cells if isinstance(cells, list) else []:
+        col = columns.get(c.get("key")) if isinstance(c, Mapping) else None
+        if isinstance(col, list) and col and col[-1] is None:
+            out.append({**c, "never": all(v is None for v in col)})
+    return out
+
+
+def _cell_name(cell: Mapping[str, Any]) -> str:
+    return str(cell.get("label") or cell.get("key"))
+
+
+def check_cells(cells: Any, columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-12, canary stats_table-008: 7 of 16 turns drew a "Longest recovery" row with no number and described it)
+    A table cell whose value never exists. One blank only today is a fact for the line (`verified_line`), never a fault."""
+    out = []
+    for c in blank_cells(cells, columns):
+        if c["never"] and all(f.key != c["key"] for f in out):
+            part = c.get("part")
+            out.append(Finding("cell-empty", c["key"], f"the table cell `{_cell_name(c)}` has no value on any bar",
+                               detail=(f"In it, `{part}` has no value although everything it reads has one." if part else "")
+                               + (f" {UNKNOWN_START_HINT}" if c.get("code") == UNKNOWN_START else "")))
+    return out
+
+
+def _cell_facts(facts: Dict[str, Any], cells: Any, columns: Mapping[str, Any]) -> Dict[str, Any]:
+    """``facts`` with how many table values were checked and which are blank on the newest bar; unchanged with no table."""
+    if not isinstance(cells, list) or not cells:
+        return facts
+    return {**facts, "cells": len(cells), "blank": [_cell_name(c) for c in blank_cells(cells, columns)]}
+
+
+#: the engine's name for a running total or extreme it cannot know: its source, or its first reset, is before the first bar
+UNKNOWN_START = "vwap:before-first-anchor"
+UNKNOWN_START_HINT = ("A running total or an all-time extreme (cumSince, cummax, cummin) stays unknown for ever when its source "
+                      "or its condition is unknown on the first bars. Use a window instead (highest, lowest, sum or barssince "
+                      "over the bars asked about), and keep the cell.")
 
 
 # ------------------------------------------------------------------------------------------------------- the words
@@ -1108,6 +1163,11 @@ def _where(facts: Mapping[str, Any]) -> str:
 def verified_line(facts: Mapping[str, Any]) -> str:
     """The factual line of a clean run: counts and dates from the run only."""
     events = facts.get("events") or []
+    cells = facts.get("blank") or []
+    blank = (", ".join(f"`{b}`" for b in cells[:3]) + f" in the table {'is' if len(cells) == 1 else 'are'} blank on the newest bar"
+             if cells else "")
+    if facts.get("quiet"):
+        return f"Checked on {_where(facts)}: {facts['quiet']}" + (f"; {blank}" if blank else "") + "."
     if events:
         parts = []
         for e in events[:2]:
@@ -1115,10 +1175,15 @@ def verified_line(facts: Mapping[str, Any]) -> str:
                 parts.append(f"`{e['label']}` fired {e['count']} time{'s' if e['count'] != 1 else ''}, most recently "
                              f"{e['last']}")
         if parts:
-            return f"Checked on {_where(facts)}: " + "; ".join(parts) + "."
+            return f"Checked on {_where(facts)}: " + "; ".join(parts) + (f"; {blank}" if blank else "") + "."
     lines = facts.get("lines") or 0
     plotted = f"{lines} line plots" if lines == 1 else f"{lines} lines plot"
     tail = " and no look-ahead" if facts.get("lookahead_checked") else ""
+    if facts.get("cells"):
+        # ⚰️ (2026-12-12) a table was checked as "0 lines plot with values": nothing was said of what the member looks at
+        n = facts["cells"]
+        shown = blank or ("the table's value shows" if n == 1 else f"all {n} table values show")
+        return f"Checked on {_where(facts)}: " + (f"{plotted} with values, and " if lines else "") + f"{shown}."
     return f"Checked on {_where(facts)}: {plotted} with values{tail}."
 
 
@@ -1142,7 +1207,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
-        "mixed-scale", "state-stuck", "lookahead", "drawings-none", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
+        "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest",
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "scale-mixed")},
@@ -1214,6 +1279,7 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
         hint += f" {door_build_rules.OUTCOME_AFTER_EVENT_RULE}"
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    hint += "".join(f" {f.detail}" for f in findings[:3] if f.detail)
     held = next((f.sessions for f in findings if f.sessions), 0)
     if held:
         hint += f" {HELD_HISTORY_HINT.format(n=held)}"
@@ -1353,6 +1419,26 @@ def read_exchange(sym: str) -> Optional[str]:
     return got.strip() if isinstance(got, str) and got.strip() else None
 
 
+def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-12) The DAILY bars a build reads on an intraday chart (``keys``: the chart's symbol first, then any other),
+    as the chart fetches them beside its own, and whether the newest of them is a finished day: it is when the chart's
+    newest bar is of a later New York day. A symbol not held is left out: the caller then checks nothing, by name."""
+    from api.services import door_verify_engine as dve
+    bars: Dict[str, Any] = {}
+    newest = None
+    for key in keys:
+        if not isinstance(key, str):
+            continue
+        got = read_history(key, "D", confirm_cap("D")) if key == sym else lookup.ask([], read_other, key, "D", confirm_cap("D"))
+        if len(got) >= 30:
+            bars[key] = dve.chart_bars(got)
+            newest = newest or bar_date(got[-1].get("t"))
+    last = (rows[-1].get("t") if rows else None)
+    today = (_dt.datetime.fromtimestamp(last / 1000.0 if last > 1e11 else last, tz=_ET).date()
+             if isinstance(last, (int, float)) else None)
+    return {"dailyBars": bars, "dailyNewestFinal": bool(newest and today and newest < today)} if bars else {}
+
+
 def exchanges_of(lane: str, keys: Sequence[str]) -> Dict[str, str]:
     """The supplied keys' exchanges, for a Pine read only (a formula's ``sym`` names the store ticker itself)."""
     if lane != "pine":
@@ -1415,12 +1501,24 @@ def within_held(findings: List[Finding], held: Sequence[Mapping[str, Any]], tf: 
     n = sessions_in(held)
     out = []
     for f in findings:
+        if f.code == "level-off-range":
+            continue        # (multi_timeframe-005: 100% of a day's ATR, asked for) not reached in a few sessions is no fault
         whole, part = ABSENT_SAYS.get(f.code, ("", ""))
         if whole and f.sentence.endswith(whole):
             f = replace(f, sessions=n, sentence=f"{f.sentence[:-len(whole)]}{part} in the newest {n} "
                                                 f"session{'s' if n != 1 else ''}, and older sessions were not checked")
         out.append(f)
     return out
+
+
+def quiet_signals(v: "Verdict") -> None:
+    """⭐⭐ (2026-12-12, dev set A alerts-027: "moves 1 ATR in the first 15 minutes", correct and silent on 17 sessions) A SIGNAL THAT
+    DID NOT FIRE IN THE FEW SESSIONS HELD IS A FACT, NOT A FAULT: rare is what such a signal is for. It is said in the line and
+    never sent to a repair."""
+    quiet = [f for f in v.findings if f.code == "never-fires" and f.sessions]
+    if quiet:
+        v.findings = [f for f in v.findings if f not in quiet]
+        v.facts = {**v.facts, "quiet": member_sentence(quiet[0])}
 
 
 def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
@@ -1464,6 +1562,26 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
     return with_lints(_bounded(_verify_js, source, message, chart, bars), "js", source, message)
 
 
+def js_daily_supply(sym: str, tf: str) -> Any:
+    """⭐⭐ (2026-12-12) A JAVASCRIPT INDICATOR THAT READS A DAILY VALUE ON AN INTRADAY CHART (`timeframes: ['D']`) IS RUN TOO, on the
+    symbol's daily bars (`daily_supply`): each read is the formula lane's own daily read (`ast_interpret`, the last FINISHED
+    day), as the chart's is. The alert lane holds no daily bars for an intraday chart, so these were skipped, unsaid."""
+    from api.services import ast_interpret
+    from api.services import script_server_lane as ssl
+    trees = {key: ssl.read_tree(s, t, field) for key, s, t, field in ssl.read_plan([], ["D"])}
+
+    def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
+        sent = daily_supply(None, sym, [sym], rows)
+        frame = {"bars": (sent.get("dailyBars") or {}).get(sym) or [], "symbols": {}, "newestFinal": sent.get("dailyNewestFinal") is True}
+        if not frame["bars"]:
+            raise LookupError(f"no daily bars of {sym} are held")
+
+        def read(key: str) -> Dict[str, Any]:
+            return {"v": ast_interpret.interpret(trees[key], [dict(b) for b in rows], opts={"tf": tf, "frames": {"D": frame}})}
+        return {"reads": {"symbols": [], "timeframes": ["D"], "read": read}}
+    return kwargs
+
+
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-11, data-fed self-verify, the JavaScript half) THE READS A SCRIPT DECLARES, SUPPLIED AS THE ALERT LANE
     SUPPLIES THEM: other symbols and timeframes (`symbols`, `timeframes`) and UCT data reads (`data`), each the formula
@@ -1476,6 +1594,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     syms, tfs = sjs.declared_symbols(source), sjs.declared_timeframes(source)
     if not (data_ids or syms or tfs):
         return lambda rows: {}
+    if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
+        return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -1570,6 +1690,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
+            quiet_signals(v)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -1633,21 +1754,26 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             return _refused(v, str(answer.get("skip")), answer.get("why"), started)
         supplied_keys: List[str] = []
         exchanges: Dict[str, str] = {}
-        needs = (answer or {}).get("needs")
-        if answer and not answer.get("ok") and isinstance(needs, list) and needs and len(needs) <= SUPPLY_MAX_KEYS:
+        needs = (answer or {}).get("needs") or []
+        days = (answer or {}).get("dailyNeeds") or []
+        daily: Dict[str, Any] = {}
+        if (answer and not answer.get("ok") and isinstance(needs, list) and isinstance(days, list) and needs + days
+                and len(needs) + len(days) <= SUPPLY_MAX_KEYS):
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
             other = {}
             for key in needs:
                 got = lookup.ask([], read_other, key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
-            if len(other) == len(needs):
+            daily = daily_supply(lookup, sym, days, rows) if days else {}
+            if len(other) == len(needs) and len(daily.get("dailyBars") or {}) == len(days):
                 supplied_keys = list(other)
                 exchanges = lookup.ask({}, exchanges_of, lane, supplied_keys)
                 answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf,
-                                  "cut": 0, "otherBars": other, "exchanges": exchanges}) or answer
+                                  "cut": 0, **({"otherBars": other, "exchanges": exchanges} if other else {}), **daily}) or answer
             else:
-                return _skip(v, "supply-missing", ",".join(k for k in needs if k not in other)[:120])
+                missing = [k for k in needs if k not in other] + [f"{k} daily" for k in days if k not in (daily.get("dailyBars") or {})]
+                return _skip(v, "supply-missing", ",".join(missing)[:120])
         if answer and not answer.get("ok") and lane == "pine" and answer.get("withheld"):
             # ⭐⭐ (2026-12-11) a run skipped, but the chart door says what it does not draw: a finding on the script
             found = check_withheld({"withheld": answer.get("withheld")})
@@ -1668,33 +1794,41 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.advice = run_advice(meta, cols, intent_of(message), rows)
         if lane == "pine":
             v.findings += check_drawings(answer.get("drawings"), families) + check_withheld(answer.get("drawings"))
-        v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        cells = answer.get("cells")
+        v.findings += check_cells(cells, cols)
+        v.facts = _cell_facts(_facts(sym, tf, rows, meta, cols, prefix is not None), cells, cols)
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.disclosures = _disclosures(answer.get("disclosures"))
-        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states):
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
+                             or v.facts.get("blank")):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
             if len(longer) > len(rows):
-                extra = {}
+                extra = dict(daily)
                 if supplied_keys:
                     extra["otherBars"] = {k: dve.chart_bars(lookup.ask([], read_other, k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
                     extra["exchanges"] = exchanges
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
-                                "rerunMs": 0, **extra})
+                                "rerunMs": 0, **({"parts": True} if cells else {}), **extra})
                 if ans2 and ans2.get("ok"):
                     meta2, cols2 = ans2.get("meta") or {}, ans2.get("columns") or {}
                     again = run_checks(meta2, cols2, longer, intent_of(message), None)
                     if lane == "pine":
                         again += check_drawings(ans2.get("drawings"), families)
-                    v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
+                    again += check_cells(ans2.get("cells"), cols2)
+                    v.facts = {**_cell_facts(_facts(sym, tf, longer, meta2, cols2, False), ans2.get("cells"), cols2),
                                "lookahead_checked": v.facts.get("lookahead_checked", False)}
                     v.record = run_record(meta2, cols2, ans2.get("drawings"))
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     ([f for f in v.findings] if len(longer) <= len(rows) else None)),
                                           again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
+            quiet_signals(v)
+            if daily:
+                # (2026-12-12, multi_timeframe-016) a daily value changes once a session: the same on these few is no fault
+                v.findings = [f for f in v.findings if f.code != "plots-flat"]
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)

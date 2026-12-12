@@ -61,7 +61,7 @@ import time
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from jsonschema import Draft202012Validator
 
@@ -16047,6 +16047,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         # undrawn thing, no setting the build lacks, on every lane (`reply_voice_truth`)
         result = reply_voice_truth.truthful(result, message, view=view, working=working, script=script, trace=trace,
                                             picture=image is not None)
+    result = without_dead_alert_offer(result, working)                 # ⭐⭐ (2026-12-12) never an alert that cannot be armed
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
                                    working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
@@ -17272,6 +17273,80 @@ BENCH_PINE_LINE = ("This is the indicator you are editing written again as a Pin
                    "asked in it; the indicator you are editing is unchanged.")
 
 
+#: ⭐⭐ (2026-12-12) said when the door chose JavaScript for a request that named no language: how to get Pine instead
+JS_PINE_LINE = "It is a UCT JavaScript indicator; for a Pine script you can copy elsewhere, say \"write it in Pine\"."
+
+
+def with_pine_offer(written: Dict[str, Any]) -> Dict[str, Any]:
+    """A JavaScript build the door chose, its reply saying in one sentence how to get Pine (`JS_PINE_LINE`)."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    said = sc.said_with_line(written.get("reply"), JS_PINE_LINE, sjs.REPLY_MAX_CHARS)
+    env = written.get("envelope")
+    return {**written, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+
+
+_ALERT_OFFER = re.compile(r"^\s*(?:want|would|do|shall|should|like|need)\b[^?]*\b(?:alerts?|notif\w*)\b[^?]*\?\s*$", re.I)
+
+
+def _built_trees(result: Mapping[str, Any], working: Any) -> List[Any]:
+    """The formula trees a result leaves on the chart: its patch's, or the working indicator's when the patch has none."""
+    env = result.get("envelope")
+    ops = env.get("ops") if isinstance(env, Mapping) else None
+    trees = [t for o in ops or [] if isinstance(o, Mapping)
+             for t in [o.get("tree")] + [x.get("tree") for x in o.get("outputs") or [] if isinstance(x, Mapping)] if isinstance(t, Mapping)]
+    compute = working.get("compute") if isinstance(working, Mapping) else None
+    held = compute.get("trees") if isinstance(compute, Mapping) else None
+    return trees or ([t for t in held.values() if isinstance(t, Mapping)] if isinstance(held, Mapping) else [])
+
+
+def alert_cannot_arm(result: Mapping[str, Any], working: Any = None) -> bool:
+    """⭐⭐ (2026-12-12, coordinator ruling) Would the server refuse to arm an alert on this build because it holds no daily bars for
+    an intraday chart? Asked of the arming lane itself (`alert_user_series`), so the answer changes the day that lane is given
+    them. Only that refusal counts: anything else the lane says is said where the alert is armed. Never raises (False)."""
+    from api.services import alert_user_series as aus
+    from api.services import script_js_conversation as sjs
+
+    def refused(ask: Callable[[], Any]) -> bool:
+        try:
+            ask()
+        except aus.AdmissionRefused as exc:
+            return aus.UNSUPPLIED_DAILY_READ in str(exc)
+        except Exception:                          # noqa: BLE001 -- a question about an offer never breaks a turn
+            return False
+        return False
+
+    def formula(tree: Any) -> Callable[[], Any]:
+        return lambda: aus._make_value_fn("offer", "v", {"id": "offer", "name": "offer", "version": 1, "meta": {"semantics": 2},
+                                          "plots": [{"key": "v", "style": "line"}], "inputs": [],
+                                          "compute": {"kind": "ast", "fn": "offer", "source": "offer", "ast": tree}})
+    script = result.get("script")
+    source = script.get("source") if isinstance(script, Mapping) else None
+    if isinstance(source, str):
+        try:
+            compute = {"symbols": sjs.declared_symbols(source), "timeframes": sjs.declared_timeframes(source)}
+        except Exception:                          # noqa: BLE001
+            return False
+        return "D" in (compute["timeframes"] or []) and refused(lambda: aus._script_read_fns("offer", {"compute": compute}))
+    return any(refused(formula(t)) for t in _built_trees(result, working) if ast_interpret.tree_reads_daily(t))
+
+
+def without_dead_alert_offer(result: Any, working: Any = None) -> Any:
+    """A reply's offer of an alert the server would refuse to arm is taken out ("Want an alert when price crosses the prior
+    day's high?" on a 5-minute chart). Nothing else of the reply changes."""
+    if not isinstance(result, Mapping) or not result.get("ok") or not isinstance(result.get("reply"), str):
+        return result
+    reply = result["reply"]
+    offers = [x for x in reply_voice.sentences(reply) if _ALERT_OFFER.match(x)]
+    if not offers or not alert_cannot_arm(result, working):
+        return result
+    for x in offers:
+        reply = re.sub(r"\s*" + re.escape(x.strip()), "", reply, count=1)
+    reply = reply.strip()
+    env = result.get("envelope")
+    return {**result, "reply": reply, **({"envelope": {**env, "reply": reply}} if isinstance(env, Mapping) else {})}
+
+
 def bench_in_named_pine(script: Any, words: str, view: Any, *, js_open: bool) -> Optional[Dict[str, Any]]:
     """⭐⭐ (2026-12-11, 600-idea dev set A edit_followup-030, lane L) A REQUEST THAT NAMES PINE, ABOUT THE FORMULA ON THE
     BENCH ("convert this whole thing to Pine", "add a 50 EMA to it, in Pine"), IS WRITTEN BY THE PINE LANE from the
@@ -17850,6 +17925,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         answered = carried_follow_up()
         if answered is not None:
             return answered
+        if js_prior is not None and asks_for_pine(words):
+            # ⭐⭐ (2026-12-12) the JavaScript indicator the member has, asked for in Pine: written by the Pine lane from it
+            trace["carried"]["in_pine"] = True
+            return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                                  contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, picture=picture,
+                                  strategy=asks_for_strategy(words), from_js=js_prior["source"])
         if js_prior is not None:
             if js_open and _ANOTHER_PANE.search(words) and another_call_fits():
                 # ⭐⭐ (2026-12-04, capability matrix Set H HD026) SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS A
@@ -17903,7 +17984,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["withheld_to_js"] = True
             written = js()
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
-                return written
+                return with_pine_offer(written)
         # ⭐⭐ (2026-12-04, capability matrix A0272 / A0600, local rig) A PINE DECLINE IS NOT THE DOOR'S LAST WORD WHEN THE
         # JAVASCRIPT LANE IS OPEN. "label each change in <a UCT series> with its new value" went to the Pine lane (a
         # label word), which cannot read UCT's series and declined, saying a JavaScript indicator could build it; the
@@ -19848,8 +19929,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if scale_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
             verify_softened: List[str] = []                     # ⭐⭐ (2026-12-07) run on the chart's own bars
+            # ⭐⭐ (2026-12-12) A BUILD THE CHART REFUSES IS NO BUILD: shipping it "softened" gives the member an error in the
+            # browser, so its repair is started whenever a refused answer's would be, not only inside the hint's 45 s
+            undrawable = (soft_final and not verify_repaired and attempts < MAX_MODEL_CALLS and refused_repair_fits()
+                          and any(f.code == "chart-refuses" for f in door_self_verify.verify_formula(
+                              envelope, message, chart, view, working=working).findings))
             envelope = fail_soft(envelope, check_self_verify, message, chart, view, working,
-                                 final=soft_final or verify_repaired, softened=verify_softened)
+                                 final=(soft_final and not undrawable) or verify_repaired, softened=verify_softened)
             if verify_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
             else:
