@@ -4681,6 +4681,84 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // previous RUN's value is witnessed there (vw-arm-history T05 / K03), not yet in
   // an `if` block (queue H2), so a block keeps the refusal.
   const ARM_ONLY_SERVED_COND = { change: 'change' }
+  /** ⭐⭐ W3N-D1d (2026-12-11) — A BLOCK LOCAL'S `x[k]`, READ IN ITS OWN BLOCK, IS ITS VALUE k RUNS BACK.
+   *  Captured: `vw-w3n-draw-block-history-d-{rddt,spy}-1d-2026-11-15` (`if close > open`, `x = close * 2`,
+   *  `label.new(bar_index, x[1], …)` and `p := x[1]`): TradingView reads the value `x` had the previous time the
+   *  block RAN (316/316 RDDT labels, 501/501 SPY), never the previous BAR's (the every-bar column this lane read
+   *  until L4d refused it). Served as `ta.change`'s per-call-site run ring is (`CARRIED2.valuewhen`, pushed on each
+   *  run, `na` while fewer than k + 1 runs): a ring of this read's own, stepped only when the read runs.
+   *  ⛔ Only where every run of the block makes exactly one read: the name bound by `=` (an `env` macro, never
+   *  rewritten) in THIS region at THIS level (`r4`, `region`), read outside any `?:` arm, loop, function body,
+   *  request value or object door; a whole-number k >= 1; a NUMBER (a bool's history is never `na` in v6, a
+   *  text's or a colour's is not this ring's); and `x` itself carrying no conditional history of its own. Every
+   *  other shape returns null and keeps its refusal by name. */
+  /** A value this ring may hold: a NUMBER, read off the expression's own shape (a non-bool literal, the chart's
+   *  price series and `bar_index`, a number slot, a macro of one, `+ - * / %`, unary minus, a `math.*` / `nz` over
+   *  numbers, a number's `[k]`). ⛔ Fails closed: anything else (a comparison, a bool, text, a colour, a call this
+   *  does not name) is not one. */
+  const RUNS_BACK_NUMERIC_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4', 'bar_index'])
+  const numericShape = (n, scope, d = 0) => {
+    if (!n || typeof n !== 'object' || d > 32) return false
+    switch (n.type) {
+      case 'number': return !literalBool(n)
+      case 'name': {
+        const b = env.get(n.name)
+        if (b && b.kind === 'expr') return numericShape(b.node, scope, d + 1)
+        if (b) return false
+        const sl = scope && scope.lookup ? scope.lookup(n.name) : null
+        if (sl !== null && sl !== undefined) return (slotTy(sl) || {}).kind === 'num'
+        return RUNS_BACK_NUMERIC_SERIES.has(n.name)
+      }
+      case 'binary': return ['+', '-', '*', '/', '%'].includes(n.op) && numericShape(n.left, scope, d + 1) && numericShape(n.right, scope, d + 1)
+      case 'unary': return (n.op === '-' || n.op === '+') && numericShape(n.arg, scope, d + 1)
+      case 'offset': return numericShape(n.arg, scope, d + 1)
+      case 'call': {
+        const name = String(n.name || '')
+        if (!(name.startsWith('math.') || name === 'nz') || fnByName.has(name)) return false
+        return (n.args || []).every((a) => numericShape(a && a.value !== undefined ? a.value : a, scope, d + 1))
+      }
+      default: return false
+    }
+  }
+  /** The name of a block local (an `env` macro bound in a block that runs on some bars) read with `[k]` anywhere
+   *  in this subtree, or null. */
+  const blockLocalOffsetIn = (n, d = 0) => {
+    if (!n || typeof n !== 'object' || d > 48) return null
+    if (Array.isArray(n)) { for (const x of n) { const r = blockLocalOffsetIn(x, d + 1); if (r) return r } return null }
+    if (n.type === 'offset' && n.arg && n.arg.type === 'name') {
+      const b = env.get(n.arg.name)
+      if (b && b.kind === 'expr' && b.r4 > 0) return n.arg.name
+    }
+    for (const k of Object.keys(n)) {
+      if (k === 'tok') continue
+      const v = n[k]
+      if (v && typeof v === 'object') { const r = blockLocalOffsetIn(v, d + 1); if (r) return r }
+    }
+    return null
+  }
+  // ⛔ ONE, NOT 64 (2026-12-12). `x[2]` was served here as "two RUNS back" on our own expectation. CAPTURED the same day
+  // (our probe `vw-block-local-deep`, NYSE:RDDT 685 bars and AMEX:SPY 8,526 from the listing): `x[k]` is what the
+  // name held k BARS back, a bar the block skipped carrying the last run's value. The runs reading is wrong on
+  // 173 of 325 RDDT runs at k = 2, 255 at 3, 307 at 5; the bars reading misses none. `x[1]` is the same under both.
+  // This ring counts runs, so it answers k = 1 only; deeper reads are refused by name until the bars form is built.
+  const BLOCK_LOCAL_RUNS_BACK_MAX = 1
+  const blockLocalRunsBack = (node, scope) => {
+    // (a read in one arm of `?:` never gets here: the arm's own rule refuses it first, railed by name)
+    if (owner !== null || loopDepth > 0 || r4Level() <= 0 || inRequestValue || atObjectDoor) return null
+    if (!node || node.type !== 'offset' || !node.arg || node.arg.type !== 'name') return null
+    const b = env.get(node.arg.name)
+    if (!b || b.kind !== 'expr' || !(b.r4 > 0) || b.r4 !== r4Level() || b.region !== r4Region) return null
+    if (b.owner !== null && b.owner !== undefined) return null
+    if (lexCondHistory(b.node)) return null
+    const at = locate(node.tok)
+    let k
+    try { k = foldOffset(node.n, at, scope) } catch { return null }
+    if (!Number.isInteger(k) || k < 1 || k > BLOCK_LOCAL_RUNS_BACK_MAX) return null
+    if (!numericShape(b.node, scope)) return null
+    const src = lowerExpr(node.arg, scope)
+    const idx = pushCarried2({ fn: 'valuewhen', n: k, name: `${node.arg.name}[${k}] per run of its block` })
+    return carried2Call(idx, num(1), src)
+  }
   const servedCondCall = (node, scope) => {
     if (owner !== null || loopDepth > 0 || r4Level() <= 0) return null
     if (!node || node.type !== 'call' || fnByName.has(node.name)) return null
@@ -10334,6 +10412,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const condHistory = (!objectsInRun || drawingHistory)
         && (r4Level() > 0 || owner !== null) && lexCondHistory(node)
       if (condHistory && owner !== null) functions[owner].rt5Lex = true
+      // ⭐⭐ W3N-D1d (2026-12-11) — IN A FUNCTION BODY THE DRAWING BUILD ASKED NOTHING: `condHistory` is the main body's
+      // there, so a block local's `x[k]` in an `if` of a body was read off the every-bar column, the previous BAR
+      // (the shape the capture shows TradingView answers with the previous RUN). Refused by name, as the plot build
+      // stops it; the main body's own reads are served (`blockLocalRunsBack`).
+      if (objectsInRun && owner !== null && !condHistory) {
+        const bl = blockLocalOffsetIn(node)
+        if (bl) conditionalHistoryGuard(`\`${bl}[…]\``, locate(node.tok))
+      }
       if (condHistory && r4Level() > 0) {
         // the drawing build's refusal, by name (`r4Guard` itself stays the plot lane's)
         const drawRefuse = (what) => {
@@ -10346,7 +10432,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (objectsInRun) drawRefuse('a series with history bound in another branch')
           r4Guard('a series with history bound in another branch', locate(node.tok), true)
         }
-        const served = servedCondCall(node, scope)
+        const served = servedCondCall(node, scope) || blockLocalRunsBack(node, scope)
         if (served) return served
         if (!condTransparent(node)) {
           if (objectsInRun) drawRefuse(node.type === 'call' ? `\`${node.name}\`` : 'a series with history')

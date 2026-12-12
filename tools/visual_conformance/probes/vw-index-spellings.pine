@@ -1,0 +1,14 @@
+//@version=6
+indicator("UCTPROBE_VW_INDEX_SPELLINGS", overlay = false)
+// INDEX SPELLINGS (2026-12-11, lane G breadth-001): does `INDEX:SPX` / `INDEX:NDX` name the same series as the
+// witnessed `SP:SPX` / `NASDAQ:NDX`, bar for bar? Ours, hand-written for the capture rig. Capture on AMEX:SPY 1D and
+// NYSE:RDDT 1D from the listing; read every plot on every bar (na where TradingView has no such ticker).
+//   I01/I02  INDEX:SPX close / SP:SPX close        I03/I04  INDEX:NDX close / NASDAQ:NDX close
+//   I05/I06  INDEX:SPX open, high                  A00      bar_index (control)
+plot(request.security("INDEX:SPX", timeframe.period, close), "I01_index_spx_close")
+plot(request.security("SP:SPX", timeframe.period, close), "I02_sp_spx_close")
+plot(request.security("INDEX:NDX", timeframe.period, close), "I03_index_ndx_close")
+plot(request.security("NASDAQ:NDX", timeframe.period, close), "I04_nasdaq_ndx_close")
+plot(request.security("INDEX:SPX", timeframe.period, open), "I05_index_spx_open")
+plot(request.security("INDEX:SPX", timeframe.period, high), "I06_index_spx_high")
+plot(bar_index, "A00_bar_index_CONTROL")

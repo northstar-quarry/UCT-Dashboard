@@ -36,6 +36,7 @@ import os
 import re
 import threading
 import time
+import zoneinfo
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -63,7 +64,15 @@ SUPPLY_LEAD = 60
 #: (2026-12-12) ONE check's whole lookup of other symbols and exchanges, every symbol and both runs together. Past it what is
 #: not in hand is not checked: the member waits on the answer, never on a lookup (canary breadth-004 spent 65 s here).
 LOOKUP_LIMIT_S = 3.0
-CONFIRM_INTRADAY_CAP = 1500
+#: ⭐⭐ (2026-12-12, the intraday count: a working hour-by-hour table, an opening range and two counters were said to have
+#: "no value on any bar" from 1,500 five-minute bars, about 8 sessions) the deepest run the JavaScript sandbox takes. A run
+#: this deep costs what the short one does (about half a second, mostly the process's own start).
+CONFIRM_INTRADAY_CAP = 5000
+#: how many intraday bars the member's chart loads by itself (`utils/historyPrepend.js::LAKE_PREFETCH_TARGET_BARS`)
+CHART_INTRADAY_BARS = 20000
+#: what the findings of an ABSENCE say, and what they may say where fewer sessions were checked than the chart loads
+ABSENT_SAYS = {"plots-empty": (" on any bar", ""), "never-fires": (" never fired", " did not fire"),
+               "drawings-none": (" on any of these bars", "")}
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
 #: the look-ahead re-run is skipped when the first run alone took longer than this (the speed budget wins)
@@ -176,6 +185,8 @@ class Finding:
     #: ⭐ (2026-12-11, lane V, for the architecture lane's look round) the bar indexes (into the run's columns) the finding
     #: or advice is about; empty when it is about the whole output. A STRUCTURED input: the loop may show them.
     bars: List[int] = field(default_factory=list)
+    #: (2026-12-12) the sessions an absence was looked for in, where the member's chart may load more (`within_held`)
+    sessions: int = 0
 
 
 @dataclass
@@ -442,7 +453,7 @@ _TF_WORDS = {"D": "daily", "W": "weekly", "M": "monthly"}
 
 
 def tf_word(tf: str) -> str:
-    return _TF_WORDS.get(tf, f"{tf}")
+    return _TF_WORDS.get(tf, f"{tf}-minute" if str(tf).isdigit() else f"{tf}")   # ("3000 SPY 5 bars")
 
 
 # ------------------------------------------------------------------------------------------------------------ checks
@@ -1145,8 +1156,18 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
     parts = [f"UCT's check on {_where(facts)}: {member_sentence(plain[0])}."] if plain else []
     if drawn:
         lead = "UCT's check" if plain else f"UCT's check on {_where(facts)}"
-        parts.append(f"{lead}: {member_sentence(drawn[0])}, so any such drawing described here is not shown on the chart.")
+        # (2026-12-12) an absence looked for in some sessions only says nothing of the rest of the chart
+        so = "" if drawn[0].sessions else ", so any such drawing described here is not shown on the chart"
+        parts.append(f"{lead}: {member_sentence(drawn[0])}{so}.")
     return " ".join(parts)
+
+
+#: ⭐⭐ (2026-12-12, dev set A volume-029: an average's minimum was cut from 5 earlier sessions to 2 because "nothing
+#: plotted" on this check's few sessions) the repair of an absence the check could not follow to the chart's whole history
+HELD_HISTORY_HINT = ("Only {n} sessions were checked and the member's chart can hold more. If what is missing only needs "
+                     "more sessions than that, the build is right: send the same build unchanged, never a shorter lookback "
+                     "or a smaller minimum, and tell the member how many sessions it needs. Change it only if it would "
+                     "stay empty on any amount of history.")
 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
@@ -1159,6 +1180,9 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
         hint += f" {door_build_rules.OUTCOME_AFTER_EVENT_RULE}"
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    held = next((f.sessions for f in findings if f.sessions), 0)
+    if held:
+        hint += f" {HELD_HISTORY_HINT.format(n=held)}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
         hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
@@ -1338,6 +1362,33 @@ def confirm_cap(tf: str) -> int:
     return CONFIRM_CAP.get(tf, CONFIRM_INTRADAY_CAP)
 
 
+_ET = zoneinfo.ZoneInfo("America/New_York")
+
+
+def sessions_in(bars: Sequence[Mapping[str, Any]]) -> int:
+    """How many New York days these intraday bars cover."""
+    times = [b.get("t") for b in bars]
+    return len({_dt.datetime.fromtimestamp(t / 1000.0 if t > 1e11 else t, tz=_ET).date() for t in times
+                if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t)})
+
+
+def within_held(findings: List[Finding], held: Sequence[Mapping[str, Any]], tf: str) -> List[Finding]:
+    """⭐⭐ (2026-12-12, coordinator ruling) ``findings`` with each ABSENCE said of the sessions it was looked for in, when the
+    check ran on fewer intraday bars (``held``) than the member's chart loads: a 20-session table on 15 held sessions is
+    blank here and full on the chart. "Has no value on any bar" was said of bars nobody had checked."""
+    if tf in BAR_CAP or len(held) >= CHART_INTRADAY_BARS:
+        return findings
+    n = sessions_in(held)
+    out = []
+    for f in findings:
+        whole, part = ABSENT_SAYS.get(f.code, ("", ""))
+        if whole and f.sentence.endswith(whole):
+            f = replace(f, sessions=n, sentence=f"{f.sentence[:-len(whole)]}{part} in the newest {n} "
+                                                f"session{'s' if n != 1 else ''}, and older sessions were not checked")
+        out.append(f)
+    return out
+
+
 def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
     """``findings`` with each SILENCE finding kept only when the run on the longer history (``again``) found it too.
     ``again`` None (no longer run): every silence finding is dropped, unconfirmed."""
@@ -1484,6 +1535,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     again = None
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
+            v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -1606,6 +1658,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     ([f for f in v.findings] if len(longer) <= len(rows) else None)),
                                           again)
+            v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)
