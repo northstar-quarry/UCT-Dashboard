@@ -167,10 +167,73 @@ def autofix(admin_request, acc: dict, wait_s: float = 2.0) -> dict:
 
 
 # ── 2. coverage and freshness ───────────────────────────────────────────────
-def coverage(request) -> dict:
+#: Owner, 2026-12-12: "If they are ETFs or SPACs or funds then missing the sales and EPS estimates and
+#: everything else is fine." Those, and a listed company's preferreds and notes, are left out of depth.
+FUND_FORMS = frozenset({"N-CSR", "N-CSRS", "NPORT-P", "N-PORT-P", "N-2", "N-CEN"})
+KINDS_PATH = Path(r"C:\uct-runs\earnings-scorecard\kinds.json")
+KIND_DAYS = 7
+
+
+def kind_of(sym: str, sub: dict) -> str:
+    """'spac', 'fund', 'security' (a preferred, note or unit of a company listed under its own symbol)
+    or 'company', from the filer's SEC submissions (`sub`). Anything unsure is a company."""
+    sic = str(sub.get("sic") or "")
+    forms = set((((sub.get("filings") or {}).get("recent") or {}).get("form") or [])[:60])
+    if sic == "6770":
+        return "spac"
+    if sic == "6726" or forms & FUND_FORMS:
+        return "fund"
+    first = str((sub.get("tickers") or [""])[0] or "").upper().replace(".", "-")
+    # A preferred or note extends the company's symbol (HBAN -> HBANZ, XEL -> XELLL); a share class's
+    # letter (A, B, C, K: UONE -> UONEK) is common stock, and a company.
+    if (first and sym != first and len(sym) >= 5 and sym.startswith(first)
+            and sym[len(first):] not in ("A", "B", "C", "K")):
+        return "security"
+    return "company"
+
+
+def classify(syms, path: Path = KINDS_PATH, today: date | None = None) -> dict:
+    """{symbol: kind} for `syms`, from the SEC (a symbol with no SEC filer is a company). Kept on disk
+    for KIND_DAYS: a fund does not stop being one overnight."""
+    today = today or date.today()
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        held = {}
+    fresh = lambda v: (today - date.fromisoformat(v["at"])).days < KIND_DAYS  # noqa: E731
+    need = [s for s in syms if s not in held or not fresh(held[s])]
+    if need:
+        from api.services.fundamentals_pit import sec_client
+        ciks = sec_client.company_tickers()
+        for s in need:
+            cik = ciks.get(s) or ciks.get(s.replace("-", "."))
+            k = "company"
+            if cik:
+                try:
+                    k = kind_of(s, sec_client.get_json(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json"))
+                except Exception:  # noqa: BLE001 -- unsure is a company: it stays counted
+                    k = "company"
+            held[s] = {"kind": k, "at": today.isoformat()}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(held), encoding="utf-8")
+        os.replace(tmp, path)
+    return {s: held[s]["kind"] for s in syms}
+
+
+def coverage(request, kinds=classify) -> dict:
     d = request.get(f"{BASE}/api/earningspack/coverage", timeout=60000).json()
     rep = d.get("report") or {}
-    return {k: rep.get(k) for k in ("day", "companies", "complete", "noted", "missing", "shown_pct", "fresh", "reasons")}
+    out = {k: rep.get(k) for k in ("day", "companies", "complete", "noted", "missing", "shown_pct", "fresh", "reasons")}
+    short = [s for s, v in (rep.get("companies_listed") or {}).items() if (v or {}).get("state") != "complete"]
+    if short and out.get("companies"):
+        not_co = {s: k for s, k in kinds(short).items() if k != "company"}
+        tally: dict = {}
+        for k in not_co.values():
+            tally[k] = tally.get(k, 0) + 1
+        out["not_companies"] = tally
+        out["companies_counted"] = out["companies"] - len(not_co)
+    return out
 
 
 # ── 3. speed ────────────────────────────────────────────────────────────────
@@ -287,7 +350,7 @@ def score(acc: dict | None, cov: dict | None, spd: dict | None) -> dict:
     if cov and cov.get("shown_pct") is not None:
         s["reliability"] = round(POINTS["reliability"] * cov["shown_pct"] / 100, 1)
         if cov.get("companies"):
-            s["depth"] = round(POINTS["depth"] * cov["complete"] / cov["companies"], 1)
+            s["depth"] = round(POINTS["depth"] * cov["complete"] / (cov.get("companies_counted") or cov["companies"]), 1)
     return s
 
 
@@ -310,6 +373,9 @@ def markdown(day: str, acc, cov, spd, pts) -> str:
     elif cov:
         lines += ["", f"Coverage: {cov.get('companies')} companies, {cov.get('shown_pct')}% shown, "
                   f"{cov.get('missing')} missing; freshness {cov.get('fresh')}."]
+        if cov.get("not_companies"):
+            lines += [f"Depth counts {cov['companies_counted']} companies: left out as not companies "
+                      f"(no earnings estimates expected) {cov['not_companies']}."]
     if spd:
         lines += ["", f"Speed: n={spd['n']} p50={spd['p50']} p95={spd['p95']} max={spd['max']} ms, "
                   f"{spd['within_goal_pct']}% within 60 ms; over: {spd['over'][:10]}; page errors: {spd['page_errors']}"]
