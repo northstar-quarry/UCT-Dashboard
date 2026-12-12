@@ -1,47 +1,210 @@
-"""THE DOOR'S CALL SHAPE: a forced tool call (today) or `auto` + strict tool + an instruction naming the tool (prototype).
+"""THE DOOR'S CALL SHAPE: `auto` + a strict tool where the schema allows + an instruction naming the tool, with adaptive
+thinking on, a check that the tool was called, and ONE bounded re-ask when it was not.
 
-⭐ WHY (platform docs, define-tools > "Forcing tool use", read 2026-12-11): a forced call (`tool_choice` `tool`/`any`)
-SKIPS THINKING on every model that accepts it ("the response starts with the tool_use block and has no thinking block"),
-and Claude Opus 5.5 / Sonnet 5.5 reject it with a 400. The docs' alternative: `auto` with strict tool use.
+⭐ WHY (platform docs, read 2026-12-11):
+  * define-tools > "Forcing tool use": a forced call (`tool_choice` `tool`/`any`) SKIPS THINKING on every model that
+    accepts it ("the response starts with the tool_use block and has no thinking block"), and Claude Opus 5.5 /
+    Sonnet 5.5 reject it with a 400. The docs' replacement: `auto` with strict tool use.
+  * The door forced every call, so members got a door that never thought; the local rig (the CLI emulation thinks)
+    measured one that did. The owner approved replacing forced calls with auto + strict (2026-12-11), which supersedes
+    the 2026-11-23 "never fall back to auto" ruling.
 
-⛔ PROTOTYPE, MEASURE ONLY. `DOOR_CALL_SHAPE` unset (or anything but `auto`) is today's forced call, byte for byte. The
-owner's 2026-11-23 ruling ("never fall back to tool_choice: auto") stands until the owner rules again. Under `auto`
-a reply with no tool call is NOT a silent fall back: the door re-asks ONCE, naming the tool, and a second reply with no
-call reaches the lane exactly as a forced call that did not call the tool does today.
+⛔ NOT A SILENT FALL BACK. A reply with no tool call is re-asked ONCE, naming the tool, inside the turn's own bound; a
+second reply with no call reaches the lane exactly as a forced call that did not call the tool always did (the lanes
+already answer that case). `DOOR_CALL_SHAPE=forced` is the kill switch: today's forced call, byte for byte.
+
+STRICT, ONLY WHERE THE SCHEMA CAN TAKE IT (structured-outputs > JSON Schema limitations / complexity limits): strict
+rejects recursive schemas, `oneOf`/`not`, numeric and string-length constraints, `additionalProperties` other than false,
+and more than 24 optional / 16 union parameters per request ("a 400 error with details"). The formula and patch tools
+are recursive (a formula tree) with 69 optional parameters, and the JS tool's `inputs` is an open map, so those are sent
+NOT strict: exactly as schema-safe as the forced call was (it was never strict; the door validates every input). A
+schema `strict_schema` accepts is sent strict, with the unsupported constraint keywords removed (the door's own
+validation still enforces them).
+
+THINKING THROUGH A REPAIR (thinking > tool use): "pass every thinking block back to the API complete and unmodified,
+alongside the tool_use block it accompanied", and a change to an earlier message fails the prefix check. Every lane
+rebuilds its own assistant `tool_use` dict for a repair turn, so `prepare` REPLAYS the model's original content blocks
+(thinking, text, tool_use, as returned) for any assistant turn holding a tool_use id the door's own call returned. A
+tool_use the door fabricated (no model call behind it) carries no thinking and is sent as written (adaptive mode does
+not require an assistant turn to start with a thinking block).
 """
 from __future__ import annotations
 
-import copy
+import collections
 import logging
 import os
-from typing import Any, Dict, List, Optional
+import threading
+from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
 SHAPE_ENV = "DOOR_CALL_SHAPE"
 SHAPE_FORCED, SHAPE_AUTO = "forced", "auto"
-#: the words the re-ask adds (the rig counts re-asks by them)
-NUDGE = ("Call the `{name}` tool now, with your whole answer as its input. Do not answer in prose: a reply "
-         "without the tool call cannot be shown to the member.")
+DEFAULT_SHAPE = SHAPE_AUTO
+#: the words the re-ask adds
+NUDGE = ("Call the `{name}` tool now, with your whole answer as its input. Do not answer in prose: a reply without "
+         "the tool call cannot be shown to the member.")
+#: the instruction naming the tool, appended to the request's last user message
 INSTRUCTION = "Answer by calling the `{name}` tool."
-#: seconds of turn a re-ask needs to be worth making
+#: seconds of the turn a re-ask needs to be worth making (the re-ask itself is bounded by the turn, as every door call)
 RETRY_MIN_LEFT_S = 15.0
+#: the thinking every auto call asks for: adaptive (Opus 5 / 5.5); its depth is the call's own `output_config.effort`
+THINKING = {"type": "adaptive"}
 
-#: counters for the measurement (no tool call on the first reply / still none after the re-ask)
-STATS: Dict[str, int] = {"auto_calls": 0, "no_tool_first": 0, "no_tool_after_retry": 0, "retries": 0}
+#: counters (process lifetime)
+STATS: Dict[str, int] = {"auto_calls": 0, "no_tool_first": 0, "retries": 0, "no_tool_after_retry": 0, "strict": 0,
+                         "replayed": 0}
 
 
+# ------------------------------------------------------------------------------------------------ shape
 def shape() -> str:
+    """`DOOR_CALL_SHAPE`, read per call: `forced` (kill switch) or `auto` (default). Never raises."""
     try:
-        return SHAPE_AUTO if (os.environ.get(SHAPE_ENV) or "").strip().lower() == SHAPE_AUTO else SHAPE_FORCED
+        raw = (os.environ.get(SHAPE_ENV) or "").strip().lower()
     except Exception:                                   # noqa: BLE001
-        return SHAPE_FORCED
+        return DEFAULT_SHAPE
+    return raw if raw in (SHAPE_FORCED, SHAPE_AUTO) else DEFAULT_SHAPE
 
 
 def is_auto() -> bool:
     return shape() == SHAPE_AUTO
 
 
+# ------------------------------------------------------------------------------------------------ strict
+_UNSUPPORTED = frozenset({"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength",
+                          "maxLength", "maxItems", "uniqueItems", "minProperties", "maxProperties", "patternProperties"})
+MAX_OPTIONAL = 24
+MAX_UNIONS = 16
+
+
+class _NotStrict(ValueError):
+    pass
+
+
+def strict_schema(schema: Any) -> Optional[dict]:
+    """The schema as strict tool use accepts it, or None when it cannot be made strict without changing what the model
+    may write (recursion, `oneOf`/`not`, an open map, `minItems` > 1, too many optional or union parameters).
+    Pure; never raises."""
+    try:
+        if not isinstance(schema, dict):
+            return None
+        defs = {**(schema.get("$defs") or {}), **(schema.get("definitions") or {})}
+        count = {"optional": 0, "unions": 0}
+
+        def walk(s: Any, stack: frozenset) -> Any:
+            if isinstance(s, list):
+                return [walk(x, stack) for x in s]
+            if not isinstance(s, dict):
+                return s
+            if "oneOf" in s or "not" in s:
+                raise _NotStrict("oneOf/not")
+            if "$ref" in s:
+                ref = str(s["$ref"])
+                if not ref.startswith("#/"):
+                    raise _NotStrict("external ref")
+                name = ref.rsplit("/", 1)[-1]
+                if name in stack:
+                    raise _NotStrict("recursive")
+                walk(defs.get(name, {}), stack | {name})
+                return {k: v for k, v in s.items() if k not in _UNSUPPORTED}
+            if (s.get("minItems") or 0) > 1:
+                raise _NotStrict("minItems > 1")
+            if "anyOf" in s or isinstance(s.get("type"), list):
+                count["unions"] += 1
+            out: Dict[str, Any] = {}
+            for k, v in s.items():
+                if k in _UNSUPPORTED:
+                    continue
+                if k == "properties":
+                    out[k] = {pk: walk(pv, stack) for pk, pv in (v or {}).items()}
+                elif k in ("items", "anyOf", "allOf"):
+                    out[k] = walk(v, stack)
+                elif k == "additionalProperties":
+                    if v is not False:
+                        raise _NotStrict("open map")
+                    out[k] = False
+                elif k in ("$defs", "definitions"):
+                    continue
+                else:
+                    out[k] = v
+            if s.get("type") == "object" or "properties" in s:
+                req = set(s.get("required") or [])
+                count["optional"] += sum(1 for pk in (s.get("properties") or {}) if pk not in req)
+                out["additionalProperties"] = False
+            return out
+
+        out = walk(schema, frozenset())
+        for key in ("$defs", "definitions"):
+            if key in schema:
+                out[key] = {n: walk(d, frozenset({n})) for n, d in schema[key].items()}
+        if count["optional"] > MAX_OPTIONAL or count["unions"] > MAX_UNIONS:
+            return None
+        return out
+    except (_NotStrict, RecursionError):
+        return None
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+_STRICT_CACHE: Dict[int, Any] = {}
+
+
+def _strict_tool(tool: dict) -> dict:
+    schema = tool.get("input_schema")
+    key = id(schema)
+    hit = _STRICT_CACHE.get(key)
+    if hit is None or hit[0] is not schema:
+        hit = (schema, strict_schema(schema))
+        _STRICT_CACHE[key] = hit
+    if hit[1] is None:
+        return dict(tool)
+    STATS["strict"] += 1
+    return dict(tool, input_schema=hit[1], strict=True)
+
+
+# ------------------------------------------------------------------------------------------------ replay
+_REPLAY: "collections.OrderedDict[str, list]" = collections.OrderedDict()
+_REPLAY_MAX = 1024
+_lock = threading.Lock()
+
+
+def remember(msg: Any) -> None:
+    """Keep the model's own content blocks of an answer, by its tool_use id, so a repair turn replays them unmodified."""
+    blocks = list(getattr(msg, "content", None) or [])
+    for b in blocks:
+        bid = getattr(b, "id", None)
+        if getattr(b, "type", None) == "tool_use" and bid:
+            with _lock:
+                _REPLAY[bid] = blocks
+                _REPLAY.move_to_end(bid)
+                while len(_REPLAY) > _REPLAY_MAX:
+                    _REPLAY.popitem(last=False)
+
+
+def _block_id(b: Any) -> Optional[str]:
+    if isinstance(b, dict):
+        return b.get("id") if b.get("type") == "tool_use" else None
+    return getattr(b, "id", None) if getattr(b, "type", None) == "tool_use" else None
+
+
+def replay(messages: List[dict]) -> List[dict]:
+    """Messages with every assistant turn holding a tool_use the model returned replaced by the model's original
+    blocks (thinking first, unmodified). Every other message is untouched."""
+    out = []
+    for m in messages or []:
+        if isinstance(m, dict) and m.get("role") == "assistant" and isinstance(m.get("content"), list):
+            ids = [i for i in (_block_id(b) for b in m["content"]) if i]
+            with _lock:
+                orig = next((_REPLAY[i] for i in ids if i in _REPLAY), None)
+            if orig is not None:
+                STATS["replayed"] += 1
+                out.append(dict(m, content=list(orig)))
+                continue
+        out.append(m)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ request
 def _tool_name(request: Dict[str, Any]) -> Optional[str]:
     tc = request.get("tool_choice")
     if isinstance(tc, dict) and tc.get("name"):
@@ -64,15 +227,18 @@ def _append_text(messages: List[dict], text: str) -> List[dict]:
 
 
 def prepare(request: Dict[str, Any]) -> Dict[str, Any]:
-    """The request as this shape sends it. Forced: unchanged (the same object)."""
+    """The request as the configured shape sends it. Forced: the same object, unchanged."""
     if not is_auto() or not request.get("tools"):
         return request
     name = _tool_name(request)
     r = dict(request)
     r["tool_choice"] = {"type": "auto"}
-    r["tools"] = [dict(t, strict=True) if isinstance(t, dict) else t for t in request["tools"]]
+    r["tools"] = [_strict_tool(t) if isinstance(t, dict) else t for t in request["tools"]]
+    r["thinking"] = dict(THINKING)
+    msgs = replay(request.get("messages") or [])
     if name:
-        r["messages"] = _append_text(request.get("messages") or [], INSTRUCTION.format(name=name))
+        msgs = _append_text(msgs, INSTRUCTION.format(name=name))
+    r["messages"] = msgs
     return r
 
 
@@ -84,17 +250,19 @@ def called(msg: Any, name: Optional[str]) -> bool:
 
 
 def retry_request(sent: Dict[str, Any], msg: Any) -> Dict[str, Any]:
+    """The re-ask: the model's own reply (its blocks, thinking included, unmodified) and one user line naming the tool."""
     name = _tool_name(sent) or "the"
-    said = " ".join(getattr(b, "text", "") or "" for b in (getattr(msg, "content", None) or [])
-                    if getattr(b, "type", None) == "text").strip()
+    blocks = list(getattr(msg, "content", None) or [])
+    has_text = any(getattr(b, "type", None) == "text" and (getattr(b, "text", "") or "").strip() for b in blocks)
     msgs = list(sent.get("messages") or [])
-    msgs.append({"role": "assistant", "content": said or "(no tool call)"})
+    msgs.append({"role": "assistant", "content": blocks if has_text else
+                 blocks + [{"type": "text", "text": "(no tool call)"}]})
     msgs.append({"role": "user", "content": NUDGE.format(name=name)})
     return dict(sent, messages=msgs)
 
 
 def add_usage(into: Any, extra: Any) -> None:
-    """Fold a re-ask's tokens into the answer's usage, so the door's ledger charges both calls."""
+    """Fold the first reply's tokens into the re-ask's usage, so the door's ledger charges both calls."""
     u, x = getattr(into, "usage", None), getattr(extra, "usage", None)
     if u is None or x is None:
         return
@@ -105,9 +273,10 @@ def add_usage(into: Any, extra: Any) -> None:
             pass
 
 
-def create(call, request: Dict[str, Any], seconds_left=None) -> Any:
-    """ONE door model call in this shape: `call(**request)` makes the HTTP call. Under `auto`, a reply with no tool
-    call is re-asked once (when the turn has room); the answer is the message the lane reads, as today."""
+def create(call: Callable[..., Any], request: Dict[str, Any],
+           seconds_left: Optional[Callable[[], Optional[float]]] = None) -> Any:
+    """ONE door model call in the configured shape; `call(**request)` makes the HTTP call (bounded by its caller).
+    Under `auto`: a reply with no tool call is re-asked once when the turn has `RETRY_MIN_LEFT_S` left."""
     if not is_auto() or not request.get("tools"):
         return call(**request)
     sent = prepare(request)
@@ -115,17 +284,21 @@ def create(call, request: Dict[str, Any], seconds_left=None) -> Any:
     STATS["auto_calls"] += 1
     msg = call(**sent)
     if called(msg, name):
+        remember(msg)
         return msg
     STATS["no_tool_first"] += 1
     left = seconds_left() if callable(seconds_left) else None
     if left is not None and left < RETRY_MIN_LEFT_S:
         STATS["no_tool_after_retry"] += 1
-        logger.info("door_call_shape: no tool call, no room to re-ask (%.1fs left)", left)
+        logger.info("door_call_shape: no tool call and %.1fs left: no re-ask", left)
         return msg
     STATS["retries"] += 1
     again = call(**retry_request(sent, msg))
     add_usage(again, msg)
-    if not called(again, name):
+    if called(again, name):
+        remember(again)
+    else:
         STATS["no_tool_after_retry"] += 1
-    logger.info("door_call_shape: no tool call on first reply; re-ask %s", "called" if called(again, name) else "did not call")
+    logger.info("door_call_shape: no tool call on the first reply; the re-ask %s",
+                "called it" if called(again, name) else "did not call it either")
     return again
