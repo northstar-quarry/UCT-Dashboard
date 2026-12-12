@@ -22,7 +22,7 @@
 // ⛔ NOTHING HERE CALLS A MODEL. ⛔ NOTHING HERE WRITES `meta.semantics`.
 // ⛔ PROSE (`note`, `*.text`) NEVER REACHES THE DEFINITION.
 
-import { namingSnapshot, applyDerivedNaming, memberNamePhrases, memberNamed, memberCueNames, NAME_MAX } from './derivedName'
+import { nameOfTree, namingSnapshot, applyDerivedNaming, memberNamePhrases, memberNamed, memberCueNames, NAME_MAX } from './derivedName'
 import { followTexts } from './labelFollows'
 import { validatePatchShape, opIndexOf, PATCH_LIMITS } from './patchValidate'
 import {
@@ -57,7 +57,7 @@ import { isOwnDataReadTicker } from '../../engine/memberSeries'
 import { calcTimeframeCapability } from '../../engine/calcTimeframeCapability'
 import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
-import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree } from './colorRules'
+import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree, settlePaletteInputs } from './colorRules'
 import { FILL_DEFAULT_OPACITY } from '../../engine/fillPaint'
 import { asksForStrength, changesOnlyOnHigherClose, readingLines, softShade, wholeRange } from './houseLines'
 import { STYLE_PRESETS, STYLE_PRESET_NAMES, presetOps } from './stylePresets'
@@ -1146,6 +1146,7 @@ const OPS = {
       Object.assign(row, { colorMode: `column:${w.key}`, colorUp: op.up, colorDown: op.down })
     }
     if (oldKey && oldKey !== (row.colorMode || '').slice('column:'.length)) dropHelper(st, oldKey, i)
+    if (needsColours) st.paletteSet.add(row.key)      // (lane U) its two colours become settings (`settlePaletteInputs`)
     st.touched.add(row.key)
     st.changes.push({ op: i, kind: op.rule === 'none' ? 'color-rule-removed' : 'color-rule-set', output: row.key,
       rule: op.rule, ...(needsColours ? { up: op.up, down: op.down } : {}), ...(op.when ? { when: op.when } : {}), from: was })
@@ -1238,6 +1239,7 @@ const OPS = {
     delete row.colorGradient
     row.colorMode = `column:${key}`
     row.colorPalette = palette
+    st.paletteSet.add(row.key)       // (lane U) its colours become settings (`settlePaletteInputs`)
     if (oldKey && oldKey !== key) dropHelper(st, oldKey, i)
     st.touched.add(row.key)
     st.changes.push({ op: i, kind: 'color-states-set', output: row.key, states: states.length, otherwise: op.otherwise !== undefined, from: was.rule })
@@ -1615,7 +1617,7 @@ function runOps(input, ops, ctx) {
     engineAssumptions: [], replacedForeign: {}, created: false, intentTouched: false, fills: new Set(),
     fillOpacityNamed: new Set(),
     renamedDefinition: false, renamedOutputs: new Set(), memberNames: memberNamePhrases(ctx.memberWords),
-    newPaints: new Set(), hiddenSet: new Set(), newLines: new Set(), levelsAsked: false, calcTouched: false,
+    paletteSet: new Set(), newPaints: new Set(), hiddenSet: new Set(), newLines: new Set(), levelsAsked: false, calcTouched: false,
   }
   let namingBefore = null
   if (input) {
@@ -1656,6 +1658,7 @@ function runOps(input, ops, ctx) {
   st.changes.push(...applyDerivedNaming(st.model, namingBefore,
     { renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs }))
   followDoorTexts(st, namingBefore, ops, ctx)
+  settlePaletteInputs(st.model.rows, { fresh: st.paletteSet, nameOf: nameOfTree })
   const gateCtx = ctx.gateCtx || {}
   let def
   try {

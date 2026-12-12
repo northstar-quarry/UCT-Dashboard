@@ -634,17 +634,20 @@ function columnColour(holder, base, cx, part, forPaint) {
     if (!c) refuse(`colour ${JSON.stringify(raw)}`, `of ${part} is not a colour this export can write`)
     return colourLit(c, opacity)
   }
+  // (lane U) a palette entry that is a colour setting is exported as that setting
+  const entry = (raw) => (typeof raw === 'string' && raw.startsWith('$')
+    ? (opacity < 1 ? lit((cx.inputsByKey.get(raw.slice(1)) || {}).default) : colourField(raw, cx, part)) : lit(raw))
   const none = forPaint ? 'na' : (base || 'na')
   if (Array.isArray(holder.colorPalette)) {
     cx.helpers.add('uct_is')
     let expr = none
-    for (let i = holder.colorPalette.length - 1; i >= 0; i -= 1) expr = `uct_is(${col}, ${i}) ? ${lit(holder.colorPalette[i])} : ${expr}`
+    for (let i = holder.colorPalette.length - 1; i >= 0; i -= 1) expr = `uct_is(${col}, ${i}) ? ${entry(holder.colorPalette[i])} : ${expr}`
     return `(${expr})`
   }
   if (holder.colorUp !== undefined && holder.colorDown !== undefined) {
     cx.helpers.add('uct_on')
-    const up = lit(holder.colorUp)
-    const down = lit(holder.colorDown)
+    const up = entry(holder.colorUp)
+    const down = entry(holder.colorDown)
     const unknown = cx.semantics2 ? none : down
     return `(na(${col}) ? ${unknown} : uct_on(${col}) ? ${up} : ${down})`
   }
