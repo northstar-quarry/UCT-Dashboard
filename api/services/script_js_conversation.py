@@ -24,6 +24,7 @@ from api.services import data_catalogue
 from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import door_repair_log, door_self_verify
+from api.services import kept_build
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -1525,8 +1526,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
 
-        def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
-            """The program the member is answered with (a new one, or the changed working program)."""
+        def ship(answer: Any, reply: str, source: str, held: bool = False) -> Dict[str, Any]:
+            """The program the member is answered with (a new one, or the changed working program). ``held`` (`kept_build`):
+            the same answer written with no further model call."""
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
@@ -1538,7 +1540,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
             # the template (with its fixed repaint / look-ahead sentences) only when that call is not made or says nothing
-            if not reply and source:
+            if not reply and source and not held:
                 got = script_reply.model_reply(message, source, "js", last_call_s=extra_state["last_call_s"],
                                                user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
                                                trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
@@ -1610,6 +1612,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                                  "disposition": "answer", "reply": said},
                     "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+
+        def hold(answer: Any, reply: str, source: str) -> None:
+            kept_build.hold(lambda: kept_build.restored(trace, "js", lambda: ship(answer, reply, source, held=True)), "js",
+                            verified(source))
 
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         while extra_state["attempts"] < MAX_CALLS:
@@ -1784,6 +1790,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
+            if problem is None:                    # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
+                hold(answer, reply, source)
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")
                 if note:
@@ -1854,7 +1862,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
-            if not dconv.another_call_fits():
+            if not dconv.refused_repair_fits():
                 # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
                 trace["js"]["no_room_for_repair"] = True
                 break
