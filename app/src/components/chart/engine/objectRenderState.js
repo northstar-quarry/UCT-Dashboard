@@ -73,6 +73,20 @@ export const OBJECT_DEFAULTS = Object.freeze({
 
 const defaultsMemo = new Map()
 /** A drawing that asked for the price chart (`force_overlay = true`) carries it; every other one carries nothing. */
+/** ⭐⭐ (2026-12-12) `yloc.abovebar` / `belowbar` IS THE BAR'S HIGH OR LOW. ⚰️ Such a label carried no price, so the painter
+ *  put it at 12% or 88% of the pane's height: a "breakout" above a candle stood at the top edge of the chart, every one of
+ *  them in one row. `at` is the extreme of the bar the label is on (the newest bar's, for one placed past it), or null. */
+function barExtremes(bars) {
+  let byTime = null
+  return (x, yloc) => {
+    if (yloc !== 'abovebar' && yloc !== 'belowbar') return null
+    if (!byTime) byTime = new Map((bars || []).map((b) => [b.t, b]))
+    const last = bars && bars.length ? bars[bars.length - 1] : null
+    const b = byTime.get(x) || (last && x > last.t ? last : null)
+    const v = b ? num(yloc === 'abovebar' ? b.h : b.l) : null
+    return v
+  }
+}
 const onPrice = (p) => (p.force_overlay === true ? { overlay: true } : {})
 
 /** ⭐ C37 — `OBJECT_DEFAULTS` with the witnessed defaults of `pineVersion` laid
@@ -410,6 +424,7 @@ export function toRenderState(live, opts = {}) {
   /** A finite coordinate the clock could not place (an `na` one is the script's). */
   const lost = (value, x) => x === null && num(value) !== null
   const byId = new Map()
+  const extremeAt = barExtremes(opts.bars)
 
   const defaults = objectDefaultsFor(opts.pineVersion)
   const auto = opts.readableText === true
@@ -451,6 +466,7 @@ export function toRenderState(live, opts = {}) {
         // the adapter needs to know which — so `y` may legitimately be null.
         y: p.yloc === 'price' ? y : null,
         yloc: p.yloc,
+        ...(p.yloc === 'price' ? {} : { at: extremeAt(x, p.yloc) }),
         text: p.text === undefined || p.text === null ? '' : String(p.text),
         style: p.style,
         color: p.color,
