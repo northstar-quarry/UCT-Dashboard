@@ -321,6 +321,15 @@ describe('A6.4 — no label is cut', () => {
     expect(rule[1]).not.toMatch(/white-space:\s*nowrap/)
   })
 
+  it('⭐ nor does the sheet the panel really wears: a long setting or line name takes a second line', () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/chart/ChartSettingsIndicators.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const name of ['insFieldLabel', 'drawnName']) {
+      const rules = [...css.matchAll(new RegExp(`^\\.${name}\\s*\\{([^}]*)\\}`, 'gm'))]
+      expect(rules, name).toHaveLength(1)
+      expect(rules[0][1], name).not.toMatch(/ellipsis|overflow:\s*hidden|nowrap/)
+    }
+  })
+
   const allLabels = (groups, declaredRow) => {
     for (const g of groups) fireEvent.click(head(g))
     const declared = new Map(rsDef().inputs.map((i) => [i.key, i.label]))

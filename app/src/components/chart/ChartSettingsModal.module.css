@@ -4003,4 +4003,5 @@
   .sideFoot .tplBtn, .sideFoot .resetBtn { width: auto; flex: 0 0 auto; white-space: nowrap; }
   .main { flex: 1 1 0; }
   .mainHead { padding: 8px 10px 4px 14px; }
+  .main .body { padding-left: 10px; padding-right: 10px; }
 }
