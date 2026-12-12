@@ -995,6 +995,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     limit_repaired = False          # ⭐⭐ (2026-12-10, capability registry) the one repair a false limit may cost
     spec_tried = None               # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
     verdicts: Dict[str, Any] = {}
+    detected: Dict[str, Any] = {}                   # this turn's scripts, each read once by the capability detector
 
     def verified(pine: str) -> Any:
         """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
@@ -1079,7 +1080,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # lone table, box or label are not asked the forming-bar question. Said here, it was said of
         # scripts that are drawn all session (the same evening's own in-session measurement).
         # ⭐ ONE detector run per script answer (2026-11-19): its set answers this and the admission below.
-        caps = pine_authoring.script_capabilities(pine)
+        # (2026-12-12) ...and one per script of the turn: the answer held for a cut turn (`hold`) is written by this too
+        if pine not in detected:
+            detected[pine] = pine_authoring.script_capabilities(pine)
+        caps = detected[pine]
         waits = pine_authoring.waits_for_the_bar(pine, caps=caps)
         trace["script"]["chars"] = len(pine)
         trace["script"]["reference"] = reference

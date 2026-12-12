@@ -169,6 +169,14 @@
    "from": "        wall = min(wall, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))",
    "to": "        pass",
    "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_streamed_picture_formula_call"
+  },
+  {
+   "id": "K22",
+   "mutant": "the held Pine answer runs the capability detector a second time",
+   "file": "api/services/script_conversation.py",
+   "from": "        if pine not in detected:\n",
+   "to": "        if True:\n",
+   "rail": "python -m pytest tests/test_script_answer_admission.py -q -p no:cacheprovider -W ignore -k test_the_script_turn_runs_the_detector_once"
   }
  ]
 }
