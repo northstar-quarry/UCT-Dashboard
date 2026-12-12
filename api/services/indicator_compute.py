@@ -1568,7 +1568,7 @@ CLOCK_EXTENT = ("islast", "isfirst", "lastbarindex")
 #: bar that is still forming, a wrong answer wearing a right one's clothes, and
 #: the whole point of these columns is that a member can trust the last bar.
 CLOCK_REALTIME = ("isrealtime", "isconfirmed", "ishistory",
-                  "islastconfirmedhistory")
+                  "islastconfirmedhistory", "isnew")
 
 #: The newest bar's own calendar, broadcast to every bar. Mirrors
 #: ``indicators.js::CLOCK_LASTBAR_TIME`` -- read that docstring for the full
@@ -2150,6 +2150,7 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
             lch = last_i - 1 if live else last_i
             cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                               for i in range(n)]
+            cols["isnew"] = [1.0 if i < last_i else None for i in range(n)]
     elif newest_bar_is_forming is not None:
         forming = bool(newest_bar_is_forming)
         last_i = n - 1
@@ -2169,6 +2170,11 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
         lch = last_i - 1 if forming else last_i
         cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                           for i in range(n)]
+        # ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and
+        # that run is its first, so ``isnew`` is 1 there. The NEWEST bar stays BLANK,
+        # closed or forming: the vendor's value there is its own ``ishistory``, which
+        # our inputs cannot tell (RULING-0927, ``closedTable.json::_barstate``).
+        cols["isnew"] = [None if i == last_i else 1.0 for i in range(n)]
 
     # THE UNIT GATE — before any accumulation, so the answer is all-or-nothing.
     # ⭐ A date-keyed DAILY bar passes it as its session's opening instant

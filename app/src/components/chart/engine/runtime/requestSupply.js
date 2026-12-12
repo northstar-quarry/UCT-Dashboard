@@ -115,6 +115,29 @@ function ladderCode(tf) {
   return s
 }
 
+/** ⭐⭐ HA-OWN (2026-12-11) — THE CHART'S OWN ROWS AS HEIKIN-ASHI BARS, for `request.security(ticker.heikinashi(<this
+ *  chart's symbol>), <the chart's own daily timeframe>, x)` (`pine.js::heikinAshiOwnTickerOf`, the run's reader alone).
+ *  CAPTURED (`vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11`, #4882: H01-H05 exact on 685 / 685 and 8,526 / 8,526 bars):
+ *    haClose = (open + high + low + close) / 4
+ *    haOpen  = (previous haOpen + previous haClose) / 2, and on the first bar (open + close) / 2
+ *    haHigh  = max(high, haOpen, haClose) · haLow = min(low, haOpen, haClose)
+ *  Every other field (the time, the volume) is the bar's own. ⛔ The first row is the first row HELD: a run handed fewer
+ *  rows than TradingView loads seeds later, and the difference halves on every bar after it (Pine's own recursion). */
+export function heikinAshiRows(rows) {
+  const out = new Array(rows.length)
+  let prevO = NaN
+  let prevC = NaN
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i]
+    const c = (r.o + r.h + r.l + r.c) / 4
+    const o = i === 0 ? (r.o + r.c) / 2 : (prevO + prevC) / 2
+    out[i] = { ...r, o, h: Math.max(r.h, o, c), l: Math.min(r.l, o, c), c }
+    prevO = o
+    prevC = c
+  }
+  return out
+}
+
 /** Where a request was written, for a sentence. */
 const at = (site) => (site && site.target && Number.isInteger(site.target.line) ? ` (line ${site.target.line})` : '')
 
@@ -656,6 +679,16 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       }
       srcBars = decision.symbols[ticker]
       other = ticker
+    } else if (code === null && target.chartType) {
+      // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars, bar for bar (`heikinAshiRows`). Which chart it is read on
+      // is the reader's one decision (`pine.js::requestTargetOf`: a daily chart only); a chart type this supply does not
+      // build is refused by name, never read as the chart's own bars.
+      if (target.chartType !== 'heikinashi') {
+        return refuse(`a \`request.security\`${at(site)} reads this chart's own symbol as \`${target.chartType}\` bars, `
+          + 'which the run does not build, so nothing is drawn bar by bar')
+      }
+      supply.push({ runBars: heikinAshiRows(rows), index: Int32Array.from({ length: n }, (_, i) => i) })
+      continue
     } else if (code === null) {
       // the chart's own bars at the chart's own period: the identity (the lowering folds it)
       supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i) })

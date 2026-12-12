@@ -1,15 +1,15 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Aesthetics (2026-12-11, REPORT-1200 set A, the lowest dimension): a mark on a quarter of its bars in runs goes back to be one per occurrence unless the member asked for every bar; a price-pane line mostly off the price band is off scale; every lane reads the clutter and number-format rules. Every rule, broken once, must turn its rail red.",
+  "about": "Aesthetics (2026-12-11, REPORT-1200 set A, the lowest dimension): a mark on a quarter of its bars in runs goes back to be one per occurrence unless the member asked for every bar; a price-pane line mostly off the price band is off scale; every lane reads the clutter and number-format rules. Every rule, broken once, must turn its rail red. (2026-12-11, lane V) A crowded mark is ADVICE, never a repair: it never rewrites a signal on an edit.",
   "mutants": [
     {
       "id": "AE-1",
-      "mutant": "the crowded check is never run",
+      "mutant": "the crowded check is never run (not even as advice)",
       "file": "api/services/door_self_verify.py",
-      "from": "             + check_crowded(meta, columns, intent))",
-      "to": "             )",
-      "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_THE_RUN_CHECKS\"",
-      "expectRed": "test_THE_RUN_CHECKS"
+      "from": "    return check_crowded(meta, columns, intent)",
+      "to": "    return []",
+      "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_THE_ADVICE\"",
+      "expectRed": "test_THE_ADVICE"
     },
     {
       "id": "AE-2",
@@ -55,6 +55,42 @@
       "to": "RULES += ()",
       "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_THE_RULES\"",
       "expectRed": "test_THE_RULES"
+    },
+    {
+      "id": "CK-1",
+      "mutant": "the crowded check is a finding again (its repair rewrites the signal)",
+      "file": "api/services/door_self_verify.py",
+      "from": "             + check_states(meta, columns, intent))",
+      "to": "             + check_states(meta, columns, intent) + check_crowded(meta, columns, intent))",
+      "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_THE_REGRESSION\"",
+      "expectRed": "test_THE_REGRESSION"
+    },
+    {
+      "id": "CK-2",
+      "mutant": "the reply never offers the thinning",
+      "file": "api/services/door_self_verify.py",
+      "from": "    offer = advice_line(verdict)",
+      "to": "    offer = None",
+      "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_THE_REGRESSION\"",
+      "expectRed": "test_THE_REGRESSION"
+    },
+    {
+      "id": "CK-3",
+      "mutant": "the advice is said over a real finding",
+      "file": "api/services/door_self_verify.py",
+      "from": "    if verdict.findings:\n        return off_line(verdict.facts, verdict.findings)\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_real_finding\"",
+      "expectRed": "test_CONTROL_a_real_finding"
+    },
+    {
+      "id": "CK-4",
+      "mutant": "no lane reads the keep-the-signal rule",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (SIGNAL_KEEP_RULE,)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_THE_RULE_an_edit\"",
+      "expectRed": "test_THE_RULE_an_edit"
     }
   ]
 }

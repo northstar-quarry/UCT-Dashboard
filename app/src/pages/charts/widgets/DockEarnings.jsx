@@ -604,6 +604,15 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
                     describes growth only (a small base can produce it), so it is not a quality rating.
                     A green bar beside a quarter means EPS growth has sped up two quarters in a row.
                   </p>
+                  <p className={styles.finMethodP}>
+                    How the figures are checked: every night each company's sales and GAAP EPS are
+                    compared with what it filed with the SEC, and each report with its own press
+                    release. A figure the data feed rounded, or a GAAP EPS a few cents off the filing,
+                    shows the filed figure. Sales the feed repeated from a neighbouring quarter, or
+                    placed in the wrong units, are left blank, never shown wrong. A figure that
+                    changes after it was first shown says what it was. Companies that report twice a
+                    year are shown in halves (H1, H2), not quarters.
+                  </p>
                 </div>
               )}
             </>

@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "HA-OWN (feat/ha-own-daily): `request.security(ticker.heikinashi(<this chart's symbol>), <the chart's own daily timeframe>, x)` (and v1-v4 `security(heikinashi(...), period, x)`) is served on the runtime lane over Heikin-Ashi rows built from the chart's own (requestSupply.js::heikinAshiRows), graded on every bar of vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11 (#4882) H01-H05. Every formula, gate and route, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "H1",
+   "mutant": "the first Heikin-Ashi open is the bar's open, not (open + close) / 2",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "    const o = i === 0 ? (r.o + r.c) / 2 : (prevO + prevC) / 2",
+   "to": "    const o = i === 0 ? r.o : (prevO + prevC) / 2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "equal TradingView"
+  },
+  {
+   "id": "H2",
+   "mutant": "the Heikin-Ashi open averages the previous open with itself (drops the previous close)",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "    const o = i === 0 ? (r.o + r.c) / 2 : (prevO + prevC) / 2",
+   "to": "    const o = i === 0 ? (r.o + r.c) / 2 : (prevO + prevO) / 2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "equal TradingView"
+  },
+  {
+   "id": "H3",
+   "mutant": "the Heikin-Ashi high is the bar's own high",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "h: Math.max(r.h, o, c)",
+   "to": "h: r.h",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "equal TradingView"
+  },
+  {
+   "id": "H4",
+   "mutant": "the Heikin-Ashi low is the bar's own low",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "l: Math.min(r.l, o, c)",
+   "to": "l: r.l",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "equal TradingView"
+  },
+  {
+   "id": "H5",
+   "mutant": "the Heikin-Ashi close is (high + low + close) / 3",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "    const c = (r.o + r.h + r.l + r.c) / 4",
+   "to": "    const c = (r.h + r.l + r.c) / 3",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "equal TradingView"
+  },
+  {
+   "id": "I1",
+   "mutant": "a chart-type request is taken for the identity (the chart's own bars)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (!t || t.own === null || t.other !== null || t.code !== null || t.chartType) return null",
+   "to": "      if (!t || t.own === null || t.other !== null || t.code !== null) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "equal TradingView"
+  },
+  {
+   "id": "G1",
+   "mutant": "the reader serves Heikin-Ashi on any chart, not a daily one only",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    const heikinAshiOwn = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily && this.basePeriod === 'D'",
+   "to": "    const heikinAshiOwn = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "intraday"
+  },
+  {
+   "id": "G2",
+   "mutant": "the reader serves Heikin-Ashi at another timeframe (the weekly read)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (heikinAshiOwn && code !== this.basePeriod) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "weekly"
+  },
+  {
+   "id": "G3",
+   "mutant": "the reader takes another symbol's Heikin-Ashi bars as this chart's",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    return this.ownSymbolNameOf(args[0].value) !== null\n  }",
+   "to": "    return true\n  }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "another symbol"
+  },
+  {
+   "id": "G4",
+   "mutant": "a bare `heikinashi` is read as the built-in in v5 too (renamed `ticker.heikinashi` there)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "v5"
+  },
+  {
+   "id": "G5",
+   "mutant": "the host's request node is built for a chart-type target (folded to the chart's own bars)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (target.chartType) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "inside another call"
+  },
+  {
+   "id": "R1",
+   "mutant": "a v3 / v4 bare `security` over Heikin-Ashi stays on the columnar lane",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        || (node.name === 'security' && chartTypeRequest(node))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "v3 spelling"
+  },
+  {
+   "id": "R2",
+   "mutant": "a v1 / v2 `security` over Heikin-Ashi keeps the look-ahead-default refusal",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          || ((pineVersion === 1 || pineVersion === 2) && chartTypeRequest(node)))) {",
+   "to": "          )) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "v2"
+  },
+  {
+   "id": "R3",
+   "mutant": "a name bound to a Heikin-Ashi request is not followed as another series",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      return !t || t.other !== null || !!t.chartType",
+   "to": "      return !t || t.other !== null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "past"
+  },
+  {
+   "id": "S1",
+   "mutant": "the run's request is handed the chart's own rows",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "      supply.push({ runBars: heikinAshiRows(rows), index: Int32Array.from({ length: n }, (_, i) => i) })\n      continue\n    } else if (code === null) {",
+   "to": "      supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i) })\n      continue\n    } else if (code === null) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/haOwnDaily.test.js",
+   "expectRed": "equal TradingView"
+  }
+ ]
+}

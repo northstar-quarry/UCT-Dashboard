@@ -9,6 +9,7 @@
     "barstate.isconfirmed": "isconfirmed",
     "barstate.ishistory": "ishistory",
     "barstate.islastconfirmedhistory": "islastconfirmedhistory",
+    "barstate.isnew": "isnew",
     "bar_index": "barindex",
     "last_bar_index": "lastbarindex",
     "last_bar_time": "lastbartime",
@@ -25,7 +26,6 @@
   "reads": {
     "_": "Reads the host linter does not classify (it refuses them or has no node for them), each with its reach and the reason. Conservative: a read whose dependence on later bars cannot be bounded is \"unbounded\".",
     "varip": ["unbounded", "`varip` keeps state across the ticks of a forming bar, so a bar's value depends on how many times it was run"],
-    "barstate.isnew": ["unbounded", "`barstate.isnew` is a fact about how many times the script ran on a bar, not about the bar"],
     "chart.left_visible_bar_time": ["unbounded", "the chart's visible range is the viewer's, and moves with every scroll"],
     "chart.right_visible_bar_time": ["unbounded", "the chart's visible range is the viewer's, and moves with every scroll"],
     "barmerge.lookahead_on": ["unbounded", "a request with look-ahead on reads the period a bar sits inside, which has not finished when the bar is drawn"],

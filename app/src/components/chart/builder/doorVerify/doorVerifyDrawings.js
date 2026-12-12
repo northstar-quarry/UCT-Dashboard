@@ -22,7 +22,7 @@
 // is skipped by the engine (`runtime-lane`), and stays skipped here: nothing is said about its drawings.
 // ⛔ NEVER THROWS: a drawing question that fails is `drawings: null`, and the door then says nothing about drawings.
 /* global process */ // (a bare `node` process: the bundle's entry, never a browser module)
-import { answer as engineAnswer, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition } from '../../engine/doorVerify/doorVerifyEntry.js'
+import { answer as engineAnswer, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition, symbolOf } from '../../engine/doorVerify/doorVerifyEntry.js'
 import { fetchableOtherSymbols } from '../../engine/otherSymbols.js'
 import { computeHeadless } from '../../engine/headlessCompute.js'
 import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermission.js'
@@ -30,6 +30,16 @@ import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKi
 import { hostObjectRun } from '../../engine/hostObjects.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
+
+// ⭐⭐ (2026-12-11, 600 set A drawing_set-006 / strategy-001 / strategy-004) the chart's symbol as the chart binds it,
+// ticker AND exchange: `symbolOf` lives beside `columnsOf` in `doorVerifyEntry.js` (the ONE authority), re-exported here.
+export { symbolOf }
+
+/** The request's chart: `{sym, tf, exchange}`. */
+function whereOf(req) {
+  return { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D',
+    exchange: typeof req.chartExchange === 'string' ? req.chartExchange : '' }
+}
 
 const FAMILIES = ['label', 'line', 'box', 'table']
 const MAX_CAUSES = 3
@@ -52,9 +62,9 @@ function causesOf(pane) {
 }
 
 /** What the host object program leaves on the chart after the last bar, by family, or null. */
-function liveOf(def, bars, { sym, tf }) {
+function liveOf(def, bars, { sym, tf, exchange }) {
   try {
-    const host = hostObjectRun(def, bars, { tf, symbol: { ticker: sym }, newestBarIsForming: false })
+    const host = hostObjectRun(def, bars, { tf, symbol: symbolOf({ sym, exchange }), newestBarIsForming: false })
     if (!host || !host.run || !Array.isArray(host.run.live)) return null
     const live = { label: 0, line: 0, box: 0, table: 0, other: 0 }
     for (const o of host.run.live) live[FAMILIES.includes(o && o.family) ? o.family : 'other'] += 1
@@ -64,17 +74,24 @@ function liveOf(def, bars, { sym, tf }) {
   }
 }
 
+/** ⭐⭐ (2026-12-11, 600 set A drawing_set-006 / state_machine-001 / pine_edit-001) A WITHHELD PART IS A NAMED PART: the
+ *  chart door's sentence names it in backticks ("`bgcolor` (line 17) is not drawn: ..."). The bar-by-bar lane's general
+ *  notes ("Drawings: ... A kind of drawing whose result is not known exactly is not drawn") and an alert condition that
+ *  lives under Alerts ("it is not drawn on the chart") name no part of THIS script the chart dropped, and read as one
+ *  sent every runtime-lane script to the JavaScript lane as "not drawn". */
+const WITHHELD_PART = /`[^`]+`[^.]*?\b(?:(?:is|are) not drawn|does not draw)\b/
+
 /** ⭐⭐ (2026-12-11, house gallery market-direction-ftd) the parts of the script the chart door says it does NOT draw
  *  (its own disclosures, "`bgcolor` (line 34) is not drawn: ..."), as the member's chart says them. A background whose
  *  colour reads a carried `var` state was withheld while the reply described it. */
-function withheldOf(def) {
+export function withheldOf(def) {
   const said = def && def.meta && Array.isArray(def.meta.disclosures) ? def.meta.disclosures : []
   const out = []
   for (const d of said) {
     // the chart door's disclosure is `{name, note}` (`memberPaneDefinition`: notes -> meta.disclosures)
     const text = typeof d === 'string' ? d
       : (d && typeof d.note === 'string' ? `${typeof d.name === 'string' ? `${d.name}: ` : ''}${d.note}` : '')
-    if (/\b(?:is|are) not drawn\b|\bdoes not draw\b/.test(text)) out.push(text.slice(0, 240))
+    if (WITHHELD_PART.test(text)) out.push(text.slice(0, 240))
   }
   return out.slice(0, 4)
 }
@@ -87,9 +104,9 @@ function withheldOf(def) {
 const PLACED_FAMILIES = ['label', 'line', 'box', 'table']
 
 /** The placed drawings `[{kind, props, cells?}]` (at most `max`), or null when they could not be computed. */
-export function placedOf(def, bars, { sym, tf }, max) {
+export function placedOf(def, bars, { sym, tf, exchange }, max) {
   try {
-    const host = hostObjectRun(def, bars, { tf, symbol: { ticker: sym }, newestBarIsForming: false })
+    const host = hostObjectRun(def, bars, { tf, symbol: symbolOf({ sym, exchange }), newestBarIsForming: false })
     if (!host || !host.run || !Array.isArray(host.run.live)) return null
     const out = []
     for (const o of host.run.live) {
@@ -150,14 +167,18 @@ function supplyOf(req) {
 /** A runtime-lane run's columns `{key: (number|null)[]}`, or a skip. The chart runs these from the symbol's listing
  *  (`historyFromListing`, as the oracle and the chart's runtime door do); `doorVerifyEntry.columnsOf` does not pass it
  *  (a host-lane run never needs it), and a carried-forward `var` then refuses `runtime:history-start`. */
-function runtimeColumnsOf(def, bars, { sym, tf }, supply = {}) {
+function runtimeColumnsOf(def, bars, { sym, tf, exchange }, supply = {}) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf, symbol: { ticker: sym }, events: true, historyFromListing: true, ...supply })
+    out = computeHeadless(def, bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: true, ...supply })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
-  if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
+  if (!out || !Array.isArray(out.outputs)) {
+    // (2026-12-11) the refusal's own sentence rides with its code: the door says it and its repair is told WHY
+    const message = out && out.refusal && typeof out.refusal.message === 'string' ? out.refusal.message.slice(0, 300) : ''
+    return { skip: (out && out.refusal && out.refusal.code) || 'refused', ...(message ? { why: message } : {}) }
+  }
   const columns = {}
   for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
   return { columns }
@@ -167,7 +188,7 @@ function runtimeColumnsOf(def, bars, { sym, tf }, supply = {}) {
 export function runtimeAnswer(req) {
   try {
     const bars = Array.isArray(req.bars) ? req.bars : []
-    const where = { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D' }
+    const where = whereOf(req)
     const pane = memberPaneDefinition({ source: req.source, id: DOOR_VERIFY_ID, name: 'script' })
     const def = pane && pane.ok === true ? pane.definition : null
     if (!def) return { ok: false, skip: 'pine-refused' }
@@ -225,7 +246,7 @@ function definitionOf(req, where) {
 function suppliedColumns(def, bars, where, req) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf: where.tf, symbol: { ticker: where.sym }, events: true, ...supplyOf(req) })
+    out = computeHeadless(def, bars, { tf: where.tf, symbol: symbolOf(where), events: true, ...supplyOf(req) })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -238,7 +259,7 @@ function suppliedColumns(def, bars, where, req) {
 /** A build that reads other symbols: the keys it needs (no `otherBars` yet), or its run with them. null otherwise. */
 export function suppliedAnswer(req, out) {
   try {
-    const where = { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D' }
+    const where = whereOf(req)
     const built = definitionOf(req, where)
     if (!built || !built.definition) return null
     const keys = fetchableOtherSymbols(built.definition)
@@ -294,7 +315,7 @@ export function answer(req) {
   try {
     if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
     const bars = Array.isArray(req.bars) ? req.bars : []
-    const where = { sym: typeof req.sym === 'string' ? req.sym : '', tf: typeof req.tf === 'string' ? req.tf : 'D' }
+    const where = whereOf(req)
     const drawings = drawingsOf(req.source, bars, where)
     const max = Number.isInteger(req.placed) && req.placed > 0 ? Math.min(req.placed, 1000) : 0
     if (max && drawings && drawings.ops > 0) {

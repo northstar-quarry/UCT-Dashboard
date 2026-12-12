@@ -521,7 +521,7 @@ def capabilities_of(source):
 # CHANGE, and record the new `detector_fingerprint()` beside it: the rail
 # (`tests/test_pine_capabilities.py`) goes red while the fingerprint and the version disagree, so a
 # changed regex can never be served from sets an older detector computed.
-DETECTOR_VERSION = 5
+DETECTOR_VERSION = 6
 DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988b96b5681a5bbf",
                          # U15: one `library:Author/Library/N` capability per imported version
                          2: "339c2da47bb157266da82837801cc1695ae7a00bcd38ad692d53aefa694039cf",
@@ -532,7 +532,10 @@ DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988
                          # train e95: T4 B2's `request-breadth` (a request beside a `USI:` string, UCT breadth) on F1b's
                          # detector. Both units stepped 3 -> 4 alone (B2's own 4 was 964450591c...); merged, the detector
                          # answers both, so it is a fifth version with its own fingerprint.
-                         5: "4af56e7beb4b9dad082b681c31df132464c5ef66bcd9d25bfd23b764dfc74fc8"}
+                         5: "4af56e7beb4b9dad082b681c31df132464c5ef66bcd9d25bfd23b764dfc74fc8",
+                         # RULING-ISNEW-CLOSED (2026-12-11): `barstate.isnew` is a clock read (preview-repaints) in
+                         # the repaint rules, no longer a per-tick read (repaints)
+                         6: "f4e5587878f3b183b1f75e0771836b49aa481e7be65ceece079119006ef3b5d0"}
 
 
 def reads_breadth(strings) -> bool:

@@ -43,15 +43,72 @@ _JS_LATCH = re.compile(r"if\s*\(([^)]*?)&&\s*!\s*(?:bar\.)?(?:state|s)\.(\w+)\s*
 #: Pine: `var bool <flag> = false` ... `if <cond> and not <flag>` ... `<flag> := true`
 _PINE_VAR_FLAG = re.compile(r"(?m)^\s*var\s+bool\s+(\w+)\s*=\s*false\b")
 
+#: ⭐⭐ (2026-12-11, gallery anchored-vwap-earnings graded 45) "an anchored VWAP from the most recent earnings report":
+#: an ANCHORED line (not a running value, `data_catalogue.LATEST_REPORT_RULE`) read from the EVERY-report read re-anchors
+#: at each report; its fallback `volume >= highest(volume, 63)` re-anchored at every new 63-bar volume high
+_ANCHORED = re.compile(r"\b(?:anchor(?:ed|s)?|a?vwap)\b", re.I)
+_EACH = re.compile(r"\b(?:each|every|all)\s+(?:\w+\s+){0,2}(?:earnings|reports?|events?)\b", re.I)
+_EVERY_REPORT_READ = re.compile(r"\bEV-FRD-D0\b|\bUCT_EARNINGS_DAYS_SINCE\b")
+_MOVING_VOLUME_ANCHOR = re.compile(r"volume\s*(?:>=|==)\s*(?:highest|ta\.highest|bar\.ta\.highest)\s*\(\s*['\"]?"
+                                   r"(?:bar\.)?volume\b", re.I)
+#: ⭐⭐ (2026-12-11, gallery best-of-5: three of five AVWAP builds) a fallback for a LATEST-ONLY read decided early:
+#: JavaScript `if (!s.earn && ... && bar.index >= lb - 1)` (a bar count), a formula `na(sym('EV-FRL-D0')) && ...` (true on
+#: every bar before the latest report): the fallback drew for years, then the line restarted at the report
+_LATEST_ONLY_READ = re.compile(r"\bEV-FRL-D0\b|\bUCT_LATEST_EARNINGS_DAYS_SINCE\b")
+#: an `if` whose condition tests a state slot UNSET (`!s.x`, `== null`, `=== undefined`) and compares `bar.index` (a bar
+#: count: `bar.index >= lb - 1`, `bar.index === Math.min(...)`, `bar.index >= bar.count - lb`), never `bar.isLast`
+_JS_IF_COND = re.compile(r"\bif\s*\(((?:[^()]|\([^()]*\))*)\)")
+_JS_UNSET = re.compile(r"!\s*(?:bar\.)?(?:state|s)\.\w+|(?:state|s)\.\w+\s*(?:==|===)\s*(?:null|undefined)")
+_JS_BAR_COUNT = re.compile(r"\bbar\.index\s*(?:>=?|===?)")
+
+
+def _js_early_fallback(source: str) -> bool:
+    for m in _JS_IF_COND.finditer(source):
+        cond = m.group(1)
+        if _JS_UNSET.search(cond) and _JS_BAR_COUNT.search(cond) and "isLast" not in cond:
+            return True
+    return False
+
+
+def _tree_early_fallback(envelope: Any) -> bool:
+    """A formula patch gates a branch on the latest-only read being empty (`na(sym('EV-FRL-D0', x)) && ...`): true on
+    every bar before the latest report, so a fallback there fires long before the symbol is known to have none."""
+    def latest_na(n: Any) -> bool:
+        if not (isinstance(n, Mapping) and n.get("type") == "call" and n.get("name") == "na"):
+            return False
+        a = (n.get("args") or [None])[0]
+        return isinstance(a, Mapping) and a.get("type") == "sym" and _LATEST_ONLY_READ.search(str(a.get("value") or ""))
+
+    def walk(n: Any) -> bool:
+        if isinstance(n, list):
+            return any(walk(x) for x in n)
+        if not isinstance(n, Mapping):
+            return False
+        if n.get("type") == "op" and n.get("name") == "&&" and any(latest_na(a) for a in (n.get("args") or [])):
+            return True
+        return any(walk(v) for v in n.values() if isinstance(v, (list, Mapping)))
+    return walk((envelope or {}).get("ops") if isinstance(envelope, Mapping) else None)
+
+
+ANCHOR_LATEST_REPAIR = (
+    "An anchored line from the LATEST event is ONE line from that one anchor: read the latest-only read (EV-FRL-D0, "
+    "UCT_LATEST_EARNINGS_DAYS_SINCE), never the every-report one, so it never restarts at older reports; a fallback anchor "
+    "is the ONE largest-volume bar of the window, fixed once (never `volume >= highest(volume, N)`, which moves to every "
+    "new high), and the reply says when the fallback is used. Never draw the fallback as a placeholder on the bars "
+    "before the event arrives: those bars hold no value. For the latest-only read the fallback fires only when the "
+    "symbol has NO report at all, decided on the LAST bar (the read still empty there), never by a bar count.")
+
 FROM_HIGH_REPAIR = (
     "A distance from the N-bar high (or low) includes THIS bar unless the member said \"prior\" or \"before today\": "
     "read the window high on this bar (highest(high, N), never highest(high, N)[1]), so a bar that makes the high reads "
     "0 as the member asked.")
+#: ⭐ (2026-12-11, gallery blind grade b32a7a, coordinator ruling) an ANCHORED line from the latest event is ONE line
+#: from the newest event, never restarted at each older one (`ANCHOR_LATEST_REPAIR`); this repair names that
 LATEST_EVENT_REPAIR = (
-    "\"The last / most recent\" event is the NEWEST one: the anchor moves to each new event when it happens (set the "
-    "anchor and restart the sums on EVERY bar the event fires), never a flag that takes the first event on the chart "
-    "and stops. A read that counts from the latest event (days since the report) marks a new event on the bar it "
-    "returns to 0 or drops. When the symbol has no such event, draw nothing for it and say so.")
+    "\"The last / most recent\" event is the NEWEST one, never a flag that takes the FIRST event on the chart and "
+    "stops: anchor on the latest event's own read (EV-FRL-D0, UCT_LATEST_EARNINGS_DAYS_SINCE: its first known bar IS the "
+    "latest report), one line from there, the bars before it empty. When the symbol has no such event, draw nothing for "
+    "it (or the single stated fallback) and say so.")
 
 
 #: (slice relative_strength-007, lane_specific-007) A SETTING THE CODE NEVER READS: the reply said "SPY, changeable" over
@@ -145,6 +202,27 @@ class Lint:
     repair: str
 
 
+def _tree_moving_volume(envelope: Any) -> bool:
+    """A formula patch compares the bar's volume with its own window high (`volume >= highest(volume, N)`): an anchor
+    on it moves to every new volume high."""
+    def is_vol(n: Any) -> bool:
+        return isinstance(n, Mapping) and n.get("type") == "series" and n.get("name") == "volume"
+
+    def walk(n: Any) -> bool:
+        if isinstance(n, list):
+            return any(walk(x) for x in n)
+        if not isinstance(n, Mapping):
+            return False
+        args = n.get("args") or []
+        if n.get("type") == "op" and n.get("name") in (">=", "==") and len(args) == 2 and is_vol(args[0]):
+            h = args[1]
+            if (isinstance(h, Mapping) and h.get("type") == "call" and h.get("name") == "highest"
+                    and (h.get("args") or [None])[0] is not None and is_vol((h.get("args") or [None])[0])):
+                return True
+        return any(walk(v) for v in n.values() if isinstance(v, (list, Mapping)))
+    return walk((envelope or {}).get("ops") if isinstance(envelope, Mapping) else None)
+
+
 def _formula_lagged_window(envelope: Any) -> bool:
     """A formula patch reads a window high or low one bar back (`offset 1` over `highest`/`lowest`)."""
     found = False
@@ -195,6 +273,22 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
             if latched:
                 out.append(Lint("first-event-latch", "it anchors on the FIRST event and never moves to a newer one, "
                                                      "though the latest one was asked", LATEST_EVENT_REPAIR))
+        # (a latched anchor does not move: that build is the first-event latch's finding, never both)
+        if (_ANCHORED.search(said) and _LATEST.search(said) and not _EACH.search(said)
+                and not any(x.code == "first-event-latch" for x in out)):
+            text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
+            if (_EVERY_REPORT_READ.search(text) or _MOVING_VOLUME_ANCHOR.search(text)
+                    or (not isinstance(built, str) and _tree_moving_volume(built))):
+                out.append(Lint("anchor-moves", "its anchor moves to every event (or every new volume high), though one "
+                                                "line from the latest was asked", ANCHOR_LATEST_REPAIR))
+        if _ANCHORED.search(said) and _LATEST.search(said):
+            text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
+            early = (_js_early_fallback(built) if lane == "js" and isinstance(built, str)
+                     else _tree_early_fallback(built) if lane == "formula" else False)
+            if _LATEST_ONLY_READ.search(text) and early:
+                out.append(Lint("fallback-early", "its fallback anchor fires before the latest report is known (a bar count "
+                                                  "or the read still empty), so it draws for years and then restarts",
+                                ANCHOR_LATEST_REPAIR))
         inert = inert_settings(lane, built) if lane in ("js", "pine") else []
         if inert:
             out.append(Lint("inert-setting", "its setting" + ("s " if len(inert) > 1 else " ")

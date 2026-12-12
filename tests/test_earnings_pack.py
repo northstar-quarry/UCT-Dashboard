@@ -419,3 +419,35 @@ def test_the_report_night_board_is_for_admins_and_reads_a_day(client):
     assert c.get("/api/earningspack/tonight?day=2026-12-10").json()["day"] == "2026-12-10"
     assert c.get("/api/earningspack/tonight?day=soon").status_code == 400
     assert c.get("/api/earningspack/tonight").json()["reports"] == 0
+
+
+def test_a_record_older_than_its_filings_is_rebuilt_tonight(disk):
+    """New SEC figures for a company used to wait up to six days for its record's next rebuild."""
+    import time
+    from api.services import earnings_sec as es
+    _age("AAA", 1)
+    _age("BBB", 1)
+    _age("CCC", 0.2)
+    store.put(es._KIND, "AAA", {"2026-09-30": [1.0]}, 1e6, now=time.time() - 3600)        # after the record
+    store.put(es._KIND, "BBB", {"2026-09-30": [1.0]}, 1e6, now=time.time() - 3 * 86400)   # before it
+    store.put(es._KIND, "CCC", {"2026-09-30": [1.0]}, 1e6, now=time.time() - 60)
+    assert ep._due("AAA", TODAY) == 1.2
+    assert ep._due("BBB", TODAY) is None
+    assert ep._due("CCC", TODAY) is None                     # just built: not again at once
+
+
+def test_the_admin_rebuild_route_is_admin_only_and_keeps_a_failed_build_out(monkeypatch):
+    from fastapi.testclient import TestClient
+    from fastapi import FastAPI
+    from api.routers import earningspack_router as r
+    from api.middleware.auth_middleware import require_admin
+    app = FastAPI()
+    app.include_router(r.router)
+    calls = []
+    monkeypatch.setattr(ei, "refresh_earnings", lambda s: calls.append(s) or None)
+    c = TestClient(app)
+    assert c.post("/api/earningspack/rebuild/AAPL").status_code in (401, 403)
+    app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
+    body = c.post("/api/earningspack/rebuild/aapl").json()
+    assert body == {"ticker": "AAPL", "rebuilt": False, "retrieved_at": None} and calls == ["AAPL"]
+    assert c.post("/api/earningspack/rebuild/A$B").status_code == 400

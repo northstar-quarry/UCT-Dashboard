@@ -35,11 +35,11 @@
     },
     {
       "id": "M5",
-      "mutant": "paint the peak bar with a side colour, inviting a direction read",
+      "mutant": "fold at-the-ask premium into the bullish lean, painting nearly every bar green",
       "file": "api/routers/flow_alert_receipt.py",
-      "from": ".chart .b.pk i{background:#c9c6be}",
-      "to": ".chart .b.pk i{background:#74ead0}",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NO_SIDE_COLOUR"
+      "from": "        up = float(by.get(\"AA\") or 0.0)",
+      "to": "        up = float(by.get(\"AA\") or 0.0) + float(by.get(\"A\") or 0.0)",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k LEAN_NOTHING"
     },
     {
       "id": "M6",
@@ -50,27 +50,19 @@
       "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k PEAK_bar_is_labelled"
     },
     {
-      "id": "M7",
-      "mutant": "stack the ladder on the rounded percentages, so it can sum to 101",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "f\"<i style='width:{amt / sided * 100:.2f}%;\"",
-      "to": "f\"<i style='width:{amt / sided * 100:.0f}%;\"",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ONE_HUNDRED_percent"
-    },
-    {
       "id": "M8",
-      "mutant": "print Orders on the free page, which the tier split keeps off it",
+      "mutant": "quote a stale OI capture as though it were this session's open",
       "file": "api/routers/flow_alert_receipt.py",
-      "from": "    if orders:",
-      "to": "    if True:",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ORDERS_is_on_the_paid_band"
+      "from": "        if oi.get(\"stale\"):",
+      "to": "        if False:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k STALE_OI_SNAPSHOT"
     },
     {
       "id": "M9",
       "mutant": "hide the aggregate chart behind the paywall",
       "file": "api/routers/flow_alert_receipt.py",
-      "from": "    out[\"buckets\"] = _cond.bucket_premium(prints)",
-      "to": "    out[\"buckets\"] = _cond.bucket_premium(prints) if paid else []",
+      "from": "    out[\"buckets\"] = _cond.bucket_premium(rows)",
+      "to": "    out[\"buckets\"] = _cond.bucket_premium(rows) if paid else []",
       "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ABOVE_the_paywall"
     },
     {
@@ -98,12 +90,20 @@
       "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k single_bucket"
     },
     {
-      "id": "M13",
-      "mutant": "leave the rung words out of the legend, making colour the only cue",
+      "id": "M14",
+      "mutant": "drop the existence check, so an OI read AUTHORS an empty database and then trusts it",
       "file": "api/routers/flow_alert_receipt.py",
-      "from": "                      f\"{code} {_esc(_SIDE_WORD[code])} \"",
-      "to": "                      f\"{code} \"",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k legend_names_each_rung"
+      "from": "        if not os.path.exists(_oi.DB_PATH):",
+      "to": "        if False:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NEVER_RAISES"
+    },
+    {
+      "id": "M15",
+      "mutant": "bucket the pre-annotation prints, so the paid chart can never show a lean",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    out[\"buckets\"] = _cond.bucket_premium(rows)",
+      "to": "    out[\"buckets\"] = _cond.bucket_premium(prints)",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ANNOTATED_copy"
     }
   ]
 }
