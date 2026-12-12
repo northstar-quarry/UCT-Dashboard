@@ -1385,17 +1385,19 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if (problem is None and not verify_repaired and fallback is None and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
             verdict = verified(pine)
+            # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
+            found = list(verdict.findings) + door_self_verify.offered_parts(reply, message)
             # ⭐ (2026-12-11) a part the chart withholds is no rewrite's to fix in Pine: said, and handed on by the door
-            if verdict.findings and not all(door_self_verify.pine_cannot_draw([door_self_verify.finding_tag(f)])
-                                                for f in verdict.findings):
+            if found and not all(door_self_verify.pine_cannot_draw([door_self_verify.finding_tag(f)])
+                                 for f in found):
                 verify_repaired = True
                 fallback = (answer, reply, pine)
-                trace["script"]["verify_repaired"] = [f.code for f in verdict.findings]
+                trace["script"]["verify_repaired"] = [f.code for f in found]
                 messages = messages + [
                     {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
                                                        "input": answer or {}}]},
                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
-                                                  "content": door_self_verify.repair_note(verdict.facts, verdict.findings,
+                                                  "content": door_self_verify.repair_note(verdict.facts, found,
                                                                                           lane="script")}]},
                 ]
                 continue

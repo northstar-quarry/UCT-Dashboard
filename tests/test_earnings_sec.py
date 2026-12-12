@@ -191,6 +191,47 @@ def test_no_blank_unless_the_jump_is_unreadable(mid, lo, hi):
     assert qs[1]["revenue_actual"] == mid
 
 
+# ── sales repeated to the dollar, with no filing to settle it ──────────────
+def _rep(r1=6863e6, r2=6863e6, e1=1.9, e2=2.63):
+    return [{"label": "FY2026 Q3", "fiscal_year": 2026, "fiscal_quarter": 3, "revenue_actual": r1, "eps_actual": e1, "period_end": "2026-09-30"},
+            {"label": "FY2026 Q2", "fiscal_year": 2026, "fiscal_quarter": 2, "revenue_actual": r2, "eps_actual": e2, "period_end": "2026-06-30"}]
+
+
+def test_an_unsettled_repeat_blanks_the_later_quarter():
+    """USB, GEV, BHP and ~90 more (2026-12-11) were left out of the pack whole for one repeated quarter."""
+    qs = _rep()
+    es.repeats("NOFILE", qs)
+    assert qs[0]["revenue_actual"] is None and qs[0]["revenue_note"] == "feed_repeat"
+    assert qs[1]["revenue_actual"] == 6863e6 and "revenue_note" not in qs[1]
+
+
+def test_a_filing_that_agrees_with_the_later_quarter_blanks_the_earlier():
+    store.put(es._KIND, "AGREE", {"2026-09-30": [6863e6]}, 9e6)
+    qs = _rep()
+    es.repeats("AGREE", qs)
+    assert qs[0]["revenue_actual"] == 6863e6 and qs[1]["revenue_actual"] is None
+    assert qs[1]["revenue_note"] == "feed_repeat"
+
+
+@pytest.mark.parametrize("pair", [
+    _rep(199e6, 199e6, 2.42, 1.01),     # AGO: rounded to millions, different EPS: two real quarters
+    _rep(6863e6, 6864e6),               # not the same figure
+    _rep(0.5e6, 0.5e6, 0.1, 0.1),       # too small to judge
+])
+def test_no_blank_where_the_quarters_are_real(pair):
+    before = [q["revenue_actual"] for q in pair]
+    es.repeats("X", pair)
+    assert [q["revenue_actual"] for q in pair] == before
+
+
+def test_a_record_with_a_blanked_repeat_passes_the_packs_check():
+    from api.services import earnings_pack as ep
+    qs = _rep()
+    assert ep.defects({"quarters": qs})
+    es.repeats("NOFILE", qs)
+    assert ep.defects({"quarters": qs}) == []
+
+
 def test_a_filing_out_of_line_with_the_neighbours_changes_nothing():
     store.put(es._KIND, "X", {"2026-06-30": [40e6]}, 9e6)
     qs = _three(2.0578e9)
