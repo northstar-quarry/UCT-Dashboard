@@ -200,10 +200,24 @@ def test_CONTROL_a_yearly_reset_calculated_on_daily_bars_reaches_the_year():
     dc.check_running_memory(yearly(300), {"tf": "5"}, {"requests": {"calculationTimeframe": "D"}})
 
 
-def test_THE_CASE_a_year_to_date_total_on_a_minute_chart_is_a_scripts(conv, clean_env, model, lane):
-    client = model([emits(yearly(300)), js_writes()])
+def test_THE_CASE_a_years_high_beside_a_session_line_on_a_minute_chart_is_a_scripts(conv, clean_env, model, lane):
+    """The line of the chart's own session keeps the indicator off daily bars (`mend_period_totals`), and no formula on
+    5-minute bars remembers back to January: the script lane holds both."""
+    e = yearly(300)
+    tree = e["ops"][0]["outputs"][0]["tree"]
+    tree["args"][1]["args"][2] = {"type": "call", "name": "max", "args": [{"type": "series", "name": "self"}, CLOSE]}
+    e["ops"][0]["outputs"].append({"key": "s", "label": "Session start", "tree": {"type": "op", "name": "?:", "args": [
+        {"type": "series", "name": "sessionfirst"}, CLOSE, {"type": "num", "value": 0}]}})
+    client = model([emits(e), js_writes(), js_writes()])
+    r = ask(conv, "show how high price has been since January and where each day opened", chart={"sym": "SPY", "tf": "5"})
+    assert tools_called(client)[:2] == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert r["turn"] == "js" and "need:" not in (r["usage"]["routes"] or "")
+
+
+def test_CONTROL_a_years_total_alone_is_calculated_on_daily_bars_with_no_script(conv, clean_env, model, lane):
+    client = model([emits(yearly(300))])
     r = ask(conv, "show how far price has gone since January, adding close minus open", chart={"sym": "SPY", "tf": "5"})
-    assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert tools_called(client) == [dc.TOOL_NAME] and r["ok"] is True, (r.get("gate"), r.get("reason"))
 
 
 # ── an edit of the bench stays on the bench ──────────────────────────────────────────────────────────────────────────
