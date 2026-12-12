@@ -129,7 +129,10 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   `bar.past` of a name not set yet reads `null`; a name never set anywhere is an error).
   Booleans are stored as 1 / 0.
 - `bar.state`: one object kept from bar to bar, for running values: `bar.state.hi = Math.max(bar.state.hi ?? bar.high,
-  bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it.
+  bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it. A running value seeded from a helper that is
+  `null` during its warm-up (`bar.ta.atr(14)`, an average before it has its bars) is seeded on the first bar
+  that helper has a value (`if (bar.state.stop == null && atr != null) bar.state.stop = bar.close - 3 * atr`),
+  never on bar 0: a value seeded from `null` stays `null` (or `NaN`) for good.
 - `bar.data(id)`: a UCT data read on this bar, or `null` where UCT did not know it yet. The ids are the ones the
   request lists as served on this chart (a company's financials and earnings, another symbol's earnings reports as
   `'EV-FRA-D0@NVDA'`, UCT breadth and universe series, economic and FRED series) and, on the member's own chart, their

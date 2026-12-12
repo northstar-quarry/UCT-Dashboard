@@ -1,0 +1,22 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-11, after #4825 reached production: JPM and SOUN served UCT_LAST_EARNINGS_SESSION `none` because the CIK came from SEC's bulk file alone (one ticker per CIK) and the no-CIK copy was then held for a week. Each break must turn tests/test_pine_financial_filed_sessions.py red.",
+ "mutants": [
+  {
+   "id": "FC1",
+   "mutant": "the CIK comes from the bulk file alone (the production gap)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "    from api.services import edgar\n    return edgar.resolve_cik(sym)",
+   "to": "    from api.services import earnings_session_resolver\n    return earnings_session_resolver._cik_for(sym)",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FC2",
+   "mutant": "a copy that found no CIK is held for the week",
+   "file": "api/services/pine_financial_more.py",
+   "from": "    if isinstance(held, dict) and held.get(\"cik\") and now - float(held.get(\"fetchedAt\") or 0) < FILED_TTL_S:",
+   "to": "    if isinstance(held, dict) and now - float(held.get(\"fetchedAt\") or 0) < FILED_TTL_S:",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  }
+ ]
+}

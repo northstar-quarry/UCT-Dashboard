@@ -65,7 +65,7 @@ import { BREADTH_VENUE, BREADTH_SPELLINGS, BREADTH_COVERAGE_FROM, BREADTH_DATA_W
 import { EVENT_VENUE, EVENTS_KEY, EVENT_TICKER, eventReadOf, eventStaticRefusal, eventSpellingReason, eventLabel,
   eventTimeframeCode, placeEvents, markEventSeries, EARNINGS_WINDOW_FROM, EVENT_DATE_KEY } from './pineEvents.js'
 // ⭐⭐ T4 F1b — the chart's own financial figures (`request.financial`), as UCT data from company filings
-import { FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial, lagFinancialField,
+import { LATEST_ONLY_SERIES, FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial, lagFinancialField,
   reportLagField, deriveReportField, deriveDaysSince,
   markFinancialSeries, financialKeyOf } from './pineFinancial.js'
 
@@ -1695,7 +1695,10 @@ export function resolveFormulaSymbols(def, ctx = {}) {
  *  decided (and named) by `resolveOtherSymbols`; this only saves the request. */
 export function fetchableOtherSymbols(def) {
   // ⭐ P0 — a formula document reads our store's tickers: every one is fetched.
-  if (def && !isPineOriginDoc(def)) {
+  // ⭐⭐ (2026-12-10) a RUNTIME document (`meta.lane === 'runtime'`) is a Pine script too: its `meta.otherSymbols` is the
+  // host translation's spelling table, read below like a Pine host document's
+  const runtimeDoc = !!(def && def.meta && def.meta.lane === 'runtime')
+  if (def && !isPineOriginDoc(def) && !runtimeDoc) {
     const vouched = formulaDataReadsOf(def)
     if (!vouched.length) return formulaOtherSymbols(def)
     return [...new Set([...formulaOtherSymbols(def), ...fetchableOtherSymbols(vouchedDataDoc(def, vouched))])].sort()
@@ -2033,7 +2036,8 @@ export function financialDecision(ticker, ctx = {}) {
   const lagged = !read.lag ? derived : read.reportLag ? reportLagField(derived, read.lag)
     : lagFinancialField(derived, read.lag, read.lagMonths || 3)
   // ⭐⭐ E106 — the lag form reads the figure k quarters before the latest one, point in time (`lagFinancialField`)
-  const placed = placeFinancial(read.gaps, lagged, bars, tfCode)
+  // ⭐⭐ a latest-only read places the bars before its one point as KNOWN `na` (`placeFinancial`, `opts.latestOnly`)
+  const placed = placeFinancial(read.gaps, lagged, bars, tfCode, { latestOnly: read.series === LATEST_ONLY_SERIES })
   if (placed.why) return { code: R.FINANCIAL_ARGUMENT, reason: `${label} cannot be placed: ${placed.why}` }
   // ⭐⭐ E107 — the days since a report: each bar's own day less the report date carried there
   if (read.derive === 'daysSince') deriveDaysSince(placed.series)

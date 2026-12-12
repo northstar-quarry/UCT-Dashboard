@@ -1,6 +1,8 @@
 """The vendor check (2026-12-10): a stored intraday bar that is not Massive's is found at night and, when switched on, put
 right; dry by default. A real bars.db in a temp dir, a stubbed vendor; prices synthetic."""
 import json
+import threading
+import time
 from datetime import date, timedelta
 
 import pytest
@@ -491,7 +493,11 @@ def test_it_rests_between_tickers(sq, monkeypatch):
     damaged(sq, "AAA", "BBB")
     slept, clock = [], iter(range(100))
     monkeypatch.setattr(vc, "REST", 3.0)
-    monkeypatch.setattr(vc.time, "thread_time", lambda: next(clock))
+    # (2026-12-11) `vc.time` IS the global `time` module: a bare counter also advanced for every OTHER live thread
+    # that reads thread_time (bar_stream, memory_probe), and the master deploy gate saw [45, 45, ...]. The fake
+    # clock is this thread's; any other thread reads the real one.
+    me, real = threading.get_ident(), time.thread_time
+    monkeypatch.setattr(vc.time, "thread_time", lambda: next(clock) if threading.get_ident() == me else real())
     monkeypatch.setattr(vc.time, "sleep", slept.append)
     run()
     assert [x for x in slept if x] == [3.0, 3.0]
@@ -542,6 +548,35 @@ def test_the_charted_universe_first_then_the_longest_unchecked(sq, monkeypatch):
     st = vc._open(NIGHT)
     st["checked"]["on"] = {"CCC": NIGHT - 1, "AAA": NIGHT - 2}
     assert vc._order(st, NIGHT, ts(4, 0, D0)) == ["DDD", "CCC", "BBB", "AAA"]
+
+
+@pytest.mark.parametrize("names, want", [
+    ("", ["CCC", "DDD", "AAA", "BBB", "CRD-A"]),
+    ("bbb", ["BBB", "CCC", "DDD", "AAA", "CRD-A"]),
+    (" CRD.A,DDD  AAA ZZZ", ["DDD", "AAA", "CRD-A", "CCC", "BBB"]),       # (the charted one among them first; ZZZ is none of ours)
+])
+def test_the_named_ones_before_all_every_night(sq, monkeypatch, names, want):
+    for sym in ("AAA", "BBB", "CCC", "DDD", "CRD-A"):
+        put(sq, sym, DAY)
+    monkeypatch.setattr(bls, "_universe", lambda: ["CCC", "DDD"])
+    monkeypatch.setenv("BARS_VENDOR_CHECK_FIRST", names)
+    st = vc._open(NIGHT)
+    assert vc._order(st, NIGHT, ts(4, 0, D0)) == want
+    st["checked"]["on"] = {"AAA": NIGHT - 1, "DDD": NIGHT}
+    assert vc._order(st, NIGHT, ts(4, 0, D0)) == [s for s in {"": ["CCC", "BBB", "CRD-A", "AAA"], "bbb": [
+        "BBB", "CCC", "CRD-A", "AAA"]}.get(names, ["CRD-A", "AAA", "CCC", "BBB"])], "once a night"
+
+
+@pytest.mark.parametrize("names, said", [("AAA, CRD.A", None), ("", None), ("AAA, SPYY crd/a", "CRD/A, SPYY")])
+def test_a_name_that_is_none_of_ours_is_said(sq, monkeypatch, caplog, names, said):
+    for sym in ("AAA", "CRD-A"):
+        put(sq, sym, DAY)
+    monkeypatch.setenv("BARS_VENDOR_CHECK_FIRST", names)
+    st = vc._open(NIGHT)
+    st["checked"]["on"] = {"AAA": NIGHT}                           # (checked tonight already is one of ours all the same)
+    with caplog.at_level("WARNING"):
+        vc._order(st, NIGHT, ts(4, 0, D0))
+    assert [r.getMessage().split(": ")[-1] for r in caplog.records] == ([said] if said else [])
 
 
 def test_tonights_share(sq, monkeypatch):

@@ -1049,44 +1049,31 @@ export async function idbPutHistory(sym, tf, bars, { meta = null, returnRows = t
  *
  * Returns { written, skipped, aborted }.
  */
-// Count stored keys ending in `suffix` (e.g. '_D'). A cheap presence probe for the
-// pack self-heal: a stamped-but-empty store (an ingest that reported success on failed
-// shards, or IDB evicted under storage pressure while the tiny localStorage stamp
-// survived) reads far below the universe size, so the client re-ingests instead of
-// trusting the stamp and staying cold forever. Returns 0 if the database cannot open; a failed read rejects.
-//
-// ⛔ THE READ IS IN PIECES ON PURPOSE. One getAllKeys() over the 45-47k keys took 1.1-3.0 s, each of
-// the three packs ran one per load, and IndexedDB work queues behind it. A chart's idbGet then outlasted
-// StockChart's 600 ms first-paint wait, which abandons a full local cache for a server fetch. Each piece
-// is short and a macrotask runs between pieces, so a chart read gets through. The packs share one walk.
-const KEY_WALK_PIECE = 1000
-let _keyWalk = null
-
-async function _readAllKeys(db) {
-  const all = []
-  let after
-  for (;;) {
-    const range = after === undefined ? undefined : IDBKeyRange.lowerBound(after, true)
-    const piece = await new Promise((resolve, reject) => {
-      const req = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys(range, KEY_WALK_PIECE)
-      req.onsuccess = () => resolve(req.result || [])
-      req.onerror = () => reject(req.error)
-    })
-    for (const k of piece) all.push(k)
-    if (piece.length < KEY_WALK_PIECE) return all
-    after = piece[piece.length - 1]
-    await new Promise((r) => setTimeout(r, 0))
-  }
-}
-
-export async function idbCountKeys(suffix = '') {
+// ⭐ (2026-12-12, lead ruling) THE PACK PRESENCE PROBE ASKS FOR NAMED KEYS, NEVER WALKS THE STORE. It walked every key of the
+// store to count the ones ending in a presence suffix: on a profile holding the history lake that is 4.36 million keys, ~17,400
+// transactions and ~30 s of IndexedDB per page load (the chart-speed rig, 2026-12-11), with a 128-148 ms task to count them
+// and the garbage of a pan's worth of long frames. The question is only "is the pre-seed there": a sample of the keys the
+// pre-seed must hold (barsPackClient._packDataPresent) answers it in one readonly transaction.
+/** How many of `keys` the store holds: one readonly transaction, one `count(key)` each. 0 when the database cannot open;
+ *  rejects when the read fails ("could not read" is not "absent": the caller treats it as unverified). */
+export async function idbCountPresent(keys) {
+  const list = Array.isArray(keys) ? keys.filter((k) => typeof k === 'string' && k) : []
+  if (!list.length) return 0
   let db
   try { db = await _open() } catch { return 0 }
-  if (!_keyWalk) _keyWalk = _readAllKeys(db).finally(() => { _keyWalk = null })
-  // A failed walk REJECTS instead of counting 0. "Could not read" is not "empty": a 0 here told every
-  // pack sharing the walk to re-download the universe. _packDataPresent's catch reads it as unverified.
-  const keys = await _keyWalk
-  return suffix ? keys.filter((k) => String(k).endsWith(suffix)).length : keys.length
+  return new Promise((resolve, reject) => {
+    let tx
+    try { tx = db.transaction(STORE, 'readonly') } catch (e) { reject(e); return }
+    const store = tx.objectStore(STORE)
+    let n = 0
+    for (const k of list) {
+      const r = store.count(k)
+      r.onsuccess = () => { if (r.result > 0) n++ }
+    }
+    tx.oncomplete = () => resolve(n)
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
+  })
 }
 
 export async function idbImportPack(entries, { batchSize = 250, yieldBetween = false, replaceIfNewer = false } = {}) {
@@ -1154,6 +1141,9 @@ export function _keepLocalOverPack(cur, e, replaceIfNewer = false) {
 
 // How many newest bars the pack's nightly delta carries (api/services/barspack.py _DELTA_TAIL).
 const PACK_DELTA_BARS = 7
+// How many rows newer than the pack's last one a stored copy may hold before the rows read of it fall short of the pack's
+// first (`_importBatch`): the pack is built nightly, so a day or two, more over a build that failed.
+const PACK_NEWER_ROWS = 10
 /**
  * ⛔ (2026-12-10) Is the D / W / M copy `cur` one the pack's nightly delta can keep current, with none of the pack's bars
  * missing? Not when it ENDS BEFORE the delta starts (a member away more than a week): no delta ever joins it again, and
@@ -1167,7 +1157,8 @@ function _wholeThrough(cur, bars) {
   const last = bars[bars.length - 1].t
   let want = 0, have = 0
   for (const b of bars) if (b.t <= end) want++
-  for (let i = cur.bars.length - 1; i >= 0 && cur.bars[i].t >= bars[0].t; i--) if (cur.bars[i].t <= last) have++
+  // (`cur.bars?.length`: this runs inside an IndexedDB callback, where a throw drops the whole import)
+  for (let i = (cur.bars?.length ?? 0) - 1; i >= 0 && cur.bars[i].t >= bars[0].t; i--) if (cur.bars[i].t <= last) have++
   return have >= want
 }
 
@@ -1211,8 +1202,8 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           // last two can hold one row each. The rows used to be laid out in an array of `cur.n` slots, the search walked
           // past them into an empty one and threw inside this callback, which ABORTS THE IMPORT: the pack it was seeding
           // was dropped and fetched again on every page load.
-          // (a D / W / M copy: as many rows as the pack holds, `_wholeThrough`)
-          const rows = typeof bars[0].t === 'string' ? Math.max(RECENT_BARS, bars.length) : RECENT_BARS
+          // (a D / W / M copy: as many rows as the pack holds, `_wholeThrough`, and a few more for days newer than the pack's)
+          const rows = typeof bars[0].t === 'string' ? bars.length + PACK_NEWER_ROWS : RECENT_BARS
           const tail = []
           for (let k = cur.chunks.length - 1, held = 0; k >= 0 && held < rows; k--) { tail.unshift(cur.chunks[k]); held += cur.chunks[k].n }
           const parts = []

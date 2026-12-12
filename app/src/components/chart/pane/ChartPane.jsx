@@ -14,6 +14,7 @@ import { sendSeedFrom, agentOpenOpts } from '../builder/agentSeams'
 import isModalOpen from '../../../utils/modalOpen'
 import ChartMetaRow from './ChartMetaRow'
 import useRowLadder from './useRowLadder'
+import { rowFitSig } from './rowFitSig'
 import ChartIdentityRow from './ChartIdentityRow'
 // ⛔ (#2641, first-open bytes) The switch-speed instrument (lib/switchSpeed.js) is told a picked search result is TYPED
 // through its global, never imported: a static import here made the entry chunk 3 B heavier, and the Notebook's first
@@ -76,8 +77,8 @@ import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { publishTypedNext, typedNextFor } from '../neighborFrames'
-import { createTypedLocal, publishTypedLocal } from '../typedLocal'
-import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints } from '../../../data/barStore/prefetch'
+import { createTypedLocal, publishTypedLocal, TYPED_LOCAL_SETTLE_MS } from '../typedLocal'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
@@ -196,42 +197,8 @@ function rememberLadderClip(chartId, sig, clipped) {
   if (_ladderClips.size > LADDER_CLIPS_MAX) _ladderClips.delete(_ladderClips.keys().next().value)
 }
 
-// ⚡ (2026-11-27, review of #2873) THE PAGE'S LAYOUT GENERATION: what can change a row's width with its content the same.
-// A font that finished loading (document.fonts 'loadingdone'), and a style change of the page: an attribute on <html>
-// (the theme, `data-theme`) or a stylesheet added or changed in <head> (a density or font-size rule). Each starts a new
-// generation, so no fit measured before it is reused.
-let _fontGen = 0
-let _styleGen = 0
-try { globalThis.document?.fonts?.addEventListener?.('loadingdone', () => { _fontGen++ }) } catch { /* no font events */ }
-try {
-  const doc = globalThis.document
-  if (typeof globalThis.MutationObserver === 'function' && doc?.documentElement) {
-    const mo = new globalThis.MutationObserver(() => { _styleGen++ })
-    mo.observe(doc.documentElement, { attributes: true })
-    if (doc.head) mo.observe(doc.head, { childList: true, subtree: true, characterData: true })
-  }
-} catch { /* no observer: generation 0 */ }
-
-/** FNV-1a, 32 bits, base 36. */
-function _hash32(s) {
-  let h = 0x811c9dc5
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) }
-  return (h >>> 0).toString(36)
-}
-/** What can change a header row's width WITHOUT asking for a layout: its CONTENT (the row's markup: text, classes,
- *  inline styles, icons; serialised, not laid out) and the page's layout generation. ⚰️ It recorded sizes (text length,
- *  element count, class-name lengths) until the review of #2873: an equal-length change (NVDA -> MSFT, an equal-length
- *  class swap, another icon) reused a "fits" measured on other content and could leave the header clipped.
- *  ⭐ EVERY DIGIT READS AS 0 (delta review of #2873): the row holds live text (the day gain, the clock's seconds and its
- *  `data-beat`, one-row meta values) and ChartPane renders on every price tick; every live digit is tabular-nums, so a
- *  digit never changes a width, and a raw hash would force a layout per chart per tick. A sign, a separator or another
- *  length still changes the signature; the digits of a symbol or company label (not tabular) are covered by the raw
- *  `sym` and header label beside this in both signatures. */
-export function rowFitSig(el) {
-  if (!el) return '-'
-  const html = el.innerHTML.replace(/[0-9]/g, '0')
-  return `${_fontGen}.${_styleGen}:${html.length}:${_hash32(html)}`
-}
+// (2026-12-11) the row signature and the page's layout generation live in ./rowFitSig (one per DOM change of the row)
+export { rowFitSig }
 
 // S2 CP3 — this pane is the ORIGINAL Shift+F flag-ticker implementation; Watchlists.jsx,
 // ThemeTrackerPage.jsx and TickerPopup.jsx each say in their own comments "ChartPane.jsx
@@ -1324,6 +1291,8 @@ function ChartPane({
   const symRef = useRef(chartSym)
   symRef.current = chartSym
   const typedNextRef = useRef(null)   // { s, center, at }: the newest typed intent
+  const typedSettleRef = useRef(0)     // (review of #4769) the newest intent's settled name (handleTypedIntent)
+  useEffect(() => () => { clearTimeout(typedSettleRef.current) }, [])
   // ⭐⭐ (2026-11-27, owner: "close to 30MS for everything always") ...OR AT ONCE, when the warm's rows already COVER the
   // view (paintLog viewNeed, the switch's own rule). The double buffer's shadow takes the typed next symbol from here
   // (useDoubleBuffer retargets on publishTypedNext) and Enter flips to it in the key's task; waiting for the lake join
@@ -1341,6 +1310,8 @@ function ChartPane({
   if (!typedLocalRef.current) {
     typedLocalRef.current = createTypedLocal({
       deviceWarm: storeDeviceWarm, devicePaints: storeDevicePaints,
+      // (2026-12-11) ...or the copy the store holds is one the switch paints (a saved copy, an answer: prefetch.heldPaints)
+      heldPaints: storeHeldPaints,
       // the second and third names: the device client's BACKGROUND lane. Through prefetch.deviceWarm, which hydrates a
       // key the registry does not hold BEFORE the device read makes its entry (review of #3723, A: going to
       // persist.refreshDevice directly made an empty entry that hid a deep memory copy from Enter's decision)
@@ -1368,7 +1339,8 @@ function ChartPane({
     const tf = effectiveTf
     const ext = extOnRef.current
     const topU = String((Array.isArray(list) ? list : []).find((x) => x && String(x).toUpperCase() !== String(center || '').toUpperCase()) || '').toUpperCase()
-    if (topU) typedTextRef.current = { top: topU, at: Date.now() }
+    // (2026-12-11) ...and a text with no completions (`[]`: emptied) is the newest text too: nothing older is named after it
+    if (topU || (Array.isArray(list) && !list.length)) typedTextRef.current = { top: topU, at: Date.now() }
     typedLocalRef.current.report(list, {
       center, tf, showExtended: ext,
       covers: (s) => {
@@ -1377,6 +1349,7 @@ function ChartPane({
       },
       // the same chart symbol, and this is still the newest typed text's top name on either lane
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
+      standing: typedNextFor,
     })
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
@@ -1392,21 +1365,24 @@ function ChartPane({
     hostToldRef.current = { s: u, center: symRef.current, at: Date.now() }
     try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
   }, [])
-  const handleTypedIntent = useCallback((s) => {
+  // `meta.originGate` (2026-12-11, SymbolSearch): the text having held; the warm's origin asks wait for it (prefetch warmTypedSymbol)
+  const handleTypedIntent = useCallback((s, meta) => {
+    const originGate = meta && meta.originGate ? meta.originGate : null
     // (2026-11-28, plan 1.4) the same text told twice (the candidate pool's top one, then the search's own exact or unique
     // match) is ONE intent: the second call would replace the first's pending hidden-pane decision with a slower one
     const cur = typedNextRef.current
     const typedU = String(s || '').toUpperCase()
     if (typedU) typedTextRef.current = { top: typedU, at: Date.now() }
     // (review of #2979) ...on the same timeframe: a re-type after a timeframe change is a new key, warmed again
-    if (cur && cur.s === typedU && cur.tf === effectiveTf && cur.center === symRef.current && Date.now() - cur.at < TYPED_INTENT_SAME_MS) return
+    // (2026-12-11) ...for the same text: a text typed through and back carries a new origin gate
+    if (cur && cur.s === typedU && cur.tf === effectiveTf && cur.center === symRef.current && cur.gate === originGate && Date.now() - cur.at < TYPED_INTENT_SAME_MS) return
     // (review of #2934, B1) the typed key and its linked keys ask the rows this chart's view will draw (D/W/M: a cover page)
     let cover = 0
     // (date-flip item 3) at a member date a D/W/M view needs the rows back through the date (paintLog viewNeed with the
     // timeframe): the typed warm asks that depth, so the deep history is joining while the member still types
     try { cover = viewNeed(paintMemberRef.current, effectiveTf) } catch { cover = 0 }
     const warm = BARSTORE
-      ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current })
+      ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current, originGate })
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
     tellHost(s)
     if (!BARSTORE) return
@@ -1415,10 +1391,10 @@ function ChartPane({
     // shows it at once instead of holding on that prepare (prefetch prepareTypedDaily: one per symbol, the newest name
     // aborts the older one's; a text no authority calls a ticker asks nothing)
     if (effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M') {
-      try { Promise.resolve(storePrepareTypedDaily(s, effectiveTf, { cover })).catch(() => {}) } catch { /* a warm never breaks search */ }
+      try { Promise.resolve(storePrepareTypedDaily(s, effectiveTf, { cover, originGate })).catch(() => {}) } catch { /* a warm never breaks search */ }
     }
     const center = symRef.current
-    const mine = { s: typedU, tf: effectiveTf, center, at: Date.now() }
+    const mine = { s: typedU, tf: effectiveTf, center, at: Date.now(), gate: originGate }
     typedNextRef.current = mine
     // no newer text (on this lane or the device lane: typedTextRef); same chart symbol
     const live = () => typedNextRef.current === mine && symRef.current === center && typedTextRef.current?.top === typedU
@@ -1430,8 +1406,32 @@ function ChartPane({
       } catch { return false }
     }
     const dateTf = effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M'
+    // ⭐ (2026-12-11, the typed-ticker render probe on four linked charts: 31 of 198 typed Enters found the hidden layers on
+    // another row, all over 60 ms; 22 a ticker whose chart held a copy SAVED this session, so the warm below had not settled
+    // by Enter and nothing was named) NAMED AT ONCE WHEN WHAT THE STORE HOLDS PAINTS: an intraday copy the switch paints
+    // as it is (prefetch.heldPaints: a saved copy, an answer, a device copy; never one the flip's own rules hold back) and
+    // covering the view. The warm's later name is the same name (the layer holds it: no restart).
+    // ...and WHAT IS TYPED NOW: a name standing for another text is taken back, whatever lane gave it.
+    // ⛔ (review of #4769) BOTH ONCE THE TEXT HELD (TYPED_LOCAL_SETTLE_MS, the device lane's own gate): a name is the hidden
+    // layers' re-target (a chart draw each, eight on an eight-chart board), and a withdrawal sends them back to the list's
+    // row; at a typist's pace every prefix's top would be named and taken back between the keys. The newest text only.
+    clearTimeout(typedSettleRef.current)
+    typedSettleRef.current = setTimeout(() => {
+      typedSettleRef.current = 0
+      if (!live()) return
+      let early = false
+      if (!dateTf) {
+        try { early = !_typedViewWindow(paintMemberRef.current, effectiveTf) && covers() && storeHeldPaints(s, effectiveTf, { showExtended: extOnRef.current }) === true } catch { early = false }
+      }
+      let was = null
+      try { was = typedNextFor(center) } catch { was = null }
+      if (early) publishTypedNext(center, s)
+      else if (was && was !== typedU) publishTypedNext(center, null)
+    }, TYPED_LOCAL_SETTLE_MS)
     Promise.resolve(warm).then((r) => {
       if (!live()) return
+      // (2026-12-11) 'held': the text moved on before it held; the next text's own lanes name what stands
+      if (r === 'held') return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
       if (r && covers()) { publishTypedNext(center, s); return }
       // ⛔ (review of #3093) D/W/M: THE LAKE CARRIES INTRADAY ONLY, so its join resolves at once there. The deep sealed
@@ -1455,11 +1455,13 @@ function ChartPane({
   // (publishTypedNext), so Enter on the ticker the member stops on flips to a frame already drawn. The pool goes FIRST:
   // its entry for the top candidate keeps that fetch alive when the typed slot moves on to the next text.
   const lastTopRef = useRef(null)
+  const lastTopGateRef = useRef(null)
   // what this member's charts show counts toward their typed ranking too (lib/typedHistory, a quarter of a typed open)
   useEffect(() => { if (chartSym) { try { noteOpened(chartSym, { weight: SHOWN_WEIGHT }) } catch { /* */ } } }, [chartSym])
   // (review of #3719, F3) the names are withdrawn for the centre they were PUBLISHED under: a result picked in the search
   // changes the chart's symbol before the close is handled, and the old centre's pair would stand for TYPED_NEXT_MS
   const withdrawTyped = useCallback(() => {
+    clearTimeout(typedSettleRef.current); typedSettleRef.current = 0
     const centers = [typedNextRef.current?.center, symRef.current].filter((c, i, a) => c && a.indexOf(c) === i)
     typedNextRef.current = null
     lastTopRef.current = null
@@ -1481,12 +1483,16 @@ function ChartPane({
       return
     }
     const syms = Array.isArray(list) ? list.filter(Boolean) : []
+    // (2026-12-11) the text was emptied, or no ticker starts with it (the search tells `[]`): the names it gave are taken back
+    if (!syms.length) { withdrawTyped(); return }
     // (after #2947: charts at any date) at a date, an intraday chart reads the window ending there: the pool warms THAT key
     let viewWindow = null
     try { viewWindow = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { viewWindow = null }
     try { storeWarmTypedCandidates(syms, effectiveTf, { viewWindow, showExtended: extOnRef.current }) } catch { /* a warm never breaks search */ }
     const top = syms[0] ? String(syms[0]).toUpperCase() : null
-    if (top && top !== lastTopRef.current) { lastTopRef.current = top; handleTypedIntent(top) }
+    // (2026-12-11) the top one's origin asks wait for the text to hold (`opts.originGate`, SymbolSearch)
+    const gate = opts && opts.originGate ? opts.originGate : null
+    if (top && (top !== lastTopRef.current || gate !== lastTopGateRef.current)) { lastTopRef.current = top; lastTopGateRef.current = gate; handleTypedIntent(top, { originGate: gate }) }
   }, [effectiveTf, handleTypedIntent, withdrawTyped])
   useEffect(() => { lastTopRef.current = null }, [chartSym, effectiveTf])
 

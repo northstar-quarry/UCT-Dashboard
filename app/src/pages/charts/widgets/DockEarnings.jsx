@@ -36,7 +36,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
-  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel,
+  barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
+  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord,
 } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -88,7 +89,56 @@ function Move({ cell, at }) {
   )
 }
 
-function Row({ row, open, onToggle, sym, annual }) {
+// ── the column chooser ──────────────────────────────────────────────────────
+const COLUMNS_KEY = 'uct.earnings.columns'
+
+function readColumns() {
+  try { return JSON.parse(localStorage.getItem(COLUMNS_KEY) || '[]') } catch { return [] }
+}
+
+/** "Columns": a checklist of the optional columns. Kept on this device, for every symbol. */
+function ColumnsMenu({ chosen, onChange }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [open])
+  const on = new Set(chosen.map(c => c.key))
+  return (
+    // Escape is the menu's own key (focus is on its button or a box), not a page-wide listener.
+    <span className={styles.etCols} ref={box}
+      onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }}>
+      <button type="button" className={styles.etExportBtn} aria-expanded={open} aria-haspopup="true"
+        onClick={() => setOpen(o => !o)}>
+        {chosen.length ? `Columns (${chosen.length})` : 'Columns'}
+      </button>
+      {open && (
+        <div className={styles.etColsList} role="group" aria-label="Optional columns">
+          {EXTRA_COLUMNS.map(c => (
+            <label key={c.key} className={styles.etColsItem} title={c.title}>
+              <input type="checkbox" checked={on.has(c.key)}
+                onChange={() => onChange(on.has(c.key) ? [...on].filter(k => k !== c.key) : [...on, c.key])} />
+              {c.name}
+            </label>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+function Extra({ cell }) {
+  return (
+    <span className={`${styles.etGrowth} ${styles.etMove} ${cell ? TONE[cell.tone] || '' : styles.etEmpty}`}>
+      {cell ? cell.text : '—'}
+    </span>
+  )
+}
+
+function Row({ row, open, onToggle, sym, annual, onGoToDate, extras = [] }) {
   const expandable = row.expandable
   return (
     <>
@@ -112,7 +162,9 @@ function Row({ row, open, onToggle, sym, annual }) {
           <span className={styles.etPeriodFull}>{row.label}</span>
           <span className={styles.etPeriodShort}>{shortLabel(row.label)}</span>
           {row.estimate && <span className={styles.etEst}>EST</span>}
-          {row.reportedOn && <span className={styles.etOn}>{row.reportedOn}</span>}
+          {row.preliminary && <span className={styles.etNew}
+            title="From the newswire, moments after the release. The verified figures replace it as they arrive.">NEW</span>}
+          {row.reportedOn && !row.preliminary && <span className={styles.etOn}>{row.reportedOn}</span>}
         </span>
         <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>{row.eps}</span>
         <Growth cell={row.epsGrowth} projected={row.projectedGrowth} />
@@ -123,14 +175,15 @@ function Row({ row, open, onToggle, sym, annual }) {
           <Move cell={row.salesSurprise} at={styles.etWide} />
           <Move cell={row.reaction} at={styles.etMid} />
         </>)}
+        {extras.map(c => <Extra key={c.key} cell={c.cell(row)} />)}
       </div>
-      {open && <Detail q={row.source} ccy={row.ccy} sym={sym} />}
+      {open && <Detail q={row.source} ccy={row.ccy} sym={sym} onGoToDate={annual ? null : onGoToDate} />}
     </>
   )
 }
 
 // ── row expansion ───────────────────────────────────────────────────────────
-function Detail({ q, ccy, sym }) {
+function Detail({ q, ccy, sym, onGoToDate }) {
   const model = useMemo(() => expansionModel(q, ccy), [q, ccy])
   // Filings are fetched only when a row is actually opened, so the vast majority
   // of Earnings views cost nothing extra.
@@ -141,6 +194,9 @@ function Detail({ q, ccy, sym }) {
   const filings = (docs?.filings || []).filter(f => f.direct !== false)
   const release = filings.find(f => (f.form || '').startsWith('8-K'))
   const others = filings.filter(f => f !== release)
+  // This quarter's own results release, found by its report date (earnings_press.py).
+  const own = typeof q?.press_release_url === 'string' && q.press_release_url.startsWith('https://www.sec.gov/')
+    ? q.press_release_url : null
 
   return (
     <div className={styles.etDetail}>
@@ -194,9 +250,20 @@ function Detail({ q, ccy, sym }) {
 
       {model.notes.map((n, i) => <p key={i} className={styles.etNote}>{n}</p>)}
 
+      {onGoToDate && q?.reported === true && reportViewEnd(q.report_date) != null && (
+        <button type="button" className={`${styles.etPrimaryDoc} ${styles.etGoChart}`}
+          onClick={() => onGoToDate(reportViewEnd(q.report_date))}>
+          Show this report on the chart
+        </button>
+      )}
+      {own && (
+        <a className={styles.etPrimaryDoc} href={own} target="_blank" rel="noreferrer">
+          Open this quarter&apos;s press release →
+        </a>
+      )}
       {filings.length > 0 && (
         <>
-          {release && (
+          {release && !own && (
             <a className={styles.etPrimaryDoc} href={release.url} target="_blank" rel="noreferrer">
               Open earnings report →
             </a>
@@ -281,12 +348,18 @@ function Quality({ facts }) {
 }
 
 // ── panel ───────────────────────────────────────────────────────────────────
-export default function DockEarnings({ sym }) {
+export default function DockEarnings({ sym, onGoToDate = null }) {
   const [mode, setMode] = useState('quarterly')
   const [growth, setGrowth] = useState('yoy')
   const [limit, setLimit] = useState(DEFAULT_LIMIT)
   const [openKey, setOpenKey] = useState(null)
   const [methodOpen, setMethodOpen] = useState(false)
+  const [copied, setCopied] = useState(null)
+  const [columnKeys, setColumnKeys] = useState(readColumns)
+  const pickColumns = useCallback((keys) => {
+    setColumnKeys(keys)
+    try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(keys)) } catch { /* a full or blocked store keeps the choice for this view */ }
+  }, [])
   const bodyRef = useRef(null)
   const moreRef = useRef(null)
 
@@ -298,18 +371,41 @@ export default function DockEarnings({ sym }) {
   // no handler to hang the reset on — the legitimate effect case.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOpenKey(null); setLimit(DEFAULT_LIMIT); setMethodOpen(false)
+    setOpenKey(null); setLimit(DEFAULT_LIMIT); setMethodOpen(false); setCopied(null)
   }, [sym])
+
+  // Every period on record, not only the rows on screen.
+  const copyTable = useCallback(() => {
+    const { tsv } = tableExport(intel, mode, growth)
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(tsv))
+      .then(() => setCopied('ok'), () => setCopied('fail'))
+  }, [intel, mode, growth])
+  const downloadCsv = useCallback(() => {
+    const { csv } = tableExport(intel, mode, growth)
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${sym}-earnings-${mode}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }, [intel, mode, growth, sym])
 
   const selectMode = useCallback((key) => {
     setMode(key)
+    setCopied(null)
     setOpenKey(null)
     setLimit(DEFAULT_LIMIT)
   }, [])
 
   const annual = mode === 'annual'
+  const extras = useMemo(() => (annual ? [] : chosenColumns(columnKeys)), [annual, columnKeys])
+  const extraGrid = extraTracks(extras)
   const rows = useMemo(() => buildRows(intel, mode, limit, growth), [intel, mode, limit, growth])
   const facts = useMemo(() => headline(intel), [intel])
+  const halfNote = useMemo(() => halfYearNote(intel), [intel])
   const bars = useMemo(() => [barsModel(intel, 'eps'), barsModel(intel, 'sales')], [intel])
   // Every fact in Earnings Quality is derived from QUARTERS — an acceleration
   // run, a beat rate, a margin against the year-ago quarter. Rendering
@@ -361,7 +457,7 @@ export default function DockEarnings({ sym }) {
     : 'Change against the same fiscal period one year earlier.'
   const row = r => r.kind === 'section'
     ? <SectionHead key={r.key} row={r} />
-    : <Row key={r.key} row={r} sym={sym} annual={annual}
+    : <Row key={r.key} row={r} sym={sym} annual={annual} onGoToDate={onGoToDate} extras={extras}
         open={openKey === r.key}
         onToggle={() => setOpenKey(openKey === r.key ? null : r.key)} />
 
@@ -385,11 +481,23 @@ export default function DockEarnings({ sym }) {
           <ChoiceMenu value={growth} options={GROWTHS} onChange={setGrowth} ariaLabel="Growth"
             btnClassName={styles.etPick} />
         )}
+        {intel && rows.length > 0 && (
+          <span className={styles.etExport}>
+            {!annual && <ColumnsMenu chosen={extras} onChange={pickColumns} />}
+            <button type="button" className={styles.etExportBtn} onClick={copyTable}
+              title="Copy every period as a table, to paste into a spreadsheet or a note.">
+              {copied === 'ok' ? 'Copied' : copied === 'fail' ? 'Copy failed' : 'Copy'}
+            </button>
+            <button type="button" className={styles.etExportBtn} onClick={downloadCsv}
+              title="Download every period as a CSV file, with plain numbers.">CSV</button>
+          </span>
+        )}
       </div>
 
-      <div className={`${styles.etTable}${annual ? ' ' + styles.etAnnual : ''}`}>
+      <div className={`${styles.etTable}${annual ? ' ' + styles.etAnnual : ''}${extras.length ? ' ' + styles.etHasExtra : ''}`}
+        style={extras.length ? { '--et-extra': extraGrid.tracks, '--et-extra-w': `${extraGrid.px}px`, '--et-extra-n': extraGrid.n } : undefined}>
         <div className={styles.etHead}>
-          <span>{annual ? 'Year' : 'Quarter'}</span>
+          <span>{annual ? 'Year' : periodWord(intel)}</span>
           <span className={styles.etHeadR}>EPS</span>
           <span className={styles.etHeadR} title={growthTitle}>{growthLabel}</span>
           <span className={styles.etHeadR}>Sales</span>
@@ -399,6 +507,7 @@ export default function DockEarnings({ sym }) {
             <span className={`${styles.etHeadR} ${styles.etWide}`} title="How far sales came in above or below the consensus.">Sales surp.</span>
             <span className={`${styles.etHeadR} ${styles.etMid}`} title="The stock's move, close to close, in the session that reacted to the report.">Reaction</span>
           </>}
+          {extras.map(c => <span key={c.key} className={styles.etHeadR} title={c.title}>{c.label}</span>)}
         </div>
 
         <div className={styles.etBody} ref={bodyRef}>
@@ -422,6 +531,13 @@ export default function DockEarnings({ sym }) {
           ) : (
             <>
               {rows.filter(r => r.kind === 'row' && !r.estimate).map(row)}
+
+              {!annual && halfNote && (
+                <p className={styles.etHalfNote}>
+                  {halfNote.text}
+                  {halfNote.url && <> <a href={halfNote.url} target="_blank" rel="noopener noreferrer">Read the release</a></>}
+                </p>
+              )}
 
               {(hidden > 0 || expanded) && (
                 <button type="button" className={styles.etMore} ref={moreRef}
@@ -455,6 +571,18 @@ export default function DockEarnings({ sym }) {
                         ? 'Available — surprise calculated where the accounting basis matches'
                         : 'Not available for this security, so no surprise is shown'}
                     </span>
+                    {meta.eps_checked > 0 && <>
+                      <span className={styles.finProvK}>Releases</span>
+                      <span className={styles.finProvV}>
+                        {`EPS matches the company's own press release in ${meta.eps_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
+                    {meta.sales_checked > 0 && <>
+                      <span className={styles.finProvK}>Checked</span>
+                      <span className={styles.finProvV}>
+                        {`Sales match the company's SEC filings in ${meta.sales_checked} of the last ${Math.min(intel.quarters.length, 12)} quarters`}
+                      </span>
+                    </>}
                     <span className={styles.finProvK}>Fiscal calendar</span>
                     <span className={styles.finProvV}>
                       {cal.known
@@ -469,6 +597,15 @@ export default function DockEarnings({ sym }) {
                     Growth of 100% or more is shown in gold and 25% or more in bright green. That
                     describes growth only (a small base can produce it), so it is not a quality rating.
                     A green bar beside a quarter means EPS growth has sped up two quarters in a row.
+                  </p>
+                  <p className={styles.finMethodP}>
+                    How the figures are checked: every night each company's sales and GAAP EPS are
+                    compared with what it filed with the SEC, and each report with its own press
+                    release. A figure the data feed rounded, or a GAAP EPS a few cents off the filing,
+                    shows the filed figure. Sales the feed repeated from a neighbouring quarter, or
+                    placed in the wrong units, are left blank, never shown wrong. A figure that
+                    changes after it was first shown says what it was. Companies that report twice a
+                    year are shown in halves (H1, H2), not quarters.
                   </p>
                 </div>
               )}

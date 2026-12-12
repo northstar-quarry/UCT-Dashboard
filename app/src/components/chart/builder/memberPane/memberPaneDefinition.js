@@ -2417,7 +2417,8 @@ const RUNTIME_COLOUR_KEY = (k) => `rtcolour${k + 1}`
 function runtimeReadPaints(source, t, allPaints) {
   const version = t && t.version
   if (!(Number.isInteger(version) && version >= 4)) return null
-  const picked = allPaints.filter((p) => p && p.kind === 'barcolor' && p.withheld
+  // ⭐ BG-STATE — a `bgcolor` too (the translator marks only one with no `transp` / v4 default: `pine.js`, DIV-4)
+  const picked = allPaints.filter((p) => p && (p.kind === 'barcolor' || p.kind === 'bgcolor') && p.withheld
     && p.withheld.code === 'paint:colour' && p[PAINT_RUNTIME_COLOUR] && Number.isInteger(p.line))
   if (!picked.length) return null
   // the runtime pane's own per-script gates, first (the kill list, the starter allowlist)
@@ -2510,7 +2511,14 @@ function runtimeCandlePresentation(kind, version, ro, overlay, { displayRead = f
  *  @param {{showLast?, display?, forceOverlay?, colour: (param) => ({value}|{absent}|{refused})}} facts */
 function candleRule(kind, version, facts, overlay, couldNot) {
   const why = (w) => ({ ok: false, why: w })
-  if (!(Number.isInteger(version) && version >= 5)) {
+  // ⭐ (2026-12-11) v4 is captured: `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (docs/pine/evidence/2026-12-11-
+  // capture-gated-top5/EVIDENCE.md, item 4). A v4 candle / bar carries the colours it writes as written, through the v4
+  // palette (`pinePalette.js`: `color.blue` #2196F3, `color.red` #FF5252), opaque (no default transparency in the
+  // vendor's own state), and a per-bar colour is one colorer column over that palette. Below v4 `plotcandle` /
+  // `plotbar` do not exist. ⭐ A colour a v4 call does not write arrives here already as the captured default (body /
+  // bar #2962FF, wick #737375, border #000000: `pine.js::V4_CANDLE_DEFAULT_COLOURS`, written by both lanes' facts),
+  // so the refusal below is reached only by a v5 / v6 call, whose defaults are not captured.
+  if (!(Number.isInteger(version) && version >= 4)) {
     return why(`the colour rules of a v${version ?? '1'} candle have no capture here`)
   }
   if (facts.showLast === true) return why('its `show_last` limits the candle to the last bars, which this pane does not apply')
@@ -2974,10 +2982,19 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // ⭐ RS RATING L5 — this chart's OWN symbol at a weekly / monthly merge is supplied to the
   // run (`runtime/requestSupply.js`). Another symbol is not: a document drawn bar by bar carries
   // no spelling table for the chart to fetch it by, so it keeps this decline, named.
+  // ⭐⭐ (2026-12-10) ANOTHER SYMBOL IS HANDED TO THE RUN WHEN THE HOST TRANSLATION RECORDED ITS SPELLING: the runtime
+  // document carries that spelling table as `meta.otherSymbols` (below), the chart fetches by it
+  // (`otherSymbols.js::fetchableOtherSymbols`), and the supply decides each read by the host bind's rules per chart
+  // (`requestSupply.js::decideOther`: served, still loading, or refused by name). A ticker whose spelling the
+  // translation did not record keeps this decline, named.
   if (probe.requests > 0) {
+    const spelled = new Set(((t && t.otherSymbols) || [])
+      .filter((o) => o && typeof o.ticker === 'string' && Array.isArray(o.spellings) && o.spellings.length)
+      .map((o) => o.ticker.trim().toUpperCase()))
     const why = requestTargetsUnservable(probe.requestTargets, probe.requests)
-      || ((probe.requestTargets || []).some((t) => t && t.ticker)
-        ? 'it reads another symbol, which a script drawn bar by bar on its own pane is not handed yet' : null)
+      || ((probe.requestTargets || []).some((r) => r && r.ticker && !spelled.has(String(r.ticker).trim().toUpperCase()))
+        ? 'it reads another symbol whose spelling the translation did not record, so the chart has nothing to fetch it by'
+        : null)
     if (why) {
       return decline('runtime:request', `${probe.requests} \`request.security\` ${probe.requests === 1 ? 'reads' : 'read'} `
         + `another symbol or timeframe: ${why}, so it is not drawn bar by bar`)
@@ -3564,6 +3581,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   definition.meta = {
     ...(definition.meta || {}),
     lane: 'runtime',
+    // ⭐⭐ (2026-12-10) the spelling table of every other symbol the run reads (the host translation's own), so the chart
+    // fetches its bars for the run's supply (`otherSymbols.js::fetchableOtherSymbols`)
+    ...(Array.isArray(t && t.otherSymbols) && t.otherSymbols.length ? { otherSymbols: t.otherSymbols } : {}),
     // ⭐⭐ THE HOST'S OBJECT PROGRAM RIDES HERE WITH THE FACTS ITS TREES ARE EVALUATED UNDER
     // (`pineTreeStamps`): without them its `var` recurrences ran as 250-bar windows and drew
     // trades on the wrong bars. Only when the program rides (`drawsObjects`): a runtime

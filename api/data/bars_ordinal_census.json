@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 61,
+    "positional_count": 63,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -60,8 +60,10 @@
       "api/services/screener/rs_history.py",
       "api/services/screener/snapshot_builder.py",
       "api/services/screener/sparks.py",
+      "api/services/settle_share.py",
       "api/services/setup_tags.py",
       "api/services/single_stock_etfs.py",
+      "api/services/spike_share.py",
       "api/services/theme_engine/comovement.py",
       "api/services/theme_index.py",
       "api/services/uct_agent/marketdata/analyst_ratings_read.py",
@@ -266,6 +268,9 @@
           "function": "get_bars"
         },
         {
+          "function": "get_bars"
+        },
+        {
           "function": "get_bars_since"
         },
         {
@@ -407,6 +412,9 @@
         },
         {
           "function": "get_bars_before"
+        },
+        {
+          "function": "get_bars_before"
         }
       ],
       "evidence": {
@@ -417,6 +425,9 @@
     "api/services/ffseed_onemin.py": {
       "classification": "positional",
       "calls": [
+        {
+          "function": "get_bars_before"
+        },
         {
           "function": "get_bars_before"
         },
@@ -777,6 +788,18 @@
         "index": 4
       }
     },
+    "api/services/settle_share.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars_since"
+        }
+      ],
+      "evidence": {
+        "pattern": "for-unpack",
+        "size": 5
+      }
+    },
     "api/services/setup_tags.py": {
       "classification": "positional",
       "calls": [
@@ -794,6 +817,18 @@
       "calls": [
         {
           "function": "get_bars"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 0
+      }
+    },
+    "api/services/spike_share.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars_since"
         }
       ],
       "evidence": {

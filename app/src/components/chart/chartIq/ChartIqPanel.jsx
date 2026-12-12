@@ -7,6 +7,7 @@
 // "Was this read right? Yes · Partly · No" row, and one line "Education only, not advice." Nothing else: the style picker,
 // trade plan, lenses, thesis, card table, watches, base checklist, engine switch and market lines are gone (BUILD-PLAN §4).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { mutate } from 'swr'
 import { AREAS, STYLE, SENS_DEFAULT, SENS_LEVELS, conceptKinds, levelOf, offKinds, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
@@ -15,6 +16,7 @@ import ChartIqFactsRow, { factItems } from './ChartIqFactsRow'
 import ChartIqTonight from './ChartIqTonight'
 import ChoiceMenu from '../ChoiceMenu'
 import css from './ChartIqSwitches.module.css'
+import Switch from '../../ui/Switch'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
 import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
 import { modalLayerOpen } from '../../../lib/topLayer'
@@ -23,7 +25,7 @@ import { modalLayerOpen } from '../../../lib/topLayer'
 export const VOTES = [['useful', 'Yes'], ['partly', 'Partly'], ['noise', 'No']]
 
 const gold = 'var(--ut-gold, #c9a84c)'
-const sub = { color: 'var(--text-muted, #8b949e)', fontSize: 11 }
+const sub = { color: '#93939a', fontSize: 11 }
 const srOnly = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0,0,0,0)', whiteSpace: 'nowrap', border: 0 }
 
 function useTouchTier() {
@@ -182,7 +184,7 @@ export const KEY = [
   "Market chip: the latest follow-through day and the Nasdaq 100 distribution-day count from the Breadth Monitor (hover: both indexes). A chip whose source is older than the chart says '(as of' its date.",
 ]
 
-const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }
+const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'rgba(17,18,20,0.88)' }
 
 /** The words on an area's level (Fine-tune): Off, then 1 (only the strongest marks) to 5 (everything the engine finds). */
 export const LEVEL_WORDS = ['Off', ...Array.from({ length: SENS_LEVELS }, (_, i) => String(i + 1))]
@@ -302,13 +304,13 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
         {AREAS.map((a) => {
           const on = levelOf(layers, a.id) > 0
           return (
-            <button key={a.id} type="button" role="switch" aria-checked={on} data-testid="chart-iq-area-switch" data-area={a.id}
+            <Switch key={a.id} knob={false} checked={on} aria-label={a.label} data-testid="chart-iq-area-switch" data-area={a.id}
               className={`${css.row} ${css.toggleRow}${on ? '' : ' ' + css.rowOff}${sheet ? ' ' + css.tall : ''}`}
               onClick={() => pick(a.id, on ? 0 : (cur || SENS_DEFAULT))}>
               <SoftSquare on={on} />
               <span className={css.rowName}>{a.label}</span>
               <AreaGlyph id={a.id} />
-            </button>
+            </Switch>
           )
         })}
       </div>
@@ -347,12 +349,16 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
     </>
   )
   if (sheet) {
-    return (
+    // portalled to <body>: inside the strip its z-index (the modal rung, 1000) was capped by the strip's own stacking
+    // context, and the phone's floating controls (the hub at 360, Report at 500) sat over Tonight, feedback and Done
+    // (live 12/11). React events still bubble to the strip, so its pointer guard keeps the chart from panning.
+    const el = (
       <div role="dialog" aria-label="Chart IQ switches" data-testid="chart-iq-switches" data-sheet=""
         onPointerDown={(e) => e.stopPropagation()} className={`${css.panel} ${css.sheet}`}>
         {body}
       </div>
     )
+    return typeof document !== 'undefined' && document.body ? createPortal(el, document.body) : el
   }
   return (
     <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches" className={`${css.panel} ${css.pop}${alignRight ? ' ' + css.popRight : ''}`}
@@ -388,6 +394,17 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
   const ref = useRef(null)
   const touch = useTouchTier()
   const legendTop = useLegendTop(ref)
+  // the chart pane's width: the lines under the read are capped to it, never to the window (owner 12/11: they ran past
+  // the chart's edge over the price axis, and in a narrow multi-chart widget off the widget)
+  const [paneW, setPaneW] = useState(null)
+  useEffect(() => {
+    const pane = ref.current && ref.current.offsetParent
+    if (!pane || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(() => setPaneW(pane.clientWidth || null))
+    ro.observe(pane)
+    setPaneW(pane.clientWidth || null)
+    return () => ro.disconnect()
+  }, [])
   useEffect(() => {
     if (!open) return undefined
     // a surface Escape (shortcutRegistry SURFACE_ESCAPES): a modal layer above owns the key; else close and claim it
@@ -402,7 +419,7 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
     : { top: 30, right: 72, maxWidth: 'min(640px, calc(100% - 80px))' }
   const box = {
     position: 'absolute', ...place, zIndex: 6, display: 'flex', alignItems: 'center', gap: 0, fontSize: 12, lineHeight: 1.4,
-    color: 'var(--text, #c9d1d9)', background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))', borderRadius: 4,
+    color: '#ededed', background: 'rgba(17,18,20,0.88)', borderRadius: 6,
   }
   const closeBtn = onClose ? (
     <button type="button" aria-label="Turn Chart IQ off" onClick={(e) => { e.stopPropagation(); onClose() }}
@@ -448,8 +465,12 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
       {/* the context strip (RS, group, ER clock, ADR, stretch, $ volume) hangs one line under the read; the switches
           popover takes that spot while it is open */}
       {v6 && !open && (contextItems(data).length || factItems(data).length) ? (
-        <div data-testid="chart-iq-under" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, width: 'max-content',
-          maxWidth: 'min(640px, calc(100vw - 96px))', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
+        <div data-testid="chart-iq-under" data-side={legendTop != null ? 'left' : 'right'}
+          style={{ position: 'absolute', top: '100%', marginTop: 2, width: 'max-content', display: 'flex', flexDirection: 'column', gap: 1,
+            // hang from the strip's own side: at the top right (the fallback spot) they grow LEFT into the chart, never
+            // right over the price axis
+            ...(legendTop != null ? { left: 0, alignItems: 'flex-start' } : { right: 0, alignItems: 'flex-end' }),
+            maxWidth: paneW ? Math.max(160, Math.min(640, paneW - 96)) : 'min(640px, calc(100vw - 96px))' }}>
           <ChartIqContextStrip data={data} style={UNDER_ROW} />
           {/* r19 B1: the fact row (trend template ticks, stage, tightness, short history) */}
           <ChartIqFactsRow data={data} style={UNDER_ROW} />

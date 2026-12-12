@@ -36,7 +36,7 @@ import {
   constantTestValue, STRATEGY_ORDER_CALLS, PINE_SHORT_FORM, positionaliseSecurityArgs, strippedForScan, settledRequestFunctionOf,
   OUTPUT_CALLS as PINE_OUTPUT_CALLS, BAR_SERIES_DEFAULTS, paramDefaultShapeOk,
   declarationWordsOf, pineConstIntValue, constIntWritesOf, pineTupleBuiltinCallParts, pineNamespacedName,
-  legacyBarsSignUnstated, LEGACY_BARS_SIGN_SENTENCE, REFUSALS, selfReferenceSentence,
+  legacyBarsSignUnstated, barsSignVersion, candleDefaultColourOf, LEGACY_BARS_SIGN_SENTENCE, REFUSALS, selfReferenceSentence,
   legacyPeriodUndeclared, legacyPeriodRefusal,
   TEXT_FORMAT_FLAGS, canonicalTextFormat,
   selfReferencingDeclaration, blockDeclarationReadsOwnHistory, declarationCalcBars, neverNaBoolNamesOf, isBoolishTree,
@@ -1673,6 +1673,10 @@ function strategyOrdersSkipped(built) {
  *  a call's arguments is followed only to an event read): the grade diff's "before" and its mutant's control. */
 let _namedRequestFollowOff = false
 export function __namedRequestFollowOffForTests(off) { _namedRequestFollowOff = !!off }
+// ⛔ FTD (2026-12-11) — the `columnOf` decline of a subtree that reads another symbol, OFF for the CONTROLS that must
+// still reproduce the supply-less `na` it closes (`otherSymbolWindowedTa.test.js`, `requestNamedFollow.test.js`)
+let _otherSymbolColumnDeclineOff = false
+export function __otherSymbolColumnDeclineOffForTests(off) { _otherSymbolColumnDeclineOff = !!off }
 
 export function buildRuntimeIr(source, opts = {}) {
   const holder = { link: null }
@@ -2461,6 +2465,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             ? 'the count of this call is not read here' : `none of them takes ${argc} arguments`}`, locate(tok))
       }
       if (!tyHasNumber(sig)) return { fn: overloadFnName(name, sig) }
+      // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-pick-int-spy-1d-2026-12-11`, #4836): overloads `pick(array<float>)` and
+      // `pick(array<string>)` called on an `array<int>` compile and run the `array<float>` one (U08 = 1). So a number-
+      // holding declaration that is the ONLY one of its shape (`overloadRefusal` already refuses two this lane's one
+      // number type cannot tell apart, e.g. `array<int>` beside `array<float>`) is the one Pine picks for either number
+      // receiver. ⛔ One told apart from a sibling by argument count keeps the refusal (not captured).
+      if (!sameTyByArity(name, tyKey(sig))) return { fn: overloadFnName(name, sig) }
       if (quiet) return { fn: null, refused: true }
       return numberOverloadRefusal(name, sig, tok)
     }
@@ -2654,7 +2664,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // binding on a slot receiver with ONE declaration is kept as master served it; every
         // shape this task adds (an overload, a receiver that is not a slot) refuses by name.
         const added = r.fn !== method || !(recv.type === 'name' && lookupReadable(recv.name, scope) !== null)
-        if (added && builtinTakesCall(recvTy, method, 1 + rest.length)) {
+        // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-get-{float,int}-spy-1d-2026-12-11`, #4836): a script's `get` declared on
+        // `array<float>` beats the built-in `array.get` on an `array<float>` AND on an `array<int>` receiver (U03 / U04
+        // = 99, the user method). So where the receiver's type is KNOWN and the script's declaration fits it, the
+        // script's method runs. ⛔ A receiver whose type is not known here keeps the refusal: whether the declaration
+        // fits it (and so whether Pine runs it or the built-in) is not decided.
+        const userWins = !!recvTy && tyComplete(recvTy) && methodSigsOf(method).some((t) => t && tyCompatible(t, recvTy))
+        if (added && !userWins && builtinTakesCall(recvTy, method, 1 + rest.length)) {
           note('runtime:udt-method')
           throw new RuntimeRefusal('runtime:udt-method', `\`${method}\` is this script's method AND ${recvTy
             ? `a built-in member of a \`${tyKey(recvTy)}\` that takes this call`
@@ -3262,9 +3278,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // chart's own daily timeframe on a daily chart, is the chart's own daily bars (`pine.js::extendedOwnTickerOf`),
       // graded on Saty ATR Levels' captures. ⛔ The HOST translator never sets it.
       requestExtendedOwn: 'daily-identity',
+      // ⭐⭐ HA-OWN (2026-12-11) — the chart's own symbol as Heikin-Ashi bars, at the chart's own daily timeframe on a
+      // daily chart (`pine.js::heikinAshiOwnTickerOf`): never the identity, the run's request over the rows
+      // `runtime/requestSupply.js::heikinAshiRows` builds. ⛔ The HOST translator never sets it.
+      requestHeikinAshiOwn: 'daily',
     }
     : { pineVersion, pineScript: true, pineV1, declWords, ...objectDoorOpts, requestTimeframeReader: 'runtime',
-      requestSettledFunctions: settledFunctions, requestExtendedOwn: 'daily-identity' }
+      requestSettledFunctions: settledFunctions, requestExtendedOwn: 'daily-identity', requestHeikinAshiOwn: 'daily' }
   const makeResolver = () => {
     const r = new Resolver(env, TABLE, new Map(), resolverOpts)
     if (inputs && typeof inputs === 'object') r.inputValues = inputs
@@ -4725,6 +4745,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** A PURE parse subtree → a column index. ⭐ The one place the columnar lane
    *  is invoked, and the one place `interpret` runs, so the hybrid seam is a
    *  single function rather than a habit. */
+  /** Does a resolved tree read another symbol's bars (a `sym` node, at any depth)? */
+  const readsOtherSymbol = (t, depth = 0) => {
+    if (!t || typeof t !== 'object' || depth > 200) return false
+    if (Array.isArray(t)) return t.some((x) => readsOtherSymbol(x, depth + 1))
+    if (t.type === 'sym') return true
+    for (const k of Object.keys(t)) {
+      const v = t[k]
+      if (v && typeof v === 'object' && readsOtherSymbol(v, depth + 1)) return true
+    }
+    return false
+  }
+  const OTHER_SYMBOL_COLUMN = 'runtime:other-symbol-column'
   const columnOf = (node, at) => {
     let canonical
     try {
@@ -4734,6 +4766,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // `pine:builtin` as a runtime gap would send an engineer to the wrong
       // subsystem and lose the real next dependency.
       throw e
+    }
+    // ⛔⛔ FTD (2026-12-11) — A SUBTREE THAT READS ANOTHER SYMBOL IS NOT A COLUMN HERE. The columnar `sym` read takes the
+    // other symbol's bars only from `opts.symbols` (`interpret.js` case 'sym': "THE INTERPRETER DOES NOT FETCH"), which
+    // this lane never hands it, so `ta.lowest(request.security("SPY", …, low), 20)` came back `na` on EVERY bar while
+    // the bare request (the run's own REQUEST op, over the run's own supply and alignment) was SPY's low: every state
+    // built on it never moved, silently (market-direction-ftd, rig 107952f61c39). Declined here, so the node is lowered
+    // per bar over the run's request values (`runtime/__tests__/otherSymbolWindowedTa.test.js`).
+    if (!_otherSymbolColumnDeclineOff && readsOtherSymbol(canonical)) {
+      throw new RuntimeRefusal(OTHER_SYMBOL_COLUMN, 'a subtree that reads another symbol is lowered per bar, '
+        + 'over the run\'s own request supply', at)
     }
     if (statefulTree(canonical)) {
       if (owner !== null) functions[owner].rt5History = true
@@ -5693,6 +5735,47 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (spec) return spec.kind === 'set' ? setterPineParams(spec.family, fn.slice(spec.family.length + 1)) : null
     return method && /^set_/.test(method) ? setterPineParamsOfAny(method, ANY_METHODS[method]) : null
   }
+  /** `line.new(p1, p2, …)` with `chart.point` arguments → the coordinate overload's arguments, or the list unchanged
+   *  when the first two are not points. A point given as anything but a NAME, or an `xloc` that is not a constant
+   *  `xloc.bar_index` / `xloc.bar_time`, refuses by name at build (never a stop mid-run). */
+  const linePointOverload = (given, tok, scope) => {
+    const valueOf = (a) => (a && a.value !== undefined ? a.value : a)
+    const named = (nm) => given.find((a) => a && a.name === nm)
+    const positional = given.filter((a) => a && !a.name)
+    const first = named('first_point') || positional[0]
+    const second = named('second_point') || positional[1]
+    const isPoint = (a) => {
+      const v = valueOf(a)
+      if (!v) return false
+      try { return udtTypeOf(v, scope) === CHART_POINT_TYPE } catch { return false }
+    }
+    if (!first || !second || !isPoint(first)) return given
+    if (!isPoint(second)) refuseObject('line.new', 'its first point is a `chart.point` and its second is not', tok)
+    for (const a of [first, second]) {
+      const v = valueOf(a)
+      if (!v || v.type !== 'name' || /\./.test(String(v.name))) {
+        refuseObject('line.new', 'a `chart.point` given as an expression, not a name, is not one this lane carries', tok)
+      }
+    }
+    // the tail is what is left positionally once the two points are taken (either may have been named)
+    const posRest = positional.filter((a) => a !== first && a !== second)
+    const xlocArg = named('xloc') || posRest[0]
+    const xv = xlocArg ? valueOf(xlocArg) : null
+    let xField = 'index'
+    if (xv) {
+      if (xv.type === 'name' && xv.name === 'xloc.bar_time') xField = 'time'
+      else if (!(xv.type === 'name' && xv.name === 'xloc.bar_index')) {
+        refuseObject('line.new', 'a `chart.point` line whose `xloc` is not written as `xloc.bar_index` or `xloc.bar_time`', tok)
+      }
+    }
+    const field = (a, f) => ({ name: null, value: { type: 'name', name: `${valueOf(a).name}.${f}`, tok: valueOf(a).tok || tok } })
+    const rest = []
+    // the point overload's positional tail (`xloc, extend, color, style, width, force_overlay`) is the coordinate
+    // overload's from its fifth parameter, so it is appended positionally after the four coordinates
+    for (const a of posRest) rest.push(a)
+    const namedRest = given.filter((a) => a && a.name && a.name !== 'first_point' && a.name !== 'second_point')
+    return [field(first, xField), field(first, 'price'), field(second, xField), field(second, 'price'), ...rest, ...namedRest]
+  }
   const lowerObjectCall = (fn, argList, tok, scope, recvNode = null) => {
     // RT5: this lane evaluates BOTH arms of `?:` every bar; Pine runs only the
     // taken arm. A drawing made in an arm would be made on every bar.
@@ -5711,9 +5794,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       refuseObject(`.${method}()`, 'what it returns depends on which kind of drawing the '
         + 'receiver is, and this lane cannot tell', tok)
     }
-    const given = []
+    let given = []
     if (recvNode) given.push({ name: null, value: recvNode })
     for (const a of argList || []) given.push(a)
+    // ⭐⭐ (2026-12-10) `line.new(first_point, second_point, xloc, extend, color, style, width, force_overlay)` — the
+    // Pine reference's `chart.point` overload — is the coordinate overload over the points' fields: `index` (or `time`
+    // under `xloc.bar_time`) and `price`. ⚰️ MEASURED (census, `triangle-pattern-breakout-indicator`): the points
+    // reached `x1` as records and the run stopped on its last bar ("`line.new`: `x1` takes a number"), nothing drawn.
+    if (fn === 'line.new' && !recvNode) given = linePointOverload(given, tok, scope)
     const slotsOf = new Array(params.length).fill(null)
     let pos = 0
     let namedSeen = false
@@ -6348,6 +6436,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return ty && ty.kind === 'enum' ? ty.name : null
       }
       const b = env.get(node.name)
+      if (b && b.kind === 'expr' && typeof b.enumTy === 'string') return b.enumTy
       return b && b.kind === 'expr' ? enumOf(b.node, scope, depth + 1) : null
     }
     if (node.type === 'call' && node.name === 'input.enum') {
@@ -6392,6 +6481,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const en = enumOf(value, scope)
     if (en === null && want === null) return
     const at = locate(value.tok || (toks && toks[0]))
+    // ⭐⭐ W6-E1: an enum slot may hold `na` (`E m = na`): `na(m)` is true, it equals no field, a `switch` on it takes
+    // its default arm (vw-w6-enum N01-N03, every bar)
+    if (want !== null && value.type === 'name' && value.name === 'na') { enumOk.add(value); return }
     if (want !== null && en !== want) {
       const isNa = value.type === 'name' && value.name === 'na'
       throw enumRefusal(isNa ? `\`${want}\` declared with \`na\` — ${ENUM_NA}`
@@ -6409,6 +6501,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const want = ty && ty.kind === 'enum' ? ty.name : null
     const en = enumOf(value, scope)
     if (en === null && want === null) return
+    if (want !== null && value.type === 'name' && value.name === 'na') { enumOk.add(value); return }
     if (en !== want) {
       const isNa = value.type === 'name' && value.name === 'na'
       throw enumRefusal(want === null
@@ -7237,6 +7330,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
 
+  /** ⭐⭐ HA-OWN — is this call a request over a chart-type ticker of this chart's own bars (`requestTargetOf`'s
+   *  `chartType`: Heikin-Ashi, at the chart's own daily timeframe)? Memoised per node; a reading that throws is "no". */
+  const chartTypeMemo = new WeakMap()
+  const chartTypeRequest = (node) => {
+    if (!node || node.type !== 'call' || (node.name !== 'request.security' && node.name !== 'security')) return false
+    if (chartTypeMemo.has(node)) return chartTypeMemo.get(node)
+    let yes = false
+    try { const t = makeResolver().requestTargetOf(node); yes = !!(t && t.chartType) } catch { yes = false }
+    chartTypeMemo.set(node, yes)
+    return yes
+  }
+
   /** ⭐ (engine 95, the named-request follow) — does this bound subtree hold a request that reads ANOTHER series' bars
    *  (`requestTargetOf`: another symbol, or the chart's own corporate events, an `event` read), following further names?
    *  A request the host's reader cannot settle counts (the run names its refusal; the columnar lane would read `na`).
@@ -7247,7 +7352,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (node.event === true) return true
       let t = null
       try { t = makeResolver().requestTargetOf(node) } catch { t = null }
-      return !t || t.other !== null
+      // ⭐ HA-OWN — the chart's own bars TRANSFORMED (`chartType`) are another series too: the columnar lane holds none
+      return !t || t.other !== null || !!t.chartType
     }
     if (node.type === 'name') {
       const bound = env.get(node.name)
@@ -7270,6 +7376,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (node.type === 'call') {
       return (atObjectDoor ? MASTER_TEXT_INPUTS.has(node.name) : textInputIsMemberSet(textInputKindOf(node)))
         || node.name === 'request.security'
+        // ⭐⭐ HA-OWN — and a v3 / v4 bare `security(…)` over a chart-type ticker (`chartType`): the columnar lane holds no
+        // such series (its translator refuses the request), so it is the run's, as `request.security` is
+        || (node.name === 'security' && chartTypeRequest(node))
         // ⭐⭐ RS RATING L5 — AND A REQUEST INSIDE A CALL'S ARGUMENTS (`nz(request.security(…))`).
         // ⚰️ The walk below never entered a call's `args`, so such a subtree went to the columnar
         // lane, which translated the request into a `sym` / `tf_merge` column and evaluated it
@@ -8176,7 +8285,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       } catch { return null } // a refusal on the way is "not the identity": the path below names it
       if (t && t.lower !== true && !reachesSlotThroughEnv(t.positional[0], scope)
         && !tfReachesSlot(t.positional[1], scope)) hostTarget = t
-      if (!t || t.own === null || t.other !== null || t.code !== null) return null
+      // ⛔ HA-OWN — a chart-type ticker (`chartType`) is the chart's own bars TRANSFORMED: never the identity
+      if (!t || t.own === null || t.other !== null || t.code !== null || t.chartType) return null
       return reachesSlotThroughEnv(t.positional[0], scope) || tfReachesSlot(t.positional[1], scope)
         ? null : t
     })()
@@ -8425,6 +8535,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         code: hostTarget.code,
         live: hostTarget.live === true,
         line: node.tok ? node.tok.line : null,
+        // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars (`requestSupply.js::heikinAshiRows`)
+        ...(hostTarget.chartType ? { chartType: hostTarget.chartType } : {}),
         // ⭐ RS RATING L11 — a daily read of another symbol on a weekly chart (`pine.js::
         // dailyOnWeeklyTargetOf`): supplied held and sampled per week (`requestSupply.js`)
         ...(hostTarget.below === true ? { below: true } : {}),
@@ -9511,10 +9623,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // negated shape. Asking the tree with the bare name answered the positive table entry: the
     // right magnitude and the wrong sign, for every v4 `highestbars` / `lowestbars` in this lane.
     // ⛔⛔ HONESTY-SWEEP item 2 — v1-v3 bare `highestbars`/`lowestbars`: no stated sign (pine.js).
-    if (legacyBarsSignUnstated(name, pineVersion)) {
+    // ⭐⭐ #4860's runtime half (coordinator ruling 2026-12-11) — the bars rules are asked at `barsSignVersion`,
+    // pine.js's answer: a versionless source that declares itself Pine (`pineV1`) is v1 for these two names (Q-HS2,
+    // `vw-hs2-v1-highestbars-spy-1d-2026-12-11`); UCT's formula box is never v1.
+    const barsVersion = barsSignVersion(name, pineVersion, pineV1)
+    if (legacyBarsSignUnstated(name, barsVersion)) {
       throw new RuntimeRefusal('runtime:statement', `\`${name}\`: ${LEGACY_BARS_SIGN_SENTENCE}`, null)
     }
-    const nsName = pineNamespacedName(name, pineVersion)
+    const nsName = pineNamespacedName(name, barsVersion)
     const ns = nsName === null ? undefined : namespacedWindowShape(nsName)
     if (ns !== undefined) return ns
     let bare = name
@@ -10016,10 +10132,33 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐⭐ W6-T10 — AN ENUM VALUE STANDS ONLY WHERE ITS PARENT ADMITTED IT (`enumOk`; see
     // the enum helpers above), and is refused by name anywhere else.
     if (enumDecls.size) {
+      // ⭐⭐ W6-E1 (vw-w6-enum N01, every bar): `na(m)` of an enum value is a served read (true for `E m = na`, false
+      // for a field), so its argument is admitted like an `==` operand
+      if (node.type === 'call' && node.name === 'na' && (node.args || []).length === 1
+          && enumOf(inputEnumDefault(node), scope) !== null) {
+        enumOk.add(inputEnumDefault(node))
+      }
+      // ⭐⭐ W6-E1 (vw-w6-enum-spy-1d-2026-11-16, every bar): `str.tostring` of an enum value is its field's TITLE,
+      // else its field NAME (T01 `b = "Bee"` -> length 3, T02 `a` -> length 1), and of an `na` enum value text of
+      // length 0 (N04). Lowered as the chain `x == E.f1 ? "title1" : x == E.f2 ? "title2" : ""` over the enum's
+      // own fields, so each comparison is the lane's served enum `==` (an `na` value equals no field: N02).
       if (node.type === 'call' && node.name === 'str.tostring'
           && enumOf(inputEnumDefault(node), scope) !== null) {
-        throw enumRefusal('`str.tostring` of an enum value (its title, or its field name?) is kept refused '
-          + 'until capture W6-E1', locate(node.tok))
+        const arg = inputEnumDefault(node)
+        const en = enumOf(arg, scope)
+        const decl = en === ENUM_UNKNOWN ? null : enumDecls.get(en)
+        if (!decl || decl.bad || (node.args || []).length !== 1) {
+          throw enumRefusal('`str.tostring` of an enum value with a format, or of an enum this script does not '
+            + 'declare whole', locate(node.tok))
+        }
+        const tok = node.tok
+        let chain = { type: 'string', value: '', tok }
+        for (const [field, title] of [...decl.members].reverse()) {
+          chain = { type: 'ternary', tok,
+            test: { type: 'binary', op: '==', tok, left: arg, right: { type: 'name', name: `${decl.name}.${field}`, tok } },
+            yes: { type: 'string', value: title, tok }, no: chain }
+        }
+        return lowerExpr(chain, scope, opts)
       }
       const en = enumOf(node, scope)
       if (en !== null) {
@@ -10236,7 +10375,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // (a packed integer) and compares it by name below (`case 'binary'`'s colour rule). Only
         // that refusal, and only where the subtree touches a colour (`touchesColour`).
         const colourHere = !atObjectDoor && e && e.guard === 'pine:colour-value' && touchesColour(node, scope)
-        if (!(laneHasNoText && touchesText(node, scope)) && !clockHere && !colourHere) throw e
+        // ⛔⛔ FTD — and a subtree reading another symbol (`columnOf` declines it: no `opts.symbols` on this lane)
+        const otherSymbolHere = e && e.guard === OTHER_SYMBOL_COLUMN
+        if (!(laneHasNoText && touchesText(node, scope)) && !clockHere && !colourHere && !otherSymbolHere) throw e
       }
     }
 
@@ -10935,6 +11076,27 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           slotHistoryGuard(hoisted.slot, offAt)
           return histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb)
         }
+        // ⭐⭐ (2026-12-10) THE PAST OF ANOTHER SERIES' REQUEST (`s = request.security("AMEX:SPY", …)` then `s[1]`, or
+        // `(s * 2)[1]`) IS COMMITTED HERE, the way a colour's past is: the expression is declared into a slot on this
+        // line (`hoistCommittedSeries`), its request is the RUN's (supplied by the host's rules, or refused / waited on
+        // by name), and `[k]` reads that slot's ring. ⚰️ MEASURED (a vitest probe through `computeRuntimeColumns`, SPY
+        // supplied): the name took the column path below, which translated the request into a `sym` column and evaluated
+        // it with NO other-symbol supply: `s[1]` was `na` on every bar, drawn, nothing said, so `s > s[1]` never held
+        // (the gallery's `market-direction-ftd` counted no rally day), while `ta.change(s)` read the run's values. The
+        // engine-95 follow (`readsOtherSeriesRequest`) covered a name inside a call's arguments, never under `[k]`.
+        if (!inRequestValue && !_namedRequestFollowOff && readsOtherSeriesRequest(node.arg)) {
+          const hoisted = hoistCommittedSeries(node.arg, scope, 'request history')
+          if (!hoisted) {
+            note('runtime:request')
+            throw new RuntimeRefusal('runtime:request', 'the past of another symbol\'s value is read from a series this '
+              + 'lane commits on the line that reads it, and this line has no place to commit one (inside a nested '
+              + 'block or a function body)', offAt)
+          }
+          const hb = foldOffset(node.n, offAt, scope)
+          if (hb === 0) return read(hoisted.slot)
+          slotHistoryGuard(hoisted.slot, offAt)
+          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
+        }
         const offExpr = node.n && typeof node.n === 'object' ? node.n.expr : null
         // ⭐⭐ (2026-11-18, WS-C Q1 M2 / M3 + Q-MBB, captured) — AN OFFSET THAT DOES NOT FOLD IS READ BAR BY BAR,
         // DECLARATION OR NOT. It took this path only under a declared `max_bars_back` (`mbbDynamicColumn`), so the
@@ -11416,7 +11578,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               const want = writtenTyOf(d.word, d.typeArgs)
               let got = null
               try { got = exprType(args[k], scope) } catch { got = null }
-              if (collectionNumWordsConflict(want, got)) {
+              // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-get-int` U04, `vw-w6-receivers-pick-int` U08, #4836): a METHOD
+              // declared on `array<float>` compiles and runs on an `array<int>` RECEIVER. Served for exactly that: the
+              // receiver (argument 0) of a method, an `array<int>` where `array<float>` is declared. Any other pairing
+              // (a plain function's parameter, a matrix / map, `float` where `int` is declared) keeps the refusal (Q-HS5).
+              const intToFloatRecv = k === 0 && methodDecls.has(String(node.name).split('#')[0]) && !!want && want.kind === 'array'
+                && numWordsIn(want).replace(/float/g, 'int') === numWordsIn(got) && /float/.test(numWordsIn(want))
+              if (!intToFloatRecv && collectionNumWordsConflict(want, got)) {
                 const g = methodDecls.has(node.name) ? 'runtime:udt-method' : 'runtime:function'
                 note(g)
                 throw new RuntimeRefusal(g, `\`${node.name}\` declares \`${p}\` as a collection of `
@@ -11649,7 +11817,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // refused first, whatever the timeframe: TradingView refuses to compile it from v3 (the same guide:
         // "Cannot use mutable variable as an argument for security function!"). A user function of that
         // name never reaches here (it is routed above).
-        if (node.name === 'security' && (pineVersion === 3 || pineVersion === 4)) {
+        // ⭐⭐ HA-OWN — and a v1 / v2 one over a chart-type ticker: it is read at the chart's own timeframe only, where
+        // look-ahead on and off are one answer (captured: `vw-chart-type-tickers-*` H05 = H04 on every bar), so the
+        // v1 / v2 look-ahead default (Q-REQ4) does not decide it.
+        if (node.name === 'security' && (pineVersion === 3 || pineVersion === 4
+          || ((pineVersion === 1 || pineVersion === 2) && chartTypeRequest(node)))) {
           const asked = positionaliseRequest(node)
           const pos = (asked.args || []).filter((x) => !x || !x.name)
           const valueNode = pos[2] && pos[2].value !== undefined ? pos[2].value : pos[2]
@@ -11823,11 +11995,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               // WS-C / R4: an every-bar column, so it is the call site's history.
               if (!objectsInRun && owner !== null) functions[owner].rt5Lex = true
               r4Guard(`\`${node.name}\``, at)
-              return column(columnOf({
-                ...node,
-                args: [{ name: null, value: given[0], tok: node.tok },
-                  { name: null, value: { type: 'number', value: len.value, tok: node.tok }, tok: node.tok }],
-              }, at))
+              // ⛔⛔ FTD — a source reading another symbol is declined by `columnOf` (no supply on this lane): it falls
+              // through to the per-bar window below, over the run's request values
+              try {
+                return column(columnOf({
+                  ...node,
+                  args: [{ name: null, value: given[0], tok: node.tok },
+                    { name: null, value: { type: 'number', value: len.value, tok: node.tok }, tok: node.tok }],
+                }, at))
+              } catch (e) {
+                if (!(e && e.guard === OTHER_SYMBOL_COLUMN)) throw e
+              }
             }
             // ⛔ and a length only known while the bar runs over that source says
             // so — never "a mutable GLOBAL" about a price series.
@@ -12576,6 +12754,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const dv = (named || positional || {}).value
           if (dv && dv.type === 'name' && MEMBER_SOURCES.has(dv.name)) return lowerExpr({ ...dv, tok: node.tok }, scope)
         }
+        // ⭐⭐ (2026-12-11, gallery market-direction-ftd) — A SCALAR INPUT READ INSIDE A REQUEST'S VALUE IS ITS SETTLED
+        // VALUE. `distPct = input.float(0.2, …)` then `request.security(sym, "D", [math.sum(close <= close[1] * (1 -
+        // distPct / 100) ? 1 : 0, 25)])`: an input is settled once, before bar 0 (the member's choice is already in the
+        // default's place, `applyMemberDefault`), so inside the sub-run it is that constant, exactly as outside it,
+        // where the columnar route reads it. It fell through to `runtime:input-state` ("a DEFAULT or BOUNDS read a
+        // mutable variable", which none did), so the whole script lost the run and its state-coloured bgcolor.
+        // ⛔ Only a literal default (a number, `true` / `false`, a string) of the scalar kinds; anything else keeps the refusal.
+        if (inRequestValue && /^input(\.(int|float|bool|string))?$/.test(String(node.name))) {
+          const args = Array.isArray(node.args) ? node.args : []
+          const named = args.find((a) => a && a.name === 'defval')
+          const positional = args.find((a) => a && !a.name)
+          const dv = (named || positional || {}).value
+          if (dv && (dv.type === 'number' || dv.type === 'string'
+              || (dv.type === 'name' && (dv.name === 'true' || dv.name === 'false')))) {
+            return lowerExpr({ ...dv, tok: node.tok }, scope)
+          }
+        }
                 // A builtin whose ARGUMENT is mutable state — and WHICH KIND matters.
         const g = builtinStateFamily(node.name)
         note(g)
@@ -12998,6 +13193,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!wantColours) return
     for (const [field, param] of [['colour', 'color'], ['wick', 'wickcolor'], ['border', 'bordercolor']]) {
       if (given.has(param)) emitColourField(given.get(param), scope, out, close, field, true)
+      else {
+        // ⭐⭐ (2026-12-11) a colour the call does not write is TradingView's default where a capture names it:
+        // v4 (`pine.js::candleDefaultColourOf`, `vw-candle-v4-colours-*`), the same table the host lane reads
+        const dflt = candleDefaultColourOf(pineVersion, param)
+        if (dflt !== null && (callName === 'plotcandle' || param === 'color')) {
+          emitColourField({ type: 'colour', value: dflt, tok: call && call.tok }, scope, out, close, field)
+        }
+      }
     }
   }
 
@@ -15658,19 +15861,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // source is not stated), a function's parameter (`owner`), or a bound that calls the script's own
           // function (re-reading it runs that call again each pass: its side effects and `var` state are not
           // pinned per pass): those keep the refusal.
-          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)
+          // ⭐⭐ Q-A1 CAPTURED (`vw-v6-for-bound-spy-1d-2026-12-11`, #4836): the `to` bound is re-read before every
+          // pass with or without a `by` (L02-L05: the re-read answers, L04 with `by 2`), and the `by` STEP IS NOT
+          // re-read (L06 = 10 passes, the read-once answer) — which is how this lane already reads it (`lowerIr.js`,
+          // `stepS` fixed at entry). So a body that moves the step is served, and a `by` no longer keeps the refusal.
+          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)
             && forBoundMovedBy([toIr], body)
           if (toMoved) {
             retestTo = true
           }
-          const moved = retestTo ? null : forBoundMovedBy([toIr, stepIr], body)
+          const moved = retestTo ? null : forBoundMovedBy([toIr], body)
           if (moved && atObjectDoor) {
             objectDoorRefuses(`Pine 6 re-reads a \`for\` loop's \`to\` bound before every pass, and ${moved} (Q-A1)`, locate(first))
           }
           if (moved) {
             note('runtime:loop')
             throw new RuntimeRefusal('runtime:loop',
-              `Pine 6 re-reads a \`for\` loop's \`to\` bound (and, uncaptured, its \`by\` step) `
+              `Pine 6 re-reads a \`for\` loop's \`to\` bound `
               + `before every pass, and ${moved}, so the pass count can change while it runs — not yet captured`,
               locate(first))
           }
@@ -16493,7 +16700,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // block would expand (and so evaluate) only on the bars the block runs.
         if (!mutable && !isCollection && !readsSlot(value, scope) && !holdsRunObject(value)
           && !topLevelHistory(value)) {
-          env.set(nameTok.value, { kind: 'expr', node: value, env: new Map(env), at: locate(nameTok), depth: condDepth, owner, r4: r4Level(), region: r4Region })
+          // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`
+          // on `m` and `str.tostring(m)` read `m` as a value of `E` (vw-w6-enum N01-N04)
+          const dTy = enumDecls.size && Number.isInteger(eq) ? declaredTyAt(toks, eq) : null
+          env.set(nameTok.value, { kind: 'expr', node: value, env: new Map(env), at: locate(nameTok), depth: condDepth, owner, r4: r4Level(), region: r4Region,
+            ...(dTy && dTy.kind === 'enum' ? { enumTy: dTy.name } : {}) })
           continue
         }
         const slot = scope.declare(nameTok.value, newSlot(nameTok.value, declarationPersists(toks)))

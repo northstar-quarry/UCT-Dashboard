@@ -57,11 +57,14 @@ PICTURE_FIDELITY_RULE = (
     "colour changes with which line is on top (or with the trend), compute that colour per bar, and a ribbon of several "
     "lines fills each gap between neighbours in its own colour. (b) A series the picture labels with a higher timeframe "
     "(a weekly, a 4h, 'MTF', 'HTF') is READ on that timeframe (JavaScript `bar.tf` / `bar.symbol(t, src, tf)` with the "
-    "code in `timeframes`; Pine `request.security`), never recomputed on the chart's own bars. (c) A divergence is a "
+    "code in `timeframes`; Pine `request.security`), never recomputed on the chart's own bars; a timeframe the "
+    "picture names that is not above THIS chart's own is read from the chart's own bars (or the nearest higher one) "
+    "and the reply says which. (c) A divergence is a "
     "segment from one pivot to the next on the oscillator (and, when the picture shows it, on price), drawn where "
     "price and the oscillator disagree, with its small label at the second pivot's bar. (d) Every label and box text "
     "sits at the bar it describes (a pivot's bar; a box's text at its middle bar), never at a fixed or first bar. "
-    "(e) A table keeps the picture's look: each cell's background and text colour as shown. (f) Build ONLY the parts "
+    "(e) A table keeps the picture's look: each cell's background and text colour as shown, written with one small "
+    "cell helper so the table code stays short. (f) Build ONLY the parts "
     "the picture shows (and what the member asked for): never add signals, markers, labels or tables the picture does "
     "not show")
 
@@ -85,6 +88,10 @@ _DRAWS = {
     "zone": (r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(|\bfill\s*\(|" + _T.format("fill|background")),
     "channel": r"\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(|\bplot\s*\(|" + _T.format("line|step"),
     "profile": r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(",
+    # (round 7) bar or background colouring: Pine `barcolor` / `bgcolor`, a JavaScript barColor line or a barcolor /
+    # background / candles output
+    "colour": (r"\bbarcolor\s*\(|\bbgcolor\s*\(|\bbarColor\s*:\s*true\b|"
+               + _T.format("barcolor|background|candles")),
     "line": (r"\bplot\s*\(|\bhline\s*\(|\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(|"
              + _T.format("line|step|area|hline")),
 }
@@ -185,6 +192,97 @@ def extra_findings(source: Any, words: Any, plan: Any) -> List[str]:
     return out
 
 
+#: ⭐⭐ (2026-12-10, picture round 5) BOTH SIDES OF A PAIR. Graded builds drew bearish divergences only, or one zone
+#: colour. A CHECK, not a rule (round 4 measured that rule text alone does not change builds): a build with a branch for
+#: one side of these pairs, or a picture whose parts name both sides, must have both sides' branches in its source
+_SIDES = ((r"\bbull", r"\bbear", "bullish", "bearish"), (r"\bdemand", r"\bsupply", "demand", "supply"),
+          (r"\bbuy", r"\bsell", "buy", "sell"))
+#: the member asked for one side only ("only the bullish ones", "just bearish divergences")
+_ONE_SIDE_ASKED = re.compile(r"\b(?:only|just)\s+(?:the\s+)?(?:bull|bear|buy|sell|demand|supply|long|short)", re.I)
+
+
+def symmetry_findings(source: Any, words: Any = "", plan: Any = None) -> List[str]:
+    """One side of a bull / bear (demand / supply, buy / sell) pair built without the other, when the build has one
+    side's branch or the picture's parts (`read_parts`) name both; never when the member asked for one side only."""
+    text = str(source or "")
+    if not text or _ONE_SIDE_ASKED.search(str(words or "")):
+        return []
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    shown = " ".join(str(p.get("part") or "") for p in parts or [] if isinstance(p, Mapping))
+    out = []
+    for a, b, an, bn in _SIDES:
+        has_a, has_b = bool(re.search(a, text, re.I)), bool(re.search(b, text, re.I))
+        both_shown = bool(re.search(a, shown, re.I)) and bool(re.search(b, shown, re.I))
+        if has_a == has_b and not (both_shown and not has_a):
+            continue
+        if has_a or has_b:
+            there, missing = (an, bn) if has_a else (bn, an)
+            out.append(f"it builds the {there} side but never the {missing} side: draw both, each in its own colour")
+        elif bool(_UP.search(text)) != bool(_DOWN.search(text)):
+            # the picture names both and the script names neither: its own up / down words must still come in pairs
+            out.append(f"the picture shows both {an} and {bn} sides and the script builds only one direction: draw "
+                       f"both, each in its own colour")
+    return out
+
+
+#: a script's own words for the two directions, read when it names neither side of a pair the picture shows
+_UP = re.compile(r"\b(?:up|long|pos)", re.I)
+_DOWN = re.compile(r"\b(?:down|dn|short|neg)", re.I)
+
+
+#: ⭐⭐ (2026-12-11, picture round 6) THE PICTURE'S OWN PARTS, CHECKED AGAINST THE SOURCE. `missing_parts` trusts the
+#: build's own `parts` list; the round-5 grades' commonest miss was a part the PICTURE shows (a fill between two lines, a
+#: value-area fill, labels, zones) that the build never drew and never listed. The plan (`read_parts`, read before the
+#: build) names each part's kind: a kind the source never draws is a finding for the one repair.
+def plan_missing_findings(source: Any, plan: Any, words: Any = "") -> List[str]:
+    """Each part the picture's plan shows whose kind the source never draws (a colour is never checked), in plain words,
+    unless the member's words leave it out ("without the labels")."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    text, said = str(source or ""), str(words or "")
+    out = []
+    for p in parts or []:
+        if not isinstance(p, Mapping):
+            continue
+        kind = p.get("kind")
+        rx = _DRAWS_RX.get(kind)
+        if rx is None or rx.search(text) or re.search(r"\b(?:without|no|skip|drop)\b[^.]{0,30}\b" + str(kind), said, re.I):
+            continue
+        out.append(f"the picture shows {p.get('part')} (a {kind}) and the script draws no {kind}: draw it")
+    return out[:4]
+
+
+#: ⭐⭐ (round 6) the kinds whose presence in the source settles them: a picture of only these parts, all drawn, and no
+#: other finding, needs no render-and-compare (`picture_review` skips it: "agreed"). A fill, a colour, a zone, a box, a
+#: label, a table or a profile can be present and still wrong (its colour switch, its extent, its place), so a picture
+#: showing one is compared.
+PRESENCE_SETTLES = frozenset({"line", "histogram", "marker", "segment", "channel", "band"})
+
+
+def plan_settled_by_presence(plan: Any) -> bool:
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    return bool(parts) and all(isinstance(p, Mapping) and p.get("kind") in PRESENCE_SETTLES for p in parts)
+
+
+#: (round 7) a colour CHOSEN per bar: a conditional whose branch is a colour (a hex string, a Pine `color.*`), a Pine
+#: gradient, or a colour value taken from a variable set by a condition
+_CHOSEN_COLOUR = re.compile(r"\?\s*(?:color\.\w+|['\"]?#[0-9a-fA-F]{3,8}\b)|"
+                            r"(?:color\.\w+|['\"]?#[0-9a-fA-F]{3,8}\b['\"]?)\s*\)?\s*:\s*(?:color\.\w+|['\"]?#)|"
+                            r"\bcolor\.from_gradient\s*\(", re.I)
+
+
+def switch_findings(source: Any, plan: Any) -> List[str]:
+    """⭐⭐ (round 7) a part the picture shows changing colour with the trend (`switches`) while the source never chooses a
+    colour per bar: drawn in one colour. In plain words for the one repair."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    text = str(source or "")
+    switching = [p for p in parts or [] if isinstance(p, Mapping) and p.get("switches")]
+    if not switching or not text or _CHOSEN_COLOUR.search(text):
+        return []
+    named = "; ".join(str(p.get("part")) for p in switching[:3])
+    return [f"the picture's {named} changes colour with the trend or its condition, and the script draws it in one "
+            f"colour: choose its colour on every bar (e.g. green while up, red while down)"]
+
+
 def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses."""
     bits = []
@@ -241,6 +339,73 @@ def _not_held_list() -> List[str]:
     return [o for o in out if o]
 
 
+#: ⭐⭐ (2026-12-11, picture round 7) TWO LOOKS THE R6 GRADES MISSED MOST, read with the parts: a part whose colour changes
+#: with the trend or a condition (a fill green above / red below, candles recoloured by state), and a stepped level drawn
+#: as separate flat segments (no vertical join where it changes). Each is then CHECKED against the build
+#: (`switch_findings`, `picture_compare.break_findings`), never only told to it.
+SWITCHES_SAID = ("true when this part's colour changes along the chart with the trend or a condition (green when up / "
+                 "above, red when down / below; candles or background recoloured by state)")
+BREAKS_SAID = ("true when this part is a stepped level drawn as separate flat segments, with a gap (no vertical line) "
+               "where its value changes")
+PLAN_FLAGS = ("switches", "breaks")
+
+
+#: ⭐⭐ (2026-12-11, picture-018: the pane's legend read "WaveTrend Momentum (Expo)"; one sample of three rebuilt it as an
+#: EMA 9/21 difference) THE PICTURE'S OWN NAME FOR ITSELF. The plan call reads the indicator's title off its legend, word
+#: for word; a title that names an indicator in UCT's checked library (`named_indicators`) hands every lane that
+#: indicator's checked definition as the build's core (`named_note`). The title is read, never guessed: a picture with
+#: no legend, or a legend naming nothing in the library, changes nothing.
+TITLE_CHARS = 80
+TITLE_SAID = ("the indicator's own title as the picture's legend shows it (the text at the top-left of its pane or on "
+              "the chart), copied word for word; '' when no title is shown. Never a name you infer from the look.")
+
+
+def named_of_title(title: Any) -> Optional[Dict[str, str]]:
+    """The checked library entry a picture's legend title names, as ``{"id", "name", "title"}``, or None. The longest
+    library spelling found in the title as whole words wins; an entry not cleared to build (`named_indicators.passes`)
+    is never named. Never raises."""
+    try:
+        text = re.sub(r"[^a-z0-9%]+", " ", str(title or "").lower()).strip()
+        if not text:
+            return None
+        from api.services import named_indicators as ni
+        best = None
+        for spelling, entry_id in ni.phrases():
+            words = re.sub(r"[^a-z0-9%]+", " ", str(spelling).lower()).strip()
+            if len(words) < 3 or not re.search(rf"(?:^| ){re.escape(words)}(?: |$)", text):
+                continue
+            if best is None or len(words) > len(best[0]):
+                best = (words, entry_id)
+        e = ni.entry(best[1]) if best else None
+        if e is None or not ni.passes(e):
+            return None
+        return {"id": e["id"], "name": e["name"], "title": re.sub(r"\s+", " ", str(title)).strip()[:TITLE_CHARS]}
+    except Exception:                              # noqa: BLE001 -- a picture without a name builds as before
+        return None
+
+
+def named_note(plan: Any) -> str:
+    """The checked definition of the indicator the picture's legend names, for every lane's picture turn ("" when the
+    legend names none)."""
+    try:
+        named = plan.get("named") if isinstance(plan, Mapping) else None
+        if not isinstance(named, Mapping):
+            return ""
+        from api.services import named_indicators as ni
+        e = ni.entry(named.get("id"))
+        if e is None:
+            return ""
+        at = ni.defaults(e)
+        formulas = "; ".join(f"{o['label']} = {ni.formula_at(o['formula'], at)}" for o in e["outputs"])
+        numbers = ", ".join(f"{p['label']} {ni.number_text(p['default'])}" for p in e["params"])
+        return (f" THE PICTURE NAMES ITSELF: its legend reads \"{named.get('title')}\", which is {e['name']}. Build its core "
+                f"on UCT's checked definition of {e['name']} ({formulas}; settings {numbers}, or the numbers the picture "
+                f"shows), with the picture's own colouring and extra parts on top of it. Never a stand-in (a moving-average "
+                f"difference, another oscillator) under its name.")
+    except Exception:                              # noqa: BLE001
+        return ""
+
+
 def plan_tool() -> Dict[str, Any]:
     return {"name": PLAN_TOOL_NAME,
             "description": "List the parts of the indicator in the picture, before anything is built.",
@@ -249,11 +414,15 @@ def plan_tool() -> Dict[str, Any]:
                                  "parts": {"type": "array", "maxItems": PARTS_MAX, "items": {
                                      "type": "object", "additionalProperties": False, "required": ["part", "kind"],
                                      "properties": {"part": {"type": "string", "maxLength": PART_CHARS},
-                                                    "kind": {"type": "string", "enum": list(KINDS)}}}},
+                                                    "kind": {"type": "string", "enum": list(KINDS)},
+                                                    "switches": {"type": "boolean", "description": SWITCHES_SAID},
+                                                    "breaks": {"type": "boolean", "description": BREAKS_SAID}}}},
                                  "timeframes": {"type": "array", "maxItems": 3,
                                                 "items": {"type": "string", "maxLength": 12},
                                                 "description": "higher timeframes the picture's parts are read on "
                                                                "(its labels say W, D, 4h, MTF...), or []"},
+                                 "title": {"type": "string", "maxLength": TITLE_CHARS,
+                                           "description": TITLE_SAID},
                                  "not_held": {"type": "array", "maxItems": NOT_HELD_MAX,
                                               "items": {"type": "string", "maxLength": PART_CHARS},
                                               "description": "data the picture shows that is on the NOT HELD list"}}}}
@@ -269,7 +438,10 @@ PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, no
                "current value, the chart's watermark. A horizontal guide level at a fixed value (an oscillator's 70 / "
                "30 or zero line) is a `line`, not a segment; a label is text the indicator writes ON the chart at a "
                "bar, never a tag on the axis. In `timeframes` list any higher timeframe a part is drawn on (a legend or label "
-               "naming W, D, 4h, 1h, 'MTF' or 'HTF'); [] when none is shown.")
+               "naming W, D, 4h, 1h, 'MTF' or 'HTF'); [] when none is shown. Mark a part `switches` when its colour changes "
+               "with the trend or a condition, and `breaks` when it is a stepped level drawn as separate flat segments "
+               "with gaps where it changes. In `title` copy the indicator's own title from its legend word for word "
+               "('' when none is shown).")
 
 
 def plan_ask() -> str:
@@ -323,10 +495,18 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
                     if isinstance(n, str) and n.strip()][:NOT_HELD_MAX]
         tfs = [re.sub(r"\s+", "", str(t))[:12] for t in got.get("timeframes") or []
                if isinstance(t, str) and t.strip()][:3]
+        named = named_of_title(got.get("title"))
         trace["picture_plan"] = {"kinds": sorted({p["kind"] for p in parts}), "not_held": len(not_held),
-                                 "timeframes": len(tfs)}
-        return {"parts": [{"part": p["part"], "kind": p["kind"]} for p in parts], "not_held": not_held,
-                "timeframes": tfs}
+                                 "timeframes": len(tfs), **({"named": named["id"]} if named else {})}
+        flagged = {}
+        for raw in got.get("parts") or []:          # (round 7) the looks read with each part, kept by its words
+            if isinstance(raw, Mapping):
+                key = re.sub(r"\s+", " ", str(raw.get("part") or "")).strip()[:PART_CHARS]
+                flagged[key] = {f: True for f in PLAN_FLAGS if raw.get(f) is True}
+        return {"parts": [{"part": p["part"], "kind": p["kind"], **flagged.get(p["part"], {})} for p in parts],
+                "not_held": not_held,
+                "timeframes": tfs,
+                **({"named": named} if named else {})}
     except Exception as exc:                       # noqa: BLE001 -- the ordinary routes answer
         import logging
         logging.getLogger(__name__).warning("[converse:picture] parts call failed: %s", type(exc).__name__)
@@ -342,15 +522,21 @@ def needs_script(plan: Any) -> bool:
     return any(isinstance(p, Mapping) and p.get("kind") in SCRIPT_KINDS for p in parts or [])
 
 
+def _looks(part: Mapping[str, Any]) -> str:
+    """(round 7) a part's looks in the plan's words: its colour switches; it breaks into segments."""
+    return (", its colour switches per bar" if part.get("switches") else "") + (
+        ", separate flat segments with gaps where it changes" if part.get("breaks") else "")
+
+
 def plan_text(plan: Any) -> str:
     """The parts read off the picture, for the script lane's picture note ("" when there is no plan)."""
     parts = plan.get("parts") if isinstance(plan, Mapping) else None
     if not parts:
-        return ""
+        return named_note(plan)
     tfs = plan.get("timeframes") or []
     return (" THE PICTURE'S PARTS, read before this build (build each, core first, list them in `parts`, and add "
-            "nothing else): " + "; ".join(f"{p['part']} ({p['kind']})" for p in parts) + "."
-            + (f" Read on a higher timeframe in the picture: {', '.join(tfs)}." if tfs else ""))
+            "nothing else): " + "; ".join(f"{p['part']} ({p['kind']}{_looks(p)})" for p in parts) + "."
+            + (f" Read on a higher timeframe in the picture: {', '.join(tfs)}." if tfs else "") + named_note(plan))
 
 
 NOT_HELD_LINE = "The picture also shows {what}, which UCT does not hold, so that part is not drawn; the rest is."
@@ -367,6 +553,26 @@ def with_not_held(result: Any, plan: Any) -> Any:
         if line in said:
             return result
         said = f"{said} {line}".strip()
+        env = result.get("envelope")
+        return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001
+        return result
+
+
+#: ⭐⭐ (2026-12-11) GRACEFUL DEGRADATION: a picture the door cannot read (the vision reader is off, or the picture fails
+#: the reader's own gates) never refuses the turn. The turn is built from the member's words, and the reply says so.
+PICTURE_UNREAD_LINE = "UCT could not read the picture, so this is built from your words alone."
+
+
+def with_picture_unread(result: Any) -> Any:
+    """The turn's answer with `PICTURE_UNREAD_LINE` added to its reply (and its envelope's), once. Never raises."""
+    try:
+        if not isinstance(result, Mapping):
+            return result
+        said = str(result.get("reply") or "")
+        if PICTURE_UNREAD_LINE in said:
+            return result
+        said = f"{said} {PICTURE_UNREAD_LINE}".strip()
         env = result.get("envelope")
         return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
     except Exception:                              # noqa: BLE001

@@ -310,14 +310,18 @@ class TestFiscalLabelsDoNotDependOnTheSource:
     def test_reported_dates_fed_to_the_calendar_would_renumber_a_53_week_year(self, env):
         """WHY the payload carries month ends. Apple's year ended 2023-09-30 had
         53 weeks, so its quarters closed on 2022-12-31, 2023-04-01 and
-        2023-07-01. Read as written, 1 April is "the month after March"."""
+        2023-07-01. Read as written, 1 April was "the month after March" and the
+        calendar placed it in Q3. Since 2026-12-10 the calendar places a quarter
+        that is not thirteen weeks by its nearest quarter end (e6ceae7110), so the
+        dates as reported and the month ends now agree: both say Q2. The month ends
+        stay the payload's form; this pins that either input lands in Q2."""
         _, new = both_sources(env, "AAPL")
         as_reported = {"income": {g: [{"period": p["reported_period"]} for p in new["income"][g]]
                                   for g in ("annual", "quarterly")}}
         raw = FiscalCalendar.from_statements(as_reported)
         kept = ei._calendar_for(new)
         assert (kept.resolve("2023-03-31")["fiscal_year"], kept.resolve("2023-03-31")["fiscal_quarter"]) == (2023, 2)
-        assert raw.resolve("2023-04-01")["fiscal_quarter"] != 2
+        assert (raw.resolve("2023-04-01")["fiscal_year"], raw.resolve("2023-04-01")["fiscal_quarter"]) == (2023, 2)
 
     def test_a_year_end_moved_long_ago_does_not_renumber_todays_quarters(self, env):
         """A company that moved its year end from December to June in 2019. The

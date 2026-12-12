@@ -175,8 +175,10 @@ def test_the_record_waits_for_both_halves(monkeypatch, tmp_path):
     assert not log.exists()                            # the spec is still being written: nothing recorded yet
     gate.set()
     assert h.wait(5) == GOOD
-    for _ in range(50):
-        if log.exists():
+    # (2026-12-11, #4826 ejected twice from the queue) the writer opens the file for append and THEN writes the row:
+    # `log.exists()` can be true while the row is not yet in it, so wait for a whole line, not for the file
+    for _ in range(100):
+        if log.exists() and log.read_text(encoding="utf-8").endswith("\n"):
             break
         threading.Event().wait(0.05)
     rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]

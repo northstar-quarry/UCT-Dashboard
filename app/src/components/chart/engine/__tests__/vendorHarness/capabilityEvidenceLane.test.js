@@ -114,6 +114,9 @@ describe('WS-I Part 2 — every admitted capability\'s evidence was drawn by the
 // admission ON, the server's verdict (admitted) latched.
 const report = JSON.parse(fs.readFileSync(path.join(REPO,
   'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json'), 'utf8'))
+// ⭐ Q-HS2 WIRED (2026-12-11, feat/wire-hs2-sign-and-v4-candles) re-pinned one row, lane `null` -> `host`:
+// `vw-hs2-v3-highestbars-spy-1d-2026-11-16`, refused until the v1-v3 bars sign was captured; it is now served, and the
+// vendor harness grades it MATCH on every bar on both lanes (`hs2LegacyBarsSign.test.js`, the corpus harness).
 // ⭐ CENSUS WAVE 1 (feat/census-wave1-state) re-pinned one row, lane `null` -> `runtime`:
 // `vw-w34-i4-v2-selfref-seed-spy-1d-2026-11-16` (our v2 probe of bare self reads, the capture that pins the v1/v2
 // seed to `na`): `v2SelfReferenceStatements` rewrites its bare reads now, and the run equals that capture on every
@@ -195,6 +198,19 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // the run and takes it ("cost-route:surface" was the only thing holding it on the host lane). Both lanes graded it
 // INCONCLUSIVE before; the runtime-on grade on that PR's run is in its results comment.
 
+// ⭐ RULING-0927 r3 (#4609, feat/ruling-0927-time-defaults) re-pinned 1 row, lane `null` -> `runtime`:
+// machine-learning-knn-based-strategy-rddt-1d-2026-11-14. Its two `input.time` defaults are `timestamp('01 Jan 2000
+// 00:00:00 GMT+10')` spellings, refused until r3 served the witnessed `GMT±h` form (`runtimeInputs.js::timeInputDefaultOf`);
+// with them read, the door builds it on the runtime lane. Its grades are unchanged (INCONCLUSIVE on both lanes).
+
+// ⭐ syminfo-type (ENGINE NUMBER PENDING, feat/time-session-iana-zone) re-pinned 44 rows, lane `null` -> `host`: every
+// `rs-syminfo-industry-*` capture (Q-RS4's probe prints `TYPE=<syminfo.type>`), refused `pine:builtin` on the unserved
+// roster before; `syminfo.type` is a symbol-scoped name now, settled by witnessed instrument class. Populations
+// re-derived (`capability_admission.populations_of`).
+// ⭐ RULING-ISNEW-CLOSED (#4873, 2026-12-11) re-pinned 2 rows, lane `null` -> `host`: both
+// `liquidity-engulfing-displacement-msf-*` captures, refused `pine:builtin` (`barstate.isnew`) before; the name is a
+// clock column now and their paints agree on every bar (`vendorHarness.b1Paints.test.js`). Populations re-derived
+// (`capability_admission.populations_of`).
 describe('WS-I Part 2 — the reach run records the lanes the door itself answers', () => {
   // ⭐⭐ THE MEMBER'S DOOR, EXACTLY (GATE-BLIND follow-up (a), 2026-11-19): the allowlist EMPTY, capability admission
   // ON (each script's verdict latched admitted below) and the host lane's KNOWN-DIVERGENCE LIST APPLIED, as the

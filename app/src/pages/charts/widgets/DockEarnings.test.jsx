@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, within, waitFor, fireEvent } from '@testing-library/react'
 import DockEarnings from './DockEarnings'
+import { reportViewEnd } from './earningsRows'
 
 // ── payload builders ────────────────────────────────────────────────────────
 const quarter = (fy, fq, over = {}) => ({
@@ -392,5 +393,160 @@ describe('degradation', () => {
     mockApi()
     render(<DockEarnings sym={null} />)
     expect(screen.getByText('No symbol.')).toBeInTheDocument()
+  })
+})
+
+
+describe('copy and download', () => {
+  beforeEach(() => mockApi())
+
+  it('Copy puts every period on the clipboard as a table and says so', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await screen.findByRole('button', { name: 'Copied' })
+    const text = writeText.mock.calls[0][0]
+    expect(text.split('\n')[0].startsWith('Quarter\tType')).toBe(true)
+    expect(text.split('\n')).toHaveLength(1 + 3 + 2)
+  })
+
+  it('a clipboard that refuses reads as a failure, never as copied', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) }, configurable: true })
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await screen.findByRole('button', { name: 'Copy failed' })
+  })
+
+  it('CSV downloads a file named for the symbol', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      expect(this.download).toBe('MU-earnings-quarterly.csv')
+    })
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'CSV' }))
+    expect(click).toHaveBeenCalledTimes(1)
+    const blob = URL.createObjectURL.mock.calls[0][0]
+    expect((await blob.text()).split('\n')[0].endsWith(',Currency')).toBe(true)
+  })
+})
+
+
+describe("this quarter's own press release", () => {
+  const open = async () => {
+    render(<DockEarnings sym="MU" />)
+    fireEvent.click(await screen.findByText('FY2026 Q3'))
+  }
+
+  it('links the release found for the quarter, in place of the latest 8-K', async () => {
+    mockApi({
+      intel: payload({ quarters: [quarter(2026, 3, { press_release_url: 'https://www.sec.gov/Archives/x/ex991.htm' })] }),
+      filings: { filings: [{ form: '8-K', url: 'https://www.sec.gov/latest.htm' }] },
+    })
+    await open()
+    const a = await screen.findByRole('link', { name: /this quarter.s press release/ })
+    expect(a.getAttribute('href')).toBe('https://www.sec.gov/Archives/x/ex991.htm')
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => String(u).includes('/api/filings/'))).toBe(true))
+    expect(screen.queryByRole('link', { name: /Open earnings report/ })).toBeNull()
+  })
+
+  it('links nothing it cannot vouch for', async () => {
+    mockApi({
+      intel: payload({ quarters: [quarter(2026, 3, { press_release_url: 'https://example.com/x.htm' })] }),
+      filings: { filings: [{ form: '8-K', url: 'https://www.sec.gov/latest.htm' }] },
+    })
+    await open()
+    await screen.findByRole('link', { name: /Open earnings report/ })
+    expect(screen.queryByRole('link', { name: /this quarter.s press release/ })).toBeNull()
+  })
+})
+
+
+describe('show a report on the chart', () => {
+  it('moves the chart so the report and the month after it are in view', async () => {
+    mockApi()
+    const go = vi.fn()
+    render(<DockEarnings sym="MU" onGoToDate={go} />)
+    fireEvent.click(await screen.findByText('FY2026 Q3'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show this report on the chart' }))
+    expect(go).toHaveBeenCalledWith(reportViewEnd('2026-06-25'))
+  })
+
+  it('a month after the report, or today when that is sooner', () => {
+    const day = Date.parse('2026-06-25T12:00:00Z')
+    expect(reportViewEnd('2026-06-25', day + 365 * 86400000)).toBe(day + 30 * 86400000)
+    expect(reportViewEnd('2026-06-25', day + 86400000)).toBe(day + 86400000)
+    expect(reportViewEnd(null)).toBeNull()
+    expect(reportViewEnd('soon')).toBeNull()
+  })
+
+  it('is offered only where there is a chart and a reported quarter', async () => {
+    mockApi()
+    render(<DockEarnings sym="MU" />)
+    fireEvent.click(await screen.findByText('FY2026 Q3'))
+    await screen.findAllByText(/Beat|In line|Missed/)
+    expect(screen.queryByRole('button', { name: 'Show this report on the chart' })).toBeNull()
+  })
+})
+
+
+describe('the column chooser', () => {
+  beforeEach(() => { localStorage.removeItem('uct.earnings.columns'); mockApi() })
+  afterEach(() => localStorage.removeItem('uct.earnings.columns'))
+
+  it('adds a chosen column to the header and every row alike, and remembers it', async () => {
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Net margin' }))
+    expect(headLabels()).toContain('Net mgn')
+    expect(screen.getByRole('button', { name: 'Columns (1)' })).toBeTruthy()
+    const n = headCells().length
+    expect(n).toBe(9)
+    for (const row of rows()) expect(row.children).toHaveLength(n)
+    expect(JSON.parse(localStorage.getItem('uct.earnings.columns'))).toEqual(['net_margin'])
+    const table = document.querySelector('[class*="etTable"]')
+    expect(table.className).toMatch(/etHasExtra/)
+    expect(table.style.getPropertyValue('--et-extra')).toBe('60px')
+  })
+
+  it('a saved choice is there on the next open, and unticking removes it', async () => {
+    localStorage.setItem('uct.earnings.columns', JSON.stringify(['analysts']))
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    expect(headLabels()).toContain('Analysts')
+    fireEvent.click(screen.getByRole('button', { name: 'Columns (1)' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Analysts (estimates)' }))
+    expect(headLabels()).not.toContain('Analysts')
+    expect(document.querySelector('[class*="etTable"]').className).not.toMatch(/etHasExtra/)
+  })
+
+  it('the annual view has no chooser and no added columns', async () => {
+    localStorage.setItem('uct.earnings.columns', JSON.stringify(['net_margin']))
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    choose('Periods', 'Annual')
+    expect(screen.queryByRole('button', { name: /^Columns/ })).toBeNull()
+    expect(headLabels()).not.toContain('Net mgn')
+  })
+
+  it('a broken saved choice is no choice', async () => {
+    localStorage.setItem('uct.earnings.columns', '{not json')
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    expect(headCells().length).toBe(8)
+  })
+
+  it('Escape closes the list', async () => {
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    expect(screen.getByRole('group', { name: 'Optional columns' })).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('checkbox', { name: 'Net margin' }), { key: 'Escape' })
+    expect(screen.queryByRole('group', { name: 'Optional columns' })).toBeNull()
   })
 })

@@ -324,6 +324,8 @@ describe('ChartIqPanel', () => {
       const sheet = screen.getByRole('dialog', { name: 'Chart IQ switches' })
       expect(sheet.classList.contains(switchesCss.sheet)).toBe(true)      // the fixed bottom sheet (ChartIqSwitches.module.css)
       expect(sheet.classList.contains(switchesCss.pop)).toBe(false)
+      expect(sheet.parentElement).toBe(document.body)                 // above the phone's floating controls, not in the strip
+      expect(screen.getByTestId('chart-iq-panel').contains(sheet)).toBe(false)
       const rows = screen.getAllByRole('switch')
       expect(rows).toHaveLength(AREAS.length)                          // not vacuous: one row per area
       for (const r of rows) expect(r.classList.contains(switchesCss.tall)).toBe(true)   // every row a 44 px target
