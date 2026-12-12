@@ -35,6 +35,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
 from api.services import door_self_verify
+from api.services import edit_scope
 from api.services import picture_parts
 from api.services import pine_authoring, strategy_authoring
 from api.services import cookbook
@@ -110,7 +111,7 @@ TOOL = {
     "input_schema": {
         "type": "object",
         "additionalProperties": False,
-        "required": ["disposition", "reply", "not_built"],
+        "required": ["disposition", "reply", "not_built", "changed"],
         "properties": {
             # ⭐⭐ (2026-12-04, frontier F077) `answer`: the member asked ABOUT the script and asked for no change; the door
             # keeps the script exactly as it was, whatever else the answer holds
@@ -148,6 +149,7 @@ TOOL = {
             # ⭐⭐ (2026-12-04, round 6) the model's decision on a named built-in (`definition_conversation.built_in_facts`)
             # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
             "parts": picture_parts.PARTS_FIELD,
+            "changed": edit_scope.CHANGED_FIELD,   # ⭐⭐ (2026-12-12) what an edit changes, diffed by UCT
             "use_built_in": {"type": "boolean",
                              "description": ("Only when the request says UCT HAS A BUILT-IN for its name: true when that "
                                              "built-in covers everything asked (no script is then needed).")},
@@ -680,8 +682,18 @@ def unchanged(prior: Any, new: Any) -> bool:
     return script_lines(prior) == script_lines(new)
 
 
-def rewrite_note(prior: Any, new: Any, label: str) -> Optional[str]:
-    """The repair note for an edit that rewrote most of the member's script, or None."""
+def scope_findings(prior: Any, new: Any, lane: str, answer: Any, message: Any) -> List[Dict[str, str]]:
+    """⭐⭐ (2026-12-12) What differs between the two versions that the edit did not declare, or declared wrongly
+    (`edit_scope.findings`)."""
+    return edit_scope.findings(edit_scope.script_changes(prior, new, lane), edit_scope.declared_of(answer), message)
+
+
+def rewrite_note(prior: Any, new: Any, label: str, answer: Any = None, message: Any = None) -> Optional[str]:
+    """The repair note for an edit that reached past what it declares (`scope_findings`), or that rewrote most of the
+    member's script, or None."""
+    past = scope_findings(prior, new, "js" if label == "js" else "pine", answer, message)
+    if past:
+        return edit_scope.repair_text(past, message)
     kept, total = kept_lines(prior, new)
     if total < REWRITE_MIN_LINES or kept >= total * REWRITE_KEPT_SHARE:
         return None
@@ -775,12 +787,18 @@ def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping
 
 
 def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trace: Optional[Dict[str, Any]] = None,
-                   cap: Optional[int] = None) -> str:
+                   cap: Optional[int] = None, *, answer: Any = None, message: Any = None, lane: str = "pine") -> str:
     """The reply of a changed script (unchanged for a new indicator). ⭐⭐ (2026-12-09, communication audit D4) UCT's
     count of what was kept goes to the TRACE (``trace["kept"]``, `KEPT_LINE`); the member reads `REWROTE_LINE` only
     when the edit kept less than half of the working lines."""
     if not prior:
         return str(said or "")
+    # ⭐⭐ (2026-12-12) the edit still reaches past its declaration after the one repair: the member is told what, off the diff
+    past = scope_findings(prior.get("source"), new, lane, answer, message)
+    if isinstance(trace, dict):
+        trace["scope"] = ("undeclared" if edit_scope.declared_of(answer) is None else [f["part"] for f in past])
+    if past:
+        said = said_with_line(said, edit_scope.shipped_line(past), cap)
     kept, total = kept_lines(prior.get("source"), new)
     if not total:
         return str(said or "")
@@ -1126,7 +1144,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         bench = dconv.chart_is_benchmark_line(pine_authoring.relative_symbols(pine), chart)
         if bench and bench not in said:
             said = f"{said} {bench}".strip()
-        said = with_kept_line(said, prior, pine, trace["script"])
+        said = with_kept_line(said, prior, pine, trace["script"], answer=answer, message=message)
         # (F025) a namespaced call the built-in list does not hold is said, never refused
         unconfirmed = pine_authoring.unconfirmed_calls(pine)
         if unconfirmed:
@@ -1315,7 +1333,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
-            note = rewrite_note(prior.get("source"), pine, "script")
+            note = rewrite_note(prior.get("source"), pine, "script", answer, message)
             if note:
                 rewrite_repaired = True
                 fallback = (answer, reply, pine)

@@ -1,0 +1,172 @@
+"""(2026-12-12) AN EDIT CHANGES WHAT IT DECLARES, AND NOTHING ELSE (`edit_scope`): the two revisions are diffed part by
+part on every lane. edit_followup-005: "make the squares bigger" also added a condition (217 marks became 4)."""
+from __future__ import annotations
+
+import pytest
+
+from api.services import edit_scope as es
+from tests.test_ai_edit_script_indicators import ACCEPTS_JS, CHART, writes_js  # noqa: F401
+from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
+    call, conv, emits, empty_view, env, model, num, op, out, view,
+)
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+from tests.test_script_conversation import ACCEPTS, lane, writes  # noqa: F401 -- `lane` is a fixture
+
+PINE = '''//@version=5
+indicator("Squeeze", overlay=false)
+// the squeeze
+len = input.int(20, "Length")
+on = ta.stdev(close, len) < ta.atr(len)
+off = not on
+plot(ta.sma(close, len), "Mid", color=color.blue)
+plotshape(off, "Squeeze off", style=shape.square, color=color.red, size=size.tiny)
+if off
+    label.new(bar_index, high, "off")
+'''
+JS = """indicator({
+  name: 'Squeeze', pane: 'own',
+  inputs: { len: { type: 'int', default: 20, label: 'Length' } },
+  outputs: { mid: { type: 'line', label: 'Mid', color: '#00f' }, sq: { type: 'marker', label: 'Squeeze off', size: 1 } },
+  compute(bar) {
+    const m = bar.ta.sma('close', bar.input.len)
+    const off = bar.close > m
+    if (off) {
+      bar.label(bar.index, bar.high, 'off')
+    }
+    return { mid: m, sq: off ? 0 : null }
+  },
+})"""
+CASES = {
+    "pine": (PINE, ("size.tiny", "size.large"), ("off = not on", "off = not on and on[1]"), "Squeeze off"),
+    "js": (JS, ("size: 1", "size: 3"), ("const off = bar.close > m", "const off = bar.close > m && bar.open < m"), "sq"),
+}
+ASK = "make the squares bigger"
+
+
+def _d(part, kind="look", asked="squares bigger"):
+    return {"part": part, "kind": kind, "asked": asked}
+
+
+def _found(before, after, lane_, declared, message=ASK):
+    return {f["part"]: f["why"] for f in es.findings(es.script_changes(before, after, lane_), declared, message)}
+
+
+@pytest.mark.parametrize("lane_", ["pine", "js"])
+def test_THE_FINDING_a_condition_slipped_into_a_look_edit_is_found(lane_):
+    src, look, logic, part = CASES[lane_]
+    both = src.replace(*look).replace(*logic)
+    assert both != src.replace(*look)
+    assert list(_found(src, both, lane_, [_d(part)])) == ["off"]
+    # declared as a look, it still computes something else
+    assert "what it computes differs" in _found(src, both, lane_, [_d(part), _d("off")])["off"]
+
+
+@pytest.mark.parametrize("lane_", ["pine", "js"])
+def test_CONTROL_the_declared_edit_alone_is_clean(lane_):
+    src, look, logic, part = CASES[lane_]
+    assert _found(src, src.replace(*look), lane_, [_d(part)]) == {}
+    assert _found(src, src.replace(*logic), lane_, [_d("off", "logic", "only the first bar")],
+                  "mark only the first bar") == {}
+
+
+@pytest.mark.parametrize("lane_", ["pine", "js"])
+def test_layout_and_comments_are_no_change(lane_):
+    src = CASES[lane_][0]
+    assert es.script_changes(src, src.replace("\n\n", "\n").replace(" = ", "  =  ") + "\n// a note\n", lane_) == []
+
+
+@pytest.mark.parametrize("lane_,old,new,part,kind", [
+    ("pine", '20, "Length"', '21, "Length"', "len", "logic"), ("js", "default: 20", "default: 21", "len", "logic"),
+    ("pine", "color.blue", "color.green", "Mid", "look"), ("js", "#00f", "#0f0", "mid", "look"),
+    ("pine", 'plot(ta.sma(close, len), "Mid", color=color.blue)\n', "", "Mid", "remove"),
+    ("js", "mid: { type: 'line', label: 'Mid', color: '#00f' }, ", "", "mid", "logic"),
+    ("pine", "label.new(bar_index, high,", "label.new(bar_index, low,", "labels", "logic"),
+    ("js", "bar.label(bar.index, bar.high", "bar.label(bar.index, bar.low", "labels", "logic"),
+])
+def test_every_part_is_read_settings_outputs_styles_and_drawings(lane_, old, new, part, kind):
+    src = CASES[lane_][0]
+    assert old in src
+    assert {(c["part"], c["kind"]) for c in es.script_changes(src, src.replace(old, new), lane_)} == {(part, kind)}
+
+
+def test_a_new_helper_needs_no_name_and_a_new_output_does():
+    more = PINE.replace("off = not on\n", "off = not on\nhelp = ta.ema(close, 5)\n") + 'plot(help, "Fast")\n'
+    assert [(c["part"], c["kind"]) for c in es.script_changes(PINE, more, "pine")] == [("Fast", "add")]
+
+
+def test_a_declaration_the_member_never_asked_for_is_found():
+    after = PINE.replace("color.blue", "color.green")
+    assert "not in the member's message" in _found(PINE, after, "pine", [_d("Mid", "look", "a green line")])["Mid"]
+
+
+def test_CONTROL_no_declaration_is_not_judged():
+    assert es.findings(es.script_changes(PINE, PINE.replace("off = not on", "off = on"), "pine"), None, ASK) == []
+
+
+# ── the formula lane ──
+CLOSE = {"type": "series", "name": "close"}
+SMA = call("sma", CLOSE, num(20))
+
+
+def _view(levels=(1.5, 2.5)):
+    v = view(2, [out("osc", SMA, label="Stretch")])
+    v["definition"]["levels"] = list(levels)
+    return v
+
+
+def test_THE_FINDING_levels_moved_by_an_edit_that_declares_only_the_base():
+    ops = [{"op": "set_output_tree", "output": "osc", "tree": call("ema", CLOSE, num(21))},
+           {"op": "set_levels", "values": [2, 3]}]
+    declared = [_d("Stretch", "logic", "switch the base to the 21 EMA")]
+    got = es.findings(es.formula_changes(ops, _view()), declared, "switch the base to the 21 EMA")
+    assert [f["part"] for f in got] == ["levels"]
+
+
+def test_CONTROL_an_op_that_writes_what_is_there_and_a_new_indicator_change_nothing():
+    same = [{"op": "set_levels", "values": [1.5, 2.5]}, {"op": "set_output_tree", "output": "osc", "tree": SMA}]
+    assert es.formula_changes(same, _view()) == []
+    assert es.formula_changes([{"op": "create", "name": "x", "outputs": []}, {"op": "set_levels", "values": [1]}], _view()) == []
+
+
+# ── at the door, each lane ──
+def _level_edit(values, reply="Moved it."):
+    return {**env(2, [{"op": "set_levels", "values": values}], reply=reply), "changed": [_d("Stretch", "logic", "the 21 EMA")]}
+
+
+def test_at_the_door_a_formula_edit_past_its_declaration_goes_back_once_then_says_so(conv, clean_env, model):
+    client = model([emits(_level_edit([2, 3])) for _ in range(3)])
+    r = conv.converse("switch the base to the 21 EMA", user_id="u1", view=_view())
+    assert r["ok"] is True and "`levels` differs from the version before" in str(client.calls[1]["messages"][-1])
+    assert "This change also altered how levels is worked out" in r["reply"]
+    assert "changed" not in r["envelope"]
+
+
+def _answers(message, changed):
+    for b in message.content:
+        if getattr(b, "type", None) == "tool_use":
+            b.input["changed"] = changed
+    return message
+
+
+@pytest.mark.parametrize("lane_", ["pine", "js"])
+def test_at_the_door_a_script_edit_past_its_declaration_goes_back_once_then_says_so(conv, clean_env, model, lane, lane_):
+    src, look, logic, part = CASES[lane_]
+    both = src.replace(*look).replace(*logic)
+    made = (lambda s: writes(s, name="Squeeze", reply="The squares are bigger.")) if lane_ == "pine" else (
+        lambda s: writes_js(s, reply="The squares are bigger."))
+    accepts = ACCEPTS if lane_ == "pine" else ACCEPTS_JS
+    script = {"lane": lane_, "source": src, "name": "Squeeze"}
+    client = model([_answers(made(both), [_d(part)]), _answers(made(src.replace(*look)), [_d(part)])])
+    r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=CHART, admin=True, accepts=accepts, script=script)
+    assert r["ok"] is True and len(client.calls) == 2, r
+    assert "`off` differs from the version before" in str(client.calls[1]["messages"][-1])
+    assert "also altered" not in r["reply"]
+    client = model([_answers(made(both), [_d(part)]) for _ in range(4)])
+    r = conv.converse(ASK, user_id="u2", view=empty_view(0), chart=CHART, admin=True, accepts=accepts, script=script)
+    assert r["ok"] is True and 'This change also altered how "off" is worked out' in r["reply"], r
+
+
+def test_every_lane_asks_for_the_declaration(conv):
+    from api.services import script_conversation as sc, script_js_conversation as sjs
+    for tool in (conv.anthropic_tool(), sc.TOOL, sjs.TOOL):
+        assert "changed" in tool["input_schema"]["properties"] and "changed" in tool["input_schema"]["required"]

@@ -21,6 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import edit_scope
 from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import door_self_verify
@@ -82,8 +83,9 @@ TOOL = {
                           "description": reply_voice.NOT_BUILT_RULE},
             # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
             "parts": picture_parts.PARTS_FIELD,
+            "changed": edit_scope.CHANGED_FIELD,   # ⭐⭐ (2026-12-12) what an edit changes, diffed by UCT
         },
-        "required": ["disposition", "reply", "not_built"],
+        "required": ["disposition", "reply", "not_built", "changed"],
     },
 }
 
@@ -1590,7 +1592,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
             said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
-            said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS)
+            said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS, answer=answer,
+                                      message=message, lane="js")
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
@@ -1781,7 +1784,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
-                note = _edit.rewrite_note(prior.get("source"), source, "js")
+                note = _edit.rewrite_note(prior.get("source"), source, "js", answer, message)
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)

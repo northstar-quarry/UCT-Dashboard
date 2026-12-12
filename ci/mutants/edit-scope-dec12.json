@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "An edit changes what it declares, and nothing else (2026-12-12): UCT diffs the revision before and after, part by part, on the formula, Pine and JavaScript lanes, and holds the answer's own declaration to the diff and to the member's words.",
+ "mutants": [
+  {
+   "id": "SD-1",
+   "mutant": "an undeclared difference is never found",
+   "file": "api/services/edit_scope.py",
+   "from": "            if not mine:\n                out.append(",
+   "to": "            if False:\n                out.append(",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"slipped_into_a_look_edit\"",
+   "expectRed": "test_THE_FINDING_a_condition_slipped_into_a_look_edit_is_found"
+  },
+  {
+   "id": "SD-2",
+   "mutant": "a change declared as look may change what is computed",
+   "file": "api/services/edit_scope.py",
+   "from": "elif c[\"kind\"] == LOGIC and all(d[\"kind\"] == LOOK for d in mine):",
+   "to": "elif False:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"slipped_into_a_look_edit\"",
+   "expectRed": "test_THE_FINDING_a_condition_slipped_into_a_look_edit_is_found"
+  },
+  {
+   "id": "SD-3",
+   "mutant": "the quoted words are never looked up in the message",
+   "file": "api/services/edit_scope.py",
+   "from": "            elif not any(_plain(d[\"asked\"]) and f\" {_plain(d['asked'])} \" in words for d in mine):",
+   "to": "            elif False:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"member_never_asked_for\"",
+   "expectRed": "test_a_declaration_the_member_never_asked_for_is_found"
+  },
+  {
+   "id": "SD-4",
+   "mutant": "a declared output covers a variable whose name it contains",
+   "file": "api/services/edit_scope.py",
+   "from": "        exact = {id(d) for d in declared if any(",
+   "to": "        exact = {id(d) for d in [] if any(",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"slipped_into_a_look_edit\"",
+   "expectRed": "test_THE_FINDING_a_condition_slipped_into_a_look_edit_is_found"
+  },
+  {
+   "id": "SD-5",
+   "mutant": "a new output needs no declaration",
+   "file": "api/services/edit_scope.py",
+   "from": "        if not old and part[\"role\"] == \"var\":",
+   "to": "        if not old:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"new_helper_needs_no_name\"",
+   "expectRed": "test_a_new_helper_needs_no_name_and_a_new_output_does"
+  },
+  {
+   "id": "SD-6",
+   "mutant": "every difference is read as a change of look",
+   "file": "api/services/edit_scope.py",
+   "from": "            kind = LOOK if _bare(_look_free(old[\"text\"])) == _bare(_look_free(new[\"text\"])) else LOGIC",
+   "to": "            kind = LOOK",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"every_part_is_read\"",
+   "expectRed": "test_every_part_is_read_settings_outputs_styles_and_drawings"
+  },
+  {
+   "id": "SD-7",
+   "mutant": "an op that writes what is there counts as a change",
+   "file": "api/services/edit_scope.py",
+   "from": "        elif name == \"set_output_tree\" and json.dumps(op.get(\"tree\"), sort_keys=True) == json.dumps(\n                have.get(\"tree\"), sort_keys=True):",
+   "to": "        elif False:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"writes_what_is_there\"",
+   "expectRed": "test_CONTROL_an_op_that_writes_what_is_there_and_a_new_indicator_change_nothing"
+  },
+  {
+   "id": "SD-8",
+   "mutant": "the formula door never diffs the edit",
+   "file": "api/services/definition_conversation.py",
+   "from": "    past = edit_scope.findings(edit_scope.formula_changes(envelope.get(\"ops\"), view), declared, message)",
+   "to": "    past = []",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"at_the_door_a_formula_edit\"",
+   "expectRed": "test_at_the_door_a_formula_edit_past_its_declaration_goes_back_once_then_says_so"
+  },
+  {
+   "id": "SD-9",
+   "mutant": "the script lanes never send the edit back",
+   "file": "api/services/script_conversation.py",
+   "from": "    if past:\n        return edit_scope.repair_text(past, message)",
+   "to": "    if False:\n        return edit_scope.repair_text(past, message)",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"at_the_door_a_script_edit\"",
+   "expectRed": "test_at_the_door_a_script_edit_past_its_declaration_goes_back_once_then_says_so"
+  },
+  {
+   "id": "SD-10",
+   "mutant": "a script edit that still reaches past ships silent",
+   "file": "api/services/script_conversation.py",
+   "from": "    if past:\n        said = said_with_line(said, edit_scope.shipped_line(past), cap)",
+   "to": "    if False:\n        said = said_with_line(said, edit_scope.shipped_line(past), cap)",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"at_the_door_a_script_edit\"",
+   "expectRed": "test_at_the_door_a_script_edit_past_its_declaration_goes_back_once_then_says_so"
+  }
+ ]
+}
