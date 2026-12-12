@@ -770,7 +770,8 @@ describe('the manifest', () => {
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
     // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
-    expect(bar.size).toBe(155)
+    // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`, the clock's thirty-fifth leaf.
+    expect(bar.size).toBe(156)
     const declared = new Set([...bar, ...Object.keys(TABLE.scalars)])
     // ⭐ 276 -> 287 (2026-11-06, UCT RS Phase 2a units 2a-01 and 2a-07): the bar half
     // is untouched at 138; the scalar half went 138 -> 139 (`base_pivot_px`) -> 149
@@ -782,7 +783,8 @@ describe('the manifest', () => {
     // ⭐ 298 -> 300 (2026-11-22, e95 unit 2): the bar half 149 -> 151 (`vwapAnchor`, `vwapAnchorDev`); 151 + 149 = 300.
     // ⭐ 300 -> 301 (2026-11-22, e95 unit 2b): the bar half 151 -> 152 (`refusedArm`); 152 + 149 = 301.
     // E1 (2026-12-02) 301 -> 304: the bar half 152 -> 155; 155 + 149 = 304.
-    expect(declared.size).toBe(304)
+    // RULING-ISNEW-CLOSED (2026-12-11) 304 -> 305: the bar half 155 -> 156 (`isnew`); 156 + 149 = 305.
+    expect(declared.size).toBe(305)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     // ⚠️ `tableVersion` WENT 1 -> 2 ON 2026-08-26, AND THE CRITERION IN THIS
