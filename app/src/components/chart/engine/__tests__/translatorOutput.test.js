@@ -26,9 +26,13 @@ const STORE = path.join(process.cwd(), 'src/components/chart/engine/__fixtures__
 const DIRS = ['corpus/committed', 'app/src/components/chart/engine/runtime/__fixtures__/hostParity/corpus', 'app/src/components/chart/engine/ast/__fixtures__/e96GetterArith']
 /** Constructs the corpus does not hold: add a line when a change would otherwise move nothing here. */
 const PROBES = {
+  'probe/block-local-history': '//@version=6\nindicator("t")\nvar float s = 0.0\nif close > open\n    a = high - low\n    s := a[2] + s\nplot(s)\n',
   'probe/force-overlay': '//@version=6\nindicator("t")\nr = ta.rsi(close, 14)\nplot(r)\nif ta.crossunder(r, 40)\n    label.new(bar_index, low, "L", force_overlay = true)\n    line.new(bar_index, r, bar_index + 1, r)\n    box.new(bar_index, high, bar_index + 1, low, force_overlay = true)\n',
 }
 const BARS = Array.from({ length: 300 }, (_, i) => { const c = 100 + 10 * Math.sin(i / 9) + i / 20; return { t: 1700000000 + i * 86400, o: c - 0.5, h: c + 1, l: c - 1.5, c, v: 1e6 + i * 1000 } })
+
+/** ⛔ Its constants are folded with Math.sin / exp / log, whose last digit is the JavaScript engine's: not one answer per number. */
+const PER_V8 = new Set(['corpus/transcendental.pine'])
 
 const sha = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16)
 /** Keys in order, and the engine's own number left out: it moves with every bump. */
@@ -43,7 +47,7 @@ export const answersOf = (source) => [
 const scripts = () => [
   ...DIRS.flatMap((d) => fs.readdirSync(path.join(REPO, d)).filter((f) => f.endsWith('.pine')).sort().map((f) => [`${d.split('/').pop()}/${f}`, fs.readFileSync(path.join(REPO, d, f), 'utf8').replace(/\r\n/g, '\n')])),
   ...Object.entries(PROBES),
-]
+].filter(([id]) => !PER_V8.has(id))
 
 describe('what the translator answers belongs to one engine number', () => {
   it('every committed script is answered as this number recorded it', () => {

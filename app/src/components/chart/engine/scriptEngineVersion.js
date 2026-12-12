@@ -522,7 +522,8 @@
 /** 106 = (fix/v-objects-in-own-pane) `force_overlay = true` ON A LABEL, LINE OR BOX IS CARRIED. An indicator's drawings now stand
  *  in its own pane, by that pane's scale (they were placed by the candles', off the plot), so a drawing that asks for the
  *  price chart has to say so: a saved document without the flag would move it into the indicator's pane. Nothing else the
- *  translator writes changed. Rail: engine/__tests__/objectPriceMap.test.js. */
+ *  translator writes changed. Rail: engine/__tests__/objectPriceMap.test.js.
+ *  It also carries #5018's refusal (a block local read two or more bars back), which merged under 105. */
 export const SCRIPT_ENGINE_VERSION = 106
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

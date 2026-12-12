@@ -1,6 +1,6 @@
 {
  "engines": {
-  "106": "bf5bce15c6f21bd7"
+  "106": "46ece1736bb2d975"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -1207,10 +1207,6 @@
    "ad010dde6ba47f67",
    "2e7ffab3e9d61ec3"
   ],
-  "corpus/transcendental.pine": [
-   "3294c3e1f4c0f248",
-   "32e6ca2852079d73"
-  ],
   "corpus/tuple_return.pine": [
    "3ae12c8c49c2d827",
    "9b2623e9f21a5713"
@@ -1286,6 +1282,10 @@
   "e96GetterArith/13_conditional_ta_inside_a_constant_switch.pine": [
    "073c8caf2b2052cc",
    "e281a6b3de6ef9cd"
+  ],
+  "probe/block-local-history": [
+   "refused:pine:state",
+   "refused:runtime:conditional-history"
   ],
   "probe/force-overlay": [
    "7e729d4d2a7fb5e2",
