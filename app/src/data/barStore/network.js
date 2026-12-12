@@ -425,7 +425,9 @@ export function createNetwork({
   if (lastPress === lastPagePress) _ensurePressClock()
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
-  const plainAnsweredAt = new Map()   // present key -> when its newest tail answer landed (ms): kept past its record (bounded)
+  const plainAnsweredAt = new Map()   // present key -> when its newest tail answer landed (`steady` ms): kept past its record (bounded)
+  /** A `steady` moment as a time, on `now`'s clock as it is known now. */
+  const _timeOf = (at) => (typeof at === 'number' ? now() - (steady() - at) : null)
   /** (2026-12-08, diagnostics) key -> how its last tail request ended: 'answered' | 'refused:<gen|history_rev|foreign>' |
    *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'warm-shed' | 'no-data' |
    *  'bad-answer:<error>' | 'threw' (bounded, oldest out; read by nothing that decides): `tailEnd` */
@@ -857,8 +859,8 @@ export function createNetwork({
     const plain = r.key.slice(0, at)
     const s = registry.peek(plain)
     if (!s?.restSeen || s.needsFull || s.pendingHistoryRev != null || s.error || s.localHoleFrom != null || s.liveGapFrom != null || s.bars.length < need) return null
-    const t0 = plainAnsweredAt.get(plain)
     const t1 = now()
+    const t0 = t1 - (steady() - plainAnsweredAt.get(plain))
     if (!(t1 - t0 <= HELD_WINDOW_MAX_AGE_MS) || etDateOf(t0 / 1000) !== etDateOf(t1 / 1000)) return null
     const end = windowEndOf(p.window.to)
     if (end == null || !(s.bars[s.bars.length - 1].t > end)) return null
@@ -1148,9 +1150,9 @@ export function createNetwork({
    */
   const answeredKept = new Map()   // key -> when its dropped record last answered (ms)
   function _keepAnswered(r) {
-    if (!r.answered || !finite(r.answeredSteady) || !_wantedNow(r.key)) return
+    if (!r.answered || !finite(r.answeredAt) || !_wantedNow(r.key)) return
     answeredKept.delete(r.key)
-    answeredKept.set(r.key, r.answeredSteady)
+    answeredKept.set(r.key, r.answeredAt)
     if (answeredKept.size > 200) answeredKept.delete(answeredKept.keys().next().value)
   }
   function _keptAnswer(key) {
@@ -1916,8 +1918,7 @@ export function createNetwork({
         // whether: a kept key answered minutes ago still read `answered` and its stale tail painted. A later answer of this
         // life wakes the answered watchers too (a press holding on it reads the new time: useBarSnapshotBars).
         const again = r.answered
-        r.answeredAt = now()
-        r.answeredSteady = steady()
+        r.answeredAt = steady()   // (an age, never a time: read as one through `answeredTime`)
         if (!r.key.includes('@to=')) {
           plainAnsweredAt.delete(r.key)
           plainAnsweredAt.set(r.key, r.answeredAt)
@@ -3070,10 +3071,14 @@ export function createNetwork({
     answered(key) { return !!keys.get(key)?.answered || _keptAnswer(key) },
     /** When this life's newest SUCCESSFUL tail answer landed (ms, the network clock), or null. An error answer is no
      *  proof of rows: it sets `answered` but never this. */
+    /** Which answer (the `steady` clock at its landing): one value per answer, so a chart may subscribe to it. */
     answeredAt(key) { const t = keys.get(key)?.answeredAt; return typeof t === 'number' ? t : null },
-    /** When the server last answered `key` on this page (ms), or null: the record's own time, or, once the record is gone,
-     *  the one kept past it (present keys, bounded). */
-    lastAnsweredAt(key) { const t = api.answeredAt(key) ?? plainAnsweredAt.get(key); return typeof t === 'number' ? t : null },
+    /** ⛔ ...and WHAT TIME IT WAS, on the server's clock as it is known now, for a rule that sets it against a bar: stamped
+     *  with `now` at the landing, an answer from before a fast PC's clock was learned lay up to its error in the future */
+    answeredTime(key) { return _timeOf(api.answeredAt(key)) },
+    /** What time it was (as `answeredTime`) when the server last answered `key` on this page, or null: the record's own
+     *  answer, or, once the record is gone, the one kept past it (present keys, bounded). */
+    lastAnsweredAt(key) { return _timeOf(api.answeredAt(key) ?? plainAnsweredAt.get(key)) },
     /** (review of #3187) Has a tail request of `session` ('rth' | 'eth') settled for `key` in this life? */
     answeredIn(key, session) { return !!keys.get(key)?.answeredIn?.has(session) },
     /** (review of #2947, M1) The key's last tail answer was the server's `filling` one: a window still landing, its rows

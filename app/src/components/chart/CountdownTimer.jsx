@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import styles from './CountdownTimer.module.css';
+import { serverFaceNow } from '../../lib/serverClock';   // (the bar closes on the market's clock, not the PC's)
 
 
 export function computeRemainingSec(barStartSec, tfSeconds, nowSec) {
@@ -23,12 +24,12 @@ function formatRemaining(sec) {
  * provided and we're within the bar.
  */
 export default function CountdownTimer({ barStartTime, tfSeconds, label = 'to close' }) {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const [now, setNow] = useState(() => Math.floor(serverFaceNow() / 1000));
 
   useEffect(() => {
     if (!barStartTime || !tfSeconds) return;
     const id = setInterval(() => {
-      setNow(Math.floor(Date.now() / 1000));
+      setNow(Math.floor(serverFaceNow() / 1000));
     }, 1000);
     return () => clearInterval(id);
   }, [barStartTime, tfSeconds]);
