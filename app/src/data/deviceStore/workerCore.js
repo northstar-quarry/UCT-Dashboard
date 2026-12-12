@@ -599,14 +599,17 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       try { await engine.openExt(req.tf) } catch { /* an unreadable ext pack serves nothing */ }
       if (!engine) return null
     }
+    const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
     // ⭐ NO HELD FILE CAN ANSWER: THE EDGE'S PIECE (2026-12-12, piece.js; OFF unless the page asked `piece: true`). Only the
-    // member's own read (urgent) of one symbol fetches one; the engine then serves it with every rule of a pack's row. A
+    // member's own read (urgent) of one symbol, and only once the held files answered null (a held symbol's read is the one
+    // read it always was: no second decode), fetches one; the engine then serves it with every rule of a pack's row. A
     // background warm, a readMany, a held file's symbol and a symbol a held ext pack lacks never fetch.
     if (req.op === 'read' && req.urgent === true && req.piece === true && pieces) {
-      try { await pieces.want(req.sym, req.tf, { ext }) } catch { /* a miss: the network answers */ }
+      const first = rd(req.sym)
+      if (first != null) return first
+      try { if (!(await pieces.want(req.sym, req.tf, { ext }))) return null } catch { return null }   // a miss: the network answers
       if (!engine) return null
     }
-    const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
     return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
   }
 
