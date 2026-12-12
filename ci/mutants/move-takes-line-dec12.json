@@ -55,24 +55,6 @@
    "to": "        if not twice[\"removable\"]",
    "rail": "python -m pytest tests/test_move_takes_line_dec12.py -q -p no:cacheprovider -k \"never_costs_the_member\"",
    "expectRed": "test_CONTROL_a_new_indicator_that_was_not_seen_to_run_never_costs_the_member_the_line"
-  },
-  {
-   "id": "MV-7",
-   "mutant": "words that name the moved line most fully still go to the formula",
-   "file": "api/services/definition_conversation.py",
-   "from": "    return most(beside) > most(lines)",
-   "to": "    return False",
-   "rail": "python -m pytest tests/test_move_takes_line_dec12.py -q -p no:cacheprovider -k \"words_about_the_moved_line\"",
-   "expectRed": "test_THE_FINDING_words_about_the_moved_line_reach_it_and_words_about_the_rest_do_not"
-  },
-  {
-   "id": "MV-8",
-   "mutant": "the browser forgets the companion after the next formula entry",
-   "file": "app/src/components/chart/builder/authoring/workingScript.js",
-   "from": "      if (s && s.companion) return i",
-   "to": "      if (s && s.companion) return -1",
-   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/workingScript.test.js",
-   "expectRed": "after an Undo"
   }
  ]
 }

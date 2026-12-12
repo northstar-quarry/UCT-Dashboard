@@ -194,6 +194,10 @@ export default function EvidenceTab({ defId, defHash, tf = 'D', pollMs = EVIDENC
   return (
     <section className={styles.wrap} data-testid="evidence-tab" data-definition={defHash || ''} aria-label="Evidence">
       <h4 className={styles.head}>Retro study</h4>
+      {/* the replay evaluates the saved definition, which holds no settings a member moved on a chart */}
+      <p className={styles.note} data-testid="evidence-default-settings">
+        This study uses the indicator&apos;s default settings, not changes you made on a chart.
+      </p>
       <RetroStudy defHash={defHash} job={job} requestError={requestError} data={data} error={error} />
       <ForwardRecord data={record.data} error={record.error} />
     </section>

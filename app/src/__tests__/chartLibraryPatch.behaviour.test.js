@@ -295,18 +295,77 @@ describe('the remembered date conversion gives the answer the library computes',
     expect(() => patched('not a date')).toThrow(message)
   })
 
-  it('every call returns its own objects: changing one answer changes no later answer', () => {
+  // ⚡ (2026-12-12) one frozen answer per remembered string (no copy per call), and nobody can change it
+  it('a remembered date is ONE frozen answer: the same object every call, and a write to it throws', () => {
     const patched = converter(libs.patched)
-    const want = JSON.stringify(patched('2024-03-15'))
+    const want = JSON.stringify(converter(libs.shipped)('2024-03-15'))
     const a = patched('2024-03-15')
     const b = patched('2024-03-15')
-    expect(a).not.toBe(b)
+    expect(JSON.stringify(a)).toBe(want)
+    expect(b).toBe(a)
+    expect(Object.isFrozen(a)).toBe(true)
     const inner = Object.values(a).find((v) => v && typeof v === 'object')
     expect(inner).toBeTruthy()
-    expect(Object.values(b)).not.toContain(inner)
-    for (const k of Object.keys(inner)) inner[k] = 99
-    for (const k of Object.keys(a)) if (typeof a[k] === 'number') a[k] = 1
+    expect(Object.isFrozen(inner)).toBe(true)
+    // (this module is strict: a write to a frozen object throws, as it would inside the library)
+    expect(() => { for (const k of Object.keys(inner)) inner[k] = 99 }).toThrow(TypeError)
+    expect(() => { for (const k of Object.keys(a)) if (typeof a[k] === 'number') a[k] = 1 }).toThrow(TypeError)
     expect(JSON.stringify(patched('2024-03-15'))).toBe(want)
+  })
+
+  it('a flip onto dates the library has seen converts none of them again: no new time object is made, and every series shares one per date', () => {
+    const nSeries = 8
+    // every series gives date STRINGS here (the chart's daily form; `symbol` gives series 2 {year, month, day} objects,
+    // which are never remembered)
+    const strings = (d) => ({ t: d.t, series: d.series.map((s, k) => (k === 2 ? s.map((p, i) => ({ ...p, time: d.t[i] })) : s)) })
+    const A = strings(symbol(days(300, new Set([4, 40])), 100, nSeries, 11))
+    const B = strings(symbol(days(280, new Set([7])), 40, nSeries, 22))
+    const flips = (lib) => {
+      const { chart, setAll, done } = build(lib, nSeries)
+      // every internal time the data layer's converter hands out (the converter the chart's setData asks for)
+      const times = new Set()
+      const hb = chart.horzBehaviour()
+      const make = hb.createConverterToInternalObj.bind(hb)
+      hb.createConverterToInternalObj = (data) => { const c = make(data); return (t) => { const o = c(t); times.add(o); return o } }
+      const freeze = Object.freeze
+      const utc = Date.UTC
+      let made = 0
+      let dates = 0
+      Object.freeze = function counted(o) { made++; return freeze(o) }
+      Date.UTC = function counted(...x) { dates++; return utc.apply(Date, x) }
+      const at = () => [made, dates]
+      try {
+        const fresh = at(); setAll(A); setAll(B); const [m1, d1] = at()
+        const t1 = times.size
+        setAll(A); setAll(B); setAll(A); const [m2, d2] = at()
+        return { firstMade: m1 - fresh[0], firstDates: d1 - fresh[1], seenMade: m2 - m1, seenDates: d2 - d1, firstTimes: t1, seenTimes: times.size - t1 }
+      } finally { Object.freeze = freeze; Date.UTC = utc; done() }
+    }
+    // its own memory, so "never seen" is true here whatever ran before
+    const w = flips(load(patchLightweightCharts(SHIPPED)))
+    // first sight: each distinct date (A and B share most) converted once, its answer (two objects) frozen once
+    const distinct = new Set([...A.t, ...B.t]).size
+    expect(w.firstDates).toBeGreaterThanOrEqual(distinct)
+    expect(w.firstMade).toBe(2 * distinct)
+    // ...and every series of both flips was handed that one answer: one internal time object per date
+    expect(w.firstTimes).toBe(distinct)
+    // seen: three flips of eight series, no conversion and no new time object
+    expect(w.seenDates).toBe(0)
+    expect(w.seenMade).toBe(0)
+    expect(w.seenTimes).toBe(0)
+  })
+
+  it('CONTROL: the shipped build converts every point of every series on every flip', () => {
+    const A = symbol(days(120, new Set()), 100, 4, 11)
+    const B = symbol(days(110, new Set([3])), 40, 4, 22)
+    const { setAll, done } = build(libs.shipped, 4)
+    setAll(A); setAll(B)
+    const utc = Date.UTC
+    let dates = 0
+    Date.UTC = function counted(...x) { dates++; return utc.apply(Date, x) }
+    try { setAll(A) } finally { Date.UTC = utc; done() }
+    // series 2 gives {year, month, day} objects (converted too): every point of all four series
+    expect(dates).toBeGreaterThanOrEqual(4 * 120)
   })
 
   it('remembers a date after its first conversion, and stops remembering new ones at 50,000', () => {

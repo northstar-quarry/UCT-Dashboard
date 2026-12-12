@@ -53,9 +53,11 @@ def _iso(month: str, day: str, year: str) -> str | None:
         return None
 
 
-def period(text: str) -> str | None:
-    """The newest half named "six months ended <date>" in a release, as an ISO date."""
-    ends = [d for d in (_iso(*m.groups()) for m in _SIX.finditer(text)) if d]
+def period(text: str, before: str | None = None) -> str | None:
+    """The newest half named "six months ended <date>" in a release, as an ISO date. A date after
+    `before` (the filing day) is a schedule of future amounts, never results: KXIN's notes list
+    amortization "for the six months ended December 31, 2026" in a release filed in September."""
+    ends = [d for d in (_iso(*m.groups()) for m in _SIX.finditer(text)) if d and (not before or d <= before)]
     return max(ends) if ends else None
 
 
@@ -167,10 +169,10 @@ def eps(text: str, end: str) -> float | None:
     return _agree(vals)
 
 
-def read(text: str) -> dict | None:
+def read(text: str, before: str | None = None) -> dict | None:
     """What a release prints of its half: {"period_end", "revenue", "eps"}; None when it names
     no six months."""
-    end = period(text)
+    end = period(text, before)
     if not end:
         return None
     return {"period_end": end, "revenue": revenue(text, end), "eps": eps(text, end)}
@@ -187,7 +189,7 @@ def find(sc, cik: int, after: str, last_end: str | None) -> dict | None:
         docs = [h.replace("/ix?doc=", "") for h in re.findall(r'href="(/Archives/[^"]+\.html?)"', idx)]
         for path in docs[:DOCS]:
             url = sc.WWW + path
-            got = read(ep.text_of(sc.get_bytes(url).decode("utf-8", "replace")))
+            got = read(ep.text_of(sc.get_bytes(url).decode("utf-8", "replace")), before=day)
             if got and (not last_end or got["period_end"] > last_end):
                 return {**got, "months": 6, "filed": day, "url": url}
     return None
@@ -256,6 +258,8 @@ def get(sym: str, payload_quarters: list | None = None) -> dict | None:
     got = hit[0] if hit else None
     if not isinstance(got, dict) or not got.get("period_end"):
         return None
+    if got.get("filed") and got["period_end"] > got["filed"]:
+        return None                                  # read before this check: a half not over when filed
     q = _latest({"quarters": payload_quarters or []})
     if q and str(q.get("period_end") or "")[:10] >= got.get("period_end", ""):
         return None

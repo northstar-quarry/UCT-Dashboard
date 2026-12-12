@@ -757,16 +757,17 @@ JOURNAL_WORKSPACE_FLAGS = {
 
 
 def _journal_workspace_flag(is_admin: bool = False) -> dict:
-    """`journal_workspace_enabled: True` while the Journal workspace is on for THIS viewer.
+    """`journal_workspace_enabled`: True while the Journal workspace is on for THIS viewer, else False.
 
-    The key is present only when on: unset, off, or a value the parse does not know => `{}`, so
-    the payload is what it was before this flag existed and the client (`=== true`) draws today's
-    Journal. `is_admin` defaults False so a caller that forgets the role fails CLOSED."""
+    The key is ALWAYS present: the flag is declared member-facing, and `feature_status` reads an
+    absent key as "unknown", which listed "Journal boards" to members while it was off. Unset, off,
+    or a value the parse does not know => False, and the one client read (`AuthContext`, `=== true`)
+    treats False as it treated a missing key. `is_admin` defaults False so a caller that forgets the
+    role fails CLOSED."""
     out = {}
     for env_name, default_on in JOURNAL_WORKSPACE_FLAGS.items():
         scope = _breadth_dc_scope(env_name, default_on)
-        if scope == _SCOPE_ALL or (scope == _ADMIN_ONLY and bool(is_admin)):
-            out[env_name.lower()] = True
+        out[env_name.lower()] = scope == _SCOPE_ALL or (scope == _ADMIN_ONLY and bool(is_admin))
     return out
 
 

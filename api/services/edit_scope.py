@@ -587,16 +587,6 @@ def line_drawn_twice(view: Any, source: Any, lane: str) -> Optional[Dict[str, An
         return None
 
 
-def drawn_labels(source: Any, lane: str) -> List[str]:
-    """The title of each thing a program draws."""
-    out = []
-    for name, p in parts_of(source, lane).items():
-        if p["role"] == "drawn":
-            label = re.search(r"\blabel : ([\"'`])(.*?)\1", p["text"])
-            out.append(label.group(2) if label else name)
-    return out
-
-
 def _name_of(d: Mapping[str, Any]) -> str:
     name = d.get("name")
     return str((name.get("untrusted_text") if isinstance(name, Mapping) else name) or "your indicator")

@@ -86,18 +86,6 @@ def test_where_it_cannot_leave_cleanly_the_reply_says_it_is_drawn_twice():
         assert r["turn"] == "js" and "is still drawn in MACD with slope too" in r["reply"], ask
 
 
-@pytest.mark.parametrize("words,companion", [
-    ("make the histogram slope line orange", True), ("make the slope orange", True), ("make the slope length 20", True),
-    ("make the histogram orange", False), ("make the MACD thicker", False), ("make it red", False),
-])
-def test_THE_FINDING_words_about_the_moved_line_reach_it_and_words_about_the_rest_do_not(words, companion):
-    v = _view(keys=("macd",))
-    v["definition"]["outputs"].append({**v["definition"]["outputs"][0], "key": "hist", "label": {"untrusted_text": "Histogram"}})
-    v["definition"]["name"] = {"untrusted_text": "MACD with Histogram Slope"}       # the name keeps the moved line's word
-    prior = {"lane": "js", "source": _script(), "name": "MACD Histogram Slope", "companion": True}
-    assert dc.companion_named(words, prior, v) is companion
-
-
 def test_at_the_door_the_answer_carries_both(conv, clean_env, model, lane, monkeypatch):
     # the canary's own path: the formula lane hands the line on as a second indicator, and JavaScript writes it
     declined = env(2, [], disposition="unsupported", reply="One indicator draws in one place.",

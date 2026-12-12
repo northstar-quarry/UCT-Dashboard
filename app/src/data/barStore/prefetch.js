@@ -390,6 +390,14 @@ export const ACTIVE_BARS = 10
  *  `since=` reads of it at most, spread over the second by each member's own click; a switch any later asks nothing. */
 export const RECHECK_MS = 1000
 export const RECHECK_UNTIL_MS = 4300
+/** ⭐ (2026-12-11) ...and while the refusal is 'proof-short' (the server's proof has not reached the market's newest minute),
+ *  until this long after the close. Measured on production 2026-12-11 (AM, Railway logs): that proof reached the page 5.3 to
+ *  5.6 s after each 1m close, ~1 s past RECHECK_UNTIL_MS, so a switch made in those seconds stopped asking just before it
+ *  landed and four of them waited out their 4 s hang guard (SPGI 4244 ms, NOVT 4069, VRSN 4036, NFG 4036). ⛔ It only ASKS
+ *  longer, never shows sooner (`settled` in useSymbolHandoff is the one rule that shows the chart), and the caps stand:
+ *  RECHECK_MAX asks of one switch, none past its own hang guard (useSymbolHandoff `hangIn`). The other refusals keep
+ *  RECHECK_UNTIL_MS (K1b). */
+export const PROOF_RECHECK_UNTIL_MS = 8000
 /** The refusals of `newestBarWhy` that the bar, or its proof, landing can end. ⛔ Not 'gap': the re-ask starts at the newest
  *  row (the forming one), after the missing bar, and cannot bring it. */
 const RECHECK_WHY = Object.freeze(new Set(['proof-short', 'active', 'printing', 'open']))
@@ -1214,7 +1222,14 @@ export function createPrefetch(o = {}) {
       Promise.resolve(p).then((v) => fin(v), () => fin(undefined))
     })
   }
-  /** Wait `ms`, or until the copy of `key` is no longer behind (any change of its entry: an answer, a push frame), or `signal`. */
+  /** Wait `ms`, or until the copy of `key` is no longer behind (any change of its entry: an answer, a push frame), or `signal`.
+   *  ⭐ (2026-12-11, the market-hours sweep's "roll hold": 15 typed 60m presses held 75-209 ms, GOOGL 174, IONQ 116, LYB 106)
+   *  ...JUDGED ON THE ENTRY AS IT STANDS WHEN THE WAIT BEGINS, TOO. The prepare decides "behind" on the snapshot its hydrate
+   *  returned (`s0`), and the switch's own device read (`_deviceRead`, the vouched one) can join a fresh device copy onto that
+   *  saved / lake copy in the same task, from the device's recently-read cache, BEFORE this wait subscribes: no change ever
+   *  came after it, and the hold sat on the switch's own request with today's bars already in the entry.
+   *  ⛔ "No longer behind" is `_closedHeld`: the clock's rule AND the device rule (`_deviceRefusal`: a device copy is
+   *  complete through the current bucket's start, so no closed bucket is missing from it), never the clock's alone. */
   function _untilCurrent(key, ms, signal, showExtended) {
     return new Promise((resolve) => {
       let done = false
@@ -1230,10 +1245,17 @@ export function createPrefetch(o = {}) {
       const t = setTimer(fin, Math.max(0, ms))
       if (signal?.aborted) { fin(); return }
       signal?.addEventListener?.('abort', fin, { once: true })
+      const look = () => { if (_closedHeld(key, S().peek(key), showExtended)) fin() }
       try {
-        off = S().registry?.subscribe?.(key, () => { const cur = S().peek(key); if (cur && !_behindClock(key, cur, showExtended)) fin() }) ?? null
+        off = S().registry?.subscribe?.(key, look) ?? null
       } catch { off = null }
+      look()
     })
+  }
+  /** Does `cur` hold every closed bucket of `key`'s view: not behind the clock (`_behindClock`), and, holding a device copy's
+   *  rows, one the device rule paints (`_deviceRefusal`: fresh, and complete through the current bucket's start)? */
+  function _closedHeld(key, cur, showExtended) {
+    return !!cur && !_behindClock(key, cur, showExtended) && !_deviceRefusal(cur, showExtended)
   }
   /** The one full re-ask (see _askOwn), or null when the answer `s1` needs none. */
   function _reaskWhole(key, s1, { signal = null, showExtended } = {}) {
@@ -2421,7 +2443,7 @@ export function createPrefetch(o = {}) {
     const roll = _proofRoll(key, parseKey(key).tf, showExtended)
     if (roll.out) return null                                  // (the session is over: no bar is on its way)
     const age = now() - roll.ms
-    if (age < RECHECK_UNTIL_MS) return { inMs: RECHECK_MS, ask: true }
+    if (age < (why === 'proof-short' ? PROOF_RECHECK_UNTIL_MS : RECHECK_UNTIL_MS)) return { inMs: RECHECK_MS, ask: true }
     return why === 'printing' && age < TAIL_LAG_WINDOW_MS ? { inMs: TAIL_LAG_WINDOW_MS - age, ask: false } : null
   }
   /** One more read of the held switch's tail (`recheckBehind` `ask`), at the switch's rank: only the rows from the server's

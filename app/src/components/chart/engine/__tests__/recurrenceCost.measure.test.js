@@ -104,7 +104,10 @@ describe('C2A.5 — the real cost of a recurrence, per step', () => {
     const n = Math.ceil(MAX_RECURRENCE_STEPS / warm) + 1
     const t0 = Date.now()
     let guard = null
-    try { interpret(accum(warm), bars(n), {}, DEFAULT_BUDGET) } catch (e) { guard = e.guard }
+    // (2026-12-12) a total that never starts fresh: `accum` above resets on a down bar, its windows merge, and it is no
+    // longer dear at this depth (`accumMergedWindows.test.js`)
+    const total = { ...accum(warm), args: [NUM(0), { type: 'op', name: '+', args: [SERIES('self'), SERIES('close')] }, NUM(warm)] }
+    try { interpret(total, bars(n), {}, DEFAULT_BUDGET) } catch (e) { guard = e.guard }
     const ms = Date.now() - t0
     expect(guard).toBe('interpret:steps')
     // ⭐ AND IT REALLY DID NOT RUN. `n × warm` steps at the measured ns/step would
