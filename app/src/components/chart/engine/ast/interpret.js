@@ -6908,6 +6908,8 @@ export const RCI_LEFT_EDGE = 'rci:left-edge'
  *  spelling: the chart-clock channel names it, the per-bar channel carries its bars (`PER_BAR_CLOCK_CODES`), the
  *  runtime lane declines a column it blanks whole by it. Python twin `ast_interpret.VWAP_BEFORE_FIRST_ANCHOR`. */
 export const VWAP_BEFORE_FIRST_ANCHOR = 'vwap:before-first-anchor'
+/** The bars before a carried `var` is known here, the rest drawn (`varOriginMask`; every bar: `var-origin:window`). */
+const VAR_ORIGIN_BARS = 'var-origin:bars'
 /** ⭐⭐ ENGINE 56 — the two per-bar withholding codes this engine adds, ONE spelling each:
  *  the chart-clock channel names them (`CHART_CLOCK_WITHHELD`), the runtime lane refuses by
  *  the same string, and the member door shows it. */
@@ -8257,7 +8259,10 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
     }
   }
   if (!any) return null
-  nameChartClock(opts, [mask.every((m) => m === 1) ? 'var-origin:window' : 'var-origin:bars'], opts.tf)
+  const whole = mask.every((m) => m === 1)
+  nameChartClock(opts, [whole ? 'var-origin:window' : VAR_ORIGIN_BARS], opts.tf)
+  // (2026-12-12) its bars in the per-bar channel: a `var` an event resets is blank until the first reset here and exact after
+  if (!whole) sinkPerBar(opts, VAR_ORIGIN_BARS, mask)
   return mask
 }
 
@@ -9772,7 +9777,9 @@ export const HISTORY_BEFORE_CHART_CODE = 'history:before-chart'
 export const PER_BAR_CLOCK_CODES = Object.freeze([HISTORY_BEFORE_CHART_CODE, 'bar-index:early-bars', 'bar-index:first-bar',
   'running-total:early-bars', WINDOW_EXTREME_LEFT_EDGE, TF_MERGE_NEWEST_CODE,
   // ⭐⭐ e95 (unit 2) — an anchored VWAP's bars before the first anchor inside the loaded history (`builtinWitnessMask`)
-  VWAP_BEFORE_FIRST_ANCHOR])
+  VWAP_BEFORE_FIRST_ANCHOR,
+  // ⭐⭐ (2026-12-12) a `var`'s bars before its first reset inside the loaded history (`varOriginMask`)
+  VAR_ORIGIN_BARS])
 /** OR a code's bars into the plot's per-bar channel, when the caller hands one. */
 function sinkPerBar(opts, code, bars0) {
   const sink = opts && opts.withheldBarsSink

@@ -31,7 +31,7 @@ import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // other surface — it is a data attribute nothing styles.
 import { RENDER_UNAVAILABLE } from '../lib/captureSafety'
 import { touchTodayPack } from '../lib/todayPackClient'
-import useSWR, { mutate as globalMutate } from 'swr'
+import useSWR from 'swr'
 import { createWindowedChart, createWindowedMarkers, renderWindowRows } from './chart/windowedChart'
 import { MIN_BAR_SPACING } from './chart/zoomOutLimit'
 /** Apply a render-window decision (rows, or null for every bar) to a facade chart once. */
@@ -2056,7 +2056,8 @@ import { sourceCapabilityOf } from './chart/engine/sourceCapability'
 import { observationReadout, economicStatusLine } from './chart/economic/econUi'
 import { runtimePaneEnabled } from './chart/engine/runtimePaneGate'
 import { armRuntimeLaneWarm } from './chart/engine/runtimeLaneWarm'
-import { readSuccessBody } from '../lib/responseBody'
+import { alertRefusal, REFUSAL_MS } from '../lib/priceAlert'
+import { createPriceAlert } from '../hooks/useWatchlistAlerts'
 import { archiveHref } from '../utils/traderArchive'
 import { createAdaptiveFrameLoop } from './chart/adaptiveFrameLoop'
 import ReadoutIsland from './chart/ReadoutIsland'
@@ -9340,6 +9341,7 @@ function StockChartBody({
     getBars: useCallback(() => drawBarsRef.current || [], []),
   })
 
+  const chartToastRef = useRef(null)            // (showChartToast is declared further down)
   const handleSetDrawingAlert = useCallback(async (drawing, direction, opts) => {
     if (!sym || !drawing) return
     // ⭐ `opts.level` IS THE ONLY THING A FIB ALERT ADDS. The geometry call
@@ -9364,25 +9366,8 @@ function StockChartBody({
     const body = { sym, direction: dir, ...geom }
     if (opts?.bound !== false && drawing.id) body.drawing_id = boundIdFor(drawing.id, level ?? null)
     try {
-      const res = await fetch('/api/watchlist-alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      // TERM-033: the body of an already-SUCCESSFUL create, as a tagged outcome. An
-      // unreadable one skips the optimistic prepend; the revalidation below reads the truth.
-      const read = res.ok ? await readSuccessBody(res) : null
-      const created = read?.ok ? read.body : null
-      // Instant: prepend into the Alerts widget's SWR cache, then revalidate every
-      // watchlist-alerts cache so the new alert shows immediately (no 30s poll wait).
-      if (created?.id) {
-        globalMutate(
-          '/api/watchlist-alerts?active_only=false',
-          (cur) => (Array.isArray(cur) ? [created, ...cur] : cur),
-          { revalidate: true },
-        )
-      }
-      globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
+      const refused = alertRefusal(await createPriceAlert(body))
+      if (refused) chartToastRef.current?.(refused, REFUSAL_MS)
     } catch { /* non-fatal */ }
   }, [sym, resolvedTf])
 
@@ -18299,11 +18284,12 @@ function StockChartBody({
   const cursorPriceRef = useRef(null)
   const [chartToast, setChartToast] = useState(null)
   const chartToastTimer = useRef(null)
-  const showChartToast = useCallback((msg) => {
+  const showChartToast = useCallback((msg, ms = 1900) => {
     setChartToast(msg)
     clearTimeout(chartToastTimer.current)
-    chartToastTimer.current = setTimeout(() => setChartToast(null), 1900)
+    chartToastTimer.current = setTimeout(() => setChartToast(null), ms)
   }, [])
+  chartToastRef.current = showChartToast
 
   const openAddList = useCallback(async () => {
     setAddListOpen(true)
@@ -18329,13 +18315,10 @@ function StockChartBody({
     const last = arr.length ? arr[arr.length - 1]?.c : null
     const direction = (last != null && price < last) ? 'below' : 'above'
     try {
-      const r = await fetch('/api/watchlist-alerts', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sym, target_price: Number(price.toFixed(legendDigitsRef.current)), direction }),
-      })
-      // Refresh every watchlist-alerts cache so the Alerts widget shows it instantly.
-      if (r.ok) globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
-      showChartToast(r.ok ? `Alert ${direction} ${price.toFixed(legendDigitsRef.current)}` : 'Alert failed')
+      const refused = alertRefusal(await createPriceAlert(
+        { sym, target_price: Number(price.toFixed(legendDigitsRef.current)), direction }))
+      if (refused) showChartToast(refused, REFUSAL_MS)
+      else showChartToast(`Alert ${direction} ${price.toFixed(legendDigitsRef.current)}`)
     } catch { showChartToast('Alert failed') }
   }, [sym, showChartToast])
   altActionsRef.current = {
