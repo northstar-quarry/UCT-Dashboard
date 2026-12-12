@@ -11,7 +11,9 @@
 // this text equals TradingView on every bar. ⛔ A Pine version no capture covers is not here and refuses as before.
 // Rail: runtime/__tests__/taSar.test.js.
 
-/** `ta.sar`, as the reference prints it. `name` is the spliced spelling no script can write by accident. */
+/** `ta.sar`, as the reference prints it. `name` is the spliced spelling no script can write by accident. The reference's
+ *  `math.max(a, b)` is written `a > b ? a : b`, which every Pine version reads alike (before v5 `max` is a function, and
+ *  it is this function's third parameter). */
 const SAR = (name) => `${name}(start, inc, max) =>
     var float result = na
     var float maxMin = na
@@ -34,33 +36,33 @@ const SAR = (name) => `${name}(start, inc, max) =>
         if result > low
             isFirstTrendBar := true
             isBelow := false
-            result := math.max(high, maxMin)
+            result := high > maxMin ? high : maxMin
             maxMin := low
             acceleration := start
     else
         if result < high
             isFirstTrendBar := true
             isBelow := true
-            result := math.min(low, maxMin)
+            result := low < maxMin ? low : maxMin
             maxMin := high
             acceleration := start
     if not isFirstTrendBar
         if isBelow
             if high > maxMin
                 maxMin := high
-                acceleration := math.min(acceleration + inc, max)
+                acceleration := acceleration + inc < max ? acceleration + inc : max
         else
             if low < maxMin
                 maxMin := low
-                acceleration := math.min(acceleration + inc, max)
+                acceleration := acceleration + inc < max ? acceleration + inc : max
     if isBelow
-        result := math.min(result, low[1])
+        result := result < low[1] ? result : low[1]
         if bar_index > 1
-            result := math.min(result, low[2])
+            result := result < low[2] ? result : low[2]
     else
-        result := math.max(result, high[1])
+        result := result > high[1] ? result : high[1]
         if bar_index > 1
-            result := math.max(result, high[2])
+            result := result > high[2] ? result : high[2]
     result
 `
 
