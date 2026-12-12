@@ -2054,7 +2054,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "setting's value (set_input) also sets it on the chart being edited when the member saves. Informational "
     "only: nothing here places an order. When the member NAMES the indicator or an output "
     "(\"call it My Trend\"), use exactly their words; to rename later, rename_definition / "
-    "rename_output. Use only what `capabilities` lists.\n"
+    "rename_output. When an edit changes the symbol, market, timeframe or source that a line's label or the indicator's "
+    "name says, rename it in the same patch, unless the member chose that name. Use only what `capabilities` lists.\n"
     f"  * At most {MAX_OPS} ops per turn.\n\n"
     "TREES\n"
     "  A tree is the canonical node shape and nothing else:\n"
@@ -14436,6 +14437,33 @@ def _type_only_relabel(old: Any, new: Any, old_tree: Any, new_tree: Any) -> bool
     return old_hits > 0 and new_hits == old_hits and old_masked == new_masked
 
 
+def _reads(tree: Any) -> Tuple[frozenset, frozenset, frozenset]:
+    """The symbols, timeframes and bar fields a formula reads."""
+    sym, frame, field = set(), set(), set()
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Mapping):
+            kind = node.get("type")
+            if kind == "sym":
+                sym.add(str(node.get("value")))
+            elif kind in ("tf", "tf_live"):
+                frame.add(str(node.get("value")))
+            elif kind == "series":
+                field.add(str(node.get("name")))
+            stack.extend(node.get("args") or [])
+        elif isinstance(node, list):
+            stack.extend(node)
+    return frozenset(sym), frozenset(frame), frozenset(field)
+
+
+def _reads_moved(old_tree: Any, new_tree: Any) -> bool:
+    """⭐⭐ (2026-12-12, canary breadth-004) Does the edit change WHAT a line reads: its symbol, market, timeframe or source?
+    A label naming the old one would then be false, so the assistant may rename the line. (A label the door wrote is moved
+    by the builder itself, `labelFollows.js`; this is for one it cannot vouch for, an indicator opened from the store.)"""
+    return isinstance(old_tree, Mapping) and isinstance(new_tree, Mapping) and _reads(old_tree) != _reads(new_tree)
+
+
 def _outputs_edited(ops: Any) -> set:
     """The output keys whose MATHS this patch changes: a slot of theirs set (``key#n``), their
     tree replaced, or a clause added to or removed from them."""
@@ -14513,6 +14541,10 @@ def unrequested_renames(envelope: Mapping[str, Any], message: Any, view: Any,
                               new_trees.get(o.get("output"))):
             continue
         if (one_line and label in cue_names) or any(_named_after_intent(label, a) for a in asked):
+            continue
+        had = current.get(o.get("output"))                  # a name the member gave stays theirs, whatever the line reads
+        if had not in cue_names and not any(_named_after_intent(had or "", a) for a in asked if had) and _reads_moved(
+                current_trees.get(o.get("output")), new_trees.get(o.get("output"))):
             continue
         out.append((i, o.get("output"), current.get(o.get("output")) or "", label))
     return out

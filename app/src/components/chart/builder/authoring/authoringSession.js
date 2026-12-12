@@ -829,7 +829,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   const wantsName = (typeof keepCreateName === 'function' || typeof keepCreateLabel === 'function') && !before.working
   const envelope = wantsName ? nameFromAssistant(current(), named, words, gateCtx, keepCreateName, keepCreateLabel) : named
   const now = current()
-  const out = applyTurn(now, envelope, { gateCtx, memberWords: words })
+  const out = applyTurn(now, envelope, { gateCtx, memberWords: words, doorWords: words })
   const { result } = out
   if (result.status === 'refused') {
     const refusal = said(false, { role: 'uct', kind: 'refusal', codes: (result.errors || []).map((e) => e.code),

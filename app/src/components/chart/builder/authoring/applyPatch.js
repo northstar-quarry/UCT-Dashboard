@@ -23,6 +23,7 @@
 // ⛔ PROSE (`note`, `*.text`) NEVER REACHES THE DEFINITION.
 
 import { namingSnapshot, applyDerivedNaming, memberNamePhrases, memberNamed, memberCueNames, NAME_MAX } from './derivedName'
+import { followTexts } from './labelFollows'
 import { validatePatchShape, opIndexOf, PATCH_LIMITS } from './patchValidate'
 import {
   modelOf, buildFromModel, fidelityPlan, graftCarried, orderLike, evaluateRowSource, AuthoringError, LEVELS_PLOT_KEY,
@@ -1515,6 +1516,22 @@ function hidePaintedConditionLines(st) {
   }
 }
 
+/** ⭐⭐ (2026-12-12, canary breadth-004) a label, name, setting or table text the DOOR wrote follows the symbol, market,
+ *  timeframe or source it names (`labelFollows.js`). A text this patch wrote itself is left as the patch wrote it. */
+function followDoorTexts(st, namingBefore, ops, ctx) {
+  const table = tableSpecOfModel(st.model)
+  const frames = [normRequests(ctx.requests).calculationTimeframe, st.requests.calculationTimeframe]
+  const got = followTexts(st.model, namingBefore, {
+    texts: ctx.doorTexts, renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs,
+    rewritten: new Set(ops.map((o) => (o.op === 'set_table' ? 'table' : o.op === 'set_input' && o.input ? o.input.key : null)).filter(Boolean)),
+    frames: frames[0] && frames[1] && frames[0] !== frames[1] ? frames : null,
+    cellsBefore: table ? table.cells.map((c) => c.text) : null,
+  })
+  if (got.cells) writeTable(st, { ...table, cells: table.cells.map((c, i) => (got.cells[i] === c.text ? c : { ...c, text: got.cells[i] })) })
+  st.changes.push(...got.changes)
+  st.followedTexts = got.texts
+}
+
 function runOps(input, ops, ctx) {
   const st = {
     model: null, ctx, changes: [], touched: new Set(), removed: new Set(), requested: new Set(),
@@ -1559,6 +1576,7 @@ function runOps(input, ops, ctx) {
   // labels are re-derived from the patched trees; a custom one is kept.
   st.changes.push(...applyDerivedNaming(st.model, namingBefore,
     { renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs }))
+  followDoorTexts(st, namingBefore, ops, ctx)
   const gateCtx = ctx.gateCtx || {}
   let def
   try {
@@ -1717,7 +1735,7 @@ export function applyPatch(definition, patch, ctx = {}) {
   return {
     ok: true, status: 'applied', definition: run.def, changes: run.changes, errors: [], assumptions,
     intent: run.st.intent, requests: run.st.requests, questions: [],
-    replacedForeign: run.st.replacedForeign, created: run.st.created,
+    replacedForeign: run.st.replacedForeign, created: run.st.created, followedTexts: run.st.followedTexts || [],
   }
 }
 
