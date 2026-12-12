@@ -310,7 +310,8 @@ export function suppliedAnswer(req, out) {
     if (full.skip) return { ok: false, skip: `supplied:${full.skip}`, why: full.why }
     // ⭐⭐ (2026-12-11, gallery market-direction-ftd) the supplied run keeps a Pine script's drawing facts, as a chart-only
     // run does (`answer`): the chart door's "is not drawn" disclosures were never read on a data-fed build
-    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where, supplyOf(req)) : undefined
+    const drawings = req.lane === 'pine' ? drawingsOf(req.source, bars, where, supplyOf(req))
+      : formulaDrawings(req, bars, where).drawings
     return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix: null, supplied: keys,
       ...(drawings !== undefined ? { drawings } : {}) }
   } catch {
@@ -331,7 +332,17 @@ function withheldOnSkip(req, out) {
   }
 }
 
-/** `doorVerifyEntry.answer`, and for a Pine script it computed, its `drawings`. Never throws. */
+/** (2026-12-12) What a FORMULA's own table, labels or boxes leave on the chart, `{ops, live}` as a Pine script's facts say
+ *  it, so the self-check's line names the table instead of "0 lines plot". `{}` for a build with no drawing program. A fact
+ *  for the words only: no finding reads it. */
+function formulaDrawings(req, bars, where) {
+  const built = definitionOf(req, where)
+  const def = built && built.definition
+  const ops = def && def.objects && Array.isArray(def.objects.ops) ? def.objects.ops.length : 0
+  return ops > 0 ? { drawings: { ops, ...liveOf(def, bars, where, supplyOf(req)) } } : {}
+}
+
+/** `doorVerifyEntry.answer`, and for a Pine script or a formula it computed, its `drawings`. Never throws. */
 export function answer(req) {
   if (req && req.lane === 'pine' && req.runtimePermitted === true) {
     latchRuntimePanePermission({ pine_runtime_pane_enabled: true })
@@ -353,9 +364,10 @@ export function answer(req) {
   }
   if (out && out.ok === false) return withheldOnSkip(req, out)
   try {
-    if (!out || out.ok !== true || !req || req.lane !== 'pine') return out
+    if (!out || out.ok !== true || !req || (req.lane !== 'pine' && req.lane !== 'formula')) return out
     const bars = Array.isArray(req.bars) ? req.bars : []
     const where = whereOf(req)
+    if (req.lane === 'formula') return { ...out, ...formulaDrawings(req, bars, where) }
     const drawings = drawingsOf(req.source, bars, where)
     const max = Number.isInteger(req.placed) && req.placed > 0 ? Math.min(req.placed, 1000) : 0
     if (max && drawings && drawings.ops > 0) {
