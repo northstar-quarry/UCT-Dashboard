@@ -24,6 +24,7 @@ from api.services import data_catalogue
 from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import door_repair_log, door_self_verify
+from api.services import kept_build
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -549,9 +550,9 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
 MIXED_SCALE_RATIO = 10.0
 
 
-def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[str]:
-    """The hint for an own-pane program whose visible series sit on scales at least ``MIXED_SCALE_RATIO`` apart (by each
-    series' largest absolute value on UCT's check), or None."""
+def mixed_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[Tuple[str, float, str, float]]:
+    """``(the larger series, its largest value, the smaller, its largest value)`` of an own-pane program whose visible
+    series sit on scales at least ``MIXED_SCALE_RATIO`` apart, or None."""
     sizes: List[Tuple[float, str]] = []
     for key, spec in (meta.get("outputs") or {}).items():
         if not isinstance(spec, Mapping) or spec.get("type", "line") not in ("line", "histogram", "area") or spec.get("hidden"):
@@ -565,10 +566,22 @@ def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Opt
     (small, s_key), (big, b_key) = sizes[0], sizes[-1]
     if big / small < MIXED_SCALE_RATIO:
         return None
+    return b_key, big, s_key, small
+
+
+#: what the assistant is told to do about it; ⛔ never part of a finding's sentence, which a member may read
+MIXED_SCALE_REPAIR = ("Draw only the series on one scale in the pane and show the other as a number (a table cell or a "
+                      "label on the last bar), or leave it out and say so in `reply` and `not_built`.")
+
+
+def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[str]:
+    """The repair hint for `mixed_scale`, or None. For the assistant only."""
+    hit = mixed_scale(meta, columns)
+    if hit is None:
+        return None
+    b_key, big, s_key, small = hit
     return (f"the outputs `{b_key}` (up to {big:.4g}) and `{s_key}` (up to {small:.4g}) share one pane at scales "
-            f"{big / small:.0f} times apart, so `{s_key}` reads as a flat line: draw only the series on one scale in the "
-            f"pane and show the other as a number (a table cell or a label on the last bar), or leave it out and say so "
-            f"in `reply` and `not_built`")
+            f"{big / small:.0f} times apart, so `{s_key}` reads as a flat line. {MIXED_SCALE_REPAIR}")
 
 
 #: ⭐⭐ (2026-12-04, frontier F040) A PROGRAM IS NEVER SHIPPED UNDER A CANNED LINE WHILE A CALL IS LEFT. A Black-Scholes
@@ -1525,8 +1538,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
 
-        def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
-            """The program the member is answered with (a new one, or the changed working program)."""
+        def ship(answer: Any, reply: str, source: str, held: bool = False) -> Dict[str, Any]:
+            """The program the member is answered with (a new one, or the changed working program). ``held`` (`kept_build`):
+            the same answer written with no further model call."""
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
@@ -1538,7 +1552,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
             # the template (with its fixed repaint / look-ahead sentences) only when that call is not made or says nothing
-            if not reply and source:
+            if not reply and source and not held:
                 got = script_reply.model_reply(message, source, "js", last_call_s=extra_state["last_call_s"],
                                                user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
                                                trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
@@ -1610,6 +1624,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                                  "disposition": "answer", "reply": said},
                     "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+
+        def hold(answer: Any, reply: str, source: str) -> None:
+            kept_build.hold(lambda: kept_build.restored(trace, "js", lambda: ship(answer, reply, source, held=True)), "js",
+                            verified(source))
 
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         while extra_state["attempts"] < MAX_CALLS:
@@ -1784,6 +1802,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
+            if problem is None:                    # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
+                hold(answer, reply, source)
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")
                 if note:
@@ -1829,7 +1849,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # otherwise it ships with the honest line (`ship`)
                 verdict = verified(source)
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
-                found = list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+                found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+                         + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1]))
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and hint_fits):
                     verify_repaired = True
@@ -1853,7 +1874,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
-            if not dconv.another_call_fits():
+            if not dconv.refused_repair_fits():
                 # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
                 trace["js"]["no_room_for_repair"] = True
                 break

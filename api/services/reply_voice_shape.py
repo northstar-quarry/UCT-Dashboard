@@ -131,13 +131,20 @@ def _call_words(name: str) -> str:
     return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()
 
 
+#: calls whose own number is an engine bound, not a member setting (see `_formula_settings`)
+_ENGINE_BOUND_CALLS = frozenset({"valuewhen", "accum", "accum2", "accum3", "accum4"})
+
+
 def _formula_settings(ops: Any) -> List[str]:
     """A formula build's own settings, read off its CREATE: each window a named call takes, and each level."""
     found: List[str] = []
 
     def walk(n: Any) -> None:
         if isinstance(n, dict):
-            if n.get("type") == "call" and isinstance(n.get("name"), str):
+            # (2026-12-11, lane U) a running value's warm-up and valuewhen's search bound are the engine's, never a
+            # setting the member tunes ("accum length 900", "valuewhen length 300"): the settings never list them
+            # (`derivedSettings.runningValueOwns` / `searchBound`), so neither does the reply
+            if n.get("type") == "call" and isinstance(n.get("name"), str) and n["name"] not in _ENGINE_BOUND_CALLS:
                 nums = [a.get("value") for a in n.get("args") or [] if isinstance(a, dict) and a.get("type") == "num"]
                 if nums and isinstance(nums[0], (int, float)) and not isinstance(nums[0], bool) and nums[0] > 1:
                     found.append(f"{_call_words(n['name'])} length {nums[0]:g}")

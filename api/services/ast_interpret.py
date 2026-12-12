@@ -5566,7 +5566,8 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
             at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True)
             col = [child[j] if j >= 0 else NAN for j in at]
         columns[name] = col
-        _name_chart_clock(opts, list(child_clock))
+        if any(not math.isfinite(v) for v in col):           # (2026-12-12) a reason for a bar this chart does not have is none
+            _name_chart_clock(opts, list(child_clock))
     out = interpret(leaf_tree, bars, inputs, budget, scalars,
                     dict(opts or {}, **{DAILY_READ_COLUMNS: {"bars": bars if isinstance(bars, list) else [],
                                                               "columns": columns}}))
@@ -6921,9 +6922,10 @@ def _witness_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
     return mask if any(mask) else None
 
 
-#: ⭐⭐ ITEM 4 -- the ceiling ``_walk_two_starts`` compares ``two_start_steps`` against (``interpret.js``'s
-#: ``_twoStartCeiling``); tests may lower it.
-TWO_START_CEILING = [MAX_RECURRENCE_STEPS]
+#: ⭐⭐ ITEM 4 -- a bound on ``two_start_steps`` past which ``_walk_two_starts`` does not run start B (``interpret.js``'s
+#: ``_twoStartCeiling``). None ships (2026-12-12): B costs what A did, and each recurrence has its own ceiling. Priced in
+#: advance, an opening-range script was withheld whole past ~8,000 bars. Tests may lower it.
+TWO_START_CEILING = [math.inf]
 
 
 def two_start_steps(tree: Any, n: int) -> int:

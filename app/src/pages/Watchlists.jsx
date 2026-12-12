@@ -224,6 +224,7 @@ import { writeListIntoCaches, addItemInCaches, removeItemInCaches } from '../lib
 import { menuThemeVars } from '../utils/dividerColor'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../lib/priceAlert'
 import { subscribeChartReadouts, getChartReadout, hasFreshReadouts } from '../lib/chartReadoutStore'
 import useTagColors from '../hooks/useTagColors'
 import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily, warmers, listPrewarmDisabled } from '../utils/barsWarm'
@@ -1723,6 +1724,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { tags, setTag, removeTag, getTag, isColorShared, toggleShareColor, communityTags } = useTickerTags()
   const { createAlert, deleteAlert, getAlertsForSym } = useWatchlistAlerts()
   const [alertPopover, setAlertPopover] = useState(null) // { sym, x, y }
+  const [alertRefused, setAlertRefused] = useState(null) // { sym, text }: the server's reason
   const [attnPopover, setAttnPopover] = useState(null) // { sym, x, y, facts }
   const [comparePopover, setComparePopover] = useState(null) // { sym, x, y }
   const [alertPrice, setAlertPrice] = useState('')
@@ -4639,11 +4641,17 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 className={styles.alertSubmit}
                 disabled={!alertPrice || parseFloat(alertPrice) <= 0}
                 onClick={() => {
-                  createAlert(alertPopover.sym, parseFloat(alertPrice), alertDir)
-                  setAlertPopover(null)
+                  Promise.resolve(createAlert(alertPopover.sym, parseFloat(alertPrice), alertDir)).then((r) => {
+                    const refused = alertRefusal(r)
+                    if (refused) setAlertRefused({ sym: alertPopover.sym, text: refused })
+                    else { setAlertRefused(null); setAlertPopover(null) }
+                  })
                 }}
               >Set</button>
             </div>
+            {alertRefused?.sym === alertPopover.sym && (
+              <div role="alert" className={styles.alertRefused}>{alertRefused.text}</div>
+            )}
             {getAlertsForSym(alertPopover.sym).length > 0 && (
               <div className={styles.alertList}>
                 {getAlertsForSym(alertPopover.sym).map(a => (

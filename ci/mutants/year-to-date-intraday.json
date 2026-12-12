@@ -1,0 +1,41 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "Y1",
+      "mutant": "JS: a reason is named for bars this chart does not have",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    if (clockSink && columns[name].some((v) => !Number.isFinite(v))) for",
+      "to": "    if (clockSink) for",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/yearToDateIntraday.test.js",
+      "expectRed": "nothing is said to be missing"
+    },
+    {
+      "id": "Y2",
+      "mutant": "JS: the reason is never named",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    if (clockSink && columns[name].some((v) => !Number.isFinite(v))) for",
+      "to": "    if (false) for",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/yearToDateIntraday.test.js",
+      "expectRed": "CONTROL"
+    },
+    {
+      "id": "Y3",
+      "mutant": "Python: a reason is named for bars this chart does not have",
+      "file": "api/services/ast_interpret.py",
+      "from": "        if any(not math.isfinite(v) for v in col): ",
+      "to": "        if True: ",
+      "rail": "python -m pytest -q tests/test_year_to_date_intraday.py",
+      "expectRed": "nothing_named"
+    },
+    {
+      "id": "Y4",
+      "mutant": "Python: the reason is never named",
+      "file": "api/services/ast_interpret.py",
+      "from": "        if any(not math.isfinite(v) for v in col): ",
+      "to": "        if False: ",
+      "rail": "python -m pytest -q tests/test_year_to_date_intraday.py",
+      "expectRed": "CONTROL"
+    }
+  ]
+}

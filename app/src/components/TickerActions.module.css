@@ -256,3 +256,12 @@
 }
 .newListBtn:disabled { opacity: 0.45; cursor: default; }
 .sheetBody .newListInput, .sheetBody .newListBtn { min-height: 40px; font-size: 14px; }
+
+/* why an alert was not set, or can never be checked: the server's own sentence */
+.alertRefused {
+  color: var(--danger-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 6px 8px;
+  overflow-wrap: anywhere;
+}

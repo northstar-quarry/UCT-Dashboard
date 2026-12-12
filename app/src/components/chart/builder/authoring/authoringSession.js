@@ -873,6 +873,8 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
         lines: [...(turn.reply ? [turn.reply] : []), ...gaps, ...out.state.questions.map((q) => q.text)] }] }
   }
   logStudioAction(out.state.lineage, 'preview', { surface: 'studio' })
+  // a detail dropped so that it never cost the build: counted, by its kind only
+  for (const k of new Set((result.mended || []).map((c) => (c.startsWith('assumption:') ? 'mended_note' : 'mended_style')))) logStudioAction(out.state.lineage, k, { surface: 'studio' })
   // ⭐⭐ (2026-12-03, review of #3851) A SECOND INDICATOR BESIDE THE CHANGE: the part of the request that draws in the other
   // place, written by the door as a Pine script of its own (`converseClient.secondIndicatorOf`). Checked and repaired
   // on THIS chart like any script answer, after the change is applied, and offered on its own entry ("Draw it on my

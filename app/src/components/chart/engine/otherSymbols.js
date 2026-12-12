@@ -549,6 +549,56 @@ export function heldDepthOf(barCount, chartTf = 'W', heldSessions = 0) {
 
 const SPANNED_CACHE_MAX = 512
 const _spannedMemo = new Map()
+/** The day walk counts at most this many calendar days from the first session (about 109 years). */
+const SPAN_WALK_MAX = 40000
+/**
+ * ⚡ (2026-12-12, eight linked charts) A RUNNING COUNT OF TRADING DAYS, so a NEW span costs two lookups, not a walk. The
+ * kept answer above serves only the very same first and last session, and a symbol switch asks a new span on every
+ * intraday chart (each symbol's history starts on its own day): the walk asked `isTradingDay` of every calendar day
+ * between them (a 60m chart's ~7,000), 0.67 ms of each next-row press on a board of eight charts (traced). The table
+ * holds consecutive calendar days, built by the walk's own steps (`nextDayOf`) and asked of the walk's own `isTradingDay`
+ * once each; `_spanCum[i]` is the trading days among its first `i` days. A span inside it is the difference of two
+ * counts, over exactly the days the walk visits. It grows to the right as spans reach newer days and is rebuilt from an
+ * older first day; a table that would pass SPAN_TABLE_MAX days (the walk's own cap, so the cap never cuts a span the
+ * table answers) is not built, and the walk answers as before.
+ */
+const SPAN_TABLE_MAX = SPAN_WALK_MAX
+let _spanDays = []          // consecutive calendar days, ISO, oldest first
+let _spanAt = new Map()     // ISO day -> its index in _spanDays
+let _spanCum = [0]          // _spanCum[i]: the trading days among _spanDays[0 .. i-1]
+function _spanTableHolds(a, b) {
+  if (_spanAt.has(a) && _spanAt.has(b)) return true
+  const first = _spanDays.length ? _spanDays[0] : null
+  const last = _spanDays.length ? _spanDays[_spanDays.length - 1] : null
+  const oldest = first === null || a < first ? a : first
+  const newest = last !== null && last > b ? last : b
+  // (a table it could not hold is never started: the days it would span, from the two days' own dates)
+  const want = (Date.parse(`${newest}T12:00:00Z`) - Date.parse(`${oldest}T12:00:00Z`)) / 86400000 + 1
+  if (!(want <= SPAN_TABLE_MAX)) return false
+  if (first === null || a < first) {
+    // (re)built from `a` to the newer of `b` and the table's own newest day; kept only when complete
+    const days = [], at = new Map(), cum = [0]
+    for (let d = a; d <= newest; d = nextDayOf(d)) {
+      if (days.length >= SPAN_TABLE_MAX) return false
+      at.set(d, days.length)
+      days.push(d)
+      cum.push(cum[cum.length - 1] + (isTradingDay(d) ? 1 : 0))
+    }
+    _spanDays = days; _spanAt = at; _spanCum = cum
+  } else {
+    // grown to the right, a day at a time (each day added is complete: its count is in)
+    for (let d = nextDayOf(_spanDays[_spanDays.length - 1]); d <= b; d = nextDayOf(d)) {
+      if (_spanDays.length >= SPAN_TABLE_MAX) return false
+      const c = _spanCum[_spanCum.length - 1] + (isTradingDay(d) ? 1 : 0)
+      _spanAt.set(d, _spanDays.length)
+      _spanDays.push(d)
+      _spanCum.push(c)
+    }
+  }
+  return _spanAt.has(a) && _spanAt.has(b)
+}
+/** Tests: forget the running count. */
+export function __resetSpanTableForTests() { _spanDays = []; _spanAt = new Map(); _spanCum = [0]; _spannedMemo.clear() }
 /** ⭐⭐ (e91) THE TRADING SESSIONS an intraday chart's bars span, from its first bar's session to its newest bar's, counted
  *  on the exchange calendar (`isTradingDay`), never estimated from its row count. Pure: two bar times (unix seconds), no
  *  wall clock (this module is in the run's host-neutral closure). 0 for anything else (a daily chart's ISO dates). */
@@ -563,7 +613,13 @@ export function sessionsSpanned(firstT, lastT) {
   const kept = _spannedMemo.get(key)
   if (kept !== undefined) return kept
   let count = 0
-  for (let d = a, k = 0; d <= b && k < 40000; d = nextDayOf(d), k += 1) if (isTradingDay(d)) count += 1
+  if (_spanTableHolds(a, b)) {
+    // (the walk below, read off the running count: the table never holds more days than the walk's cap, so the walk
+    // over a span inside it always reaches `b`)
+    count = _spanCum[_spanAt.get(b) + 1] - _spanCum[_spanAt.get(a)]
+  } else {
+    for (let d = a, k = 0; d <= b && k < SPAN_WALK_MAX; d = nextDayOf(d), k += 1) if (isTradingDay(d)) count += 1
+  }
   if (_spannedMemo.size >= SPANNED_CACHE_MAX) _spannedMemo.clear()
   _spannedMemo.set(key, count)
   return count
