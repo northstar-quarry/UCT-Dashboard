@@ -36,9 +36,11 @@ CHANGED_FIELD = {
                     "name the build already uses for it (an output's key or title, a setting's key, a variable, "
                     "`levels`). `kind`: look (only colour, size, shape, width, style or text), logic (what it computes, "
                     "when it fires or how many show), add, remove. `asked` is the member's own words for that change, "
-                    "copied from this message. UCT compares the two versions: a part that differs and is not listed here "
-                    "comes back. Change nothing the message does not ask for. An ask about when, or how many of, "
-                    "something shows covers EVERY output that shows it (its label and its marker alike).")}
+                    "copied from this message, or `UCT's check` for a change a check sent back this turn required. UCT compares "
+                    "the two versions: a part that differs and is not listed here comes back.")}
+
+#: what ``asked`` says of a change one of UCT's own checks required: held only once a check has sent the answer back
+CHECK_ASKED = "UCT's check"
 
 SHIPPED_LINE = "This change also altered {what}. Say \"undo\" to go back to the version before."
 MAX_SAID = 4
@@ -402,9 +404,11 @@ def declared_of(answer: Any) -> Optional[List[Dict[str, str]]]:
             for c in got if isinstance(c, Mapping)]
 
 
-def findings(changes: List[Dict[str, Any]], declared: Optional[List[Dict[str, str]]], message: Any) -> List[Dict[str, str]]:
+def findings(changes: List[Dict[str, Any]], declared: Optional[List[Dict[str, str]]], message: Any,
+             repaired: bool = False) -> List[Dict[str, str]]:
     """What the diff shows that the declaration does not cover: ``{"part", "why", "said"}`` each. [] when the answer
-    declared nothing readable (None), or everything is covered."""
+    declared nothing readable (None), or everything is covered. ``repaired``: a check of UCT's sent this turn's answer
+    back before, so a change may name that as its reason (`CHECK_ASKED`)."""
     try:
         if declared is None or not isinstance(message, str):
             return []
@@ -420,7 +424,8 @@ def findings(changes: List[Dict[str, Any]], declared: Optional[List[Dict[str, st
             elif c["kind"] == LOGIC and all(d["kind"] == LOOK for d in mine):
                 out.append({"part": c["part"], "kind": c["kind"],
                             "why": "is declared a change of look, but what it computes differs"})
-            elif not any(_plain(d["asked"]) and f" {_plain(d['asked'])} " in words for d in mine):
+            elif not any((repaired and _plain(d["asked"]) == _plain(CHECK_ASKED))
+                         or (_plain(d["asked"]) and f" {_plain(d['asked'])} " in words) for d in mine):
                 out.append({"part": c["part"], "kind": c["kind"], "why": "quotes words that are not in the member's message"})
         return out
     except Exception:                                   # noqa: BLE001

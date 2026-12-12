@@ -56,7 +56,10 @@ def test_THE_FINDING_a_condition_slipped_into_a_look_edit_is_found(lane_):
     src, look, logic, part = CASES[lane_]
     both = src.replace(*look).replace(*logic)
     assert both != src.replace(*look)
-    assert list(_found(src, both, lane_, [_d(part)])) == ["off"]
+    found = _found(src, both, lane_, [_d(part)])
+    assert list(found) == ["off"] and "is not in `changed`" in found["off"]
+    # an output's own name covers that output alone, whatever kind of change it is called
+    assert list(_found(src, both, lane_, [_d("Squeeze off", "logic")])) == ["off"]
     # declared as a look, it still computes something else
     assert "what it computes differs" in _found(src, both, lane_, [_d(part), _d("off")])["off"]
 
@@ -97,6 +100,12 @@ def test_a_new_helper_needs_no_name_and_a_new_output_does():
 def test_a_declaration_the_member_never_asked_for_is_found():
     after = PINE.replace("color.blue", "color.green")
     assert "not in the member's message" in _found(PINE, after, "pine", [_d("Mid", "look", "a green line")])["Mid"]
+
+
+def test_a_change_a_check_required_may_say_so_only_after_a_check_sent_it_back():
+    after, d = PINE.replace("color.blue", "color.green"), [_d("Mid", "look", es.CHECK_ASKED)]
+    changes = es.script_changes(PINE, after, "pine")
+    assert es.findings(changes, d, ASK, repaired=True) == [] and len(es.findings(changes, d, ASK)) == 1
 
 
 def test_CONTROL_no_declaration_is_not_judged():

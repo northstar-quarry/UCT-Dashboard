@@ -6263,14 +6263,15 @@ def removal_claims(envelope: Mapping[str, Any]) -> List[str]:
     return out
 
 
-def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any, declared: Any = None) -> None:
+def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any, declared: Any = None,
+                           repaired: bool = False) -> None:
     """⭐⭐ (2026-12-11, REPORT-1200 "follow-up edit broke something") A follow-up whose words only ADD may not take away
     anything the view draws (`edit_preserve.unasked_removals`): sent back for the one repair. A WORDING gate
     (`SOFT_GATES`): on the last attempt the build ships and the door says what was taken away."""
     from api.services import edit_preserve, edit_scope
     lost = edit_preserve.unasked_removals(envelope, message, view)
     # ⭐⭐ (2026-12-12) ...and nothing else may differ from the version before than what the answer declares (`edit_scope`)
-    past = edit_scope.findings(edit_scope.formula_changes(envelope.get("ops"), view), declared, message)
+    past = edit_scope.findings(edit_scope.formula_changes(envelope.get("ops"), view), declared, message, repaired)
     if not lost and not past:
         return
     told = [edit_preserve.repair_text(lost)] if lost else []
@@ -19484,7 +19485,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
             kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
-            envelope = fail_soft(envelope, check_unasked_removals, message, view, declared,
+            envelope = fail_soft(envelope, check_unasked_removals, message, view, declared, attempts > 1,
                                  final=soft_final, softened=kept_softened)
             if kept_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)
