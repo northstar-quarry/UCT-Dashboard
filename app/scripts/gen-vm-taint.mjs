@@ -125,9 +125,8 @@ export const TAG_RULES = Object.freeze({
     + 'ts[sp - 1] = carC[_c] === 1 && carPlan[_c].fn === \'barssincePine\' ? 0 : 2 }',
   // a value kept from an event: C once its occurrence, and every later one, was (the event and the value both)
   CARRIED2: '{ const _c = carried2Base + a; const _k = car2Spec[_c].inputs === 3 ? 3 : 2; const _v = stack[sp - _k]; '
-    + 'if (rTop > 0 || ts[sp - _k] !== 0) car2C[_c] = 0; '
-    + 'else if (Number.isFinite(_v) && _v !== 0) car2C[_c] = ts[sp - _k + 1] === 0 ? car2C[_c] + 1 : 0; '
-    + 'ts[sp - _k] = car2Plan[_c].fn === \'valuewhen\' && car2C[_c] > car2Plan[_c].n ? 0 : 2 }',
+    + 'ts[sp - _k] = car2Plan[_c].fn !== \'valuewhen\' ? 2 '
+    + ': keptTag(car2C[_c], car2Plan[_c].n, rTop === 0 && ts[sp - _k] === 0, Number.isFinite(_v) && _v !== 0, ts[sp - _k + 1]) }',
   REQUEST: 'for (let _k = 0; _k < b; _k += 1) ts[sp - 1 + _k] = 2;',
   // ── outputs: an O plotted is T (ruling 2); an emit under a tainted branch taints that bar ──
   EMIT: 'outT[a][bar] = rTop > 0 ? 2 : tVal(ts[sp - 1]);',
@@ -184,7 +183,7 @@ const SETUP = `  // ─── START-TAINT (generated, \`app/scripts/gen-vm-taint
   // ⭐ part 3: how many known values each built-in's state has taken in a row (\`WINDOW\` / \`CARRIED\` / \`CARRIED2\` rules)
   const winC = new Int32Array(winPlan.length)
   const carC = new Uint8Array(carPlan.length)
-  const car2C = new Int32Array(car2Plan.length)
+  const car2C = car2Plan.map(() => [])
   const TS = { tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp, ts, winC, carC, car2C, code,
     stack, locals, persist, hist: boxedRings ? hist : null, arrayOps: program.arrayOps, arrayFns: ARRAY_FNS, boxes: new WeakMap(),
     wb: 0, cb: 0, c2b: 0, sp: 0, consts, columns, caps: cappedLists(program, TG.constColumns || []), known: new WeakMap(), lastPush: null,
@@ -221,7 +220,7 @@ export const ANCHORS = Object.freeze([
 ])
 
 /** The tag algebra's functions the rules call (`taintTags.js`), bound to locals once per run (see `generateVmTaint`). */
-const TAINT_FNS = ['tRange', 'branchTableOf', 'taintBranch', 'taintArray', 'storedContainer']
+const TAINT_FNS = ['tRange', 'branchTableOf', 'taintBranch', 'taintArray', 'storedContainer', 'keptTag']
 const LIST_FNS = ['cappedLists', 'cappedTest']
 
 /** ⭐ PERF (e105): the per-opcode joins are INLINED, not called. `execute` is one function of ~1,500 lines, and

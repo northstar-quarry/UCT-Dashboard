@@ -29,14 +29,14 @@ import { workPulse } from '../workPulse.js'
 import { etClockAt } from '../../indicators.js'
 import { encodeState, cloneValues } from './vmState.js'
 import { MAX_COLLECTION_CAP as ITER_SLOTS } from '../ast/objectProgram.js'
-import { TAG, tRange as tRange$, branchTableOf as branchTableOf$, taintBranch as taintBranch$, taintArray as taintArray$, storedContainer as storedContainer$ } from './taintTags.js'
+import { TAG, tRange as tRange$, branchTableOf as branchTableOf$, taintBranch as taintBranch$, taintArray as taintArray$, storedContainer as storedContainer$, keptTag as keptTag$ } from './taintTags.js'
 import { cappedLists as cappedLists$, cappedTest as cappedTest$ } from './taintLists.js'
 import { ADD as ADD$, AND as AND$, CLOCK_GETTER as CLOCK_GETTER$, CUMULATIVE_LIMITS as CUMULATIVE_LIMITS$, DISARMED_NO_OPS as DISARMED_NO_OPS$, DIV as DIV$, DisarmedBrokerRead as DisarmedBrokerRead$, EQ as EQ$, GE as GE$, GT as GT$, LE as LE$, LT as LT$, MUL as MUL$, NE as NE$, NEG as NEG$, NOT as NOT$, NO_OUTPUT as NO_OUTPUT$, OP_HALT as OP_HALT$, OR as OR$, PW as PW$, SUB as SUB$, VmError as VmError$, chargedSince as chargedSince$, countsOf as countsOf$, requestRegionScopeOf as requestRegionScopeOf$, runNow as runNow$, runRequest as runRequest$, _regionScopeOff } from './vm.js'
 
 export { TAG }
 
 export function executeTainted(program, ctx, limits, opts) {
-  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, requestRegionScopeOf = requestRegionScopeOf$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$, taintArray = taintArray$, storedContainer = storedContainer$, cappedLists = cappedLists$, cappedTest = cappedTest$
+  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, requestRegionScopeOf = requestRegionScopeOf$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$, taintArray = taintArray$, storedContainer = storedContainer$, keptTag = keptTag$, cappedLists = cappedLists$, cappedTest = cappedTest$
   // ⛔ START-TAINT — the taint run is a top-level run from this chart's first bar, nothing resumed, probed or live
   if (opts && (opts.resume || opts.probe || opts.realtime || Number.isInteger(opts.checkpointAt) || opts.entry !== undefined)) {
     throw new VmError('runtime:taint — a taint run is a whole top-level run (no resume, probe, checkpoint, realtime or request entry)')
@@ -380,7 +380,7 @@ export function executeTainted(program, ctx, limits, opts) {
   // ⭐ part 3: how many known values each built-in's state has taken in a row (`WINDOW` / `CARRIED` / `CARRIED2` rules)
   const winC = new Int32Array(winPlan.length)
   const carC = new Uint8Array(carPlan.length)
-  const car2C = new Int32Array(car2Plan.length)
+  const car2C = car2Plan.map(() => [])
   const TS = { tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp, ts, winC, carC, car2C, code,
     stack, locals, persist, hist: boxedRings ? hist : null, arrayOps: program.arrayOps, arrayFns: ARRAY_FNS, boxes: new WeakMap(),
     wb: 0, cb: 0, c2b: 0, sp: 0, consts, columns, caps: cappedLists(program, TG.constColumns || []), known: new WeakMap(), lastPush: null,
@@ -813,7 +813,7 @@ export function executeTainted(program, ctx, limits, opts) {
           stack[sp++] = carSpec[ci].step(carState, carOffset[ci], v, carPlan[ci].n, carAlpha[ci], carPlan[ci].m)
           break
         }
-                case 90 /* OP.CARRIED2 */: { const _c = carried2Base + a; const _k = car2Spec[_c].inputs === 3 ? 3 : 2; const _v = stack[sp - _k]; if (rTop > 0 || ts[sp - _k] !== 0) car2C[_c] = 0; else if (Number.isFinite(_v) && _v !== 0) car2C[_c] = ts[sp - _k + 1] === 0 ? car2C[_c] + 1 : 0; ts[sp - _k] = car2Plan[_c].fn === 'valuewhen' && car2C[_c] > car2Plan[_c].n ? 0 : 2 } {
+                case 90 /* OP.CARRIED2 */: { const _c = carried2Base + a; const _k = car2Spec[_c].inputs === 3 ? 3 : 2; const _v = stack[sp - _k]; ts[sp - _k] = car2Plan[_c].fn !== 'valuewhen' ? 2 : keptTag(car2C[_c], car2Plan[_c].n, rTop === 0 && ts[sp - _k] === 0, Number.isFinite(_v) && _v !== 0, ts[sp - _k + 1]) } {
           const c2 = carried2Base + a
           const v2third = car2Spec[c2].inputs === 3 ? stack[--sp] : NaN
           const v2src = stack[--sp]

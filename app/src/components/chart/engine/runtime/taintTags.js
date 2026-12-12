@@ -60,6 +60,15 @@ export function branchTableOf(program) {
   return t
 }
 
+/** ⭐ PART 3 — `ta.valuewhen(event, x, n)`: the mark of the value kept from the event `n` before the last. `kept` holds the marks of
+ *  the last n + 1 values kept, newest last; it starts again where an event may have been missed (`known` false), and until it is
+ *  full the value is one from before the chart. A count of bars kept from an event is still a count (O). */
+export function keptTag(kept, n, known, happened, mark) {
+  if (!known) kept.length = 0
+  else if (happened) { kept.push(mark); if (kept.length > n + 1) kept.shift() }
+  return kept.length === n + 1 ? kept[0] : 2
+}
+
 // ─── PART 4: CONTAINERS (arrays, maps, matrices): ONE TAG EACH, BY IDENTITY ───────────────────────────────────────
 const isBox = (v) => v !== null && typeof v === 'object'
 /** T for every container a value holds, itself and what it holds (an array of arrays). */
@@ -126,7 +135,7 @@ function taintWrites(S, w, lb, pb, bar, wb, cb, c2b) {
   for (const x of w.iters) S.iterT[x].fill(2)
   for (const x of w.windows) S.winC[wb + x] = 0
   for (const x of w.carried) S.carC[cb + x] = 0
-  for (const x of w.carried2) S.car2C[c2b + x] = 0
+  for (const x of w.carried2) S.car2C[c2b + x].length = 0
   if (w.arrayOps.some((x) => S.arrayFns[S.arrayOps[x].fn].writes !== 'none')) taintContainers(S)
 }
 
