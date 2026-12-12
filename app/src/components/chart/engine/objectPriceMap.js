@@ -40,14 +40,17 @@ export function drawingMaps(mine, candles, rectOf) {
 }
 
 const SPLIT = ['lines', 'labels', 'boxes', 'polylines']
+/** An indicator's own pane holds no candles, so its labels have none to stand clear of (`objectLabelSpread.js`). */
+const noCandles = (state) => (state.labelBars ? { ...state, labelBars: [] } : state)
+
 /** `state` as `[what the indicator's own pane holds, what stands on the price chart]` (what asked for it, and a strategy's
  *  trade marks, which are fills at the stock's own prices); the second is null when there is nothing for it. */
 export function splitOverlay(state) {
   const marks = state.tradeMarkers || []
-  if (!marks.length && !SPLIT.some((k) => (state[k] || []).some((o) => o.overlay === true))) return [state, null]
+  if (!marks.length && !SPLIT.some((k) => (state[k] || []).some((o) => o.overlay === true))) return [noCandles(state), null]
   const part = (want) => Object.fromEntries(SPLIT.map((k) => [k, (state[k] || []).filter((o) => (o.overlay === true) === want)]))
   const over = new Set((state.lines || []).filter((l) => l.overlay === true).map((l) => l.id))
   const fills = state.fills || []
-  return [{ ...state, ...part(false), tradeMarkers: [], fills: fills.filter((f) => !over.has(f.a)) },
+  return [{ ...noCandles(state), ...part(false), tradeMarkers: [], fills: fills.filter((f) => !over.has(f.a)) },
     { ...state, ...part(true), tables: [], fills: fills.filter((f) => over.has(f.a)) }]
 }

@@ -6,10 +6,10 @@
    "id": "MF-1",
    "mutant": "the finding carries the repair instruction again",
    "file": "api/services/door_self_verify.py",
-   "from": "f\"looks nearly flat\")]",
-   "to": "f\"looks nearly flat. {sjs.MIXED_SCALE_REPAIR}\")]",
+   "from": "\"so it looks almost flat there; it can have a pane of its own if you ask\")]",
+   "to": "\"so it looks almost flat there. Leave it out and say so in `reply` and `not_built`.\")]",
    "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"THE_FINDING\"",
-   "expectRed": "test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_the_repair_still_gets_its_instruction"
+   "expectRed": "test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_never_as_an_instruction"
   },
   {
    "id": "MF-2",
@@ -28,15 +28,6 @@
    "to": "{drawn[0].sentence}{so}.",
    "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"one_place\"",
    "expectRed": "test_a_findings_words_are_read_in_one_place_for_members_and_one_for_the_assistant"
-  },
-  {
-   "id": "MF-4",
-   "mutant": "the assistant is never told what to do",
-   "file": "api/services/door_self_verify.py",
-   "from": "{hint}{_scale_hint(findings)}",
-   "to": "{hint}",
-   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"THE_FINDING\"",
-   "expectRed": "test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_the_repair_still_gets_its_instruction"
   },
   {
    "id": "MF-5",

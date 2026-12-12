@@ -2,7 +2,7 @@
 // browser pre-flight. ASKED / CLAIMED / DID per case.
 import { describe, it, expect } from 'vitest'
 import CASES from './authoring/preflightCases.json'
-import { preflight, GATE_SYMBOL, GATE_TIMEFRAME } from './authoring/preflight'
+import { preflight, GATE_SYMBOL } from './authoring/preflight'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
 import { newAuthoringState, openAuthoringState, applyTurn, undo, isDirty } from './authoring/authoringState'
 import { converseBody } from './authoring/converseClient'
@@ -26,9 +26,10 @@ describe('pre-flight — the SAME verdicts the server gives (shared case table)'
     expect(r.gate).toBe('unsupported:symbol-ambiguous')
     expect(r.reason).toMatch(/XSP/)
     expect(r.reason).not.toMatch(/unsupported:|\bsym\b|node|\{/)
-    const t = preflight('on the 5 minute timeframe', { sym: 'AAPL', tf: 'D' })
-    expect(t.gate).toBe(GATE_TIMEFRAME)
-    expect(t.reason).toBe("This asks for the 5-minute timeframe, which is finer than this daily chart. An indicator can read the chart's own bars or a higher timeframe, never finer bars than the chart's.")
+    // ⭐⭐ (2026-12-11, lane L) this pinned the word-matched LOWER-timeframe refusal, which was the bug: it answered
+    // servable asks ("mark daily bars where the weekly chart made an inside week" on a weekly chart) with no model call.
+    // A named timeframe reaches the model now; the post-call scope gates bound what is built.
+    expect(preflight('on the 5 minute timeframe', { sym: 'AAPL', tf: 'D' })).toBeNull()
   })
   it('the request body carries the chart for the server pre-flight (sym + tf only)', () => {
     const body = converseBody({ message: 'x', state: newAuthoringState(), gateCtx: { symbol: 'AAPL', tf: 'D' } })

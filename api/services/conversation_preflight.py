@@ -1,7 +1,8 @@
 """SLICE 2 -- the conversational door's DETERMINISTIC PRE-FLIGHT.
 
 Some requests are unsupported in conversational authoring however a model
-phrases them: reading ANOTHER SYMBOL, or ANOTHER TIMEFRAME than the chart's own.
+phrases them: an other-symbol spelling that also names an index / commodity.
+(⭐⭐ 2026-12-11: ANOTHER TIMEFRAME is no longer refused here -- see ``check``.)
 When a member asks for one explicitly, this answers before any model call --
 zero calls, zero cost -- in the same capability language the post-call gates use
 ("draws on the chart's own bars only").
@@ -12,7 +13,7 @@ zero calls, zero cost -- in the same capability language the post-call gates use
     ("compare", "vs", "relative to"...) or a direct use cue ("use SPY",
     "RSI of QQQ"). Without the chart's symbol, only a comparison naming two
     distinct tickers counts -- a lone ticker might be the chart's own.
-  * another timeframe: an explicit timeframe phrase ("5 minute", "weekly")
+  * (until 2026-12-11, now removed) another timeframe: an explicit timeframe phrase ("5 minute", "weekly")
     with timeframe context ("... timeframe", "weekly RSI", "use the hourly"),
     only when the chart's timeframe is known and differs, and NEVER in a
     question ("Does this work on a 5 minute chart?" -- an indicator runs on
@@ -56,9 +57,6 @@ GATE_TIMEFRAME = "unsupported:other-timeframe"
 GATE_SYMBOL_AMBIGUOUS = "unsupported:symbol-ambiguous"
 CROSS_CONTEXT_PATH = AUTHORING / "crossContext.json"
 
-#: ⭐ PHASE 5 -- the whole-instance calculation ladder, in minutes (D/W/M as
-#: trading-day multiples are ranked above every intraday code).
-_RANK = {"D": 10_000, "W": 50_000, "M": 210_000}
 
 
 @functools.lru_cache(maxsize=1)
@@ -71,15 +69,6 @@ def store_ticker(ticker: Any) -> str:
     t = str(ticker or "").strip().lstrip("$").upper()
     m = re.fullmatch(r"([A-Z]{1,5})\.([A-Z])", t)
     return f"{m.group(1)}-{m.group(2)}" if m else t
-
-
-def _rank(code: str) -> int:
-    return _RANK[code] if code in _RANK else int(code[:-1])
-
-
-def _ladder() -> List[str]:
-    """The calculation codes in this module's spelling ('D'/'W'/'M'/'<n>m')."""
-    return [c if c in _RANK else f"{c}m" for c in cross_context()["calculationTimeframes"]]
 
 
 @functools.lru_cache(maxsize=1)
@@ -107,11 +96,6 @@ def _res() -> Dict[str, "re.Pattern[str]"]:
         "compare": re.compile(r["compareCue"], re.I),
         "use": re.compile(r["useCue"]),          # case-SENSITIVE: the ticker is as typed
         "ticker": re.compile(r["tickerToken"]),
-        "tf_num": re.compile(r["tfNumeric"], re.I),
-        "tf_word": re.compile(r["tfWord"], re.I),
-        "after": re.compile(r["tfContextAfter"], re.I),
-        "minute_letter_after": re.compile(r["tfMinuteLetterAfter"], re.I),
-        "before": re.compile(r["tfContextBefore"], re.I),
         "habit": re.compile(r["tfContextHabit"], re.I),
         "possessive": re.compile(r["possessiveTicker"]),   # case-SENSITIVE
         "adjacent": re.compile(r["adjacentTicker"]),       # case-SENSITIVE
@@ -365,41 +349,6 @@ def habit_before(message: Any, at: int) -> bool:
     return isinstance(message, str) and bool(_res()["habit"].search(message[:max(0, at)]))
 
 
-def _wanted_timeframe(message: str) -> Optional[str]:
-    res = _res()
-    hits: List[Tuple[int, int, str]] = []
-    for m in res["tf_num"].finditer(message):
-        n = int(m.group(1))
-        unit = m.group(2).lower()
-        if n <= 0:
-            continue
-        if m.group(2) == "M":
-            # ⭐⭐ (2026-12-06 exam class E) A CAPITAL M IS MONTHS, NEVER MINUTES: "the 6M high", "12M return" read as a
-            # 6-minute chart wanted (`norm_tf` holds the same: uppercase M = month). The browser reads it the same way
-            # (`preflight.js::wantedTimeframe`).
-            continue
-        if unit == "m" and not (res["minute_letter_after"].search(message[m.end():])
-                                or res["before"].search(message[:m.start()])):
-            # ⭐⭐ (2026-12-07 diag 262168a) A BARE LOWERCASE m IS AMBIGUOUS (months or minutes: "the 6m high"): it is a
-            # minute chart only when the words around it say so ("5m bars", "use the 5m"); otherwise the model reads it,
-            # never a refusal before the model call. The browser holds the same (`preflight.js::wantedTimeframe`).
-            continue
-        code = f"{n}m" if unit.startswith("m") else f"{n * 60}m"
-        hits.append((m.start(), m.end(), code))
-    for m in res["tf_word"].finditer(message):
-        code = {"daily": "D", "weekly": "W", "monthly": "M", "hourly": "60m"}[m.group(1).lower()]
-        hits.append((m.start(), m.end(), code))
-    for start, end, code in sorted(hits):
-        # ⭐⭐ (2026-12-05, capability matrix sealed half: 2; dev Set I "long") A TIMEFRAME IN WHAT THE MEMBER SAYS THEY
-        # USUALLY DO IS CONTEXT, NOT THE ASK: "I've been trading for a few years and mostly use daily charts, ... plot the
-        # 14 RSI" on a weekly chart was refused as a request for daily bars (`tfContextHabit`; the browser holds the same)
-        if res["habit"].search(message[:start]):
-            continue
-        if res["after"].search(message[end:]) or res["before"].search(message[:start]):
-            return code
-    return None
-
-
 #: ⭐⭐ (2026-12-02, owner ruling) the read prefix of Cboe's own indices in the formula data vocabulary
 SERVED_INDEX_PREFIX = "CBOE:"
 #: ⭐⭐ (2026-12-02, final sweep T300) other names of a Cboe index UCT reads: FRED's VIXCLS IS Cboe's VIX close, which
@@ -454,7 +403,6 @@ def check(message: Any, chart: Any = None) -> Optional[Dict[str, Any]]:
         return None
     chart = chart if isinstance(chart, Mapping) else {}
     chart_sym = _norm_sym(chart.get("sym"))
-    chart_tf = norm_tf(chart.get("tf"))
     copy = rules()["copy"]
 
     # ⭐ P3: a QUESTION is never intercepted -- about another symbol or another
@@ -471,17 +419,10 @@ def check(message: Any, chart: Any = None) -> Optional[Dict[str, Any]]:
         return {"gate": GATE_SYMBOL_AMBIGUOUS, "detail": other,
                 "reason": copy[GATE_SYMBOL_AMBIGUOUS].format(symbol=other)}
 
-    # ⭐ PHASE 5: a HIGHER timeframe is authorable (``tf`` inside a formula, or the
-    # whole indicator on a higher calculation timeframe). Refused: LOWER than the
-    # chart's, or a code the calculation ladder does not hold.
-    if chart_tf:
-        wanted = _wanted_timeframe(message)
-        if wanted and wanted != chart_tf:
-            if _rank(wanted) < _rank(chart_tf):
-                return {"gate": GATE_TIMEFRAME, "detail": wanted,
-                        "reason": copy[GATE_TIMEFRAME].format(wanted=tf_words(wanted),
-                                                              chart=tf_words(chart_tf))}
-            if wanted not in _ladder():
-                return {"gate": GATE_TIMEFRAME, "detail": wanted,
-                        "reason": copy[GATE_TIMEFRAME + ":ladder"].format(wanted=tf_words(wanted))}
+    # ⭐⭐ (2026-12-11, lane L) NO TIMEFRAME IS REFUSED HERE. A word-matched "lower than the chart" / "off the
+    # calculation ladder" refusal answered asks the door can serve ("Mark daily bars where the weekly chart made an
+    # inside week" on a weekly chart: mark the inside weeks; "the 2 hour bars" on a 5-minute chart: a 120-minute `tf`
+    # read) with "Nothing on the chart changed" and no model call. The model reads a named timeframe (the prompt's "A
+    # TIMEFRAME THE REQUEST NAMES WINS OVER THE CHART'S" rule) and the post-call scope gates (`_check_scopes`, the
+    # browser's applyPatch) bound what a BUILT tree may read, whatever the words said.
     return None

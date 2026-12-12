@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Four classes from the capability matrix's sealed half (2026-12-05): a read named by its catalogue name is the read built (never its ECON/FRED twin); a catalogue name's words are never part of an unknown name; a timeframe in what the member usually does is context, not the ask. Every rule, broken once, must turn its rail red.",
+  "about": "Four classes from the capability matrix's sealed half (2026-12-05): a read named by its catalogue name is the read built (never its ECON/FRED twin); a catalogue name's words are never part of an unknown name; a timeframe in what the member usually does is context, not the ask. Every rule, broken once, must turn its rail red. (2026-12-12, #4943) MC-12 deleted: the browser's pre-flight no longer reads a timeframe at all, so there is no habit reading left to break; MC-6 follows the server's `habit_before`, which the turn note still uses.",
   "mutants": [
     {
       "id": "MC-1",
@@ -51,8 +51,8 @@
       "id": "MC-6",
       "mutant": "a timeframe in what the member usually does is the ask again (server)",
       "file": "api/services/conversation_preflight.py",
-      "from": "        if res[\"habit\"].search(message[:start]):",
-      "to": "        if False:",
+      "from": "    return isinstance(message, str) and bool(_res()[\"habit\"].search(message[:max(0, at)]))",
+      "to": "    return False",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
       "expectRed": "preamble_is_never_read"
     },
@@ -64,15 +64,6 @@
       "to": "        if False:",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
       "expectRed": "preamble_is_never_read"
-    },
-    {
-      "id": "MC-12",
-      "mutant": "a timeframe in what the member usually does is the ask again (browser)",
-      "file": "app/src/components/chart/builder/authoring/preflight.js",
-      "from": "    if (RE.habit.test(message.slice(0, start))) continue",
-      "to": "    if (false) continue",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/preflight.test.js",
-      "expectRed": "FAIL"
     }
   ]
 }

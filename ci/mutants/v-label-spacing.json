@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) A JavaScript indicator's labels stand clear of each other and of the candles.",
+  "mutants": [
+    {
+      "id": "LS-1",
+      "mutant": "labels pile up again",
+      "file": "app/src/components/chart/engine/objectLabelSpread.js",
+      "from": "if (!hit) return { now, dy }",
+      "to": "return { now, dy }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "a pile comes apart"
+    },
+    {
+      "id": "LS-2",
+      "mutant": "none changes side",
+      "file": "app/src/components/chart/engine/objectLabelSpread.js",
+      "from": "const flip = !!there",
+      "to": "const flip = false && !!there",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "goes to the other side"
+    },
+    {
+      "id": "LS-3",
+      "mutant": "a side that means something is changed",
+      "file": "app/src/components/chart/engine/objectLabelSpread.js",
+      "from": "oneSided && b.other",
+      "to": "b.other",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "but not where the side"
+    },
+    {
+      "id": "LS-4",
+      "mutant": "changes side for nothing",
+      "file": "app/src/components/chart/engine/objectLabelSpread.js",
+      "from": "const OTHER_SIDE_PX = 30",
+      "to": "const OTHER_SIDE_PX = 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "small move on its own side"
+    },
+    {
+      "id": "LS-5",
+      "mutant": "pushed off the plot",
+      "file": "app/src/components/chart/engine/objectLabelSpread.js",
+      "from": " || now.y0 < top || now.y1 > height",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "nor off the plot"
+    },
+    {
+      "id": "LS-6",
+      "mutant": "a Pine script's labels move",
+      "file": "app/src/components/chart/engine/objectLabelSpread.js",
+      "from": "def.compute.kind === 'script'",
+      "to": "true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "never a Pine script"
+    },
+    {
+      "id": "LS-7",
+      "mutant": "the member cannot turn it off",
+      "file": "app/src/components/chart/engine/objectLabelSpread.js",
+      "from": "inst.presentation.labelSpacing === false",
+      "to": "false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "unless the member turned it off"
+    },
+    {
+      "id": "LS-8",
+      "mutant": "a moved label is not joined to its bar",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "if (lift !== 0) ctx.fillRect(",
+      "to": "if (false) ctx.fillRect(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "joined to its bar"
+    }
+  ]
+}

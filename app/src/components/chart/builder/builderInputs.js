@@ -26,6 +26,7 @@ import { declaredInputs } from '../engine/ast/lint'
 import { checkBudget, DEFAULT_BUDGET } from '../engine/ast/budget'
 import { pruneAtLeafDefaults } from '../engine/ast/bind'
 import { LINE_WIDTH_HARD_MAX } from '../engine/defSchema'
+import { hasPaletteInputs, paletteInputsOf } from './paletteInputs'
 
 /** ⭐ THE WIDTH CONTROL'S CEILING: 10, or a script's own `linewidth` when larger.
  *  TradingView paints a Pine `linewidth` 1..10 as N device px, unclamped (set F,
@@ -108,13 +109,19 @@ export function chromeInputsFor(rows) {
     const keys = chromeInputKeys(row, i)
     const color = (row && typeof row.color === 'string' && row.color) ? row.color : BUILDER_INPUTS[0].default
     const width = (row && Number.isFinite(row.width)) ? row.width : BUILDER_INPUTS[1].default
+    // (lane U, `paletteInputs.js`) a hidden colour-rule column has no settings; a line coloured by state has one colour
+    // per state, and its own only when a bar can be in no state
+    if (row && row.settingless === true) return
+    const ownColour = !(hasPaletteInputs(row) && row.paletteInputs.full)
     if (i === 0) {
-      out.push({ ...BUILDER_INPUTS[0], default: color })
+      if (ownColour) out.push({ ...BUILDER_INPUTS[0], default: color })
+      out.push(...paletteInputsOf(row, i))
       out.push({ ...BUILDER_INPUTS[1], default: width, max: widthMax(width) })
       return
     }
     const label = (row && (row.label || row.key)) || keys.color
-    out.push({ key: keys.color, type: 'color', label: `${label} colour`, default: color })
+    if (ownColour) out.push({ key: keys.color, type: 'color', label: `${label} colour`, default: color })
+    out.push(...paletteInputsOf(row, i))
     out.push({ key: keys.width, type: 'int', label: `${label} width`, default: width, min: 1, max: widthMax(width), step: 1 })
   })
   return out

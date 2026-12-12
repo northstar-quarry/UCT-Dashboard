@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) the half-day and holiday block against UCT's market calendar, 2025 and 2026.",
+ "mutants": [
+  {
+   "id": "HB-1",
+   "mutant": "a full day in summer is a half day",
+   "file": "api/data/cookbook_blocks.json",
+   "from": "halfRule : closeHour < 19",
+   "to": "halfRule : closeHour < 21",
+   "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
+   "expectRed": "every half day, every session after"
+  },
+  {
+   "id": "HB-2",
+   "mutant": "a midweek holiday is missed",
+   "file": "api/data/cookbook_blocks.json",
+   "from": "dayofweek.monday ? gap > 3 : gap > 1)",
+   "to": "dayofweek.monday ? gap > 3 : gap > 3)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
+   "expectRed": "every half day, every session after"
+  },
+  {
+   "id": "HB-3",
+   "mutant": "the box takes the next session's first bar",
+   "file": "api/data/cookbook_blocks.json",
+   "from": "box.new(firstBar, dayHigh[1], bar_index - 1, dayLow[1]",
+   "to": "box.new(firstBar, dayHigh, bar_index, dayLow",
+   "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
+   "expectRed": "every half day, every session after"
+  },
+  {
+   "id": "HB-4",
+   "mutant": "the formula reads a summer day as half",
+   "file": "api/data/cookbook_blocks.json",
+   "from": "mod(dayclosetime / 3600, 24) < 19",
+   "to": "mod(dayclosetime / 3600, 24) < 21",
+   "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
+   "expectRed": "a formula: every half day"
+  },
+  {
+   "id": "HB-5",
+   "mutant": "the JavaScript form misses a long weekend",
+   "file": "api/data/cookbook_blocks.json",
+   "from": "s.weekday === 1 ? days > 3 : days > 1",
+   "to": "s.weekday === 1 ? days > 4 : days > 1",
+   "rail": "cd app && npx vitest run src/components/chart/supportLoop/cookbookJs.values.test.js",
+   "expectRed": "half_days_holidays"
+  },
+  {
+   "id": "HB-6",
+   "mutant": "premarket and after-hours bars of a half day are left unshaded",
+   "file": "api/data/cookbook_blocks.json",
+   "from": "na(closeHour) ? halfRule :",
+   "to": "na(closeHour) ? false :",
+   "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
+   "expectRed": "with extended hours"
+  },
+  {
+   "id": "HB-7",
+   "mutant": "the Friday after Thanksgiving is missed outside regular hours",
+   "file": "api/data/cookbook_blocks.json",
+   "from": "month == 11 and dayofweek == dayofweek.friday",
+   "to": "month == 11 and dayofweek == dayofweek.monday",
+   "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.holidays.test.js",
+   "expectRed": "with extended hours"
+  }
+ ]
+}

@@ -25,7 +25,7 @@
 //     `color` input, or an input referenced only from presentation (`$ref`s in plots /
 //     paints), is ignored;
 //   * `objects` empty on both, or deep-equal; otherwise unknown.
-// Ignored: names, labels, descriptions, tags, ids, versions, colours, plot style / width /
+// Ignored: guide lines (`hlines` plots), names, labels, descriptions, tags, ids, versions, colours, plot style / width /
 // hidden / legend, placement, paints, and `compute.source` text (the tree decides, not
 // the spelling).
 //
@@ -83,7 +83,8 @@ function signatureOf(def) {
   const compute = def.compute
   if (!isObj(compute)) return { unknown: 'no compute block' }
   if (compute.kind !== 'ast') return { unknown: `compute.kind ${JSON.stringify(compute.kind)} is not compared` }
-  const plots = Array.isArray(def.plots) ? def.plots : null
+  // a guide line (an RSI's 70 / 50 / 30) calculates nothing: with it or without, it is the same indicator
+  const plots = Array.isArray(def.plots) ? def.plots.filter((p) => !(isObj(p) && p.style === 'hlines')) : null
   if (!plots || !plots.length) return { unknown: 'no plots' }
 
   const trees = isObj(compute.trees) ? compute.trees : null
