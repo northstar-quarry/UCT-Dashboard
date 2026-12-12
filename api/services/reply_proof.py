@@ -33,6 +33,7 @@ TIMEOUT_S = 15.0
 BUILD_CHARS = 14000
 MAX_CORRECTIONS = 6
 EVIDENCE_MIN = 4
+OWN_LINE_NAME = "UNCHECKED_LINE"
 
 SYSTEM = (
     "You check a short reply about a chart indicator against FACTS of the indicator that was actually built. The member "
@@ -93,14 +94,16 @@ def _flat(text: Any) -> str:
 def applied(reply: str, corrections: Any, facts: str) -> "tuple[str, List[Dict[str, str]]]":
     """``reply`` with each correction that holds, and those that did: the sentence is one of the reply's own whole
     sentences, and the evidence is in the facts."""
-    from api.services import reply_claims, reply_voice
+    from api.services import door_self_verify, reply_claims, reply_voice
+    # the line UCT adds when its own check did not finish is UCT's, true by construction (lane L)
+    own = _flat(getattr(door_self_verify, OWN_LINE_NAME, ""))
     sentences = [s.strip() for s in reply_voice.sentences(reply)]
     have, made = _flat(facts), []
-    for c in corrections if isinstance(corrections, list) else []:
+    for c in corrections[:MAX_CORRECTIONS] if isinstance(corrections, list) else []:
         if not isinstance(c, Mapping):
             continue
         said, proof, better = str(c.get("sentence") or "").strip(), _flat(c.get("evidence")), _flat(c.get("corrected"))
-        if said not in sentences or reply_claims.DOOR_LINE.search(said) or len(proof) < EVIDENCE_MIN or proof not in have:
+        if said not in sentences or (own and _flat(said) in own) or reply_claims.DOOR_LINE.search(said) or len(proof) < EVIDENCE_MIN or proof not in have:
             continue
         if better and better[-1] not in ".!?":
             better += "."
