@@ -168,7 +168,9 @@ function Row({ row, open, onToggle, sym, annual, onGoToDate, extras = [] }) {
         </span>
         <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>{row.eps}</span>
         <Growth cell={row.epsGrowth} projected={row.projectedGrowth} />
-        <span className={styles.etVal}>{row.sales}</span>
+        <span className={styles.etVal} title={row.salesFlag || undefined}>
+          {row.sales}{row.salesFlag && <span className={styles.etFlag} aria-label={row.salesFlag}>*</span>}
+        </span>
         <Growth cell={row.salesGrowth} projected={row.projectedGrowth} />
         {!annual && (row.estimate ? <><span className={styles.etWide} /><span className={styles.etWide} /><span className={styles.etMid} /></> : <>
           <Move cell={row.epsSurprise} at={styles.etWide} />

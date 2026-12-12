@@ -289,7 +289,9 @@ def rounded_from_year(quarters: list, annual: list | None) -> None:
 
 def mark(sym: str, quarters: list) -> None:
     """`sales_checked: "sec"` on every quarter whose sales are the figure the company filed. A quarter
-    whose sales are the filed figure rounded (the feed's $18.5B for $18,517M) takes the filed figure."""
+    whose sales are the filed figure rounded (the feed's $18.5B for $18,517M) takes the filed figure.
+    One the company filed that no revenue line agrees with carries `sales_filed`, the nearest filed
+    figure: flagged with it, never replaced by it (PGR's $22.30B premiums beside $23.19B revenues)."""
     held = snap_store.get(_KIND, sym)
     ends = held[0] if held and isinstance(held[0], dict) else {}
     if not ends:
@@ -306,3 +308,11 @@ def mark(sym: str, quarters: list) -> None:
                     q["revenue_actual"] = exact.pop()
                     q["revenue_source"] = "sec"
                 break
+        else:
+            # Filed, and no revenue line agrees: a sales definition of the feed's (an insurer's premiums,
+            # a lender's net revenue) or an error. Neither is corrected here; the cell is flagged with the
+            # filed figure nearest it, so a member sees both and the scorecard counts it as flagged.
+            filed = [v for e, vals in ends.items() if abs(_days(e, end)) <= _NEAR_DAYS
+                     for v in vals if v and 0.5 <= v / rev <= 2.0]
+            if filed:
+                q["sales_filed"] = min(filed, key=lambda v: abs(v / rev - 1))
