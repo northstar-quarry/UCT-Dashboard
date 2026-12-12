@@ -2,7 +2,7 @@
 // AND THE DIALOG'S REACT TEARDOWN RUNS AFTER THE CHARTS' FRAME (item 2, review of #2624 section 5; this pin was
 // "onSymbolChange before the teardown, the dialog gone at the end of the event", rewritten on purpose). The board's
 // same-task decision (hooks/handoffGroups) applies only to a setGroupSym called synchronously in the keydown. At that
-// call the dialog is already hidden (display:none on the portal root, no dialog role): not in the accessibility tree,
+// call the dialog is already hidden (display:none on the dialog, no dialog role; its backdrop stays, transparent, until the teardown): not in the accessibility tree,
 // still in the document. It is still in the document when the event is over, and gone after the next frame.
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { test, expect, vi, beforeEach } from 'vitest'
@@ -29,4 +29,41 @@ test('Enter: onSymbolChange runs in the key handler with the dialog already off 
   expect(inputEl()).not.toBeNull()                                     // the React teardown has not run in the key task
   await afterFrame()
   expect(inputEl()).toBeNull()                                         // ...it runs after the frame
+})
+
+// ⚡ (2026-12-12, 8 linked charts, typed Enter) PIN: THE BACKDROP STAYS OVER THE BOARD UNTIL THE TEARDOWN, EMPTY,
+// TRANSPARENT AND OUT OF THE ACCESSIBILITY TREE. Taken out of rendering in the key task (display:none on the portal root,
+// the code before this pin), it uncovered the chart under the pointer in the switch's own frame: that frame's hover update
+// sent the chart a mouseenter and its crosshair was drawn on every linked chart before the frame's paint. Red before the
+// change (the portal root was display:none, the dialog itself still displayed).
+test('Enter: the dialog is out of rendering, its backdrop still covers the board (transparent, aria-hidden) until the teardown', async () => {
+  let at = null
+  const onSymbolChange = vi.fn(() => {
+    const d = document.querySelector('[aria-label="Symbol search"]')
+    const root = d?.parentElement
+    at = { dialog: d?.style.display, root: root?.style.display, bg: root?.style.background, hidden: root?.getAttribute('aria-hidden'), inBody: !!root?.isConnected }
+  })
+  render(<SymbolSearch sym="SPY" onSymbolChange={onSymbolChange} />)
+  fireEvent.click(screen.getByRole('button', { name: /SPY/ }))
+  const input = screen.getByRole('textbox', { name: 'Search symbol or company' })
+  fireEvent.change(input, { target: { value: 'amd' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(at).toEqual({ dialog: 'none', root: '', bg: 'transparent', hidden: 'true', inBody: true })
+  expect(screen.queryByRole('dialog', { name: 'Symbol search' })).toBeNull()   // closed to every reader, as before
+  await afterFrame()
+  expect(document.querySelector('[aria-label="Symbol search"]')).toBeNull()     // the backdrop goes with the teardown
+  expect(inputEl()).toBeNull()
+})
+
+test('a reopen inside the gap shows a fresh, opaque backdrop and the dialog again', async () => {
+  const ref = { current: null }
+  render(<SymbolSearch ref={ref} sym="SPY" onSymbolChange={() => {}} />)
+  fireEvent.click(screen.getByRole('button', { name: /SPY/ }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'amd' } })
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Search symbol or company' }), { key: 'Enter' })
+  act(() => { ref.current.openWith('N') })
+  const d = await screen.findByRole('dialog', { name: 'Symbol search' })
+  expect(d.style.display).toBe('')
+  expect(d.parentElement.style.background).toBe('')
+  expect(d.parentElement.getAttribute('aria-hidden')).toBeNull()
 })

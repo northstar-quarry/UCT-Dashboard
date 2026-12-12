@@ -212,8 +212,9 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // chart opens the search with that letter already entered.
   const openRef = useRef(false)
   // ⭐ (2026-11-23, item 2, review of #2624 section 5) ENTER TAKES THE DIALOG OFF SCREEN IN ITS OWN TASK AND UNMOUNTS IT
-  // AFTER THE CHARTS' FRAME. `submit` hides the portal root (display:none: out of rendering and out of the
-  // accessibility tree) and takes the dialog's role and aria-modal off, so every reader of "a dialog is open"
+  // AFTER THE CHARTS' FRAME. `submit` hides the dialog (display:none: out of rendering and out of the accessibility
+  // tree; its backdrop stays as an empty transparent cover, aria-hidden, until the teardown: see submit) and takes the
+  // dialog's role and aria-modal off, so every reader of "a dialog is open"
   // (utils/modalOpen, the pane's type-to-search and the chart shortcuts; lib/topLayer) reads it closed from the Enter
   // task on; the React teardown (40 rows, the input, the blur layer's node) runs after the paint. `closingRef` holds
   // that pending teardown (a token; false when none, and on unmount). A reopen inside the gap (a letter typed on the
@@ -583,7 +584,16 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     clearTimeout(intentTimerRef.current)
     const d = dialogRef.current
     if (d) {
-      d.parentElement.style.display = 'none'   // the portal root (the backdrop)
+      // ⚡ (2026-12-12, 8 linked charts, typed Enter) THE DIALOG GOES; ITS BACKDROP STAYS OVER THE BOARD, EMPTY AND
+      // TRANSPARENT, UNTIL THE TEARDOWN. With the portal root itself taken out of rendering here (display:none, as it was),
+      // the chart under the member's pointer was uncovered IN THE SWITCH'S OWN FRAME: that frame's hover update sent it a
+      // mouseenter, and its crosshair was drawn on every linked chart before the frame's paint (traced on the 8-linked
+      // board: a 2-3 ms mouseenter and 16-23 ms of frame callbacks in the frame after Enter, against 2 ms after an arrow
+      // press). The pointer reaches the board when the teardown removes the backdrop, after that frame.
+      d.style.display = 'none'
+      const root = d.parentElement   // the portal root (the backdrop)
+      root.style.background = 'transparent'
+      root.setAttribute('aria-hidden', 'true')
       d.removeAttribute('role')
       d.removeAttribute('aria-modal')
     }
