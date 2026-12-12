@@ -74,7 +74,7 @@ import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
 import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
-import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
+import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
@@ -1373,19 +1373,18 @@ export function createPrefetch(o = {}) {
    * marketSession.dailyCachePaintVerdict, the same tail, saved time, clock and today seed): its newest session is missing.
    * The switch read such a copy as a whole held set, so it showed a chart with nothing to draw. D only, as there; false
    * for nothing held, an answered key, a breadth series (its own gap rule) and any doubt.
-   * ⭐ (2026-12-10) W AND M WHERE THE DEVICE SERVES THEM: a copy saved before the last session ended (during one, more than
-   * two minutes ago: deviceCopyFresh, the device copy's own rule) lacks days its newest candle must hold, so it is not
-   * shown and then changed. The device's copy takes its place (persist `_savedWm`); for a ticker the device does not hold
-   * the switch waits for the answer. Reads of W / M off: false, as before.
+   * ⭐ (2026-12-10) W AND M WHERE THE DEVICE SERVES THEM: a local copy that lacks trading its newest candle must hold (the
+   * chart's own rule too: deviceStore/fresh.savedWmBehind) is not shown and then changed. The device's current copy takes
+   * its place (persist `_savedWm`); for a ticker the device does not hold the switch waits for the answer. Only in a browser
+   * whose device serves W / M, and never once the request has failed or the wait run out (persist.wmRefuses): false.
    */
   function dailyCopyRefused(sym, tf) {
     if (String(tf) === 'W' || String(tf) === 'M') {
-      if (deviceTfOf(String(tf)) == null || isBreadthSymbol(sym)) return false
+      if (isBreadthSymbol(sym)) return false
       const key = keyFor(sym, tf)
       const s = key ? S().peek(key) : null
-      if (!s || s.restSeen || s.deviceRows || !(s.bars?.length || s.developing)) return false
-      const at = S().persist?.savedAtOf?.(key)
-      return Number.isFinite(at) && !deviceCopyFresh(at / 1000, String(tf), now())
+      if (!s || s.restSeen || s.error != null || !(s.bars?.length || s.developing)) return false
+      return S().persist?.wmRefuses?.(key) === true && savedWmBehind(S().persist?.savedAtOf?.(key) ?? null, now())
     }
     if (String(tf) !== 'D') return false
     const key = keyFor(sym, 'D')
@@ -1395,6 +1394,12 @@ export function createPrefetch(o = {}) {
     if (!last || isBreadthSymbol(sym)) return false
     return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
       { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
+  }
+
+  /** (2026-12-10) The switch's wait for `sym` ran out: an old saved W / M copy is shown (persist.releaseWm). */
+  function releaseRefusedCopy(sym, tf) {
+    const key = keyFor(sym, tf)
+    if (key) S().persist?.releaseWm?.(key)
   }
 
   /** SYNCHRONOUS: how many rows (closed + the developing one) the store holds for the chart `sym` / `tf`
@@ -2100,20 +2105,27 @@ export function createPrefetch(o = {}) {
   // (review of #3723, A) `background`: the same two steps on the device client's BACKGROUND lane (no `urgent`), for a read
   // that is not a key press's (the typed text's second and third completions). The hydrate still goes first: a caller
   // going to persist.refreshDevice itself makes the empty entry this function exists to prevent.
-  function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false } = {}) {
+  // (2026-12-10) `dwell`: a read for a row a member rests on (with `background`): the entry it makes goes first out of the
+  // registry once no chart shows the symbol, as every dwell warm's does (registry _evict).
+  function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false, dwell = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key || deviceTfOf(parseKey(key)?.cacheTf) == null) return Promise.resolve(false)
     const st = S()
+    const made = dwell && !st.peek(key)
+    let read = null
     const lane = background ? undefined : URGENT
     // (two literal calls, not `_hydrate(key, lane)`: prefetch.hydrateLanes.test.js L1 classifies each call site by its
     // arguments, so each lane is pinned: the key press's URGENT, the typed text's later completions plain, never held)
     try {
       if (!st.peek(key)) {
-        if (background) _hydrate(key)
+        if (background) read = _hydrate(key)
         else _hydrate(key, URGENT)
       }
     } catch { /* a store with no registry: the read below still leaves */ }
-    try { return Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { return Promise.resolve(false) }
+    let moved
+    try { moved = Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { moved = Promise.resolve(false) }
+    if (made) Promise.allSettled([read, moved]).then(() => { try { st.registry?.setDwell?.(key, true) } catch { /* ordinary */ } })
+    return moved
   }
 
   /**
@@ -3845,6 +3857,7 @@ export function createPrefetch(o = {}) {
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
+    releaseRefusedCopy,
     settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
@@ -3866,6 +3879,8 @@ export function peekBars(sym, tf, opts = {}) { return _f().peekBars(sym, tf, opt
 export function holdsBars(sym, tf, opts = {}) { return _f().holdsBars(sym, tf, opts) }
 /** Would the chart refuse to paint the daily copy held for `sym` (a saved copy behind today)? (createPrefetch `dailyCopyRefused`) */
 export function dailyCopyRefused(sym, tf) { return _f().dailyCopyRefused(sym, tf) }
+/** The switch's wait ran out: show the copy it was refusing (createPrefetch `releaseRefusedCopy`). */
+export function releaseRefusedCopy(sym, tf) { return _f().releaseRefusedCopy(sym, tf) }
 export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opts) }
 export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDisplay(sym, tf, opts) }
 /** (diagnostics) why the last prepare of (sym, tf) reported 'error', or null (createPrefetch `prepareErrorWhy`). */
