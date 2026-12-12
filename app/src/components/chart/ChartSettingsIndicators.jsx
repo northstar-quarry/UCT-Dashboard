@@ -3131,7 +3131,7 @@ export default function ChartSettingsIndicators({
           {!(preset || core.length > 0 || readOnly.some((f) => f.key === '__source__')) && formulaNumbers(false)}
 
           {/* ─── WHAT IT DRAWS — one entry per line, marker and table ──────── */}
-          <DrawnThings key={row.id} def={def} entries={drawn} rows={drawnRows} label={row.label} styles={styles} Icon={Icon}
+          <DrawnThings key={`drawn:${row.id}`} def={def} entries={drawn} rows={drawnRows} label={row.label} styles={styles} Icon={Icon}
             look={lookRow && <span className={styles.drawnLook} data-field="__lookPreset__">{lookRow.props.children[1]}</span>}
             idBase={`ins-drawn-${resultIdSafe(row.id)}`}
             tables={instForDoors ? { inst: instForDoors,
