@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) UCT's sentence about a length it chose is true of the build.",
+ "mutants": [
+  {
+   "id": "SL-1",
+   "mutant": "a length UCT chose is said over a build that does not hold it",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if number is None or _holds_number(envelope, float(number.group(0))):\n",
+   "to": "        if True:\n",
+   "rail": "python -m pytest -q tests/test_stock_sentences_true_dec12.py",
+   "expectRed": "is_said_only_where_the_build_holds_it"
+  },
+  {
+   "id": "SL-2",
+   "mutant": "a length held as a setting is not counted",
+   "file": "api/services/definition_conversation.py",
+   "from": "k in (\"value\", \"default\")",
+   "to": "k in (\"value\",)",
+   "rail": "python -m pytest -q tests/test_stock_sentences_true_dec12.py",
+   "expectRed": "held_as_a_setting_counts"
+  }
+ ]
+}
