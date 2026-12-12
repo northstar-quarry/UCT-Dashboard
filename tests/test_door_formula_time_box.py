@@ -31,7 +31,7 @@ def lanes(monkeypatch):
     dc._TURN_DEADLINE.reset(token)
 
 
-def cut_at_the_box(monkeypatch, order, longest=0.0):
+def cut_at_the_box(monkeypatch, order, longest=0.0, left=None):
     """A formula turn whose one call goes through `door_create` and is cut there by whatever cap is in force."""
     caps = []
 
@@ -48,6 +48,8 @@ def cut_at_the_box(monkeypatch, order, longest=0.0):
             dc.door_create(object(), model="m", max_tokens=10, system=[], tools=[{"name": "t", "input_schema": {}}],
                            tool_choice={"type": "tool", "name": "t"}, messages=[{"role": "user", "content": "x"}])
         except TimeoutError:
+            if left is not None:                      # (no wall clock is waited on: the turn is that much older now)
+                dc._TURN_DEADLINE.set(time.monotonic() + left)
             return dict(TIMED_OUT)
     return formula, caps
 
@@ -59,7 +61,7 @@ def route(formula, message=ASK, accepts=("script", "js"), trace=None):
 
 
 def test_a_call_cut_at_the_box_hands_the_turn_to_the_javascript_lane(monkeypatch, lanes):
-    formula, caps = cut_at_the_box(monkeypatch, lanes, longest=33.0)      # (1.5 x 33 s more would not "fit")
+    formula, caps = cut_at_the_box(monkeypatch, lanes, longest=33.0, left=50.0)      # 1.5 x 33 s would not "fit"
     trace = {}
     assert route(formula, trace=trace)["ok"] and lanes == ["formula", "js"] and caps == [30.0]
     assert trace["formula_boxed"] == 30.0 and trace["handed_off"] is True
