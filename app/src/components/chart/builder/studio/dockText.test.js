@@ -30,7 +30,8 @@ describe('recorded answers of the kinds the canary rarely asks', () => {
     for (const q of entry.questions || []) for (const c of q.choices || []) expect(shown).toContain(c.toLowerCase())
   })
   it("the door's notes: what was not tested and what was assumed, two at most, never its own praise", () => {
-    const { entry } = RECORDED.notes
+    const saved = RECORDED.notes.entry
+    const entry = { ...saved, notes: { ...saved.notes, uct: ["Using a simple average, UCT's standard when no kind is named. Name another kind to change it.", ...saved.notes.uct] } }
     const n = dockText(entry, { current: true }).notes
     expect(n).toHaveLength(2)
     expect(n[0]).toMatch(/^Not tested here: O'Neil's count also drops a distribution day once the index closes 5% above that day's close\.?$/)
