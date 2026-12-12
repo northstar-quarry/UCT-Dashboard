@@ -882,6 +882,9 @@ _REFUSALS_AUDIT: Mapping[str, str] = {
     "envelope:revision": (
         "the assistant's change was written against a different version of this "
         "indicator, so nothing was offered to apply"),
+    "unsupported:period-reach": (
+        "this chart's bars may not reach back to the start of that period, so I drew nothing under its name; open a daily "
+        "chart and ask again there"),
     "unsupported:running-value": (
         "the indicator would need a kind of running value the assistant cannot write yet"),
     "unsupported:scalar": (
@@ -960,7 +963,7 @@ EXPANSION_SIZE_GATE = "resolve:expansion-size"
 #: one-line answer), and the door hands the turn to the script lane, which counts releases in a loop
 #: (`script_release_rule`). The gate keeps its one owner and its one repair (`test_door_each_guard_says_what_happened`).
 RELEASE_TERMS_MAX = 6
-_TERMINAL_GATES = frozenset({"unsupported:node", "unsupported:scalar",
+_TERMINAL_GATES = frozenset({"unsupported:period-reach", "unsupported:node", "unsupported:scalar",
                              "unsupported:symbol-ambiguous", "unsupported:symbol-count",
                              "unsupported:symbol-unasked", EXPANSION_SIZE_GATE})
 
@@ -1511,6 +1514,21 @@ DATA_READ_RELEASES_REPAIR = (
     "close. To compare or average its releases (a monthly series' year over year, a weekly one's 4-week average), with "
     "x = sym('{read}', close) and release = x != offset 1 of x: the value n releases back is valuewhenOccurrence(release, "
     "x, n), so year over year of a monthly series is (x / valuewhenOccurrence(release, x, 12) - 1) * 100.")
+#: ⭐⭐ (2026-12-12, canary session_seasonal-006, lane L) A TOTAL THAT RESETS HAS NO WINDOW. "reset each year" was an accum
+#: over 300 bars: on 5-minute bars that is four sessions, so from mid-January on a four-session total was labelled year to
+#: date. `cumSince` carries from the reset itself. The thinking model writes `cumSince(x, isfirst || <a new year>)`, which
+#: starts a partial total at the first loaded bar under the same label: the same wrong number where the chart's bars
+#: begin after January (`mend_period_totals`, `check_period_reach`).
+TOTAL_SINCE_RULE = (
+    "A TOTAL THAT STARTS AGAIN on a new year, quarter, month, week or session, at each earnings report or at any other "
+    "event E is cumSince(x, E): the total of x from the last bar E was true, that bar included (year to date volume is "
+    "cumSince(volume, year != offset 1 of year); a compounded return since E is exp(cumSince(ln(1 + r), E)) - 1). Never "
+    "an accum, which adds only its own last `warmup` bars, and never with isfirst in E: a total that began at the first "
+    "loaded bar is not a year to date. Before the first E on the chart it is blank, and `reply` says so in one clause. "
+    "ONE EXCEPTION, a year's, quarter's or month's total on a chart below a day, whose bars may begin after the reset: "
+    "write cumSince(x, isfirst || E) and name it for what it counts, never for the period (\"Total since the chart's first "
+    "bar\", never \"YTD\"); the door says so in the reply and offers the daily chart. An accum total is only for a fixed number of bars the member "
+    "names. ")
 #: ⭐⭐ (2026-12-02, final sweep T176) "IV rank over WHATEVER HISTORY THERE IS": a 252-bar highest / lowest is blank on
 #: a read whose history is shorter (UCT's options log began 2026-09-30); the running extreme since the read began is
 #: the member's window.
@@ -2168,7 +2186,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "against the prior year's last close: valuewhen(year != offset 1 of year, offset 1 of close, 300). This "
     "year's running high is accum(high, year != offset 1 of year ? high : max(self, high), 300). The last "
     "argument of `valuewhen` is a WINDOW in bars and must reach back past the event (a year of daily bars "
-    "is about 252): never 1, which is blank on every bar but the event's own. These need no date, so never "
+    "is about 252): never 1, which is blank on every bar but the event's own. " + TOTAL_SINCE_RULE
+    + "These need no date, so never "
     "ask for one. The dates of the next paragraph are for an ANCHOR only (an anchored VWAP from the start "
     "of this year).\n"
     "  A DATE THE MEMBER NAMES BY THE CALENDAR (\"this year\", \"year to date\", \"this quarter\", \"since the start of the month\", \"this week\"): you do NOT know today's date, so never work out "
@@ -2267,11 +2286,13 @@ CONVERSE_SYSTEM_PROMPT = (
     "line as well it is a second output. Say in `assumptions` the date it starts on.\n"
     # ⭐⭐ E106 (2026-11-29) -- the starter run's L07 was refused as "a window that begins at an event"; it is an accum
     "  A RUNNING VALUE THAT RESTARTS AT AN EVENT (\"the highest close since price last closed above the 21 EMA\", "
-    "\"the lowest low since the last gap up\", \"count the bars since the last cross\") is an accum whose update starts "
+    "\"the lowest low since the last gap up\") is an accum whose update starts "
     "fresh on each bar the event is true: with E the event's condition, accum(close, E ? close : max(self, close), 300) "
     "is the highest close since E last happened. A stop that restarts at the event and only rises until it happens "
     "again: accum(close - 2 * atr(high, low, close, 14), E ? close - 2 * atr(high, low, close, 14) : max(self, close - "
-    "2 * atr(high, low, close, 14)), 300). This is never refused as a window that needs a fixed length.\n"
+    "2 * atr(high, low, close, 14)), 300). This is never refused as a window that needs a fixed length. A TOTAL or a "
+    "COUNT since an event (the volume since the last gap, the bars since the last cross, the gain since the last "
+    "signal) is never an accum: it is cumSince(x, E), with x = 1 to count bars.\n"
     "  SEVERAL RUNNING VALUES THAT FEED EACH OTHER are accum2, accum3 or accum4: accumK(which, "
     "warmup, start1..startK, update1..updateK). All K values are replaced together on each bar. "
     "Inside the updates `state1`..`stateK` are their PREVIOUS values, and `which` (a plain whole "
@@ -8715,6 +8736,201 @@ def mend_long_restarts(candidate: Any) -> Tuple[Any, int]:
 
     work = walk(candidate)
     return (work, hits[0]) if hits[0] else (candidate, 0)
+
+
+#: ⭐⭐ (2026-12-12, lane L) A TOTAL THAT RESETS ON THE CALENDAR IS `cumSince` FROM THE RESET (`TOTAL_SINCE_RULE`)
+MEND_PERIOD_TOTAL = "period-total-since-reset"
+#: the most finished days each calendar period holds, by the one series its reset condition reads
+_RESET_DAYS = {"year": 253, "monthfirst": 23, "weekfirst": 5, "sessionfirst": 1, "regularfirst": 1}
+_RESET_WORDS = {"year": "year", "monthfirst": "month", "weekfirst": "week", "sessionfirst": "session", "regularfirst": "session"}
+
+
+def _calendar_reset(cond: Any) -> Optional[str]:
+    """The series (`_RESET_DAYS`) a calendar reset reads: ``year != offset 1 of year``, ``monthfirst``, ``weekfirst``, the
+    session's first bar; None for any other condition (a quarter reads `month` too: judged by its `monthfirst`)."""
+    if not isinstance(cond, Mapping):
+        return None
+    read = {n.get("name") for n in _walk(cond) if n.get("type") == "series"}
+    if read == {"year"} and cond.get("type") == "op" and cond.get("name") == "!=":
+        return "year"
+    if "monthfirst" in read and read <= {"monthfirst", "month"}:
+        return "monthfirst"
+    return next(iter(read)) if len(read) == 1 and cond.get("type") == "series" and read <= set(_RESET_DAYS) else None
+
+
+def _bars_per_day(tf: Any) -> int:
+    return -(-390 // int(str(tf))) if ast_interpret.is_below_a_day(tf) else 1
+
+
+#: a calendar period of more minute bars than this may begin before the bars a chart has loaded. A 5-minute chart loads
+#: about 30,000 bars, seven months; the smaller number keeps the sentence where a shorter history would need it.
+PERIOD_REACH_BARS = 8000
+
+
+def _reset_word(reset: str, cond: Any) -> str:
+    """"year", "quarter" (a new month that is also a named month), "month", "week" or "session"."""
+    if reset == "monthfirst" and any(n.get("name") == "month" for n in _walk(cond)):
+        return "quarter"
+    return _RESET_WORDS[reset]
+
+
+def _out_of_reach(reset: str, cond: Any, tf: Any) -> bool:
+    days = 66 if _reset_word(reset, cond) == "quarter" else _RESET_DAYS[reset]
+    return ast_interpret.is_below_a_day(tf) and days * _bars_per_day(tf) > PERIOD_REACH_BARS
+
+
+def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> Tuple[Any, int]:
+    """``(answer, how many)``. ``accum(seed, E ? a : self + b, W)`` whose calendar reset E can be more than W bars back is
+    written ``cumSince(E ? a : b, E)``: the same total, carried from the reset instead of W bars. The partial start
+    ``cumSince(x, isfirst || E)`` loses its ``isfirst`` where the bars reach E: before the first E the total is blank,
+    never a part of a period under its name. Where they may not (`_out_of_reach`: a year of 5-minute bars) the total keeps,
+    or is given, that start, so a line is drawn, and the door says what it counts (`with_partial_totals_named`). Exact rewrites
+    of these shapes only; the same object back when there is none."""
+    if not isinstance(candidate, Mapping):
+        return candidate, 0
+    tf = calculation_timeframe(candidate, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
+    per_day = _bars_per_day(tf)
+    hits = [0]
+
+    def reads_self(node: Any) -> bool:
+        return any(_is_self(n) for n in _walk(node))
+
+    def total(args: Any) -> Optional[Dict[str, Any]]:
+        if len(args) != 3 or not all(isinstance(a, Mapping) for a in args) or args[1].get("name") != "?:":
+            return None
+        cond, fresh, carried = (list(args[1].get("args") or []) + [None] * 3)[:3]
+        reset, window = _calendar_reset(cond), args[2].get("value")
+        if reset is None or not isinstance(window, (int, float)) or window >= _RESET_DAYS[reset] * per_day:
+            return None
+        sides = carried.get("args") if isinstance(carried, Mapping) and carried.get("name") == "+" else None
+        if not sides or len(sides) != 2 or sum(_is_self(x) for x in sides) != 1 or reads_self(fresh):
+            return None
+        added = sides[1] if _is_self(sides[0]) else sides[0]
+        if reads_self(added):
+            return None
+        x = fresh if fresh == added else {"type": "op", "name": "?:", "args": [cond, fresh, added]}
+        return {"type": "call", "name": "cumSince", "args": [x, started(cond, reset)]}
+
+    def started(cond: Any, reset: str) -> Any:
+        return {"type": "op", "name": "||", "args": [{"type": "series", "name": "isfirst"}, cond]} if _out_of_reach(
+            reset, cond, tf) else cond
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, Mapping) or (node.get("type") == "tf" and node.get("value") in ("D", "W", "M")):
+            return node                                # (read on daily or higher bars: that read's own history)
+        out = {k: walk(v) for k, v in node.items()}
+        args = out.get("args") or []
+        if _is_call(out, (RUNNING_VALUE_FN,)):
+            since = total(args)
+            if since is not None:
+                hits[0] += 1
+                return since
+        if _is_call(out, ("cumSince",)) and len(args) == 2 and isinstance(args[1], Mapping):
+            sides = list(args[1].get("args") or []) if args[1].get("name") == "||" else []
+            rest = [a for a in sides if not (isinstance(a, Mapping) and a.get("type") == "series" and a.get("name") == "isfirst")]
+            cond = rest[0] if len(sides) == 2 and len(rest) == 1 else args[1]
+            reset = _calendar_reset(cond)
+            new = started(cond, reset) if reset else args[1]
+            if new is not args[1] and new != args[1] and not (cond is not args[1] and _out_of_reach(reset, cond, tf)):
+                hits[0] += 1
+                return {**out, "args": [args[0], new]}
+        return out
+
+    work = walk(candidate)
+    return (work, hits[0]) if hits[0] else (candidate, 0)
+
+
+def _partial_total(tree: Any, tf: Any) -> Optional[str]:
+    """The period ("year", "quarter", "month") of a calendar total in ``tree`` that counts from the first loaded bar
+    because the chart's minute bars may begin after the reset (`_out_of_reach`), or None."""
+    for node in _walk(tree):
+        args = node.get("args") or []
+        if _is_call(node, ("cumSince",)) and len(args) == 2 and isinstance(args[1], Mapping) and args[1].get("name") == "||":
+            reset = next((r for r in map(_calendar_reset, args[1].get("args") or []) if r), None)
+            if reset and _out_of_reach(reset, args[1], tf):
+                return _reset_word(reset, args[1])
+    return None
+
+
+#: what such a line is called on the chart: the legend stays long after the reply that explained it is gone
+PARTIAL_TOTAL_LABEL = "Total since the chart's first bar"
+_SINCE_FIRST = " since first bar"
+_LABEL_MAX = 60
+#: the words that call a line by its calendar period. Read off a LABEL, never a reply; a label matched without need is
+#: only replaced by a true one.
+_PERIOD_NAMED = re.compile(r"\b(?:ytd|qtd|mtd|year\w*|annual\w*|quarter\w*|month\w*|jan(?:uary)?)\b", re.I)
+PERIOD_REACH_GATE = "unsupported:period-reach"
+
+
+def with_partial_totals_named(envelope: Any, chart: Any = None, view: Any = None) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-12, coordinator's ruling) A PART OF A YEAR IS NEVER NAMED A YEAR TO DATE ON THE CHART. Each output that
+    reads a partial total (`_partial_total`) is named for what it counts, and so is the indicator when its name says the
+    period; the reply says it in one sentence and offers the daily chart. When another text of the patch (a table cell, a
+    marker) names the period, the name cannot be made to follow the build: nothing is drawn and the daily chart is
+    offered (`PERIOD_REACH_GATE`), for a wrong label is worse than no line."""
+    out = dict(envelope)
+    tf = calculation_timeframe(envelope, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
+    ops = [dict(o) if isinstance(o, Mapping) else o for o in out.get("ops") or []]
+    d = (view or {}).get("definition") if isinstance(view, Mapping) else None
+    plain = lambda v: v.get("untrusted_text") if isinstance(v, Mapping) else v      # noqa: E731
+    held = {o.get("key"): plain(o.get("label")) for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping)}
+    renamed = {o.get("output"): o for o in ops if isinstance(o, Mapping) and o.get("op") == "rename_output"}
+    period, taken, added = None, set(), []
+
+    def named(label: Any) -> str:
+        label = label.strip() if isinstance(label, str) else ""
+        base = PARTIAL_TOTAL_LABEL if not label or _PERIOD_NAMED.search(label) else (
+            label if label.casefold().endswith("first bar") else label[:_LABEL_MAX - len(_SINCE_FIRST)].rstrip() + _SINCE_FIRST)
+        new, n = base, 2
+        while new in taken:
+            new, n = f"{base[:_LABEL_MAX - 4]} ({n})", n + 1
+        taken.add(new)
+        return new
+
+    for o in ops:
+        if not isinstance(o, Mapping):
+            continue
+        if o.get("op") == "create":
+            o["outputs"] = [dict(x) if isinstance(x, Mapping) else x for x in o.get("outputs") or []]
+        for x in o.get("outputs") or [] if o.get("op") == "create" else [o] if o.get("op") == "add_output" else []:
+            found = _partial_total(x.get("tree"), tf) if isinstance(x, Mapping) else None
+            if found:
+                period, x["label"] = found, named(x.get("label"))
+        if o.get("op") == "set_output_tree" and _partial_total(o.get("tree"), tf):
+            period, key = _partial_total(o.get("tree"), tf), o.get("output")
+            if key in renamed:
+                renamed[key]["label"] = named(renamed[key].get("label"))
+            else:
+                added.append({"op": "rename_output", "output": key, "label": named(held.get(key))})
+    if period is None:
+        return out
+    namers = [o for o in ops if isinstance(o, Mapping) and o.get("op") in ("create", "rename_definition")]
+    for o in namers:
+        if isinstance(o.get("name"), str) and _PERIOD_NAMED.search(o["name"]):
+            o["name"] = PARTIAL_TOTAL_LABEL
+    if not namers and _PERIOD_NAMED.search(str(plain((d or {}).get("name")) or "")):
+        added.append({"op": "rename_definition", "name": PARTIAL_TOTAL_LABEL})
+
+    def texts(node: Any) -> Any:
+        if isinstance(node, Mapping):
+            for k, v in node.items():
+                if k in ("text", "label", "title", "name", "message") and isinstance(v, str) and "type" not in node:
+                    yield v
+                elif k not in ("tree", "when"):
+                    yield from texts(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from texts(v)
+
+    if any(_PERIOD_NAMED.search(t) for t in texts(ops)):
+        raise _Refused(PERIOD_REACH_GATE, f"a text on the chart names a {period} its bars may not hold",
+                       member=f"the {period}'s total on {tf}-minute bars")
+    out["ops"] = ops + added
+    return _with_soft_notes(out, [
+        f"On {tf}-minute bars this chart may not reach back to the start of the {period}, so the line is the total since the "
+        f"chart's first bar, a start that moves as older bars load; open a daily chart for the whole {period}."])
 
 
 def _sym_spelling_hints(envelope: Any) -> List[str]:
@@ -19349,6 +19565,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)
         candidate, restarted = mend_long_restarts(candidate)       # a checked filter at a longer period, restarted further back
+        candidate, since_reset = mend_period_totals(candidate, chart, view)    # a calendar total carried from its reset
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
@@ -19386,6 +19603,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
         if pinned_here:
             mended = list(mended) + [MEND_CHART_SYMBOL_READ]
+        if since_reset:
+            mended = list(mended) + [MEND_PERIOD_TOTAL]
         if restarted:
             mended = list(mended) + [MEND_LONG_RESTART]
         if replied:
@@ -19495,6 +19714,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
             else:
                 envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view, working))
+            envelope = with_partial_totals_named(envelope, chart, view)   # (2026-12-12) a part of a year is named as one
             if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
