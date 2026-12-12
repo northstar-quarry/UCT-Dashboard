@@ -344,9 +344,7 @@
   {
    "id": "nested_state",
    "what": "a running value that reads another running value (the drawdown of a cumulative return, the highest of a trailing level), or several that depend on each other",
-   "gates": [
-    "unsupported:running-value"
-   ],
+   "gates": [],
    "formula": {
     "status": "no",
     "detail": "one running value, never inside another"
