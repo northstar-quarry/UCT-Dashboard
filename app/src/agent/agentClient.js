@@ -38,8 +38,25 @@ export function turnReply(res) {
     && (env.reply == null || typeof env.reply === 'string')
     && (q == null || (isObj(q) && (q.choices == null || Array.isArray(q.choices))))
     && (env.need_groups == null || Array.isArray(env.need_groups))
+  if (ok) noteSettle(d)
   return ok ? res : { ok: false, status: res.status, malformed: true, error: FAILED }
 }
+
+// T-002: a turn's reply may ask to be told when its message is DONE (`nameAfterSettle`: the chat is still unnamed, and its
+// one naming call waits until no reroute / repair / rail challenge of this request can still need that call). useAgent's
+// send() says so once the message has finished (settleTurns), NEVER awaited: the member's turn never waits on it.
+// The reply names its request (`settleRequest`); the settle sends it back, so a late settle never names on a newer request.
+const settlePending = new Map()
+function noteSettle(d) {
+  if (d.nameAfterSettle === true && typeof d.conversationId === 'string' && d.conversationId && Number.isInteger(d.settleRequest)) settlePending.set(d.conversationId, d.settleRequest)
+}
+export function settleTurns() {
+  for (const [cid, request] of [...settlePending]) {
+    settlePending.delete(cid)
+    void post('/api/agent/settle', { conversationId: cid, request })      // post never rejects; its answer is not read
+  }
+}
+export function _resetSettle() { settlePending.clear() }
 
 // ⛔ ADR-005 L5: an object marked `isolated: true` (an MD-1 envelope of a model-isolated kind, L2) never
 // leaves the browser in a model request — removed at any depth from the request's model-bound parts, and

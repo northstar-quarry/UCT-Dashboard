@@ -369,6 +369,7 @@ def test_LEAK_naming_input_never_sees_the_figure(client, world, model):
     model.queue = [env("apply", [BREADTH_OP])]
     t1 = _turn(client, "breadth today?")
     _execute_locally(client, t1["conversationId"], t1["envelope"]["ops"])
+    client.post("/api/agent/settle", json={"conversationId": t1["conversationId"], "request": t1["settleRequest"]})   # T-002: named once the turn settles
     naming = [kw for kw in model.calls if kw.get("max_tokens") == 64]
     assert naming, "the background naming call did not run"
     turn.name_conversation(store.get_turns(ADMIN["id"], t1["conversationId"]), caller=model)   # a later naming too
