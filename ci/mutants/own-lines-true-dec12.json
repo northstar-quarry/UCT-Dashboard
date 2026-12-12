@@ -37,6 +37,33 @@
    "to": "    rewrote = False and kept",
    "rail": "python -m pytest tests/test_own_lines_true_dec12.py -q -p no:cacheprovider -k \"longer_script\"",
    "expectRed": "test_CONTROL_most_of_a_longer_script_rewritten_is_still_said"
+  },
+  {
+   "id": "OL-5",
+   "mutant": "a JavaScript build's total is said for every kind it draws",
+   "file": "api/services/door_self_verify.py",
+   "from": "(total if len(kinds) == 1 else None)",
+   "to": "total",
+   "rail": "python -m pytest tests/test_own_lines_true_dec12.py -q -p no:cacheprovider -k \"no_line_is_told\"",
+   "expectRed": "test_THE_FINDING_a_build_with_no_line_is_told_by_what_it_draws"
+  },
+  {
+   "id": "OL-6",
+   "mutant": "a formula's table is never reported",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "    if (req.lane === 'formula') return { ...out, ...formulaDrawings(req, bars, where) }",
+   "to": "    if (req.lane === 'formula') return out",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.formula.test.js",
+   "expectRed": "a table is counted as it is for a Pine script"
+  },
+  {
+   "id": "OL-7",
+   "mutant": "a formula's table over another symbol is not reported",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "      : formulaDrawings(req, bars, where).drawings",
+   "to": "      : undefined",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.formula.test.js",
+   "expectRed": "a table over another symbol is counted once that symbol is supplied"
   }
  ]
 }

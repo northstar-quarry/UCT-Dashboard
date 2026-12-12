@@ -16,7 +16,9 @@ LONG = "//@version=5\nindicator('x')\n" + "\n".join(f"v{i} = ta.sma(close, {i + 
 @pytest.mark.parametrize("drawings,said", [
     ({"live": {"label": 0, "line": 0, "box": 0, "table": 1, "other": 0}, "ops": 3}, "it draws 1 table, with"),
     ({"live": {"label": 12, "line": 1, "box": 2}}, "it draws 12 labels, 1 line and 2 boxes, with"),
-    ({"live": None}, "it runs with no error and"), ({"kinds": ["table"]}, "it runs with no error and"), (None, "it runs with no error and"),
+    ({"live": None}, "it runs with no error and"), ({"count": 0, "kinds": []}, "it runs with no error and"),
+    ({"count": 12, "kinds": ["label"]}, "it draws 12 labels, with"),                       # the JavaScript lane's facts
+    ({"count": 14, "kinds": ["box", "label"]}, "it draws labels and boxes, with"), (None, "it runs with no error and"),
 ])
 def test_THE_FINDING_a_build_with_no_line_is_told_by_what_it_draws(drawings, said):
     line = dsv.line_for(dsv.Verdict(ran=True, facts=FACTS, record={"drawings": drawings}))

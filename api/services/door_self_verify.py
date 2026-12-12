@@ -701,14 +701,17 @@ def _where(facts: Mapping[str, Any]) -> str:
 
 
 def drawn_words(drawings: Any) -> str:
-    """What the run left on the chart beside its plots, counted from the engine's own drawing facts (Pine: ``live``, a
-    count by family; JavaScript: ``kinds``), or "" when there are none or they are not known."""
+    """What the run left on the chart beside its plots, from the engine's own drawing facts, or "" when there are none or
+    they are not known. Pine gives ``live``, a count by family; JavaScript a total ``count`` and the names in ``kinds``,
+    so a number is said there only when all of them are one kind."""
     facts = drawings if isinstance(drawings, Mapping) else {}
-    counts = facts.get("live") if isinstance(facts.get("live"), Mapping) else facts.get("kinds")
+    counts, kinds, total = facts.get("live"), facts.get("kinds"), facts.get("count")
     if not isinstance(counts, Mapping):
-        return ""
-    said = [f"{n} {family if n == 1 else words}" for family, words in _FAMILY_WORDS.items()
-            if isinstance(n := counts.get(family), int) and not isinstance(n, bool) and n > 0]
+        if not isinstance(kinds, (list, tuple)) or not isinstance(total, int) or total < 1:
+            return ""
+        counts = {k: (total if len(kinds) == 1 else None) for k in kinds}
+    said = [words if counts[family] is None else f"{counts[family]} {family if counts[family] == 1 else words}"
+            for family, words in _FAMILY_WORDS.items() if family in counts and counts[family] != 0]
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
