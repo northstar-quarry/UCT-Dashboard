@@ -836,6 +836,10 @@ export default function IndicatorStudio({
   // showed nothing while it ran: on a slow connection a press read as ignored, and a second press saved the indicator
   // twice (2 of 5 double presses in the browser). The ref stops the second press in the same tick; the state is the look.
   const standInBusyRef = useRef(false)
+  // a save the store REFUSED (a full list of saved indicators, a program it will not keep) fails the same way on every
+  // press, so its own reason is said; "try again" is for a save that did not get through
+  const whyNotSaved = (res, kept) => (res && [400, 413, 422].includes(res.status) && res.error
+    ? `It was not saved: ${plainText(res.error)}` : `It could not be saved just now, so ${kept}. Try again in a moment.`)
   const [standInBusy, setStandInBusy] = useState(false)
   const oneSave = useCallback(async (run, failed) => {
     if (standInBusyRef.current) return
@@ -847,7 +851,7 @@ export default function IndicatorStudio({
   const addStandIn = useCallback((definition) => (!definition || saving ? undefined : oneSave(async () => {
     // the one definition writer, through the conversation save door (never a write of its own here)
     const res = await storeScriptDefinition(definition)
-    if (!res || !res.ok) { setStandInProblem('It could not be saved just now, so nothing was added. Try again in a moment.'); return }
+    if (!res || !res.ok) { setStandInProblem(whyNotSaved(res, 'nothing was added')); return }
     const storedDoc = res.storedDoc
     clearPreview()
     let attached
@@ -873,7 +877,7 @@ export default function IndicatorStudio({
     setBesideBusy(true)
     try {
       const res = await storeScriptDefinition(definition)
-      if (!res || !res.ok) { setStandInProblem('It could not be saved just now, so nothing was added. Try again in a moment.'); return }
+      if (!res || !res.ok) { setStandInProblem(whyNotSaved(res, 'nothing was added')); return }
       setBesideAdded(definition)                    // saved: never offered a second time, whatever the chart does next
       const attached = attachConversation({ storedDoc: res.storedDoc, created: true, requests: null, settings: settingsRef.current })
       if (onChange && settingsRef.current && attached.settings !== settingsRef.current) onChange(attached.settings)
@@ -892,7 +896,7 @@ export default function IndicatorStudio({
     if (!res || !res.ok) {
       setStandInProblem(res && res.stage === 'conflict'
         ? 'This indicator was changed somewhere else after you opened it, so nothing was saved. Close this and open it again.'
-        : 'It could not be saved just now, so nothing changed. Try again in a moment.')
+        : whyNotSaved(res, 'nothing changed'))
       return
     }
     const storedDoc = res.storedDoc

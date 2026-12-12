@@ -147,6 +147,13 @@ describe('"Add to chart" on a new JavaScript indicator', () => {
     await act(async () => { finish({ ok: true, row: { def_id: 'u_00000000n002', version: 1, rev: 1 } }) })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+  it('a save the store refuses says why, not "try again"', async () => {
+    saveUserDefinition.mockImplementationOnce(async () => ({ ok: false, status: 400,
+      error: 'You have 50 saved indicators, and your plan keeps at most 50. Delete one in My Indicators, then save again.' }))
+    const add = await built()
+    await act(async () => { fireEvent.click(add) })
+    expect(screen.getByRole('alert').textContent).toBe('It was not saved: You have 50 saved indicators, and your plan keeps at most 50. Delete one in My Indicators, then save again.')
+  })
   it('a save that fails says so and can be pressed again', async () => {
     saveUserDefinition.mockImplementationOnce(async () => { throw new Error('offline') })
     const add = await built()

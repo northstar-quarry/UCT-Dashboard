@@ -28,6 +28,15 @@
       "to": "catch { /* nothing */ }",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
       "expectRed": "a save that fails"
+    },
+    {
+      "id": "AO-4",
+      "mutant": "a refused save says try again",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "[400, 413, 422].includes(res.status)",
+      "to": "false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+      "expectRed": "a save the store refuses says why"
     }
   ]
 }
