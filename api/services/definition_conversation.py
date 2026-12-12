@@ -6264,7 +6264,7 @@ def removal_claims(envelope: Mapping[str, Any]) -> List[str]:
 
 
 def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any, declared: Any = None,
-                           repaired: bool = False) -> None:
+                           repaired: bool = False, kept_as_was: Sequence[str] = ()) -> None:
     """⭐⭐ (2026-12-11, REPORT-1200 "follow-up edit broke something") A follow-up whose words only ADD may not take away
     anything the view draws (`edit_preserve.unasked_removals`): sent back for the one repair. A WORDING gate
     (`SOFT_GATES`): on the last attempt the build ships and the door says what was taken away."""
@@ -6272,13 +6272,15 @@ def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any,
     lost = edit_preserve.unasked_removals(envelope, message, view)
     # ⭐⭐ (2026-12-12) ...and nothing else may differ from the version before than what the answer declares (`edit_scope`)
     past = edit_scope.findings(edit_scope.formula_changes(envelope.get("ops"), view), declared, message, repaired)
-    if not lost and not past:
+    if not lost and not past and not kept_as_was:
         return
     told = [edit_preserve.repair_text(lost)] if lost else []
     note = [edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))] if lost else []
     if past:
         told.append(edit_scope.repair_text(past, message))
         note.append(edit_scope.shipped_line(past))
+    if kept_as_was:                                     # (the last attempt only) UCT put these back itself
+        note.append(edit_scope.put_back_line(list(kept_as_was)))
     refused = _Refused("envelope:unasked-removal", " ".join(told), soft={"cut": [], "note": " ".join(note)})
     if _soft_refusal(refused):
         return
@@ -19489,7 +19491,15 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["scope"] = ("undeclared" if declared is None else [
                     f["part"] for f in edit_scope.findings(differs, declared, message, attempts > 1)])
             kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
-            envelope = fail_soft(envelope, check_unasked_removals, message, view, declared, attempts > 1,
+            back: List[str] = []
+            if soft_final:
+                # ⭐⭐ (2026-12-12) what the last attempt still changes undeclared is put back as it was, where leaving the op
+                # out does exactly that (`edit_scope.put_back`)
+                ops, back = edit_scope.put_back(envelope.get("ops"), view, declared, message, attempts > 1)
+                if back:
+                    envelope = {**envelope, "ops": ops}
+                    trace["scope_put_back"] = back
+            envelope = fail_soft(envelope, check_unasked_removals, message, view, declared, attempts > 1, tuple(back),
                                  final=soft_final, softened=kept_softened)
             if kept_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)

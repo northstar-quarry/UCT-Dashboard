@@ -191,6 +191,36 @@ def _level_edit(values, reply="Moved it."):
     return {**env(2, [{"op": "set_levels", "values": values}], reply=reply), "changed": [_d("Stretch", "logic", "the 21 EMA")]}
 
 
+EMA = {"op": "set_output_tree", "output": "osc", "tree": call("ema", CLOSE, num(21))}
+MOVED = {"op": "set_levels", "values": [2, 3]}
+BASE_ASK = "switch the base to the 21 EMA"
+BASE_SAID = [_d("Stretch", "logic", "the 21 EMA")]
+
+
+def test_THE_FINDING_an_undeclared_part_is_put_back_exactly_and_the_asked_change_stays():
+    assert es.put_back([EMA, MOVED], _view(), BASE_SAID, BASE_ASK) == ([EMA], ["levels"])
+
+
+@pytest.mark.parametrize("ops,declared", [
+    ([EMA, MOVED], BASE_SAID + [_d("levels", "logic", "the 21 EMA")]),      # declared: nothing to put back
+    ([MOVED], BASE_SAID),                                                   # nothing asked for would be left
+    ([EMA, MOVED], None),                                                   # not judged
+    ([EMA, {"op": "add_output", "key": "x", "tree": num(1)}], BASE_SAID),   # another op may read what it adds
+])
+def test_CONTROL_what_is_never_put_back(ops, declared):
+    assert es.put_back(ops, _view(), declared, BASE_ASK) == (ops, [])
+
+
+def test_at_the_door_the_last_attempts_undeclared_change_is_put_back_and_said(conv, clean_env, model):
+    edit = {**env(2, [EMA, MOVED], reply="The base is the 21 EMA now."), "changed": BASE_SAID}
+    client = model([emits(edit) for _ in range(3)])
+    r = conv.converse(BASE_ASK, user_id="u1", view=_view())
+    assert r["ok"] is True and len(client.calls) >= 2, r                    # the repair is asked for first
+    assert [o["op"] for o in r["envelope"]["ops"]] == ["set_output_tree"]
+    assert "I left the levels as they were." in r["reply"]
+    assert "also altered" not in r["reply"]
+
+
 def test_at_the_door_a_formula_edit_past_its_declaration_goes_back_once_then_says_so(conv, clean_env, model):
     client = model([emits(_level_edit([2, 3])) for _ in range(3)])
     r = conv.converse("switch the base to the 21 EMA", user_id="u1", view=_view())
