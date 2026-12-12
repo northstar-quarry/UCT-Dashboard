@@ -51,6 +51,14 @@ describe('⭐ UCT house indicators show no data notes under the chart', () => {
     }
   })
 
+  it('(2026-12-12) a running value that falls short is filed in plain words, never under "Time" or its internal code', () => {
+    setChartClockNotes('i-mine', 'plots', [{ code: 'running-value:window-short', reason: 'It looks back only 900 bars.' }])
+    const { container } = render(<AttachedPineDisclosures settings={one('mine')} registry={registry} />)
+    expect(container.textContent).toContain('Running value')
+    expect(container.textContent).toContain('It looks back only 900 bars.')
+    expect(container.textContent).not.toContain('running-value:')
+  })
+
   it('a house script that STOPPED still says so (it explains an empty pane)', () => {
     setRuntimeErrorNotice('i-fred', 'the script stopped itself here')
     render(<AttachedPineDisclosures settings={one('fred')} registry={registry} />)
