@@ -6,7 +6,7 @@
 // 60 and 5, 2026-12-12; the counts are in `requestWitnesses.json`). `TVC:DJI` is another series and `INDEX:ADVN` another count.
 import { describe, it, expect } from 'vitest'
 import { translatePine } from './ast/pine'
-import { resolveOtherSymbols, fetchableOtherSymbols, witnessRowOf, spellingUnservable, OTHER_SYMBOL_REFUSAL as R } from './otherSymbols'
+import { resolveOtherSymbols, fetchableOtherSymbols, witnessRowOf, requestWitnessRows, spellingUnservable, OTHER_SYMBOL_REFUSAL as R } from './otherSymbols'
 
 const docOf = (...lines) => {
   const t = translatePine(['//@version=5', 'indicator("w")', ...lines].join('\n'), { strict: true })
@@ -23,7 +23,7 @@ const WEEK = [['2026-09-01', 10], ['2026-09-02', 11], ['2026-09-03', 12], ['2026
 describe('index names', () => {
   it.each([
     ['SP:SPX', ['SPCFD:SPX', 'TVC:SPX', 'CBOE:SPX'], 'SPX'], ['TVC:RUT', ['RUSSELL:RUT', 'CBOE:RUT'], 'RUT'],
-    ['NASDAQ:NDX', ['TVC:NDX'], 'NDX'], ['CBOE:VIX', ['TVC:VIX'], 'VIX'],
+    ['NASDAQ:NDX', ['TVC:NDX'], 'NDX'], ['DJ:DJI', ['DJCFD:DJI'], 'DJX'], ['CBOE:VIX', ['TVC:VIX'], 'VIX'],
   ])('%s and its other names are one row, and fetch one key', (main, others, store) => {
     const row = witnessRowOf(...main.split(':'))
     expect(row.store).toBe(store)
@@ -43,6 +43,21 @@ describe('index names', () => {
     const r = resolve(docOf(read('TVC:RUT')), 'RUT', WEEK)
     expect(r.symbols.RUT.map((b) => [b.t, b.c])).toEqual([['2026-09-02', 10], ['2026-09-03', 11], ['2026-09-04', 12], ['2026-09-08', 13], ['2026-09-09', 14]])
   })
+  it('the Dow is held over 100 and read at its own quote, to the cent; the held bars themselves are untouched', () => {
+    const quotes = [['2026-09-01', 50738.8], ['2026-09-02', 50735.17], ['2026-09-03', 49148.59]]
+    const held = bars(quotes.map(([d, q]) => [d, q / 100]))
+    const before = JSON.stringify(held)
+    const ask = () => resolveOtherSymbols(docOf(read('DJ:DJI')), { tf: 'D', symbol: { ticker: 'SPY', exchange: 'AMEX' }, exchangeOf: () => null,
+      secondary: new Map([['DJX', { bars: held, status: 'available' }]]) })
+    expect(ask().symbols.DJI.map((b) => [b.t, b.c])).toEqual([['2026-09-02', 50738.8], ['2026-09-03', 50735.17]])
+    expect(JSON.stringify(held)).toBe(before)
+    expect(Object.entries(requestWitnessRows()).filter(([, r]) => r.scale).map(([k]) => k)).toEqual(['DJ:DJI'])
+  })
+  it('every Dow quote in cents comes back exactly', () => {
+    const bad = []
+    for (let q = 4000000; q < 5500000; q += 7) if (Math.round((q / 100 / 100) * 100 * 100) / 100 !== q / 100) bad.push(q)
+    expect(bad).toEqual([])
+  })
   it('⛔ VIX: the session after a market holiday has no row (TradingView reads the holiday\'s own bar, which our store lacks)', () => {
     const r = resolve(docOf(read('TVC:VIX')), 'VIX', WEEK)
     expect(r.symbols.VIX.map((b) => b.t)).toEqual(['2026-09-02', '2026-09-03', '2026-09-04', '2026-09-09'])
@@ -60,7 +75,7 @@ describe('index names', () => {
   it.each([['TVC:DJI', /official close/], ['INDEX:ADVN', /advancing issues/], ['INDEX:DECN', /declining issues/]])('⛔ %s says why it is not the series we hold', (s, why) => {
     expect(spellingUnservable(s).reason).toMatch(why)
   })
-  it.each(['TVC:DJI', 'INDEX:ADVN', 'INDEX:DECN', 'DJ:DJI'])('⛔ %s refuses by name', (s) => {
+  it.each(['TVC:DJI', 'INDEX:ADVN', 'INDEX:DECN'])('⛔ %s refuses by name', (s) => {
     expect(witnessRowOf(...s.split(':'))).toBeNull()
     expect(spellingUnservable(s).code).toBe(R.VENUE_FOREIGN)
   })

@@ -64,7 +64,7 @@ describe('the committed rows are WITNESSED (Q-RS2 / Q-RS3 landed, 2026-11-15)', 
   it('every row carries a witness and a known alignment, so every one serves', () => {
     // ⭐ T4 B2 — the `breadth` rows (USI spellings) are PENDING their capture (Q-T4-B1): requestBreadth.test.js holds them
     const rows = Object.fromEntries(Object.entries(requestWitnessRows()).filter(([, v]) => v.kind !== 'breadth'))
-    expect(Object.keys(rows).sort()).toEqual(['CBOE:VIX', 'NASDAQ:NDX', 'SEED_FRED6725_RS_RATING:RSRATING', 'SP:SPX', 'TVC:RUT'])
+    expect(Object.keys(rows).sort()).toEqual(['CBOE:VIX', 'DJ:DJI', 'NASDAQ:NDX', 'SEED_FRED6725_RS_RATING:RSRATING', 'SP:SPX', 'TVC:RUT'])
     for (const row of Object.values(rows)) expect(witnessRowServes(row)).toBe(true)
     expect(rows['SP:SPX'].alignment).toBe('previous-session')
     expect(rows['SEED_FRED6725_RS_RATING:RSRATING'].alignment).toBe('same-date-gaps-na')
@@ -76,7 +76,7 @@ describe('a PENDING row: refused by name, citing the queue row', () => {
 
   it('every pending row refuses to serve, and the pending state is not vacuous', () => {
     const rows = Object.fromEntries(Object.entries(requestWitnessRows()).filter(([, v]) => v.kind !== 'breadth'))
-    expect(Object.keys(rows).sort()).toEqual(['CBOE:VIX', 'NASDAQ:NDX', 'SEED_FRED6725_RS_RATING:RSRATING', 'SP:SPX', 'TVC:RUT'])
+    expect(Object.keys(rows).sort()).toEqual(['CBOE:VIX', 'DJ:DJI', 'NASDAQ:NDX', 'SEED_FRED6725_RS_RATING:RSRATING', 'SP:SPX', 'TVC:RUT'])
     for (const row of Object.values(rows)) expect(witnessRowServes(row)).toBe(false)
   })
 
