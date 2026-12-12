@@ -227,7 +227,7 @@ def test_a_plain_list_under_a_data_reads_name_is_not_a_supply():
         ast_interpret.interpret(_sym("UCTHS"), FIX["chart"], opts={"tf": "D", "symbols": {"UCTHS": list(FIX["chart"])}})
 
 
-def test_another_timeframe_and_a_sweep_and_mixed_venues_are_refused_by_name(served):
+def test_another_timeframe_and_a_sweep_are_refused_by_name(served):
     assert fds.lane_refusal("UCTHS", "W")[0] == fds.TIMEFRAME
     assert fds.lane_refusal("UCTHS", "60")[0] == fds.TIMEFRAME
     assert fds.lane_refusal("UCTHS", "D") is None and fds.lane_refusal("UCTHS", "1D") is None
@@ -239,10 +239,20 @@ def test_another_timeframe_and_a_sweep_and_mixed_venues_are_refused_by_name(serv
     fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("UCTHS")))
     assert fds.TIMEFRAME in fn.withheld(FIX["chart"], {}, "W")
     assert set(fn.column(FIX["chart"], {}, "W", "AAPL")) == {None}
-    mixed = {"type": "op", "name": "-", "args": [_sym("UCTA50"), _sym("EV-FIV-D0")]}
-    with pytest.raises(aus.AdmissionRefused) as exc:
-        aus._make_value_fn("u_00000000u801", "value", _definition(mixed))
-    assert aus.MIXED_DATA_VENUES in str(exc.value)
+
+
+def test_a_uct_series_and_a_financial_read_in_one_formula_is_the_charts_column_through_the_alert_lane(served, monkeypatch):
+    """⭐ (2026-12-12) refused as ``data-read:mixed-venues`` while the chart refused it; the chart draws it now (#5074). The
+    alert's own value function, end to end, equals the chart's column for the same inputs, on both bar keyings."""
+    case = next(c for c in FIX["cases"] if c["family"] == "mixed_venues")
+    served["bars"], served["financial"] = case["bars"], case["financial"]
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(case["tree"]))
+    assert fn.reads_data == ("EV-FIV-D0", "UCTA50")
+    for chart in (FIX["chart"], _ints(FIX["chart"])):
+        aus._SYMBOL_CACHE.clear()
+        fds.clear_cache()
+        assert _plain(aus.call_series(fn.column, chart, {}, tf="D", sym=FIX["symbol"])) == case["expect"]
+    assert aus.data_read_refusal(["UCTA50", "EV-FIV-D0"]) is None
 
 
 def test_a_store_ticker_beside_a_data_read_keeps_its_own_supply(served, monkeypatch):
