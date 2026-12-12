@@ -4,8 +4,8 @@
   "mutants": [
     {"id": "MG-1", "mutant": "every shape is handed to LWC's markers (the eight it cannot draw vanish)",
      "file": "app/src/components/chart/engine/markerPrimitive.js",
-     "from": "      const markers = all.filter(isNative)\n",
-     "to": "      const markers = all\n",
+     "from": "      const native = typeof attachGlyphs === 'function' ? isNative :",
+     "to": "      const native = typeof attachGlyphs === 'function' ? () => true :",
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js", "expectRed": "failed"},
     {"id": "MG-2", "mutant": "an above-bar glyph is drawn below the bar",
      "file": "app/src/components/chart/engine/markerPrimitive.js",

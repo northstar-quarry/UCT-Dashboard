@@ -533,18 +533,38 @@
  *  runtime kernel). It was `crossover or crossunder`, which also fires on leaving a tie to the side it came from: on SPY a
  *  rounded close against its rounded average differed on 594 bars beside 1,509 real crossings. Graded on `vw-cross-whole`
  *  (Pine v4 / v5 / v6, RDDT and SPY daily, 0 misses). Rails: runtime/__tests__/crossTie.test.js, tests/test_cross_any_parity.py. */
-/** 108 = (feat/conditional-history-carry) HISTORY IN CODE THAT DOES NOT RUN ON EVERY BAR, FROM CAPTURES ONLY, on the
- *  runtime lane: in an `if` block or one arm of a `?:` (Pine v5 and v6), `ta.stdev`, `ta.median`, `math.sum`, `ta.vwma`,
- *  `ta.atr`, `ta.cum`, `ta.crossover`, `ta.crossunder`, `ta.barssince`, `ta.valuewhen(.., 1)` count their own runs, and a block
- *  local's `x[k]`, `ta.change(x, k)`, `ta.mom` and `ta.roc` read k BARS back, a skipped bar carrying the last run's value, at
- *  the captured lengths only (`ast/condHistoryClaims.json`, the served set; `runtime/condHistory.js`, the kernel). The drawing
- *  build serves what the plot build does, reads a ROOT statement's value inside a block, and `and` / `or` before v6 run both
- *  sides. Rails: runtime/__tests__/condHistoryClaims.test.js (every claim, every bar, RDDT and SPY), condHistoryRootReads.test.js. */
-/** 109 = (feat/frac-history-length) A LENGTH THAT IS AN INEXACT DIVISION IS CUT TO A WHOLE NUMBER, AS TRADINGVIEW CUTS IT:
- *  `ta.wma(close, len / 3)` with `len = 40` is `ta.wma(close, 13)`, and `close[len / 2 + 1]` is cut the same way. Captured in
- *  Pine v3 to v6 (RDDT and SPY, 1D), and served for the captured functions and versions only (`pine.js::truncatedDivision`);
- *  a float product, a written 27.5 and any other function still refuse. Rail: runtime/__tests__/fracLength.test.js. */
-export const SCRIPT_ENGINE_VERSION = 109
+/** 108 = (fix/v-block-name-in-a-loop) `a[k]`, `a` GIVEN ITS VALUE IN A BLOCK THAT SKIPS BARS (or in a function such a block calls) AND
+ *  `k` A LOOP'S COUNTER, IS REFUSED BY NAME. Pine reads what the name held k bars back, a skipped bar carrying the last run's
+ *  value; this lane answered from its runs or from every bar (136 or 383 where TradingView has 354). A constant `k` was refused
+ *  already (#5018). None of 1,141 repository scripts and 59 built ones changes; 167 of 167 host parity cases keep their digests.
+ *  Rail: engine/runtime/__tests__/blockNameInALoop.test.js. */
+/** 109 = (fix/pivots-in-own-function) A PIVOT INSIDE A SCRIPT'S OWN FUNCTION, CALLED IN AN `if`, IS REFUSED, on the runtime lane:
+ *  `f(x) => ta.pivothigh(x, 2, 2)` called in a block drew a wrong value on 745 of 8,526 SPY bars (`ta.pivotlow` 484, `ta.stoch` and
+ *  `ta.cross` one or two). It stops by name there, and is drawn as before where the call runs on every bar.
+ *  Rail: runtime/__tests__/ownFunctionPivotInAnIf.test.js. */
+/** 110 = (feat/own-functions-in-a-branch; one entry for the six parts, each from captures and refusing what none proves)
+ *  (1) HISTORY IN CODE THAT DOES NOT RUN ON EVERY BAR, on the runtime lane: in an `if` block or one arm of a `?:` (Pine v5
+ *  and v6), `ta.stdev`, `ta.median`, `math.sum`, `ta.vwma`, `ta.atr`, `ta.cum`, `ta.crossover`, `ta.crossunder`,
+ *  `ta.barssince`, `ta.valuewhen(.., 1)` count their own runs, and a block local's `x[k]`, `ta.change(x, k)`, `ta.mom` and
+ *  `ta.roc` read k BARS back, a skipped bar carrying the last run's value, at the captured lengths only
+ *  (`ast/condHistoryClaims.json`, the served set; `runtime/condHistory.js`, the kernel). The drawing build serves what the
+ *  plot build does, reads a ROOT statement's value inside a block, and `and` / `or` before v6 run both sides.
+ *  Rails: runtime/__tests__/condHistoryClaims.test.js, condHistoryRootReads.test.js.
+ *  (2) A LENGTH THAT IS AN INEXACT DIVISION IS CUT TO A WHOLE NUMBER, AS TRADINGVIEW CUTS IT: `ta.wma(close, len / 3)` with
+ *  `len = 40` is `ta.wma(close, 13)`, and `close[len / 2 + 1]` the same; Pine v3 to v6, the captured functions and versions
+ *  only (`pine.js::truncatedDivision`). Rail: runtime/__tests__/fracLength.test.js.
+ *  (3) PARABOLIC SAR (`sar`, `ta.sar`) is read as TradingView's own Pine function in v1 and v3 to v6, on calls that run on
+ *  every bar. Rail: runtime/__tests__/taSar.test.js.
+ *  (4) A SCRIPT'S OWN FUNCTION CALLED IN AN `if` OR A `?:` runs one state per call site, stepped when the call runs, when
+ *  its body is made only of captured pieces (`OWN_FN_PROVEN`). This replaces 109's pivot guard with a wider one: a body
+ *  calling `ta.pivothigh`, `ta.pivotlow`, `ta.stoch` or `ta.cross` (`OWN_FN_WRONG`) is still refused there.
+ *  Rail: runtime/__tests__/ownFunctionInABranch.test.js (and 109's ownFunctionPivotInAnIf.test.js).
+ *  (5) `ta.cross` on a chart that opens on a tie: the first bar after it is not known off the listing and is held back.
+ *  Rail: ast/crossAnyFirstTie.test.js.
+ *  (6) INDEX NAMES (request lane): SPX, RUT, NDX (daily and weekly) and VIX (daily) under TradingView's other spellings;
+ *  `DJ:DJI` / `DJCFD:DJI` from our Dow series times 100. `TVC:DJI`, `INDEX:ADVN` / `INDEX:DECN` stay refused.
+ *  Rail: indexNames.test.js. */
+export const SCRIPT_ENGINE_VERSION = 110
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
