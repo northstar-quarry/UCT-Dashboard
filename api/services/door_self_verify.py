@@ -78,10 +78,6 @@ CROWDED_RUN = 3.0
 PRICE_BAND_SHARE = 0.5
 #: a level may sit this share of its pane's span beyond the series' own range
 LEVEL_SLACK = 0.5
-#: ⭐⭐ (2026-12-11, lane V, dev set A aesthetics: event_memory-017 a bar count beside a percent, breadth-002 an oscillator
-#: beside its summation index, wild-003 a print count beside two ratios) two lines in ONE pane whose typical sizes differ by
-#: this factor or more share a scale they cannot both be read on: the smaller one is flattened to a line along zero
-SCALE_SPREAD = 10.0
 #: ...and an own-pane line this large prints its raw digits on the axis (volume-023: 22297738.50); it reads in K / M / B
 RAW_DIGITS_AT = 1e5
 
@@ -497,9 +493,12 @@ def _size(vals: Sequence[float]) -> float:
 
 
 def check_units(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
-    """⭐⭐ (2026-12-11, lane V) In ONE own pane: two drawn lines whose names say different units (a count and a percent),
-    or whose typical sizes differ by `SCALE_SPREAD` or more, share one scale they cannot both be read on
-    (`scale-mixed`; the repair gives the odd one its own pane). The price pane is `check_scale`'s."""
+    """⭐⭐ (2026-12-11, lane V, dev set A: event_memory-017 a bar count (57..216) beside a percent (4..40), wild-003 a print
+    count beside two ratios) In ONE own pane: two drawn lines whose names say DIFFERENT UNITS share one scale they cannot
+    both be read on (`scale-mixed`; the repair gives the odd one its own pane). ⛔ Sizes far apart are NOT this check's:
+    that is `check_scale`'s `mixed-scale` (`script_js_conversation.MIXED_SCALE_RATIO`), one authority, never restated
+    here. A count and a percent only 5x apart pass that one, which is why the unit has its own check. The price pane is
+    `check_scale`'s."""
     if not isinstance(meta, Mapping) or meta.get("pane") == "price":
         return []
     drawn = []
@@ -508,18 +507,14 @@ def check_units(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Fin
             continue
         vals = _finite(columns.get(key))
         if len(vals) >= 10:
-            drawn.append((key, spec, unit_of(spec.get("label")), _size(vals)))
-    for i, (ka, sa, ua, za) in enumerate(drawn):
-        for kb, sb, ub, zb in drawn[i + 1:]:
-            units_differ = ua is not None and ub is not None and ua != ub
-            big, small = max(za, zb), min(za, zb)
-            spread = big >= SCALE_SPREAD * small if small > 0 else big > 0
-            if units_differ or spread:
-                why = (f"one is a {ua} and the other a {ub}" if units_differ
-                       else f"one runs to about {big:.3g} and the other to about {small:.3g}")
+            drawn.append((key, spec, unit_of(spec.get("label"))))
+    for i, (ka, sa, ua) in enumerate(drawn):
+        for kb, sb, ub in drawn[i + 1:]:
+            if ua is not None and ub is not None and ua != ub:
                 return [Finding("scale-mixed", kb,
-                                f"`{_label(ka, sa)}` and `{_label(kb, sb)}` share one scale in the same pane but {why}, so "
-                                "one of them cannot be read; give the one in the other unit its own pane")]
+                                f"`{_label(ka, sa)}` and `{_label(kb, sb)}` share one scale in the same pane but one is a "
+                                f"{ua} and the other a {ub}, so one of them cannot be read; give the one in the other unit "
+                                "its own pane")]
     return []
 
 

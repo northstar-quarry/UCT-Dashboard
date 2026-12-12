@@ -1,8 +1,8 @@
 """(2026-12-11, lane V, dev set A aesthetics) Different units on one scale, and raw digits on an axis.
 
-- two drawn lines in ONE own pane whose names say different units (a bar count beside a percent: event_memory-017), or
-  whose typical sizes differ by `SCALE_SPREAD` (10x) or more (an oscillator beside its summation index: breadth-002),
-  share a scale they cannot both be read on: a FINDING (`scale-mixed`), repaired by giving the odd one its own pane;
+- two drawn lines in ONE own pane whose names say different units (a bar count beside a percent: event_memory-017) share
+  a scale they cannot both be read on: a FINDING (`scale-mixed`), repaired by giving the odd one its own pane; sizes
+  10x apart stay `check_scale`'s `mixed-scale` (one authority, not restated: breadth-002 is its case);
 - an own-pane line of `RAW_DIGITS_AT` (1e5) or more prints raw digits on its axis (volume-023: 22297738.50): ADVICE,
   never a repair (rescaling the numbers would change what the member reads); the reply names the Format setting.
 """
@@ -28,9 +28,10 @@ def test_THE_FINDING_a_count_and_a_percent_on_one_scale():
     assert "a count and the other a percent" in found[0].sentence and "its own pane" in found[0].sentence
 
 
-def test_THE_FINDING_sizes_ten_times_apart_on_one_scale():
+def test_ONE_AUTHORITY_sizes_ten_times_apart_are_the_existing_mixed_scale_not_this_check():
     meta = _pane(osc=("histogram", "McClellan Oscillator"), summ=("line", "McClellan Summation Index"))
-    assert [f.code for f in v.check_units(meta, {"osc": OSC, "summ": SUMM})] == ["scale-mixed"]
+    assert v.check_units(meta, {"osc": OSC, "summ": SUMM}) == []
+    assert [f.code for f in v.run_checks(meta, {"osc": OSC, "summ": SUMM}, [], v.Intent())] == ["mixed-scale"]
 
 
 def test_CONTROL_same_unit_and_size_share_a_scale():
@@ -40,10 +41,9 @@ def test_CONTROL_same_unit_and_size_share_a_scale():
     assert v.check_units(meta, {"vpr": big, "avg": avg}) == []
 
 
-def test_CONTROL_the_spread_is_ten_times_not_less():
-    meta = _pane(a=("line", "A"), b=("line", "B"))
-    assert v.check_units(meta, {"a": [9.0] * 20, "b": [1.0] * 20}) == []           # 9x: shares
-    assert [f.code for f in v.check_units(meta, {"a": [10.0] * 20, "b": [1.0] * 20})] == ["scale-mixed"]
+def test_CONTROL_a_name_with_no_unit_is_never_mixed():
+    meta = _pane(a=("line", "RSI 14"), b=("line", "% gain since"))
+    assert v.check_units(meta, {"a": COUNT, "b": PCT}) == []
 
 
 def test_CONTROL_the_price_pane_and_hidden_lines_are_not_this_checks():
