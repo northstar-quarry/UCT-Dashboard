@@ -325,7 +325,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
-                         "note": DRAWINGS_NOTE if drawings else None, "texts": drawn_texts(drawings)},
+                         "texts": drawn_texts(drawings),
+                         "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}
 
