@@ -775,3 +775,115 @@ def test_l2_a_settle_holding_its_gate_counts_as_running(monkeypatch):
         assert pr.settle_running() is True
     finally:
         bls._settle_gate.release()
+
+
+# ── RESUME: bars-api redeploys under a run (2026-12-12) ───────────────────────────────────────────────────────────────
+
+class _Killed(BaseException):
+    """The redeploy: the thread dies where it stands (`run` and `step` catch Exception only, so nothing below them
+    finishes: no publish, no done file)."""
+
+
+def _resumable(sq, r2, monkeypatch):
+    """bars-api's store (`new`), the worker's packs (`old`) as build B1, the leader on `1`, Saturday: (old, new, step's
+    io, the hour)."""
+    from api.services import bars_api_roles
+    monkeypatch.setenv("PACK_RECONCILE", "1")
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    sat = datetime(2026, 12, 12, 10, 0, tzinfo=ET)
+    return old, new, dict(get=get, put=put, background=False, clock=lambda: sat), sat
+
+
+def _vendor_log(world, calls, at, kill=()):
+    """`_vendor(world, at)` that records each (sym, ymd) it answers and dies (`_Killed`) on the first read of a symbol
+    or (symbol, day) in `kill`."""
+    day = _vendor(world, at=at)
+
+    def read(sym, ymd):
+        if sym in kill or (sym, ymd) in kill:
+            raise _Killed()
+        calls.append((sym, ymd))
+        return day(sym, ymd)
+    return read
+
+
+def _index_object(r2):
+    return json.loads(gzip.decompress(r2[json.loads(r2[pr.INDEX_KEY])["key"]]))
+
+
+def _progress_files():
+    return [n for n in (pr._COMPARED_FILE, pr._PROGRESS_FILE) if (Path(os.environ["DATA_DIR"]) / n).exists()]
+
+
+def test_resume_a_killed_run_reads_no_symbol_twice_and_publishes_what_every_attempt_decided(sq, r2, monkeypatch):
+    """The order is DIA (two sessions), ORCL, MID. The first attempt is killed at ORCL's read, after DIA: nothing is
+    published and no done file is written. The rerun of the same marker compares nothing, never reads DIA again, and
+    its object carries DIA's rows from the FIRST attempt's read beside ORCL's and MID's from its own."""
+    old, new, go, sat = _resumable(sq, r2, monkeypatch)
+    first, second = [], []
+    monkeypatch.setattr(pr, "_vendor_day", _vendor_log(new, first, VENDOR_AT, kill={"ORCL"}))
+    with pytest.raises(_Killed):
+        pr.step(sat, **go)
+    assert first == [("DIA", 20261204), ("DIA", 20261207)]
+    assert pr.INDEX_KEY not in r2 and pr._read_json(pr._DONE_FILE) == {}, "killed before its publish"
+    assert sorted(_progress_files()) == sorted([pr._COMPARED_FILE, pr._PROGRESS_FILE])
+
+    later = VENDOR_AT + 3600.0
+
+    def compare_again(*_a, **_k):
+        raise AssertionError("the comparison ran again")
+    monkeypatch.setattr(pr, "compare_pack", compare_again)
+    monkeypatch.setattr(pr, "_vendor_day", _vendor_log(new, second, later))
+    assert pr.step(sat, **go) == "1|B1|E1"
+    assert second == [("ORCL", 20261208), ("MID", 20261207)], "DIA is never read again"
+    obj = _index_object(r2)
+    assert set(obj["tickers"]) == {"DIA", "ORCL", "MID"}
+    dia5 = {r[0]: r for r in obj["tickers"]["DIA"]["rows"]["5"]}
+    orcl5 = {r[0]: r for r in obj["tickers"]["ORCL"]["rows"]["5"]}
+    assert dia5[DIA_T][6] == VENDOR_AT and dia5[DIA_T2][6] == VENDOR_AT, "DIA: the first attempt's read"
+    assert dia5[DIA_T][5] == next(b["v"] for b in new["DIA"][MON] if b["t"] == DIA_T)
+    assert orcl5[ORCL_T][6] == later, "ORCL: the rerun's read"
+    st = pr._read_json(pr._PUBLISH_FILE)["stats"]
+    a = st["arbitration"]
+    assert a["calls"] == 4 and a["symbols"] == 3 and a["resumed"] == 1, "one budget across both attempts"
+    assert a["vendor_published"] == 16 and st["unarbitrated"] == 0, "the same as one uninterrupted run"
+    assert st["resumed"] == {"compare": True, "symbols": 1} and st["uploaded"]
+    assert pr._read_json(pr._DONE_FILE)["marker"] == "1|B1|E1"
+    assert _progress_files() == [], "done: nothing left to resume"
+
+
+def test_resume_a_symbol_cut_mid_way_is_read_again_whole(sq, r2, monkeypatch):
+    """Killed between DIA's two sessions: DIA was never arbitrated whole, so the rerun reads both of its sessions."""
+    old, new, go, sat = _resumable(sq, r2, monkeypatch)
+    first, second = [], []
+    monkeypatch.setattr(pr, "_vendor_day", _vendor_log(new, first, VENDOR_AT, kill={("DIA", 20261207)}))
+    with pytest.raises(_Killed):
+        pr.step(sat, **go)
+    assert first == [("DIA", 20261204)]
+    monkeypatch.setattr(pr, "_vendor_day", _vendor_log(new, second, VENDOR_AT))
+    assert pr.step(sat, **go) == "1|B1|E1"
+    assert second == [("DIA", 20261204), ("DIA", 20261207), ("ORCL", 20261208), ("MID", 20261207)]
+    a = pr._read_json(pr._PUBLISH_FILE)["stats"]["arbitration"]
+    assert a["calls"] == 4 and a["resumed"] == 0 and a["vendor_published"] == 16
+
+
+def test_resume_another_marker_starts_fresh(sq, r2, monkeypatch):
+    """A new build pair (or mode) is a new marker: the earlier attempt's comparison and arbitration are dropped, and
+    every symbol is compared and read again."""
+    old, new, go, sat = _resumable(sq, r2, monkeypatch)
+    first, second = [], []
+    monkeypatch.setattr(pr, "_vendor_day", _vendor_log(new, first, VENDOR_AT, kill={"ORCL"}))
+    with pytest.raises(_Killed):
+        pr.step(sat, **go)
+    assert pr._read_json(pr._PROGRESS_FILE)["marker"] == "1|B1|E1"
+    _publish_packs(old, r2, build="B2")
+    monkeypatch.setattr(pr, "_vendor_day", _vendor_log(new, second, VENDOR_AT))
+    assert pr.step(sat, **go) == "1|B2|E1"
+    assert second == [("DIA", 20261204), ("DIA", 20261207), ("ORCL", 20261208), ("MID", 20261207)]
+    st = pr._read_json(pr._PUBLISH_FILE)["stats"]
+    assert st["resumed"] == {"compare": False, "symbols": 0} and st["arbitration"]["calls"] == 4
+    assert _index_object(r2)["build"] == "B2" and _progress_files() == []
