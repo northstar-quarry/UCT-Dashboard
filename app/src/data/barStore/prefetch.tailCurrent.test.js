@@ -295,7 +295,7 @@ describe('review of #2619, MEDIUM-2: the timer runs only while the member naviga
     const t0 = w.trimTimers.length
     press(hold, ['AAA', 'BBB'], '1', ['AAA', 'BBB'])
     expect(w.timers.length - n0).toBe(1)                       // (control) visible: one timer, the boundary
-    expect(w.trimTimers.length - t0).toBeLessThanOrEqual(1)    // (#4776) the trim's one-shot: at most one a press, its own hook
+    expect(w.trimTimers.length - t0).toBe(1)                   // (#4776) the trim's one-shot: exactly one a press, its own hook
     vis = false                                                // hidden before that boundary
     n0 = w.timers.length
     const before = w.server.calls.length

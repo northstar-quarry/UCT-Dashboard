@@ -1826,13 +1826,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # while a call is left and the turn has room (`soft_repair_fits`); this program is its fallback, and
                 # otherwise it ships with the honest line (`ship`)
                 verdict = verified(source)
-                if (verdict.findings and not verify_repaired and fallback is None
+                # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
+                found = list(verdict.findings) + door_self_verify.offered_parts(reply, message)
+                if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and hint_fits):
                     verify_repaired = True
                     fallback = (answer, reply, source)
-                    trace["js"]["verify_repaired"] = [f.code for f in verdict.findings]
+                    trace["js"]["verify_repaired"] = [f.code for f in found]
                     messages = _with_repair(messages, tool_use_id, answer,
-                                            door_self_verify.repair_note(verdict.facts, verdict.findings))
+                                            door_self_verify.repair_note(verdict.facts, found))
                     continue
                 # ⭐⭐ (2026-12-10, DOOR_SPEC=check) a clean run, judged against the turn's spec: ONE repair for its
                 # CONFIDENT findings (`door_check.spec_findings`), told to the model only; this program is the fallback
