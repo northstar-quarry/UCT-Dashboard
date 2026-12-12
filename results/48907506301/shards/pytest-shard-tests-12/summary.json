@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3361,
+  "passed": 3344,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 16,
+  "wall_s": 419.14,
+  "failed_files": [
+    "tests/test_hub_sandbox_model_keys.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3344 passed, 16 skipped, 3711 warnings in 419.14s (0:06:59)",
+  "ok": true
+}

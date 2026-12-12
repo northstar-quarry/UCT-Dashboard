@@ -1,0 +1,309 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+.......................s................................................ [  8%]
+........................................................................ [ 10%]
+.........................................................s.............. [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+...............................................................[activity] Failed to log j2:notebook_writing_help_used for u1: FOREIGN KEY constraint failed
+......... [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+...............................................s........................ [ 33%]
+.........................F.............................................. [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+..................F..................................................... [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........F.F............................................................. [ 97%]
+........................................................................ [ 99%]
+.................                                                        [100%]
+=================================== FAILURES ===================================
+_ TestStartupSemanticsAreNotForked.test_the_image_runs_the_shared_web_start_command _
+
+self = <tests.test_ocr_build_isolation.TestStartupSemanticsAreNotForked object at 0x7d785f805d00>
+shared_railway = {'$schema': 'https://railway.app/railway.schema.json', 'build': {'buildCommand': "pip install -r requirements.txt && c...drainingSeconds': 30, 'healthcheckPath': '/api/health', 'healthcheckTimeout': 600, 'restartPolicyType': 'ALWAYS', ...}}
+dockerfile = '# ⛔⛔ THE WEB SERVICE\'S IMAGE — and the ONLY image in this repo that carries OCR.\n#\n# WHY THIS FILE EXISTS. Four se...--host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips=\'*\' --timeout-graceful-shutdown 15; fi"]\n'
+
+    def test_the_image_runs_the_shared_web_start_command(
+            self, shared_railway, dockerfile):
+        expected = _web_branch(shared_railway["deploy"]["startCommand"])
+        # The image's DEFAULT branch. Since 2026-11-13 the CMD carries one opt-in branch in
+        # front of it (`WEB_PRIVATE_LISTEN_ENABLED=1` -> `api/serve_dual.py`). What web runs
+        # with that switch unset must still be the shared command, character for character.
+        # `_web_branch` returns a command with no `else` unchanged, so this holds for both shapes.
+        actual = _normalise_port(_web_branch(_image_cmd(dockerfile)))
+>       assert actual == expected, (
+            "the image's CMD is not the web branch of the shared start "
+            "command:\n  image:  %s\n  shared: %s" % (actual, expected))
+E       AssertionError: the image's CMD is not the web branch of the shared start command:
+E           image:  exec uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15
+E           shared: exec uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5
+E       assert 'exec uvicorn...l-shutdown 15' == 'exec uvicorn...ul-shutdown 5'
+E         
+E         Skipping 114 identical leading characters in diff, use -v to show
+E         - -shutdown 5
+E         + -shutdown 15
+E         ?           +
+
+tests/test_ocr_build_isolation.py:266: AssertionError
+_ test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates[unsupported-payload2] _
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+model = <function model.<locals>.arm at 0x7d7849df6ca0>
+disposition = 'unsupported', payload = {'reply': 'Tables are not drawable yet.'}
+
+    @pytest.mark.parametrize("disposition,payload", [
+        ("answer", {"reply": "It reads the 14-bar RSI."}),
+        ("clarify", {"questions": [{"id": "q1", "text": "Which length?"}]}),
+        ("unsupported", {"reply": "Tables are not drawable yet."}),
+    ])
+    def test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates(conv, model, disposition, payload):
+        inner = {"contract": "uct.authoring.patch/1", "baseRevision": 2, "ops": [],
+                 "disposition": disposition, **payload}
+        client = model([emits({"args": inner})])
+        r = conv.converse("what is this?", user_id="u1", view=view(2, [out("value", RSI_GT_70)]))
+>       assert r["ok"] is True and r["disposition"] == disposition
+E       assert (False is True)
+
+tests/test_p3s_truth_repair.py:64: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-12 01:34:36,692 INFO api.services.definition_conversation: [converse] unwrapped 'args' on attempt=1
+2026-12-12 01:34:36,694 INFO api.services.definition_conversation: [converse] repair after attempt=1 gate=envelope:false-limit
+2026-12-12 01:34:36,700 WARNING api.services.definition_conversation: [converse] model call failed: model called 2 times; armed fewer
+2026-12-12 01:34:36,708 INFO api.services.definition_conversation: [converse] usage {"admin": false, "browser_codes": null, "calls": 1, "cap_usd": 0.75, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 300, "input_wrapper": "args", "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "model:transport", "output_tokens": 120, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:false-limit", "usd": 0.0045, "user": "u1"}
+2026-12-12 01:34:36,710 ERROR api.services.indicator_telemetry: [indicator-telemetry] write failed for u1/converse_turn
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/indicator_telemetry.py", line 582, in log_event
+    conn.execute(
+sqlite3.OperationalError: no such table: landing_events
+------------------------------ Captured log call -------------------------------
+INFO     api.services.definition_conversation:definition_conversation.py:19320 [converse] unwrapped 'args' on attempt=1
+INFO     api.services.definition_conversation:definition_conversation.py:19591 [converse] repair after attempt=1 gate=envelope:false-limit
+WARNING  api.services.definition_conversation:definition_conversation.py:19276 [converse] model call failed: model called 2 times; armed fewer
+INFO     api.services.definition_conversation:definition_conversation.py:15640 [converse] usage {"admin": false, "browser_codes": null, "calls": 1, "cap_usd": 0.75, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 300, "input_wrapper": "args", "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "model:transport", "output_tokens": 120, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:false-limit", "usd": 0.0045, "user": "u1"}
+ERROR    api.services.indicator_telemetry:indicator_telemetry.py:589 [indicator-telemetry] write failed for u1/converse_turn
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/indicator_telemetry.py", line 582, in log_event
+    conn.execute(
+sqlite3.OperationalError: no such table: landing_events
+____ test_the_pullback_detector_declares_its_history_and_nothing_else_does _____
+
+    def test_the_pullback_detector_declares_its_history_and_nothing_else_does():
+        assert registry.min_bars_for(_ID) == PB.MIN_BARS == 222
+        declared = {pid for pid in registry.list_pattern_ids() if registry.min_bars_for(pid)}
+        # uct_flat_top_breakout declares 202 (its rule needs the 200 SMA on the
+        # marked session, plus the two prior trigger sessions). uct_flag_htf
+        # declares 222 (its guard reads the 200 SMA 20 sessions back) and
+        # uct_ma_reclaim 225 (its 200 SMA branch reads it 23 sessions back), so the
+        # deepest declaration, and the scan's fetch, is now 225. uct_launch_pad_v4
+        # declares 222 (its falling-200 gate reads the 200 SMA 20 sessions back),
+        # which leaves the deepest at 225.
+        # uct_flat_top_breakout_ftb4 declares 222 (its new branch reads the 200 SMA
+        # 20 sessions back on the marked session and the two prior trigger sessions).
+>       assert declared == {_ID, _FT_ID, _FL_ID, _MR_ID, _LP4_ID, _FT4_ID, _ID4_ID}, declared
+E       AssertionError: {'death_cross', 'golden_cross', 'pullback_to_200sma', 'pullback_to_50sma', 'uct_flag_htf', 'uct_flat_top_breakout', ...}
+E       assert {'death_cross...reakout', ...} == {'uct_flag_ht...reclaim', ...}
+E         
+E         Extra items in the left set:
+E         'pullback_to_50sma'
+E         'death_cross'
+E         'golden_cross'
+E         'pullback_to_200sma'
+E         
+E         Full diff:
+E           {
+E         +     'death_cross',
+E         +     'golden_cross',
+E         +     'pullback_to_200sma',
+E         +     'pullback_to_50sma',
+E               'uct_flag_htf',
+E               'uct_flat_top_breakout',
+E               'uct_flat_top_breakout_ftb4',
+E               'uct_inside_day_id4',
+E               'uct_launch_pad_v4',
+E               'uct_ma_reclaim',
+E               'uct_pullback_ma_v5',
+E           }
+
+tests/test_pattern_scan_depth_and_sym.py:113: AssertionError
+______ test_undeclared_detectors_receive_byte_identical_bars_and_context _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7d784bee0140>
+store = None
+
+    def test_undeclared_detectors_receive_byte_identical_bars_and_context(monkeypatch, store):
+        """Record exactly what each registered detector is handed by the scan, and
+        compare with what the pre-change scan handed it: the trailing 200 bars of a
+        200-bar fetch, and the context built on those 200 bars."""
+        import api.routers.patterns  # noqa: F401  (registers every detector)
+        full = _recent(SY.random_walk(n=320, seed=3))
+        rows = _tuples(full)
+        # non-vacuity: on this series the context depends on the window, so a scan
+        # that built it on the deeper fetch would be caught below
+        assert build_context(full[-222:], sym="DEPTHX") != build_context(full[-200:], sym="DEPTHX")
+        calls = []
+        _stub_bars(monkeypatch, {"DEPTHX": rows}, calls)
+        seen = {}
+        for pid in registry.list_pattern_ids():
+            real = registry._REGISTRY[pid]
+    
+            def rec(bars, ctx, _pid=pid, _real=real):
+                seen[_pid] = (tuple(tuple(sorted(b.items())) for b in bars), dict(ctx))
+                return _real(bars, ctx)
+            monkeypatch.setitem(registry._REGISTRY, pid, rec)
+        _scan_patterns_daily(["DEPTHX"], set(), _Log())
+    
+>       assert calls == [("DEPTHX", "D", MR.MIN_BARS)], calls
+E       AssertionError: [('DEPTHX', 'D', 270)]
+E       assert [('DEPTHX', 'D', 270)] == [('DEPTHX', 'D', 225)]
+E         
+E         At index 0 diff: ('DEPTHX', 'D', 270) != ('DEPTHX', 'D', 225)
+E         
+E         Full diff:
+E           [
+E               (
+E                   'DEPTHX',
+E                   'D',
+E         -         225,
+E         ?          ^^
+E         +         270,
+E         ?          ^^
+E               ),
+E           ]
+
+tests/test_pattern_scan_depth_and_sym.py:158: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[patterns] Pattern DB ready at /tmp/pytest-of-runner/pytest-0/test_undeclared_detectors_rece0/patterns.db
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_notebook_widgets_service.py:3
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_notebook_widgets_service.py:3: SyntaxWarning: invalid escape sequence '\d'
+    Every consumed function is monkeypatched: no network, no live data, no C:\data.
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_notebook_upload_cap.py: 2 warnings
+tests/test_notebook_voice_notes.py: 43 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/voice_usage.py:20: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow().strftime("%Y-%m")
+
+tests/test_notes_answer_is_the_committed_row.py::test_no_note_writer_under_api_re_reads_after_its_commit
+tests/test_oi44_loop_blockers_gate.py::test_no_loop_blocking_route_handler_beyond_the_named_partner_owned_exception
+tests/test_oi44_loop_blockers_gate.py::test_the_allowlist_itself_still_names_a_real_route_and_is_not_stale
+tests/test_oi44_loop_blockers_gate.py::test_oi_confirmation_map_specifically_no_longer_blocks_the_loop
+tests/test_open_reads_gate.py::test_the_flag_is_declared_as_a_MODE_with_OFF_as_its_default
+tests/test_ops_second_transport.py::test_the_recipients_variable_NAME_comes_from_the_RESOLVER_not_a_literal
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_oi_morning.py::test_render_returns_png
+tests/test_oi_morning.py::test_render_returns_png
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/oi_morning.py:442: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in lg.getdata()])
+
+tests/test_open_reads_gate.py::test_i_ENFORCE_admits_an_ADMIN_session[/openapi.json]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID chart_markers_route_api_chart_markers__ticker__get for function chart_markers_route at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/earnings.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_open_reads_gate.py::test_i_ENFORCE_admits_an_ADMIN_session[/openapi.json]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID test_discord_post_api_live_test_discord_post_get for function test_discord_post at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/liveflow_router.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_open_reads_gate.py::test_i_ENFORCE_admits_an_ADMIN_session[/openapi.json]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID admin_clear_before_date_api_live_admin_clear_before_date_get for function admin_clear_before_date at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/liveflow_router.py
+    warnings.warn(message, stacklevel=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_notebook_voice_notes.py:256: no ffmpeg on this box
+SKIPPED [1] tests/test_notebook_wave8_walk.py:636: could not import 'playwright._impl._helper': No module named 'playwright'
+SKIPPED [1] tests/test_nyse_calendar_vendor_evidence.py:141: the 60m capture is kept outside git: C:/Users/Patrick/AppData/Local/uct-vendor-batch/runs/probes2-2026-09-28/captures/vw-clock-close-tfchange-spy-60-2026-09-28.json
+FAILED tests/test_ocr_build_isolation.py::TestStartupSemanticsAreNotForked::test_the_image_runs_the_shared_web_start_command - AssertionError: the image's CMD is not the web branch of the shared start command:
+    image:  exec uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15
+    shared: exec uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5
+assert 'exec uvicorn...l-shutdown 15' == 'exec uvicorn...ul-shutdown 5'
+  
+  Skipping 114 identical leading characters in diff, use -v to show
+  - -shutdown 5
+  + -shutdown 15
+  ?           +
+FAILED tests/test_p3s_truth_repair.py::test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates[unsupported-payload2] - assert (False is True)
+FAILED tests/test_pattern_scan_depth_and_sym.py::test_the_pullback_detector_declares_its_history_and_nothing_else_does - AssertionError: {'death_cross', 'golden_cross', 'pullback_to_200sma', 'pullback_to_50sma', 'uct_flag_htf', 'uct_flat_top_breakout', ...}
+assert {'death_cross...reakout', ...} == {'uct_flag_ht...reclaim', ...}
+  
+  Extra items in the left set:
+  'pullback_to_50sma'
+  'death_cross'
+  'golden_cross'
+  'pullback_to_200sma'
+  
+  Full diff:
+    {
+  +     'death_cross',
+  +     'golden_cross',
+  +     'pullback_to_200sma',
+  +     'pullback_to_50sma',
+        'uct_flag_htf',
+        'uct_flat_top_breakout',
+        'uct_flat_top_breakout_ftb4',
+        'uct_inside_day_id4',
+        'uct_launch_pad_v4',
+        'uct_ma_reclaim',
+        'uct_pullback_ma_v5',
+    }
+FAILED tests/test_pattern_scan_depth_and_sym.py::test_undeclared_detectors_receive_byte_identical_bars_and_context - AssertionError: [('DEPTHX', 'D', 270)]
+assert [('DEPTHX', 'D', 270)] == [('DEPTHX', 'D', 225)]
+  
+  At index 0 diff: ('DEPTHX', 'D', 270) != ('DEPTHX', 'D', 225)
+  
+  Full diff:
+    [
+        (
+            'DEPTHX',
+            'D',
+  -         225,
+  ?          ^^
+  +         270,
+  ?          ^^
+        ),
+    ]
+4 failed, 3394 passed, 3 skipped, 59 warnings in 561.03s (0:09:21)

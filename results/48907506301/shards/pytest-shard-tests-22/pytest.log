@@ -1,0 +1,223 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........s............................................................... [  4%]
+........................................................................ [  8%]
+........................................................................ [ 12%]
+........................................................................ [ 17%]
+...........................s............................................ [ 21%]
+s....................................................................... [ 25%]
+..........F...........F........FF...x................................... [ 29%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 59%]
+........................................................................ [ 64%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 89%]
+........................................................................ [ 94%]
+........................................................................ [ 98%]
+..........F...............                                               [100%]
+=================================== FAILURES ===================================
+___________________ test_the_pinned_digest_is_the_serve_code ___________________
+
+    def test_the_pinned_digest_is_the_serve_code():
+        got = se.source_digest()
+>       assert got == se.SOURCE_SHA, (
+            "the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call "
+            "and the module-level names they read, extended_session, session_calendar, market_calendar.json): served "
+            f"intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = "
+            f"{se.EPOCH + se.STEP} and SOURCE_SHA = '{got}'.")
+E       AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 1000000 and SOURCE_SHA = '586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8'.
+E       assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+E         
+E         - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+E         + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+
+tests/test_serve_epoch.py:21: AssertionError
+________________ test_repair_and_counter_code_does_not_move_it _________________
+
+    def test_repair_and_counter_code_does_not_move_it():
+        patch = _sub("intraday_grid.py", rb"def request_repair\(", b"def request_repair( ")
+>       assert se.source_digest(_reader(patch)) == se.SOURCE_SHA
+E       AssertionError: assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+E         
+E         - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+E         + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+
+tests/test_serve_epoch.py:124: AssertionError
+______________________ test_every_serve_label_is_declared ______________________
+
+    def test_every_serve_label_is_declared():
+        bad = [f"{f}:{ln} {lab!r} ({kind})" for f, ln, lab, kind in CENSUS
+               if lab is None or lab not in SERVE_LABELS]
+>       assert bad == [], ("undeclared / unresolvable _mark_serve label(s) — declare them in "
+                           "api/services/serve_labels.py with a class, or reuse an existing label:\n"
+                           + "\n".join(bad))
+E       AssertionError: undeclared / unresolvable _mark_serve label(s) — declare them in api/services/serve_labels.py with a class, or reuse an existing label:
+E         api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)
+E       assert ["api/service...y' (literal)"] == []
+E         
+E         Left contains one more item: "api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)"
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     "api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)",
+E         + ]
+
+tests/test_serve_label_budget.py:134: AssertionError
+___________________ test_server_timing_literals_are_declared ___________________
+
+    def test_server_timing_literals_are_declared():
+        """Router responses that stamp Server-Timing directly (not via _mark_serve)."""
+        src = open(os.path.join(API, "routers", "bars.py"), encoding="utf-8").read()
+        lits = set(re.findall(r'bars;desc="([a-z][a-z0-9-]*)"', src))
+        assert lits, "expected at least one literal Server-Timing desc in routers/bars.py"
+>       assert sorted(lits - set(SERVE_LABELS)) == []
+E       AssertionError: assert ['history-unvouched'] == []
+E         
+E         Left contains one more item: 'history-unvouched'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'history-unvouched',
+E         + ]
+
+tests/test_serve_label_budget.py:144: AssertionError
+________ test_the_literals_no_env_var_can_move_are_named_not_forgotten _________
+
+    def test_the_literals_no_env_var_can_move_are_named_not_forgotten():
+        """⭐ THERE ARE NONE LEFT, AND ZERO IS NOW THE FLOOR.
+    
+        A pin needs an env var and some literals had none; the tripwire was their
+        only cover, and a tripwire fires on a DAEMON THREAD as an invisible raise
+        while the spawning test passes green. So the set was printed by name and
+        ratcheted: 8, then 7 when `SSETF_DB_PATH` was declared in
+        `EXPLICIT_ENV_PINS` (X18), and 0 after W9j.1 gave the last eight paths an
+        env override whose DEFAULT is the literal that was already there.
+    
+        ⛔ THE RATCHET IS FINISHED, SO THIS IS NO LONGER A CEILING. A number with
+        slack under it has stopped measuring: `<= 7` sitting over a real 0 would
+        have let seven regressions in silently. Any literal that reappears here is
+        a regression, and this fails BY NAME.
+    
+        ⚠️ The literal totals that used to be written into this docstring are gone
+        on purpose: the invariant is `unpinnable == literals - pinned`, asserted
+        below, and it does not drift. A count beside it is one more number to go
+        stale every time a path is added.
+        """
+        literals = set(rootconf.SHARED_DATA_LITERALS)
+        unpinnable = set(rootconf.UNPINNABLE_SHARED_LITERALS)
+        pinned = set(rootconf.SHARED_DATA_ENV_PINS.values())
+        assert unpinnable == literals - pinned
+    
+        # ⭐ THE CONTROL COMES FIRST. "Zero unpinnable" is also exactly what a
+        # census that had gone blind would report, so prove the subtraction can
+        # still expose something: drop one real pin and the literal it covered has
+        # to come back by name, on its own.
+        victim = "SCREENER_DB_PATH"
+        covered = rootconf.SHARED_DATA_ENV_PINS[victim]
+        assert covered in literals, f"{victim} pins {covered}, which no file names"
+>       assert literals - (pinned - {covered}) == {covered}, (
+            "the unpinnable derivation stopped discriminating — dropping "
+            f"{victim} did not leave {covered} exposed on its own")
+E       AssertionError: the unpinnable derivation stopped discriminating — dropping SCREENER_DB_PATH did not leave /data/screener.db exposed on its own
+E       assert {'/data/_audi.../screener.db'} == {'/data/screener.db'}
+E         
+E         Extra items in the left set:
+E         '/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json'
+E         '/data/_audit/exch_v1/venue_ledger_72eef1c2.json'
+E         
+E         Full diff:
+E           {
+E         +     '/data/_audit/exch_v1/venue_ledger_72eef1c2.json',
+E         +     '/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json',
+E               '/data/screener.db',
+E           }
+
+tests/test_shared_data_root_guard.py:186: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_semantics_consumers.py::test_backtest_by_def_id_runs_under_the_stored_semantics_and_keys_by_it
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_shared_data_root_guard.py::test_the_census_names_every_shared_root_literal_the_product_contains
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_script_definitions.py:81: the minimal formula fixture is not storable here
+SKIPPED [1] tests/test_secret_scrub.py:86: HEAD has no commits beyond origin/master: there is no branch history to scan
+SKIPPED [1] tests/test_seed_large_notebook_guard.py:72: mklink /J unavailable/failed on this host ([Errno 2] No such file or directory: 'cmd') -- this guard's resistance to an NTFS-junction bypass into the shared production root is UNVERIFIED on this host.
+XFAIL tests/test_serve_label_budget.py::test_warmth_audit_tool_classifies_only_declared_labels_and_all_of_them - KNOWN ROT (P0 rails 2026-11-11): tools/bars_warmth_audit.py classifies by its own hand-copied sets; they name 'disk' (never emitted) and omit most deadline/delta labels. TODO(P1 monitor): import api.services.serve_labels.SERVE_LABELS there and delete the copies — then drop this xfail.
+FAILED tests/test_serve_epoch.py::test_the_pinned_digest_is_the_serve_code - AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 1000000 and SOURCE_SHA = '586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8'.
+assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+  
+  - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+  + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+FAILED tests/test_serve_epoch.py::test_repair_and_counter_code_does_not_move_it - AssertionError: assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+  
+  - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+  + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+FAILED tests/test_serve_label_budget.py::test_every_serve_label_is_declared - AssertionError: undeclared / unresolvable _mark_serve label(s) — declare them in api/services/serve_labels.py with a class, or reuse an existing label:
+  api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)
+assert ["api/service...y' (literal)"] == []
+  
+  Left contains one more item: "api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)"
+  
+  Full diff:
+  - []
+  + [
+  +     "api/services/breadth_symbols.py:1589 'breadth-intraday' (literal)",
+  + ]
+FAILED tests/test_serve_label_budget.py::test_server_timing_literals_are_declared - AssertionError: assert ['history-unvouched'] == []
+  
+  Left contains one more item: 'history-unvouched'
+  
+  Full diff:
+  - []
+  + [
+  +     'history-unvouched',
+  + ]
+FAILED tests/test_shared_data_root_guard.py::test_the_literals_no_env_var_can_move_are_named_not_forgotten - AssertionError: the unpinnable derivation stopped discriminating — dropping SCREENER_DB_PATH did not leave /data/screener.db exposed on its own
+assert {'/data/_audi.../screener.db'} == {'/data/screener.db'}
+  
+  Extra items in the left set:
+  '/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json'
+  '/data/_audit/exch_v1/venue_ledger_72eef1c2.json'
+  
+  Full diff:
+    {
+  +     '/data/_audit/exch_v1/venue_ledger_72eef1c2.json',
+  +     '/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json',
+        '/data/screener.db',
+    }
+5 failed, 1673 passed, 3 skipped, 1 xfailed, 6 warnings in 605.15s (0:10:05)

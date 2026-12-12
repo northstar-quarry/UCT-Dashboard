@@ -1,0 +1,634 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+....................................................sssssssssssssssssss. [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+................Exception in thread cold-preload-pacer:
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+......FFF...F........................................... [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+...........sssss........................................................ [ 65%]
+........................................................................ [ 67%]
+..............................................F......................... [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+...ssssssssssss......................................................... [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+.....................................................................FFF [ 84%]
+....................................F.................F...F............. [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+.............................................                            [100%]
+=================================== FAILURES ===================================
+_________ test_f1_in_the_window_the_preload_submits_one_name_at_a_time _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x76454d5182c0>
+
+    def test_f1_in_the_window_the_preload_submits_one_name_at_a_time(monkeypatch):
+        live, peak, lock, done = [0], [0], threading.Lock(), []
+    
+        def loader(n):
+            def _l():
+                with lock:
+                    live[0] += 1
+                    peak[0] = max(peak[0], live[0])
+                time.sleep(0.15)                                 # longer than the yield: only the wait keeps them apart
+                with lock:
+                    live[0] -= 1
+                done.append(n)
+            return _l
+    
+        csg = _guard(monkeypatch, {f"import:m{i}": loader(i) for i in range(4)})
+        bp.activate()
+        assert csg.start_boot_preload() == 4
+        for _ in range(300):
+            if len(done) == 4:
+                break
+            time.sleep(0.02)
+        for t in [t for t in threading.enumerate() if t.name == "cold-preload-pacer"]:
+            t.join(5)                                            # the pacer's last yield finishes inside this test
+>       assert len(done) == 4 and peak[0] == 1                   # never two boot loads at once
+E       assert (0 == 4)
+E        +  where 0 = len([])
+
+tests/test_boot_pace.py:118: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[startup] Flow DB seeded indexes: 16,203 rows from Indexes-data.csv (1 dates)
+----------------------------- Captured stderr call -----------------------------
+2026-12-12 01:01:08,423 INFO api.services.cot_service: COT: 2018 — 3038 records parsed
+2026-12-12 01:01:08,511 WARNING index_bars: [index_bars] FMP daily ^VIX 1990-01-01..1994-12-30 failed: FMP_API_KEY not set
+2026-12-12 01:01:09,487 WARNING api.services.bars_sqlite: [sqlite] T1: deleted 51 non-trading-day daily row(s): [20203052, 20203002, 20202952, 20202902, 20202852]
+2026-12-12 01:01:09,500 WARNING api.services.bars_sqlite: [sqlite] off-calendar daily purge T1 failed (non-fatal): no such table: ohlcv
+2026-12-12 01:01:09,704 WARNING api.services.bars_sqlite: [sqlite] weekly key purge failed (non-fatal): Cannot operate on a closed database.
+2026-12-12 01:01:09,705 WARNING api.services.bars_sqlite: [sqlite] off-session purge failed (non-fatal): no such table: ohlcv
+2026-12-12 01:01:10,425 INFO api.services.cot_service: COT: downloading 2019 data (https://www.cftc.gov/files/dea/history/deacot2019.zip)...
+2026-12-12 01:01:11,860 INFO api.main: [positioning-warm] overview in 4.5s
+2026-12-12 01:01:11,976 INFO api.services.cot_service: COT: 2019 — 3058 records parsed
+2026-12-12 01:01:13,978 INFO api.services.cot_service: COT: downloading 2020 data (https://www.cftc.gov/files/dea/history/deacot2020.zip)...
+------------------------------ Captured log call -------------------------------
+INFO     api.services.cot_service:cot_service.py:513 COT: 2018 — 3038 records parsed
+WARNING  index_bars:index_bars.py:339 [index_bars] FMP daily ^VIX 1990-01-01..1994-12-30 failed: FMP_API_KEY not set
+WARNING  api.services.bars_sqlite:bars_sqlite.py:2796 [sqlite] T1: deleted 51 non-trading-day daily row(s): [20203052, 20203002, 20202952, 20202902, 20202852]
+WARNING  api.services.bars_sqlite:bars_sqlite.py:2524 [sqlite] off-calendar daily purge T1 failed (non-fatal): no such table: ohlcv
+WARNING  api.services.bars_sqlite:bars_sqlite.py:2863 [sqlite] weekly key purge failed (non-fatal): Cannot operate on a closed database.
+WARNING  api.services.bars_sqlite:bars_sqlite.py:2867 [sqlite] off-session purge failed (non-fatal): no such table: ohlcv
+INFO     api.services.cot_service:cot_service.py:418 COT: downloading 2019 data (https://www.cftc.gov/files/dea/history/deacot2019.zip)...
+INFO     api.main:main.py:1386 [positioning-warm] overview in 4.5s
+INFO     api.services.cot_service:cot_service.py:513 COT: 2019 — 3058 records parsed
+INFO     api.services.cot_service:cot_service.py:418 COT: downloading 2020 data (https://www.cftc.gov/files/dea/history/deacot2020.zip)...
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-12 01:01:14,560 INFO api.services.cot_service: COT: 2020 — 3060 records parsed
+___ test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot ___
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7645450722d0>
+
+    def test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot(monkeypatch):
+        csg = _guard(monkeypatch, {"import:wanted": lambda: "ready"})
+        bp.activate()
+        with bp.pace("a long boot warmer"):                      # the slot is held
+>           fut = csg._ensure_submitted("import:wanted")         # a request's own load
+
+tests/test_boot_pace.py:125: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+api/services/discord_render/cold_start_guard.py:98: in _ensure_submitted
+    fut = _executor.submit(_run_one, name, loader)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <concurrent.futures.thread.ThreadPoolExecutor object at 0x76454dd06ba0>
+fn = <function _run_one at 0x764545e95da0>
+args = ('import:wanted', <function test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot.<locals>.<lambda> at 0x764545e194e0>)
+kwargs = {}
+
+    def submit(self, fn, /, *args, **kwargs):
+        with self._shutdown_lock, _global_shutdown_lock:
+            if self._broken:
+                raise BrokenThreadPool(self._broken)
+    
+            if self._shutdown:
+>               raise RuntimeError('cannot schedule new futures after shutdown')
+E               RuntimeError: cannot schedule new futures after shutdown
+
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py:171: RuntimeError
+________ test_outside_the_window_the_preload_submits_everything_at_once ________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x76457da9f290>
+
+    def test_outside_the_window_the_preload_submits_everything_at_once(monkeypatch):
+        csg = _guard(monkeypatch, {"import:a": lambda: 1, "import:b": lambda: 2})
+>       assert csg.start_boot_preload() == 2
+
+tests/test_boot_pace.py:131: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+api/services/discord_render/cold_start_guard.py:141: in start_boot_preload
+    if _ensure_submitted(name) is not None:
+api/services/discord_render/cold_start_guard.py:98: in _ensure_submitted
+    fut = _executor.submit(_run_one, name, loader)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <concurrent.futures.thread.ThreadPoolExecutor object at 0x76454dd06ba0>
+fn = <function _run_one at 0x764545e95da0>
+args = ('import:a', <function test_outside_the_window_the_preload_submits_everything_at_once.<locals>.<lambda> at 0x76454509c720>)
+kwargs = {}
+
+    def submit(self, fn, /, *args, **kwargs):
+        with self._shutdown_lock, _global_shutdown_lock:
+            if self._broken:
+                raise BrokenThreadPool(self._broken)
+    
+            if self._shutdown:
+>               raise RuntimeError('cannot schedule new futures after shutdown')
+E               RuntimeError: cannot schedule new futures after shutdown
+
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py:171: RuntimeError
+________ test_f1_the_preload_waits_its_turn_behind_another_boot_warmer _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x76454d2c0200>
+
+    def test_f1_the_preload_waits_its_turn_behind_another_boot_warmer(monkeypatch):
+        submitted = []
+        csg = _guard(monkeypatch, {"import:x": lambda: submitted.append("x")})
+        bp.activate()
+        holder_in, release = threading.Event(), threading.Event()
+    
+        def other_warmer():
+            with bp.pace("dashboard-warm movers"):
+                holder_in.set()
+                release.wait(5)
+    
+        t = threading.Thread(target=other_warmer)
+        t.start()
+        holder_in.wait(2)
+        csg.start_boot_preload()
+        time.sleep(0.3)
+        assert submitted == [] and "import:x" not in csg._futures   # not submitted while the other warmer runs
+        release.set()
+        t.join(5)
+        for p in [p for p in threading.enumerate() if p.name == "cold-preload-pacer"]:
+            p.join(5)
+>       assert submitted == ["x"]
+E       AssertionError: assert [] == ['x']
+E         
+E         Right contains one more item: 'x'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'x',
+E         - ]
+
+tests/test_boot_pace.py:218: AssertionError
+_____________________________ test_status_endpoint _____________________________
+
+client = <starlette.testclient.TestClient object at 0x7644d06eb110>
+
+    def test_status_endpoint(client):
+        im._upsert_many([("AAPL", "Technology", "Consumer Electronics", "finviz", 1)])
+        r = client.get("/api/breadth/industries/status")
+        assert r.status_code == 200
+>       assert r.json()["rows"] == 1
+E       assert 2 == 1
+
+tests/test_breadth_industries.py:267: AssertionError
+_ test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7644e14778c0>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_tap_records_each_run_0')
+
+    def test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit(monkeypatch, tmp_path):
+        db, code = _tap(monkeypatch, tmp_path, "nyse", code=3)
+        assert code == 3
+        rows = sqlite3.connect(db).execute("SELECT run, universe, date FROM tap_path ORDER BY run").fetchall()
+>       assert rows == [(1, "nyse", D), (2, "nyse", D)]
+E       AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+E         
+E         Right contains 2 more items, first extra item: (1, 'nyse', '2026-10-01')
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     (
+E         -         1,
+E         -         'nyse',
+E         -         '2026-10-01',
+E         -     ),
+E         -     (
+E         -         2,
+E         -         'nyse',
+E         -         '2026-10-01',
+E         -     ),
+E         - ]
+
+tests/test_breadth_path_live.py:101: AssertionError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+_______ test_the_tap_attributes_paths_by_the_targets_own_membership_rule _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7644e1474ec0>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_tap_attributes_paths_0')
+
+    def test_the_tap_attributes_paths_by_the_targets_own_membership_rule(monkeypatch, tmp_path):
+        """The target set nyse=['B'] (us=['A','B']); a different population is a different path record."""
+        db, _ = _tap(monkeypatch, tmp_path, "us,nyse")
+>       assert {k[0] for k in bpl.tap_paths(db)} == {"us", "nyse"}
+E       AssertionError: assert set() == {'nyse', 'us'}
+E         
+E         Extra items in the right set:
+E         'nyse'
+E         'us'
+E         
+E         Full diff:
+E         + set()
+E         - {
+E         -     'nyse',
+E         -     'us',
+E         - }
+
+tests/test_breadth_path_live.py:111: AssertionError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+_____________ test_runs_that_record_different_paths_are_never_kept _____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7644e14759d0>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_runs_that_record_differen0')
+
+    def test_runs_that_record_different_paths_are_never_kept(monkeypatch, tmp_path):
+        db, _ = _tap(monkeypatch, tmp_path, "us", drift=True)
+>       assert bpl.tap_paths(db)[("us", D)] == "NONDETERMINISTIC"
+E       KeyError: ('us', '2026-10-01')
+
+tests/test_breadth_path_live.py:116: KeyError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+_______ test_snapshot_records_the_vendor_data_time_beside_unchanged_rows _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7644d06a1850>
+
+    def test_snapshot_records_the_vendor_data_time_beside_unchanged_rows(monkeypatch):
+        from api.services import massive
+        c = massive._MassiveRestClient.__new__(massive._MassiveRestClient)
+        c._api_key = "k"
+        now = 1_791_830_000.0
+        monkeypatch.setattr(massive.time, "time", lambda: now)
+        tickers = [{"ticker": f"T{i}", "updated": int((now - 900 - i) * 1e9),
+                    "day": {"c": 10, "v": 5}, "prevDay": {"c": 9}, "lastTrade": {"p": 10}}
+                   for i in range(100)]
+        tickers.append({"ticker": "FUT", "updated": int((now + 3600) * 1e9), "day": {"c": 1}})
+        tickers.append({"ticker": "NOSTAMP", "day": {"c": 1}})
+        monkeypatch.setattr(c, "_get", lambda url: {"tickers": tickers}, raising=False)
+        out = c.get_full_market_snapshot()
+        # The row shape as of e2b01c4931 (2026-10-17, the screener's official-close and extended-hours
+        # sweep), which added `day_close`, `min_close` and `min_t_ms` from the same payload. What this
+        # rail holds is that the data-time META sits BESIDE the rows and adds no key to them.
+>       assert set(out["T0"]) == {"last_price", "prev_close", "today_vol", "prev_vol", "day_open",
+                                  "day_high", "day_low", "last_trade_ns",
+                                  "day_close", "min_close", "min_t_ms"}
+E       AssertionError: assert {'day_close',...rade_ns', ...} == {'day_close',...rade_ns', ...}
+E         
+E         Extra items in the left set:
+E         'min_v'
+E         
+E         Full diff:
+E           {
+E               'day_close',
+E               'day_high',
+E               'day_low',
+E               'day_open',
+E               'last_price',
+E               'last_trade_ns',
+E               'min_close',
+E               'min_t_ms',
+E         +     'min_v',
+E               'prev_close',
+E               'prev_vol',
+E               'today_vol',
+E           }
+
+tests/test_breadth_pipeline_current.py:262: AssertionError
+________ test_the_render_arguments_are_the_ones_starlette_actually_uses ________
+
+    def test_the_render_arguments_are_the_ones_starlette_actually_uses():
+        """The fixture above can only compare what it contains. This compares the CALL.
+    
+        ⭐ Read off the installed starlette rather than remembered: if a future version
+        changes `ensure_ascii` or `separators`, this fails and the body is re-checked,
+        instead of drifting silently for a release.
+        """
+        import inspect
+        src = inspect.getsource(JSONResponse.render)
+        for arg in ("ensure_ascii=False", "allow_nan=False", "indent=None",
+                    'separators=(",", ":")'):
+>           assert arg in src, f"starlette no longer renders with {arg}: {src}"
+E           AssertionError: starlette no longer renders with ensure_ascii=False: def _render(self, content: Any) -> bytes:
+E                 if type(content) is _Prerendered:
+E                     return bytes(content)
+E                 return _ORIG_RENDER(self, content)
+E             
+E           assert 'ensure_ascii=False' in 'def _render(self, content: Any) -> bytes:\n    if type(content) is _Prerendered:\n        return bytes(content)\n    return _ORIG_RENDER(self, content)\n'
+
+tests/test_breadth_preserialised.py:57: AssertionError
+______ test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs ______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7644d032e960>
+
+    def test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs(monkeypatch):
+        calls = _encoder_counter(monkeypatch)
+    
+        app = FastAPI()
+    
+        @app.get("/pre")
+        def pre():
+            return Response(content=rm._render_json(_payload()),
+                            media_type="application/json")
+    
+        # ⛔ NON-VACUITY: a probe that counts nothing anywhere also reports zero here.
+        @app.get("/plain")
+        def plain():
+            return _payload()
+    
+        c = TestClient(app)
+        r = c.get("/pre")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+        after_pre = calls["n"]
+        assert after_pre == 0, f"the pre-rendered route still ran the encoder {after_pre}x"
+    
+        c.get("/plain")
+>       assert calls["n"] > after_pre, (
+            "the control route did not run the encoder either — this probe cannot see a "
+            "call, so its zero above means nothing")
+E       AssertionError: the control route did not run the encoder either — this probe cannot see a call, so its zero above means nothing
+E       assert 0 > 0
+
+tests/test_breadth_preserialised.py:122: AssertionError
+=============================== warnings summary ===============================
+api/baselines.py:456
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_bars_snapshot_carries_indexes.py::test_the_snapshot_ships_every_expected_index_even_when_the_source_lacks_one
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_bars_snapshot_carries_indexes.py:84: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(out)
+
+tests/test_bars_snapshot_carries_indexes.py::test_every_index_created_on_ohlcv_is_one_the_snapshot_carries
+tests/test_bars_store_door.py::test_every_read_modify_write_caller_reads_raw_and_every_writer_is_classified
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4589: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    gap_days = max(0, (datetime.utcnow().date() - _last_et_day).days)
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4602: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4609: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_bars_tail_first_and_budget.py:85: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    span = (datetime.utcnow().date() - datetime.strptime(_from_date(urls[0]), "%Y-%m-%d").date()).days
+
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T5a_a_universe_warm_whose_submit_loses_the_race_ends_with_its_status_right
+tests/test_bars_warm_pool_shutdown.py::test_T5b_a_universe_warm_stopped_with_work_queued_counts_every_submitted_job
+tests/test_bars_warm_pool_shutdown.py::test_R3_the_admin_stop_does_not_leave_a_running_universe_warm_hung
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7203: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "started_iso": datetime.utcnow().isoformat() + "Z",
+
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T5a_a_universe_warm_whose_submit_loses_the_race_ends_with_its_status_right
+tests/test_bars_warm_pool_shutdown.py::test_T5b_a_universe_warm_stopped_with_work_queued_counts_every_submitted_job
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7242: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _warm_state["completed_iso"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_bars_warm_pool_shutdown.py::test_R3_the_admin_stop_does_not_leave_a_running_universe_warm_hung
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7253: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _warm_state["completed_iso"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_bars_wm_completed_periods.py: 6 warnings
+tests/test_bars_wm_from_live_daily.py: 7 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4199: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_bars_wm_from_live_daily.py: 30 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:683: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_block_runs_server_lanes.py::test_the_backtest_route_replays_a_stored_definition_WITH_its_gates
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:486: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_boot_pace.py::test_f1_in_the_window_the_preload_submits_one_name_at_a_time
+tests/test_boot_pace.py::test_f1_the_preload_waits_its_turn_behind_another_boot_warmer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 154, in _paced_preload
+      fut = _ensure_submitted(name)
+            ^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 98, in _ensure_submitted
+      fut = _executor.submit(_run_one, name, loader)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 171, in submit
+      raise RuntimeError('cannot schedule new futures after shutdown')
+  RuntimeError: cannot schedule new futures after shutdown
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_breadth_adv_dec_backfill.py: 20 warnings
+tests/test_breadth_adv_dec_restated.py: 7 warnings
+tests/test_breadth_adv_decline_seed_slim.py: 13 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4986: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_adv_dec_backfill.py: 20 warnings
+tests/test_breadth_adv_dec_restated.py: 7 warnings
+tests/test_breadth_adv_decline_seed_slim.py: 13 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4989: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_breadth_custom_backfill.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_custom_backfill.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_breadth_custom_backfill.py::test_the_queue_request_waits_for_a_column_and_answers_at_once
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_base_draw_lab_parity.py:98: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:106: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:150: UCT_LAB_BASE_DRAW unset
+SKIPPED [15] tests/test_base_draw_lab_parity.py:166: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:174: bars.db absent
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:80: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:91: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:120: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:137: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:163: durable grouped-daily frame cache not present on this machine
+SKIPPED [12] tests/test_breadth_live.py:1035: breadth_collector.py not on this machine
+FAILED tests/test_boot_pace.py::test_f1_in_the_window_the_preload_submits_one_name_at_a_time - assert (0 == 4)
+ +  where 0 = len([])
+FAILED tests/test_boot_pace.py::test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot - RuntimeError: cannot schedule new futures after shutdown
+FAILED tests/test_boot_pace.py::test_outside_the_window_the_preload_submits_everything_at_once - RuntimeError: cannot schedule new futures after shutdown
+FAILED tests/test_boot_pace.py::test_f1_the_preload_waits_its_turn_behind_another_boot_warmer - AssertionError: assert [] == ['x']
+  
+  Right contains one more item: 'x'
+  
+  Full diff:
+  + []
+  - [
+  -     'x',
+  - ]
+FAILED tests/test_breadth_industries.py::test_status_endpoint - assert 2 == 1
+FAILED tests/test_breadth_path_live.py::test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit - AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+  
+  Right contains 2 more items, first extra item: (1, 'nyse', '2026-10-01')
+  
+  Full diff:
+  + []
+  - [
+  -     (
+  -         1,
+  -         'nyse',
+  -         '2026-10-01',
+  -     ),
+  -     (
+  -         2,
+  -         'nyse',
+  -         '2026-10-01',
+  -     ),
+  - ]
+FAILED tests/test_breadth_path_live.py::test_the_tap_attributes_paths_by_the_targets_own_membership_rule - AssertionError: assert set() == {'nyse', 'us'}
+  
+  Extra items in the right set:
+  'nyse'
+  'us'
+  
+  Full diff:
+  + set()
+  - {
+  -     'nyse',
+  -     'us',
+  - }
+FAILED tests/test_breadth_path_live.py::test_runs_that_record_different_paths_are_never_kept - KeyError: ('us', '2026-10-01')
+FAILED tests/test_breadth_pipeline_current.py::test_snapshot_records_the_vendor_data_time_beside_unchanged_rows - AssertionError: assert {'day_close',...rade_ns', ...} == {'day_close',...rade_ns', ...}
+  
+  Extra items in the left set:
+  'min_v'
+  
+  Full diff:
+    {
+        'day_close',
+        'day_high',
+        'day_low',
+        'day_open',
+        'last_price',
+        'last_trade_ns',
+        'min_close',
+        'min_t_ms',
+  +     'min_v',
+        'prev_close',
+        'prev_vol',
+        'today_vol',
+    }
+FAILED tests/test_breadth_preserialised.py::test_the_render_arguments_are_the_ones_starlette_actually_uses - AssertionError: starlette no longer renders with ensure_ascii=False: def _render(self, content: Any) -> bytes:
+      if type(content) is _Prerendered:
+          return bytes(content)
+      return _ORIG_RENDER(self, content)
+  
+assert 'ensure_ascii=False' in 'def _render(self, content: Any) -> bytes:\n    if type(content) is _Prerendered:\n        return bytes(content)\n    return _ORIG_RENDER(self, content)\n'
+FAILED tests/test_breadth_preserialised.py::test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs - AssertionError: the control route did not run the encoder either — this probe cannot see a call, so its zero above means nothing
+assert 0 > 0
+11 failed, 3454 passed, 36 skipped, 7459 warnings in 760.72s (0:12:40)

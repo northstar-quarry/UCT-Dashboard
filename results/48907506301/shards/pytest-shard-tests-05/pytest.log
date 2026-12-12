@@ -1,0 +1,224 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+.................sss...sss...ss....ss....s.....s.....s.....s.....ss....s [ 22%]
+s....s.....s............................................................ [ 24%]
+........................................................................ [ 25%]
+.........................................s.....s........................ [ 27%]
+.................sss...sss...s.....s.................................... [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+..s..................................................................... [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+..................................................F..................... [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+.............................................................x..
+[TERM-030] week-contract readers outside api.routers.calendar: 11
+    FROZEN    api.services.calendar_alerts._get_reporters_for_date_with_status
+    BARE      api.services.calendar_cross_check._load_payload
+    asserted  api.services.calendar_week_poster.build_payloads
+    asserted  api.services.earnings_calendar_audit._get_week
+    asserted  api.services.earnings_preview_warm._rank
+    asserted  api.services.earnings_season.read_week
+    asserted  api.services.fed_watch._calendar_payloads
+    asserted  api.services.journal_two.earnings_followup._board_names
+    asserted  api.services.research.earnings_ai_adapter._cross_check_live_window
+    asserted  api.services.uct_agent.marketdata.earnings_reactions.cached_day
+    asserted  api.services.wire.detector.todays_reporters
+[TERM-030] owner-internal readers (denominator, not in scope): 8 — asserted 1
+    asserted  api.routers.calendar._collect_reporters_for_ics
+    bare      api.routers.calendar._days_for_date
+    bare      api.routers.calendar.cached_report_session
+    bare      api.routers.calendar.get_month_calendar
+    bare      api.routers.calendar.most_anticipated_png
+    bare      api.routers.calendar.refresh_calendar
+    bare      api.routers.calendar.rewarm_current_week_once
+    bare      api.routers.calendar.sector_read
+F....... [ 64%]
+........................................................................ [ 65%]
+........F............................................................... [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+..........................s............................................. [ 77%]
+.......................................F................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+.....................................................                    [100%]
+=================================== FAILURES ===================================
+_________ test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop _________
+
+    def test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop():
+        """Item 25 §4.6 method 3 — the wire, not only the logic. `_run_5min_check` must
+        carry the mark, `_loop` must call it, and `api/main.py` must start the loop."""
+        src = (_REPO / "api" / "services" / "bars_continuous_audit.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        assert _mark_calls(ast.unparse(fns["_run_5min_check"])) == ["bars-freshness-watchdog"]
+>       assert _calls_named(fns["_loop"], "_run_5min_check") == 1
+E       AssertionError: assert 0 == 1
+E        +  where 0 = _calls_named(<ast.FunctionDef object at 0x7505f03c0590>, '_run_5min_check')
+
+tests/test_cadence_heartbeat.py:425: AssertionError
+________ test_every_reader_outside_the_owner_calls_the_shared_assertion ________
+
+capsys = <_pytest.capture.CaptureFixture object at 0x7505f099bdd0>
+
+    def test_every_reader_outside_the_owner_calls_the_shared_assertion(capsys):
+        readers, _ = _full_census()
+        outside = {r: ok for r, ok in readers.items() if not r.startswith(OWNER + ".")}
+        owner = {r: ok for r, ok in readers.items() if r.startswith(OWNER + ".")}
+        with capsys.disabled():
+            print(f"\n[TERM-030] week-contract readers outside {OWNER}: {len(outside)}")
+            for r in sorted(outside):
+                tag = 'asserted' if outside[r] else ('FROZEN  ' if r in FROZEN else 'BARE    ')
+                print(f"    {tag}  {r}")
+            print(f"[TERM-030] owner-internal readers (denominator, not in scope): {len(owner)}"
+                  f" — asserted {sum(owner.values())}")
+            for r in sorted(owner):
+                print(f"    {'asserted' if owner[r] else 'bare    '}  {r}")
+        assert outside, "the census found no readers at all — it cannot be seeing the source"
+        assert owner, "the census found no owner-internal readers — it cannot be seeing the router"
+        bare = sorted(r for r, ok in outside.items() if not ok and r not in FROZEN)
+>       assert not bare, f"week-contract readers with no week_days() assertion: {bare}"
+E       AssertionError: week-contract readers with no week_days() assertion: ['api.services.calendar_cross_check._load_payload']
+E       assert not ['api.services.calendar_cross_check._load_payload']
+
+tests/test_calendar_week_contract.py:453: AssertionError
+_______________________ test_default_card_pixels_pinned ________________________
+
+    def test_default_card_pixels_pinned():
+        """Default card on the fixture, pinned from master BEFORE the skin existed."""
+>       assert _pixels(render_earnings_week_png(fx.LABEL, fx.earnings_days())) == "12159f3c54ccebabaebeb4ccd8f1eae09750b2823bf02e85c73e2b1a41900fc9"
+E       AssertionError: assert 'f2d17dcbce54...c988da05d428f' == '12159f3c54cc...e2b1a41900fc9'
+E         
+E         - 12159f3c54ccebabaebeb4ccd8f1eae09750b2823bf02e85c73e2b1a41900fc9
+E         + f2d17dcbce54ba6fa872851be85fdcd0b5b1b560882bde48a26c988da05d428f
+
+tests/test_calendar_week_signature.py:109: AssertionError
+_______ test_the_breadth_bytes_are_exactly_what_returning_the_dict_sent ________
+
+breadth = [1]
+
+    def test_the_breadth_bytes_are_exactly_what_returning_the_dict_sent(breadth):
+        r = bm_router.get_breadth_symbols(_access={})
+        assert r.media_type == "application/json"
+        want = {"symbols": [{"symbol": "UCTA50"}],
+                "groups": [{"id": g, "label": bs.LIST_META[g]["label"], "list_name": bs.LIST_META[g]["list_name"]}
+                           for g in bs.GROUP_ORDER],
+                "library": {"rows": [], "n": 1}, "display_symbols": {"UCTA50": "UCT:A50"}}
+>       assert r.body == _fastapi_bytes(want)
+E       assert b'{"symbols":..."aliases":{}}' == b'{"symbols":...":"UCT:A50"}}'
+E         
+E         At index 382 diff: b',' != b'}'
+E         
+E         Full diff:
+E           (b'{"symbols":[{"symbol":"UCTA50"}],"groups":[{"id":"ma","label":"MA Breadth","'
+E            b'list_name":"MA Breadth"},{"id":"momentum","label":"Momentum","list_name":"Mo'
+E            b'mentum Breadth"},{"id":"highs_lows","label":"Highs / Lows","list_name":"High'
+E            b's & Lows"},{"id":"score_regime","label":"Score / Regime","list_name":"Score '
+E            b'& Regime"}],"library":{"rows":[],"n":1},"display_symbols":{"UCTA50":"UCT:A50'
+E         -  b'"}}')
+E         +  b'"},"aliases":{}}')
+
+tests/test_catalogue_response_cache.py:209: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_cadence_heartbeat.py: 1 warning
+tests/test_calendar_week_contract.py: 3 warnings
+tests/test_canonical_address_book.py: 6 warnings
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_calendar_ics_token_v2.py::test_an_anonymous_scope_all_is_capped_and_says_so
+tests/test_calendar_ics_token_v2.py::test_under_the_cap_nothing_is_cut_and_no_notice_is_added
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_calendar_week_signature.py::test_gold_is_a_touch_not_a_fill
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_calendar_week_signature.py:95: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    gold = sum(1 for p in im.getdata() if p == sig.GOLD)
+
+tests/test_calendar_week_signature.py::test_gold_is_a_touch_not_a_fill
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_calendar_week_signature.py:98: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    assert sum(1 for p in none.getdata() if p == sig.GOLD) == 0
+
+tests/test_calendar_week_signature.py::test_signature_monogram_has_no_gold_and_default_monogram_unchanged
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_calendar_week_signature.py:188: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    assert any(px[:3] == common.GOLD for px in plain.getdata())
+
+tests/test_calendar_week_signature.py::test_signature_monogram_has_no_gold_and_default_monogram_unchanged
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_calendar_week_signature.py:190: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    assert not any(px[:3] in (common.GOLD, sig.GOLD) for px in tile.getdata())
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [30] tests/test_bs_iv.py:49: price pinned to intrinsic floor; no recoverable vol
+SKIPPED [1] tests/test_built_in_names_census.py:409: the door does not read 'label Bollinger %B' as a built-in's name alone
+SKIPPED [1] tests/test_capacity_replay_ci.py:28: a measurement: CAPACITY_REPLAY=1 on a Linux runner only
+XFAIL tests/test_calendar_week_contract.py::test_a_malformed_week_fails_calendar_alerts_by_name - calendar_alerts is frozen by S7 (see FROZEN)
+FAILED tests/test_cadence_heartbeat.py::test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop - AssertionError: assert 0 == 1
+ +  where 0 = _calls_named(<ast.FunctionDef object at 0x7505f03c0590>, '_run_5min_check')
+FAILED tests/test_calendar_week_contract.py::test_every_reader_outside_the_owner_calls_the_shared_assertion - AssertionError: week-contract readers with no week_days() assertion: ['api.services.calendar_cross_check._load_payload']
+assert not ['api.services.calendar_cross_check._load_payload']
+FAILED tests/test_calendar_week_signature.py::test_default_card_pixels_pinned - AssertionError: assert 'f2d17dcbce54...c988da05d428f' == '12159f3c54cc...e2b1a41900fc9'
+  
+  - 12159f3c54ccebabaebeb4ccd8f1eae09750b2823bf02e85c73e2b1a41900fc9
+  + f2d17dcbce54ba6fa872851be85fdcd0b5b1b560882bde48a26c988da05d428f
+FAILED tests/test_catalogue_response_cache.py::test_the_breadth_bytes_are_exactly_what_returning_the_dict_sent - assert b'{"symbols":..."aliases":{}}' == b'{"symbols":...":"UCT:A50"}}'
+  
+  At index 382 diff: b',' != b'}'
+  
+  Full diff:
+    (b'{"symbols":[{"symbol":"UCTA50"}],"groups":[{"id":"ma","label":"MA Breadth","'
+     b'list_name":"MA Breadth"},{"id":"momentum","label":"Momentum","list_name":"Mo'
+     b'mentum Breadth"},{"id":"highs_lows","label":"Highs / Lows","list_name":"High'
+     b's & Lows"},{"id":"score_regime","label":"Score / Regime","list_name":"Score '
+     b'& Regime"}],"library":{"rows":[],"n":1},"display_symbols":{"UCTA50":"UCT:A50'
+  -  b'"}}')
+  +  b'"},"aliases":{}}')
+4 failed, 4120 passed, 32 skipped, 1 xfailed, 18 warnings in 859.39s (0:14:19)

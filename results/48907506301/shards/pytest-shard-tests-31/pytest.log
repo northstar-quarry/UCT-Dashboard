@@ -1,0 +1,315 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+.....................................s.................................. [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+...............................s...........F............................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+...................s.................................................... [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+.....................................................................F.. [ 46%]
+...F.................................................................... [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+..................................................s..................... [ 64%]
+................sss..................................................... [ 66%]
+..s........................................................s............ [ 67%]
+........................................................................ [ 69%]
+......................................s................................. [ 71%]
+...........s............................................................ [ 72%]
+..............................................s......................... [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+.................................................s...................... [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+....................................................................F... [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+............................................................             [100%]
+=================================== FAILURES ===================================
+____________ test_closed_rows_match_a_real_scan_of_the_same_trades _____________
+
+conn = <api.services.auth_db._PooledConnection object at 0x787202052d50>
+
+    def test_closed_rows_match_a_real_scan_of_the_same_trades(conn):
+        _seed_book(conn)
+        real = {r["_tid"]: r for r in _real(conn, "closed_trades", view={"type": "list"}).rows}
+        mine = {r["_tid"]: r for r in run.sample_rows("closed_trades")}
+        assert len(mine) == 120 and set(real) == set(mine)
+        diffs = [(tid, k, mine[tid][k], real[tid][k]) for tid in mine for k in real[tid]
+>                if k not in _NOT_SEEDED and not _same(mine[tid][k], real[tid][k])]
+E       KeyError: 'prior_result'
+
+tests/test_widget_sample_book.py:179: KeyError
+---------------------------- Captured stdout setup -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[auth] Database ready at /tmp/pytest-of-runner/pytest-0/test_closed_rows_match_a_real_0/wsrc.db
+_____________ test_an_unpaid_member_gets_402_and_a_paid_member_200 _____________
+
+wisdom_db = None, on = None
+
+    def test_an_unpaid_member_gets_402_and_a_paid_member_200(wisdom_db, on):
+        _seed()
+        free = _client(FREE_MEMBER)
+        for path in MEMBER_GETS:
+            r = free.get(path)
+            assert r.status_code == 402, (path, r.status_code)
+            assert r.json()["detail"] == "The trader archive requires a paid plan"
+        paid = _client(PAID_MEMBER)
+        for path in MEMBER_GETS:
+>           assert paid.get(path).status_code == 200, path                       # control
+E           AssertionError: /api/wisdom/archive/search?q=breakout
+E           assert 404 == 200
+E            +  where 404 = <Response [404 Not Found]>.status_code
+E            +    where <Response [404 Not Found]> = get('/api/wisdom/archive/search?q=breakout')
+E            +      where get = <starlette.testclient.TestClient object at 0x78720032f680>.get
+
+tests/test_wisdom_archive_members.py:122: AssertionError
+___________ test_payloads_carry_trader_names_summaries_and_outcomes ____________
+
+wisdom_db = None, on = None
+
+    def test_payloads_carry_trader_names_summaries_and_outcomes(wisdom_db, on):
+        _seed()
+        paid = _client(PAID_MEMBER)
+        t = paid.get("/api/wisdom/archive/ticker/zzta").json()
+        assert t["ticker"] == "ZZTA" and t["n_calls"] == 1 and t["n_scored"] == 1
+        assert abs(t["mean_r20"] - 0.10) < 1e-9
+        assert t["records"][0]["trader"] and t["calls"][0]["outcome"]["r20"] == 0.10
+        tr = paid.get("/api/wisdom/archive/trader/tsdr").json()
+>       assert tr["author"] == "tsdr" and tr["n_records"] == 1 and tr["n_calls"] == 1 and tr["trader"]
+E       KeyError: 'author'
+
+tests/test_wisdom_archive_members.py:150: KeyError
+______________ test_the_WEB_PROXY_presents_the_service_credential ______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x787201abc7a0>
+
+    def test_the_WEB_PROXY_presents_the_service_credential(monkeypatch):
+        """⭐⭐ THE OTHER HALF, AND WITHOUT IT THE GATE IS AN OUTAGE.
+    
+        ⚰️ The `/api/bars` tier proxy already learned this: gating an origin without
+        teaching its caller to authenticate turns a security fix into a silent
+        capability loss — here, every member's deep history quietly degrading to the
+        web's shallow tail. Asserted on the REQUEST the proxy actually builds.
+        """
+        import asyncio
+        import api.routers.bars as bars_router
+    
+        monkeypatch.setenv("PUSH_SECRET", SECRET)
+        captured = {}
+    
+        class _Resp:
+            status_code = 200
+            content = b'{"bars": []}'
+            headers = {"content-type": "application/json"}
+    
+        class _Client:
+            async def get(self, url, params=None, headers=None):
+                captured["url"] = url
+                captured["headers"] = headers or {}
+                return _Resp()
+    
+        monkeypatch.setattr(bars_router, "_bars_history_proxy_client", _Client())
+>       asyncio.run(bars_router._proxy_bars_history_to_worker(
+            "AAPL", "D", 100, "", "", "http://worker.railway.internal:8080"))
+
+tests/test_worker_bars_history_auth.py:218: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/runners.py:195: in run
+    return runner.run(main)
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+    return future.result()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ticker = 'AAPL', tf = 'D', bars = 100, v = '', d = ''
+origin = 'http://worker.railway.internal:8080'
+
+    async def _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin):
+        """Forward a sealed-history request to the WORKER origin (its DEEP bars.db) and return the
+        response verbatim — body + the immutable/short Cache-Control — so Cloudflare caches the
+        DEEP response. The web pod never holds or fetches deep history; it only forwards a cache
+        MISS to the worker (Railway private networking). On upstream error the CALLER falls back
+        to the web's own shallow history — honest degradation, never a 5xx to the user/CDN."""
+        import httpx
+        from urllib.parse import quote as _quote
+        from starlette.responses import Response as _Response
+        global _bars_history_proxy_client
+        if _bars_history_proxy_client is None:
+            _bars_history_proxy_client = httpx.AsyncClient(
+                timeout=httpx.Timeout(15.0, connect=3.0), follow_redirects=False)
+        url = f"{origin}/api/bars-history/{_quote(ticker)}"
+        # ⭐ (2026-12-01) THE WORKER'S GZIP PASSES THROUGH. The worker already answers gzipped with a length
+        # (`gzip_with_length`); httpx used to DECODE it here and web then gzipped the same 100-900 KB again on its GIL.
+        # The raw bytes are read undecoded (`aiter_raw`) and handed on with their Content-Encoding; `gzip_with_length`
+        # leaves an encoded answer untouched, and `_proxied_history_answer` decodes only for a client that cannot take it.
+>       async with _bars_history_proxy_client.stream(
+                "GET", url, params={"tf": tf, "bars": bars, "v": v, "d": d},
+                headers={**bars_service_headers(), "accept-encoding": "gzip"}) as r:
+E               AttributeError: '_Client' object has no attribute 'stream'
+
+api/routers/bars.py:2704: AttributeError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_wisdom_bans.py:627
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_wisdom_bans.py:627: SyntaxWarning: invalid escape sequence '\w'
+    `\w*journal`) would silently exempt every real reference that shares a line with a
+
+tests/test_widget_embed_builders_declared_attrs.py::test_every_server_widget_embed_builder_writes_only_declared_attributes
+tests/test_yf_guard_binds.py::test_every_yfinance_module_has_a_binding_proof_or_a_named_reason
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_wisdom_bans.py::test_the_rails_import_only_the_standard_library[tests/test_wisdom_bans.py]
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_wisdom_type_gating_audit.py::test_every_door_into_the_wisdom_package_from_outside_it_is_declared
+tests/test_wisdom_type_gating_audit.py::test_the_door_census_can_actually_see_a_door
+tests/test_wisdom_type_gating_audit.py::test_every_declared_sub_door_is_real_and_names_a_member_visible_gate
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_worker_uploader_independent.py::test_deltas_ship_while_the_base_is_still_building
+tests/test_worker_uploader_independent.py::test_a_failed_base_retries_and_never_stops_deltas[result2]
+tests/test_worker_uploader_independent.py::test_without_delta_mode_there_is_one_loop_and_no_forced_base
+tests/test_worker_uploader_independent.py::test_a_failed_first_delta_still_lets_the_base_run
+tests/test_worker_uploader_independent.py::test_a_stuck_first_delta_cannot_block_the_base_forever
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread s3_upload
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/worker_main.py", line 186, in loop
+      if not data_sync.credentials_ok():
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_worker_uploader_independent.py", line 49, in credentials_ok
+      raise SystemExit
+  SystemExit
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_worker_uploader_independent.py::test_a_finished_base_is_marked_and_not_rebuilt_that_day
+tests/test_worker_uploader_independent.py::test_a_failed_base_retries_and_never_stops_deltas[None]
+tests/test_worker_uploader_independent.py::test_a_failed_base_retries_and_never_stops_deltas[unchanged]
+tests/test_worker_uploader_independent.py::test_a_base_already_shipped_today_is_not_rebuilt
+tests/test_worker_uploader_independent.py::test_the_delta_outcome_is_not_overwritten_by_the_base
+tests/test_worker_uploader_independent.py::test_uploads_stand_aside_while_the_clustered_adoption_runs
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread s3_base_upload
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/worker_main.py", line 235, in base_loop
+      if not data_sync.credentials_ok():
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_worker_uploader_independent.py", line 49, in credentials_ok
+      raise SystemExit
+  SystemExit
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_worker_uploader_independent.py::test_the_base_waits_for_the_first_delta_of_the_boot
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread s3_base_upload
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/worker_main.py", line 243, in base_loop
+      ts = data_sync.upload_snapshot(force=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_worker_uploader_independent.py", line 57, in upload_snapshot
+      raise SystemExit
+  SystemExit
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_yf_tail_timeout_cap.py::test_nightly_deep_warm_keeps_the_20s_default
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4986: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_yf_tail_timeout_cap.py::test_nightly_deep_warm_keeps_the_20s_default
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4989: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_widget_latency.py:123: seeding 50,000 trades is slow; set UCT_WIDGET_50K=1 to measure
+SKIPPED [1] tests/test_widget_run.py:579: seeding 50,000 trades is slow; set UCT_WIDGET_50K=1 to measure
+SKIPPED [1] tests/test_widget_tool_sources.py:824: seeding 10 years x 60 routines is slow; set UCT_WIDGET_W9_10Y=1
+SKIPPED [1] tests/test_wisdom_extract_catalog_categories.py:189: gitignored artifact absent: /home/runner/work/UCT-Dashboard/UCT-Dashboard/data/wisdom/extract/catalog-estimate-defaults.json
+SKIPPED [3] tests/test_wisdom_extract_golden_gate_cli.py:44: needs the real golden-v1.1.jsonl (gitignored)
+SKIPPED [1] tests/test_wisdom_extract_prompt.py:178: golden labels are gitignored and not present here
+SKIPPED [1] tests/test_wisdom_extract_segmenter.py:288: golden set / samples are gitignored and not present on this checkout
+SKIPPED [1] tests/test_wisdom_golden_freeze.py:154: golden set not on this box (gitignored)
+SKIPPED [1] tests/test_wisdom_identity_study.py:258: needs the 3 persisted PAID gate runs (gitignored); found 0 of 0 total under /home/runner/work/UCT-Dashboard/UCT-Dashboard/data/wisdom/gate-runs
+SKIPPED [1] tests/test_wisdom_ledger_tokens.py:257: no persisted ledger in this checkout (gitignored tree)
+SKIPPED [1] tests/test_wisdom_vocab_authority.py:308: set WISDOM_ENGINE_DB to uct_intelligence.db to re-measure (tools/wisdom/core_vocab_engine_check.py)
+FAILED tests/test_widget_sample_book.py::test_closed_rows_match_a_real_scan_of_the_same_trades - KeyError: 'prior_result'
+FAILED tests/test_wisdom_archive_members.py::test_an_unpaid_member_gets_402_and_a_paid_member_200 - AssertionError: /api/wisdom/archive/search?q=breakout
+assert 404 == 200
+ +  where 404 = <Response [404 Not Found]>.status_code
+ +    where <Response [404 Not Found]> = get('/api/wisdom/archive/search?q=breakout')
+ +      where get = <starlette.testclient.TestClient object at 0x78720032f680>.get
+FAILED tests/test_wisdom_archive_members.py::test_payloads_carry_trader_names_summaries_and_outcomes - KeyError: 'author'
+FAILED tests/test_worker_bars_history_auth.py::test_the_WEB_PROXY_presents_the_service_credential - AttributeError: '_Client' object has no attribute 'stream'
+4 failed, 4435 passed, 13 skipped, 23 warnings in 695.50s (0:11:35)

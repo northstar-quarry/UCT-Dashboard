@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 934,
+  "passed": 933,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 39.56,
+  "failed_files": [
+    "tests/econ/test_fred_retired.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 933 passed, 16 warnings in 39.56s",
+  "ok": true
+}

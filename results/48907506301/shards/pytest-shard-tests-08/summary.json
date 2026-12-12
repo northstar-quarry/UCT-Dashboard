@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 7091,
+  "passed": 7066,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 22,
+  "wall_s": 872.77,
+  "failed_files": [
+    "tests/test_cross_module_imports_resolve.py",
+    "tests/test_d3_realtime_topology_rail.py",
+    "tests/test_daily_basis_rewrite.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 7066 passed, 22 skipped, 71075 warnings in 872.77s (0:14:32)",
+  "ok": true
+}

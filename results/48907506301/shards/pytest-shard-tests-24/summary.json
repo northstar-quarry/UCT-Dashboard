@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 2633,
+  "passed": 2627,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 3,
+  "wall_s": 545.82,
+  "failed_files": [
+    "tests/test_statements_fmp_first.py",
+    "tests/test_strategy_authoring.py",
+    "tests/test_stream_event_ids.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 2627 passed, 3 skipped, 7373 warnings in 545.82s (0:09:05)",
+  "ok": true
+}

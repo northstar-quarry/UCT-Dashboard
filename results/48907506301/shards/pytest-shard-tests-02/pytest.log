@@ -1,0 +1,490 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+..................................................F..................... [  2%]
+.................................F...................................... [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+...............................s........................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+.............................F.......................................... [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+................................................................FFF..... [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+...............ssss..................................................... [ 95%]
+........................................................................ [ 98%]
+................................                                         [100%]
+=================================== FAILURES ===================================
+______ test_the_importers_of_this_module_are_EXACTLY_the_converted_roster ______
+
+    def test_the_importers_of_this_module_are_EXACTLY_the_converted_roster():
+        """⛔ BOTH DIRECTIONS, which is what makes this the successor to step 2's
+        "no consumer" rail rather than its deletion.
+    
+        MORE: a producer was converted and did not update this roster, so nobody can
+        say what step 3's blast radius is. FEWER: a conversion was reverted and the
+        invariant above is now being proved about a module nothing calls.
+        """
+        derived = {rel for rel, source in _api_sources()
+                   if rel != "api/services/alert_destination.py"
+                   and imports_module(source, "alert_destination")}
+>       assert derived == CONVERTED, (
+            f"step 3's consumer roster has moved.\n"
+            f"  pinned but no longer importing : {sorted(CONVERTED - derived)}\n"
+            f"  importing but not pinned       : {sorted(derived - CONVERTED)}")
+E       AssertionError: step 3's consumer roster has moved.
+E           pinned but no longer importing : []
+E           importing but not pinned       : ['api/services/chart_iq/pack_v6.py']
+E       assert {'api/auth_su...erts.py', ...} == {'api/auth_su...erts.py', ...}
+E         
+E         Extra items in the left set:
+E         'api/services/chart_iq/pack_v6.py'
+E         
+E         Full diff:
+E           {
+E               'api/auth_surface_check.py',
+E               'api/event_loop_watchdog.py',
+E               'api/flow_backup.py',
+E               'api/flow_gap_autofill.py',
+E               'api/services/alerts.py',
+E               'api/services/breadth_alerts.py',
+E               'api/services/catalyst/digest.py',
+E               'api/services/chart_health_alerts.py',
+E               'api/services/chart_iq/pack.py',
+E         +     'api/services/chart_iq/pack_v6.py',
+E               'api/services/chart_monitor/alerting.py',
+E               'api/services/desk_daily_session.py',
+E               'api/services/desktop_events.py',
+E               'api/services/journal_two/books_audit.py',
+E               'api/services/journal_two/broker/mirror_check.py',
+E               'api/services/journal_two/broker/notifications.py',
+E               'api/services/journal_two/notebook_slo.py',
+E               'api/services/liveflow_monitor.py',
+E               'api/services/llm_budget.py',
+E               'api/services/llm_provider_alert.py',
+E               'api/services/measurement_window.py',
+E               'api/services/session_guard.py',
+E               'api/services/trade_exchange_news/ops_alerts.py',
+E               'api/terminal_next_monitor_main.py',
+E               'api/worker_main.py',
+E           }
+
+tests/test_alert_destination.py:1269: AssertionError
+_ test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason _
+
+    def test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason():
+        found = census()
+        # Non-vacuity, by name, on each way a table is accounted for -- and on the AST read itself:
+        # `ais_saved` and `wisdom_archive_calls` are built from implicitly concatenated fragments
+        # with comments between them, which a line-oriented scan of the source misses.
+        for name in ("j2_notes", "alert_predicates", "inbound_alert_tokens", "watchlists",
+                     "ais_saved", "wisdom_archive_calls", "study_profile"):
+            assert name in found, f"the census did not see {name}"
+        assert _auth_db_cascaded("watchlists", found["watchlists"])
+        missing = unaccounted(found)
+>       assert not missing, (
+            "member-keyed tables an account deletion neither purges nor names: add each to the purge "
+            "(account_purge._DIRECT_USER_TABLES for auth.db, a store's erasure module otherwise) or "
+            f"to KNOWN_UNPURGED with the reason:\n  " + "\n  ".join(missing))
+E       AssertionError: member-keyed tables an account deletion neither purges nor names: add each to the purge (account_purge._DIRECT_USER_TABLES for auth.db, a store's erasure module otherwise) or to KNOWN_UNPURGED with the reason:
+E           support_saved_replies (api/services/auth_db.py: created_by)
+E       assert not ['support_saved_replies (api/services/auth_db.py: created_by)']
+
+tests/test_alert_erasure.py:621: AssertionError
+____________ test_flow_worker_does_not_reach_d3_price_level_wiring _____________
+
+    def test_flow_worker_does_not_reach_d3_price_level_wiring():
+        """§3 / §5 non-risk, re-verified as a REGRESSION GUARD rather than trusted
+        from the proposal's own one-time measurement: none of the four modules
+        this checkpoint touches are in flow-worker's static import closure."""
+        from tools import flow_worker_watch_coverage as wc
+    
+        root = wc.repo_root()
+        reachable = wc.reachable_paths(root)
+        touched = {
+            "api/services/alert_taxonomy/price_level_projection.py",
+            "api/services/alert_taxonomy/price_level_compare.py",
+            "api/services/bar_broadcaster.py",
+            "api/services/bar_stream.py",
+        }
+        hit = touched & reachable
+>       assert not hit, f"flow-worker's import closure now reaches: {sorted(hit)}"
+E       AssertionError: flow-worker's import closure now reaches: ['api/services/bar_stream.py']
+E       assert not {'api/services/bar_stream.py'}
+
+tests/test_alert_taxonomy_price_level_projection.py:1393: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[auth] Database ready at /tmp/pytest-of-runner/pytest-0/test_flow_worker_does_not_reac0/auth.db
+_________________ test_blank_sales_backfilled_when_fmp_is_thin _________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7e9ec4729730>
+
+    def test_blank_sales_backfilled_when_fmp_is_thin(monkeypatch):
+        # FMP thin (yfinance already consulted for depth) but the year it DOES have is
+        # missing Sales — the per-field fill must top it up, not leave it None.
+        fmp = {2021: {"eps": 1.0, "sales": 1e9},
+               2022: {"eps": 2.0, "sales": 2e9},
+               2023: {"eps": 3.0, "sales": None}}
+        yf = {2023: {"eps": 3.0, "sales": 3e9}, 2020: {"eps": 0.5, "sales": 5e8}}
+        monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {y: dict(v) for y, v in fmp.items()})
+        monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {y: dict(v) for y, v in yf.items()})
+        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay: [])
+    
+>       rows = af.get_annual_financials("XYZ", years_back=8, now=_now_2026())
+
+tests/test_annual_field_merge.py:23: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ticker = 'XYZ', years_back = 8, now = 1772341200.0, yahoo = True
+
+    def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = None, yahoo: bool = True) -> list[dict]:
+        """`yahoo=False`: FMP and SEC EDGAR only (the earnings record, `earnings_intel`: register T-73)."""
+        now = time.time() if now is None else now
+        ticker = (ticker or "").upper().strip()
+        if not ticker:
+            return []
+        cur_y = datetime.fromtimestamp(now, tz=_ET).year   # ET: fiscal-year boundary
+    
+        # 1. Actuals — FMP (deepest), then yfinance fills gaps. These are REPORTED
+        #    fiscal years labeled by fiscal-year-end (e.g. AAPL FY2024 ended Sep 2024
+        #    → 2024); the latest one is the most recent COMPLETED fiscal year.
+        actuals = {y: dict(v) for y, v in _annual_actuals_from_fmp(ticker).items()}
+        source = "fmp" if actuals else None
+        # yfinance is a BACKSTOP. Consult it when FMP did NOT return a deep (≥years_back)
+        # AND recent (newest ≥ cur_y-1) contiguous window, OR when it left a blank EPS/
+        # Sales cell in a year it DOES cover — that skips a wasted, rate-limited Yahoo
+        # fetch on the FMP happy path, while still deepening/refreshing thin coverage
+        # and topping up an individual missing cell (a null Sales showed '—' forever).
+        fmp_recent = _contiguous_recent(actuals, years_back)
+        fmp_covers = len(fmp_recent) >= years_back and fmp_recent[-1] >= cur_y - 1
+        has_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                        for y in fmp_recent)
+        if not fmp_covers or has_blank:
+            # The company's own SEC EDGAR filings fill first (public domain); Yahoo
+            # Finance (no licence exists, register T-73) fills only what is still
+            # missing after them.
+            _fill_actuals(actuals, _annual_actuals_from_edgar(ticker))
+            if actuals and source is None:
+                source = "sec_edgar"
+            recent = _contiguous_recent(actuals, years_back)
+            still_short = not (len(recent) >= years_back and recent[-1] >= cur_y - 1)
+            still_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                              for y in recent)
+            if (still_short or still_blank) and yahoo:
+                _fill_actuals(actuals, _annual_actuals_from_yf(ticker))
+                if actuals and source is None:
+                    source = "yfinance"
+    
+        actual_years = _contiguous_recent(actuals, years_back)
+    
+        # Last-resort: if no statement source resolved, roll up quarters for a recent
+        # calendar window, then re-derive the contiguous run. EXCLUDE the in-progress
+        # year (range ends at cur_y, exclusive) — a partial current year would sum to
+        # an understated total that would be mislabeled as a full-year ACTUAL; the
+        # current year's value comes from forward estimates instead.
+        if not actual_years:
+            roll = _annual_rollup_from_quarters(ticker, list(range(cur_y - years_back, cur_y)))
+            for y, v in roll.items():
+                actuals.setdefault(y, v)
+            if roll:
+                source = source or "rollup"
+            actual_years = _contiguous_recent(actuals, years_back)
+    
+        # 2. Forward estimates. FMP rows carry an authoritative `fiscal_year` (from
+        #    their fiscal period end) and are kept when newer than the last actual —
+        #    so a Dec filer's just-ended FY stays visible in January instead of
+        #    being dropped and shifting every estimate a year. yfinance rows lack a
+        #    fiscal anchor and get sequential years (last_actual+1 / +2), which keeps
+        #    non-December filers correct and never collides with an actual year.
+        last_actual_year = actual_years[-1] if actual_years else None
+>       fwd_vals = _forward_estimates(ticker, now, last_actual_year, yahoo)
+E       TypeError: test_blank_sales_backfilled_when_fmp_is_thin.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+
+api/services/annual_financials.py:378: TypeError
+_________ test_blank_cell_gate_consults_yfinance_even_when_fmp_covers __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7e9ef2435100>
+
+    def test_blank_cell_gate_consults_yfinance_even_when_fmp_covers(monkeypatch):
+        # FMP is deep+recent (fmp_covers=True) so the old code SKIPPED yfinance entirely —
+        # but a covered year has a blank cell, so the gate must still consult yfinance.
+        fmp = {2024: {"eps": 4.0, "sales": 4e9},
+               2025: {"eps": 5.0, "sales": None}}
+        yf = {2025: {"eps": 5.0, "sales": 9e9}}
+        monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {y: dict(v) for y, v in fmp.items()})
+        monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {y: dict(v) for y, v in yf.items()})
+        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay: [])
+    
+>       rows = af.get_annual_financials("XYZ", years_back=2, now=_now_2026())
+
+tests/test_annual_field_merge.py:39: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ticker = 'XYZ', years_back = 2, now = 1772341200.0, yahoo = True
+
+    def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = None, yahoo: bool = True) -> list[dict]:
+        """`yahoo=False`: FMP and SEC EDGAR only (the earnings record, `earnings_intel`: register T-73)."""
+        now = time.time() if now is None else now
+        ticker = (ticker or "").upper().strip()
+        if not ticker:
+            return []
+        cur_y = datetime.fromtimestamp(now, tz=_ET).year   # ET: fiscal-year boundary
+    
+        # 1. Actuals — FMP (deepest), then yfinance fills gaps. These are REPORTED
+        #    fiscal years labeled by fiscal-year-end (e.g. AAPL FY2024 ended Sep 2024
+        #    → 2024); the latest one is the most recent COMPLETED fiscal year.
+        actuals = {y: dict(v) for y, v in _annual_actuals_from_fmp(ticker).items()}
+        source = "fmp" if actuals else None
+        # yfinance is a BACKSTOP. Consult it when FMP did NOT return a deep (≥years_back)
+        # AND recent (newest ≥ cur_y-1) contiguous window, OR when it left a blank EPS/
+        # Sales cell in a year it DOES cover — that skips a wasted, rate-limited Yahoo
+        # fetch on the FMP happy path, while still deepening/refreshing thin coverage
+        # and topping up an individual missing cell (a null Sales showed '—' forever).
+        fmp_recent = _contiguous_recent(actuals, years_back)
+        fmp_covers = len(fmp_recent) >= years_back and fmp_recent[-1] >= cur_y - 1
+        has_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                        for y in fmp_recent)
+        if not fmp_covers or has_blank:
+            # The company's own SEC EDGAR filings fill first (public domain); Yahoo
+            # Finance (no licence exists, register T-73) fills only what is still
+            # missing after them.
+            _fill_actuals(actuals, _annual_actuals_from_edgar(ticker))
+            if actuals and source is None:
+                source = "sec_edgar"
+            recent = _contiguous_recent(actuals, years_back)
+            still_short = not (len(recent) >= years_back and recent[-1] >= cur_y - 1)
+            still_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                              for y in recent)
+            if (still_short or still_blank) and yahoo:
+                _fill_actuals(actuals, _annual_actuals_from_yf(ticker))
+                if actuals and source is None:
+                    source = "yfinance"
+    
+        actual_years = _contiguous_recent(actuals, years_back)
+    
+        # Last-resort: if no statement source resolved, roll up quarters for a recent
+        # calendar window, then re-derive the contiguous run. EXCLUDE the in-progress
+        # year (range ends at cur_y, exclusive) — a partial current year would sum to
+        # an understated total that would be mislabeled as a full-year ACTUAL; the
+        # current year's value comes from forward estimates instead.
+        if not actual_years:
+            roll = _annual_rollup_from_quarters(ticker, list(range(cur_y - years_back, cur_y)))
+            for y, v in roll.items():
+                actuals.setdefault(y, v)
+            if roll:
+                source = source or "rollup"
+            actual_years = _contiguous_recent(actuals, years_back)
+    
+        # 2. Forward estimates. FMP rows carry an authoritative `fiscal_year` (from
+        #    their fiscal period end) and are kept when newer than the last actual —
+        #    so a Dec filer's just-ended FY stays visible in January instead of
+        #    being dropped and shifting every estimate a year. yfinance rows lack a
+        #    fiscal anchor and get sequential years (last_actual+1 / +2), which keeps
+        #    non-December filers correct and never collides with an actual year.
+        last_actual_year = actual_years[-1] if actual_years else None
+>       fwd_vals = _forward_estimates(ticker, now, last_actual_year, yahoo)
+E       TypeError: test_blank_cell_gate_consults_yfinance_even_when_fmp_covers.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+
+api/services/annual_financials.py:378: TypeError
+__________________ test_fmp_value_not_overwritten_by_yfinance __________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7e9ec4890f20>
+
+    def test_fmp_value_not_overwritten_by_yfinance(monkeypatch):
+        # yfinance must only FILL blanks, never clobber a present FMP number.
+        fmp = {2024: {"eps": 4.0, "sales": 4e9},
+               2025: {"eps": 5.0, "sales": None}}
+        yf = {2024: {"eps": 99.0, "sales": 99e9}, 2025: {"eps": 5.0, "sales": 9e9}}
+        monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {y: dict(v) for y, v in fmp.items()})
+        monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {y: dict(v) for y, v in yf.items()})
+        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay: [])
+    
+>       rows = af.get_annual_financials("XYZ", years_back=2, now=_now_2026())
+
+tests/test_annual_field_merge.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ticker = 'XYZ', years_back = 2, now = 1772341200.0, yahoo = True
+
+    def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = None, yahoo: bool = True) -> list[dict]:
+        """`yahoo=False`: FMP and SEC EDGAR only (the earnings record, `earnings_intel`: register T-73)."""
+        now = time.time() if now is None else now
+        ticker = (ticker or "").upper().strip()
+        if not ticker:
+            return []
+        cur_y = datetime.fromtimestamp(now, tz=_ET).year   # ET: fiscal-year boundary
+    
+        # 1. Actuals — FMP (deepest), then yfinance fills gaps. These are REPORTED
+        #    fiscal years labeled by fiscal-year-end (e.g. AAPL FY2024 ended Sep 2024
+        #    → 2024); the latest one is the most recent COMPLETED fiscal year.
+        actuals = {y: dict(v) for y, v in _annual_actuals_from_fmp(ticker).items()}
+        source = "fmp" if actuals else None
+        # yfinance is a BACKSTOP. Consult it when FMP did NOT return a deep (≥years_back)
+        # AND recent (newest ≥ cur_y-1) contiguous window, OR when it left a blank EPS/
+        # Sales cell in a year it DOES cover — that skips a wasted, rate-limited Yahoo
+        # fetch on the FMP happy path, while still deepening/refreshing thin coverage
+        # and topping up an individual missing cell (a null Sales showed '—' forever).
+        fmp_recent = _contiguous_recent(actuals, years_back)
+        fmp_covers = len(fmp_recent) >= years_back and fmp_recent[-1] >= cur_y - 1
+        has_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                        for y in fmp_recent)
+        if not fmp_covers or has_blank:
+            # The company's own SEC EDGAR filings fill first (public domain); Yahoo
+            # Finance (no licence exists, register T-73) fills only what is still
+            # missing after them.
+            _fill_actuals(actuals, _annual_actuals_from_edgar(ticker))
+            if actuals and source is None:
+                source = "sec_edgar"
+            recent = _contiguous_recent(actuals, years_back)
+            still_short = not (len(recent) >= years_back and recent[-1] >= cur_y - 1)
+            still_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                              for y in recent)
+            if (still_short or still_blank) and yahoo:
+                _fill_actuals(actuals, _annual_actuals_from_yf(ticker))
+                if actuals and source is None:
+                    source = "yfinance"
+    
+        actual_years = _contiguous_recent(actuals, years_back)
+    
+        # Last-resort: if no statement source resolved, roll up quarters for a recent
+        # calendar window, then re-derive the contiguous run. EXCLUDE the in-progress
+        # year (range ends at cur_y, exclusive) — a partial current year would sum to
+        # an understated total that would be mislabeled as a full-year ACTUAL; the
+        # current year's value comes from forward estimates instead.
+        if not actual_years:
+            roll = _annual_rollup_from_quarters(ticker, list(range(cur_y - years_back, cur_y)))
+            for y, v in roll.items():
+                actuals.setdefault(y, v)
+            if roll:
+                source = source or "rollup"
+            actual_years = _contiguous_recent(actuals, years_back)
+    
+        # 2. Forward estimates. FMP rows carry an authoritative `fiscal_year` (from
+        #    their fiscal period end) and are kept when newer than the last actual —
+        #    so a Dec filer's just-ended FY stays visible in January instead of
+        #    being dropped and shifting every estimate a year. yfinance rows lack a
+        #    fiscal anchor and get sequential years (last_actual+1 / +2), which keeps
+        #    non-December filers correct and never collides with an actual year.
+        last_actual_year = actual_years[-1] if actual_years else None
+>       fwd_vals = _forward_estimates(ticker, now, last_actual_year, yahoo)
+E       TypeError: test_fmp_value_not_overwritten_by_yfinance.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+
+api/services/annual_financials.py:378: TypeError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_alert_taxonomy_price_level_projection.py:968
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_alert_taxonomy_price_level_projection.py:968: SyntaxWarning: invalid escape sequence '\d'
+    incident reached `C:\data\auth.db` while reporting a clean start. A tool
+
+tests/test_alert_destination.py: 3 warnings
+tests/test_alert_erasure.py: 2 warnings
+tests/test_alert_ledger_admission.py: 3 warnings
+tests/test_alert_taxonomy_catalyst_match_compare.py: 1 warning
+tests/test_alert_taxonomy_event_proximity_schema.py: 1 warning
+tests/test_alert_taxonomy_indicator_condition_schema.py: 2 warnings
+tests/test_alert_taxonomy_position_risk_compare.py: 1 warning
+tests/test_alert_taxonomy_position_risk_schema.py: 1 warning
+tests/test_alert_taxonomy_price_level_schema.py: 1 warning
+tests/test_alert_taxonomy_regime_change_compare.py: 1 warning
+tests/test_alert_taxonomy_regime_change_schema.py: 1 warning
+tests/test_alert_taxonomy_scan_membership_change_compare.py: 1 warning
+tests/test_alert_taxonomy_scan_membership_change_schema.py: 1 warning
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_alert_fired_log.py::test_the_alert_stays_quiet_across_TWELVE_TRUE_cycles_and_refires_only_after_a_real_recross
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_alert_ledger_admission.py::test_the_door_has_EXACTLY_ONE_production_call_site
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_alpha_gold_eod.py::test_render_card_returns_png
+tests/test_alpha_gold_eod.py::test_render_card_empty_day_ok
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/alpha_gold_eod.py:478: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in _logo.getdata()])
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_alert_replay.py:625: walks 1,845 bars; set ALERT_REPLAY_FULL=1 (or run `python tools/alert_replay.py --check`)
+SKIPPED [4] tests/test_ast_bar_index_shift_parity.py:50: JS-only: the listing pass
+FAILED tests/test_alert_destination.py::test_the_importers_of_this_module_are_EXACTLY_the_converted_roster - AssertionError: step 3's consumer roster has moved.
+    pinned but no longer importing : []
+    importing but not pinned       : ['api/services/chart_iq/pack_v6.py']
+assert {'api/auth_su...erts.py', ...} == {'api/auth_su...erts.py', ...}
+  
+  Extra items in the left set:
+  'api/services/chart_iq/pack_v6.py'
+  
+  Full diff:
+    {
+        'api/auth_surface_check.py',
+        'api/event_loop_watchdog.py',
+        'api/flow_backup.py',
+        'api/flow_gap_autofill.py',
+        'api/services/alerts.py',
+        'api/services/breadth_alerts.py',
+        'api/services/catalyst/digest.py',
+        'api/services/chart_health_alerts.py',
+        'api/services/chart_iq/pack.py',
+  +     'api/services/chart_iq/pack_v6.py',
+        'api/services/chart_monitor/alerting.py',
+        'api/services/desk_daily_session.py',
+        'api/services/desktop_events.py',
+        'api/services/journal_two/books_audit.py',
+        'api/services/journal_two/broker/mirror_check.py',
+        'api/services/journal_two/broker/notifications.py',
+        'api/services/journal_two/notebook_slo.py',
+        'api/services/liveflow_monitor.py',
+        'api/services/llm_budget.py',
+        'api/services/llm_provider_alert.py',
+        'api/services/measurement_window.py',
+        'api/services/session_guard.py',
+        'api/services/trade_exchange_news/ops_alerts.py',
+        'api/terminal_next_monitor_main.py',
+        'api/worker_main.py',
+    }
+FAILED tests/test_alert_erasure.py::test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason - AssertionError: member-keyed tables an account deletion neither purges nor names: add each to the purge (account_purge._DIRECT_USER_TABLES for auth.db, a store's erasure module otherwise) or to KNOWN_UNPURGED with the reason:
+    support_saved_replies (api/services/auth_db.py: created_by)
+assert not ['support_saved_replies (api/services/auth_db.py: created_by)']
+FAILED tests/test_alert_taxonomy_price_level_projection.py::test_flow_worker_does_not_reach_d3_price_level_wiring - AssertionError: flow-worker's import closure now reaches: ['api/services/bar_stream.py']
+assert not {'api/services/bar_stream.py'}
+FAILED tests/test_annual_field_merge.py::test_blank_sales_backfilled_when_fmp_is_thin - TypeError: test_blank_sales_backfilled_when_fmp_is_thin.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+FAILED tests/test_annual_field_merge.py::test_blank_cell_gate_consults_yfinance_even_when_fmp_covers - TypeError: test_blank_cell_gate_consults_yfinance_even_when_fmp_covers.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+FAILED tests/test_annual_field_merge.py::test_fmp_value_not_overwritten_by_yfinance - TypeError: test_fmp_value_not_overwritten_by_yfinance.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+6 failed, 2541 passed, 5 skipped, 25 warnings in 864.68s (0:14:24)

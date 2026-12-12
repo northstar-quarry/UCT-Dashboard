@@ -1,0 +1,167 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 18%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 29%]
+........................................................................ [ 33%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 59%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+........................................................................ [ 74%]
+..........................[mem] rss_mb=888.5 threads=15 role=follower pid=2600
+.[mem] rss_mb=888.7 threads=16 role=follower pid=2600
+.............................F............... [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+.......................................................F................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 96%]
+...................................................................      [100%]
+=================================== FAILURES ===================================
+__________ test_every_registered_job_has_a_line_and_every_line_a_job ___________
+
+    def test_every_registered_job_has_a_line_and_every_line_a_job():
+        found, rows = census.scan(), census.read_ledger()
+        missing = sorted(found - set(rows))
+        stale = sorted(set(rows) - found)
+>       assert not missing, (
+            "scheduled job(s) registered with no line in docs/web-scheduled-jobs.txt. Decide where each runs "
+            "(leader | jobs | other) and say why; `python tools/web_jobs_census.py --write` adds the lines as "
+            f"`leader | UNDECIDED` for you to finish: {missing}")
+E       AssertionError: scheduled job(s) registered with no line in docs/web-scheduled-jobs.txt. Decide where each runs (leader | jobs | other) and say why; `python tools/web_jobs_census.py --write` adds the lines as `leader | UNDECIDED` for you to finish: ['api/main.py::<dynamic@7938>']
+E       assert not ['api/main.py::<dynamic@7938>']
+
+tests/test_web_jobs_census.py:25: AssertionError
+___ test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal ____
+
+    def test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal():
+        s = web_roles.bind_loopback_socket(0)
+        try:
+            host, port = s.getsockname()
+            assert host == "127.0.0.1" and port > 0
+            if os.name != "nt":                        # Windows lets SO_REUSEADDR share a bound port
+>               assert web_roles.bind_loopback_socket(port) is None
+E               AssertionError: assert <socket.socket fd=42, family=2, type=1, proto=0, laddr=('127.0.0.1', 42069)> is None
+E                +  where <socket.socket fd=42, family=2, type=1, proto=0, laddr=('127.0.0.1', 42069)> = <function bind_loopback_socket at 0x740315514720>(42069)
+E                +    where <function bind_loopback_socket at 0x740315514720> = web_roles.bind_loopback_socket
+
+tests/test_web_roles.py:206: AssertionError
+=============================== warnings summary ===============================
+<unknown>:964
+<unknown>:964
+tests/test_visibility_flag_ledger.py::test_the_derivation_finds_the_flag_this_file_was_written_for
+tests/test_visibility_flag_ledger.py::test_every_visibility_flag_is_declared
+tests/test_web_jobs_census.py::test_every_registered_job_has_a_line_and_every_line_a_job
+tests/test_web_push.py::TestSubscriptions::test_table_has_no_name_column
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+<unknown>:7
+<unknown>:7
+tests/test_visibility_flag_ledger.py::test_the_derivation_finds_the_flag_this_file_was_written_for
+tests/test_visibility_flag_ledger.py::test_every_visibility_flag_is_declared
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_vendor_callsite_census.py::test_the_real_tree_matches_the_ratchet_exactly
+tests/test_vendor_callsite_census.py::test_the_census_is_not_blind_on_the_real_tree
+tests/test_vendor_callsite_census.py::test_the_census_sees_what_the_literal_census_is_blind_to
+tests/test_vendor_callsite_census.py::test_the_census_sees_what_the_literal_census_is_blind_to
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_voice_cost_summary.py: 10 warnings
+tests/test_voice_router.py: 39 warnings
+tests/test_voice_usage.py: 222 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/voice_usage.py:20: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow().strftime("%Y-%m")
+
+tests/test_voice_usage.py::test_first_record_creates_row
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_voice_usage.py:24: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    assert usage["year_month"] == datetime.utcnow().strftime("%Y-%m")
+
+tests/test_web_drain_503.py::test_a_hand_off_cancelled_by_the_drain_is_a_retryable_503
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_web_drain_503.py::test_a_hand_off_cancelled_by_the_drain_is_a_retryable_503
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_web_leader_diagnostics.py::test_f1_the_leader_going_down_turns_leader_ok_false_within_the_stale_window
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-207 (<lambda>)
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 179, in <lambda>
+      t = threading.Thread(target=lambda: loop.run_until_complete(main()) if True else None, daemon=True)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+      return future.result()
+             ^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 177, in main
+      await holder["server"].serve_forever()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 370, in serve_forever
+      await self._serving_forever_fut
+  asyncio.exceptions.CancelledError
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_web_leader_diagnostics.py::test_f2_a_follower_carries_the_leaders_boot_and_bg_lane_with_their_age
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-208 (<lambda>)
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 179, in <lambda>
+      t = threading.Thread(target=lambda: loop.run_until_complete(main()) if True else None, daemon=True)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+      return future.result()
+             ^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 177, in main
+      await holder["server"].serve_forever()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 370, in serve_forever
+      await self._serving_forever_fut
+  asyncio.exceptions.CancelledError
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_weekly_flow.py::test_render_returns_png
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/weekly_flow.py:604: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in lg.getdata()])
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_web_jobs_census.py::test_every_registered_job_has_a_line_and_every_line_a_job - AssertionError: scheduled job(s) registered with no line in docs/web-scheduled-jobs.txt. Decide where each runs (leader | jobs | other) and say why; `python tools/web_jobs_census.py --write` adds the lines as `leader | UNDECIDED` for you to finish: ['api/main.py::<dynamic@7938>']
+assert not ['api/main.py::<dynamic@7938>']
+FAILED tests/test_web_roles.py::test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal - AssertionError: assert <socket.socket fd=42, family=2, type=1, proto=0, laddr=('127.0.0.1', 42069)> is None
+ +  where <socket.socket fd=42, family=2, type=1, proto=0, laddr=('127.0.0.1', 42069)> = <function bind_loopback_socket at 0x740315514720>(42069)
+ +    where <function bind_loopback_socket at 0x740315514720> = web_roles.bind_loopback_socket
+2 failed, 1937 passed, 293 warnings in 780.62s (0:13:00)

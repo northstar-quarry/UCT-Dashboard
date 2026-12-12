@@ -1,0 +1,150 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........F............................................................... [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+..........sssssssssssssss............................................... [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+______________ test_c_classification_equals_the_derived_read_set _______________
+
+launcher = <module 'hub_sandbox_boot_mk' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/scripts/hub_sandbox_boot.py'>
+
+    def test_c_classification_equals_the_derived_read_set(launcher):
+        derived = derive_api_key_reads()
+        model, other = set(launcher.MODEL_PROVIDER_KEYS), set(launcher.NON_MODEL_KEYS)
+        assert not (model & other), f"classified both ways: {sorted(model & other)}"
+        unclassified = sorted(set(derived) - model - other)
+>       assert not unclassified, (
+            f"*_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: "
+            f"{ {n: derived[n][:2] for n in unclassified} } -- add it to MODEL_PROVIDER_KEYS "
+            "(blanked) or NON_MODEL_KEYS")
+E       AssertionError: *_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: {'COINGECKO_API_KEY': ['api/routers/admin_api_health.py:33', 'api/services/coingecko.py:62']} -- add it to MODEL_PROVIDER_KEYS (blanked) or NON_MODEL_KEYS
+E       assert not ['COINGECKO_API_KEY']
+
+tests/test_hub_sandbox_model_keys.py:192: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_hub_sandbox_model_keys.py::test_a_the_derived_model_keys_are_all_blanked
+tests/test_hub_sandbox_model_keys.py::test_c_classification_equals_the_derived_read_set
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_i1_tool_registry_contract.py::test_RULE5_nothing_anywhere_mutates_the_registry_at_runtime
+tests/test_i1_tool_registry_contract.py::test_PART1_the_model_is_never_handed_a_tool__domain_choice_is_not_the_models
+tests/test_i1_tool_registry_contract.py::test_PART1_CONTROL_the_tool_detector_sees_a_real_tool_call
+tests/test_journal_styles_slots.py::test_known_blocks_prefix_test_reaches_every_module
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_insider_cache_policy.py::TestInsiderFeedThrottleTtl::test_budget_denied_mid_fanout_gets_short_ttl
+tests/test_insider_cache_policy.py::TestInsiderFeedThrottleTtl::test_no_denial_gets_the_full_1h_ttl
+tests/test_insider_fmp.py::TestFeedFetchFailSignal::test_dual_provider_failure_mid_fanout_gets_short_ttl
+tests/test_insider_fmp.py::TestFeedFetchFailSignal::test_no_failure_gets_full_ttl
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:181: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_feed.py: 3404 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_insider_market_feed.py:29: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return (datetime.utcnow() - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_feed.py: 14 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:267: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=_MARKET_WINDOW_DAYS)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_trades_held.py: 263 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_insider_market_trades_held.py:23: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return (datetime.utcnow() - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_trades_held.py::TestTheBuild::test_sells_are_read_from_their_own_feed_and_classified_as_sales
+tests/test_insider_market_trades_held.py::TestTheBuild::test_both_merges_the_two_sides_largest_first_and_caps_at_fifty
+tests/test_insider_market_trades_held.py::TestTheBuild::test_the_window_is_the_trade_date_and_a_long_window_pages_further
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_build_that_hits_its_page_bound_says_how_far_back_it_reached
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_the_answer_is_held_in_the_module_never_in_the_shared_cache
+tests/test_insider_market_trades_held.py::TestTheRequestPath::test_a_first_ask_is_computing_at_once_and_starts_one_build
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:430: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = now or datetime.utcnow()
+
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[60]
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[5]
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4602: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[60]
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[5]
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4609: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_intraday_tail_currentness.py::TestWeeklyCurrentWeek::test_monday_weekly_request_repairs_synchronously_instead_of_serving_last_week
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:683: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_intraday_watchlist_scan_bench.py:32: the scan rail drives a real browser
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:100: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:113: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:159: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [11] tests/test_inside_day_draw_lab_parity.py:176: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:185: bars.db absent
+FAILED tests/test_hub_sandbox_model_keys.py::test_c_classification_equals_the_derived_read_set - AssertionError: *_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: {'COINGECKO_API_KEY': ['api/routers/admin_api_health.py:33', 'api/services/coingecko.py:62']} -- add it to MODEL_PROVIDER_KEYS (blanked) or NON_MODEL_KEYS
+assert not ['COINGECKO_API_KEY']
+1 failed, 3344 passed, 16 skipped, 3711 warnings in 419.14s (0:06:59)

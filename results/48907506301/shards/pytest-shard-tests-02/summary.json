@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 2552,
+  "passed": 2541,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 864.68,
+  "failed_files": [
+    "tests/test_alert_destination.py",
+    "tests/test_alert_erasure.py",
+    "tests/test_alert_taxonomy_price_level_projection.py",
+    "tests/test_annual_field_merge.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 2541 passed, 5 skipped, 25 warnings in 864.68s (0:14:24)",
+  "ok": true
+}

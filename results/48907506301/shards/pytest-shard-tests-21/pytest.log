@@ -1,0 +1,1178 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+............................ss.......................................... [ 10%]
+........................................................................ [ 12%]
+.............................................................FF......... [ 14%]
+........FFF............................................................. [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+.........................F.............................................. [ 26%]
+........................................................................ [ 28%]
+....[dormant] self-heal rebuilt active set (0 active)
+.................................................................... [ 30%]
+........................................................................ [ 32%]
+.............................................s.......................... [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+....................................................s................... [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+.................................F...................................... [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+.F...................................................................... [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [100%]
+=================================== FAILURES ===================================
+___________________ test_ranks_by_change_and_keeps_top_5pct ____________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7569ed340b90>
+
+    def test_ranks_by_change_and_keeps_top_5pct(monkeypatch):
+        # 40-name liquid universe → top 5% = 2. The verified reference is set directly.
+        _reset()
+        ref = {f"S{i:02d}": 100.0 for i in range(40)}
+        with sg._ref_lock:
+            sg._state("30d").update(date=sg._session_date(), map=ref, building=False, universe=40)
+        snap = {sym: _row(100.0 * (1 + (i + 1) / 100.0), 100.0) for i, sym in enumerate(ref)}
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(sg.massive, "_get_client", lambda: _Client())
+    
+        out = sg.get_top_gainers_30d()
+>       assert out["status"] == "ok"
+E       AssertionError: assert 'computing' == 'ok'
+E         
+E         - ok
+E         + computing
+
+tests/test_scan_gainers.py:86: AssertionError
+_______________________ test_maps_class_share_symbology ________________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7569ed136930>
+
+    def test_maps_class_share_symbology(monkeypatch):
+        """Reference is app-form (BRK-B); the snapshot is provider-form (BRK.B)."""
+        _reset()
+        with sg._ref_lock:
+            sg._state("60d").update(date=sg._session_date(), map={"BRK-B": 100.0},
+                                    building=False, universe=1)
+        snap = {"BRK.B": _row(150.0, 148.0)}
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(sg.massive, "_get_client", lambda: _Client())
+        monkeypatch.setattr(sg.massive, "to_polygon_symbol", lambda s: s.replace("-", "."))
+    
+        out = sg.get_top_gainers_60d()
+>       assert [r["sym"] for r in out["results"]] == ["BRK-B"]
+E       AssertionError: assert [] == ['BRK-B']
+E         
+E         Right contains one more item: 'BRK-B'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'BRK-B',
+E         - ]
+
+tests/test_scan_gainers.py:110: AssertionError
+__________________ test_ipo_scan_skips_names_not_in_snapshot ___________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7569ececc890>
+
+    def test_ipo_scan_skips_names_not_in_snapshot(monkeypatch):
+        # The market snapshot is the currently-trading filter: a set member absent from
+        # it (delisted / not a real equity) is dropped; recent IPOs present in it stay.
+        _reset()
+        with si._LOCK:
+            si._state.update(date=si._session_date(),
+                             map={"CBRS": 20260528, "GONE": 20260201}, building=False)
+        snap = {"CBRS": {"last_price": 226.0, "prev_close": 211.0}}  # GONE absent → skipped
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(si.massive, "_get_client", lambda: _Client())
+        monkeypatch.setattr(si, "_tradable", lambda *a, **k: True)  # filter tested separately
+        out = si.get_ipo_last_1y()
+>       assert [r["sym"] for r in out["results"]] == ["CBRS"]
+E       AssertionError: assert [] == ['CBRS']
+E         
+E         Right contains one more item: 'CBRS'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'CBRS',
+E         - ]
+
+tests/test_scan_ipo.py:114: AssertionError
+_________________________ test_ipo_scan_excludes_etfs __________________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7569eca93320>
+
+    def test_ipo_scan_excludes_etfs(monkeypatch):
+        # ETFs/ETNs/leveraged funds (e.g. SNXX) that first traded in the window must be
+        # dropped — the scan is IPO'd STOCKS only.
+        _reset()
+        with si._LOCK:
+            si._state.update(date=si._session_date(),
+                             map={"CBRS": 20260528, "SNXX": 20260401}, building=False)
+        snap = {
+            "CBRS": {"last_price": 226.0, "prev_close": 211.0},
+            "SNXX": {"last_price": 30.0, "prev_close": 29.0},
+        }
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(si.massive, "_get_client", lambda: _Client())
+        monkeypatch.setattr(si, "_tradable", lambda *a, **k: True)  # filter tested separately
+        monkeypatch.setattr(si, "_etf_symbols", lambda: {"SNXX"})
+    
+        out = si.get_ipo_last_1y()
+>       assert [r["sym"] for r in out["results"]] == ["CBRS"]  # SNXX excluded as an ETF
+E       AssertionError: assert [] == ['CBRS']
+E         
+E         Right contains one more item: 'CBRS'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'CBRS',
+E         - ]
+
+tests/test_scan_ipo.py:139: AssertionError
+________________ test_ipo_scan_returns_recent_ipos_newest_first ________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7569ececc0e0>
+
+    def test_ipo_scan_returns_recent_ipos_newest_first(monkeypatch):
+        _reset()
+        with si._LOCK:
+            si._state.update(date=si._session_date(),
+                             map={"AAA": 20251001, "BBB": 20260301}, building=False)
+        snap = {
+            "AAA": {"last_price": 11.0, "prev_close": 10.0},
+            "BBB": {"last_price": 20.0, "prev_close": 25.0},
+        }
+    
+        class _Client:
+            def get_full_market_snapshot(self):
+                return snap
+    
+        monkeypatch.setattr(si.massive, "_get_client", lambda: _Client())
+        monkeypatch.setattr(si, "_tradable", lambda *a, **k: True)  # filter tested separately
+    
+        out = si.get_ipo_last_1y()
+>       assert out["status"] == "ok"
+E       AssertionError: assert 'computing' == 'ok'
+E         
+E         - ok
+E         + computing
+
+tests/test_scan_ipo.py:161: AssertionError
+_________________ test_the_door_refuses_by_gate[doc1-cadence] __________________
+
+doc = {'compute': {'data': ['BREADTH:NH'], 'fn': 'script:u_jsscan00001', 'kind': 'script', 'rev': 2, ...}, 'id': 'u_jsscan00001', 'inputs': [], 'meta': {'name': 'js scan'}, ...}
+gate = 'cadence'
+
+    @pytest.mark.parametrize("doc, gate", [
+        (_doc(plots=[{"key": "a", "style": "line"}, {"key": "b", "style": "line"}]), "tree"),
+        (_doc(data=["BREADTH:NH"]), "cadence"),
+        (_doc(symbols=["SPY"]), "symbol"),
+        (_doc(timeframes=["Q"]), "symbol"),
+    ])
+    def test_the_door_refuses_by_gate(doc, gate):
+>       with pytest.raises(scan_definition.ScanRefused) as exc:
+E       Failed: DID NOT RAISE <class 'api.services.scan_definition.ScanRefused'>
+
+tests/test_scan_script_lane.py:101: Failed
+_____________________ test_captured_views_match_the_server _____________________
+
+    def test_captured_views_match_the_server():
+        views, _ = _captured()
+>       assert views == {name: v["columns"] for name, v in filters.VIEWS.items()}
+E       AssertionError: assert {'bases': ['t...'price'], ...} == {'bases': ['t...'price'], ...}
+E         
+E         Omitting 24 identical items, use -vv to show
+E         Differing items:
+E         {'beats_insiders_funds': ['ticker', 'company', 'price', 'chg_pct_1d', 'next_earnings_date', 'eps_surprise_last', ...]} != {'beats_insiders_funds': ['ticker', 'company', 'price', 'chg_pct_1d', 'next_earnings_date', 'eps_surprise_last', ...]}
+E         
+E         Full diff:
+E           {
+E               'bases': [
+E                   'ticker',
+E                   'company',
+E                   'base_render',
+E                   'base_shape',
+E                   'base_relation_count',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'candle_score',
+E                   'pct_vs_sma50',
+E                   'dist_52w_high_pct',
+E                   'vol_ratio',
+E               ],
+E               'beats_insiders_funds': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'next_earnings_date',
+E                   'eps_surprise_last',
+E                   'eps_beat_streak',
+E         -         'sales_surprise_last',
+E         -         'sales_beat_streak',
+E         -         'eps_growth_next_q',
+E         -         'sales_growth_next_q',
+E         -         'guide_eps_vs_est',
+E                   'last_report_move_pct',
+E                   'post_earn_drift_5d',
+E                   'insider_buys_30d',
+E                   'insider_buy_value_30d',
+E                   'fund_net_adds',
+E               ],
+E               'candles': [
+E                   'ticker',
+E                   'company',
+E                   'candle_type',
+E                   'candle_trend',
+E                   'bar_character',
+E                   'candle_recent',
+E                   'candle_recent_bars_ago',
+E                   'candle_weekly',
+E                   'candle_monthly',
+E                   'body_pct',
+E                   'upper_wick_pct',
+E                   'lower_wick_pct',
+E                   'close_position',
+E                   'inside_bar_run',
+E                   'nr7',
+E                   'vol_ratio',
+E                   'chg_pct_1d',
+E               ],
+E               'charts': [
+E                   'ticker',
+E                   'company',
+E                   'chg_pct_1d',
+E                   'price',
+E               ],
+E               'context': [
+E                   'ticker',
+E                   'company',
+E                   'security_type',
+E                   'theme',
+E                   'group_rank',
+E                   'group_rank_of',
+E                   'group_rank_chg_4w',
+E                   'in_uct20',
+E                   'index_sp500',
+E                   'index_ndx',
+E                   'index_r2k',
+E                   'is_etf',
+E                   'is_leveraged',
+E                   'stage2',
+E                   'stage4',
+E                   'hvc_52w',
+E               ],
+E               'events': [
+E                   'ticker',
+E                   'company',
+E                   'next_earnings_date',
+E                   'days_to_earnings',
+E                   'earnings_session',
+E                   'implied_move_pct',
+E                   'last_report_move_pct',
+E                   'post_earn_drift_5d',
+E                   'next_ex_div_date',
+E                   'days_to_ex_div',
+E                   'days_to_lockup',
+E                   'earnings_setup_grade',
+E                   'analyst_consensus',
+E                   'pt_upside_pct',
+E                   'upgrades_30d',
+E                   'downgrades_30d',
+E                   'eps_rev_up_30d',
+E                   'eps_rev_down_30d',
+E                   'eps_rev_net_30d',
+E               ],
+E               'factors_capture': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'beta',
+E                   'factor_mkt',
+E                   'factor_size',
+E                   'factor_growth',
+E                   'factor_mom',
+E                   'factor_r2',
+E                   'up_capture_1y',
+E                   'down_capture_1y',
+E               ],
+E               'financial': [
+E                   'ticker',
+E                   'eps_growth',
+E                   'rev_growth',
+E                   'op_margin',
+E                   'roe',
+E                   'rs_return',
+E                   'accdis',
+E               ],
+E               'flow': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'dp_notional_1d',
+E                   'dp_prints_1d',
+E                   'dp_notional_5d',
+E                   'dp_level_dist_pct',
+E                   'opt_net_premium_1d',
+E                   'opt_bull_pct_1d',
+E                   'opt_net_premium_5d',
+E               ],
+E               'fundamental_trends': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'rev_growth',
+E                   'rev_accel_q',
+E                   'eps_growth',
+E                   'eps_streak_25',
+E                   'eps_growth_min_2q',
+E                   'eps_growth_min_3q',
+E                   'eps_growth_min_4q',
+E                   'net_margin_chg_1y',
+E                   'gross_margin_chg_1y',
+E                   'shares_chg_1y',
+E               ],
+E               'momentum': [
+E                   'ticker',
+E                   'company',
+E                   'candle_score',
+E                   'pct_vs_ema20',
+E                   'close_cv_pct',
+E                   'avg_body_pct_5',
+E                   'pole_pct',
+E                   'adr_pct',
+E                   'vol_nweek_low',
+E                   'vol_updown_ratio',
+E                   'rs_line_trend',
+E                   'rs_rating_ibd',
+E                   'rs_new_high',
+E                   'rs_nh_before_price',
+E                   'chg_pct_1d',
+E               ],
+E               'overview': [
+E                   'ticker',
+E                   'company',
+E                   'sector',
+E                   'market_cap',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'vol_ratio',
+E                   'rs_rank',
+E                   'base_render',
+E               ],
+E               'ownership': [
+E                   'ticker',
+E                   'company',
+E                   'shares_outstanding',
+E                   'float_shares',
+E                   'float_pct',
+E                   'inst_pct',
+E                   'inst_trans_pct',
+E                   'insider_own_pct',
+E                   'insider_trans_pct',
+E                   'short_float_pct',
+E                   'short_ratio',
+E                   'short_interest_chg_pct',
+E                   'optionable',
+E                   'shortable',
+E               ],
+E               'patterns': [
+E                   'ticker',
+E                   'company',
+E                   'pattern_engine_ids',
+E                   'pattern_engine_conf',
+E                   'pattern_engine_dir',
+E                   'pattern_expectancy_r',
+E                   'pattern_entry_dist_pct',
+E                   'pattern_stop_dist_pct',
+E                   'pattern_engine_vcp',
+E                   'pattern_engine_flat_base',
+E                   'candle_score',
+E               ],
+E               'performance': [
+E                   'ticker',
+E                   'company',
+E                   'chg_pct_1d',
+E                   'chg_pct_1w',
+E                   'chg_pct_1m',
+E                   'chg_pct_3m',
+E                   'chg_pct_6m',
+E                   'chg_pct_1y',
+E                   'chg_pct_ytd',
+E                   'dist_52w_high_pct',
+E                   'dist_ath_pct',
+E                   'seas_month_avg',
+E                   'seas_month_up_pct',
+E                   'seas_month_years',
+E               ],
+E               'relative_strength': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'rs_rank',
+E                   'rs_rating_1m',
+E                   'rs_rating_3m',
+E                   'rs_rating_6m',
+E                   'rs_rating_9m',
+E                   'rs_rating_12m',
+E                   'rs_rating_chg_20',
+E                   'rs_new_high',
+E                   'rs_nh_before_price',
+E                   'rs_nh_red_day',
+E                   'rs_nh_bars_ago',
+E                   'green_on_red_20',
+E                   'rs_line_above_ma',
+E                   'rs_cross_up_bars_ago',
+E                   'mansfield',
+E                   'mansfield_cross_bars_ago',
+E                   'rs_rating_ibd',
+E                   'rs_rating_chg_5',
+E                   'rs_benchmark_agree',
+E                   'rrg_quadrant',
+E                   'clenow_score',
+E                   'vars_state',
+E                   'rs_exit_last',
+E                   'rs_exit_bars_ago',
+E                   'rs_quicksand_bars_ago',
+E                   'rs_quick_break_bars_ago',
+E                   'rs_dead_break_bars_ago',
+E                   'rs_rating_pos',
+E                   'rs_rating_pos_prev20',
+E                   'rs_pos_1m',
+E                   'rs_pos_3m',
+E                   'rs_pos_6m',
+E                   'rs_pos_12m',
+E                   'rs_rating_session',
+E                   'rs_rating_pos_n',
+E                   'rs_rating_score',
+E                   'rs_rating_prev20',
+E                   'rs_nh_count_20',
+E                   'rs_nh_quiet',
+E                   'rs_nh_red_bars_ago',
+E                   'rs_nhbp_age',
+E                   'rs_nh_span',
+E                   'px_below_high_pct',
+E                   'rs_setup',
+E                   'rs_tight',
+E                   'rs_flag',
+E                   'rs_near_buy',
+E                   'atr_ext_ema21',
+E                   'pct_vs_ema8',
+E                   'pct_vs_ema21',
+E                   'rs_nh_weekly',
+E                   'rs_nhbp_weekly',
+E                   'rs_leaders_member',
+E                   'rs_leaders_days',
+E               ],
+E               'rs_before_price': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'rs_rank',
+E                   'px_below_high_pct',
+E                   'rs_nhbp_age',
+E                   'rs_nh_bars_ago',
+E                   'rs_nh_count_20',
+E                   'rs_nh_red_bars_ago',
+E                   'pct_vs_sma200',
+E                   'rs_setup',
+E               ],
+E               'rs_leaders': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'rs_rank',
+E                   'rs_rating_pos',
+E                   'rs_setup',
+E                   'rs_tight',
+E                   'rs_flag',
+E                   'rs_near_buy',
+E                   'atr_ext_sma50',
+E                   'atr_ext_ema21',
+E                   'pct_vs_ema8',
+E                   'pct_vs_ema21',
+E                   'dist_52w_high_pct',
+E               ],
+E               'rs_new_highs': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'rs_rank',
+E                   'rs_nh_bars_ago',
+E                   'rs_nh_count_20',
+E                   'rs_nh_quiet',
+E                   'rs_nh_span',
+E                   'rs_nh_red_bars_ago',
+E                   'px_below_high_pct',
+E                   'pct_vs_sma200',
+E                   'rs_setup',
+E               ],
+E               'rs_top_rating': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'rs_rank',
+E                   'rs_rating_pos',
+E                   'rs_rating_pos_prev20',
+E                   'rs_rating_chg_20',
+E                   'rs_rating_prev20',
+E                   'rs_pos_1m',
+E                   'rs_pos_3m',
+E                   'rs_pos_6m',
+E                   'rs_pos_12m',
+E                   'rs_setup',
+E                   'rs_rating_session',
+E               ],
+E               'team': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'archive_calls_n',
+E                   'archive_traders_n',
+E                   'archive_last_call_date',
+E                   'archive_last_setup',
+E                   'archive_last_r20',
+E                   'archive_setup',
+E                   'archive_setup_edge_r',
+E                   'archive_setup_edge_20d',
+E                   'archive_setup_n',
+E               ],
+E               'technical': [
+E                   'ticker',
+E                   'rsi14',
+E                   'pct_vs_sma50',
+E                   'pct_vs_sma200',
+E                   'adr_pct',
+E                   'dist_52w_high_pct',
+E                   'vol_ratio',
+E                   'rvol_live',
+E                   'gap_pct',
+E                   'pct_vs_ema20',
+E                   'candle_type',
+E               ],
+E               'uct_ratings': [
+E                   'ticker',
+E                   'uct_composite',
+E                   'rs_rank',
+E                   'rs_return',
+E                   'accdis',
+E                   'eps_growth',
+E                   'op_margin',
+E                   'roe',
+E               ],
+E               'valuation': [
+E                   'ticker',
+E                   'company',
+E                   'market_cap',
+E                   'pe_fwd',
+E                   'peg',
+E                   'price',
+E                   'uct_composite',
+E               ],
+E               'volume_volatility': [
+E                   'ticker',
+E                   'company',
+E                   'price',
+E                   'chg_pct_1d',
+E                   'atr_pct',
+E                   'adr_pct',
+E                   'hv_20',
+E                   'hv_60',
+E                   'iv_rank',
+E                   'iv_percentile',
+E                   'vol_ratio',
+E                   'ad_net_25',
+E                   'pocket_pivots_20',
+E                   'days_since_pocket_pivot',
+E                   'corr_rel_last',
+E               ],
+E           }
+
+tests/test_screener_sortkeys_fixture_matches_server.py:41: AssertionError
+______________ test_every_filterable_and_viewed_column_has_a_def _______________
+
+    def test_every_filterable_and_viewed_column_has_a_def():
+        from api.services.screener import filters
+        keys = _column_def_keys()
+        want = {f["column"] for f in filters.FILTERS.values()}
+        for v in filters.VIEWS.values():
+            want |= set(v["columns"])
+        missing = sorted(want - keys)
+>       assert not missing, f"member-visible columns with no display def: {missing}"
+E       AssertionError: member-visible columns with no display def: ['eps_growth_next_q', 'guide_eps_vs_est', 'sales_beat_streak', 'sales_growth_next_q', 'sales_surprise_last']
+E       assert not ['eps_growth_next_q', 'guide_eps_vs_est', 'sales_beat_streak', 'sales_growth_next_q', 'sales_surprise_last']
+
+tests/test_screener_wave1_columndefs.py:28: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_scan_run.py:1347
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_scan_run.py:1347: SyntaxWarning: invalid escape sequence '\d'
+    which leaves the carriage return inside the match, so a trailing ``(\d+)$``
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_s6_cp2_migration.py::test_NON_VACUITY_the_sweep_finds_call_sites_at_all
+tests/test_s6_cp2_migration.py::test_CONTROL_the_sweep_survives_an_import_alias
+tests/test_s6_cp2_migration.py::test_every_call_site_is_in_a_module_this_migration_reasoned_about
+tests/test_sample_never_feeds_real_numbers.py::test_the_scan_sees_readers_at_all
+tests/test_sample_never_feeds_real_numbers.py::test_every_reader_of_a_note_table_is_guarded_or_exempt_with_a_reason
+tests/test_sample_never_feeds_real_numbers.py::test_no_ledger_entry_is_stale
+tests/test_sample_never_feeds_real_numbers.py::test_no_reader_restates_the_marker_as_its_own_literal
+tests/test_sample_never_feeds_real_numbers.py::test_no_reader_restates_the_marker_as_its_own_literal
+tests/test_scan_evaluator_off_request_path.py::test_no_route_handler_can_reach_the_evaluator__DERIVED_FROM_router_routes
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_scan_period.py::test_snaps_holiday_start_date_back_to_a_trading_day
+tests/test_scan_period.py::test_snaps_holiday_start_date_back_to_a_trading_day
+tests/test_scan_period_presets.py::test_a_restored_copy_never_replaces_an_answer_already_held
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4986: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_scan_period.py::test_snaps_holiday_start_date_back_to_a_trading_day
+tests/test_scan_period.py::test_snaps_holiday_start_date_back_to_a_trading_day
+tests/test_scan_period_presets.py::test_a_restored_copy_never_replaces_an_answer_already_held
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4989: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_schwab_partner_fixes.py::test_snapshot_now_is_admin_only_not_merely_logged_in
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_screener_backtest_auth.py::test_a_PAID_member_still_gets_200_on_EVERY_route
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [2] tests/test_scalar_population_rail.py:428: set SCALAR_POPULATION_ARTIFACT=<path to a screener.db> to measure a real snapshot (the suite's own DB is a sandbox)
+SKIPPED [1] tests/test_screener_auth_surface.py:71: SCREEN_BACKTEST_ENABLED is off — the router is not mounted, so there is no served route to check (this is the flag working, not a gap)
+SKIPPED [1] tests/test_screener_integration.py:15: local bars reader unavailable: no such table: ohlcv
+FAILED tests/test_scan_gainers.py::test_ranks_by_change_and_keeps_top_5pct - AssertionError: assert 'computing' == 'ok'
+  
+  - ok
+  + computing
+FAILED tests/test_scan_gainers.py::test_maps_class_share_symbology - AssertionError: assert [] == ['BRK-B']
+  
+  Right contains one more item: 'BRK-B'
+  
+  Full diff:
+  + []
+  - [
+  -     'BRK-B',
+  - ]
+FAILED tests/test_scan_ipo.py::test_ipo_scan_skips_names_not_in_snapshot - AssertionError: assert [] == ['CBRS']
+  
+  Right contains one more item: 'CBRS'
+  
+  Full diff:
+  + []
+  - [
+  -     'CBRS',
+  - ]
+FAILED tests/test_scan_ipo.py::test_ipo_scan_excludes_etfs - AssertionError: assert [] == ['CBRS']
+  
+  Right contains one more item: 'CBRS'
+  
+  Full diff:
+  + []
+  - [
+  -     'CBRS',
+  - ]
+FAILED tests/test_scan_ipo.py::test_ipo_scan_returns_recent_ipos_newest_first - AssertionError: assert 'computing' == 'ok'
+  
+  - ok
+  + computing
+FAILED tests/test_scan_script_lane.py::test_the_door_refuses_by_gate[doc1-cadence] - Failed: DID NOT RAISE <class 'api.services.scan_definition.ScanRefused'>
+FAILED tests/test_screener_sortkeys_fixture_matches_server.py::test_captured_views_match_the_server - AssertionError: assert {'bases': ['t...'price'], ...} == {'bases': ['t...'price'], ...}
+  
+  Omitting 24 identical items, use -vv to show
+  Differing items:
+  {'beats_insiders_funds': ['ticker', 'company', 'price', 'chg_pct_1d', 'next_earnings_date', 'eps_surprise_last', ...]} != {'beats_insiders_funds': ['ticker', 'company', 'price', 'chg_pct_1d', 'next_earnings_date', 'eps_surprise_last', ...]}
+  
+  Full diff:
+    {
+        'bases': [
+            'ticker',
+            'company',
+            'base_render',
+            'base_shape',
+            'base_relation_count',
+            'price',
+            'chg_pct_1d',
+            'candle_score',
+            'pct_vs_sma50',
+            'dist_52w_high_pct',
+            'vol_ratio',
+        ],
+        'beats_insiders_funds': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'next_earnings_date',
+            'eps_surprise_last',
+            'eps_beat_streak',
+  -         'sales_surprise_last',
+  -         'sales_beat_streak',
+  -         'eps_growth_next_q',
+  -         'sales_growth_next_q',
+  -         'guide_eps_vs_est',
+            'last_report_move_pct',
+            'post_earn_drift_5d',
+            'insider_buys_30d',
+            'insider_buy_value_30d',
+            'fund_net_adds',
+        ],
+        'candles': [
+            'ticker',
+            'company',
+            'candle_type',
+            'candle_trend',
+            'bar_character',
+            'candle_recent',
+            'candle_recent_bars_ago',
+            'candle_weekly',
+            'candle_monthly',
+            'body_pct',
+            'upper_wick_pct',
+            'lower_wick_pct',
+            'close_position',
+            'inside_bar_run',
+            'nr7',
+            'vol_ratio',
+            'chg_pct_1d',
+        ],
+        'charts': [
+            'ticker',
+            'company',
+            'chg_pct_1d',
+            'price',
+        ],
+        'context': [
+            'ticker',
+            'company',
+            'security_type',
+            'theme',
+            'group_rank',
+            'group_rank_of',
+            'group_rank_chg_4w',
+            'in_uct20',
+            'index_sp500',
+            'index_ndx',
+            'index_r2k',
+            'is_etf',
+            'is_leveraged',
+            'stage2',
+            'stage4',
+            'hvc_52w',
+        ],
+        'events': [
+            'ticker',
+            'company',
+            'next_earnings_date',
+            'days_to_earnings',
+            'earnings_session',
+            'implied_move_pct',
+            'last_report_move_pct',
+            'post_earn_drift_5d',
+            'next_ex_div_date',
+            'days_to_ex_div',
+            'days_to_lockup',
+            'earnings_setup_grade',
+            'analyst_consensus',
+            'pt_upside_pct',
+            'upgrades_30d',
+            'downgrades_30d',
+            'eps_rev_up_30d',
+            'eps_rev_down_30d',
+            'eps_rev_net_30d',
+        ],
+        'factors_capture': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'beta',
+            'factor_mkt',
+            'factor_size',
+            'factor_growth',
+            'factor_mom',
+            'factor_r2',
+            'up_capture_1y',
+            'down_capture_1y',
+        ],
+        'financial': [
+            'ticker',
+            'eps_growth',
+            'rev_growth',
+            'op_margin',
+            'roe',
+            'rs_return',
+            'accdis',
+        ],
+        'flow': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'dp_notional_1d',
+            'dp_prints_1d',
+            'dp_notional_5d',
+            'dp_level_dist_pct',
+            'opt_net_premium_1d',
+            'opt_bull_pct_1d',
+            'opt_net_premium_5d',
+        ],
+        'fundamental_trends': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'rev_growth',
+            'rev_accel_q',
+            'eps_growth',
+            'eps_streak_25',
+            'eps_growth_min_2q',
+            'eps_growth_min_3q',
+            'eps_growth_min_4q',
+            'net_margin_chg_1y',
+            'gross_margin_chg_1y',
+            'shares_chg_1y',
+        ],
+        'momentum': [
+            'ticker',
+            'company',
+            'candle_score',
+            'pct_vs_ema20',
+            'close_cv_pct',
+            'avg_body_pct_5',
+            'pole_pct',
+            'adr_pct',
+            'vol_nweek_low',
+            'vol_updown_ratio',
+            'rs_line_trend',
+            'rs_rating_ibd',
+            'rs_new_high',
+            'rs_nh_before_price',
+            'chg_pct_1d',
+        ],
+        'overview': [
+            'ticker',
+            'company',
+            'sector',
+            'market_cap',
+            'price',
+            'chg_pct_1d',
+            'vol_ratio',
+            'rs_rank',
+            'base_render',
+        ],
+        'ownership': [
+            'ticker',
+            'company',
+            'shares_outstanding',
+            'float_shares',
+            'float_pct',
+            'inst_pct',
+            'inst_trans_pct',
+            'insider_own_pct',
+            'insider_trans_pct',
+            'short_float_pct',
+            'short_ratio',
+            'short_interest_chg_pct',
+            'optionable',
+            'shortable',
+        ],
+        'patterns': [
+            'ticker',
+            'company',
+            'pattern_engine_ids',
+            'pattern_engine_conf',
+            'pattern_engine_dir',
+            'pattern_expectancy_r',
+            'pattern_entry_dist_pct',
+            'pattern_stop_dist_pct',
+            'pattern_engine_vcp',
+            'pattern_engine_flat_base',
+            'candle_score',
+        ],
+        'performance': [
+            'ticker',
+            'company',
+            'chg_pct_1d',
+            'chg_pct_1w',
+            'chg_pct_1m',
+            'chg_pct_3m',
+            'chg_pct_6m',
+            'chg_pct_1y',
+            'chg_pct_ytd',
+            'dist_52w_high_pct',
+            'dist_ath_pct',
+            'seas_month_avg',
+            'seas_month_up_pct',
+            'seas_month_years',
+        ],
+        'relative_strength': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'rs_rank',
+            'rs_rating_1m',
+            'rs_rating_3m',
+            'rs_rating_6m',
+            'rs_rating_9m',
+            'rs_rating_12m',
+            'rs_rating_chg_20',
+            'rs_new_high',
+            'rs_nh_before_price',
+            'rs_nh_red_day',
+            'rs_nh_bars_ago',
+            'green_on_red_20',
+            'rs_line_above_ma',
+            'rs_cross_up_bars_ago',
+            'mansfield',
+            'mansfield_cross_bars_ago',
+            'rs_rating_ibd',
+            'rs_rating_chg_5',
+            'rs_benchmark_agree',
+            'rrg_quadrant',
+            'clenow_score',
+            'vars_state',
+            'rs_exit_last',
+            'rs_exit_bars_ago',
+            'rs_quicksand_bars_ago',
+            'rs_quick_break_bars_ago',
+            'rs_dead_break_bars_ago',
+            'rs_rating_pos',
+            'rs_rating_pos_prev20',
+            'rs_pos_1m',
+            'rs_pos_3m',
+            'rs_pos_6m',
+            'rs_pos_12m',
+            'rs_rating_session',
+            'rs_rating_pos_n',
+            'rs_rating_score',
+            'rs_rating_prev20',
+            'rs_nh_count_20',
+            'rs_nh_quiet',
+            'rs_nh_red_bars_ago',
+            'rs_nhbp_age',
+            'rs_nh_span',
+            'px_below_high_pct',
+            'rs_setup',
+            'rs_tight',
+            'rs_flag',
+            'rs_near_buy',
+            'atr_ext_ema21',
+            'pct_vs_ema8',
+            'pct_vs_ema21',
+            'rs_nh_weekly',
+            'rs_nhbp_weekly',
+            'rs_leaders_member',
+            'rs_leaders_days',
+        ],
+        'rs_before_price': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'rs_rank',
+            'px_below_high_pct',
+            'rs_nhbp_age',
+            'rs_nh_bars_ago',
+            'rs_nh_count_20',
+            'rs_nh_red_bars_ago',
+            'pct_vs_sma200',
+            'rs_setup',
+        ],
+        'rs_leaders': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'rs_rank',
+            'rs_rating_pos',
+            'rs_setup',
+            'rs_tight',
+            'rs_flag',
+            'rs_near_buy',
+            'atr_ext_sma50',
+            'atr_ext_ema21',
+            'pct_vs_ema8',
+            'pct_vs_ema21',
+            'dist_52w_high_pct',
+        ],
+        'rs_new_highs': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'rs_rank',
+            'rs_nh_bars_ago',
+            'rs_nh_count_20',
+            'rs_nh_quiet',
+            'rs_nh_span',
+            'rs_nh_red_bars_ago',
+            'px_below_high_pct',
+            'pct_vs_sma200',
+            'rs_setup',
+        ],
+        'rs_top_rating': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'rs_rank',
+            'rs_rating_pos',
+            'rs_rating_pos_prev20',
+            'rs_rating_chg_20',
+            'rs_rating_prev20',
+            'rs_pos_1m',
+            'rs_pos_3m',
+            'rs_pos_6m',
+            'rs_pos_12m',
+            'rs_setup',
+            'rs_rating_session',
+        ],
+        'team': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'archive_calls_n',
+            'archive_traders_n',
+            'archive_last_call_date',
+            'archive_last_setup',
+            'archive_last_r20',
+            'archive_setup',
+            'archive_setup_edge_r',
+            'archive_setup_edge_20d',
+            'archive_setup_n',
+        ],
+        'technical': [
+            'ticker',
+            'rsi14',
+            'pct_vs_sma50',
+            'pct_vs_sma200',
+            'adr_pct',
+            'dist_52w_high_pct',
+            'vol_ratio',
+            'rvol_live',
+            'gap_pct',
+            'pct_vs_ema20',
+            'candle_type',
+        ],
+        'uct_ratings': [
+            'ticker',
+            'uct_composite',
+            'rs_rank',
+            'rs_return',
+            'accdis',
+            'eps_growth',
+            'op_margin',
+            'roe',
+        ],
+        'valuation': [
+            'ticker',
+            'company',
+            'market_cap',
+            'pe_fwd',
+            'peg',
+            'price',
+            'uct_composite',
+        ],
+        'volume_volatility': [
+            'ticker',
+            'company',
+            'price',
+            'chg_pct_1d',
+            'atr_pct',
+            'adr_pct',
+            'hv_20',
+            'hv_60',
+            'iv_rank',
+            'iv_percentile',
+            'vol_ratio',
+            'ad_net_25',
+            'pocket_pivots_20',
+            'days_since_pocket_pivot',
+            'corr_rel_last',
+        ],
+    }
+FAILED tests/test_screener_wave1_columndefs.py::test_every_filterable_and_viewed_column_has_a_def - AssertionError: member-visible columns with no display def: ['eps_growth_next_q', 'guide_eps_vs_est', 'sales_beat_streak', 'sales_growth_next_q', 'sales_surprise_last']
+assert not ['eps_growth_next_q', 'guide_eps_vs_est', 'sales_beat_streak', 'sales_growth_next_q', 'sales_surprise_last']
+8 failed, 4020 passed, 4 skipped, 20 warnings in 761.62s (0:12:41)

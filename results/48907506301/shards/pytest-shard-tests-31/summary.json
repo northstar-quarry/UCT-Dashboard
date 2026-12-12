@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 4452,
+  "passed": 4435,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 13,
+  "wall_s": 695.5,
+  "failed_files": [
+    "tests/test_widget_sample_book.py",
+    "tests/test_wisdom_archive_members.py",
+    "tests/test_worker_bars_history_auth.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 4435 passed, 13 skipped, 23 warnings in 695.50s (0:11:35)",
+  "ok": true
+}

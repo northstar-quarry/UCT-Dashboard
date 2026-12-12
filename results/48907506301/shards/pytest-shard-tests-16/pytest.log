@@ -1,0 +1,98 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 15%]
+.........ssssssssssssssssssssss......................................... [ 21%]
+..........................................s............................. [ 26%]
+........................................................................ [ 31%]
+........................................................................ [ 37%]
+...............................................................ss....... [ 42%]
+........................sss..ssssssss................................... [ 47%]
+..................................................................F..... [ 52%]
+........................................................................ [ 58%]
+........................................................................ [ 63%]
+........................................................................ [ 68%]
+........................................................................ [ 74%]
+........................................................................ [ 79%]
+........................................................................ [ 84%]
+........................................................................ [ 89%]
+........................................................................ [ 95%]
+.................................................................        [100%]
+=================================== FAILURES ===================================
+______ test_every_notebook_route_on_the_real_app_is_classified_and_agrees ______
+
+real_app = <fastapi.applications.FastAPI object at 0x75d27f4d40b0>
+doc_tables = ({('DELETE', '/api/j2/capture/connections/{token_id}'): {'auth': 'session', 'flag': 'no', 'own': "member-scoped; anoth...er), not Notebook notes', ('GET', '/api/coaching-notes'): 'intelligence router coaching notes, not the Notebook', ...})
+
+    def test_every_notebook_route_on_the_real_app_is_classified_and_agrees(real_app, doc_tables):
+        table, excluded = doc_tables
+        problems = census_problems(candidates(real_app), table, excluded)
+>       assert not problems, "the Notebook route census disagrees with the app:\n  " + "\n  ".join(problems)
+E       AssertionError: the Notebook route census disagrees with the app:
+E           UNCLASSIFIED Notebook route: POST /api/j2/personal/series/{name}/points (api.routers.notebook_personal_api.push_series_points)
+E           UNCLASSIFIED Notebook route: POST /api/j2/widget-definitions/board (api.routers.notebook_widget_definitions.run_board)
+E           UNCLASSIFIED Notebook route: POST /api/j2/widget-definitions/ask (api.routers.notebook_widget_definitions.ask_widget)
+E       assert not ['UNCLASSIFIED Notebook route: POST /api/j2/personal/series/{name}/points (api.routers.notebook_personal_api.push_seri...UNCLASSIFIED Notebook route: POST /api/j2/widget-definitions/ask (api.routers.notebook_widget_definitions.ask_widget)']
+
+tests/test_notebook_route_security_census.py:255: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_notebook_journal_styles_router.py::test_every_route_resolves_to_this_router_in_the_real_app
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_notebook_plan_grading.py::test_the_table_is_not_a_named_saved_object_so_needs_no_address
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_notebook_p5_walk.py:28: tools/notebook_p5_walk.py loads playwright when imported (through the walk modules it imports); CI installs no browser stack
+SKIPPED [1] tests/test_notebook_nvda_pass.py:34: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:41: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:50: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:64: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:81: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:95: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:109: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:119: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:198: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:214: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:232: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:272: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:282: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:293: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:305: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:317: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:357: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:370: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:385: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:398: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:432: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_nvda_pass.py:439: the driver binds user32 at import
+SKIPPED [1] tests/test_notebook_perf_harness.py:563: the SIGBREAK re-raise is Windows-only
+SKIPPED [1] tests/test_notebook_proof_walk.py:179: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:197: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:661: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:680: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:718: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:774: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:806: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:831: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:1030: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:1048: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:1116: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:1170: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [1] tests/test_notebook_proof_walk.py:1209: a real headless Chromium; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+FAILED tests/test_notebook_route_security_census.py::test_every_notebook_route_on_the_real_app_is_classified_and_agrees - AssertionError: the Notebook route census disagrees with the app:
+    UNCLASSIFIED Notebook route: POST /api/j2/personal/series/{name}/points (api.routers.notebook_personal_api.push_series_points)
+    UNCLASSIFIED Notebook route: POST /api/j2/widget-definitions/board (api.routers.notebook_widget_definitions.run_board)
+    UNCLASSIFIED Notebook route: POST /api/j2/widget-definitions/ask (api.routers.notebook_widget_definitions.ask_widget)
+assert not ['UNCLASSIFIED Notebook route: POST /api/j2/personal/series/{name}/points (api.routers.notebook_personal_api.push_seri...UNCLASSIFIED Notebook route: POST /api/j2/widget-definitions/ask (api.routers.notebook_widget_definitions.ask_widget)']
+1 failed, 1324 passed, 37 skipped, 3 warnings in 583.22s (0:09:43)

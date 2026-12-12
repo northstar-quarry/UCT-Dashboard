@@ -1,0 +1,130 @@
+api.services.bars_sqlite_test | test_bump_db_epoch_propagates_across_threads | KeyError: 't2_after'
+api.services.bars_sqlite_test | test_put_bars_triggers_recovery_on_malformed | AttributeError: '_PoisonedConn' object has no attribute 'in_transaction'
+api.services.bars_sqlite_test | test_put_bars_retries_on_locked_then_succeeds | AttributeError: '_FlakyConn' object has no attribute 'in_transaction'
+api.services.journal_two.test_books_audit | test_consistent_book_passes_every_check | AssertionError: failed checks: ['distribution_gross', 'day_detail_parity']: [{'name': 'equity_realized', 'pass': True, 'expected': 994.0, 'actual': 994.0, 'delta': 0.0, 'note': 'analytics-included trades n=3 (net of fees)'}, {'name': 'distribution_gross', 'pass': False, 'expected': 1000.0, 'actual': 994.0, 'delta': -6.0, 'note': 'long+short totals are GROSS by design'}, {'name': 'r_sources_closure', 'pass': True, 'expected': 3.0, 'actual': 3.0, 'delta': 0.0, 'note': 'every included trade has exactly one R source'}, {'name': 'options_headline', 'pass': True, 'expected': 150.0, 'actual': 150.0, 'delta': 0.0, 'note': 'closed strategies n=1 (pnl stored net)'}, {'name': 'calendar_closure', 'pass': True, 'expected': 1144.0, 'actual': 1144.0, 'delta': 0.0, 'note': 'calendar(net, incl. options) vs included-net + options (excluded trades absent from both lenses, n=1)'}, {'name': 'day_detail_parity', 'pass': False, 'expected': '4 days', 'actual': '3 match', 'delta': None, 'note': 'day cell == day page (net, incl. options)', 'mismatches': [{'date': '2026-03-10', 'expected': 1998.0, 'actual': 0}]}, {'name': 'tax_price_parity', 'pass': True, 'expected': '4 lines', 'actual': '4 match', 'delta': None, 'note': 'stored gross pnl == price*shares gain (the storage probe)', 'mismatches': []}]
+api.services.journal_two.test_books_audit | test_weekly_sweep_reports_failures_and_posts | AssertionError: assert 2 == 1
+api.services.journal_two.test_public_profile | test_payload_shape_and_privacy | assert 98.0 == 100.0
+tests.econ.test_fred_retired | test_no_production_code_calls_the_fred_api | AssertionError: ['api/services/econ_release_schedule.py', 'api/services/econ/fred.py']
+tests.test_a8_taxonomy | test_no_new_cashtag_grammar_and_the_baseline_only_shrinks | AssertionError: api/services/indicator_demand.py:483 introduces a cashtag grammar '\\$[A-Za-z]{1,6}\\b' - read a8_taxonomy.CASHTAG_RE
+tests.test_account_deletion_manifest | test_the_manifest_names_exactly_the_tables_the_purge_deletes | AssertionError: the manifest and the purge disagree -- regenerate with `python tools/account_deletion_manifest.py --write`:
+tests.test_account_deletion_manifest | test_the_generated_block_in_the_doc_is_current | AssertionError: docs/account-deletion-manifest.md is stale -- run `python tools/account_deletion_manifest.py --write`
+tests.test_account_deletion_tombstone_first | test_the_endpoint_records_the_tombstone_before_its_first_delete[by-id] | KeyError: 'email'
+tests.test_account_deletion_tombstone_first | test_the_endpoint_records_the_tombstone_before_its_first_delete[by-email] | KeyError: 'email'
+tests.test_account_deletion_tombstone_first | test_a_purge_that_fails_after_the_tombstone_still_deletes_the_account | KeyError: 'email'
+tests.test_address_space | test_every_owned_named_table_is_an_address_kind_or_exempt_with_a_reason | AssertionError: owned + named tables with no address and no exemption: ['definition_version_labels'] -- give each an address kind in KINDS, or an EXEMPT line with its reason
+tests.test_ai_doors_census | test_every_module_that_calls_a_model_is_described_in_the_door_table | AssertionError: these modules call a model API and api/services/ai_doors.py does not say what reaches them or what bounds their spend:
+tests.test_alert_destination | test_the_importers_of_this_module_are_EXACTLY_the_converted_roster | AssertionError: step 3's consumer roster has moved.
+tests.test_alert_erasure | test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason | AssertionError: member-keyed tables an account deletion neither purges nor names: add each to the purge (account_purge._DIRECT_USER_TABLES for auth.db, a store's erasure module otherwise) or to KNOWN_UNPURGED with the reason:
+tests.test_alert_taxonomy_price_level_projection | test_flow_worker_does_not_reach_d3_price_level_wiring | AssertionError: flow-worker's import closure now reaches: ['api/services/bar_stream.py']
+tests.test_annual_field_merge | test_blank_sales_backfilled_when_fmp_is_thin | TypeError: test_blank_sales_backfilled_when_fmp_is_thin.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+tests.test_annual_field_merge | test_blank_cell_gate_consults_yfinance_even_when_fmp_covers | TypeError: test_blank_cell_gate_consults_yfinance_even_when_fmp_covers.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+tests.test_annual_field_merge | test_fmp_value_not_overwritten_by_yfinance | TypeError: test_fmp_value_not_overwritten_by_yfinance.<locals>.<lambda>() takes 3 positional arguments but 4 were given
+tests.test_audit_sandbox_env | test_NO_variable_points_at_the_shared_data_root | SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+tests.test_audit_sandbox_env | test_the_BARE_ROOT_pins_are_redirected_too | SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+tests.test_audit_sandbox_env | test_it_REDIRECTS_EVERY_pin_the_census_derives | SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+tests.test_audit_sandbox_env | test_the_quiet_flags_blank_a_webhook_rather_than_removing_it | SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+tests.test_auth_surface_reads | test_every_route_of_the_named_routers_declares_its_audience | AssertionError: route(s) with no declared audience (add a guard dependency, or record the read in the baseline with a reason):
+tests.test_boot_pace | test_f1_in_the_window_the_preload_submits_one_name_at_a_time | assert (0 == 4)
+tests.test_boot_pace | test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot | RuntimeError: cannot schedule new futures after shutdown
+tests.test_boot_pace | test_outside_the_window_the_preload_submits_everything_at_once | RuntimeError: cannot schedule new futures after shutdown
+tests.test_boot_pace | test_f1_the_preload_waits_its_turn_behind_another_boot_warmer | AssertionError: assert [] == ['x']
+tests.test_breadth_industries | test_status_endpoint | assert 2 == 1
+tests.test_breadth_path_live | test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit | AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+tests.test_breadth_path_live | test_the_tap_attributes_paths_by_the_targets_own_membership_rule | AssertionError: assert set() == {'nyse', 'us'}
+tests.test_breadth_path_live | test_runs_that_record_different_paths_are_never_kept | KeyError: ('us', '2026-10-01')
+tests.test_breadth_pipeline_current | test_snapshot_records_the_vendor_data_time_beside_unchanged_rows | AssertionError: assert {'day_close',...rade_ns', ...} == {'day_close',...rade_ns', ...}
+tests.test_breadth_preserialised | test_the_render_arguments_are_the_ones_starlette_actually_uses | AssertionError: starlette no longer renders with ensure_ascii=False: def _render(self, content: Any) -> bytes:
+tests.test_breadth_preserialised | test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs | AssertionError: the control route did not run the encoder either — this probe cannot see a call, so its zero above means nothing
+tests.test_cadence_heartbeat | test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop | AssertionError: assert 0 == 1
+tests.test_calendar_week_contract | test_every_reader_outside_the_owner_calls_the_shared_assertion | AssertionError: week-contract readers with no week_days() assertion: ['api.services.calendar_cross_check._load_payload']
+tests.test_calendar_week_signature | test_default_card_pixels_pinned | AssertionError: assert 'f2d17dcbce54...c988da05d428f' == '12159f3c54cc...e2b1a41900fc9'
+tests.test_catalogue_response_cache | test_the_breadth_bytes_are_exactly_what_returning_the_dict_sent | assert b'{"symbols":..."aliases":{}}' == b'{"symbols":...":"UCT:A50"}}'
+tests.test_chart_edge_worker_interop | test_the_WORKER_test_suite_passes | AssertionError: TAP version 13
+tests.test_chart_edge_worker_interop | test_a_PYTHON_minted_token_is_VALID_in_the_WORKER | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_the_NEGATIVE_CONTROL_a_wrong_secret_is_INVALID_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_an_EXPIRED_python_token_reads_EXPIRED_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_a_MISSING_token_reads_MISSING_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_a_TAMPERED_python_token_reads_INVALID_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_the_two_implementations_agree_on_the_WHOLE_MATRIX | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_a_PYTHON_minted_SERVICE_token_is_VALID_in_the_WORKER | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_the_ENTITLEMENTS_DO_NOT_CROSS_in_the_worker_either | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_the_NEGATIVE_CONTROL_for_service_tokens | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_an_EXPIRED_service_token_reads_EXPIRED_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_a_TAMPERED_service_token_reads_INVALID_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_health_severity_vocabulary | test_the_swept_population_is_PINNED_not_floored | AssertionError: 29 literal-severity chart_health_alerts.emit() sites under api/, pinned at 28.
+tests.test_chart_iq_router | test_engine_carries_no_lab_paths | AssertionError: TSDR
+tests.test_ci_agent_docs_paths | test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path | AssertionError: docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only change to one never runs Agent CI). Add each to BOTH lists:
+tests.test_contract_stamp | test_GEN_every_commit_and_rollback_of_the_store_names_its_connection | AssertionError: commits that touch series_meta/store_meta outside a store writer: ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'bars_vendor_check._swap', 'junction_repair.apply_series', 'junction_repair.undo']
+tests.test_cross_module_imports_resolve | test_no_module_imports_a_name_its_target_does_not_define | AssertionError: these modules import names that do not exist in the module they name — each one is a feature that will silently do nothing, or a route that will 500:
+tests.test_d3_realtime_topology_rail | test_there_is_no_FOURTH_vendor_socket_anywhere_under_api | AssertionError: a websocket URL appears in a module the D3 topology does not name: {'api/services/coingecko.py': ['wss://stream.coingecko.com/v1']}. Add it to TOPOLOGY with what it carries, or remove it.
+tests.test_daily_basis_rewrite | test_the_regular_session_refuses | AssertionError: assert ('refused' in {'failed': 0, 'refused': [], 'written': ['SPN:D:87:1797038121826']} and 'in-session' in [])
+tests.test_e2e_sandbox_guard | test_build_environment_produces_a_usable_env_for_a_real_sandbox_root | SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+tests.test_earnings_window_single_walk | test_both_consumers_agree_across_the_window | AssertionError: the two consumers disagree about when a symbol reports -- the unification changed behaviour and must revert to scope-only
+tests.test_feature_status | test_the_server_vouches_for_OFF_explicitly[JOURNAL_WORKSPACE_ENABLED] | AssertionError: JOURNAL_WORKSPACE_ENABLED: off reads None, not an explicit False
+tests.test_feature_status | test_flipping_a_flag_changes_the_strip_with_no_content_edit[JOURNAL_WORKSPACE_ENABLED] | AssertionError: JOURNAL_WORKSPACE_ENABLED is listed while OFF — a dark surface was announced
+tests.test_ffseed_parallel | test_parallel_packs_are_byte_identical_to_the_serial_build | AssertionError: assert 1170.5 <= 512
+tests.test_fixture_bar_rows_guard | test_no_fixture_holds_a_vendor_bar_dump | AssertionError: tests/fixtures/house/starter_real_bars.json: 1300 bar rows (> 500). Vendor bars are read from a local path, never committed
+tests.test_flat_top_golden | test_every_existing_drawing_is_byte_for_byte_unchanged | AssertionError: 15 scans moved: ['12:262', '12:268', '12:280', '14:274', '15:268', '17:280', '17:286', '18:286', '19:298', '1:286']
+tests.test_flat_top_golden | test_control_the_comparison_sees_the_stamp_when_it_is_kept | AssertionError: assert 17 <= 3
+tests.test_flow_alert_receipt | test_the_page_is_registered_AHEAD_of_the_spa_catch_all | AssertionError: the SPA catch-all moved; re-derive this rail
+tests.test_flow_read_gate_manifest | test_every_read_path_test_file_is_classified | AssertionError: these test files reach a flow read-path module and NOTHING RUNS THEM:
+tests.test_fmp_guard_census | test_real_repo_has_zero_unquarantined_violations | AssertionError: unquarantined URL-literal hits: [UrlLiteralHit(path='api/services/member_series.py', line=622, col=37, snippet='raise MemberSeriesError(400, "Name the vendor\'s web address the key is for, for example "')]
+tests.test_gitattributes_eol | test_every_derived_path_is_declared_text_unset | AssertionError: these blobs are stored with CR and nothing protects them:
+tests.test_gitattributes_eol | test_the_declared_list_is_still_the_derived_list | AssertionError: newly qualifying, undeclared: ['app/src/agent/agentTerminalDataWave14.test.js']
+tests.test_history_rev_content_base | test_a_merged_history_change_takes_the_shipped_number_when_it_rises | AttributeError: 'bool' object has no attribute 'values'
+tests.test_hub_sandbox_model_keys | test_c_classification_equals_the_derived_read_set | AssertionError: *_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: {'COINGECKO_API_KEY': ['api/routers/admin_api_health.py:33', 'api/services/coingecko.py:62']} -- add it to MODEL_PROVIDER_KEYS (blanked) or NON_MODEL_KEYS
+tests.test_learned_record | test_no_catalogue_name_is_one_the_door_already_knows | assert 127 >= 129
+tests.test_learned_record | test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only | AssertionError: assert [] == ['wave_trend_oscillator']
+tests.test_learned_record | test_the_report_in_plain_words_says_what_the_report_says | AssertionError:   Wave Trend Oscillator: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection
+tests.test_licensed_fallbacks_pass1.TestAnnualActualsChain | test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left | TypeError: TestAnnualActualsChain.test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left.<locals>.<lambda>() takes from 2 to 3 positional arguments but 4 were given
+tests.test_licensed_fallbacks_pass1.TestAnnualActualsChain | test_yahoo_still_tops_up_what_edgar_left | TypeError: TestAnnualActualsChain.test_yahoo_still_tops_up_what_edgar_left.<locals>.<lambda>() takes from 2 to 3 positional arguments but 4 were given
+tests.test_market_indicators_edge_routing | test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker | ValueError: substring not found
+tests.test_massive_snapshot_last_trade_time | test_every_pre_existing_key_is_unchanged | AssertionError: assert {'day_high': ...e': 10.5, ...} == {'day_high': ...e': 10.5, ...}
+tests.test_measurement_window | test_the_promotion_workflow_has_no_window_catch_up_cron | assert "cron: '17 * * * *'" in '# promotion-gate: no — a timer that only re-dispatches `promote to production` (a PENDING SHA, or a catch-up); it gat...n          else\n            echo "nothing pending; catch-up: $REASON" | tee -a "$GITHUB_STEP_SUMMARY"\n          fi\n'
+tests.test_member_keys | test_no_module_but_the_store_reads_the_keys_table | AssertionError: assert {'api/service...e_erasure.py'} == {'api/service...e_erasure.py'}
+tests.test_no_cr_in_tracked_text_blobs | test_no_tracked_text_file_is_staged_with_cr_line_endings | AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+tests.test_notebook_route_security_census | test_every_notebook_route_on_the_real_app_is_classified_and_agrees | AssertionError: the Notebook route census disagrees with the app:
+tests.test_ocr_build_isolation.TestStartupSemanticsAreNotForked | test_the_image_runs_the_shared_web_start_command | AssertionError: the image's CMD is not the web branch of the shared start command:
+tests.test_p3s_truth_repair | test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates[unsupported-payload2] | assert (False is True)
+tests.test_pattern_scan_depth_and_sym | test_the_pullback_detector_declares_its_history_and_nothing_else_does | AssertionError: {'death_cross', 'golden_cross', 'pullback_to_200sma', 'pullback_to_50sma', 'uct_flag_htf', 'uct_flat_top_breakout', ...}
+tests.test_pattern_scan_depth_and_sym | test_undeclared_detectors_receive_byte_identical_bars_and_context | AssertionError: [('DEPTHX', 'D', 270)]
+tests.test_rate_limit_policy | test_vi_every_route_of_the_REAL_app_is_declared_or_exempt | AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+tests.test_rate_limit_policy | test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME | AssertionError: unclassified=['/api/overnight-bars/{ticker}', '/api/zz-brand-new-family/{x}'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy | AssertionError: unclassified=['/api/overnight-bars/{ticker}'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt | AssertionError: unclassified=['/api/overnight-bars/{ticker}'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one | assert False is True
+tests.test_rollout_telemetry | test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words | AssertionError: assert ('none' == 'unsupported'
+tests.test_runtime_server_stage | test_T12_A_the_ledger_row_is_the_code_vocabulary_both_ways | AssertionError: assert ('armed' == 'dark'
+tests.test_scan_gainers | test_ranks_by_change_and_keeps_top_5pct | AssertionError: assert 'computing' == 'ok'
+tests.test_scan_gainers | test_maps_class_share_symbology | AssertionError: assert [] == ['BRK-B']
+tests.test_scan_ipo | test_ipo_scan_skips_names_not_in_snapshot | AssertionError: assert [] == ['CBRS']
+tests.test_scan_ipo | test_ipo_scan_excludes_etfs | AssertionError: assert [] == ['CBRS']
+tests.test_scan_ipo | test_ipo_scan_returns_recent_ipos_newest_first | AssertionError: assert 'computing' == 'ok'
+tests.test_scan_script_lane | test_the_door_refuses_by_gate[doc1-cadence] | Failed: DID NOT RAISE <class 'api.services.scan_definition.ScanRefused'>
+tests.test_screener_sortkeys_fixture_matches_server | test_captured_views_match_the_server | AssertionError: assert {'bases': ['t...'price'], ...} == {'bases': ['t...'price'], ...}
+tests.test_screener_wave1_columndefs | test_every_filterable_and_viewed_column_has_a_def | AssertionError: member-visible columns with no display def: ['eps_growth_next_q', 'guide_eps_vs_est', 'sales_beat_streak', 'sales_growth_next_q', 'sales_surprise_last']
+tests.test_serve_epoch | test_the_pinned_digest_is_the_serve_code | AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 1000000 and SOURCE_SHA = '586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8'.
+tests.test_serve_epoch | test_repair_and_counter_code_does_not_move_it | AssertionError: assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+tests.test_serve_label_budget | test_every_serve_label_is_declared | AssertionError: undeclared / unresolvable _mark_serve label(s) — declare them in api/services/serve_labels.py with a class, or reuse an existing label:
+tests.test_serve_label_budget | test_server_timing_literals_are_declared | AssertionError: assert ['history-unvouched'] == []
+tests.test_shared_data_root_guard | test_the_literals_no_env_var_can_move_are_named_not_forgotten | AssertionError: the unpinnable derivation stopped discriminating — dropping SCREENER_DB_PATH did not leave /data/screener.db exposed on its own
+tests.test_skill_whitelist | test_the_committed_whitelist_is_exactly_what_the_route_table_generates | AssertionError: whitelist drifted from the route table - regenerate (see module docstring)
+tests.test_statements_fmp_first.TestFiscalLabelsDoNotDependOnTheSource | test_reported_dates_fed_to_the_calendar_would_renumber_a_53_week_year | assert 2 != 2
+tests.test_strategy_authoring | test_the_rules_and_pins_are_read_from_the_engines_own_files | AssertionError: assert frozenset({'B...FAULTS', ...}) <= {'B-CANCEL', ...OMM-PCT', ...}
+tests.test_stream_event_ids | test_every_bars_frame_carries_an_id_including_the_heartbeat | AssertionError: ['bar', 'bar']
+tests.test_synthetic_session_signout | test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally | AssertionError: a tool can leave a live synthetic session behind:
+tests.test_term053_route_families | test_every_WRITE_in_the_six_families_is_gated | AssertionError: [('POST', '/api/breadth-monitor/brief/compose')]
+tests.test_terminal_seen | test_route_answers_and_is_gated | assert (404 == 200)
+tests.test_terminal_speed_pass3 | test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded | assert (b'{"status":"...,"c":-0.0}]}}' == b'{"status":"...,"c":-0.0}]}}'
+tests.test_the_assistant_writes_strategies | test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first | assert False
+tests.test_ticker_resolver | test_no_second_resolver_and_the_baseline_only_shrinks | AssertionError: api/services/member_own_data.py:550 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+tests.test_ticker_resolver | test_no_restated_stop_vocabulary_and_the_baseline_only_shrinks | AssertionError: api/services/uct_agent/knowledge/frame.py:89 restates the 'query' stop vocabulary - read ticker_resolver
+tests.test_two_engines_do_not_agree | test_the_shipped_thresholds_have_not_moved | AssertionError: these thresholds changed since the agreement table was measured:
+tests.test_user_definitions_auth | test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one | AssertionError: ['chart_iq_daily.py'] import require_paid from somewhere else — the shared gate this task was told not to invent, which would change other routers' behaviour as a side effect
+tests.test_value_cases_blind_ratchet | test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale | AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+tests.test_web_jobs_census | test_every_registered_job_has_a_line_and_every_line_a_job | AssertionError: scheduled job(s) registered with no line in docs/web-scheduled-jobs.txt. Decide where each runs (leader | jobs | other) and say why; `python tools/web_jobs_census.py --write` adds the lines as `leader | UNDECIDED` for you to finish: ['api/main.py::<dynamic@7938>']
+tests.test_web_roles | test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal | AssertionError: assert <socket.socket fd=42, family=2, type=1, proto=0, laddr=('127.0.0.1', 42069)> is None
+tests.test_widget_sample_book | test_closed_rows_match_a_real_scan_of_the_same_trades | KeyError: 'prior_result'
+tests.test_wisdom_archive_members | test_an_unpaid_member_gets_402_and_a_paid_member_200 | AssertionError: /api/wisdom/archive/search?q=breakout
+tests.test_wisdom_archive_members | test_payloads_carry_trader_names_summaries_and_outcomes | KeyError: 'author'
+tests.test_worker_bars_history_auth | test_the_WEB_PROXY_presents_the_service_credential | AttributeError: '_Client' object has no attribute 'stream'

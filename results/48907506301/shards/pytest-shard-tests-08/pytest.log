@@ -1,0 +1,348 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+F....................................................................... [  1%]
+........................................................................ [  2%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+.................................sssssssssssss.......................... [  7%]
+........................................................................ [  8%]
+....................................................................F... [  9%]
+......................................................F................. [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+.........................................................s.............. [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+..............................................................s......... [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+...................................................................sss.. [ 68%]
+.......s...........sss.................................................. [ 69%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+...................................                                      [100%]
+=================================== FAILURES ===================================
+___________ test_no_module_imports_a_name_its_target_does_not_define ___________
+
+    def test_no_module_imports_a_name_its_target_does_not_define():
+        """🔴 A dead cross-module import is a feature that silently does nothing."""
+        dead = _dead_imports()
+        fresh = [d for d in dead if (d[0], d[1]) not in KNOWN_DEAD]
+>       assert not fresh, (
+            "these modules import names that do not exist in the module they name — "
+            "each one is a feature that will silently do nothing, or a route that "
+            "will 500:\n  "
+            + "\n  ".join(f"{f}:{ln}  from {m} import {n}" for f, n, m, ln in fresh))
+E       AssertionError: these modules import names that do not exist in the module they name — each one is a feature that will silently do nothing, or a route that will 500:
+E           api/services/bars_late_volume.py:313  from api.services import settle_share
+E       assert not [('api/services/bars_late_volume.py', 'settle_share', 'api.services', 313)]
+
+tests/test_cross_module_imports_resolve.py:176: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[notebook-migration] migrated=0 skipped=0 errored=0
+___________ test_there_is_no_FOURTH_vendor_socket_anywhere_under_api ___________
+
+    def test_there_is_no_FOURTH_vendor_socket_anywhere_under_api():
+        """⛔ A new socket is a D3 decision, not an implementation detail."""
+        found = {}
+        for p in sorted((ROOT / "api").rglob("*.py")):
+            rel = p.relative_to(ROOT).as_posix()
+            if "__pycache__" in rel:
+                continue
+            try:
+                code = _code_only(rel)
+            except SyntaxError:
+                continue
+            for m in re.findall("wss://[A-Za-z0-9._/-]+", code):
+                found.setdefault(rel, set()).add(m.split("?")[0])
+        unexpected = {r: sorted(u) for r, u in found.items() if r not in TOPOLOGY}
+>       assert not unexpected, (
+            f"a websocket URL appears in a module the D3 topology does not name: {unexpected}. "
+            "Add it to TOPOLOGY with what it carries, or remove it.")
+E       AssertionError: a websocket URL appears in a module the D3 topology does not name: {'api/services/coingecko.py': ['wss://stream.coingecko.com/v1']}. Add it to TOPOLOGY with what it carries, or remove it.
+E       assert not {'api/services/coingecko.py': ['wss://stream.coingecko.com/v1']}
+
+tests/test_d3_realtime_topology_rail.py:111: AssertionError
+_______________________ test_the_regular_session_refuses _______________________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_regular_session_refus0')
+no_rebuild = None
+
+    def test_the_regular_session_refuses(store, no_rebuild):
+        truth = _truth()
+        _put("SPN", {"D": _raw(truth)})
+        p = dbr.plan_symbol("SPN", **_kw(truth))
+        out = dbr.start(["SPN"], [p.get("digest")], now=ET_SESSION, **_kw(truth))
+>       assert "refused" in out and "in-session" in out["refused"]
+E       AssertionError: assert ('refused' in {'failed': 0, 'refused': [], 'written': ['SPN:D:87:1797038121826']} and 'in-session' in [])
+
+tests/test_daily_basis_rewrite.py:120: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-12 01:15:21,818 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 7/197 impossible bars for SPN tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+2026-12-12 01:15:21,827 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: SPN/D(274d)
+2026-12-12 01:15:21,828 INFO api.services.bars_split_repair: [split-repair] SPN tf=D boundaries=[['split-only-rewrite', 'ab783a867f9f3d90']] rewrote 87/87 rows
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4033 [sqlite] put_bars refused 7/197 impossible bars for SPN tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:850 [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: SPN/D(274d)
+INFO     api.services.bars_split_repair:bars_split_repair.py:201 [split-repair] SPN tf=D boundaries=[['split-only-rewrite', 'ab783a867f9f3d90']] rewrote 87/87 rows
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_definition_record.py:262
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_record.py:262: SyntaxWarning: invalid escape sequence '\d'
+    the one thing in the run that touched it. On a box where `C:\data` exists
+
+tests/test_definition_sharing.py:55
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_sharing.py:55: SyntaxWarning: invalid escape sequence '\d'
+    passed only because the shared `C:\data\auth.db` happened to hold a real
+
+tests/test_cross_module_imports_resolve.py: 5 warnings
+tests/test_crypto_live.py: 1 warning
+tests/test_d3_cp3_staleness_reader.py: 1 warning
+tests/test_d3_realtime_topology_rail.py: 1 warning
+tests/test_definition_concierge.py: 1 warning
+tests/test_definition_record.py: 1 warning
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_crypto_bars.py: 127 warnings
+tests/test_crypto_board.py: 3 warnings
+tests/test_crypto_live.py: 4 warnings
+tests/test_crypto_pairs_all.py: 8 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_daily_delta_reach.py: 11490 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_daily_delta_reach.py:15: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow() - timedelta(days=back)
+
+tests/test_daily_delta_reach.py: 36 warnings
+tests/test_discord_render_adapters.py: 1 warning
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4300: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    old = (datetime.utcnow() - datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))).days + 1
+
+tests/test_daily_delta_reach.py: 35 warnings
+tests/test_discord_render_adapters.py: 1 warning
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4283: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py: 35 warnings
+tests/test_discord_render_adapters.py: 1 warning
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4284: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py: 59254 warnings
+tests/test_daily_trading_days_only.py: 7 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4199: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_daily_delta_reach.py: 7 warnings
+tests/test_deep_merge_join.py: 2 warnings
+tests/test_discord_render_adapters.py: 1 warning
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4986: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py: 7 warnings
+tests/test_deep_merge_join.py: 2 warnings
+tests/test_discord_render_adapters.py: 1 warning
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4989: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_darkpool_bigblock.py: 14 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/darkpool_bigblock.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow().isoformat()
+
+tests/test_darkpool_eod_card.py::test_render_card_accepts_record_and_tier_rows
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/darkpool_eod.py:251: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in _logo.getdata()])
+
+tests/test_data_sync_bounded_reads.py::test_merge_snapshot_streams_and_still_merges
+tests/test_data_sync_bounded_reads.py::test_apply_delta_streams_and_still_merges
+tests/test_data_sync_delta_skip_unchanged.py::test_apply_delta_skips_the_pairs_an_identical_delta_already_merged
+tests/test_data_sync_delta_skip_unchanged.py::test_apply_delta_skips_the_pairs_an_identical_delta_already_merged
+tests/test_delta_export_index_seek.py::test_a_daily_bar_reaches_the_web_through_a_delta
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/data_sync.py:349: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(dest)
+
+tests/test_definition_record.py::test_the_record_has_EXACTLY_ONE_PRODUCTION_WRITER_and_it_is_NAMED
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_desk_recap_poster.py::test_overloaded_render_never_spills_past_floor
+tests/test_desk_recap_poster.py::test_overloaded_render_never_spills_past_floor
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_recap_poster.py:92: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    return list(img.crop((0, H - 108, rp._W, H - 82)).getdata())
+
+tests/test_desk_thumbnail.py::test_candle_skyline_draws_both_up_and_down_candles
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_thumbnail.py:337: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    px = list(img.crop((0, 300, t._W, 518)).getdata())
+
+tests/test_desk_thumbnail.py::test_candle_skyline_wicks_rise_above_every_body
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_thumbnail.py:350: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    lit = sum(1 for r, g, b in band.getdata() if max(r, g, b) > 60)
+
+tests/test_desk_thumbnail.py::test_candle_skyline_bodies_are_rooted_at_the_waterline
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_thumbnail.py:358: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    row = list(img.crop((0, 512, t._W, 513)).getdata())      # just above waterline 518
+
+tests/test_desk_thumbnail.py::test_evening_card_carries_green_candles_over_the_sunset
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_thumbnail.py:367: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    (0, 300, t._W, 518)).getdata())
+
+tests/test_discord_render_adapters.py::test_the_v2_handlers_bind_adapters_and_not_the_raw_clients[_multi_kwargs]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:683: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_discord_render_forensics.py::test_c09_background_work_yields_to_members_in_the_queue_and_is_capped_at_the_renderer
+tests/test_discord_render_forensics.py::test_c13_a_playwright_call_log_carrying_the_render_token_is_scrubbed_before_it_is_logged
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:740: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/test_discord_render_forensics.py::test_c09_background_work_yields_to_members_in_the_queue_and_is_capped_at_the_renderer
+tests/test_discord_render_forensics.py::test_c09_background_work_yields_to_members_in_the_queue_and_is_capped_at_the_renderer
+tests/test_discord_render_forensics.py::test_c13_a_playwright_call_log_carrying_the_render_token_is_scrubbed_before_it_is_logged
+tests/test_discord_render_forensics.py::test_c13_a_playwright_call_log_carrying_the_render_token_is_scrubbed_before_it_is_logged
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+tests/test_discord_render_forensics.py::test_c09_background_work_yields_to_members_in_the_queue_and_is_capped_at_the_renderer
+tests/test_discord_render_forensics.py::test_c13_a_playwright_call_log_carrying_the_render_token_is_scrubbed_before_it_is_logged
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:847: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("shutdown")
+
+tests/test_discord_render_symbols.py::test_the_pre_v2_dispatch_chooses_the_partition_from_the_symbol
+tests/test_discord_render_symbols.py::test_an_equity_still_reads_the_stocks_partition
+tests/test_discord_render_symbols.py::test_an_unknown_symbol_takes_flow_sources_documented_default
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/watchlist_card.py:131: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in lg.getdata()])
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:144: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:161: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:167: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:187: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:204: UCT_LAB_CUP_TIER unset
+SKIPPED [6] tests/test_cup_tier_lab_parity.py:223: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:248: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:278: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_deal_status.py:500: no local bars.db
+SKIPPED [1] tests/test_deploy_watch.py:107: a GitHub-hosted runner has no Railway CLI or linked project; this boundary is the operator machine's
+SKIPPED [1] tests/test_document_ocr.py:642: no tesseract binary on this machine — the real-engine rail cannot run here (the dark-by-default rails above still do)
+SKIPPED [1] tests/test_document_ocr.py:668: no tesseract binary on this machine — the real-engine rail cannot run here (the dark-by-default rails above still do)
+SKIPPED [1] tests/test_document_ocr.py:683: no tesseract binary on this machine — the real-engine rail cannot run here (the dark-by-default rails above still do)
+SKIPPED [1] tests/test_document_ocr.py:832: no tesseract binary on this machine: the member-facing chain needs the real engine
+SKIPPED [1] tests/test_document_ocr.py:1060: no tesseract binary on this machine
+SKIPPED [1] tests/test_document_ocr.py:1084: no tesseract binary on this machine
+SKIPPED [1] tests/test_document_ocr.py:1112: no tesseract binary on this machine
+FAILED tests/test_cross_module_imports_resolve.py::test_no_module_imports_a_name_its_target_does_not_define - AssertionError: these modules import names that do not exist in the module they name — each one is a feature that will silently do nothing, or a route that will 500:
+    api/services/bars_late_volume.py:313  from api.services import settle_share
+assert not [('api/services/bars_late_volume.py', 'settle_share', 'api.services', 313)]
+FAILED tests/test_d3_realtime_topology_rail.py::test_there_is_no_FOURTH_vendor_socket_anywhere_under_api - AssertionError: a websocket URL appears in a module the D3 topology does not name: {'api/services/coingecko.py': ['wss://stream.coingecko.com/v1']}. Add it to TOPOLOGY with what it carries, or remove it.
+assert not {'api/services/coingecko.py': ['wss://stream.coingecko.com/v1']}
+FAILED tests/test_daily_basis_rewrite.py::test_the_regular_session_refuses - AssertionError: assert ('refused' in {'failed': 0, 'refused': [], 'written': ['SPN:D:87:1797038121826']} and 'in-session' in [])
+3 failed, 7066 passed, 22 skipped, 71075 warnings in 872.77s (0:14:32)

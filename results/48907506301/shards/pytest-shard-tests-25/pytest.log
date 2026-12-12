@@ -1,0 +1,144 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  4%]
+..........s..........................................................F.. [  8%]
+........................................................................ [ 12%]
+........................................................................ [ 16%]
+........................................................................ [ 20%]
+........................................................................ [ 24%]
+........................................................................ [ 28%]
+........................................................................ [ 32%]
+........................................................................ [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 45%]
+........................................................................ [ 49%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+...............F........................................................ [ 61%]
+........................................................................ [ 65%]
+........................................................................ [ 70%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 82%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+........................................................................ [ 94%]
+....................................F................................... [ 98%]
+...................                                                      [100%]
+=================================== FAILURES ===================================
+_ test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally _
+
+    def test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally():
+        triggered, bad = _scan()
+>       assert not bad, "a tool can leave a live synthetic session behind:\n  " + "\n  ".join(bad)
+E       AssertionError: a tool can leave a live synthetic session behind:
+E           tools/ui_space_audit.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           tools/ui_space_audit.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           tools/vendor_harness/record_event_supply.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           tools/vendor_harness/record_event_supply.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           scripts/proofs/speed-rig/interactions.mjs: POSTs /api/auth/login without a POST /api/auth/logout in a `finally`
+E           scripts/proofs/speed-rig/lane.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           scripts/proofs/speed-rig/launch.mjs: POSTs /api/auth/login without a POST /api/auth/logout in a `finally`
+E           scripts/proofs/speed-rig/ledger.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           scripts/proofs/speed-rig/ledger.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           scripts/proofs/speed-rig/rig.mjs: reads a synthetic credential; sign in with a guaranteed sign-out or name it in ENV_HYDRATION_ONLY with the reason
+E           scripts/proofs/speed-rig/whoami.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           scripts/proofs/speed-rig/whoami.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E       assert not ['tools/ui_space_audit.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py', 'tools/ui_spac...s/proofs/speed-rig/lane.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py', ...]
+
+tests/test_synthetic_session_signout.py:297: AssertionError
+________________ test_every_WRITE_in_the_six_families_is_gated _________________
+
+app = <fastapi.applications.FastAPI object at 0x7f2041828350>
+
+    def test_every_WRITE_in_the_six_families_is_gated(app):
+        """A write needs no shadow period. Derived from the route table: every
+        mutating route under the six prefixes carries a Depends gate or calls its
+        router's inline PUSH_SECRET check first thing. The census's own boot check
+        does not audit these prefixes, so this is where a new ungated POST shows."""
+        inline_markers = {"api.routers.breadth_monitor": "_check_auth",
+                          "api.routers.chart_edge_service": "_push_secret_ok"}
+        seen, bad = 0, []
+        for r in app.routes:
+            p = getattr(r, "path", "") or ""
+            if not p.startswith(FAMILY_PREFIXES):
+                continue
+            for m in sorted(getattr(r, "methods", None) or ()):
+                if m not in asc.MUTATING:
+                    continue
+                seen += 1
+                if asc._guard_names_for(r) & asc.GUARD_NAMES:
+                    continue
+                marker = inline_markers.get(getattr(r.endpoint, "__module__", ""))
+                if marker and asc._handler_mentions(r.endpoint, marker):
+                    continue
+                bad.append((m, p))
+        # non-vacuity: the families really do have writes (breadth pushes, dealer
+        # backfill, the edge token) -- an empty walk would pass everything.
+        assert seen >= 20, seen
+>       assert not bad, bad
+E       AssertionError: [('POST', '/api/breadth-monitor/brief/compose')]
+E       assert not [('POST', '/api/breadth-monitor/brief/compose')]
+
+tests/test_term053_route_families.py:245: AssertionError
+_______________________ test_route_answers_and_is_gated ________________________
+
+client = (<starlette.testclient.TestClient object at 0x7f1fe19c7020>, {'user': {'email': 'a@example.test', 'id': 't13-member-a', 'role': 'admin'}})
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f2001676720>
+
+    def test_route_answers_and_is_gated(client, monkeypatch):
+        c, state = client
+        r = c.post("/api/terminal/seen/cn", json={"sym": "nvda", "keys": ["2026-10-07|a"]})
+>       assert r.status_code == 200 and r.json()["first_visit"] is True and r.json()["code"] == "CN"
+E       assert (404 == 200)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_terminal_seen.py:128: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+tests/test_term048_watchlist_alerts_s7.py::test_nothing_re_arms_a_watchlist_alert_row
+tests/test_terminal_next_flag.py::test_the_gate_is_VISIBLE_to_the_AST_index_and_demands_a_ledger_entry
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_term048_watchlist_alerts_s7.py::test_nothing_re_arms_a_watchlist_alert_row
+tests/test_terminal_next_flag.py::test_the_gate_is_VISIBLE_to_the_AST_index_and_demands_a_ledger_entry
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_term069_chain_leg_retired.py::test_nothing_under_api_imports_the_retired_chain_module
+tests/test_term069_chain_leg_retired.py::test_nothing_under_api_reads_a_yfinance_option_chain_except_the_named_module
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_survivorship_is_declared.py:91: no local screener.db to measure against
+FAILED tests/test_synthetic_session_signout.py::test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally - AssertionError: a tool can leave a live synthetic session behind:
+    tools/ui_space_audit.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    tools/ui_space_audit.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    tools/vendor_harness/record_event_supply.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    tools/vendor_harness/record_event_supply.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    scripts/proofs/speed-rig/interactions.mjs: POSTs /api/auth/login without a POST /api/auth/logout in a `finally`
+    scripts/proofs/speed-rig/lane.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    scripts/proofs/speed-rig/launch.mjs: POSTs /api/auth/login without a POST /api/auth/logout in a `finally`
+    scripts/proofs/speed-rig/ledger.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    scripts/proofs/speed-rig/ledger.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    scripts/proofs/speed-rig/rig.mjs: reads a synthetic credential; sign in with a guaranteed sign-out or name it in ENV_HYDRATION_ONLY with the reason
+    scripts/proofs/speed-rig/whoami.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    scripts/proofs/speed-rig/whoami.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+assert not ['tools/ui_space_audit.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py', 'tools/ui_spac...s/proofs/speed-rig/lane.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py', ...]
+FAILED tests/test_term053_route_families.py::test_every_WRITE_in_the_six_families_is_gated - AssertionError: [('POST', '/api/breadth-monitor/brief/compose')]
+assert not [('POST', '/api/breadth-monitor/brief/compose')]
+FAILED tests/test_terminal_seen.py::test_route_answers_and_is_gated - assert (404 == 200)
+ +  where 404 = <Response [404 Not Found]>.status_code
+3 failed, 1743 passed, 1 skipped, 9 warnings in 435.23s (0:07:15)

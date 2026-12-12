@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 4032,
+  "passed": 4020,
+  "failed": 8,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 761.62,
+  "failed_files": [
+    "tests/test_scan_gainers.py",
+    "tests/test_scan_ipo.py",
+    "tests/test_scan_script_lane.py",
+    "tests/test_screener_sortkeys_fixture_matches_server.py",
+    "tests/test_screener_wave1_columndefs.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "8 failed, 4020 passed, 4 skipped, 20 warnings in 761.62s (0:12:41)",
+  "ok": true
+}

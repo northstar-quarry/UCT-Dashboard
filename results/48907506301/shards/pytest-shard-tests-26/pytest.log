@@ -1,0 +1,308 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+...................F.................................................... [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+.......sssss.F.......................................................... [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 45%]
+................x....................................................... [ 48%]
+........................................................................ [ 52%]
+........................................................................ [ 56%]
+..............................................................FF........ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 82%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 97%]
+..............................................                           [100%]
+=================================== FAILURES ===================================
+________ test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b92cf4142f0>
+
+    def test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded(monkeypatch):
+        hb.reset_for_tests()
+        answers = [
+            {"status": "ok", "v": 1.5, "tiny": 1e-07, "n": None, "s": "Invented café, ±3 % ✓", "l": [1, (2, 3)], 7: "an int key",
+             "nested": {"a": [{"b": True, "c": -0.0}]}},
+            {"status": "computing", "symbol": "ZZQA"},
+            {"rows": [{"k": i, "x": round(i / 7, 4)} for i in range(200)]},
+        ]
+        app = FastAPI()
+        app.get("/plain/{i}")(lambda i: answers[int(i)])
+        app.get("/held/{i}")(lambda i: hb.response(answers[int(i)]))
+        client = TestClient(app)
+        hb.remember(answers[0])
+        for i in range(len(answers)):
+            plain, held = client.get(f"/plain/{i}"), client.get(f"/held/{i}")
+>           assert held.content == plain.content and held.headers["content-type"] == plain.headers["content-type"]
+E           assert (b'{"status":"...,"c":-0.0}]}}' == b'{"status":"...,"c":-0.0}]}}'
+E             
+E             At index 33 diff: b'0' != b'7'
+E             
+E             Full diff:
+E             - (b'{"status":"ok","v":1.5,"tiny":1e-7,"n":null,"s":"Invented caf\xc3\xa9,'
+E             ?                                                                         -
+E             + (b'{"status":"ok","v":1.5,"tiny":1e-07,"n":null,"s":"Invented caf\xc3\xa9'
+E             ?                                     +
+E             -  b' \xc2\xb13 % \xe2\x9c\x93","l":[1,[2,3]],"7":"an int key","nested":{"a":[{"'
+E             ?                                                                              -
+E             +  b', \xc2\xb13 % \xe2\x9c\x93","l":[1,[2,3]],"7":"an int key","nested":{"a":[{'
+E             ?    +
+E             -  b'b":true,"c":-0.0}]}}')
+E             +  b'"b":true,"c":-0.0}]}}')
+E             ?    +)
+
+tests/test_terminal_speed_pass3.py:569: AssertionError
+__ test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first ___
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+clean_env = None, model = <function model.<locals>.arm at 0x7b92beb6ab60>
+lane = None
+
+    def test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first(conv, clean_env, model, lane):
+        client = model([writes(pine=STRATEGY, name="EMA 20/50 cross", reply="Buys when the 20 EMA crosses above the 50 EMA.")])
+        r = ask(conv, W26)
+        assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME]           # no formula turn first
+        assert "THIS IS A STRATEGY REQUEST" in sent(client.calls[0])
+>       assert all(f"  - {rid}: " in sent(client.calls[0]) for rid in sa.pinned_rules())   # the brief, derived
+E       assert False
+E        +  where False = all(<generator object test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first.<locals>.<genexpr> at 0x7b929fb673d0>)
+
+tests/test_the_assistant_writes_strategies.py:32: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-12 01:50:42,727 INFO api.services.door_self_verify: [self-verify] skipped: no-engine (pine)
+2026-12-12 01:50:42,728 INFO api.services.script_conversation: [converse:script] a script of 213 characters (round 0, 1 call(s), reference none)
+2026-12-12 01:50:42,748 INFO api.services.definition_conversation: [converse] usage {"admin": true, "browser_codes": null, "calls": 1, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 900, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "script", "output_tokens": 400, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "output_tokens": 400, "script": true, "usd": 0.0145}], "repair_gate": null, "usd": 0.0145, "user": "u1"}
+2026-12-12 01:50:42,752 WARNING api.services.indicator_telemetry: [indicator-telemetry] dropped disallowed property for converse_turn: ['outcome']
+2026-12-12 01:50:42,754 ERROR api.services.indicator_telemetry: [indicator-telemetry] write failed for u1/converse_turn
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/indicator_telemetry.py", line 582, in log_event
+    conn.execute(
+sqlite3.OperationalError: no such table: landing_events
+------------------------------ Captured log call -------------------------------
+INFO     api.services.door_self_verify:door_self_verify.py:162 [self-verify] skipped: no-engine (pine)
+INFO     api.services.script_conversation:script_conversation.py:1075 [converse:script] a script of 213 characters (round 0, 1 call(s), reference none)
+INFO     api.services.definition_conversation:definition_conversation.py:15640 [converse] usage {"admin": true, "browser_codes": null, "calls": 1, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 900, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "script", "output_tokens": 400, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "output_tokens": 400, "script": true, "usd": 0.0145}], "repair_gate": null, "usd": 0.0145, "user": "u1"}
+WARNING  api.services.indicator_telemetry:indicator_telemetry.py:572 [indicator-telemetry] dropped disallowed property for converse_turn: ['outcome']
+ERROR    api.services.indicator_telemetry:indicator_telemetry.py:589 [indicator-telemetry] write failed for u1/converse_turn
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/indicator_telemetry.py", line 582, in log_event
+    conn.execute(
+sqlite3.OperationalError: no such table: landing_events
+____________ test_no_second_resolver_and_the_baseline_only_shrinks _____________
+
+    def test_no_second_resolver_and_the_baseline_only_shrinks():
+        functions, _ = _baseline()
+        found, new = set(), []
+        for rel in _product_files():
+            try:
+                tree = _parse((REPO / rel).read_text(encoding="utf-8"))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            for ln, name in resolver_defs(tree):
+                found.add((rel, name))
+                if (rel, name) not in functions:
+                    new.append(f"{rel}:{ln} {name}() resolves tickers itself - call ticker_resolver.resolve_tickers")
+        assert found, "the census found nothing at all - the scan is broken, not the repo clean"
+        stale = sorted(f"{p} {n}" for p, n in functions - found)
+>       assert not new, "\n".join(new)
+E       AssertionError: api/services/member_own_data.py:550 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+E         api/services/screener_series.py:574 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+E         api/services/universe_pit.py:382 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+E       assert not ['api/services/member_own_data.py:550 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers', ...ers', 'api/services/universe_pit.py:382 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers']
+
+tests/test_ticker_resolver.py:386: AssertionError
+________ test_no_restated_stop_vocabulary_and_the_baseline_only_shrinks ________
+
+    def test_no_restated_stop_vocabulary_and_the_baseline_only_shrinks():
+        _, vocabularies = _baseline()
+        found, new = set(), []
+        for rel in _product_files():
+            try:
+                tree = _parse((REPO / rel).read_text(encoding="utf-8"))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            for ln, context in restated_vocabularies(tree):
+                found.add((rel, context))
+                if (rel, context) not in vocabularies:
+                    new.append(f"{rel}:{ln} restates the {context!r} stop vocabulary - read ticker_resolver")
+        assert found, "the vocabulary scan found nothing at all - it is broken, not the repo clean"
+        stale = sorted(f"{p} {c}" for p, c in vocabularies - found)
+>       assert not new, "\n".join(new)
+E       AssertionError: api/services/uct_agent/knowledge/frame.py:89 restates the 'query' stop vocabulary - read ticker_resolver
+E         api/services/uct_agent/knowledge/frame.py:89 restates the 'headline' stop vocabulary - read ticker_resolver
+E       assert not ["api/services/uct_agent/knowledge/frame.py:89 restates the 'query' stop vocabulary - read ticker_resolver", "api/services/uct_agent/knowledge/frame.py:89 restates the 'headline' stop vocabulary - read ticker_resolver"]
+
+tests/test_ticker_resolver.py:404: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_ticker_explain_refusal_names_the_gap.py::test_PART3_the_states_are_DEFINED_ONCE_across_every_I1_door
+tests/test_tool_create_keys.py::test_the_uuid4_key_rule_has_one_home
+tests/test_tool_create_keys.py::test_only_create_keys_assigns_the_replay_window
+tests/test_tool_create_keys.py::test_only_create_keys_holds_the_expiry_sweep
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:186: SyntaxWarning: invalid escape sequence '\['
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:968: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:262: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:55: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:3: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:150: SyntaxWarning: invalid escape sequence '\.'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:1347: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_ticker_explain.py::TestRoute::test_route_shape_when_authenticated
+tests/test_ticker_explain.py::TestRoute::test_route_degrades_safely_on_an_exception
+tests/test_ticker_search_cache.py::test_an_entitled_answer_is_never_handed_to_another_caller
+tests/test_ticker_search_cache.py::test_an_entitled_answer_is_never_handed_to_another_caller
+tests/test_ticker_search_cache.py::test_an_entitled_answer_is_never_handed_to_another_caller
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_tools_pin_the_root.py::test_every_tools_api_importer_pins_the_census_or_is_named_exempt
+tests/test_tools_pin_the_root.py::test_every_exempt_name_is_real_and_every_reason_is_stated
+tests/test_tools_pin_the_root.py::test_the_walk_sees_the_known_pinned_and_known_exempt_members
+  notebook_wave5_walk.py:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_track_d_risk003_probe.py::TestClassify::test_max_as_of_matches_last_trading_day_is_healthy
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tools/track_d_risk003_probe.py:99: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now_utc = now_utc or datetime.datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [3] tests/test_tf_switch_probe_refuses_production.py:48: the fixture patches playwright; CI installs no browser stack
+SKIPPED [2] tests/test_tf_switch_probe_refuses_production.py:55: the fixture patches playwright; CI installs no browser stack
+XFAIL tests/test_ticker_explain_refusal_names_the_gap.py::test_PART3_a_MODEL_authored_refusal_sentence_never_reaches_the_member - VIOLATION (I1-SPEC Part 3): 'the name is derived, never model-authored' — explain_recent_activity passes the MODEL's own refusal_reason to _result, whose `refusal_reason or derive_refusal_reason(...)` serves it verbatim as insufficient_evidence_reason. Known partial compliance, recorded in docs/terminal-research/verification/2026-09-14/F-I1-2-refusal-before-after.md ('Full compliance would need the caller to distinguish a server reason from a model reason at _result'). Mitigated, not closed: the sentence is inside _full_answer_text, so a number or verdict in it is still caught. ⚠ Fixing it also changes tests/test_ticker_explain.py::test_model_declaring_refuse_is_passed_through_honestly, which pins the current behaviour. strict=True: the day it is fixed this goes red and the marker must be removed.
+FAILED tests/test_terminal_speed_pass3.py::test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded - assert (b'{"status":"...,"c":-0.0}]}}' == b'{"status":"...,"c":-0.0}]}}'
+  
+  At index 33 diff: b'0' != b'7'
+  
+  Full diff:
+  - (b'{"status":"ok","v":1.5,"tiny":1e-7,"n":null,"s":"Invented caf\xc3\xa9,'
+  ?                                                                         -
+  + (b'{"status":"ok","v":1.5,"tiny":1e-07,"n":null,"s":"Invented caf\xc3\xa9'
+  ?                                     +
+  -  b' \xc2\xb13 % \xe2\x9c\x93","l":[1,[2,3]],"7":"an int key","nested":{"a":[{"'
+  ?                                                                              -
+  +  b', \xc2\xb13 % \xe2\x9c\x93","l":[1,[2,3]],"7":"an int key","nested":{"a":[{'
+  ?    +
+  -  b'b":true,"c":-0.0}]}}')
+  +  b'"b":true,"c":-0.0}]}}')
+  ?    +)
+FAILED tests/test_the_assistant_writes_strategies.py::test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first - assert False
+ +  where False = all(<generator object test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first.<locals>.<genexpr> at 0x7b929fb673d0>)
+FAILED tests/test_ticker_resolver.py::test_no_second_resolver_and_the_baseline_only_shrinks - AssertionError: api/services/member_own_data.py:550 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+  api/services/screener_series.py:574 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+  api/services/universe_pit.py:382 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+assert not ['api/services/member_own_data.py:550 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers', ...ers', 'api/services/universe_pit.py:382 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers']
+FAILED tests/test_ticker_resolver.py::test_no_restated_stop_vocabulary_and_the_baseline_only_shrinks - AssertionError: api/services/uct_agent/knowledge/frame.py:89 restates the 'query' stop vocabulary - read ticker_resolver
+  api/services/uct_agent/knowledge/frame.py:89 restates the 'headline' stop vocabulary - read ticker_resolver
+assert not ["api/services/uct_agent/knowledge/frame.py:89 restates the 'query' stop vocabulary - read ticker_resolver", "api/services/uct_agent/knowledge/frame.py:89 restates the 'headline' stop vocabulary - read ticker_resolver"]
+4 failed, 1908 passed, 5 skipped, 1 xfailed, 90 warnings in 494.37s (0:08:14)

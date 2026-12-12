@@ -1,0 +1,208 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+..........................----------------------------------------
+.............................................. [  5%]
+...............................[startup] cboe refresh: ingested={'VIX9D': 4009, 'VIX3M': 4335, 'VIX6M': 4766, 'VVIX': 5166, 'VXN': 4341, 'RVX': 4332, 'SKEW': 9288} errors={}
+[startup] Flow DB seeded indexes: 16,203 rows from Indexes-data.csv (1 dates)
+......................................... [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+.....................................................................F.. [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+..................................................F..................... [ 41%]
+........................................................................ [ 43%]
+..............................F......................................... [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+.......................s................................................ [ 73%]
+............................................................s........... [ 76%]
+.........s.............................................................. [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+.........................................                                [100%]
+=================================== FAILURES ===================================
+_ TestFiscalLabelsDoNotDependOnTheSource.test_reported_dates_fed_to_the_calendar_would_renumber_a_53_week_year _
+
+self = <tests.test_statements_fmp_first.TestFiscalLabelsDoNotDependOnTheSource object at 0x710f0739c4a0>
+env = namespace(feed=<tests.test_statements_fmp_first._Feed object at 0x710ea8bccf80>, yahoo=<tests.test_statements_fmp_firs...irst._Store object at 0x710ea8bcfd40>, history_cache=<tests.test_statements_fmp_first._Cache object at 0x710ea8bcc590>)
+
+    def test_reported_dates_fed_to_the_calendar_would_renumber_a_53_week_year(self, env):
+        """WHY the payload carries month ends. Apple's year ended 2023-09-30 had
+        53 weeks, so its quarters closed on 2022-12-31, 2023-04-01 and
+        2023-07-01. Read as written, 1 April is "the month after March"."""
+        _, new = both_sources(env, "AAPL")
+        as_reported = {"income": {g: [{"period": p["reported_period"]} for p in new["income"][g]]
+                                  for g in ("annual", "quarterly")}}
+        raw = FiscalCalendar.from_statements(as_reported)
+        kept = ei._calendar_for(new)
+        assert (kept.resolve("2023-03-31")["fiscal_year"], kept.resolve("2023-03-31")["fiscal_quarter"]) == (2023, 2)
+>       assert raw.resolve("2023-04-01")["fiscal_quarter"] != 2
+E       assert 2 != 2
+
+tests/test_statements_fmp_first.py:320: AssertionError
+_________ test_the_rules_and_pins_are_read_from_the_engines_own_files __________
+
+    def test_the_rules_and_pins_are_read_from_the_engines_own_files():
+        rules, pins = sa.broker_rules(), sa.pinned_rules()
+        src = open(sa.BROKER_RULES_JS, encoding="utf-8").read().split("export const BROKER_RULES", 1)[1]
+        assert set(rules) == set(re.findall(r"'(B-[A-Z0-9-]+)'\s*:\s*Object\.freeze", src))     # every rule, none dropped
+        assert pins == set(json.load(open(sa.PINS_RESOLVED, encoding="utf-8"))["rules"])        # the broker's own ledger
+>       assert pins <= set(rules)                                                               # the ledger names no stranger
+E       AssertionError: assert frozenset({'B...FAULTS', ...}) <= {'B-CANCEL', ...OMM-PCT', ...}
+E         
+E         Extra items in the left set:
+E         'MK-LOOK'
+
+tests/test_strategy_authoring.py:23: AssertionError
+_________ test_every_bars_frame_carries_an_id_including_the_heartbeat __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x710ea8a20350>
+
+    def test_every_bars_frame_carries_an_id_including_the_heartbeat(monkeypatch):
+        # A private clock for the router only (never the global `time.time`): the
+        # generator's first read seeds `last_heartbeat`, the second is 100 s later,
+        # so the one loop pass is also a heartbeat pass.
+        import types
+        monkeypatch.setattr(stream, "time", types.SimpleNamespace(time=_clock([0, 100])))
+        frames = _bars(monkeypatch, {
+            ("AAPL", "5"): [{"sym": "AAPL", "tf": "5", "bar": {"t": 1, "c": 1}}],
+            ("MSFT", "1"): [{"sym": "MSFT", "tf": "1", "bar": {"t": 2, "c": 2}}],
+        }, passes=1)
+        kinds = [f["event"] for f in frames]
+>       assert kinds.count("bar") == 2 and "heartbeat" in kinds, kinds
+E       AssertionError: ['bar', 'bar']
+E       assert (2 == 2 and 'heartbeat' in ['bar', 'bar'])
+E        +  where 2 = <built-in method count of list object at 0x710ea8950540>('bar')
+E        +    where <built-in method count of list object at 0x710ea8950540> = ['bar', 'bar'].count
+
+tests/test_stream_event_ids.py:163: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-12 01:44:48,876 INFO api.routers.stream: [stream_bars] subscribed 2 pairs (+0 ahead): [('AAPL', '5'), ('MSFT', '1')]
+2026-12-12 01:44:48,877 INFO api.routers.stream: [stream_bars] disconnected, unsubscribed 2 pairs
+------------------------------ Captured log call -------------------------------
+INFO     api.routers.stream:stream.py:902 [stream_bars] subscribed 2 pairs (+0 ahead): [('AAPL', '5'), ('MSFT', '1')]
+INFO     api.routers.stream:stream.py:1096 [stream_bars] disconnected, unsubscribed 2 pairs
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:486: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_split_auto.py: 4 warnings
+tests/test_split_heal_guards.py: 20 warnings
+tests/test_split_heal_rows.py: 5 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4986: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_split_auto.py: 4 warnings
+tests/test_split_heal_guards.py: 20 warnings
+tests/test_split_heal_rows.py: 5 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4989: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 154, in _paced_preload
+      fut = _ensure_submitted(name)
+            ^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 98, in _ensure_submitted
+      fut = _executor.submit(_run_one, name, loader)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 171, in submit
+      raise RuntimeError('cannot schedule new futures after shutdown')
+  RuntimeError: cannot schedule new futures after shutdown
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_split_heal_rows.py::test_S_a_spike_repaired_row_is_scaled_not_replaced
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:683: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_split_heal_rows.py::test_S_a_spike_repaired_row_is_scaled_not_replaced
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4300: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    old = (datetime.utcnow() - datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))).days + 1
+
+tests/test_split_heal_rows.py::test_S_a_spike_repaired_row_is_scaled_not_replaced
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4283: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_split_heal_rows.py::test_S_a_spike_repaired_row_is_scaled_not_replaced
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4284: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py::test_control_moving_one_parameter_goes_red[PATTERN_ATR-0.5]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_study_generators.py:163: needs the PRIVATE uct-intelligence checkout (prompts/01_methodology_bible.txt), which is not on this box: looked under ['/home/runner/work/UCT-Dashboard/UCT-Dashboard/external/uct-intelligence', 'C:\\Users\\Patrick\\uct-intelligence', 'C:\\Users\\pgosz\\projects\\uct-intelligence']. Point UCT_INTEL_PATH at a checkout to run it; it runs on the owner's dev box (C:\Users\Patrick\uct-intelligence). Every other bible assertion in this file still ran, on the committed bank's own quotes.
+SKIPPED [1] tests/test_study_index_charts.py:222: the guard is the Windows box's
+SKIPPED [1] tests/test_study_intraday_charts.py:124: the refusal is the Windows box's guard
+FAILED tests/test_statements_fmp_first.py::TestFiscalLabelsDoNotDependOnTheSource::test_reported_dates_fed_to_the_calendar_would_renumber_a_53_week_year - assert 2 != 2
+FAILED tests/test_strategy_authoring.py::test_the_rules_and_pins_are_read_from_the_engines_own_files - AssertionError: assert frozenset({'B...FAULTS', ...}) <= {'B-CANCEL', ...OMM-PCT', ...}
+  
+  Extra items in the left set:
+  'MK-LOOK'
+FAILED tests/test_stream_event_ids.py::test_every_bars_frame_carries_an_id_including_the_heartbeat - AssertionError: ['bar', 'bar']
+assert (2 == 2 and 'heartbeat' in ['bar', 'bar'])
+ +  where 2 = <built-in method count of list object at 0x710ea8950540>('bar')
+ +    where <built-in method count of list object at 0x710ea8950540> = ['bar', 'bar'].count
+3 failed, 2627 passed, 3 skipped, 7373 warnings in 545.82s (0:09:05)

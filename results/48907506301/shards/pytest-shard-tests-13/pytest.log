@@ -1,0 +1,561 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+............................FF............F............................. [ 17%]
+...........ss........................................................... [ 19%]
+....ssss................................................................ [ 20%]
+.................FF..................................................... [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+................................
+BEFORE   200 users x  50 tickers ( 2567 distinct) cap=1000   steady-state upstream fetches=6922    tier1 hits=0     per-ticker miss=13836/16860 (82.1%)
+.
+BEFORE   250 users x  50 tickers ( 3000 distinct) cap=1000   steady-state upstream fetches=9124    tier1 hits=0     per-ticker miss=18158/21509 (84.4%)
+.
+BEFORE   200 users x 250 tickers ( 4000 distinct) cap=1000   steady-state upstream fetches=37272   tier1 hits=0     per-ticker miss=74548/85891 (86.8%)
+.AFTER    200 users x  50 tickers ( 2567 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=200   per-ticker miss=0/9892 (0.0%)
+.AFTER    250 users x  50 tickers ( 3000 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=250   per-ticker miss=0/12430 (0.0%)
+.AFTER    200 users x 250 tickers ( 4000 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=200   per-ticker miss=0/48372 (0.0%)
+........
+MEMORY  live-prices cache at full saturation (9000 entries): 21.0 MB
+........................... [ 34%]
+........................................................................ [ 36%]
+................................s....................................... [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+.......................................F................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+.........................F.............................................. [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+.................................................F...................... [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+...............F........................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+.................................                                        [100%]
+=================================== FAILURES ===================================
+_____________ test_no_catalogue_name_is_one_the_door_already_knows _____________
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+
+    def test_no_catalogue_name_is_one_the_door_already_knows(conv):
+        """A spelling the library answers, or one the door resolves whole to a function it has, is not
+        unknown. Asked of EVERY spelling still counted (a row the library has gained may keep one the
+        library does not carry, such as an acronym)."""
+        library = {names.norm(a) for a, _ in ni.phrases()}
+        checked = 0
+        for row in names.catalogue():
+            assert not (set(row["aliases"]) & library), row["id"]
+            for spelling in row["aliases"]:
+                r = conv.understand_turn(f"Add the {spelling}", CHART)
+                whole = [t["name"] for t in (r.get("terms") or []) if t.get("section") == "functions"
+                         and names.norm(t.get("matched_as")) == spelling] if r["refusal"] is None else []
+                assert whole == [], (row["id"], spelling, whole)
+                assert not r.get("named"), (row["id"], spelling)
+                checked += 1
+        # (lane L1, 2026-12-01: fifteen rows joined the checked library; 2026-12-07 built-in parity: the Klinger's two
+        # spellings and "percentage volume oscillator" are the library's now, by #4220, so they are no longer unknown)
+>       assert checked >= 129
+E       assert 127 >= 129
+
+tests/test_learned_record.py:278: AssertionError
+___ test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only ___
+
+    def test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only():
+        assert names.names_in("Add the MESA Adaptive Moving Average") == ["mesa_adaptive_moving_average"]
+        assert names.names_in("a MESA adaptive, please") == ["mesa_adaptive_moving_average"]
+>       assert names.names_in("a wavetrend, a WAVE TREND OSCILLATOR") == ["wave_trend_oscillator"]   # one row, read once
+E       AssertionError: assert [] == ['wave_trend_oscillator']
+E         
+E         Right contains one more item: 'wave_trend_oscillator'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'wave_trend_oscillator',
+E         - ]
+
+tests/test_learned_record.py:284: AssertionError
+___________ test_the_report_in_plain_words_says_what_the_report_says ___________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_report_in_plain_words0/auth.db')
+
+    def test_the_report_in_plain_words_says_what_the_report_says(store):
+        for u in ("m1", "m2", "m3", "m4"):
+            turn(u, unknown_name="mesa_adaptive_moving_average")
+        for u in ("m1", "m2", "m3"):
+            turn(u, unknown_name="wave_trend_oscillator", built=u != "m3")
+            turn(u, named_held="ttm_squeeze")
+            turn(u, named_built="mcginley_dynamic", built=True)
+        turn("m1", unknown_name="half_trend,other")
+        turn("admin-1", admin=True, unknown_name="half_trend")
+        turn("m1", asked="average_kind")
+        turn("m2", asked="average_kind")
+        turn("m3", asked="assistant")
+        turn("m1", built=True, remembered="average_kind")
+        turn("m1", days_ago=9, asked="average_length")
+        turn("m1", days_ago=9, built=True)
+        text = tel.weekly_report_text(tel.weekly_report(7))
+        for line in (
+            "Create Indicator: the last 7 days",
+            "  Indicators built: 6 (the 7 days before: 1)",
+            "  Questions asked: 3 (the 7 days before: 1): 2 by the door (no AI call), 1 by the assistant",
+            "  Questions per indicator built: 0.5 (the 7 days before: 1.0)",
+            "  Built using a remembered choice: 1 of 6",
+            "  Asked 2 times: Which kind of moving average?",
+            "  MESA Adaptive Moving Average: 4 members, 4 requests; 4 refused",
+            "  Wave Trend Oscillator: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection",
+            "  Half Trend: fewer than 3 members; 1 by the builders' own accounts",
+            "  Names in no list: fewer than 3 members",
+            "  TTM Squeeze: 3 members, 3 requests",
+            "  McGinley Dynamic: 3 members, 3 builds",
+        ):
+>           assert line in text.split("\n"), line
+E           AssertionError:   Wave Trend Oscillator: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection
+E           assert "  Wave Trend Oscillator: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection" in ['Create Indicator: the last 7 days', "Counts only. Nothing here is a member's words, and a row about one or two membe...7 days before: 1)', '  Questions asked: 3 (the 7 days before: 1): 2 by the door (no AI call), 1 by the assistant', ...]
+E            +  where ['Create Indicator: the last 7 days', "Counts only. Nothing here is a member's words, and a row about one or two membe...7 days before: 1)', '  Questions asked: 3 (the 7 days before: 1): 2 by the door (no AI call), 1 by the assistant', ...] = <built-in method split of str object at 0x5bdbd6ed7200>('\n')
+E            +    where <built-in method split of str object at 0x5bdbd6ed7200> = "Create Indicator: the last 7 days\nCounts only. Nothing here is a member's words, and a row about one or two members ...d's mark)\n  None.\n\nWHAT COULD NOT BUILD, BY KIND\n  Nothing.\n\nANSWERS THAT NEEDED A SECOND AI CALL\n  Share: 0%\n".split
+
+tests/test_learned_record.py:529: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[notebook-migration] migrated=0 skipped=0 errored=0
+[auth] Database ready at /tmp/pytest-of-runner/pytest-0/test_the_report_in_plain_words0/auth.db
+_ TestAnnualActualsChain.test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left _
+
+self = <tests.test_licensed_fallbacks_pass1.TestAnnualActualsChain object at 0x7d0ecb053440>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7d0eb768e2d0>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_edgar_fills_before_yahoo_0')
+
+    def test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left(self, monkeypatch, tmp_path):
+        from tests.test_annual_financials import _mod
+        af, _ = _mod(monkeypatch, tmp_path)
+        rows = [{"period_end": f"{y}-12-31", "values": {"revenue": 100.0 + y, "eps_diluted": None, "eps_basic": 1.0}}
+                for y in range(2018, 2026)]
+        monkeypatch.setattr(es, "snapshot", lambda t, wait_s=0.0: {"state": "ok", "annual": {"income": rows}})
+        monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
+        yahoo = []
+        monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: yahoo.append(t) or {})
+        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+        now = _dt.datetime(2026, 6, 1, tzinfo=_dt.timezone.utc).timestamp()
+>       out = af.get_annual_financials("ABC", years_back=8, now=now)
+
+tests/test_licensed_fallbacks_pass1.py:241: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ticker = 'ABC', years_back = 8, now = 1780272000.0, yahoo = True
+
+    def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = None, yahoo: bool = True) -> list[dict]:
+        """`yahoo=False`: FMP and SEC EDGAR only (the earnings record, `earnings_intel`: register T-73)."""
+        now = time.time() if now is None else now
+        ticker = (ticker or "").upper().strip()
+        if not ticker:
+            return []
+        cur_y = datetime.fromtimestamp(now, tz=_ET).year   # ET: fiscal-year boundary
+    
+        # 1. Actuals — FMP (deepest), then yfinance fills gaps. These are REPORTED
+        #    fiscal years labeled by fiscal-year-end (e.g. AAPL FY2024 ended Sep 2024
+        #    → 2024); the latest one is the most recent COMPLETED fiscal year.
+        actuals = {y: dict(v) for y, v in _annual_actuals_from_fmp(ticker).items()}
+        source = "fmp" if actuals else None
+        # yfinance is a BACKSTOP. Consult it when FMP did NOT return a deep (≥years_back)
+        # AND recent (newest ≥ cur_y-1) contiguous window, OR when it left a blank EPS/
+        # Sales cell in a year it DOES cover — that skips a wasted, rate-limited Yahoo
+        # fetch on the FMP happy path, while still deepening/refreshing thin coverage
+        # and topping up an individual missing cell (a null Sales showed '—' forever).
+        fmp_recent = _contiguous_recent(actuals, years_back)
+        fmp_covers = len(fmp_recent) >= years_back and fmp_recent[-1] >= cur_y - 1
+        has_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                        for y in fmp_recent)
+        if not fmp_covers or has_blank:
+            # The company's own SEC EDGAR filings fill first (public domain); Yahoo
+            # Finance (no licence exists, register T-73) fills only what is still
+            # missing after them.
+            _fill_actuals(actuals, _annual_actuals_from_edgar(ticker))
+            if actuals and source is None:
+                source = "sec_edgar"
+            recent = _contiguous_recent(actuals, years_back)
+            still_short = not (len(recent) >= years_back and recent[-1] >= cur_y - 1)
+            still_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                              for y in recent)
+            if (still_short or still_blank) and yahoo:
+                _fill_actuals(actuals, _annual_actuals_from_yf(ticker))
+                if actuals and source is None:
+                    source = "yfinance"
+    
+        actual_years = _contiguous_recent(actuals, years_back)
+    
+        # Last-resort: if no statement source resolved, roll up quarters for a recent
+        # calendar window, then re-derive the contiguous run. EXCLUDE the in-progress
+        # year (range ends at cur_y, exclusive) — a partial current year would sum to
+        # an understated total that would be mislabeled as a full-year ACTUAL; the
+        # current year's value comes from forward estimates instead.
+        if not actual_years:
+            roll = _annual_rollup_from_quarters(ticker, list(range(cur_y - years_back, cur_y)))
+            for y, v in roll.items():
+                actuals.setdefault(y, v)
+            if roll:
+                source = source or "rollup"
+            actual_years = _contiguous_recent(actuals, years_back)
+    
+        # 2. Forward estimates. FMP rows carry an authoritative `fiscal_year` (from
+        #    their fiscal period end) and are kept when newer than the last actual —
+        #    so a Dec filer's just-ended FY stays visible in January instead of
+        #    being dropped and shifting every estimate a year. yfinance rows lack a
+        #    fiscal anchor and get sequential years (last_actual+1 / +2), which keeps
+        #    non-December filers correct and never collides with an actual year.
+        last_actual_year = actual_years[-1] if actual_years else None
+>       fwd_vals = _forward_estimates(ticker, now, last_actual_year, yahoo)
+E       TypeError: TestAnnualActualsChain.test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left.<locals>.<lambda>() takes from 2 to 3 positional arguments but 4 were given
+
+api/services/annual_financials.py:378: TypeError
+_______ TestAnnualActualsChain.test_yahoo_still_tops_up_what_edgar_left ________
+
+self = <tests.test_licensed_fallbacks_pass1.TestAnnualActualsChain object at 0x7d0ecb051070>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7d0eb768dd60>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_yahoo_still_tops_up_what_0')
+
+    def test_yahoo_still_tops_up_what_edgar_left(self, monkeypatch, tmp_path):
+        from tests.test_annual_financials import _mod
+        af, _ = _mod(monkeypatch, tmp_path)
+        monkeypatch.setattr(es, "snapshot", lambda t, wait_s=0.0: {"state": "pending"})
+        monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
+        monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {2025: {"eps": 2.0, "sales": 9.0}})
+        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+        monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, years: {})
+        now = _dt.datetime(2026, 6, 1, tzinfo=_dt.timezone.utc).timestamp()
+>       out = af.get_annual_financials("ABC", years_back=8, now=now)
+
+tests/test_licensed_fallbacks_pass1.py:256: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ticker = 'ABC', years_back = 8, now = 1780272000.0, yahoo = True
+
+    def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = None, yahoo: bool = True) -> list[dict]:
+        """`yahoo=False`: FMP and SEC EDGAR only (the earnings record, `earnings_intel`: register T-73)."""
+        now = time.time() if now is None else now
+        ticker = (ticker or "").upper().strip()
+        if not ticker:
+            return []
+        cur_y = datetime.fromtimestamp(now, tz=_ET).year   # ET: fiscal-year boundary
+    
+        # 1. Actuals — FMP (deepest), then yfinance fills gaps. These are REPORTED
+        #    fiscal years labeled by fiscal-year-end (e.g. AAPL FY2024 ended Sep 2024
+        #    → 2024); the latest one is the most recent COMPLETED fiscal year.
+        actuals = {y: dict(v) for y, v in _annual_actuals_from_fmp(ticker).items()}
+        source = "fmp" if actuals else None
+        # yfinance is a BACKSTOP. Consult it when FMP did NOT return a deep (≥years_back)
+        # AND recent (newest ≥ cur_y-1) contiguous window, OR when it left a blank EPS/
+        # Sales cell in a year it DOES cover — that skips a wasted, rate-limited Yahoo
+        # fetch on the FMP happy path, while still deepening/refreshing thin coverage
+        # and topping up an individual missing cell (a null Sales showed '—' forever).
+        fmp_recent = _contiguous_recent(actuals, years_back)
+        fmp_covers = len(fmp_recent) >= years_back and fmp_recent[-1] >= cur_y - 1
+        has_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                        for y in fmp_recent)
+        if not fmp_covers or has_blank:
+            # The company's own SEC EDGAR filings fill first (public domain); Yahoo
+            # Finance (no licence exists, register T-73) fills only what is still
+            # missing after them.
+            _fill_actuals(actuals, _annual_actuals_from_edgar(ticker))
+            if actuals and source is None:
+                source = "sec_edgar"
+            recent = _contiguous_recent(actuals, years_back)
+            still_short = not (len(recent) >= years_back and recent[-1] >= cur_y - 1)
+            still_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
+                              for y in recent)
+            if (still_short or still_blank) and yahoo:
+                _fill_actuals(actuals, _annual_actuals_from_yf(ticker))
+                if actuals and source is None:
+                    source = "yfinance"
+    
+        actual_years = _contiguous_recent(actuals, years_back)
+    
+        # Last-resort: if no statement source resolved, roll up quarters for a recent
+        # calendar window, then re-derive the contiguous run. EXCLUDE the in-progress
+        # year (range ends at cur_y, exclusive) — a partial current year would sum to
+        # an understated total that would be mislabeled as a full-year ACTUAL; the
+        # current year's value comes from forward estimates instead.
+        if not actual_years:
+            roll = _annual_rollup_from_quarters(ticker, list(range(cur_y - years_back, cur_y)))
+            for y, v in roll.items():
+                actuals.setdefault(y, v)
+            if roll:
+                source = source or "rollup"
+            actual_years = _contiguous_recent(actuals, years_back)
+    
+        # 2. Forward estimates. FMP rows carry an authoritative `fiscal_year` (from
+        #    their fiscal period end) and are kept when newer than the last actual —
+        #    so a Dec filer's just-ended FY stays visible in January instead of
+        #    being dropped and shifting every estimate a year. yfinance rows lack a
+        #    fiscal anchor and get sequential years (last_actual+1 / +2), which keeps
+        #    non-December filers correct and never collides with an actual year.
+        last_actual_year = actual_years[-1] if actual_years else None
+>       fwd_vals = _forward_estimates(ticker, now, last_actual_year, yahoo)
+E       TypeError: TestAnnualActualsChain.test_yahoo_still_tops_up_what_edgar_left.<locals>.<lambda>() takes from 2 to 3 positional arguments but 4 were given
+
+api/services/annual_financials.py:378: TypeError
+___ test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker ___
+
+    def test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker():
+        """⚰️ THE THIRD SEAM. Both doors branched correctly and members still saw blank
+        charts, because `/api/bars-history` PROXIES to the bars worker when
+        BARS_HISTORY_PROXY_ENABLED=1 — a pod holding the deep `bars.db` and none of the
+        market-indicator stores. It answered `bars: []` with a 200.
+    
+        ⛔ A capability that depends on WHICH POD serves it must be excluded at EVERY
+        routing decision, not only the ones named "route".
+        """
+        import inspect
+        from api.routers import bars as barsmod
+        src = inspect.getsource(barsmod.get_bars_history)
+        assert "_is_market_indicator(ticker)" in src, (
+            "the history proxy must exclude market indicators")
+        i = src.index("BARS_HISTORY_PROXY_ENABLED")
+>       j = src.index("_proxy_bars_history_to_worker")
+E       ValueError: substring not found
+
+tests/test_market_indicators_edge_routing.py:121: ValueError
+___________________ test_every_pre_existing_key_is_unchanged ___________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7d0ec4181460>
+
+    def test_every_pre_existing_key_is_unchanged(monkeypatch):
+        out = _snap(monkeypatch, _payload())
+        a, b = out["AAA"], out["BBB"]
+        new = {"last_trade_ns", "day_close", "min_close", "min_t_ms"}
+>       assert {k: a[k] for k in a if k not in new} == {
+            "last_price": 10.5, "prev_close": 10.0, "today_vol": 500_000,
+            "prev_vol": 900_000, "day_open": 10.0, "day_high": 12.0, "day_low": 9.5}
+E       AssertionError: assert {'day_high': ...e': 10.5, ...} == {'day_high': ...e': 10.5, ...}
+E         
+E         Omitting 7 identical items, use -vv to show
+E         Left contains 1 more item:
+E         {'min_v': None}
+E         
+E         Full diff:
+E           {
+E               'day_high': 12.0,
+E               'day_low': 9.5,
+E               'day_open': 10.0,
+E               'last_price': 10.5,
+E         +     'min_v': None,
+E               'prev_close': 10.0,
+E               'prev_vol': 900000,
+E               'today_vol': 500000,
+E           }
+
+tests/test_massive_snapshot_last_trade_time.py:47: AssertionError
+___________ test_the_promotion_workflow_has_no_window_catch_up_cron ____________
+
+    def test_the_promotion_workflow_has_no_window_catch_up_cron():
+        # owner ruling 2026-11-27: no time hold, so no catch-up crons; the backup resume is hourly, in its own workflow
+        wf = (ROOT / ".github" / "workflows" / "promote-production.yml").read_text(encoding="utf-8")
+        assert "python tools/deploy_freeze.py" in wf
+        assert "cron:" not in wf
+        hourly = (ROOT / ".github" / "workflows" / "promote-resume-hourly.yml").read_text(encoding="utf-8")
+>       assert "cron: '17 * * * *'" in hourly
+E       assert "cron: '17 * * * *'" in '# promotion-gate: no — a timer that only re-dispatches `promote to production` (a PENDING SHA, or a catch-up); it gat...n          else\n            echo "nothing pending; catch-up: $REASON" | tee -a "$GITHUB_STEP_SUMMARY"\n          fi\n'
+
+tests/test_measurement_window.py:293: AssertionError
+______________ test_no_module_but_the_store_reads_the_keys_table _______________
+
+    def test_no_module_but_the_store_reads_the_keys_table():
+        """So no export, share, log line or model prompt can carry a key: only the store and the erasure name it."""
+        allowed = {"api/services/member_series.py", "api/services/member_store_erasure.py"}
+        found = set()
+        for p in (ROOT / "api").rglob("*.py"):
+            rel = p.relative_to(ROOT).as_posix()
+            if "member_series_keys" in p.read_text(encoding="utf-8", errors="replace"):
+                found.add(rel)
+>       assert found == allowed
+E       AssertionError: assert {'api/service...e_erasure.py'} == {'api/service...e_erasure.py'}
+E         
+E         Extra items in the left set:
+E         'api/services/address_space.py'
+E         
+E         Full diff:
+E           {
+E         +     'api/services/address_space.py',
+E               'api/services/member_series.py',
+E               'api/services/member_store_erasure.py',
+E           }
+
+tests/test_member_keys.py:301: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_journal_two_task_digest.py::test_every_body_writer_in_the_code_is_driven_here_or_exempt_with_a_reason
+tests/test_member_store_erasure.py::test_the_store_census_reads_each_store_from_the_modules_that_open_it
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_live_prices_follower.py::test_N1_a_handed_get_with_a_body_does_not_wait_for_the_client
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_live_prices_follower.py::test_N1_a_handed_get_with_a_body_does_not_wait_for_the_client
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_llm_timeout_census.py::test_no_llm_client_is_constructed_without_an_explicit_timeout
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:186: SyntaxWarning: invalid escape sequence '\['
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:968: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:262: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:55: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:3: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:150: SyntaxWarning: invalid escape sequence '\.'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:1347: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_market_intel_event_study.py::test_fundamentals_point_in_time_through_the_real_pipeline
+tests/test_market_intel_event_study.py::test_fundamentals_point_in_time_through_the_real_pipeline
+tests/test_market_intel_event_study.py::test_fundamental_is_unknown_between_period_end_and_filing
+tests/test_market_intel_event_study.py::test_fundamental_is_unknown_between_period_end_and_filing
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=2370) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_massive_guard_census.py::test_real_repo_has_zero_unexempted_violations
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_modelbook_catalog.py::test_the_lists_carry_the_gallery_not_the_write_ups
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4986: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_modelbook_catalog.py::test_the_lists_carry_the_gallery_not_the_write_ups
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4989: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_mobile_audit_route_validity.py:35: mobile_audit import failed: No module named 'playwright'
+SKIPPED [1] tests/test_levels_v2_lab_parity.py:40: UCT_LAB_DIR unset, or lab/levels_v2 or bars.db not present
+SKIPPED [1] tests/test_levels_v2_lab_parity.py:60: UCT_LAB_DIR unset, or lab/levels_v2 or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:49: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:95: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:101: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:109: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_live_trading_room_page.py:484: app/dist not built (the gate builds it)
+FAILED tests/test_learned_record.py::test_no_catalogue_name_is_one_the_door_already_knows - assert 127 >= 129
+FAILED tests/test_learned_record.py::test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only - AssertionError: assert [] == ['wave_trend_oscillator']
+  
+  Right contains one more item: 'wave_trend_oscillator'
+  
+  Full diff:
+  + []
+  - [
+  -     'wave_trend_oscillator',
+  - ]
+FAILED tests/test_learned_record.py::test_the_report_in_plain_words_says_what_the_report_says - AssertionError:   Wave Trend Oscillator: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection
+assert "  Wave Trend Oscillator: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection" in ['Create Indicator: the last 7 days', "Counts only. Nothing here is a member's words, and a row about one or two membe...7 days before: 1)', '  Questions asked: 3 (the 7 days before: 1): 2 by the door (no AI call), 1 by the assistant', ...]
+ +  where ['Create Indicator: the last 7 days', "Counts only. Nothing here is a member's words, and a row about one or two membe...7 days before: 1)', '  Questions asked: 3 (the 7 days before: 1): 2 by the door (no AI call), 1 by the assistant', ...] = <built-in method split of str object at 0x5bdbd6ed7200>('\n')
+ +    where <built-in method split of str object at 0x5bdbd6ed7200> = "Create Indicator: the last 7 days\nCounts only. Nothing here is a member's words, and a row about one or two members ...d's mark)\n  None.\n\nWHAT COULD NOT BUILD, BY KIND\n  Nothing.\n\nANSWERS THAT NEEDED A SECOND AI CALL\n  Share: 0%\n".split
+FAILED tests/test_licensed_fallbacks_pass1.py::TestAnnualActualsChain::test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left - TypeError: TestAnnualActualsChain.test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left.<locals>.<lambda>() takes from 2 to 3 positional arguments but 4 were given
+FAILED tests/test_licensed_fallbacks_pass1.py::TestAnnualActualsChain::test_yahoo_still_tops_up_what_edgar_left - TypeError: TestAnnualActualsChain.test_yahoo_still_tops_up_what_edgar_left.<locals>.<lambda>() takes from 2 to 3 positional arguments but 4 were given
+FAILED tests/test_market_indicators_edge_routing.py::test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker - ValueError: substring not found
+FAILED tests/test_massive_snapshot_last_trade_time.py::test_every_pre_existing_key_is_unchanged - AssertionError: assert {'day_high': ...e': 10.5, ...} == {'day_high': ...e': 10.5, ...}
+  
+  Omitting 7 identical items, use -vv to show
+  Left contains 1 more item:
+  {'min_v': None}
+  
+  Full diff:
+    {
+        'day_high': 12.0,
+        'day_low': 9.5,
+        'day_open': 10.0,
+        'last_price': 10.5,
+  +     'min_v': None,
+        'prev_close': 10.0,
+        'prev_vol': 900000,
+        'today_vol': 500000,
+    }
+FAILED tests/test_measurement_window.py::test_the_promotion_workflow_has_no_window_catch_up_cron - assert "cron: '17 * * * *'" in '# promotion-gate: no — a timer that only re-dispatches `promote to production` (a PENDING SHA, or a catch-up); it gat...n          else\n            echo "nothing pending; catch-up: $REASON" | tee -a "$GITHUB_STEP_SUMMARY"\n          fi\n'
+FAILED tests/test_member_keys.py::test_no_module_but_the_store_reads_the_keys_table - AssertionError: assert {'api/service...e_erasure.py'} == {'api/service...e_erasure.py'}
+  
+  Extra items in the left set:
+  'api/services/address_space.py'
+  
+  Full diff:
+    {
+  +     'api/services/address_space.py',
+        'api/services/member_series.py',
+        'api/services/member_store_erasure.py',
+    }
+9 failed, 3761 passed, 8 skipped, 31 warnings in 453.87s (0:07:33)

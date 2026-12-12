@@ -1,0 +1,309 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+.............................s.......................................... [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+..................................................................[theme-perf] Computation returned all-null returns for 1 symbols — NOT persisted to disk, retrying in 120s
+...... [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+.....................................FF.....FFF......................... [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+.............................ssss....................................... [ 92%]
+........................................................................ [ 94%]
+.................................................................F...... [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+...                                                                      [100%]
+=================================== FAILURES ===================================
+__________ test_vi_every_route_of_the_REAL_app_is_declared_or_exempt ___________
+
+app = <fastapi.applications.FastAPI object at 0x7c8e49eb4530>
+
+    def test_vi_every_route_of_the_REAL_app_is_declared_or_exempt(app):
+        res = rlp.census(app)
+        assert res["routes"] > 500, f"the census examined almost nothing: {res['routes']}"
+>       assert not res["unclassified"], (
+            "these routes are in NO declared rate-limit family and are not exempt. "
+            "Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to "
+            "EXEMPT with a reason:\n  " + "\n  ".join(res["unclassified"]))
+E       AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+E           /api/overnight-bars/{ticker}
+E       assert not ['/api/overnight-bars/{ticker}']
+
+tests/test_rate_limit_policy.py:364: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-12 01:38:37,688 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-12 01:38:37,956 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+___________ test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME ____________
+
+app = <fastapi.applications.FastAPI object at 0x7c8e49eb4530>
+
+    def test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME(app):
+        a = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+        a.router.routes.extend(app.routes)
+        a.get("/api/zz-brand-new-family/{x}")(lambda x: x)
+        res = rlp.census(a)
+>       assert res["unclassified"] == ["/api/zz-brand-new-family/{x}"], _fmt(res)
+E       AssertionError: unclassified=['/api/overnight-bars/{ticker}', '/api/zz-brand-new-family/{x}'] stale=[] dist_only_undeclared=[]
+E       assert ['/api/overni...w-family/{x}'] == ['/api/zz-bra...w-family/{x}']
+E         
+E         At index 0 diff: '/api/overnight-bars/{ticker}' != '/api/zz-brand-new-family/{x}'
+E         Left contains one more item: '/api/zz-brand-new-family/{x}'
+E         
+E         Full diff:
+E           [
+E         +     '/api/overnight-bars/{ticker}',
+E               '/api/zz-brand-new-family/{x}',
+E           ]
+
+tests/test_rate_limit_policy.py:381: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-12 01:38:37,968 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-12 01:38:37,989 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+_ test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy _
+
+app = <fastapi.applications.FastAPI object at 0x7c8e49eb4530>
+
+    def test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy(app):
+        res = rlp.census(_production_shape(app))
+>       assert res["ok"], _fmt(res)
+E       AssertionError: unclassified=['/api/overnight-bars/{ticker}'] stale=[] dist_only_undeclared=[]
+E       assert False
+
+tests/test_rate_limit_policy.py:562: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-12 01:38:38,376 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-12 01:38:38,719 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+________ test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt _________
+
+app = <fastapi.applications.FastAPI object at 0x7c8e49eb4530>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_vi_with_a_BUILT_bundle_ev0')
+
+    def test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt(app, tmp_path):
+        whole, built = _app_with_a_built_dist(app, tmp_path / "dist")
+        paths = {getattr(r, "path", None) for r in built.routes}
+        # non-vacuity: the executed block really registered the bundle's routes
+        assert rlp.SPA_CATCH_ALL in paths and "/live-trading-room" in paths, sorted(p for p in paths if p)
+        res = rlp.census(whole)
+        assert res["dist_served"] is True, res
+>       assert not res["unclassified"], _fmt(res)
+E       AssertionError: unclassified=['/api/overnight-bars/{ticker}'] stale=[] dist_only_undeclared=[]
+E       assert not ['/api/overnight-bars/{ticker}']
+
+tests/test_rate_limit_policy.py:604: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-12 01:38:38,729 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-12 01:38:38,909 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+_ test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one _
+
+app = <fastapi.applications.FastAPI object at 0x7c8e49eb4530>
+
+    def test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one(app):
+        # bare checkout: the dist-only declarations are excused
+>       assert rlp.census(app)["ok"] is True
+E       assert False is True
+
+tests/test_rate_limit_policy.py:610: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-12 01:38:38,920 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-12 01:38:38,940 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+______ test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words ______
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_an_unsupported_turn_recor0/auth.db')
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+model = <function model.<locals>.arm at 0x7c8ddbd016c0>
+
+    def test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words(store, conv, model):
+        e = env(0, [], disposition="unsupported", reply=f"Tables are not drawable. {SECRET}")
+        model([emits(e)])
+        conv.converse(f"Build me an earnings table in the bottom right {SECRET}", user_id="u1",
+                      view=empty_view(0), admin=True)
+        (_, p), = rows("converse_turn")
+>       assert p["disposition"] == "unsupported" and p["failure_class"] == "ok"
+E       AssertionError: assert ('none' == 'unsupported'
+E         
+E         - unsupported
+E         + none)
+
+tests/test_rollout_telemetry.py:71: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[notebook-migration] migrated=0 skipped=0 errored=0
+[auth] Database ready at /tmp/pytest-of-runner/pytest-0/test_an_unsupported_turn_recor0/auth.db
+----------------------------- Captured stderr call -----------------------------
+2026-12-12 01:43:27,725 INFO api.services.definition_conversation: [converse] repair after attempt=1 gate=envelope:false-limit
+2026-12-12 01:43:27,732 WARNING api.services.definition_conversation: [converse] model call failed: model called 2 times; armed fewer
+2026-12-12 01:43:27,740 INFO api.services.definition_conversation: [converse] usage {"admin": true, "browser_codes": null, "calls": 1, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 300, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "model:transport", "output_tokens": 120, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:false-limit", "usd": 0.0045, "user": "u1"}
+------------------------------ Captured log call -------------------------------
+INFO     api.services.definition_conversation:definition_conversation.py:19591 [converse] repair after attempt=1 gate=envelope:false-limit
+WARNING  api.services.definition_conversation:definition_conversation.py:19276 [converse] model call failed: model called 2 times; armed fewer
+INFO     api.services.definition_conversation:definition_conversation.py:15640 [converse] usage {"admin": true, "browser_codes": null, "calls": 1, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 300, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "model:transport", "output_tokens": 120, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:false-limit", "usd": 0.0045, "user": "u1"}
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+tests/test_rate_limit_policy.py::test_v_the_flag_is_declared_as_a_MODE_with_OFF_as_its_default
+tests/test_regime_at_write.py::test_only_notes_and_the_composer_pass_a_captured_mode
+tests/test_regime_authority.py::test_no_regime_label_is_restated_outside_the_authority
+tests/test_regime_vocabulary.py::test_no_api_module_restates_a_display_word
+tests/test_requirement_consumers.py::test_EVERY_consumer_the_manifest_refuses_BY_has_a_call_site_in_the_product
+tests/test_review_drafts.py::test_every_caller_that_can_freeze_a_plan_is_known
+tests/test_rollout.py::test_the_prefix_is_declared_once
+tests/test_rollout.py::test_role_user_ids_is_read_by_tests_only
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_repo_hygiene.py:150
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_repo_hygiene.py:150: SyntaxWarning: invalid escape sequence '\.'
+    ("a.mjs", b"const RE = /\x08[a-z]+\.outcome\x08/g\n"),
+
+tests/test_reconcile_detect_only_daily.py::test_detect_drift_records_and_alerts_but_never_deletes
+tests/test_reconcile_detect_only_daily.py::test_closed_bar_drift_still_fires_when_today_also_drifts
+tests/test_reconcile_detect_only_daily.py::test_the_warn_count_is_on_the_audit_scale_not_the_alert_scale
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:124: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "at": datetime.utcnow().isoformat() + "Z",
+
+tests/test_render_token_never_logged.py::test_scrub_removes_a_token_from_a_real_playwright_error
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:740: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/test_render_token_never_logged.py::test_scrub_removes_a_token_from_a_real_playwright_error
+tests/test_render_token_never_logged.py::test_scrub_removes_a_token_from_a_real_playwright_error
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+tests/test_render_token_never_logged.py::test_scrub_removes_a_token_from_a_real_playwright_error
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:847: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("shutdown")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_public_note_headers.py:206: app/dist not built here, so the real app registers no SPA catch-all; legs (1) and (2) above carry the proof (the gate builds dist and runs this leg)
+SKIPPED [1] tests/test_restore_drill_wrapper.py:145: the wrapper is a Windows batch file
+SKIPPED [1] tests/test_restore_drill_wrapper.py:156: the wrapper is a Windows batch file
+SKIPPED [1] tests/test_restore_drill_wrapper.py:164: the wrapper is a Windows batch file
+SKIPPED [1] tests/test_restore_drill_wrapper.py:174: the wrapper is a Windows batch file
+FAILED tests/test_rate_limit_policy.py::test_vi_every_route_of_the_REAL_app_is_declared_or_exempt - AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+    /api/overnight-bars/{ticker}
+assert not ['/api/overnight-bars/{ticker}']
+FAILED tests/test_rate_limit_policy.py::test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME - AssertionError: unclassified=['/api/overnight-bars/{ticker}', '/api/zz-brand-new-family/{x}'] stale=[] dist_only_undeclared=[]
+assert ['/api/overni...w-family/{x}'] == ['/api/zz-bra...w-family/{x}']
+  
+  At index 0 diff: '/api/overnight-bars/{ticker}' != '/api/zz-brand-new-family/{x}'
+  Left contains one more item: '/api/zz-brand-new-family/{x}'
+  
+  Full diff:
+    [
+  +     '/api/overnight-bars/{ticker}',
+        '/api/zz-brand-new-family/{x}',
+    ]
+FAILED tests/test_rate_limit_policy.py::test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy - AssertionError: unclassified=['/api/overnight-bars/{ticker}'] stale=[] dist_only_undeclared=[]
+assert False
+FAILED tests/test_rate_limit_policy.py::test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt - AssertionError: unclassified=['/api/overnight-bars/{ticker}'] stale=[] dist_only_undeclared=[]
+assert not ['/api/overnight-bars/{ticker}']
+FAILED tests/test_rate_limit_policy.py::test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one - assert False is True
+FAILED tests/test_rollout_telemetry.py::test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words - AssertionError: assert ('none' == 'unsupported'
+  
+  - unsupported
+  + none)
+6 failed, 4096 passed, 5 skipped, 19 warnings in 810.26s (0:13:30)

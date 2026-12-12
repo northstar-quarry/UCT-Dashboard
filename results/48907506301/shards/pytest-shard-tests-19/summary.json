@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 4107,
+  "passed": 4096,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 810.26,
+  "failed_files": [
+    "tests/test_rate_limit_policy.py",
+    "tests/test_rollout_telemetry.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 4096 passed, 5 skipped, 19 warnings in 810.26s (0:13:30)",
+  "ok": true
+}

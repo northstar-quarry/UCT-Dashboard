@@ -1,0 +1,157 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  9%]
+........................................................................ [ 18%]
+.......................................F................................ [ 27%]
+........................................................................ [ 37%]
+........................................................................ [ 46%]
+........................................................................ [ 55%]
+........................................................................ [ 65%]
+........................................................................ [ 74%]
+........................................................................ [ 83%]
+........................................................................ [ 92%]
+............................F..........................                  [100%]
+=================================== FAILURES ===================================
+_ test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one _
+
+    def test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one():
+        """⛔ THE NON-MEASUREMENT ASSERTION, AS A DURABLE RAIL.
+    
+        `require_paid` is defined LOCALLY, once per router, each with its OWN 402
+        sentence — that is the shipped pattern (`api/routers/signature.py:174`), and
+        inventing a shared one for a Phase D task would change TWO OTHER ROUTERS'
+        behaviour as a side effect of tiering the builder. So:
+    
+          * every module that gates on it DEFINES it (a module that IMPORTS one from
+            a sibling is the shared gate wearing a different hat);
+          * the 402 sentences are DISTINCT, which is what makes a support question
+            answerable — "which surface refused me" is readable off the message;
+          * and `user_definitions.py` is among the definers, which is the half that
+            would go red if this task had taken the tidy route.
+        """
+        definers: dict[str, list[str]] = {}
+        importers: list[str] = []
+    
+        for path in _router_modules():
+            tree = pyast.parse(path.read_text(encoding="utf-8"))
+            defs = _require_paid_defs(tree)
+            if defs:
+                assert len(defs) == 1, f"{path.name} defines require_paid twice"
+                details = [
+                    kw.value.value
+                    for n in pyast.walk(defs[0])
+                    if isinstance(n, pyast.Call)
+                    and isinstance(n.func, pyast.Name) and n.func.id == "HTTPException"
+                    for kw in n.keywords
+                    if kw.arg == "detail" and isinstance(kw.value, pyast.Constant)
+                ]
+                definers[path.name] = details
+            for n in pyast.walk(tree):
+                if isinstance(n, pyast.ImportFrom) and any(
+                        a.name == "require_paid" for a in (n.names or [])):
+                    importers.append(path.name)
+    
+        assert "user_definitions.py" in definers, (
+            "this router no longer defines its own require_paid — the tidy refactor "
+            "this task was told not to make")
+        assert definers["user_definitions.py"] == [PAID_DETAIL], definers["user_definitions.py"]
+        # ⛔ ONE RECORDED IMPORTER, AND IT IS A DISAGREEMENT RATHER THAN AN
+        # OVERSIGHT. `indicator_vision.py` imports this router's `require_paid`
+        # deliberately, and says so in its own module docstring: "It is the same
+        # gate on the same product surface, and `tests/test_exposed_routes_gated`
+        # reads gates BY OBJECT IDENTITY — sharing the object is what makes this
+        # route's gate the very thing that file already measures, rather than a
+        # look-alike."
+        #
+        # ⭐ THE HARM THIS ASSERTION NAMES DOES NOT OCCUR HERE. The concern is a
+        # SHARED gate "which would change other routers' behaviour as a side
+        # effect" — importing an existing object changes nothing about the router
+        # that defines it. What IS lost is the other half: a member refused at the
+        # vision door reads the DEFINITIONS door's 402 sentence, so "which surface
+        # locked me out" is not answerable for that one route. That cost is real,
+        # it is small, and it belongs to the owner of that file rather than to this
+        # rail.
+        #
+        # ⚠️ AN ENTRY HERE IS A COUNTDOWN, NOT A PARKING SPACE. The assertion below
+        # deletes the excuse the moment it stops being true: if that module ever
+        # defines its own gate, this goes red and the entry must be removed.
+        ALLOWED_IMPORTERS = {"indicator_vision.py"}
+>       assert set(importers) <= ALLOWED_IMPORTERS, (
+            f"{sorted(set(importers) - ALLOWED_IMPORTERS)} import require_paid from "
+            "somewhere else — the shared gate this task was told not to invent, "
+            "which would change other routers' behaviour as a side effect")
+E       AssertionError: ['chart_iq_daily.py'] import require_paid from somewhere else — the shared gate this task was told not to invent, which would change other routers' behaviour as a side effect
+E       assert {'chart_iq_da...or_vision.py'} <= {'indicator_vision.py'}
+E         
+E         Extra items in the left set:
+E         'chart_iq_daily.py'
+
+tests/test_user_definitions_auth.py:350: AssertionError
+___ test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale ____
+
+audited = {'cap-01': {'strict': (0, 1), 'window': 'seen'}, 'cap-02': {'strict': (0, 0), 'window': 'seen'}, 'cap-03': {'strict': (0, 3), 'window': 'seen'}, 'cap-04': {'strict': (0, 3), 'window': 'seen'}, ...}
+
+    def test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale(audited):
+>       _ratchet(audited)
+
+tests/test_value_cases_blind_ratchet.py:115: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+audited = {'cap-01': {'strict': (0, 1), 'window': 'seen'}, 'cap-02': {'strict': (0, 0), 'window': 'seen'}, 'cap-03': {'strict': (0, 3), 'window': 'seen'}, 'cap-04': {'strict': (0, 3), 'window': 'seen'}, ...}
+
+    def _ratchet(audited):
+        window = {cid for cid, r in audited.items() if r["window"] == "unseen"}
+        strict = {cid: r["strict"][0] for cid, r in audited.items() if r["strict"][0]}
+        unaccepted_window = sorted(window - set(ACCEPTED_WINDOW))
+        stale_window = sorted(set(ACCEPTED_WINDOW) - window)
+        accepted_strict = {cid: sum(n for n, _r in parts) for cid, parts in ACCEPTED_STRICT.items()}
+        over = sorted(f"{cid}: {n} unseen, {accepted_strict.get(cid, 0)} accepted" for cid, n in strict.items()
+                      if n > accepted_strict.get(cid, 0))
+        stale = sorted(f"{cid}: {strict.get(cid, 0)} unseen, {n} accepted" for cid, n in accepted_strict.items()
+                       if strict.get(cid, 0) < n)
+        assert unaccepted_window == [], f"a case cannot see a window one bar longer: give it an edge, or a reason: {unaccepted_window}"
+>       assert over == [], f"a case cannot see a strict comparison flipped: give it an edge, or a reason: {over}"
+E       AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+E       assert ['k01: 3 unse..., 0 accepted'] == []
+E         
+E         Left contains 2 more items, first extra item: 'k01: 3 unseen, 0 accepted'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'k01: 3 unseen, 0 accepted',
+E         +     'k04: 2 unseen, 0 accepted',
+E         + ]
+
+tests/test_value_cases_blind_ratchet.py:110: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_user_definition_edit_forget.py::test_forget_has_a_PRODUCTION_call_site_and_it_is_the_write_path
+tests/test_user_definition_edit_forget.py::test_user_value_functions_docstring_claim_about_forget_is_TRUE_now
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_user_definitions_auth.py::test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one - AssertionError: ['chart_iq_daily.py'] import require_paid from somewhere else — the shared gate this task was told not to invent, which would change other routers' behaviour as a side effect
+assert {'chart_iq_da...or_vision.py'} <= {'indicator_vision.py'}
+  
+  Extra items in the left set:
+  'chart_iq_daily.py'
+FAILED tests/test_value_cases_blind_ratchet.py::test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale - AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+assert ['k01: 3 unse..., 0 accepted'] == []
+  
+  Left contains 2 more items, first extra item: 'k01: 3 unseen, 0 accepted'
+  
+  Full diff:
+  - []
+  + [
+  +     'k01: 3 unseen, 0 accepted',
+  +     'k04: 2 unseen, 0 accepted',
+  + ]
+2 failed, 773 passed, 3 warnings in 418.20s (0:06:58)

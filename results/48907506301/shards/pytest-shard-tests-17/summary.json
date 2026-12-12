@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 3401,
+  "passed": 3394,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 3,
+  "wall_s": 561.03,
+  "failed_files": [
+    "tests/test_ocr_build_isolation.py",
+    "tests/test_p3s_truth_repair.py",
+    "tests/test_pattern_scan_depth_and_sym.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 3394 passed, 3 skipped, 59 warnings in 561.03s (0:09:21)",
+  "ok": true
+}
