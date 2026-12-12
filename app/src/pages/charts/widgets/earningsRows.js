@@ -628,6 +628,7 @@ export function expansionModel(q, ccy = null) {
   if (q.sales_checked === 'press_release') facts.push({ k: 'Sales', v: "Match the company's press release" })
   if (q.eps_checked === 'press_release') facts.push({ k: 'EPS', v: "Matches the company's press release" })
   else if (q.eps_gaap_checked === 'press_release') facts.push({ k: 'GAAP EPS', v: "Matches the company's press release" })
+  if (q.eps_filed_checked === 'sec') facts.push({ k: 'GAAP EPS', v: 'Matches the SEC filing' })
 
   const notes = []
   const rv = q.revised

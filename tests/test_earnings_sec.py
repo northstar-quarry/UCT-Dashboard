@@ -274,6 +274,67 @@ def test_a_negative_filed_line_is_not_read():
     assert qs[1]["revenue_actual"] == 1.31e6
 
 
+# ── GAAP diluted EPS against the filing ─────────────────────────────────────
+def _eq(**kw):
+    q = {"period_end": "2026-06-30", "reported": True, "eps_gaap": 1.20, "eps_actual": 1.21,
+         "eps_basis": "consensus_comparable"}
+    q.update(kw)
+    return q
+
+
+@pytest.mark.parametrize("filed, shown_after, checked, source", [
+    ([1.20], 1.20, "sec", None),          # equal to the cent: checked
+    ([1.21], 1.21, "sec", "sec"),         # BAC: a cent off: the filed figure, from the filing
+    ([1.26], 1.20, None, None),           # six cents: another figure, left alone
+    ([1.22], 1.22, "sec", "sec"),         # two cents: the filed figure
+    ([1.21, 1.19], 1.20, None, None),     # two filed figures that disagree: nothing settled
+    ([15500.0], 1.20, None, None),        # another share class (BRK-A's): never taken
+])
+def test_gaap_eps_against_the_filing(filed, shown_after, checked, source):
+    store.put(es._EPS_KIND, "BAC", {"2026-06-30": filed}, 9e6)
+    qs = [_eq()]
+    es.mark_eps("BAC", qs)
+    assert qs[0]["eps_gaap"] == shown_after
+    assert qs[0].get("eps_filed_checked") == checked
+    assert qs[0].get("eps_gaap_source") == source
+    assert qs[0]["eps_actual"] == 1.21                     # the comparable EPS is never touched
+
+
+def test_a_gaap_record_compares_its_eps_actual():
+    store.put(es._EPS_KIND, "ABC", {"2026-06-30": [0.50]}, 9e6)
+    qs = [_eq(eps_gaap=None, eps_actual=0.49, eps_basis="gaap_diluted")]
+    es.mark_eps("ABC", qs)
+    assert qs[0]["eps_actual"] == 0.50 and qs[0]["eps_source"] == "sec"
+
+
+def test_a_consensus_eps_alone_is_never_compared_with_the_filing():
+    store.put(es._EPS_KIND, "ABC", {"2026-06-30": [0.50]}, 9e6)
+    qs = [_eq(eps_gaap=None, eps_actual=0.49)]
+    es.mark_eps("ABC", qs)
+    assert qs[0]["eps_actual"] == 0.49 and "eps_filed_checked" not in qs[0]
+
+
+def test_the_eps_frames_keep_quarters_and_never_subtract_a_year():
+    def frame(tag, period, url=es._URL):
+        if url != es._EPS_URL or tag != "EarningsPerShareDiluted":
+            return []
+        return [{"cik": 1, "start": "2026-04-01", "end": "2026-06-30", "val": 1.21},
+                {"cik": 1, "start": "2025-07-01", "end": "2026-06-30", "val": 4.80}]
+    assert es._eps_frames(["CY2026Q2"], frame) == {1: {"2026-06-30": [1.21]}}
+
+
+def test_a_sub_dime_eps_a_fraction_of_a_cent_off_takes_the_filed_figure():
+    store.put(es._EPS_KIND, "NHTC", {"2026-06-30": [-0.05]}, 9e6)
+    qs = [_eq(eps_gaap=-0.0448)]
+    es.mark_eps("NHTC", qs)
+    assert qs[0]["eps_gaap"] == -0.05
+
+
+def test_a_split_since_is_left_alone():
+    store.put(es._EPS_KIND, "JSPR", {"2026-06-30": [-0.10]}, 9e6)
+    qs = [_eq(eps_gaap=-3.0)]
+    es.mark_eps("JSPR", qs)
+    assert qs[0]["eps_gaap"] == -3.0 and "eps_filed_checked" not in qs[0]
 # ── the hand-checked set, 2026-12-11 ─────────────────────────────────────────
 def _intu(q4=4354e6):
     qs = [{"label": "FY2027 Q1", "fiscal_year": 2027, "fiscal_quarter": 1, "revenue_actual": 4354e6, "eps_actual": 2.91, "period_end": "2026-10-31"},
