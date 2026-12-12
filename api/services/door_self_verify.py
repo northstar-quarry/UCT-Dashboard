@@ -839,6 +839,19 @@ def read_history(sym: str, tf: str, cap: int) -> List[Dict[str, Any]]:
     return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in ("o", "h", "l", "c"))][-cap:]
 
 
+def read_other(key: str, tf: str, cap: int) -> List[Dict[str, Any]]:
+    """(2026-12-12) ``cap`` bars of ANOTHER symbol, resolved as the chart's own request is (``routers.bars.held_series``):
+    an index under its exchange name (``CBOE:VIX``), a breadth series (``NYSE:NETHL``), a stock. [] when this server does
+    not hold it: the check is then skipped by name (``supply-missing``), never answered."""
+    from api.routers import bars as bars_route
+    try:
+        rows = bars_route.held_series(key, tf, cap) or []
+    except Exception:                                  # noqa: BLE001 -- not read: not checked
+        logger.warning("door_self_verify: %s could not be read", key, exc_info=True)
+        return []
+    return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in ("o", "h", "l", "c"))][-cap:]
+
+
 def read_exchange(sym: str) -> Optional[str]:
     """(2026-12-11) Our store's exchange for a symbol, as the chart reads it (``/api/ticker-meta``, the bind's
     ``exchangeOf``): a bare ``request.security("SPY", ...)`` is served only on a witnessed exchange spelling. None when
@@ -1065,7 +1078,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
             other = {}
             for key in needs:
-                got = read_history(str(key), tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
+                got = read_other(key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
             if len(other) == len(needs):
@@ -1103,7 +1116,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             if len(longer) > len(rows):
                 extra = {}
                 if supplied_keys:
-                    extra["otherBars"] = {k: dve.chart_bars(read_history(k, tf, len(longer) + SUPPLY_LEAD))
+                    extra["otherBars"] = {k: dve.chart_bars(read_other(k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
                     extra["exchanges"] = exchanges
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
