@@ -17174,8 +17174,8 @@ MOVE_BESIDE_LINE = ("Your indicator is kept as it was: the line you moved is dra
 
 
 #: said when the line a new indicator redraws was taken out of the built one in the same answer
-MOVE_TAKEN_LINE = ("I took \"{label}\" out of {of} and drew it as an indicator of its own, on its own scale. Say \"undo\" "
-                   "to put it back.")
+MOVE_TAKEN_LINE = ("I took \"{label}\" out of {of} and made it an indicator of its own, with its own scale: press Add to "
+                   "chart under it. \"Undo\" puts the line back.")
 #: ...and when it could not be, or the member asked for a second copy
 DRAWN_TWICE_LINE = "\"{label}\" is still drawn in {of} too. To take it out there, ask: remove {label}."
 _A_SECOND_COPY = re.compile(r"\b(?:also|too|as\s+well|copy|duplicate|both|keep|second)\b", re.I)
@@ -17200,10 +17200,14 @@ def move_takes_the_line(result: Any, message: Any, view: Any, script: Any = None
         revision = view.get("revision")
         if twice is None:
             return result
-        if not twice["removable"] or not isinstance(revision, int) or _A_SECOND_COPY.search(str(message or "")):
+        # (checked in a browser) a new indicator that could not be run must never cost the member the line they had
+        ran = isinstance(result.get("verified"), Mapping) and result["verified"].get("ok") is True
+        if not ran or not twice["removable"] or not isinstance(revision, int) or _A_SECOND_COPY.search(str(message or "")):
             return {**result, "reply": sc.said_with_line(result.get("reply"), DRAWN_TWICE_LINE.format(**twice))}
         said = MOVE_TAKEN_LINE.format(**twice)
         beside = as_companion({k: result[k] for k in ("ok", "disposition", "turn", "reply", "script", "envelope") if k in result})
+        # "the indicator you are building stays as it is" is not so any more
+        beside["reply"] = re.sub(r"\s{2,}", " ", str(beside.get("reply") or "").replace(SECOND_INDICATOR_LINE, " ")).strip()
         return {**{k: v for k, v in result.items() if k not in ("script", "verified")}, "disposition": "change",
                 "turn": "patch", "reply": said, "second_indicator": beside,
                 "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "disposition": "change", "reply": said,
@@ -17250,13 +17254,28 @@ def _bench_output_words(view: Any) -> set:
 
 
 def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
-    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's?"""
+    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's, or
+    one of its lines more fully than any line of the bench?
+
+    ⭐⭐ (2026-12-12) "make the histogram slope line orange", after that line moved out of the MACD: "histogram" is also a
+    line of the bench and "slope" is still in the bench's NAME, so the words reached the formula, which has no such
+    line. The line whose title the words say most of is the one meant; a tie stays with the bench."""
     if not isinstance(message, str):
         return False
     said = _vocab_words(message)
     names, _words = _script_vocabulary(prior)
     bench = _bench_output_words(view)
-    return bool((said & names) - bench) and not (said & bench)
+    if (said & names) - bench and not (said & bench):
+        return True
+    from api.services import edit_scope
+    beside = edit_scope.drawn_labels(prior.get("source"), "js" if prior.get("lane") == "js" else "pine")
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    lines = [o.get("label") for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping) and not o.get("role")]
+
+    def most(labels: List[Any]) -> int:
+        plain = [x.get("untrusted_text") if isinstance(x, Mapping) else x for x in labels]
+        return max((len(said & {w for w in _vocab_words(str(x or "")) if w not in _NAME_STOP}) for x in plain), default=0)
+    return most(beside) > most(lines)
 
 
 def _picture_compare(picture: Any, built: Any, chart: Any, **kw: Any) -> Any:
