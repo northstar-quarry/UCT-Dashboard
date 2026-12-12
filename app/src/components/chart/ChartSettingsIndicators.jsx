@@ -53,7 +53,7 @@ import OptionsSourcePicker from './OptionsSourcePicker'
 import { Fragment, cloneElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  readEnabled, indTarget, signTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
+  NOT_WIRED, readEnabled, indTarget, signTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
   fieldsForInstance, sectionize, initialCollapsed, evalActiveWhen,
   visiblePresets, isPlotHidden, textInputCommit, textInputDraft,
 } from './indicatorRegistry'
@@ -2357,7 +2357,8 @@ export default function ChartSettingsIndicators({
     //
     // ⛔ AND NOT SHOWN AT ALL SINCE 2026-12-12 (owner): until then they stood disabled at the end of
     // Appearance. The stored value is kept as it is.
-    const live = shown.filter((f) => !f.disabled)
+    // (a setting the document LOCKS is disabled too: it is shown, read-only, with its reason)
+    const live = shown.filter((f) => f.disabled !== NOT_WIRED)
     const core = live.filter((f) => !isLook(f))
     const look = live.filter(isLook)
 
@@ -3007,6 +3008,8 @@ export default function ChartSettingsIndicators({
     const hasMore = doorKind !== 'other'
     // ⭐⭐ LAYOUT A (owner's pick, 2026-12-12): one entry per thing it draws, its settings behind it (`DrawnThings`)
     const drawn = drawnEntriesOf(row, def, instForDoors)
+    // why settings are locked, said once for all of them
+    const lockNotes = [...new Set(core.map((f) => f.disabled).filter(Boolean))].map((why) => <div key={why} className={styles.insNote}>{why}</div>)
     const lookRow = (plotStyle || []).find((el) => el.props['data-field'] === '__lookPreset__') || null
     const drawnRows = [signColors, look.map((f) => renderField(row, f)), appearance, (plotStyle || []).filter((el) => el !== lookRow)]
     const summary = doorKind === 'user' ? drawnSummary(drawn.map((e) => e.sample.kind)) : ''
@@ -3120,6 +3123,7 @@ export default function ChartSettingsIndicators({
                 {preset}
                 {readOnly.filter((f) => f.key === '__source__').map(renderReadOnly)}
                 {renderCoreFields(row, def, core)}
+                {lockNotes}
                 {formulaNumbers(true)}
               </div>
             </section>

@@ -219,13 +219,15 @@ describe('ChartSettingsModal — the ACTIVE list is what the chart draws', () =>
     }
   })
 
-  it('offers exactly the controls the DEFINITION declares, by its own labels', () => {
+  // (layout A, 2026-12-12) a line's own colour and width are called "Color" and "Width" under that line's name, so the
+  // control is found by its setting, not by its words
+  it('offers exactly the controls the DEFINITION declares', () => {
     render(<ChartSettingsModal open settings={base(WITH_INSTANCE)} onChange={vi.fn()} />)
     openIndicators()
     expand(/Session VWAP/)
     // Not a hardcoded list: read the labels off the definition and demand each one.
     for (const input of getDefinition('vwap').inputs) {
-      expect(screen.getAllByText(input.label).length, `no control for ${input.key}`).toBeGreaterThan(0)
+      expect(document.body.querySelector(`[data-inspector-for] [data-field="${input.key}"]`), `no control for ${input.key}`).toBeTruthy()
     }
   })
 })

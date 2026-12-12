@@ -101,6 +101,21 @@ describe('what it draws', () => {
   })
 })
 
+describe('a setting its document locks', () => {
+  it('stays on screen, read-only, and why is said once for all of them', () => {
+    const why = "Only the indicator's owner can change this."
+    install({ a: 'rsi(close, 14)' })
+    const def = registry.getDefinition(ID)
+    registry.clearUserDefinitions()
+    const { errors } = registry.installUserDefinitions([{ ...def, inputs: [...def.inputs,
+      { key: 'script_a', type: 'int', label: 'Length', default: 10, locked: why }, { key: 'script_b', type: 'int', label: 'Smoothing', default: 3, locked: why }] }])
+    expect(errors).toEqual([])
+    const panel = open()
+    for (const key of ['script_a', 'script_b']) expect(panel.querySelector(`[data-field="${key}"] input`).disabled).toBe(true)
+    expect(within(panel).getAllByText(why).filter((e) => /insNote/.test(e.className))).toHaveLength(1)
+  })
+})
+
 describe('whose a setting is', () => {
   it('one marker owns the size; two share it', () => {
     const row = <div data-field="__dotSize__"><span>Dot size</span><span /></div>
