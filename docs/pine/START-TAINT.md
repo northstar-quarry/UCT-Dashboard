@@ -136,12 +136,20 @@ them from `taintTags.js`'s own text (`gen-vm-taint.mjs::INLINED`).
    taint run computes `execute`'s values bit for bit over the runtime corpus (`taintDifferential.test.js`). Until
    their own parts, built-ins, collections, records, drawings, requests and broker reads answer `T` (fail closed), and
    a column's tag is one per column (`taintTags.js::columnTagsOf`: a bare `bar_index` / `last_bar_index` is `O`, a
-   pointwise tree over the bar's prices is `C`, anything else `T`). Nothing consumes the tags yet (part 6).
-3. Built-ins: `WINDOW` / `CARRIED` / `CARRIED2` table, the columns' static `cleanFrom`.
-4. Collections, records; then drawings in `objectStore.js`.
-5. `request.*` sub-runs; broker.
-6. Release in `runtimeColumns.js` (replaces the curtain behind `_offListingCurtainOn`'s place), the run half's rails.
-7. The census, its mutants; then the recipes and docs.
+   pointwise tree over the bar's prices is `C`, anything else `T`). The release (part 6) reads them.
+3. Built-ins: BUILT (2026-12-12). A column is tagged bar by bar (`runtime/taintColumns.js`); `WINDOW`, `ta.barssince` and
+   `ta.valuewhen` count the known values their state took in a row. Every other carried built-in stays T (ruling 1).
+4. Collections: BUILT (2026-12-12): one tag per container, joined on every write, started again by `clear`; and a list that is
+   pushed and cut back to a constant n at once (`runtime/taintLists.js`) is clean after n known pushes, the program writing
+   no container any other way. Records and drawings (`objectStore.js`): still T, the drawings withheld by name.
+5. `request.*` sub-runs; broker. Not built: a request is T, a strategy is refused as before.
+6. Release: BUILT (2026-12-12) in `runtimeColumns.js::computeStartTaint`, ON. A bar that is not clean is blank, a script with no
+   clean bar is refused as before, and the strip says from which day the values count. On the chart the run is asked first and
+   the script's ordinary form second (`engine/ordinaryForm.js`); a script with drawings goes to its ordinary form at once.
+7. The census: 141 scripts (every committed one the runtime lane builds, and 41 member-shaped intraday ones), the run from a
+   later first bar held to a run from an earlier one, on seven series: 5-minute with extended hours; 5-minute with 4 bars in 10
+   missing; 5-minute with half days and a split; 60-minute; daily; daily with a split; weekly. 1,919,180 bars drawn, WRONG: 0.
+   Served 40 to 56 scripts a series, refused by name 48 to 76.
 
 ## Rulings (coordinator, 2026-11-27)
 

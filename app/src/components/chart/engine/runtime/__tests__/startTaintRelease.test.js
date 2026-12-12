@@ -69,6 +69,7 @@ const REFUSED = {
   'a list that only grows': 'var a = array.new_float(0)\nif close > open\n    array.push(a, close)\nplot(array.avg(a))',
   'a list cut to 5, and written another way too': 'var a = array.new_float(0)\nif close > open\n    array.push(a, close)\n    if array.size(a) > 5\n        array.shift(a)\nif volume < 0\n    array.unshift(a, 1.0)\nplot(array.avg(a))',
   'a list cut to a length that changes': 'var a = array.new_float(0)\nm = hour < 12 ? 4 : 5\nif close > open\n    array.push(a, close)\n    if array.size(a) > m\n        array.shift(a)\nplot(array.avg(a))',
+  'a list written under a test that is not known': `${RESET}var a = array.new_float(0)\nvar float s = 0.0\ns := s + volume\nif newDay\n    array.clear(a)\narray.push(a, close)\nif s > 900000\n    array.set(a, 0, 1.0)\nplot(array.avg(a))`,
   'a value set by a run of its own history': 'var bool on = false\nif not on and close > 505\n    on := true\nplot(on ? 1 : 0)',
 }
 
