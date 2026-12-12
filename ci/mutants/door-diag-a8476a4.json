@@ -15,7 +15,7 @@
       "id": "A2",
       "mutant": "the schema repair keeps no margin: it may stack past the ceiling",
       "file": "api/services/definition_conversation.py",
-      "from": "    return left >= CALL_MIN_SECONDS and left - SCHEMA_REPAIR_MARGIN_S >= expected",
+      "from": "    return left >= CALL_MIN_SECONDS and left - max(TURN_MARGIN_S, STREAM_RESERVE_S) >= sum(call_seconds(k, held) for k in kinds)",
       "to": "    return left >= CALL_MIN_SECONDS",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_a8476a4.py",
       "expectRed": "no_stacked_schema_repair"
