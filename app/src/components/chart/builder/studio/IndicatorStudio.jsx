@@ -851,6 +851,29 @@ export default function IndicatorStudio({
     onClose?.({ receipt: receiptOf({ storedDoc, created: true, outcomes: attached.outcomes || [] }) })
   }, [saving, clearPreview, onChange, conv, onClose])
 
+  /** ⭐⭐ (2026-12-12, canary multi_part-008 checked in a browser) ADD A COMPANION BESIDE THE INDICATOR BEING BUILT. A second
+   *  indicator written beside the bench ran, said it is "drawn beside it when you add it", and had no button: the dock
+   *  offered one only with nothing on the bench. Saved and added like a stand-in; the draft, its history and this
+   *  conversation stay as they are. */
+  const [besideAdded, setBesideAdded] = useState(null)
+  const [besideBusy, setBesideBusy] = useState(false)
+  const addBeside = useCallback(async (definition) => {
+    if (!definition || saving || besideBusy) return
+    setStandInProblem(null)
+    setBesideBusy(true)
+    try {
+      const res = await storeScriptDefinition(definition)
+      if (!res || !res.ok) { setStandInProblem('It could not be saved just now, so nothing was added. Try again in a moment.'); return }
+      setBesideAdded(definition)                    // saved: never offered a second time, whatever the chart does next
+      const attached = attachConversation({ storedDoc: res.storedDoc, created: true, requests: null, settings: settingsRef.current })
+      if (onChange && settingsRef.current && attached.settings !== settingsRef.current) onChange(attached.settings)
+    } catch {
+      setStandInProblem('Saved, but it could not be added to the chart. Add it from Indicators.')
+    } finally {
+      setBesideBusy(false)
+    }
+  }, [saving, besideBusy, onChange])
+
   /** ⭐⭐ (2026-12-02) SAVE THE CHANGED SCRIPT AS THE NEXT VERSION of the saved JavaScript indicator this studio opened:
    *  the same id, a revision the store refuses if it moved on since it was opened; every copy on the chart redraws it. */
   const saveScriptVersion = useCallback(async (definition) => {
@@ -988,13 +1011,15 @@ export default function IndicatorStudio({
       const { lead, doesNot } = splitDoesNot(t.said || '')
       const js = t.jsScript || {}
       const live = js.runs && js.definition && t === standInEntry && !state.working
+      const beside = js.runs && js.definition && js.companion === true && t === standInEntry && !!state.working
+      const added = beside && besideAdded === js.definition
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}
           {doesNot.length > 0 && <DoesNot items={doesNot} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
-            : 'It is drawn on your chart now. Nothing is added until you say so.') : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
+            : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (
@@ -1006,7 +1031,13 @@ export default function IndicatorStudio({
               )}
             </div>
           )}
-          {standInProblem && live && <p className={styles.popProblem} role="alert">{standInProblem}</p>}
+          {beside && !added && (
+            <div className={styles.cardActions}>
+              <button type="button" className={styles.gold} data-testid="create-indicator-beside-add"
+                disabled={busy || saving || besideBusy || !onChange} onClick={() => addBeside(js.definition)}>Add to chart</button>
+            </div>
+          )}
+          {standInProblem && (live || beside) && <p className={styles.popProblem} role="alert">{standInProblem}</p>}
           {typeof js.source === 'string' && (
             <details className={styles.support}><summary>View code</summary><pre className={styles.code}>{js.source}</pre></details>
           )}

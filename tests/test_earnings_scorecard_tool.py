@@ -67,3 +67,10 @@ def test_a_stale_figure_the_rebuild_clears_is_fixed_and_one_it_does_not_is_liste
     assert still["still_differ"] and not still["fixed"]
     nope = sc.autofix(_Admin(False, 1000.0), acc, wait_s=0)
     assert nope["rebuild_failed"] == [("AAA", 200)] and not nope["fixed"]
+
+
+def test_a_flagged_difference_passes_and_an_unflagged_one_does_not():
+    cf = _cf([{"start": "2026-07-01", "end": "2026-09-30", "val": 23192e6}])
+    base = {"label": "Q3", "period_end": "2026-09-30", "revenue_actual": 22301e6}
+    assert sc.judge_period(dict(base, sales_filed=23192e6), cf, 3, "USD")["sales"] == "flagged"
+    assert sc.judge_period(base, cf, 3, "USD")["sales"] == "differ"

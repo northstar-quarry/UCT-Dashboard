@@ -74,7 +74,10 @@ describe('the lookback cap keeps a cap-deep recurrence computable over the serve
     // ⛔ THE CONTROL: the same tree on just enough bars to pass the ceiling refuses by name,
     // so the rail above is about the ceiling and not about a walker that never refuses.
     const over = Math.floor(MAX_RECURRENCE_STEPS / cap) + 1
-    expect(guardOf(() => interpret(tree, bars(over), {}, null, undefined, { tf: 'D' }))).toBe('interpret:steps')
+    // (2026-12-12) a total that never starts fresh: a running HIGH's windows merge, so it is no longer dear past the
+    // ceiling's worst case and computes there (`runRecurrence`, `accumMergedWindows.test.js`)
+    const total = parseFormula(`accum(0, self + close, ${cap})`).ast
+    expect(guardOf(() => interpret(total, bars(over), {}, null, undefined, { tf: 'D' }))).toBe('interpret:steps')
   })
 })
 

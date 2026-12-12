@@ -615,7 +615,7 @@ export function createPersist({
    * (2026-12-10, diagnostics) WHY THE DEVICE'S COPY DID NOT TAKE A KEY: what became of each of the last few copies offered to
    * it, oldest first: {at, why, vouched, through, last, tail, dev}. why: 'joined' | a rule of _joinRefused ('answered' |
    * 'stamped' | 'not-fresh' | 'forming' | 'held-newer') | 'shown' | 'idle' | 'same' | 'killed' | 'not-whole' | 'reducer' (it
-   * changed nothing) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
+   * changed nothing) | 'gen' (the reducer refused it: a read begun in an earlier generation of the key) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
    * 'not-asked' (the copy held shuts the read out). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
    * newest closed and forming bar. Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
    */
@@ -729,9 +729,15 @@ export function createPersist({
     // function of the entry, the copy and the clock, and the clock only at a bucket's end (a minute's edge). So: the same
     // entry OBJECT (states are frozen and replaced on any change), the same frozen columns (`got.of`), the same symbol and
     // forming bar, the same minute. ⛔ FAIL CLOSED: a copy that does not name its columns, or any difference, dispatches.
+    // ⛔⛔ (2026-12-11, the 12-11 production sweep: JBHT D 361 ms, UGI D 200 ms, and their arrow neighbours, every device copy
+    // offered to an EMPTY entry answered 'same' and the chart waited for the saved copy) ...AND THE SAME `gen`. The reducer's
+    // answer is a function of the action's generation too (staleReason 'gen'). A read begun before its key was evicted and
+    // re-created (registry: a new life, a new generation) lands on the new, empty entry, is refused for its old `gen`, and
+    // that refusal was remembered for the entry: every later offer of the same copy with the entry's own `gen` was skipped
+    // for the rest of the minute, never dispatched. A refusal is remembered only for the generation it was answered for.
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
-    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev) { _note(key, 'same', got, before, vouched); return false }
+    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev && same.gen === gen) { _note(key, 'same', got, before, vouched); return false }
     const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key) }
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
@@ -754,10 +760,12 @@ export function createPersist({
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
-    _note(key, after === before ? 'reducer' : after?.source !== 'device' ? `kept:${after?.source}` : 'joined', got, before, vouched)
+    // ('gen': the reducer refused a read begun in an earlier generation of the key, diagnostics only)
+    const stale = !!before && gen != null && gen !== before.gen
+    _note(key, after === before ? (stale ? 'gen' : 'reducer') : after?.source !== 'device' ? `kept:${after?.source}` : 'joined', got, before, vouched)
     if (after === before && before && got.of && _WR) {
       _sameAnswer.delete(key)
-      _sameAnswer.set(key, { entry: new _WR(before), of: new _WR(got.of), minute, sym: p.sym, ownDev })
+      _sameAnswer.set(key, { entry: new _WR(before), of: new _WR(got.of), minute, sym: p.sym, ownDev, gen })
       if (_sameAnswer.size > 1000) _sameAnswer.delete(_sameAnswer.keys().next().value)
     } else if (after !== before) _sameAnswer.delete(key)
     if (after === before || after?.source !== 'device') {

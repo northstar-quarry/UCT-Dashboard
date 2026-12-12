@@ -417,12 +417,14 @@ def _calls_named(tree: ast.AST, dotted: str) -> int:
 
 def test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop():
     """Item 25 §4.6 method 3 — the wire, not only the logic. `_run_5min_check` must
-    carry the mark, `_loop` must call it, and `api/main.py` must start the loop."""
+    carry the mark, the loop must reach it, and `api/main.py` must start the loop.
+    (2026-12-01, 5ff151e58d) `_loop` runs one `_iteration` per pass, which holds the three cadences."""
     src = (_REPO / "api" / "services" / "bars_continuous_audit.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
     assert _mark_calls(ast.unparse(fns["_run_5min_check"])) == ["bars-freshness-watchdog"]
-    assert _calls_named(fns["_loop"], "_run_5min_check") == 1
+    assert _calls_named(fns["_iteration"], "_run_5min_check") == 1
+    assert _calls_named(fns["_loop"], "_iteration") == 1
     main_tree = ast.parse((_REPO / "api" / "main.py").read_text(encoding="utf-8"))
     assert _calls_named(main_tree, "bars_continuous_audit.start") >= 1
     # CONTROL — the same probe sees zero for a name that is not called.
