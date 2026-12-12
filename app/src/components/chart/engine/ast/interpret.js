@@ -3051,19 +3051,19 @@ function elementwise2(a, b, f) {
  *  function, which is why the runtime test asserts the two spellings differ. */
 const CROSS_OVER_FIRED = (an, bn, ap, bp) => an > bn && ap <= bp
 const CROSS_UNDER_FIRED = (an, bn, ap, bp) => an < bn && ap >= bp
-/** ⭐ `ta.cross` IS THE OR OF THE TWO, AND THAT IS `pine.js`'S OWN RULE — it
- *  rewrites `cross(a, b)` to `crossOver(a, b) || crossUnder(a, b)`, so this
- *  composes the same two predicates rather than inventing a third.
- *
- *  ⛔ THE NaN AGREEMENT WAS MEASURED, NOT ASSUMED. The worry was that the
- *  columnar path builds its answer with `||` over two NaN warm-ups while a
- *  carried step propagates NaN directly — two different rules reaching one
- *  name. Measured: `BINARY['||'](NaN, NaN)` is NaN, and `ta.cross` over pure
- *  arguments answers `[na, na, na, 0, 1, 0]` on this fixture, the same warm-up
- *  shape `ta.crossover` gives. The two agree, so the carried form is exact
- *  parity rather than a near-miss. */
-const CROSS_ANY_FIRED = (an, bn, ap, bp) => (
-  CROSS_OVER_FIRED(an, bn, ap, bp) || CROSS_UNDER_FIRED(an, bn, ap, bp))
+/** ⭐⭐ `ta.cross` IS NOT THE OR OF THE TWO (2026-12-12). ⚰️ It was, here and in `pine.js`, and it fired when a pair left a tie on
+ *  the side it had come from. TradingView fires only when the SIDE changes, a tie keeping the last one (our probe
+ *  `vw-cross-whole`, v4 / v5 / v6, RDDT and SPY daily, 0 misses). `crossAnyStep` is the one rule: the column below drives it,
+ *  the runtime VM steps it (`CARRIED2.crossAny`), and the Python twin is `ast_interpret._crossing_any`.
+ *  The na shape is the directional pair's: `na` on a bar whose pair, or the pair before it, is not known. */
+
+function crossingAny(a, b) {
+  const st = new Float64Array(CROSS_ANY_CELLS())
+  crossAnyInit(st, 0)
+  const out = nan(a.length)
+  for (let i = 0; i < a.length; i += 1) out[i] = crossAnyStep(st, 0, a[i], b[i])
+  return out
+}
 
 function crossing(a, b, fired) {
   const out = nan(a.length)
@@ -3937,6 +3937,21 @@ const crossStep = (fired) => (st, off, a, b) => {
   return fired(a, b, ap, bp) ? 1 : 0
 }
 
+/** `ta.cross`, a bar at a time: the directional pair's state and, third, the side last held (1 above, -1 below, 0 none yet). */
+const CROSS_ANY_CELLS = () => 3
+function crossAnyInit(st, off) { st[off] = NaN; st[off + 1] = NaN; st[off + 2] = 0 }
+function crossAnyStep(st, off, a, b) {
+  const ap = st[off]
+  const bp = st[off + 1]
+  const held = st[off + 2]
+  st[off] = a
+  st[off + 1] = b
+  const side = a > b ? 1 : a < b ? -1 : 0
+  if (side !== 0) st[off + 2] = side
+  if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(ap) || Number.isNaN(bp)) return NaN
+  return side !== 0 && held === -side ? 1 : 0
+}
+
 /** ⭐⭐ ENGINE 57 — `stochPine(close, high, low, n)` — Pine's `ta.stoch`, a bar at a time: the
  *  columnar `stochPineScan` (`FN.stochPine`) stepped. Rings of the last `n` FINITE highs and
  *  lows (a non-finite value is skipped, never stored), how many each holds, the bars seen (the
@@ -4101,7 +4116,7 @@ export const CARRIED2 = Object.freeze({
   // the table. The same arrangement `CARRIED`'s `alpha` argument already has.
   crossOver: { cells: CROSS_CELLS, init: crossInit, step: crossStep(CROSS_OVER_FIRED) },
   crossUnder: { cells: CROSS_CELLS, init: crossInit, step: crossStep(CROSS_UNDER_FIRED) },
-  crossAny: { cells: CROSS_CELLS, init: crossInit, step: crossStep(CROSS_ANY_FIRED) },
+  crossAny: { cells: CROSS_ANY_CELLS, init: crossAnyInit, step: crossAnyStep },
   // ⭐⭐ W4 T10 — THREE-INPUT MEMBERS (`inputs: 3`): the VM pops a third value
   // and hands it to `step` as its sixth argument. The step reads
   // `(st, off, first, second, n, third)`, the order the front end pushes them.
@@ -4343,6 +4358,7 @@ export const FN = Object.freeze({
   tieNewest: (series) => series,
   crossOver: (a, b) => crossing(a, b, CROSS_OVER_FIRED),
   crossUnder: (a, b) => crossing(a, b, CROSS_UNDER_FIRED),
+  crossAny: (a, b) => crossingAny(a, b),
 
   // ── the indicators, bound to the chart's own maths ──────────────────────
   //
@@ -9367,7 +9383,7 @@ function newestClosesEveryMergePeriod(bars, found, opts) {
  *  the walk's own column reads (`colOf`) share one memo, as a pass does: the same bars, the same options; the caller
  *  may seed it (`walk.memo`: a COPY of the pass's own memo for these bars, whose columns are these reads' own). */
 const WITNESS_NESTED = new Set(['sym', 'tf', 'tf_live', 'tf_merge', 'ltf'])
-const WITNESS_WINDOW_CALLS = new Set(['change', 'crossOver', 'crossUnder', 'percentrank', 'barsAgo'])
+const WITNESS_WINDOW_CALLS = new Set(['change', 'crossOver', 'crossUnder', 'crossAny', 'percentrank', 'barsAgo'])
 
 /** ⭐⭐ RULING 1 (coordinator, 2026-11-20) — A WINDOW THAT REACHES BEFORE THE CHART'S FIRST BAR, OFF THE LISTING, IS
  *  UNKNOWN THERE, and a drawn value depending on it is withheld by name (`history:before-chart`, the same walk:
@@ -11818,7 +11834,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
      *  comparisons, joined by `&&` / `||` / `!`. Anything else is not. */
     const neverNaBool = (x) => {
       if (!x || typeof x !== 'object' || reads(x)) return false
-      if (x.type === 'call') return x.name === 'crossOver' || x.name === 'crossUnder'
+      if (x.type === 'call') return x.name === 'crossOver' || x.name === 'crossUnder' || x.name === 'crossAny'
       if (x.type !== 'op' || !Array.isArray(x.args)) return false
       if (RANGE_ORDER.has(x.name) || x.name === '==' || x.name === '!=') return true
       if (x.name === '&&' || x.name === '||' || x.name === '!') return x.args.every(neverNaBool)

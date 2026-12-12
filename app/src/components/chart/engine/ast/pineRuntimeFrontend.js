@@ -551,15 +551,8 @@ export const RUNTIME_COLOUR_OUTPUTS = Object.freeze(new Set(['bgcolor', 'barcolo
 /** ⭐ The cross family this lane serves over RUNTIME state, Pine spelling ->
  *  the `CARRIED2` member.
  *
- *  ⚰️ `ta.cross` WAS LEFT OUT OF THIS TABLE AND THE REASONING WAS WRONG. It
- *  looked like a name with no authority — `closedTable.json` declares
- *  `crossOver` and `crossUnder` and no `cross` — so serving it here seemed like
- *  inventing a ruling. Measured instead of assumed: `pine.js` rewrites
- *  `cross(a, b)` to `crossOver(a, b) || crossUnder(a, b)`, `ta.cross` over PURE
- *  arguments COMPILES today, and `BINARY['||']` propagates NaN so the warm-up
- *  shape matches `crossover`'s exactly. Leaving it out would have created the
- *  very asymmetry the exclusion was meant to avoid — pure compiles, stateful
- *  refuses — in 28 sites across 8 scripts. */
+ *  `ta.cross` steps `CARRIED2.crossAny`, the same rule its column reads (`FN.crossAny`): the side changed, a tie keeping
+ *  the last side. ⚰️ Both were `crossover or crossunder` until 2026-12-12. */
 export const RUNTIME_CROSS_CARRIED = Object.freeze({
   'ta.crossover': 'crossOver',
   crossover: 'crossOver',
