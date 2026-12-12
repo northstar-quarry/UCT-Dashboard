@@ -27,6 +27,7 @@ import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scrip
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
+import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
 
 export const SCRIPT_COMPUTING_SENTENCE = 'UCT is running this script on this chart; it is drawn when that finishes'
 export const SCRIPT_SANDBOX_FAILED_GUARD = 'script:sandbox-unavailable'
@@ -184,6 +185,16 @@ function errorColumns(def, code, message) {
  * by name. `computeFor` is the registry's (passed in: this module must not import the registry it serves).
  */
 export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
+  const all = Array.isArray(bars) ? bars : []
+  const win = scriptWindowOf(all)
+  if (win === all) return windowColumns(def, all, inputs, ctx, computeFor)
+  // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
+  // are computed on those bars too, which no longer start at the symbol's first bar.
+  const cols = windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false, barIndexFromFirstBar: false }, computeFor)
+  return onChartBars(cols, win, all)
+}
+
+function windowColumns(def, bars, inputs, ctx, computeFor) {
   const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
   const list = Array.isArray(bars) ? bars : []
   const dataSupply = dataColumns(def, list, ctx, computeFor)
