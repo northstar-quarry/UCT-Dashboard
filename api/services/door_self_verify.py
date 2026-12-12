@@ -110,6 +110,9 @@ LEVEL_CHANGE_SHARE = 0.1
 #: the bars a member sees at the default zoom, and the margin the price axis leaves above and below them (share of span)
 VIEW_BARS = 150
 VIEW_MARGIN = 0.1
+#: ⭐⭐ (2026-12-12, set A "signal off view") how many bars the chart first shows, by timeframe (`StockChart.DEFAULT_VISIBLE_BARS`, and the
+#: workspace's own 126 for a daily chart): a signal further back than that is said to be, or the member reads an empty chart
+FIRST_VIEW_BARS = {"1": 390, "5": 78, "15": 78, "30": 65, "60": 65, "D": 126, "W": 52, "M": 36}
 #: ⭐⭐ (2026-12-11, lane V, breadth-016 / state_machine-025) text labels at the default zoom: lightweight-charts' default
 #: bar spacing, and the width a label's character and padding take, to say when two labels on one side overlap
 BAR_SPACING_PX = 6.0
@@ -1282,7 +1285,11 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             parts.append(f"{name} fired {'once' if e['count'] == 1 else str(e['count']) + ' times'}, "
                          f"{'on' if e['count'] == 1 else 'most recently'} {e['last']}" if e["count"] else f"{name} has not fired")
         if parts and bars and facts.get("tf"):
-            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + ".")
+            # (where every one of them lies further back than the chart first shows, the member sees none of them)
+            first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
+            away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
+            see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
+            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + see + ".")
     cells = facts.get("blank") or []
     if cells:
         out.append("On the newest bar, " + ", ".join(f"`{b}`" for b in cells[:3])
@@ -1685,7 +1692,8 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             last = _day(on) if on else None
             if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
                 last = f"{last} {on.year}"                     # (2026-12-12) "20 Dec" of last year read as this month
-            events.append({"key": key, "label": _label(key, spec), "count": len(fired), "last": last})
+            events.append({"key": key, "label": _label(key, spec), "count": len(fired), "last": last,
+                           **({"back": len(bars) - 1 - fired[-1]} if last else {})})
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
     return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
             "to": str(bar_date(bars[-1].get("t")) or ""), "events": events, "lines": lines,
