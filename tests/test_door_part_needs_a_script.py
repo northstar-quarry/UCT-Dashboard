@@ -33,11 +33,14 @@ def js_declines():
 
 
 NOTE = dc.NEEDS_SCRIPT_NOTE + " a label naming which anchor was used"
+#: the stand-in build holds the number ASK names (63 bars): a build without it is owed the named-condition repair first
+#: (`door_self_verify.missing_conditions`, #4890), which is another rule's call
+BUILT = {"type": "call", "name": "sma", "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 63}]}
 
 
 def built(note=NOTE, revision=0):
     extra = {"note": note} if note else {}
-    return emits(env(revision, [{"op": "add_output", "key": "v", "tree": RSI14, "label": "AVWAP"}],
+    return emits(env(revision, [{"op": "add_output", "key": "v", "tree": BUILT, "label": "AVWAP"}],
                      reply="Anchored VWAP from the earnings bar.", **extra))
 
 
