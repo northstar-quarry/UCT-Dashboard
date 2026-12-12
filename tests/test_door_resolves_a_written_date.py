@@ -81,7 +81,7 @@ def from_the_date(number):
 def stop_from_the_date(number):
     """(2026-12-12, #4890) the same shape, holding the asked "2 times the 14 day ATR below the close": a build without
     the member's numbers is itself a finding (`door_self_verify.missing_conditions`), which this date test is not about."""
-    stop = op("-", CLOSE, op("*", num(2), call("atr", num(14))))
+    stop = op("-", CLOSE, op("*", num(2), call("atr", {"type": "series", "name": "high"}, {"type": "series", "name": "low"}, CLOSE, num(14))))
     return created(op("?:", op("<", TIME, num(number)), op("/", num(0), num(0)), stop))
 
 
