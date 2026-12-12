@@ -47,8 +47,9 @@ export function paletteColours(plot, inputs) {
 /** The row fields a stored plot with palette inputs restores to; {} for a literal palette (the read fallback). */
 export function paletteRowFields(plot, inputs) {
   const pal = plot && plot.colorPalette
-  if (!Array.isArray(pal) || !pal.length || !pal.every(refKey)) return {}
+  if (!Array.isArray(pal) || !pal.length) return {}
   const byKey = new Map((Array.isArray(inputs) ? inputs : []).map((s) => [s && s.key, s]))
+  // the read fallback: a literal entry, or a name no input declares, is not this shape
   if (!pal.every((v) => byKey.has(refKey(v)))) return {}
   const full = !refKey(plot.color)
   return {
