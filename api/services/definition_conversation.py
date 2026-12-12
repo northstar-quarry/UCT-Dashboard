@@ -17595,7 +17595,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
             # yet said), never with a repair nobody compared
             kept_build.hold_again(with_parts_left(result, parts, missing, {}), lane)
             kept_build.judge()
-            again = redo(pp.repair_note(missing, findings),
+            again = redo(pp.repair_note(missing, findings, words),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
             again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
@@ -17630,7 +17630,10 @@ def with_parts_left(result: Mapping[str, Any], parts: Any, missing: List[Dict[st
                     trace: Dict[str, Any]) -> Any:
     """A picture's build with the parts it does not draw yet said in one plain line and offered as one next step."""
     from api.services import picture_parts as pp
-    left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
+    script = result.get("script")
+    source = (script.get("source") if result.get("turn") == "js" else script.get("pine")) if isinstance(script, Mapping) else ""
+    later = [p for p in pp.left_for_later(parts) if not pp.already_drawn(p, parts, source)]
+    left = later + [p for p in missing if p not in later]
     if not left:
         return result
     line = pp.not_drawn_line(left)

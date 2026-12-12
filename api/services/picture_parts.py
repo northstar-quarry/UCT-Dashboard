@@ -130,6 +130,19 @@ def left_for_later(parts: Any) -> List[Dict[str, Any]]:
     return [p for p in parts if isinstance(p, Mapping) and p.get("drawn") is False] if isinstance(parts, list) else []
 
 
+def already_drawn(part: Any, parts: Any, source: Any) -> bool:
+    """⭐⭐ (2026-12-12, the 300 round) is a part listed as NOT drawn in the source after all? A repair adds the part and
+    its list still says it is missing (or the repair sends no list and the first one stands), and the member read "Not
+    drawn yet: the squeeze dots" under a chart that shows them. True only when the source has a call that draws the
+    part's kind and that no part listed as drawn accounts for; anything less certain stays said."""
+    rx = _DRAWS_RX.get(part.get("kind")) if isinstance(part, Mapping) else None
+    if rx is None or part.get("kind") == "colour":
+        return False
+    drawn = [_DRAWS_RX[p["kind"]] for p in parts if isinstance(p, Mapping) and p.get("drawn")
+             and p.get("kind") in _DRAWS_RX] if isinstance(parts, list) else []
+    return any(not any(d.search(m.group(0)) for d in drawn) for m in rx.finditer(str(source or "")))
+
+
 _GAP_WORDS = re.compile(r"\b(?:fvg|fair[\s-]*value|gaps?|imbalances?|order[\s-]*blocks?|\bob\b|mitigat\w*|"
                         r"supply|demand|zones?|support|resistance|s/r)\b", re.I)
 _CHANNEL_WORDS = re.compile(r"\bchannels?\b", re.I)
@@ -285,8 +298,19 @@ def switch_findings(source: Any, plan: Any) -> List[str]:
             f"colour: choose its colour on every bar (e.g. green while up, red while down)"]
 
 
-def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
-    """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses."""
+#: ⭐⭐ (2026-12-12, the 300 round: picture-005, 006, 010, 011) THE MEMBER NEVER SAW THE FIRST BUILD. A repair's reply
+#: described the edit ("Added in the pane: ...", "boxes now cover filled gaps too") and never said what the indicator is.
+REPAIR_REPLY_RULE = (
+    "The member has not seen the script you are fixing and never will: write `reply` for the FINISHED indicator as if "
+    "this were the first answer, saying everything it draws, never what you added, changed or removed")
+REPAIR_WORDS_MAX = 600
+
+
+def repair_note(missing: List[Dict[str, Any]], findings: List[str], words: Any = "") -> str:
+    """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses. The
+    member's own ``words`` go with it and win over the picture (a picture full of filled gaps overruled "only keep gaps
+    that haven't been filled yet")."""
+    said = re.sub(r"\s+", " ", str(words or "")).strip()[:REPAIR_WORDS_MAX]
     bits = []
     if missing:
         bits.append("these parts of the picture are listed as drawn but the script draws no " + "; ".join(
@@ -295,7 +319,9 @@ def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     if findings:
         bits.append("; ".join(findings))
     return ("Fix the script you just wrote so it matches the picture: " + ". Also, ".join(bits) + ". Keep everything "
-            "else exactly as it is, and keep `parts` true to what the script draws.")
+            "else exactly as it is, and list in `parts` every part of the picture, true to what the fixed script draws. "
+            + (f"The member's own words win wherever they and the picture (or this note) differ: \"{said}\". " if said else "")
+            + REPAIR_REPLY_RULE + ".")
 
 
 NOT_DRAWN_LINE = "Not drawn yet from the picture: {parts}."
