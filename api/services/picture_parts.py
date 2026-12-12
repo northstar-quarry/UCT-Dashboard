@@ -17,6 +17,7 @@ JavaScript read the same text):
 Pure functions; nothing here calls a model, and every function is total (never raises)."""
 from __future__ import annotations
 
+import os
 import re
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -31,6 +32,11 @@ PARTS_MAX = 10
 PART_CHARS = 80
 #: a picture with more parts than this is built core first
 CORE_PARTS = 6
+
+#: ⭐⭐ (2026-12-12) THE SIMPLE PICTURE PATH, THE DEFAULT: the picture goes to the ordinary build call alone -- no parts
+#: call, no lane chosen from the parts, no `parts` field or core-first rule, no review, compare or repair of those.
+#: ``DOOR_PICTURE_SIMPLE=0`` brings the older steps back. Read once, at import: the tool schemas are built then.
+SIMPLE = os.environ.get("DOOR_PICTURE_SIMPLE", "").strip() != "0"
 
 PARTS_FIELD = {
     "type": "array", "maxItems": PARTS_MAX,
