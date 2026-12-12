@@ -22,6 +22,7 @@
 // symptom, exactly as `FormulaField`'s error chip does.
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { refusalWords } from './scriptRefusalWords'
 import UIcon from '../../ui/UIcon'
 import { usePineLibraries } from './usePineLibraries'
 import { memberNumber } from '../engine/ast/memberValue'
@@ -74,8 +75,8 @@ function Refusal({ refusal, testId, dialect, onApply = null }) {
           ? <span className={styles.refusalWhere}>Line {refusal.line}, column {refusal.column}</span>
           : <span className={styles.refusalWhere}>This script</span>}
       </span>
-      {/* ⛔ VERBATIM. The refusing door owns the sentence. */}
-      <span className={styles.refusalText}>{refusal.message}</span>
+      {/* ⛔ The refusing door owns the sentence; its notes to whoever extends the engine stay out (`refusalWords`). */}
+      <span className={styles.refusalText}>{refusalWords(refusal.message)}</span>
       {refusal.excerpt && <pre className={styles.excerpt}>{refusal.excerpt}</pre>}
       {/* ⭐⭐ THE OFFER, WHERE THE MEMBER IS ALREADY LOOKING. thinkorswim publishes
           no default for some study parameters, and this engine REFUSES to assume
@@ -224,7 +225,7 @@ function loadEditor() {
  *  (already mounted and already the value carrier) stays the box. Never a reload. */
 const TEXTAREA_FALLBACK = null
 
-function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSourceChange, onImportTelemetry, sym = null, tf = null, savedRow = null, onStatusHeadline = null, lineJumpRef = null, engineChart = null }) {
+function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSourceChange, onImportTelemetry, sym = null, tf = null, savedRow = null, onStatusHeadline = null, lineJumpRef = null, engineChart = null, drawn = false }) {
   // ⭐⭐ THE PASTE WORKER (2026-11-21) — THE REPORT IS COMPUTED OFF THE MAIN THREAD, ONCE PER TEXT. `asked` is what
   // the report is asked of (the text, this box's dialect, the member's settings), set 250 ms after the member stops
   // typing; `inspectService` computes it in the member door's worker (`inspectAsync.js`), and PasteBox takes it when it
@@ -833,7 +834,7 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
           // and the gutter stays empty with no error anywhere. `FormulaField`
           // passes its whole result because `evaluateFormula` stamps THAT — the
           // same field, one level up, on a different door.
-          diagnostics={report ? report.refusal : null}
+          diagnostics={report && !drawn ? report.refusal : null}
           // ⛔ NOT THE LABEL VERBATIM: `getByLabelText('Pine script')` has to
           // keep resolving to exactly ONE element, and that element is the
           // hidden textarea every existing rail already types into.
@@ -908,7 +909,14 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
               translated" hid the refusal for a `strategy()` script whose plot
               DID translate — the script was correctly blocked, `Use` was
               correctly disabled, and the screen said nothing at all about why. */}
-          {report.refusal && (
+          {/* ⭐⭐ (2026-12-12) ...UNLESS THE CHART DRAWS THE SCRIPT. The refusal is then about ONE FORMULA (what a screen could read),
+              and it stood in red over an indicator that works. */}
+          {report.refusal && drawn && (
+            <p className={styles.meta} data-testid="pine-drawn-whole" role="status">
+              The script runs, and is drawn below. It can’t be turned into one formula for a scan.
+            </p>
+          )}
+          {report.refusal && !drawn && (
             <Refusal
               refusal={report.refusal}
               testId="pine-refusal"
@@ -1305,6 +1313,8 @@ export function ImportBox({
   onPick, disabled = false, initialSource = '', dialect = 'auto', onSourceChange = null,
   onImportTelemetry = null, sym = null, tf = null, savedRow = null, onStatusHeadline = null,
   lineJumpRef = null, engineChart = null,
+  /* ⭐⭐ (2026-12-12) the script as a whole is drawn on the chart under this box */
+  drawn = false,
 }) {
   return (
     <PasteBox
@@ -1320,6 +1330,7 @@ export function ImportBox({
       tf={tf}
       savedRow={savedRow}
       engineChart={engineChart}
+      drawn={drawn}
     />
   )
 }
