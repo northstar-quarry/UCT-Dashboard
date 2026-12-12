@@ -1252,16 +1252,21 @@ export function setStartTaintEnabled(on) { _startTaintOn = on !== false }
 function startTaintShape(def, rows, ctx, opts = {}) {
   if (!_startTaintOn || opts.startTaintOff === true) return false
   if (typeof ((def && def.compute) || {}).source !== 'string') return false
+  // a run half is asked for its drawings, which such a run withholds (`nativeRegistry.js::askRunHalf`); and so is Fred RS,
+  // whose own release decides (`startFreeEligible`)
+  if ((def.meta && def.meta.runHalf === true) || sourceSha256Of(def.compute.source) === FRED_RS_SOURCE_SHA256) return false
   if (opts.slidingWindow === true || !!(ctx && ctx.framed === true)) return false
   return Array.isArray(rows) && rows.length > 0
 }
 /** Each column's tags over these bars (`taintColumns.js`), from the trees the build evaluated. */
 function columnTagsOver(ir, rows, ctx, symbol) {
   const n = rows.length
-  const o = { ...(ctx && typeof ctx.tf === 'string' ? { tf: ctx.tf } : {}), ...(symbol ? { symbol } : {}),
+  // an event is judged as the column judged it: within TradingView's comparison tolerance (`interpret.js::binaryFor`)
+  const pineCompareOpts = { pineCompare: true }
+  const o = { ...pineCompareOpts, ...(ctx && typeof ctx.tf === 'string' ? { tf: ctx.tf } : {}), ...(symbol ? { symbol } : {}),
     newestBarIsForming: newestBarIsFormingFrom(ctx) }
   const valuesOf = (tree) => {
-    try { return interpret(tree, rows, {}, undefined, undefined, o) } catch { return new Float64Array(n).fill(NaN) }
+    try { return interpret(tree, rows, {}, RECURRENCE_CLASS_BUDGET, undefined, o) } catch { return new Float64Array(n).fill(NaN) }
   }
   const part = (name) => valuesOf({ type: 'series', name })
   const [y, m, d] = [part('year'), part('month'), part('dayofmonth')]
@@ -1294,7 +1299,14 @@ export function startTaintSentence(rows, starts) {
 function computeStartTaint(def, rows, ctx, opts) {
   const plain = { ...def, meta: { ...def.meta, runtimeHistory: undefined } }
   const taint = { tags: null }
-  const a = computeRuntimeColumnsOnce(plain, rows, ctx, { ...opts, incremental: false, startTaint: taint })
+  let a
+  try {
+    a = computeRuntimeColumnsOnce(plain, rows, ctx, { ...opts, incremental: false, startTaint: taint })
+  } catch (err) {
+    // ⛔ a stop of the box (a time limit) is never the script's answer here: it is refused as it was before this run existed
+    if (err && (err.limit === 'WALL_TIME' || err.guard === 'runtime:time-budget')) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
+    throw err
+  }
   if (!taint.tags) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
   const outputs = (def.compute && def.compute.outputs) || {}
   const tagsOf = (key) => taint.tags[outputs[key]] || null

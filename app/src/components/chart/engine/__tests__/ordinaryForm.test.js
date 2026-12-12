@@ -310,6 +310,13 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
     busy = false
     expect(isHostLanePending(view.computeFor(saved, tick, {}, INTRADAY))).toBe(false)
   })
+  it.each([['runtime:time-budget', true], ['runtime:request', true], ['runtime:awaiting-pick', false]])('a run stopped by %s: the ordinary form is asked for: %s', (guard, asks) => {
+    registry.registerRuntimeLane(() => { throw Object.assign(new Error('stopped'), { guard }) })
+    const view = registryForChart(registry, { ...INTRADAY, sym: `S${guard}` })
+    const cols = view.computeFor(saved, BARS.map((b) => ({ ...b })), {}, INTRADAY)
+    if (asks) expect(cols).toEqual({})
+    else expect(registry.columnErrors(cols).value.guard).toBe(guard)
+  })
   it('a run refused on a short chart is asked again once the chart holds half as many bars again', async () => {
     const short = { ...INTRADAY, bars: BARS.slice(0, 60) }     // not one whole day: nothing is settled
     expect(drawnOn(short).cols).toEqual({})

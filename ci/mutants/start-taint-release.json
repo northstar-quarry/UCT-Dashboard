@@ -235,6 +235,15 @@
    "to": "    return was ? heldPictureAnswer(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
    "expectRed": "a live tick keeps the picture"
+  },
+  {
+   "id": "K27",
+   "mutant": "only a history refusal falls back to the ordinary form",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "errors.every((e) => e && !WAITS.has(e.guard))",
+   "to": "errors.every((e) => e && e.guard === 'runtime:history-start')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a run stopped by"
   }
  ]
 }

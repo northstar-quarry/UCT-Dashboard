@@ -25,7 +25,9 @@ const DECLARED = Object.freeze({
   'components/chart/engine/objectColumns.js': { role: 'pine', calls: 5 },
   'components/chart/engine/runtimeErrorStop.js': { role: 'pine', calls: 2 },
   'components/chart/engine/ast/pineRuntimeFrontend.js': { role: 'pine', calls: 1 },
-  'components/chart/engine/runtime/runtimeColumns.js': { role: 'inherits', calls: 2 },
+  // (2026-12-12) +2, START-TAINT: the values an event or a window is judged on (`columnTagsOver`, with the Pine rule), and a
+  // bar's own calendar day; the other two pass their caller's options through
+  'components/chart/engine/runtime/runtimeColumns.js': { role: 'pine', calls: 4 },
   // e95 unit 2: +1, `builtinWitnessMask` reads an anchored VWAP's anchor as the chart can know it (`{ ...inner }`)
   // ⭐⭐ U-DAILY (e96): +2, a daily read's child on the daily bars and the tree with its leaves, both on the caller's opts
   // ⭐ E105 (2026-11-28): +1, a Pine minute read on its own chart is the chart's series (it passes the caller's opts)

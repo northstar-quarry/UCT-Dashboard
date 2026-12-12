@@ -180,12 +180,15 @@ function installed(registry, form) {
 // withholds and the ordinary form draws.
 const drawsObjects = (def) => def.compute.objects === true || !!def.compute.runtimeObjects
   || !!(def.objects && Array.isArray(def.objects.ops) && def.objects.ops.length)
-const RUN_NEEDS_THE_LISTING = 'runtime:history-start'
-/** Was every column of this answer refused because the run starts at the listing? */
-function refusedForHistory(registry, cols) {
+/** Did the run draw nothing here, whatever its reason (its values carry on from the listing, a request it is not handed, a limit)?
+ *  ⛔ Not a run that WAITS for another series' newest bar, nor one the member has still to finish setting up. */
+function refusedHere(registry, def, cols) {
+  if (typeof registry.runtimeRunWaitingOf === 'function' && registry.runtimeRunWaitingOf(def, cols)) return false
   const errors = typeof registry.columnErrors === 'function' && cols ? Object.values(registry.columnErrors(cols) || {}) : []
-  return errors.length > 0 && errors.every((e) => e && e.guard === RUN_NEEDS_THE_LISTING)
+  return errors.length > 0 && errors.every((e) => e && !WAITS.has(e.guard))
 }
+
+const WAITS = new Set(['runtime:awaiting-pick', 'runtime:switched-off', 'runtime:killed', 'runtime:load-failed', 'runtime:unregistered'])
 
 const _views = new WeakMap()              // registry -> `symbol|timeframe` -> the one that chart reads
 /**
@@ -240,7 +243,7 @@ function viewOf(registry) {
       if (!isRunFromListing(def)) return registry.computeFor(def, bars, inputs, c)
       if (runs(def)) {
         const cols = registry.computeFor(def, bars, inputs, c)
-        if (!refusedForHistory(registry, cols)) return keepDrawn(def, inputs, bars, cols)
+        if (!refusedHere(registry, def, cols)) return keepDrawn(def, inputs, bars, cols)
         refusedOn.set(def, Array.isArray(bars) ? bars.length : 0)
         const form = ordinaryFormOf(def, inputs)
         // (the refusal is the member's answer only where the script has no other form)
