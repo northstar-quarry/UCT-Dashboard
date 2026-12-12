@@ -1273,6 +1273,11 @@ def _door_create_once(shared: Any, **request: Any) -> Any:
         return bounded_client(shared).messages.create(**request)
     import httpx
     wall = max(1.0, left - max(TURN_MARGIN_S, STREAM_RESERVE_S))
+    if _PICTURE_FORMULA.get():
+        # ⭐⭐ (2026-12-12) A STREAMED PICTURE FORMULA CALL LEAVES THE SCRIPT ITS ROOM TOO. The reserve was written for the
+        # unstreamed call (`_call_timeout`) and did nothing once door calls streamed (2026-12-09): two pictures wrote a
+        # formula to its output limit for 71-81 s and the turn ended with no script tried.
+        wall = min(wall, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))
     capped = _CALL_CAP_S.get()
     capped = capped is not None and capped < wall
     if capped:
@@ -17312,14 +17317,8 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
             from api.services import script_conversation as sc
             said = sc.said_with_line(js_written.get("reply"), SECOND_INDICATOR_LINE)
             return as_companion({**js_written, "reply": said})
-    if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
-        written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
-                                          calls=calls if calls is not None else [], revision=revision,
-                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
-                                          picture=picture)
-        if not written.get("ok") or not isinstance(written.get("script"), Mapping):
-            written = None
-    if written is None:
+    def without_it() -> Dict[str, Any]:
+        """The formula turn's answer, saying how to add the second indicator."""
         # (nit 5) nothing built on an empty bench: nothing to save, and asking for it alone here builds it
         built_nothing = bench_empty and result.get("disposition") != "change"
         how = SECOND_INDICATOR_ALONE_LINE if built_nothing else SECOND_INDICATOR_HOW_LINE
@@ -17327,6 +17326,18 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         envelope = result.get("envelope")
         return {**result, "reply": said,
                 **({"envelope": {**envelope, "reply": said}} if isinstance(envelope, Mapping) else {})}
+
+    if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
+        if result.get("ok") and result.get("disposition") == "change":
+            kept_build.hold_again(without_it(), "formula")        # (2026-12-12) a turn cut here says what is still open
+        written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                          calls=calls if calls is not None else [], revision=revision,
+                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
+                                          picture=picture)
+        if not written.get("ok") or not isinstance(written.get("script"), Mapping):
+            written = None
+    if written is None:
+        return without_it()
     written = as_companion(written)
     if result.get("disposition") == "change":
         return {**result, "second_indicator": written}
@@ -17488,6 +17499,10 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
             trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
                                        "unshown": len(unshown), "looks": len(looks), "compared": bool(compared)}
+            # ⭐⭐ (2026-12-12) until the choice below is made, a turn cut short answers with THIS build (its parts not drawn
+            # yet said), never with a repair nobody compared
+            kept_build.hold_again(with_parts_left(result, parts, missing, {}), lane)
+            kept_build.judge()
             again = redo(pp.repair_note(missing, findings),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
@@ -17499,7 +17514,9 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
                 second = (compare(repaired) if callable(compare) and first_score is not None and pc.recheck_enabled()
                           else None)
                 second_score = second.get("score") if isinstance(second, Mapping) else None
-                if second_score is not None and second_score < first_score:
+                better = second_score is None or second_score >= first_score
+                kept_build.settle(better)
+                if not better:
                     trace["picture_repair"]["kept"] = False
                 else:
                     result = repaired
@@ -17507,20 +17524,31 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
                     parts = result["parts"]
                     missing = pp.missing_parts(parts, source)
                     trace["picture_repair"]["kept"] = True
-        left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
-        if not left:
-            return result
-        line = pp.not_drawn_line(left)
-        said = result.get("reply") or ""
-        if line not in said:
-            said = f"{said} {line}".strip()
-        env = result.get("envelope")
-        trace["picture_left"] = len(left)
-        return {**result, "reply": said, "next_step": pp.next_step(left),
-                **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+        told = with_parts_left(result, parts, missing, trace)
+        kept_build.hold_again(told, lane)
+        return told
     except Exception:                              # noqa: BLE001 -- the build stands as it was
         logger.exception("[converse] picture review failed")
         return result
+    finally:
+        kept_build.settle(False)                   # no choice was made: the first build is the one held
+
+
+def with_parts_left(result: Mapping[str, Any], parts: Any, missing: List[Dict[str, Any]],
+                    trace: Dict[str, Any]) -> Any:
+    """A picture's build with the parts it does not draw yet said in one plain line and offered as one next step."""
+    from api.services import picture_parts as pp
+    left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
+    if not left:
+        return result
+    line = pp.not_drawn_line(left)
+    said = result.get("reply") or ""
+    if line not in said:
+        said = f"{said} {line}".strip()
+    env = result.get("envelope")
+    trace["picture_left"] = len(left)
+    return {**result, "reply": said, "next_step": pp.next_step(left),
+            **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
 
 
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
@@ -20019,16 +20047,18 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
         door_self_verify.trace_skip(trace, own_run)       # (2026-12-10) a skip is counted and traced, never silent
         result = answered(own_run)
-        # ⭐⭐ (2026-12-12) a checked patch that passed every gate is held before a spec repair, a second indicator or a script
-        if turn == "patch" and envelope.get("disposition") == "change":
-            kept_build.hold(lambda: result, "formula", own_run)
         # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
         # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
         # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.
         spec_kept = _SPEC_KEPT.get()
+        chosen = not spec_kept or door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
+                                                          spec_kept[1], working)
+        # ⭐⭐ (2026-12-12) a checked patch that passed every gate is held before a spec repair, a second indicator or a script;
+        # a spec repair only once it is chosen over the patch it repairs
+        if chosen and turn == "patch" and envelope.get("disposition") == "change":
+            kept_build.hold(lambda: result, "formula", own_run)
         if spec_kept:
-            if door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
-                                       spec_kept[1], working):
+            if chosen:
                 trace["spec_repair"] = "kept"
                 return result
             trace["spec_repair"] = "original"

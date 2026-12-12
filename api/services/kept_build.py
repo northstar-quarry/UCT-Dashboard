@@ -8,7 +8,9 @@ fallback set, nor a build finished in one lane before another lane's call.
 * Each lane HOLDS its whole answer here once its build passed every gate that can refuse it AND its check on the chart's
   own bars was made (`hold`), before any optional repair or second indicator. A build that failed on those bars
   (`does_not_run`) is never held, so it never replaces one that ran either; the newest held build is the one answered.
-* A formula that stands in for what a script draws is held again once its reply says so.
+* A repair that will be COMPARED with the build it repairs waits until the choice is made (`judge`, `settle`).
+* A build that leaves out something asked is held again with the line that says so (`hold_again`): a stand-in, a second
+  indicator still being written, a part of a picture not drawn yet.
 * The turn's end (`definition_conversation._bounded_turn`) asks `answer`: a turn cut at its ceiling, or one whose last
   call failed for a reason that says nothing about the build (`FAILED_GATES`), is answered with the held build. An answer
   that built something, asked something or declined stands as it is.
@@ -32,7 +34,8 @@ SWITCH = "DOOR_KEEP_BUILD"
 #: day's spend, the door's own error. Never a ruling on the request (an unserved symbol, data nobody holds, a decline).
 FAILED_GATES = frozenset({"internal:timeout", "internal:error", "model:transport", "model:no-tool", "envelope:schema",
                           "model:js-shape", "converse:js-rounds", "script:shape", "script:rounds",
-                          "cost:global", "cost:user"})
+                          "envelope:formula-size", "resolve:expansion-size",
+                          "model:unavailable", "cost:global", "cost:user"})
 #: what a run on the chart's bars that FAILED says (`door_self_verify`'s finding codes)
 DOES_NOT_RUN = frozenset({"runtime-error", "chart-refuses"})
 
@@ -58,7 +61,7 @@ def hold(make: Callable[[], Any], lane: str, checked: Any) -> None:
         if isinstance(built, Mapping) and built.get("ok"):
             with _LOCK:
                 if not box.get("closed"):
-                    box["kept"] = (dict(built), lane)
+                    box["pending" if box.get("judging") else "kept"] = (dict(built), lane)
     except Exception:                              # noqa: BLE001 -- nothing held; the turn goes on
         logger.exception("[converse] a finished build could not be held (%s)", lane)
 
@@ -71,6 +74,27 @@ def hold_again(built: Mapping[str, Any], lane: str) -> None:
     with _LOCK:
         if not box.get("closed") and (box.get("kept") or (None, None))[1] == lane:
             box["kept"] = (dict(built), lane)
+
+
+def judge() -> None:
+    """A repair is about to be written and then compared with the held build: until `settle`, what it holds waits, so a
+    turn cut before the choice is answered with the build the choice was about, never with one nobody judged."""
+    box = _BOX.get()
+    if box is not None:
+        with _LOCK:
+            box["judging"] = True
+            box.pop("pending", None)
+
+
+def settle(repaired: bool) -> None:
+    """The choice was made: the repair's build is the held one, or the first still is."""
+    box = _BOX.get()
+    if box is not None:
+        with _LOCK:
+            waiting = box.pop("pending", None)
+            box.pop("judging", None)
+            if repaired and waiting is not None and not box.get("closed"):
+                box["kept"] = waiting
 
 
 def close(box: Optional[Dict[str, Any]]) -> None:
@@ -106,7 +130,7 @@ def answer(result: Any, box: Optional[Dict[str, Any]], trace: Optional[Dict[str,
         return result
     close(box)
     with _LOCK:
-        kept = box.get("kept")
+        kept = box.get("kept") or box.get("pending")      # (a build not yet judged beats none at all)
     failed = result is None or (isinstance(result, Mapping) and not result.get("ok")
                                 and result.get("gate") in FAILED_GATES)
     if not failed or kept is None:

@@ -110,8 +110,8 @@
    "id": "K14",
    "mutant": "a stand-in is held as it was, never as it is told",
    "file": "api/services/kept_build.py",
-   "from": "            box[\"kept\"] = (dict(built), lane)\n\n\ndef close",
-   "to": "            pass\n\n\ndef close",
+   "from": "            box[\"kept\"] = (dict(built), lane)\n\n\ndef judge",
+   "to": "            pass\n\n\ndef judge",
    "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_stand_in_is_held_as_it_is_told"
   },
   {
@@ -121,6 +121,54 @@
    "from": "            hold(answer, reply, pine)\n",
    "to": "            pass\n",
    "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_pine_script_sent_back"
+  },
+  {
+   "id": "K16",
+   "mutant": "a repair nobody judged replaces the first build",
+   "file": "api/services/kept_build.py",
+   "from": "                    box[\"pending\" if box.get(\"judging\") else \"kept\"]",
+   "to": "                    box[\"kept\"]",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_until_the_choice_is_made"
+  },
+  {
+   "id": "K17",
+   "mutant": "the chosen repair is not the held build",
+   "file": "api/services/kept_build.py",
+   "from": "            if repaired and waiting is not None and not box.get(\"closed\"):",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_chosen_build_is_the_held_one"
+  },
+  {
+   "id": "K18",
+   "mutant": "the picture review never says a choice is pending",
+   "file": "api/services/definition_conversation.py",
+   "from": "            kept_build.judge()",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_picture_turn_cut_while"
+  },
+  {
+   "id": "K19",
+   "mutant": "the picture review never settles the choice",
+   "file": "api/services/definition_conversation.py",
+   "from": "                kept_build.settle(better)",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_better_repair_is_the_held_build"
+  },
+  {
+   "id": "K20",
+   "mutant": "a turn cut during the second indicator does not say it is missing",
+   "file": "api/services/definition_conversation.py",
+   "from": "            kept_build.hold_again(without_it(), \"formula\")        # (2026-12-12) a turn cut here says what is still open",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_turn_cut_while_the_second"
+  },
+  {
+   "id": "K21",
+   "mutant": "a streamed picture formula call takes the script's room",
+   "file": "api/services/definition_conversation.py",
+   "from": "        wall = min(wall, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_streamed_picture_formula_call"
   }
  ]
 }

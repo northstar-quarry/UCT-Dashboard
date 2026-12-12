@@ -215,3 +215,117 @@ def test_a_pine_script_sent_back_over_a_hint_ships_when_that_call_fails(conv, cl
     r = ew.ask(conv, "write a pine script that plots the 20 EMA")
     assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
     assert r["script"]["pine"] == EMA_WITH_QQQ and r["script"]["name"] == "EMA 20"
+
+
+# ── a repair that is compared with the build it repairs (review point 1) ──
+
+def test_until_the_choice_is_made_the_first_build_is_the_answer(box):
+    kb.hold(lambda: {**BUILT, "reply": "first"}, "js", RAN)
+    kb.judge()
+    kb.hold(lambda: {**BUILT, "reply": "repaired"}, "js", RAN)
+    assert kb.answer(None, box)["reply"] == "first"
+
+
+@pytest.mark.parametrize("chosen, want", [(True, "repaired"), (False, "first")])
+def test_the_chosen_build_is_the_held_one(box, chosen, want):
+    kb.hold(lambda: {**BUILT, "reply": "first"}, "js", RAN)
+    kb.judge()
+    kb.hold(lambda: {**BUILT, "reply": "repaired"}, "js", RAN)
+    kb.settle(chosen)
+    assert kb.answer(None, box)["reply"] == want
+
+
+def test_a_build_nobody_judged_still_beats_none(box):
+    kb.judge()
+    kb.hold(lambda: BUILT, "js", RAN)
+    assert kb.answer(None, box) == BUILT
+
+
+def _review(monkeypatch, box, scores):
+    """`picture_review` with a repair that builds; ``scores`` are the comparer's, one per build. Returns its answer and
+    what a turn cut DURING the second compare would have been answered with."""
+    from api.services import picture_compare as pc
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(pc, "recheck_enabled", lambda: True)
+    program = lambda n: {"ok": True, "turn": "js", "script": {"source": n, "name": n}, "reply": n, "parts": []}   # noqa: E731
+    first, during, left = program("first"), [], list(scores)
+    kb.hold(lambda: first, "js", RAN)
+
+    def redo(note, prior):
+        kb.hold(lambda: program("repaired"), "js", RAN)
+        return program("repaired")
+
+    def compare(built):
+        if built["script"]["source"] == "repaired":
+            during.append((box.get("kept") or box.get("pending"))[0]["script"]["source"])
+        return {"differences": ["no zones"], "score": left.pop(0)}
+
+    plan = {"parts": [{"part": "zones", "kind": "box"}]}
+    return dc.picture_review(first, "recreate this", redo, trace={}, plan=plan, compare=compare), during
+
+
+def test_a_picture_turn_cut_while_the_repair_is_compared_ships_the_first(monkeypatch, box):
+    answer, during = _review(monkeypatch, box, [30, 10])
+    assert during == ["first"] and answer["script"]["source"] == "first"
+    assert box["kept"][0]["script"]["source"] == "first"                        # the worse repair is not held either
+
+
+def test_a_better_repair_is_the_held_build(monkeypatch, box):
+    answer, during = _review(monkeypatch, box, [30, 60])
+    assert during == ["first"] and answer["script"]["source"] == "repaired"
+    assert box["kept"][0]["script"]["source"] == "repaired"
+
+
+# ── what is still open is said (review point 2) ──
+
+def test_a_turn_cut_while_the_second_indicator_is_written_says_how_to_add_it(monkeypatch, box):
+    change = {"ok": True, "disposition": "change", "turn": "patch", "reply": "A 50 SMA.", "envelope": {"reply": "A 50 SMA."}}
+    kb.hold(lambda: change, "formula", RAN)
+    monkeypatch.setattr(dc, "second_indicator_ask", lambda r: "a 14 RSI")
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    cut = []
+    monkeypatch.setattr(dc, "second_indicator_script", lambda *a, **k: (cut.append(box["kept"][0]), {"ok": False})[1])
+    dc.with_second_indicator(change, script_open=True)
+    assert "a 14 RSI" in cut[0]["reply"] and cut[0]["envelope"]["reply"] == cut[0]["reply"]
+
+
+# ── a streamed picture formula call leaves the script its room ──
+
+class _Live:
+    def __init__(self):
+        self.closed = threading.Event()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def __iter__(self):
+        self.closed.wait(10)
+        return iter(())
+
+    def close(self):
+        self.closed.set()
+
+
+@pytest.mark.parametrize("picture, least, most", [(True, 0.9, 2.5), (False, 3.0, 6.0)])
+def test_a_streamed_picture_formula_call_is_cut_for_the_script(monkeypatch, picture, least, most):
+    from types import SimpleNamespace
+    shared = SimpleNamespace(messages=SimpleNamespace(stream=lambda **k: _Live()), timeout=60.0)
+    shared.with_options = lambda **k: shared
+    monkeypatch.setattr(dc, "door_streaming", lambda: True)
+    monkeypatch.setattr(dc, "TURN_MARGIN_S", 0.5)
+    monkeypatch.setattr(dc, "STREAM_RESERVE_S", 0.5)
+    monkeypatch.setattr(dc, "PICTURE_SCRIPT_RESERVE_S", 3.0)
+    monkeypatch.setattr(dc, "PICTURE_FORMULA_MIN_S", 0.2)
+    monkeypatch.setattr(dc, "turn_seconds_left", lambda: 5.0)
+    token = dc._PICTURE_FORMULA.set(picture)
+    began = time.monotonic()
+    try:
+        with pytest.raises(Exception):
+            dc._door_create_once(shared, model="m", max_tokens=1, messages=[])
+    finally:
+        dc._PICTURE_FORMULA.reset(token)
+    assert least <= time.monotonic() - began <= most
+    assert dc._CALL_CAP_FIRED.get() is False                                     # the box did not cut it: the reserve did
