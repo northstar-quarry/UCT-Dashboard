@@ -405,8 +405,8 @@ def test_a_script_that_is_not_the_recipe_is_not_vouched_for_by_it():
 def test_the_line_is_said_once_never_cut_and_only_without_a_reference():
     line = pine_authoring.UNCHECKED_LINE
     # (2026-12-09, communication audit D4) in the first person, and said only on the turn that creates the script
-    assert line == ("I wrote this from your description, with no checked reference to compare it to, so check a few of "
-                    "its marks against the chart before trading on it.")
+    # (2026-12-12, set A: 28 replies) "with no checked reference to compare it to" is our word for our list, not a member's
+    assert line == "Check a few of its marks against the chart before you trade on it."
     assert pine_authoring.said_with_disclosure("It marks the pattern.", None, first=False) == "It marks the pattern."
     # (audit D1) the line goes BEFORE the reply's closing offer, so the offer stays last
     assert (pine_authoring.said_with_disclosure("It marks the pattern. Want an alert on it?", None)

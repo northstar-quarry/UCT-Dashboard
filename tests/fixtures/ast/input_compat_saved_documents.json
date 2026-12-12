@@ -32,7 +32,8 @@
     {"input": "cummin", "value": 1.5, "ast": {"type": "op", "name": "*", "args": [{"type": "series", "name": "low"}, {"type": "series", "name": "cummin"}]}},
     {"input": "cumSince", "value": 3, "ast": {"type": "op", "name": "+", "args": [{"type": "series", "name": "close"}, {"type": "series", "name": "cumSince"}]}},
     {"input": "cummaxSince", "value": 2, "ast": {"type": "op", "name": "-", "args": [{"type": "series", "name": "high"}, {"type": "series", "name": "cummaxSince"}]}},
-    {"input": "cumminSince", "value": 1.5, "ast": {"type": "op", "name": "*", "args": [{"type": "series", "name": "low"}, {"type": "series", "name": "cumminSince"}]}}
+    {"input": "cumminSince", "value": 1.5, "ast": {"type": "op", "name": "*", "args": [{"type": "series", "name": "low"}, {"type": "series", "name": "cumminSince"}]}},
+    {"input": "crossAny", "value": 2, "ast": {"type": "op", "name": "+", "args": [{"type": "series", "name": "close"}, {"type": "series", "name": "crossAny"}]}}
   ],
   "old_names": ["sma", "atan", "percentileLinearInterpolation", "valuewhenOccurrence"],
   "call_refused": {"input": "alma", "value": 9, "ast": {"type": "call", "name": "alma", "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 3}, {"type": "num", "value": 0.85}, {"type": "num", "value": 6}]}}

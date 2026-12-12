@@ -38,6 +38,7 @@ import PREFLIGHT_RULES from './preflightRules.json'
 import { recogniseExpansion, collapseExpansions } from '../../engine/ast/callExpansions'
 import { formulaDataReadOf } from '../../engine/ast/parse'
 import { libraryParts, libraryOutputsOf, namedByTitle, ribbonContext } from './checkedLibrary'
+import { keepNewLabel } from './readableName'
 
 const OP_WORDS = Object.freeze({
   '>': '>', '<': '<', '>=': '≥', '<=': '≤', '==': '=', '!=': '≠',
@@ -303,6 +304,7 @@ export function nameOfTree(node, parentPrec = 0, mode = 'plain') {
         const dir = node.name === 'crossOver' ? 'above' : 'below'
         return `${sub(args[0], 9)} crosses ${dir} ${sub(args[1], 9)}`
       }
+      if (node.name === 'crossAny' && args.length === 2) return `${sub(args[0], 9)} crosses ${sub(args[1], 9)}`
       // A call whose name is a camel-case phrase reads as words in plain mode
       // ("Supertrend direction 3,10", not "SUPERTRENDDIRECTION 3,10"); the
       // formula wording keeps the upper-case convention byte for byte.
@@ -504,10 +506,10 @@ export function derivedDefName(model, mode = 'plain') {
 }
 
 /** The P2 formula-derived definition name (also what older saves stored). */
-function formulaDefName(model, mode = 'plain') {
+function formulaDefName(model, mode = 'plain', ramps = true) {
   // ⭐ PHASE 5 — a colour rule's / cloud's hidden column is not part of the name
   // (found in the sandbox flow: "EMA 50 · EMA 50 > EMA 50[1]", "EMA 10 · EMA 30 +1").
-  const helpers = helperKeysOfRows(model && model.rows)
+  const helpers = helperKeysOfRows(model && model.rows, { ramps })
   const rows = (model && Array.isArray(model.rows) ? model.rows : []).filter((r) => r && r.ast && !helpers.has(r.key))
   if (!rows.length) return ''
   const primary = rows.find((r) => r.key === model.scanKey) || rows[0]
@@ -586,7 +588,7 @@ export function namingSnapshot(model) {
   return {
     name: model.name,
     nameAuto: model.name === derivedDefName(model) || model.name === derivedDefName(model, 'legacy')
-      || OLDER_WORDINGS.some((w) => model.name === formulaDefName(model, w)),
+      || OLDER_WORDINGS.some((w) => model.name === formulaDefName(model, w) || model.name === formulaDefName(model, w, false)),
     libraryTitle: libraryTitleOf(model),
     rows,
     // ⭐⭐ (2026-12-02, variety set) each row's maths as it stood, so a change that only TOOK OUTPUTS AWAY is known
@@ -680,6 +682,12 @@ export function applyDerivedNaming(model, before, explicit) {
   }
   // ── each output's label ──
   const helpers = helperKeysOfRows(model.rows)
+  // ⭐⭐ (2026-12-11, dev set A, fix lane U) every line's derived label, so a NEW line's derived label that another line
+  // also derives or carries ("Daily" beside "Daily") is known as not distinct (`keepNewLabel`)
+  const derivedOf = new Map(model.rows.filter((r) => r && r.ast && !helpers.has(r.key))
+    .map((r) => [r.key, derivedRowName(r, model)]))
+  const distinctFrom = (row, text) => !model.rows.some((r) => r !== row && !helpers.has(r.key)
+    && (derivedOf.get(r.key) === text || (r.label && r.label === text)))
   model.rows.forEach((row, i) => {
     if (renamedOutputs.has(row.key)) return
     if (helpers.has(row.key)) return               // ⭐ PHASE 5 — keeps "<owner> colour rule"
@@ -702,8 +710,11 @@ export function applyDerivedNaming(model, before, explicit) {
       // Plot 1's empty label means "follow the definition name" (model.js).
       if (row.label) row.label = ''
     } else {
-      const next = derivedRowName(row, model)
+      const next = derivedOf.get(row.key) || derivedRowName(row, model)
       if (isClipped(next) && isNew && row.label) return  // (IM069) the assistant's label over a maths name cut short
+      // ⭐⭐ (2026-12-11, dev set A, fix lane U) a line this patch ADDS keeps the assistant's own label where the
+      // derived one is not readable or not distinct (`readableName.keepNewLabel`), on every turn, with no op added
+      if (isNew && row.label && keepNewLabel(row.label, next, { distinct: distinctFrom(row, next) })) return
       if (next !== row.label) row.label = next
     }
   })

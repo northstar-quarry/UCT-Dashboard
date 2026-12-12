@@ -35,7 +35,7 @@ import { helpersOfDefinition, plotColorRule, plotFillRule, paintStatesOf } from 
 import { tableSpecOfDefinition, tableLines } from './tables'
 import { stampSemantics, semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES } from '../../engine/definitionSemantics'
 import { INTENTS, intentReadback, NO_PAINT } from '../authoringIntent'
-import { untruncatedLabel } from '../../engine/labelText'
+import { shownPlotLabel } from '../../engine/labelText'
 import { repaintWarningItems } from './repaintWarning'
 import COLOUR_WORDS from './colourWords.json'
 
@@ -108,9 +108,8 @@ export function outputNamer(def) {
   // of the definition's name, whose FIRST PART names plot 1 ("RSI 14 above 70 · RSI 14"
   // cuts to "RSI 14", which is the second output's label too). So plot 1 reads back as the
   // name's first part — the whole name up to its " · " separator — again display only.
-  const firstPart = () => String((def && def.meta && def.meta.name) || '').split(' · ')[0].trim()
-  const shown = (p, i) => (plots.length === 1 ? untruncatedLabel(def, p.label)
-    : (i === 0 && untruncatedLabel(def, p.label) !== p.label && firstPart()) || p.label) || p.key
+  // ⭐ 2026-12-12 — one rule for every surface that shows an output (`labelText.shownPlotLabel`).
+  const shown = (p) => shownPlotLabel(def, p)
   const counts = new Map()
   plots.forEach((p, i) => { const l = shown(p, i); counts.set(l, (counts.get(l) || 0) + 1) })
   return (key) => {

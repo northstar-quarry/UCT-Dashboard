@@ -60,6 +60,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 
 from api.services import listing_history
 from api.services.bars_window import HISTORY_WINDOW_BARS
+from api.services.plot_label_text import is_internal_column, shown_indicator_name, shown_plot_label
 
 _logger_name = __name__
 
@@ -1669,13 +1670,15 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     # ⭐⭐ (2026-12-01) its UCT data reads: the evaluator passes the timeframe AND the symbol (`call_series`, `reads_data`)
     data_fns = _script_data_fns(def_id, definition)
 
-    def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None, sym: Optional[str] = None) -> list:
+    def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None, sym: Optional[str] = None,
+               data: Optional[Mapping[str, list]] = None) -> list:
+        # ``data``: the UCT data columns a scan already placed (`scan_script.ScanData`); an alert's are placed here
         rows = list(bars or [])
         why = ssl.read_refusal(definition)
         if why is not None:
             return [None] * len(rows)
         r = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf),
-                    _script_data_supply(data_fns, rows, tf, sym))
+                    _script_data_supply(data_fns, rows, tf, sym) if data is None else data)
         if plot_key == ALERT_CALLS_KEY:
             # (coverage item 2) 1.0 on a bar the script called bar.alert() on, else 0.0, with each bar's message
             ran = min(len(rows), ssl.MAX_BARS)
@@ -2812,7 +2815,7 @@ def _definition_label(definition: Mapping[str, Any], def_id: str) -> str:
     for key in ("name", "shortName"):
         value = meta.get(key)
         if isinstance(value, str) and value.strip():
-            return value.strip()
+            return shown_indicator_name(definition, value.strip())
     return str(def_id)
 
 
@@ -2833,7 +2836,8 @@ def _plot_label(definition: Mapping[str, Any], plot: Any, plot_key: str,
         for key in ("name", "label", "title"):
             value = plot.get(key)
             if isinstance(value, str) and value.strip():
-                return f"{base} · {value.strip()}"
+                shown = shown_plot_label(definition, plot, value.strip())
+                return base if shown == base else f"{base} · {shown}"
     if len((definition.get("plots") or [])) <= 1:
         return base
     return f"{base} · {plot_key}"
@@ -2955,7 +2959,8 @@ def user_catalog(user_id: Any) -> list[dict]:
             # (RULING K), because an unrailed correct behaviour is one refactor
             # away from being a wrong one.
             continue
-        pairs = _plots_of(definition)
+        # (2026-12-12) a column UCT made only to colour a line is offered no alert; one already armed on it still runs
+        pairs = [(p, k) for p, k in _plots_of(definition) if not is_internal_column(definition, p)]
         if is_runtime_document(definition):
             # ⭐ W5-T13 -- a runtime document lists the plots its run computes.
             outputs = set(runtime_output_keys(definition))
