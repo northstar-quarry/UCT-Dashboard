@@ -1009,7 +1009,7 @@ export default function IndicatorStudio({
         <div className={styles.reply} data-testid="create-indicator-script" data-runs={t.script && t.script.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
-          <p className={styles.replyNote}>{d.notes[0]}</p>
+          {d.notes[0] && <p className={styles.replyNote}>{d.notes[0]}</p>}
           {t.script && typeof t.script.pine === 'string' && onOpenScript && (
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-open-script" disabled={busy || saving}

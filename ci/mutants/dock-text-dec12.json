@@ -100,6 +100,24 @@
    "to": "  return false ?",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
    "expectRed": "a choice shows its one short line, and nothing when there is none"
+  },
+  {
+   "id": "DT-12",
+   "mutant": "a checked script is called not run",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "head === NOT_RUN_HEADLINE && UCT_RAN_IT.test(t.said || '') ? ''",
+   "to": "false ? ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "a script UCT checked on bars is never also \"not run on a chart yet\" (strategy-008)"
+  },
+  {
+   "id": "DT-13",
+   "mutant": "a formula's numbers are sent to the chart's panel",
+   "file": "api/services/reply_voice_shape.py",
+   "from": "in this indicator's settings\" if lane == \"formula\"",
+   "to": "in this indicator's settings\" if lane == \"none\"",
+   "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_a_first_build_that_names_no_setting_names_them_before_uct_s_lines"
   }
  ]
 }

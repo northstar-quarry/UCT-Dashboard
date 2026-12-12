@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { choiceHint, dockPlain, dockText } from './dockText'
 import { saidOf } from '../authoring/authoringSession'
+import { NOT_RUN_HEADLINE } from '../runsHere'
 import RECORDED from './dockText.recorded.json'
 
 const words = 'MACD with its signal line'
@@ -28,6 +29,11 @@ describe('recorded answers of the kinds the canary rarely asks', () => {
     const shown = dockPlain(e, { current: true, words: ask }).toLowerCase()
     for (const s of said(sent.replace(/[“”]/g, '"'))) expect(shown.replace(/[“”]/g, '"'), s).toContain(s)
     for (const q of entry.questions || []) for (const c of q.choices || []) expect(shown).toContain(c.toLowerCase())
+  })
+  it('a script UCT checked on bars is never also "not run on a chart yet" (strategy-008)', () => {
+    const t = (said) => dockText({ kind: 'script', said, lines: [NOT_RUN_HEADLINE], script: { runs: true } })
+    expect(t('It buys gap ups. Checked on 1499 NVDA daily bars: 1 line plots with values.').notes).toEqual([])
+    expect(t('It buys gap ups.').notes).toEqual([NOT_RUN_HEADLINE])
   })
   it('a choice shows its one short line, and nothing when there is none', () => {
     const { entry } = RECORDED['choice cards']

@@ -5,7 +5,11 @@
 // check's line inside the "Not included" list. `dockText` is the text of one transcript entry exactly as the dock draws it:
 // `IndicatorStudio` renders from it, `dockText.test.js` compares it with what the door sent for every kind of turn, and the
 // eval's digest reads it. ⛔ No React, no state: a pure function of the entry.
+import { NOT_RUN_HEADLINE } from '../runsHere'
 import { consolidatedNotes, friendlyRefusal, plainLines, plainText, splitDoesNot } from './plainWords'
+
+/** UCT's own line of a check that ran the script on bars. */
+const UCT_RAN_IT = /\bChecked on \d+ /
 
 /** The door's answer when a build did not fit the turn (`NO_ROOM_FOR_SCRIPT_REPLY`): a failed build like any other. */
 const NOTHING_BUILT = /nothing changed\. Ask again\b/i
@@ -58,7 +62,9 @@ export function dockText(t, { current = false, words = '' } = {}) {
   if (t.kind === 'script' || t.kind === 'script-js') {
     const { lead, doesNot } = splitDoesNot(t.said || '')
     const runs = !!((t.kind === 'script' ? t.script : t.jsScript) || {}).runs
-    const line = plainText((t.lines || [])[0] || '')
+    // "not run on a chart yet" beside UCT's own "Checked on 260 AAPL daily bars" reads as a contradiction: the check did run it
+    const head = (t.lines || [])[0] || ''
+    const line = head === NOT_RUN_HEADLINE && UCT_RAN_IT.test(t.said || '') ? '' : plainText(head)
     return { ...out, text: lead ? [lead] : [], notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
   }
   if (t.kind === 'answer') {
