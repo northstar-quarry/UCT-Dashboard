@@ -1476,6 +1476,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if problem is None:
             return ship(answer, reply, pine)
         trace["script"]["shape"] = problem
+        door_repair_log.came_back("script", answer, problem, TOOL["input_schema"])
         from api.services import definition_conversation as _dcf
         # ⭐⭐ (2026-12-07 diag a8476a4) A COMPILE/SHAPE REPAIR RE-SENDS THE SAME SCRIPT FIXED, like a schema repair (#4201): it
         # is expected to take at most the longest call so far (1.0x) and must end inside the ceiling with 5 s to spare. The
