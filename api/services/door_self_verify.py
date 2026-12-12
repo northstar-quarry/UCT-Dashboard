@@ -1666,11 +1666,11 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         return lambda rows: {}
     if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
-    from api.services import door_earnings_reads as der
-    # (2026-12-12) the symbol's own earnings reads come from the document the chart is sent, for this check only (the
-    # alert lane does not read them); daily bars, where the chart's own rules place them
-    earnings = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
-    data_ids = [d for d in data_ids if d not in earnings]
+    from api.services import door_chart_reads as der
+    # (2026-12-12) the symbol's own figures only the chart reads (earnings, analysts, levels) come from the document it
+    # is sent, for this check only (the alert lane does not read them); daily bars, placed by the chart's own rules
+    charted = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
+    data_ids = [d for d in data_ids if d not in charted]
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -1687,8 +1687,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             out["reads"] = reads
         if data_fns:
             out["data_columns"] = aus._script_data_supply(data_fns, list(rows), tf, sym)
-        if earnings:
-            out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(earnings, list(rows), sym)}
+        if charted:
+            out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym)}
         return out
     return kwargs
 
@@ -1706,7 +1706,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return _skip(v, "no-chart")
         from api.services import script_server_lane as ssl
         from api.services import script_js_conversation as sjs
-        from api.services import door_earnings_reads as der
+        from api.services import door_chart_reads as der
         if not ssl.available():
             return _skip(v, "no-engine", "js")
         sym, tf = where
