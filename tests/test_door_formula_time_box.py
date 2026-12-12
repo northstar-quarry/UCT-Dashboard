@@ -25,8 +25,9 @@ def lanes(monkeypatch):
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: "js" in accepts)
     monkeypatch.setattr(sc, "script_turn", lambda *a, **k: order.append("pine") or dict(SCRIPT))
     monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: order.append("js") or dict(SCRIPT))
-    token = dc._TURN_DEADLINE.set(time.monotonic() + 90)
+    token, last = dc._TURN_DEADLINE.set(time.monotonic() + 90), dc._TURN_LAST_CALL_S.set(0.0)
     yield order
+    dc._TURN_LAST_CALL_S.reset(last)
     dc._TURN_DEADLINE.reset(token)
 
 
