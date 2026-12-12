@@ -28,6 +28,8 @@ import { computeHeadless } from '../../engine/headlessCompute.js'
 import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermission.js'
 import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKill.js'
 import { hostObjectRun } from '../../engine/hostObjects.js'
+import { toRenderState } from '../../engine/objectRenderState.js'
+import { drawnTexts } from '../../engine/objectTextContrast.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
 
@@ -65,6 +67,22 @@ function causesOf(pane) {
       why: why ? why.slice(head.length).slice(0, 240) : null,
     }
   })
+}
+
+/** ⭐ (2026-12-12, lane V) the chart a member starts with (`chartDefaults.js`), which a script's texts are judged on. */
+export const DEFAULT_THEME = Object.freeze({ fg: '#706b5e', bg: '#17181a' })
+
+/** Every text the script leaves on the chart with the colour behind it (`objectTextContrast.js::drawnTexts`), drawn by the
+ *  chart's own render state (Pine's defaults included), or []. Never throws. */
+function textsOf(def, bars, { sym, tf, exchange }) {
+  try {
+    const host = hostObjectRun(def, bars, { tf, symbol: symbolOf({ sym, exchange }), newestBarIsForming: false })
+    if (!host || !host.run || !Array.isArray(host.run.live)) return []
+    const state = toRenderState(host.run.live, { bars, tf, theme: DEFAULT_THEME, pineVersion: host.reader.program.pineVersion })
+    return drawnTexts(state, DEFAULT_THEME)
+  } catch {
+    return []
+  }
 }
 
 /** What the host object program leaves on the chart after the last bar, by family, or null. */
@@ -138,6 +156,7 @@ export function drawingsOf(source, bars, where = {}) {
       causes: causesOf(pane),
       ops,
       live: ops > 0 ? liveOf(def, bars, where) : null,
+      texts: ops > 0 ? textsOf(def, bars, where) : [],
       withheld: withheldOf(def),
     }
   } catch {
