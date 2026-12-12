@@ -206,6 +206,9 @@ def test_THE_RAIL_a_bench_already_on_daily_bars_only_loses_the_partial_start():
     _n, out = shipped("A2m-rep1")
     assert TURNS["A2m-rep1"]["view"]["requests"]["calculationTimeframe"] == "D"
     assert "isfirst" not in str([o.get("tree") for o in out["ops"]]) and DAILY_CALC not in out["ops"]
+    was = TURNS["A2m-rep1"]["envelope"]["reply"]
+    assert "partial year" in was and "partial" not in out["reply"]                  # that start is gone: it is untrue now
+    assert out["reply"].endswith("It starts at the first new year in the loaded history.") and "orange" in out["reply"]
 
 
 def test_THE_RAIL_a_build_that_reads_the_session_stays_and_is_named_for_what_it_counts():

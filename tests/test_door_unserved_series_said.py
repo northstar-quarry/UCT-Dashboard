@@ -93,7 +93,7 @@ def test_THE_CASE_refused_twice_the_member_is_told_exactly_that(conv, clean_env,
 
 def test_CONTROL_while_served_the_net_series_is_read_in_one_call(conv, clean_env, model, lane, up):
     client = model([nyse()])
-    r = ask(conv, ASK)
+    r = ask(conv, "net new highs minus new lows on the NYSE")        # (no average asked: every named part is built)
     assert tools_called(client) == [dc.TOOL_NAME] and r["ok"] is True, r.get("reason")
 
 

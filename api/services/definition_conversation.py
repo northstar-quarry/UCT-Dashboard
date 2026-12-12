@@ -9024,12 +9024,18 @@ _MINUTE_BAR_WORDS = re.compile(r"\bdaily\s+(?:bars?|chart|timeframe)\b|\bwarm-?u
                                r"\bfirst\s+loaded\s+bar\b|\bintraday\s+(?:bars?|chart)\b", re.I)
 
 
-def _without_minute_bar_words(envelope: Mapping[str, Any]) -> Dict[str, Any]:
+#: what a reply says of the part of a period a total started in, untrue once the door takes that start out
+_PARTIAL_START_WORDS = re.compile(r"\bpartial\b|\bfirst\s+(?:\w+\s+)?(?:bar|day)\s+(?:loaded|on\s+the\s+chart)\b|"
+                                  r"\bfirst\s+loaded\s+(?:bar|day)\b|\bearliest\s+(?:year|quarter|month)\b", re.I)
+
+
+def _without_minute_bar_words(envelope: Mapping[str, Any], words: "re.Pattern[str]" = _MINUTE_BAR_WORDS) -> Dict[str, Any]:
     """``envelope``, moved to daily bars by the door, without the model's sentences about the minute bars it was written
     on ("300 bars of warm-up, about four sessions. Want me to run this on daily bars?"), in its reply and assumptions: the
-    door's own line says what the indicator is calculated on (`with_partial_totals_named`)."""
+    door's own line says what the indicator is calculated on (`with_partial_totals_named`). ``words`` is what the change
+    the door made has turned untrue (`_PARTIAL_START_WORDS` where it took a partial start out)."""
     out = dict(envelope)
-    stale = lambda text: [x for x in re.split(r"(?<=[.!?])\s+", text) if _MINUTE_BAR_WORDS.search(x)]   # noqa: E731
+    stale = lambda text: [x for x in re.split(r"(?<=[.!?])\s+", text) if words.search(x)]   # noqa: E731
     if isinstance(out.get("reply"), str):
         out["reply"] = _cut_said(out["reply"], stale(out["reply"]))
     if isinstance(out.get("assumptions"), list):
@@ -9037,7 +9043,7 @@ def _without_minute_bar_words(envelope: Mapping[str, Any]) -> Dict[str, Any]:
         for a in out["assumptions"]:
             raw = a.get("text") if isinstance(a, Mapping) else None
             raw = raw.get("untrusted_text") if isinstance(raw, Mapping) else raw
-            if not (isinstance(raw, str) and _MINUTE_BAR_WORDS.search(raw)):
+            if not (isinstance(raw, str) and words.search(raw)):
                 kept.append(a)
         out["assumptions"] = kept
     return out
@@ -9074,7 +9080,7 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
     if not isinstance(candidate, Mapping):
         return candidate, 0
     tf = calculation_timeframe(candidate, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
-    hits, moved = [0], False
+    hits, moved, strict = [0], False, []
     if ast_interpret.is_below_a_day(tf) and _counts_a_long_period(candidate, tf) and _moves_to_daily(candidate, view):
         # ⭐⭐ (2026-12-12, coordinator's ruling; the product's binder checked over 60,000 values) daily bars reach the
         # reset: the whole indicator is calculated on them, and holds the total through the last finished day
@@ -9127,10 +9133,16 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
             new = started(cond, reset) if reset else args[1]
             if new is not args[1] and new != args[1] and not (cond is not args[1] and _out_of_reach(reset, cond, tf)):
                 hits[0] += 1
+                if cond is not args[1]:
+                    strict.append(_reset_word(reset, cond))          # its `isfirst` is gone: said once, below
                 return {**out, "args": [args[0], new]}
         return out
 
     work = walk(candidate)
+    if strict:
+        work = _without_minute_bar_words(work, _PARTIAL_START_WORDS)
+        if isinstance(work.get("reply"), str) and work["reply"].strip():
+            work = _with_soft_notes(work, [f"It starts at the first new {strict[0]} in the loaded history."])
     return (work, hits[0]) if hits[0] else (candidate, 0)
 
 
@@ -16097,13 +16109,35 @@ def reset_conversation_usage() -> None:
         _CONVERSATIONS.clear()
 
 
+#: ⭐⭐ (2026-12-12, coordinator's ask) the route flags a turn's trace may hold, each counted under its own name: how often
+#: each route fires for members, to set beside what the recorded canary turns gave. Counts only: nothing reads them back.
+ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_to_js", "named_pine_kept",
+               "patch_lane_limit_rerouted", "unserved_stands", "no_room_for_script_lane", "no_second_lane_after_timeout",
+               "handed_off")
+
+
+def routes_of(trace: Any) -> Optional[str]:
+    """The routes this turn took, as closed names ("bench_to_js,handed_off,need:event_table"), or None. Never raises."""
+    try:
+        out = [k for k in ROUTE_FLAGS if trace.get(k) is True]
+        if trace.get("declared_need"):
+            out.append(f"need:{trace['declared_need']}")
+        for lane in ("script", "js"):
+            skipped = (trace.get(lane) or {}).get("verify_skipped") if isinstance(trace.get(lane), Mapping) else None
+            if skipped in door_self_verify.UNFINISHED:
+                out.append("check:unfinished")
+        return ",".join(out) or None
+    except Exception:                              # noqa: BLE001 -- a count never fails a turn
+        return None
+
+
 def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
              outcome: str, admin: bool, cap_usd: float,
              repair_gate: Optional[str] = None,
              browser_codes: Optional[str] = None,
              input_wrapper: Optional[str] = None,
              examples: Optional[int] = None, mended: Optional[str] = None,
-             house: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+             house: Optional[List[Dict[str, Any]]] = None, routes: Optional[str] = None) -> Dict[str, Any]:
     """The turn's cost record: returned to the caller as ``usage`` and logged.
 
     ⭐⭐ (2026-12-10) ``house`` is the turn's HOUSE calls (`door_spec.house_calls`: the intent spec, behind DOOR_SPEC):
@@ -16134,6 +16168,8 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
         # ⭐ 2026-11-17 -- WHICH deterministic mends the answer needed ("output-ref,assumption-link"),
         # or None. Names only: a count of how often the model needs them, never what they touched.
         "mended": mended,
+        # ⭐⭐ (2026-12-12) which routes the turn took (`routes_of`): closed names, for the log and the count only
+        "routes": routes,
         "conversation": None,
     }
     if house:
@@ -16416,7 +16452,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    repair_gate=trace.get("repair_gate"),
                                    browser_codes=trace.get("browser_codes"),
                                    input_wrapper=trace.get("input_wrapper"),
-                                   examples=trace.get("examples"), mended=trace.get("mended"),
+                                   examples=trace.get("examples"), mended=trace.get("mended"), routes=routes_of(trace),
                                    house=door_spec.house_calls(spec_handle))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
@@ -16630,6 +16666,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             input_wrapper=usage.get("input_wrapper"),
             examples=usage.get("examples"),
             mended=usage.get("mended"),
+            routes=usage.get("routes"),
             usd=usage.get("usd"),
             house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
@@ -18004,9 +18041,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
         token = _SCRIPT_LANES.set(("bench" if on_bench else "new") if js_open else "")
         try:
-            return bare_formula(*args, **kwargs)
+            result = bare_formula(*args, **kwargs)
         finally:
             _SCRIPT_LANES.reset(token)
+        need = declared_need(result.get("envelope")) if isinstance(result, Mapping) else None
+        if need is not None:                       # (2026-12-12) counted, never acted on here (`routes_of`)
+            trace["declared_need"] = need[0] if capability_registry.capable_lanes(need[0]) else "words"
+        return result
 
     if picture:
         # ⭐⭐ (2026-12-10, picture round 2) A PICTURE BUILD IS CHECKED AGAINST THE PICTURE'S PARTS (`picture_review`), and
