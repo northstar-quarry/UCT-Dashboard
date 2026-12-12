@@ -91,6 +91,7 @@ import { CALC_TIMEFRAMES, normalizeVisibility } from './instanceTimeframe'
 import { calcTimeframeCapability } from './calcTimeframeCapability'
 import { resolveToken } from '../designTokens'
 import { TABLE_PLACES, tableChoice } from './drawnTables'
+import { nameOfColour } from './drawnColours'
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const FN_COLOR = /^(?:rgba?|hsla?)\(\s*[-+0-9.%\s,/]+\)$/i
@@ -1482,6 +1483,54 @@ export function setInstancePlotLineStyle(cs, instanceId, plotKey, lineStyle, reg
  * as `setInstancePlotLineStyle`. A width is refused where a setting owns it
  * (`plotLineWidthEditable`).
  */
+/** An instance with its presentation rewritten by `change(presentation)`; an empty one is removed. */
+function withPresentation(cs, inst, presentation) {
+  const { presentation: _was, ...rest } = inst
+  const next = Object.keys(presentation).length ? { ...rest, presentation } : rest
+  return { ...cs, indicatorInstances: cs.indicatorInstances.map((i) => (i && i.instanceId === inst.instanceId ? next : i)) }
+}
+
+/** `from` (a colour the author wrote, `#RRGGBB`) in `thing` drawn as `to` on this chart; the author's own colour, or null,
+ *  is as drawn (`engine/drawnColours.js`). */
+export function setInstanceDrawnColor(cs, instanceId, thing, from, to) {
+  const inst = findInstance(cs, instanceId)
+  const name = nameOfColour(from)
+  if (!inst || typeof thing !== 'string' || !thing || !name || name.name !== from) return cs
+  const pick = to === null || to === undefined ? null : to
+  if (pick !== null && !isPlotColor(pick)) return cs
+  const value = pick === null || pick.toUpperCase() === from ? null : pick.toUpperCase()
+  const { colors = {}, ...presentation } = inst.presentation || {}
+  const { [from]: was, ...own } = colors[thing] || {}
+  if ((was ?? null) === value) return cs
+  if (value !== null) own[from] = value
+  const { [thing]: _thing, ...all } = colors
+  if (Object.keys(own).length) all[thing] = own
+  if (Object.keys(all).length) presentation.colors = all
+  // a Look's one colour for this line is drawn over everything: the member's newer pick replaces it
+  const { color: look, ...entry } = (presentation.plots && presentation.plots[thing]) || {}
+  if (look !== undefined) {
+    const { [thing]: _entry, ...plots } = presentation.plots
+    presentation.plots = Object.keys(entry).length ? { ...plots, [thing]: entry } : plots
+    if (!Object.keys(presentation.plots).length) delete presentation.plots
+  }
+  return withPresentation(cs, inst, presentation)
+}
+
+/** A background, a bar colour or a family of drawn objects switched off (`hidden`), or its lines' `width`; null is as drawn. */
+export function setInstanceDrawn(cs, instanceId, thing, field, value) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || typeof thing !== 'string' || !thing || !['hidden', 'width', 'style'].includes(field)) return cs
+  const keep = field === 'hidden' ? value === true : (field === 'width' ? LINE_WIDTH_CHOICES : LINE_STYLE_CHOICES).includes(value)
+  const { drawn = {}, ...presentation } = inst.presentation || {}
+  const { [field]: was, ...own } = drawn[thing] || {}
+  if ((was ?? null) === (keep ? value : null)) return cs
+  if (keep) own[field] = value
+  const { [thing]: _thing, ...all } = drawn
+  if (Object.keys(own).length) all[thing] = own
+  if (Object.keys(all).length) presentation.drawn = all
+  return withPresentation(cs, inst, presentation)
+}
+
 /** One table hidden (`hidden`) or moved (`position`); null is as drawn. `home` is where its author put it (`drawnTables.js`). */
 export function setInstanceTable(cs, instanceId, home, field, value) {
   const inst = findInstance(cs, instanceId)

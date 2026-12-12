@@ -42,8 +42,8 @@
    "id": "HL6",
    "mutant": "a guide's neutral ink is not resolved against the chart (the theme reference reaches the renderer)",
    "file": "app/src/components/chart/engine/pool.js",
-   "from": "      .map(p => withThemeColour(resolvePlotForInstance(p, inst.inputs), theme))",
-   "to": "      .map(p => resolvePlotForInstance(p, inst.inputs))",
+   "from": "      .map(p => withThemeColour(p, theme))",
+   "to": "      .map(p => p)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/e96HlineLevels.test.js",
    "expectRed": "neutral ink is the CHART"
   },

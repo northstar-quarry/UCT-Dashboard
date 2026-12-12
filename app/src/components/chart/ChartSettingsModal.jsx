@@ -13,12 +13,13 @@ import { crosshairModeOf, CROSSHAIR_MODES } from './crosshairMode'
 import { COLOR_MODES, TITLE_MODES, TEXT_SIZES, SWING_SENS, EVENT_MARKERS, PDL_LINES, LINE_STYLES, PDL_WIDTHS, WM_SIZES, WM_WEIGHTS, WM_LINES } from './chartSettingsDescriptors'
 import {
   listAllIndicators, applyRowPatch, splitIndTarget, isIndTarget, overlayRowId,
-  isSignTarget, splitSignTarget,
+  isSignTarget, splitSignTarget, isDrawnTarget, splitDrawnTarget,
 } from './indicatorRegistry'
 // ⭐ THE PRESENTATION WRITER FOR A SIGNED HISTOGRAM'S PAIR. Already shipped, and
 // already deleting the key when the chosen colour IS the chart's — which is how
 // a series stays theme-derived instead of freezing a hex.
-import { setInstanceCandleColor, findInstance } from './engine/instanceControls'
+import { setInstanceCandleColor, setInstanceDrawnColor, findInstance } from './engine/instanceControls'
+import { drawnColour } from './engine/drawnColours'
 // The consolidated Indicators tab — search · browse · author · the active list ·
 // per-indicator settings, all in one place. It renders THIS file's rows through
 // THIS file's writer and colour swatch; see its header for why it is a
@@ -774,6 +775,12 @@ function ChartSettingsModal({
       if (next !== settings) onChange?.({ ...next, preset: 'custom' })
       return
     }
+    if (isDrawnTarget(target)) {
+      const { rowId, thing, from } = splitDrawnTarget(target)
+      const next = setInstanceDrawnColor(settings, rowId, thing, from, hex)
+      if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      return
+    }
     if (isIndTarget(target)) {
       const { rowId, field } = splitIndTarget(target)
       const row = indRowById(rowId)
@@ -870,6 +877,10 @@ function ChartSettingsModal({
     }
     // Registry-driven indicator fields carry their path in the target string, so the
     // switch below never needs a case per indicator.
+    if (isDrawnTarget(t)) {
+      const { rowId, thing, from } = splitDrawnTarget(t)
+      return drawnColour(findInstance(settings, rowId), thing, from)
+    }
     if (isIndTarget(t)) {
       const { rowId, field } = splitIndTarget(t)
       return indRowById(rowId)?.values?.[field] || '#c9a84c'

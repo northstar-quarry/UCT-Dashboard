@@ -41,6 +41,37 @@ describe('the numbers of a formula, on one chart', () => {
     expect(compare(d).map((x) => x[1])).toEqual([true, true, true])
   })
 
+  it('⭐ one lookback is one setting: the highest, the lowest, the sum and "N bars ago" of one window move together; an average does not', () => {
+    const d = build({ p: '(close - lowest(low, 252)) / (highest(high, 252) - lowest(low, 252)) * 100', e: 'ema(close, 252)', b: 'close / close[252]', t: 'close[1] + close[2]' })
+    expect(panelNumbers(d).map((n) => [n.name, n.value]).filter(([, v]) => v === 252)).toEqual([['Lookback', 252], ['EMA length', 252]])
+    const look = panelNumbers(d).find((n) => n.name === 'Lookback')
+    const trees = treesOf(at(d, look.write(60)))
+    expect(trees.match(/"value":60/g) || []).toHaveLength(4)
+    expect(trees).toContain('"value":252')                          // the average keeps its own
+    expect(compare(d).every((x) => x[1] === true)).toBe(true)
+  })
+  it('⭐ one level is one setting: tested above, crossed either way, and drawn', () => {
+    const d = build({ r: 'rsi(close, 14)', a: 'rsi(close, 14) > 70', x: 'crossOver(rsi(close, 14), 70)', y: 'crossUnder(rsi(close, 14), 30)' }, { op: 'set_levels', values: [70, 50, 30] })
+    expect(panelNumbers(d).map((n) => [n.name, n.value])).toEqual([['RSI length', 14], ['RSI 14 level', 70], ['RSI 14 crosses below', 30], ['Guide level 1', 70], ['Guide level 2', 50], ['Guide level 3', 30]])
+    const numbers = panelNumbers(d)[1].write(80)
+    expect(withLevelNumbers(d.plots.find((p) => p.style === 'hlines'), numbers).levels).toEqual([80, 50, 30])
+    expect(panelNumbers(d)[1].read(numbers)).toBe(80)
+    expect(panelNumbers(d)[1].write(70)).toEqual({})
+    expect(panelNumbers(d)[3].read(numbers)).toBe(80)                                                    // the line's own box shows where it went
+    expect(withLevelNumbers(d.plots.find((p) => p.style === 'hlines'), panelNumbers(d)[3].write(75)).levels).toEqual([75, 50, 30])
+    expect(treesOf(at(d, panelNumbers(d)[3].write(75)))).toBe(treesOf(d))                                // and moves the line alone
+    expect(panelNumbers(build({ r: 'rsi(close, 14)', x: 'crossOver(rsi(close, 14), 50)', y: 'crossUnder(rsi(close, 14), 50)' })).map((n) => n.name)).toEqual(['RSI length', 'RSI 14 crosses'])
+  })
+  it('⭐ a slope has one length: the regression read twice, and the same number multiplied in', () => {
+    const d = build({ s: '9 * (linreg(close, 9) - linreg(close, 9, 1))', l: 'linreg(close, 9)' })
+    expect(panelNumbers(d).map((n) => [n.name, n.value, n.min])).toEqual([['Slope over (bars)', 9, 2], ['Least Squares Moving Average: Length', 9, 2]])
+    expect(compare(d).map((x) => x[1])).toEqual([true, true])
+    expect(panelNumbers(d)[0].write(1)).toBeNull()
+    expect(panelNumbers(d)[0].refusal(1)).toMatch(/at least 2/)
+    // ten times a nine-bar slope keeps its own multiple
+    expect(panelNumbers(build({ s: '10 * (linreg(close, 9) - linreg(close, 9, 1))' })).map((n) => n.value)).toEqual([10, 9])
+  })
+
   it('a line that is one function lends its name; one series read now and a bar ago has one length', () => {
     const d = build({ m: 'macd(close, 12, 26)', s: 'ema(macd(close, 12, 26), 9)' }, { op: 'rename_output', output: 's', label: 'Signal' })
     expect(panelNumbers(d).map((n) => n.name)).toEqual(['MACD fast length', 'MACD slow length', 'Signal length'])
