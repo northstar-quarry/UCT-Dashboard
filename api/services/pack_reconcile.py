@@ -1,0 +1,1046 @@
+"""THE PACKS MEET BARS-API'S STORE (2026-12-11). FLAG: PACK_RECONCILE = 0 (the default: nothing) | dry | 1.
+
+WHY. The device packs are built from the worker's store. Closed bars bars-api corrected after the worker had read their
+session (blocks reported late, the settle's replacements before `settle_share` existed) never reached it, so a device
+paints the old bar first and repaints when `/api/bars` answers. #4851's ABBA, device pack -> /api/bars, volume only:
+DIA 60m 12-07 09:30 ET +4,500 (1.97%: under the settle's own 2%), UNH 60m 12-04 10:30 +34,001, AMD 60m 12-04 06:30
++200,015, AAPL 60m 12-02 10:30 +1,760,001, ORCL 60m 12-08 07:30 +450,000 (its 30m too). `settle_share` only carries
+what a settle replaces from now on; this carries what is ALREADY in the packs, as deep as they reach.
+
+THE SHAPE: the comparison is made where both copies are, and only differences travel.
+  * BARS-API (`step`, from its settle loop; the leader; once per pair of published builds, outside 09:30-21:30 ET on a
+    trading day, any time on any other day). It downloads the packs devices hold now (`ffseed/latest.json`: the main
+    and `ext` packs; `ffseed/eth/latest.json`: the extended-hours packs; the sha256 of each checked), and for every
+    symbol reads its OWN stored rows over the pack's range (raw SQL: nothing is served, nothing is written). A bar is
+    FLAGGED when its volume differs by even one share, or its close at 4 decimals, while its open and close are within
+    `spike_share.BASIS_TOL` (0.5%) of ours: another split basis is counted (`basis`), never flagged. High and low are
+    not compared (the serve's wick clamp). The extended 60m is the hourly resample of the 15m (`/api/bars` derives it
+    so), so it is compared with bars-api's 15m resampled the same way (`bars_fetch._session_resample_hourly`, eth grid).
+    For each flagged bar the object carries bars-api's STORED 5m / 15m rows inside it and the 30m / 60m buckets holding
+    those (the worker derives its 30m / 60m from its 15m: a 60m row alone would be undone by its next derivation), the
+    largest volume change first, at most `MAX_ROWS` (250,000) keys (`capped`). 1m (and D, by `PACK_RECONCILE_COUNT_TFS`)
+    are compared and COUNTED only. Published in `dry` too: the worker's dry pass reads it.
+  * THE WORKER (`run_due`, FIRST in `ffseed.share_steps`, in `spike_share.due`'s window) applies it with the settle
+    share's own guard (`settle_share.apply_day`: never a bar it does not hold; open and close within 0.5%; on a spike-
+    repaired bar its own high / low; a session it read again after the publish keeps its rows). ONE object, ONE
+    `put_bars` per (ticker, timeframe), so each series' `history_rev` moves ONCE however many sessions changed.
+    ⛔ THE SEAL. Every provider read of the worker seals its series (`record_sealed`: through ~now, at its check
+    instant) and `put_bars(checked_at=...)` DROPS a row inside a seal a NEWER check took. Written at an old instant
+    (a past settle's) every past-session row would vanish without a trace, and a dry pass (which never writes) would
+    still list them. The apply counts what a seal would still drop (`sealed`) instead of listing it.
+    ⭐⭐ NEITHER STORE IS THE AUTHORITY: THE VENDOR IS (review HIGH of #4874, #4709's shape: a stream-built bar at
+    bars-api holding a late print the vendor withdrew, under the settle's 2% so nothing recorded it; the worker's night
+    pass read the vendor's final bar; "more volume at bars-api" would have written the inflated bar over the right one).
+      * For the largest flagged symbols (`PACK_RECONCILE_ARBITRATE_N`, 300 a run, at most
+        `PACK_RECONCILE_ARBITRATE_CALLS` vendor reads, on its own share of the settle's budget: `_arb_take`) bars-api
+        reads each flagged bar's session from the vendor (5m; 15m / 30m / 60m and the extended hour derived from it)
+        and ARBITRATES: the vendor agrees with the worker (the pack) -> nothing is published for that bar; otherwise
+        the vendor's rows go, carrying that read's own instant. Wherever bars-api's own row is not the vendor's, it is
+        corrected in bars-api's store too (`1` only; undo-logged; `bars_api_corrected`, dry: `bars_api_wrong`), so
+        /api/bars stops serving it.
+        (Review of 3f75807d16: the vendor's 15m is read natively, as the worker reads it; a read on another basis
+        than bars-api's row does nothing (`vendor_basis`); a truncated day is rejected (`vendor_partial`); a spike-
+        repaired key keeps bars-api's high / low; the arbiter has half the settle's rate and waits out the settle.)
+      * A flagged bar not arbitrated goes only with bars-api's RECORDED read instant (its settle's `settle_replaced`);
+        with none it is not published (`unarbitrated`).
+      * The worker (`settle_share.apply_day`) writes a row ONLY when both instants are known and the row's is the
+        newer: ours = max(our ledger read of the session, our seal's check instant when the seal covers the bar). A
+        row with no instant, or ours the newer, is ours (`newer_read` / `unproven`). Written at the row's own instant.
+      * FLAGGED at all, and counted toward the breaker, only past the noise floor: |dv| >= max(100 shares, 0.1%) or a
+        close beyond one tick (`_differs`); each pack logs a |dv| histogram (<=1, <=100, <=0.1%, larger). The breaker
+        (`PACK_RECONCILE_BREAKER_PCT`) is an ERROR alarm: the pack's flags above the floor still go to arbitration.
+    Refused keys, mode: review L2 / L3 (`build_object`, `run_due`).
+THE DRY LOG. bars-api: stats (packs, symbols, bars compared, absent, basis, flagged, count-only flags, rows, raw and
+gzipped bytes, ms, capped) and the largest changes (`pack_reconcile_publish.json` in DATA_DIR holds every flag); the
+worker: what it would change (`pack_reconcile_worker_<mode>.json`). Both log every PROBE on every run
+(`PACK_RECONCILE_PROBE`, default `DEFAULT_PROBES`: the bars above, KO and SPY): bars-api the pack's bar beside its
+stored one and whether it flagged it; the worker its verdict (would_write / write / unchanged / basis / newer_read /
+sealed / not_held / absent).
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import logging
+import os
+import threading
+import time
+from datetime import datetime
+from typing import Callable, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
+
+log = logging.getLogger(__name__)
+_ET = ZoneInfo("America/New_York")
+
+KIND = "pack-reconcile"
+VERSION = 1
+KEY = "pack-reconcile/{build}.json.gz"
+INDEX_KEY = "pack-reconcile/index.json"
+#: the manifests devices read (`ffseed.PREFIX`/latest.json, `ffseed_eth.MANIFEST_KEY`; bars-api never imports ffseed)
+MAIN_MANIFEST = "ffseed/latest.json"
+ETH_MANIFEST = "ffseed/eth/latest.json"
+COMPARE_TFS = ("5", "15", "30", "60")
+STORED_BASE = ("5", "15")
+DERIVED = ("30", "60")
+MAX_ROWS_DEFAULT = 250_000
+LOG_BARS = 50
+DEADLINE_S_DEFAULT = 1800
+#: (review M2) a pack with more flags than this share of its compared bars publishes nothing
+BREAKER_PCT_DEFAULT = 5.0
+#: (review M2) the flags the publish file keeps (the largest |dv|), beside the counts
+PUBLISH_FILE_FLAGS = 1000
+#: (review HIGH) vendor arbitration: the flagged symbols read a run, and the vendor reads at most
+ARBITRATE_N_DEFAULT = 300
+ARBITRATE_CALLS_DEFAULT = 1000
+#: (review HIGH, 4) the noise floor: a difference is flagged only from max(FLOOR_SHARES, FLOOR_REL x volume) or a close
+#: beyond one tick
+FLOOR_SHARES = 100
+FLOOR_REL = 0.001
+#: the undo log's reason for a correction of bars-api's own store (reseal_backfill's log)
+CORRECT_REASON = "pack-reconcile"
+#: (review L3) the keys the worker refused at its last apply, read by bars-api's next run
+REFUSED_KEY = "pack-reconcile/refused.json.gz"
+REFUSED_MAX = 100_000
+#: on a trading day bars-api compares only from 21:30 ET (the session's packs and its settle are done) to 04:00
+QUIET_FROM_MIN = 21 * 60 + 30
+QUIET_UNTIL_MIN = 4 * 60
+DEFAULT_PROBES = ",".join((
+    "DIA@60@2026-12-07T09:30", "UNH@60@2026-12-04T10:30", "AMD@60@2026-12-04T06:30", "AAPL@60@2026-12-02T10:30",
+    "ORCL@60@2026-12-08T07:30", "ORCL@30@2026-12-08T08:00", "ORCL@15@2026-12-08T09:45",
+    "KO@60@2026-12-01T13:30", "SPY@60@2026-12-04T13:30"))
+_DONE_FILE = "pack_reconcile_done.json"
+_APPLIED_FILE = "pack_reconcile_applied.json"
+_PUBLISH_FILE = "pack_reconcile_publish.json"
+_running = threading.Event()
+
+
+def mode() -> str:
+    """"0" (off, the default), "dry" or "1". Read per call, on both services."""
+    m = os.environ.get("PACK_RECONCILE", "0").strip().lower()
+    return m if m in ("dry", "1") else "0"
+
+
+def max_rows() -> int:
+    try:
+        return max(0, int(os.environ.get("PACK_RECONCILE_MAX_ROWS", MAX_ROWS_DEFAULT)))
+    except ValueError:
+        return MAX_ROWS_DEFAULT
+
+
+def count_tfs() -> Tuple[str, ...]:
+    raw = os.environ.get("PACK_RECONCILE_COUNT_TFS", "1")
+    return tuple(t.strip() for t in raw.split(",") if t.strip() in ("1", "D"))
+
+
+def _data(name: str) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), name)
+
+
+def _read_json(name: str) -> dict:
+    try:
+        with open(_data(name), encoding="ascii") as f:
+            got = json.load(f)
+        return got if isinstance(got, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _write_json(name: str, data) -> None:
+    try:
+        p = _data(name)
+        with open(p + ".tmp", "w", encoding="ascii") as f:
+            json.dump(data, f, sort_keys=True)
+        os.replace(p + ".tmp", p)
+    except Exception:  # noqa: BLE001
+        log.warning("[pack-reconcile] could not write %s", name)
+
+
+def _et(t: int) -> str:
+    return datetime.fromtimestamp(int(t), _ET).strftime("%m-%d %H:%M")
+
+
+def probes(spec: Optional[str] = None) -> List[Tuple[str, str, int]]:
+    """[(SYM, tf, t)] of `PACK_RECONCILE_PROBE` (default `DEFAULT_PROBES`), each `SYM@TF@YYYY-MM-DDTHH:MM` (ET). A
+    malformed item is left out."""
+    spec = os.environ.get("PACK_RECONCILE_PROBE", DEFAULT_PROBES) if spec is None else spec
+    out = []
+    for item in [s.strip() for s in spec.split(",") if s.strip()]:
+        try:
+            sym, tf, at = item.split("@")
+            out.append((sym.upper(), str(tf), int(datetime.fromisoformat(at).replace(tzinfo=_ET).timestamp())))
+        except ValueError:
+            log.warning("[pack-reconcile] probe %r is not SYM@TF@YYYY-MM-DDTHH:MM", item)
+    return out
+
+
+# ── bars-api: the comparison ─────────────────────────────────────────────────────────────────────────────────────────
+
+def breaker_pct() -> float:
+    """(review M2) A pack whose flags exceed this share of its compared bars publishes NOTHING (an ERROR is logged):
+    that many differences is a wrong comparison (a basis, a grid, a store), never late blocks."""
+    try:
+        return float(os.environ.get("PACK_RECONCILE_BREAKER_PCT", BREAKER_PCT_DEFAULT))
+    except ValueError:
+        return BREAKER_PCT_DEFAULT
+
+
+def _stored(c, sym: str, tf: str, lo: int, hi: int) -> Dict[int, tuple]:
+    """{ts: (ts, o, h, l, c, v)} of this store's rows of (sym, tf) with lo <= ts <= hi, AS STORED. READ ONLY."""
+    return {int(r[0]): r for r in c.execute("SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? "
+                                            "AND ts<=? ORDER BY ts", (sym, tf, int(lo), int(hi))).fetchall()
+            if None not in r[1:5]}
+
+
+def _eth_hours(c, sym: str, lo: int, hi: int) -> Dict[int, tuple]:
+    """{hour: (t, o, h, l, c, v, quarters)}: this store's 15m of [lo, hi + 1 h) resampled on the extended (clock-hour)
+    grid, as `/api/bars` derives the extended 60m and the extended pack holds it; `quarters`: the 15m rows it holds."""
+    from api.services import bars_fetch
+    rows = [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
+            for r in _stored(c, sym, "15", lo, hi + 3599).values()]
+    n: Dict[int, int] = {}
+    for b in rows:
+        k = int(bars_fetch.bucket_60_et_unix_seconds(int(b["t"]), grid="eth"))
+        n[k] = n.get(k, 0) + 1
+    out = bars_fetch._session_resample_hourly(rows, grid="eth") if rows else []
+    return {int(b["t"]): (int(b["t"]), b["o"], b["h"], b["l"], b["c"], b.get("v") or 0, n.get(int(b["t"]), 0))
+            for b in out}
+
+
+def _tick(c: float) -> float:
+    return 0.01 if abs(float(c)) >= 1.0 else 0.0001
+
+
+def _differs(c1, v1, c2, v2) -> bool:
+    """(review HIGH, 4) A difference worth a write: volume by max(FLOOR_SHARES, FLOOR_REL of the larger), or the close
+    by more than one tick. Below it: noise, never flagged."""
+    a, b = float(v1 or 0), float(v2 or 0)
+    if abs(a - b) >= max(FLOOR_SHARES, FLOOR_REL * max(a, b)):
+        return True
+    return abs(float(c1) - float(c2)) > _tick(c2) + 1e-9
+
+
+def _hist_bucket(dv: int, v: float) -> str:
+    a = abs(int(dv))
+    return "le1" if a <= 1 else "le100" if a <= 100 else "le0p1pct" if a <= FLOOR_REL * abs(float(v or 0)) else "larger"
+
+
+def _verdict(pack: dict, mine: tuple) -> Optional[str]:
+    """None (equal, or a difference under the noise floor), "basis" (open or close beyond BASIS_TOL: another basis or
+    source, never flagged) or "flag"."""
+    from api.services import spike_share
+    if not (spike_share._near(pack["o"], mine[1]) and spike_share._near(pack["c"], mine[4])):
+        return "basis"
+    if _differs(pack["c"], pack.get("v"), mine[4], mine[5]):
+        return "flag"
+    return None
+
+
+def _row(x) -> list:
+    return [round(float(v), 6) for v in x[:4]] + [int(round(float(x[4] or 0)))]
+
+
+def _sign(dv: int) -> str:
+    return "up" if dv > 0 else "down" if dv < 0 else "price"
+
+
+def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watch=(),
+                 stop: Optional[Callable[[], Optional[str]]] = None) -> dict:
+    """One pack against this store. Appends each flagged bar to `out["flags"]` ({sym, pack, tf, t, packed, stored,
+    dv, sign}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth (eth 60 =
+    the 15m resampled). `stop()`: a reason to stop now (the deadline, the quiet window), asked every symbol.
+    (review L1) An extended hour bars-api holds fewer than four 15m rows of is never flagged (`eth_partial`): its sum is
+    short of rows, not of trades. Over `breaker_pct()` of the compared bars flagged: an ERROR (`breaker`); the flags
+    stay, every one past the noise floor (review HIGH, 4)."""
+    from api.services import bars_sqlite
+    from api.services import ffseed_format as fmt
+    c = conn or bars_sqlite._conn()
+    tr = fmt.read_trailer(data)
+    eth60 = label == "eth" and tf == "60"
+    st = {"pack": label, "tf": tf, "symbols": 0, "bars": 0, "absent": 0, "basis": 0, "flagged": 0, "eth_partial": 0,
+          "breaker": False, "cut": None, "dv_hist": {"le1": 0, "le100": 0, "le0p1pct": 0, "larger": 0}}
+    want = {(s, t) for s, wtf, t in watch if wtf == tf}
+    for sym in fmt.iter_symbols(tr):
+        why = stop() if stop else None
+        if why:
+            st["cut"] = why
+            break
+        served = fmt.read_served(data, sym, tr) or []
+        if not served or tf == "D":
+            st["symbols"] += 1 if served else 0
+            if tf == "D" and served:
+                st["bars"] += _count_daily(c, sym, served, out, label)
+            continue
+        st["symbols"] += 1
+        lo, hi = int(served[0]["t"]), int(served[-1]["t"])
+        mine = _eth_hours(c, sym, lo, hi) if eth60 else _stored(c, sym, tf, lo, hi)
+        for b in served:
+            st["bars"] += 1
+            t = int(b["t"])
+            m = mine.get(t)
+            v = None if m is None else _verdict(b, m)
+            if m is not None and v != "basis":
+                d0 = int(round(float(m[5] or 0))) - int(round(float(b.get("v") or 0)))
+                if d0:
+                    st["dv_hist"][_hist_bucket(d0, max(float(m[5] or 0), float(b.get("v") or 0)))] += 1
+            if v == "flag" and eth60 and m[6] < 4:
+                v = "eth_partial"
+            if (sym, t) in want:
+                out["probes"].append({"sym": sym, "tf": tf, "t": t, "pack": label,
+                                      "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]),
+                                      "stored": None if m is None else _row(m[1:6]),
+                                      "verdict": "absent" if m is None else (v or "equal")})
+            if m is None:
+                st["absent"] += 1
+            elif v == "basis":
+                st["basis"] += 1
+            elif v == "eth_partial":
+                st["eth_partial"] += 1
+            elif v == "flag":
+                st["flagged"] += 1
+                dv = int(round(float(m[5] or 0))) - int(round(float(b.get("v") or 0)))
+                out["flags"].append({"sym": sym, "pack": label, "tf": tf, "t": t,
+                                     "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]),
+                                     "stored": _row(m[1:6]), "dv": dv, "sign": _sign(dv)})
+        time.sleep(0)                                   # the serving threads' turn
+    compared = st["bars"] - st["absent"]
+    if st["flagged"] and st["flagged"] > breaker_pct() / 100.0 * max(1, compared):
+        st["breaker"] = True
+        log.error("[pack-reconcile] BREAKER %s %sm: %d flags of %d compared bars (over %.1f%%, every one past the noise "
+                  "floor): they still go to the vendor's arbitration", label, tf, st["flagged"], compared,
+                  breaker_pct())
+    return st
+
+
+def _count_daily(c, sym: str, served: List[dict], out: dict, label: str) -> int:
+    """D, counted only: the pack's last 40 daily bars beside the stored ones (YYYYMMDD keys)."""
+    tail = served[-40:]
+    keys = {int(str(b["t"]).replace("-", "")): b for b in tail}
+    mine = _stored(c, sym, "D", min(keys), max(keys))
+    for k, b in keys.items():
+        m = mine.get(k)
+        if m is not None and _verdict(b, m) == "flag":
+            out["counted"][f"{label}:D"] = out["counted"].get(f"{label}:D", 0) + 1
+    return len(tail)
+
+
+def _bucket(tf: str, t: int) -> int:
+    from api.services import bars_fetch
+    return int(bars_fetch._derived_bucket_start(tf, int(t)))
+
+
+def _quarters(d: str, b: int) -> List[int]:
+    """The 15m keys a stored `d` (30 / 60) bucket starting at `b` is derived from (a 60m half hour: two)."""
+    return [k for k in range(b, b + int(d) * 60, 900) if _bucket(d, k) == b]
+
+
+def span_keys(c, f: dict) -> Dict[str, set]:
+    """{tf: keys} this store holds for one flagged bar: its 5m and 15m rows (the bar itself for a 5m; for a 5m, the 15m
+    holding it) and the 30m / 60m buckets holding any of them, plus the flagged key itself. (review L1) A 30m / 60m
+    bucket goes only when this store holds EVERY 15m row it is derived from: a bucket summed over missing rows would
+    teach the worker a short bar."""
+    from api.services import bars_fetch, bars_sqlite
+    c = c or bars_sqlite._conn()
+    tf, t, eth60 = f["tf"], int(f["t"]), f["pack"] == "eth" and f["tf"] == "60"
+    if eth60:
+        span = 3600
+        same = lambda k: bars_fetch.bucket_60_et_unix_seconds(k, grid="eth") == t     # noqa: E731
+    else:
+        span = int(tf) * 60 if tf != "60" else 3600
+        same = lambda k: k == t if tf == "5" else _bucket(tf, k) == t                     # noqa: E731
+    keys: Dict[str, set] = {}
+    for base in STORED_BASE:
+        lo = t if not (tf == "5" and base == "15") else t // 900 * 900
+        got = [k for k in _stored(c, f["sym"], base, lo, t + span - 1) if (same(k) if not (tf == "5" and base == "15")
+                                                                          else k == lo)]
+        if got:
+            keys[base] = set(got)
+    base_keys = [k for ks in keys.values() for k in ks]
+    for d in DERIVED:
+        ks = {_bucket(d, k) for k in base_keys}
+        if tf == d and not eth60:
+            ks.add(t)
+        whole = set()
+        for b in ks:
+            need = _quarters(d, b)
+            if need and len(_stored(c, f["sym"], "15", min(need), max(need))) == len(need):
+                whole.add(b)
+        if whole:
+            keys[d] = whole
+    if tf in ("5", "15") and not eth60:
+        keys.setdefault(tf, set()).add(t)
+    return keys
+
+
+def _recorded(c, sym: str) -> Dict[int, float]:
+    """{5m / 1m key: the instant bars-api's settle read it from the vendor and replaced it} (`settle_share`'s record;
+    empty when it is off or the table does not exist). READ ONLY."""
+    try:
+        return {int(ts): float(at) for ts, at in c.execute(
+            "SELECT ts, at FROM settle_replaced WHERE ticker=? AND tf IN ('1', '5')", (sym,)).fetchall()}
+    except Exception:  # noqa: BLE001 - no record
+        return {}
+
+
+def _row_at(rec: Dict[int, float], tf: str, t: int) -> Optional[float]:
+    """(review M1) bars-api's own READ instant of its stored row: the newest settle replacement inside it, None when no
+    record says when this store read it (the worker then needs the volume to prove bars-api's the newer read)."""
+    span = 3600 if tf == "60" else int(tf) * 60
+    hit = [a for k, a in rec.items() if t <= k < t + span and (tf in ("1", "5") or _bucket(tf, k) == t)]
+    return max(hit) if hit else None
+
+
+def _fid(f: dict) -> tuple:
+    return (f["sym"], f["pack"], f["tf"], int(f["t"]))
+
+
+#: (review of 3f75807d16, budget) the arbiter's own share of the settle's vendor rate, and it never reads while the
+#: settle runs
+ARB_SHARE_DEFAULT = 0.5
+_arb_bucket = {"tokens": 0.0, "at": None}
+_arb_lock = threading.Lock()
+
+
+def _arb_rate() -> float:
+    """Vendor reads a minute the arbiter may make: `PACK_RECONCILE_ARB_SHARE` (0.5) of the settle's own rate."""
+    from api.services import bars_live_store as bls
+    try:
+        share = float(os.environ.get("PACK_RECONCILE_ARB_SHARE", ARB_SHARE_DEFAULT))
+    except ValueError:
+        share = ARB_SHARE_DEFAULT
+    return max(0.5, bls._settle_rate_per_min() * max(0.0, min(1.0, share)))
+
+
+def _arb_take() -> None:
+    """Block until the arbiter may make one more vendor call: its OWN token bucket (`_arb_rate`), never the settle's."""
+    rate = _arb_rate()
+    while True:
+        with _arb_lock:
+            now = time.monotonic()
+            b = _arb_bucket
+            if b["at"] is None:
+                b["tokens"], b["at"] = rate, now
+            b["tokens"] = min(rate, b["tokens"] + (now - b["at"]) * rate / 60.0)
+            b["at"] = now
+            if b["tokens"] >= 1.0:
+                b["tokens"] -= 1.0
+                return
+            wait = (1.0 - b["tokens"]) * 60.0 / rate
+        time.sleep(min(wait, 1.0))
+
+
+def settle_running() -> bool:
+    """bars-api's settle is running now: the arbiter does not read the vendor meanwhile (its budget is the settle's)."""
+    try:
+        from api.services import bars_live_store as bls
+        return bool(bls._settle.get("running")) or bls._settle_gate.locked()   # a pass holding the gate counts
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _vendor_day(sym: str, ymd: int) -> Tuple[List[dict], List[dict], float]:
+    """(the vendor's 5m rows of ET day `ymd`'s whole session, its NATIVE 15m rows (review M1: the worker reads 15m
+    natively), the read's instant), on the arbiter's own budget (`_arb_take`). Raises on a failed read."""
+    from api.services import bars_fetch
+    from api.services import bars_live_store as bls
+    d = datetime(ymd // 10000, ymd // 100 % 100, ymd % 100, 12, tzinfo=_ET)
+    lo, hi = bars_fetch._session_window(d, "eth")
+    _arb_take()
+    at = time.time()
+    five = [b for b in bls._fetch(sym, 5, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    _arb_take()
+    fifteen = [b for b in bls._fetch(sym, 15, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    return five, fifteen, at
+
+
+def _vendor_series(five: List[dict], fifteen: List[dict]) -> Dict[str, Dict[int, dict]]:
+    """{tf: {t: bar}} of one vendor day. As the WORKER holds it (compared, published): "5", the vendor's native "15",
+    "30" / "60" derived from that 15m, and the extended hour ("eth60") resampled from it as `/api/bars` does. As
+    BARS-API holds it (its own correction only): "15d" / "30d" / "60d" / "eth60d", from the 5m (bars-api's settle
+    derives its 15m from its 5m)."""
+    from api.services import bars_fetch
+
+    def fam(f15):
+        return {"30": bars_fetch._resample_derived("30", f15) if f15 else [],
+                "60": bars_fetch._resample_derived("60", f15) if f15 else [],
+                "eth60": bars_fetch._session_resample_hourly([dict(b) for b in f15], grid="eth") if f15 else []}
+    five = sorted((dict(b) for b in five), key=lambda b: int(b["t"]))
+    native = sorted((dict(b) for b in fifteen), key=lambda b: int(b["t"]))
+    derived = bars_fetch._resample_derived("15", five) if five else []
+    out = {"5": five, "15": native, **fam(native), "15d": derived, **{k + "d": v for k, v in fam(derived).items()}}
+    return {tf: {int(b["t"]): b for b in rows} for tf, rows in out.items()}
+
+
+def _vendor_span(f: dict, vm: Dict[str, Dict[int, dict]]) -> Dict[str, set]:
+    """{tf: keys} of the vendor's rows for one flagged bar: as `span_keys`, from the vendor's own day."""
+    from api.services import bars_fetch
+    tf, t, eth60 = f["tf"], int(f["t"]), f["pack"] == "eth" and f["tf"] == "60"
+    if eth60:
+        same = lambda k: bars_fetch.bucket_60_et_unix_seconds(k, grid="eth") == t     # noqa: E731
+    else:
+        same = lambda k: k == t if tf == "5" else _bucket(tf, k) == t                     # noqa: E731
+    keys: Dict[str, set] = {}
+    for base in STORED_BASE:
+        if tf == "5" and base == "15":
+            got = [k for k in vm["15"] if k == t // 900 * 900]
+        else:
+            got = [k for k in vm[base] if same(k)]
+        if got:
+            keys[base] = set(got)
+    base_keys = [k for ks in keys.values() for k in ks]
+    for d in DERIVED:
+        ks = {_bucket(d, k) for k in base_keys if _bucket(d, k) in vm[d]}
+        if ks:
+            keys[d] = ks
+    return keys
+
+
+def _same4(b: dict, r) -> bool:
+    """The bar `b` IS the stored row `r` (ts, o, h, l, c, v): prices at 4 decimals, volume to the share."""
+    if r is None:
+        return False
+    same_px = all(round(float(b[k]), 4) == round(float(x), 4) for k, x in zip("ohlc", r[1:5]))
+    return same_px and int(round(float(b.get("v") or 0))) == int(r[5] or 0)
+
+
+def _keep_repaired_hl(sym: str, tf: str, b: dict, r) -> dict:
+    """(review H1 of 3f75807d16) A key this store's spike repair changed (`spike_repair.repaired_keys`, the late-wick
+    rule's own test, `settle_share._spike_repaired`) keeps OUR high / low over the vendor's raw wick, as the worker's
+    apply does: high = max(ours, open, close), low = min(ours, open, close)."""
+    from api.services import settle_share
+    if r is None or None in r[2:4] or not settle_share._spike_repaired(sym, tf, int(b["t"])):
+        return b
+    o, c = float(b["o"]), float(b["c"])
+    return dict(b, h=max(float(r[2]), o, c), l=min(float(r[3]), o, c))
+
+
+def _vrow(b: dict, at: float) -> list:
+    return [int(b["t"]), float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(round(float(b.get("v") or 0))),
+            float(at)]
+
+
+def _correct_bars_api(c, sym: str, keys: Dict[str, set], vm: Dict[str, Dict[int, dict]], at: float) -> int:
+    """(`1` only; the caller has checked the vendor's basis against bars-api's, review H2) bars-api's OWN rows at `keys`
+    made the vendor's: the 5m first, then 15m / 30m / 60m re-derived from the stored base (bars-api's own derivation), each row
+    that differs from it at all; a spike-repaired key keeps its high / low (review H1); undo-logged (reseal_backfill),
+    written at the vendor read's instant. The rows written."""
+    from api.services import bars_fetch, bars_sqlite
+    from api.services import reseal_backfill as _rb
+    n = 0
+    k5 = sorted(keys.get("5") or ())
+    if k5:
+        held = _stored(c, sym, "5", k5[0], k5[-1])
+        out = []
+        for k in k5:
+            if k not in vm["5"]:
+                continue
+            b = _keep_repaired_hl(sym, "5", vm["5"][k], held.get(k))
+            if not _same4(b, held.get(k)):
+                out.append(b)
+        if out:
+            _rb._log_changes(sym, "5", held, [int(b["t"]) for b in out], CORRECT_REASON)
+            n += int(bars_sqlite.put_bars(sym, "5", out, checked_at=at) or 0)
+    lo = min((min(v) for v in keys.values() if v), default=None)
+    hi = max((max(v) for v in keys.values() if v), default=None)
+    if lo is None:
+        return n
+    for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
+        b0 = _bucket(tf, lo)
+        stored = _stored(c, sym, tf, b0, hi + 3600)
+        if not stored:
+            continue
+        rows = [_keep_repaired_hl(sym, tf, b, stored.get(int(b["t"])))
+                for b in bars_fetch._derive_from_stored_base(sym, tf, b0, base)
+                if int(b["t"]) in (keys.get(tf) or ()) and int(b["t"]) in stored]
+        out = [b for b in rows if not _same4(b, stored.get(int(b["t"])))]
+        if out:
+            _rb._log_changes(sym, tf, stored, [int(b["t"]) for b in out], CORRECT_REASON)
+            n += int(bars_sqlite.put_bars(sym, tf, out, checked_at=at) or 0)
+    return n
+
+
+def arbitrate_n() -> Tuple[int, int]:
+    def num(name, d):
+        try:
+            return max(0, int(os.environ.get(name, d)))
+        except ValueError:
+            return d
+    return num("PACK_RECONCILE_ARBITRATE_N", ARBITRATE_N_DEFAULT), num("PACK_RECONCILE_ARBITRATE_CALLS",
+                                                                      ARBITRATE_CALLS_DEFAULT)
+
+
+def _session_count(c, sym: str, ymd: int) -> int:
+    """bars-api's stored 5m rows of ET day `ymd`'s whole session."""
+    from api.services import bars_fetch
+    d = datetime(ymd // 10000, ymd // 100 % 100, ymd % 100, 12, tzinfo=_ET)
+    lo, hi = bars_fetch._session_window(d, "eth")
+    return len(_stored(c, sym, "5", lo, hi - 1))
+
+
+def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, write: bool = False, cap: int = 0,
+              stop: Optional[Callable[[], Optional[str]]] = None,
+              vendor_day: Optional[Callable[[str, int], tuple]] = None) -> Tuple[dict, set, dict]:
+    """(review HIGH of 7f90b6a6cc) The vendor decides. For the largest flagged symbols (`arbitrate_n`; refused-only
+    symbols last), each flagged bar's session is read from the vendor once (5m and native 15m: `calls` counts these
+    symbol-days, two vendor calls each; never while the settle runs: `stopped` "settle"), then per flagged bar:
+      * the vendor's open / close beyond BASIS_TOL of bars-api's row -> `vendor_basis`, NOTHING done (review H2: a
+        split between the session and this read would re-base rows mid-chart);
+      * the vendor agrees with the worker's (packed) bar -> nothing goes (`vendor_worker`);
+      * else the vendor's rows of its span go (the worker's own form: native 15m and what derives from it), carrying
+        the read's instant (`vendor_published`: `vendor_bars_api` / `vendor_neither`); a key bars-api's spike repair
+        changed keeps bars-api's high / low (review H1).
+    Where bars-api's own bar is not the vendor's (in bars-api's own form: 15m from the 5m), its store is corrected
+    (`write`) or counted (`bars_api_wrong`). A vendor day holding fewer 5m rows than bars-api stores for it is
+    rejected whole (`vendor_partial`: `vendor_short`), and so is one whose native 15m does not cover every 15m bucket
+    of its own 5m (`vendor_15m_short`). The vendor's rows count toward `cap` keys (`capped`).
+    ({sym: {tf: {t: row}}} to publish, the flags decided, counts)."""
+    from api.services import bars_sqlite, spike_share
+    c = conn or bars_sqlite._conn()
+    vendor_day = vendor_day or _vendor_day
+    n_syms, max_calls = arbitrate_n()
+    refused = refused or set()
+    st = {"symbols": 0, "calls": 0, "failed": 0, "vendor_lacks": 0, "vendor_partial": 0, "vendor_short": 0,
+          "vendor_15m_short": 0, "vendor_basis": 0,
+          "vendor_worker": 0, "vendor_published": 0, "vendor_bars_api": 0, "vendor_neither": 0, "bars_api_wrong": 0,
+          "bars_api_corrected": 0, "cut": None, "keys": 0, "capped": 0}
+    by: Dict[str, List[dict]] = {}
+    for f in flags:
+        by.setdefault(f["sym"], []).append(f)
+    order = sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]),
+                                      -max(abs(f["dv"]) for f in by[s]), s))
+    rows: Dict[str, Dict[str, Dict[int, list]]] = {}
+    done: set = set()
+    for sym in order[:n_syms]:
+        st["symbols"] += 1
+        days: Dict[int, List[dict]] = {}
+        for f in by[sym]:
+            days.setdefault(int(datetime.fromtimestamp(int(f["t"]), _ET).strftime("%Y%m%d")), []).append(f)
+        for ymd, fs in sorted(days.items()):
+            why = (stop() if stop else None) or ("settle" if settle_running() else None)
+            if why or st["calls"] >= max_calls:
+                st["cut"] = why or "calls"
+                return rows, done, st
+            st["calls"] += 1
+            try:
+                five, fifteen, at = vendor_day(sym, ymd)
+            except Exception:  # noqa: BLE001 - not arbitrated: the bar goes only with a recorded read instant
+                st["failed"] += 1
+                continue
+            short5 = len({int(b["t"]) for b in five}) < _session_count(c, sym, ymd)
+            vm = _vendor_series(five, fifteen)
+            short15 = not set(vm["15d"]) <= set(vm["15"])
+            if short5 or short15:
+                # the day is not arbitrated on this answer. `vendor_short`: bars-api holds MORE 5m than the vendor (a
+                # truncated answer, or #4709's shape: a stream bar the vendor never had); `vendor_15m_short`: the
+                # native 15m leaves a bucket of the vendor's own 5m uncovered
+                st["vendor_partial"] += 1
+                st["vendor_short" if short5 else "vendor_15m_short"] += 1
+                continue
+            fix: Dict[str, set] = {}
+            for f in fs:
+                eth60 = f["pack"] == "eth" and f["tf"] == "60"
+                vb = vm["eth60" if eth60 else f["tf"]].get(int(f["t"]))
+                own = vm[("eth60d" if eth60 else f["tf"] + "d") if f["tf"] != "5" else "5"].get(int(f["t"]))
+                done.add(_fid(f))
+                if vb is None or own is None:
+                    st["vendor_lacks"] += 1             # the vendor holds no such bar: nothing goes
+                    continue
+                s_o, s_c = f["stored"][0], f["stored"][3]
+                if not (spike_share._near(vb["o"], s_o) and spike_share._near(vb["c"], s_c)):
+                    st["vendor_basis"] += 1             # (H2) another basis than bars-api's row: nothing at all
+                    continue
+                ks = _vendor_span(f, vm)
+                if not _differs(own["c"], own.get("v"), s_c, f["stored"][4]):
+                    bars_api_ok = True
+                else:
+                    bars_api_ok = False
+                    st["bars_api_wrong"] += 1
+                    for tf, v in ks.items():
+                        fix.setdefault(tf, set()).update(v)
+                if not _differs(vb["c"], vb.get("v"), f["packed"][3], f["packed"][4]):
+                    st["vendor_worker"] += 1            # the worker holds the vendor's bar: nothing to send
+                    continue
+                mine = rows.setdefault(sym, {})
+                new = sum(len(v - set(mine.get(tf) or ())) for tf, v in ks.items())
+                if st["keys"] + new > cap:
+                    st["capped"] += 1                   # past the object's cap: not sent
+                    continue
+                st["keys"] += new
+                st["vendor_published"] += 1
+                st["vendor_bars_api" if bars_api_ok else "vendor_neither"] += 1
+                for tf, v in ks.items():
+                    held = _stored(c, sym, tf, min(v), max(v))
+                    for k in v:
+                        b = _keep_repaired_hl(sym, tf, vm[tf][k], held.get(k))
+                        mine.setdefault(tf, {})[k] = _vrow(b, at)
+            if fix and write:
+                try:
+                    st["bars_api_corrected"] += _correct_bars_api(c, sym, fix, vm, at)
+                except Exception as e:  # noqa: BLE001 - bars-api's store stays as it is; the flag stands
+                    log.warning("[pack-reconcile] correcting bars-api's %s failed: %s", sym, type(e).__name__)
+    return rows, done, st
+
+
+def _refused_flag(f: dict, refused: set) -> bool:
+    """(review L3) The worker refused this bar's own key last time (basis, not held, sealed; an extended hour: all four
+    of its 15m)."""
+    if not refused:
+        return False
+    if f["pack"] == "eth" and f["tf"] == "60":
+        return all((f["sym"], "15", int(f["t"]) + 900 * i) in refused for i in range(4))
+    return (f["sym"], f["tf"], int(f["t"])) in refused
+
+
+def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, watch=(), refused: Optional[set] = None,
+                 stop: Optional[Callable[[], Optional[str]]] = None, run_mode: str = "dry",
+                 vendor: Optional[Tuple[dict, set]] = None) -> Tuple[dict, dict]:
+    """(the object, its counts). The vendor's rows of the arbitrated bars first (`vendor`: `arbitrate`'s rows and the
+    flags it decided); then, for a flagged bar not arbitrated, bars-api's stored rows at its keys that carry a RECORDED
+    read instant (`_row_at`; a row with none is not sent: `unrecorded`). Order: bars the worker did not refuse last
+    time first (review L3), then the largest |dv|. A bar whose keys would take the object past `cap` is left out
+    (`capped`) and a smaller one that still fits goes in; once `cap` is reached, or `stop()` names a reason (the
+    deadline), nothing more is looked at (review M2). Every row's 7th field is its read instant. READ ONLY."""
+    from api.services import bars_sqlite, settle_share
+    c = conn or bars_sqlite._conn()
+    refused = refused or set()
+    vrows, decided = vendor if vendor is not None else ({}, set())
+    n = sum(len(ks) for by in vrows.values() for ks in by.values())
+    capped, cut, unrecorded = 0, None, 0
+    late = sum(1 for f in flags if _refused_flag(f, refused))
+    want: Dict[str, Dict[str, set]] = {}
+    order = sorted((f for f in flags if _fid(f) not in decided),
+                   key=lambda x: (_refused_flag(x, refused), -abs(x["dv"]), x["sym"], x["tf"], x["t"]))
+    for i, f in enumerate(order):
+        if n >= cap:
+            capped += len(order) - i
+            break
+        why = stop() if stop else None
+        if why:
+            cut = why
+            capped += len(order) - i
+            break
+        ks = span_keys(c, f)
+        held = want.setdefault(f["sym"], {})
+        new = sum(len(v - held.get(tf, set())) for tf, v in ks.items())
+        if n + new > cap:
+            capped += 1
+            continue
+        for tf, v in ks.items():
+            held.setdefault(tf, set()).update(v)
+        n += new
+    tickers: Dict[str, dict] = {}
+    for sym in sorted(set(want) | set(vrows)):
+        rows: Dict[str, Dict[int, list]] = {}
+        by = want.get(sym) or {}
+        if by:
+            rec = _recorded(c, sym)
+            for tf, ks in sorted(by.items()):
+                for r in settle_share._rows_at(c, sym, tf, ks):
+                    at = _row_at(rec, tf, int(r[0]))
+                    if None in r[1:5] or at is None:
+                        unrecorded += 1 if at is None else 0
+                        continue
+                    rows.setdefault(tf, {})[int(r[0])] = [int(r[0]), *(float(x) for x in r[1:5]), int(r[5] or 0), at]
+        for tf, ks in (vrows.get(sym) or {}).items():
+            rows.setdefault(tf, {}).update(ks)          # the vendor's word wins
+        out = {tf: [rs[k] for k in sorted(rs)] for tf, rs in sorted(rows.items()) if rs}
+        if out:
+            tickers[sym] = {"rows": out}
+    body = {"v": VERSION, "kind": KIND, "mode": run_mode, "write_at": float(write_at), "tickers": tickers,
+            "watch": sorted([list(w) for w in watch])}
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    return dict(body, digest=digest), {"keys": n, "capped": capped, "refused_last": late, "cut": cut,
+                                       "unrecorded": unrecorded}
+
+
+def _manifests(get) -> Tuple[Optional[dict], Optional[dict]]:
+    out = []
+    for key in (MAIN_MANIFEST, ETH_MANIFEST):
+        try:
+            raw = get(key)
+            m = json.loads(raw) if raw else None
+            out.append(m if isinstance(m, dict) and isinstance(m.get("tfs"), dict) else None)
+        except Exception:  # noqa: BLE001
+            out.append(None)
+    return out[0], out[1]
+
+
+def pack_entries(main: Optional[dict], eth: Optional[dict]) -> List[Tuple[str, str, dict]]:
+    """[(label, tf, manifest entry)] of every pack to compare (COMPARE_TFS) or count (`count_tfs`)."""
+    tfs = COMPARE_TFS + count_tfs()
+    out = []
+    if main:
+        for label, entries in (("main", main.get("tfs") or {}), ("ext", main.get("ext") or {})):
+            out += [(label, tf, entries[tf]) for tf in tfs if isinstance(entries.get(tf), dict)]
+    if eth:
+        out += [("eth", tf, eth["tfs"][tf]) for tf in tfs if tf != "D" and isinstance(eth["tfs"].get(tf), dict)]
+    return out
+
+
+def _pack_bytes(get, entry: dict) -> Optional[bytes]:
+    data = get(entry.get("key") or "")
+    if not data or hashlib.sha256(data).hexdigest() != entry.get("sha256"):
+        return None
+    return data
+
+
+def load_refused(get) -> set:
+    """{(SYM, tf, t)} the worker refused at its last apply (`REFUSED_KEY`), or empty. Never raises."""
+    try:
+        raw = get(REFUSED_KEY)
+        got = json.loads(gzip.decompress(raw)) if raw else {}
+        return {(str(k[0]), str(k[1]), int(k[2])) for k in got.get("keys") or () if len(k) >= 3}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _rss_peak_kb() -> Optional[int]:
+    try:
+        import resource
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    except Exception:  # noqa: BLE001 - no `resource` (Windows)
+        return None
+
+
+def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional[Callable[[str, bytes, str], bool]] = None,
+        now: Optional[float] = None, window: Optional[Callable[[], bool]] = None) -> Optional[dict]:
+    """bars-api's comparison and publish (dry or 1). `window()`: is the quiet window still open (`step` passes it; the
+    run stops when it closes, `stopped` = "window"). Stats, or None (off, no manifest). Never raises."""
+    try:
+        m = mode()
+        if m == "0":
+            return None
+        from api.services import data_sync
+        get = get or data_sync.get_bytes
+        put = put or data_sync.put_bytes
+        main, eth = _manifests(get)
+        if main is None:
+            log.warning("[pack-reconcile] no published manifest: nothing compared")
+            return None
+        t0, cpu0 = time.monotonic(), time.thread_time()
+        try:
+            deadline = t0 + float(os.environ.get("PACK_RECONCILE_DEADLINE_S", DEADLINE_S_DEFAULT))
+        except ValueError:
+            deadline = t0 + DEADLINE_S_DEFAULT
+        checks = {"window": 0}
+
+        def stop() -> Optional[str]:
+            if time.monotonic() > deadline:
+                return "deadline"
+            if window is not None:
+                checks["window"] += 1
+                if not window():
+                    return "window"
+            return None
+        watch = probes()
+        refused = load_refused(get)
+        acc = {"flags": [], "probes": [], "counted": {}}
+        packs = []
+        for label, tf, entry in pack_entries(main, eth):
+            why = stop()
+            if why:
+                packs.append({"pack": label, "tf": tf, "cut": why, "compared": False})
+                continue
+            data = _pack_bytes(get, entry)
+            if data is None:
+                packs.append({"pack": label, "tf": tf, "error": "unreadable"})
+                continue
+            flags0 = len(acc["flags"])
+            st = compare_pack(data, label, tf, acc, watch=watch, stop=stop)
+            del data
+            if tf in count_tfs():                       # counted only: never published
+                acc["counted"][f"{label}:{tf}"] = acc["counted"].get(f"{label}:{tf}", 0) + st["flagged"]
+                del acc["flags"][flags0:]
+            packs.append(st)
+        write_at = float(now if now is not None else time.time())
+        vrows, decided, arb = arbitrate(acc["flags"], refused=refused, write=(m == "1"), stop=stop, cap=max_rows())
+        obj, cs = build_object(acc["flags"], write_at=write_at, cap=max_rows(), watch=_worker_watch(watch, acc["probes"]),
+                               refused=refused, stop=stop, run_mode=m, vendor=(vrows, decided))
+        obj["build"], obj["eth_build"] = main.get("build"), (eth or {}).get("build")
+        raw = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("ascii")
+        body = gzip.compress(raw, 6, mtime=0)
+        key = KEY.format(build=main.get("build"))
+        ok = bool(put(key, body, "application/gzip"))
+        if ok:
+            ok = bool(put(INDEX_KEY, json.dumps({"key": key, "digest": obj["digest"], "build": obj["build"],
+                                                 "eth_build": obj["eth_build"], "write_at": write_at, "mode": m},
+                                                sort_keys=True).encode("ascii"), "application/json"))
+        rows = sum(len(rs) for e in obj["tickers"].values() for rs in e["rows"].values())
+        signs = {s: sum(1 for f in acc["flags"] if f["sign"] == s) for s in ("up", "down", "price")}
+        stopped = cs["cut"] or (arb["cut"] if arb["cut"] != "calls" else None) or next(
+            (p["cut"] for p in packs if p.get("cut")), None)
+        st = {"mode": m, "build": obj["build"], "eth_build": obj["eth_build"], "flagged": len(acc["flags"]),
+              "flagged_up": signs["up"], "flagged_down": signs["down"], "flagged_price": signs["price"],
+              "tickers": len(obj["tickers"]), "rows": rows, "keys": cs["keys"], "capped": cs["capped"] + arb["capped"],
+              "refused_last": cs["refused_last"], "refused_known": len(refused), "counted": acc["counted"],
+              "arbitration": arb, "unrecorded": cs["unrecorded"],
+              "unarbitrated": len(acc["flags"]) - len(decided & {_fid(f) for f in acc["flags"]}),
+              "dv_hist": {f"{p['pack']}:{p['tf']}": p.get("dv_hist") for p in packs if p.get("dv_hist")},
+              "breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("breaker")],
+              "bytes_raw": len(raw), "bytes_gz": len(body), "ms": round((time.monotonic() - t0) * 1000.0, 1),
+              "cpu_s": round(time.thread_time() - cpu0, 2), "rss_peak_kb": _rss_peak_kb(),
+              "window_checks": checks["window"], "stopped": stopped, "cut": bool(stopped), "uploaded": ok,
+              "packs": packs}
+        flags = sorted(acc["flags"], key=lambda x: -abs(x["dv"]))
+        _write_json(_PUBLISH_FILE, {"stats": st, "probes": acc["probes"], "flags": flags[:PUBLISH_FILE_FLAGS],
+                                    "flags_total": len(flags)})
+        log.warning("[pack-reconcile] published %s", json.dumps({k: v for k, v in st.items() if k != "packs"},
+                                                                 sort_keys=True))
+        for p in packs:
+            log.warning("[pack-reconcile] pack %s", json.dumps(p, sort_keys=True))
+        for f in flags[:LOG_BARS]:
+            log.warning("[pack-reconcile] bars-api %s %s %s tf=%s t=%s pack %s -> stored %s (volume %+d)", f["sign"],
+                        f["pack"], f["sym"], f["tf"], _et(f["t"]), f["packed"], f["stored"], f["dv"])
+        _log_probes(watch, acc["probes"])
+        return st
+    except Exception as e:  # noqa: BLE001 - the packs stay as they are; the next build pair tries again
+        log.warning("[pack-reconcile] run failed: %s", type(e).__name__)
+        return None
+
+
+def _worker_watch(watch, facts: List[dict], *, conn=None) -> List[Tuple[str, str, int]]:
+    """The keys whose verdict the worker logs: each probe's, and for a probe flagged here every key its rows go to
+    (an extended 60m is no key of the worker's: its 15m / 30m / 60m are)."""
+    out = set(watch)
+    for p in facts:
+        if p["verdict"] == "flag":
+            for tf, ks in span_keys(conn, {"sym": p["sym"], "pack": p["pack"], "tf": p["tf"], "t": p["t"]}).items():
+                if tf != "5":
+                    out.update((p["sym"], tf, int(k)) for k in ks)
+    return sorted(out)
+
+
+def _log_probes(watch, facts: List[dict]) -> None:
+    for sym, tf, t in watch:
+        got = [p for p in facts if p["sym"] == sym and p["tf"] == tf and p["t"] == t]
+        if not got:
+            log.warning("[pack-reconcile] probe %s %sm %s: in no pack", sym, tf, _et(t))
+        for p in got:
+            dv = None if p["stored"] is None else p["stored"][4] - p["packed"][4]
+            log.warning("[pack-reconcile] probe %s %sm %s (%s pack): packed %s stored %s -> %s%s", sym, tf, _et(t),
+                        p["pack"], p["packed"], p["stored"], p["verdict"], "" if dv is None else f" (volume {dv:+d})")
+
+
+def _quiet(now: datetime) -> bool:
+    from api.services.rth_calendar import is_trading_day
+    if not is_trading_day(now.date()):
+        return True
+    mins = now.hour * 60 + now.minute
+    return mins >= QUIET_FROM_MIN or mins < QUIET_UNTIL_MIN
+
+
+def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool = True,
+         clock: Optional[Callable[[], datetime]] = None) -> Optional[str]:
+    """bars-api's settle loop, every minute: when on, the leader, quiet hours, and the published pair of builds (or the
+    mode) has not been compared yet, `run` (in its own thread off the serving CPU), which stops when the quiet window
+    closes under it (`clock`, the wall clock by default). The marker it started, or None. Never raises."""
+    try:
+        m = mode()
+        if m == "0" or _running.is_set():
+            return None
+        from api.services import bars_api_roles, data_sync
+        if bars_api_roles.is_follower() or (get is None and not data_sync.credentials_ok()):
+            return None
+        if not _quiet(now or datetime.now(_ET)):
+            return None
+        main, eth = _manifests(get or data_sync.get_bytes)
+        if main is None:
+            return None
+        marker = f"{m}|{main.get('build')}|{(eth or {}).get('build')}"
+        if _read_json(_DONE_FILE).get("marker") == marker:
+            return None
+        _running.set()
+        clock = clock or (lambda: datetime.now(_ET))
+
+        def go():
+            try:
+                st = run(get=get, put=put, window=lambda: _quiet(clock()))
+                _write_json(_DONE_FILE, {"marker": marker, "at": time.time(), "ok": bool(st and st.get("uploaded")),
+                                         "stopped": (st or {}).get("stopped")})
+            finally:
+                _running.clear()
+        if background:
+            from api.services import bars_cpu_pin as _cpu_pin
+            threading.Thread(target=_cpu_pin.bg(go), daemon=True, name="pack-reconcile").start()
+        else:
+            go()
+        return marker
+    except Exception as e:  # noqa: BLE001
+        _running.clear()
+        log.warning("[pack-reconcile] step failed: %s", type(e).__name__)
+        return None
+
+
+# ── the worker ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def load(key: str, *, get) -> Optional[dict]:
+    try:
+        raw = get(key)
+        obj = json.loads(gzip.decompress(raw)) if raw else None
+        if isinstance(obj, dict) and obj.get("kind") == KIND and obj.get("v") == VERSION \
+                and isinstance(obj.get("tickers"), dict):
+            return obj
+    except Exception as e:  # noqa: BLE001
+        log.warning("[pack-reconcile] object %s unreadable: %s", key, type(e).__name__)
+    return None
+
+
+def _publish_refused(keys: List[list], build, *, put) -> bool:
+    """(review L3) The keys this apply refused (basis, not held, sealed), for bars-api's next run to send last."""
+    try:
+        body = json.dumps({"build": build, "keys": keys[:REFUSED_MAX]}, separators=(",", ":")).encode("ascii")
+        return bool(put(REFUSED_KEY, gzip.compress(body, 6, mtime=0), "application/gzip"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def run_due(now: Optional[datetime] = None, *, get=None, put=None) -> Optional[dict]:
+    """The worker, FIRST in `ffseed.share_steps`, in `spike_share.due`'s window: the index once a pass; the object
+    when its digest is new for this mode, applied (`1`) or dry-listed (`dry`) with `settle_share.apply_day`.
+    (review L2) A worker on `1` applies only an object bars-api built on `1` (`built_dry` otherwise: not applied, not
+    marked). Off: nothing is read. Never raises."""
+    try:
+        m = mode()
+        if m == "0":
+            return None
+        from api.services import settle_share, spike_share
+        if spike_share.due(now) is None:
+            return None
+        if get is None or put is None:
+            from api.services import data_sync
+            get = get or data_sync.get_bytes
+            put = put or data_sync.put_bytes
+        raw = get(INDEX_KEY)
+        idx = json.loads(raw) if raw else None
+        if not isinstance(idx, dict) or not idx.get("key") or not idx.get("digest"):
+            return None
+        applied = _read_json(_APPLIED_FILE)
+        if applied.get(m) == idx["digest"]:
+            return {"mode": m, "applied": True}
+        obj = load(str(idx["key"]), get=get)
+        if obj is None or obj.get("digest") != idx["digest"]:
+            return None
+        if m == "1" and obj.get("mode") != "1":
+            return {"mode": m, "built_dry": True}
+        st = settle_share.apply_day(obj, write=(m == "1"))
+        applied[m] = idx["digest"]
+        _write_json(_APPLIED_FILE, applied)
+        refused = st.pop("refused_keys", [])
+        st["refused_published"] = _publish_refused(refused, obj.get("build"), put=put)
+        changes = sorted(st.pop("changes"), key=lambda x: -abs(x["dv"]))
+        st.update({"mode": m, "build": obj.get("build"), "bars": len(changes), "refused": len(refused)})
+        _write_json(f"pack_reconcile_worker_{m}.json", {"stats": st, "changes": changes[:PUBLISH_FILE_FLAGS],
+                                                         "changes_total": len(changes)})
+        log.warning("[pack-reconcile] worker %s %s", m, json.dumps({k: v for k, v in st.items() if k != "watched"},
+                                                                    sort_keys=True))
+        for ch in changes[:LOG_BARS]:
+            log.warning("[pack-reconcile] worker %s %s tf=%s t=%s %s -> %s (volume %+d; bars-api read %s, ours %s, "
+                        "our seal %s)", m, ch["sym"], ch["tf"], _et(ch["t"]), ch["held"], ch["new"], ch["dv"],
+                        ch.get("row_at"), ch.get("worker_read"), ch.get("worker_seal"))
+        for w in st.get("watched") or ():
+            log.warning("[pack-reconcile] worker probe %s %sm %s: %s held %s new %s", w["sym"], w["tf"], _et(w["t"]),
+                        w["verdict"], w.get("held"), w.get("new"))
+        return st
+    except Exception:  # noqa: BLE001 - the next tick tries again
+        log.exception("[pack-reconcile] apply failed")
+        return None

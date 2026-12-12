@@ -36779,6 +36779,14 @@ function packedColourTreeOf(pres) {
 /** ⭐⭐ e96 — what a `plotcandle` / `plotbar` call says about where it is drawn and in what colours (the close row
  *  carries it, `row.candle`): `showLast`, `display` (the constant's name, or `'unread'`), `forceOverlay`
  *  (`true` / `false` / `'unread'`), and `colours[param]` for each colour the call WRITES (absent when it does not). */
+/** ⭐⭐ (2026-12-11) THE v4 CANDLE / BAR DEFAULT COLOURS, as TradingView draws a colour the call does not write:
+ *  `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (#4836), the capture's own `study.ohlcPlotState` (body / bar
+ *  #2962FF, wick #737375, border #000000; opaque). Captured for v4 only: v5 / v6 keep the refusal until a capture
+ *  names theirs. ONE table, read by both lanes (the host's `candleFactsOf`, the run's candle lowering). */
+export const V4_CANDLE_DEFAULT_COLOURS = Object.freeze({ color: '#2962FF', wickcolor: '#737375', bordercolor: '#000000' })
+export const candleDefaultColourOf = (version, param) => (
+  version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
+
 function candleFactsOf(args, kind, ctx) {
   const byName = new Map()
   let k = 0
@@ -36806,8 +36814,14 @@ function candleFactsOf(args, kind, ctx) {
     const b = byName.get('color') && byName.get('color').value
     return !!(a && b && a.type === 'name' && b.type === 'name' && a.name === b.name)
   }
+  const version = ctx.resolver && Number.isInteger(ctx.resolver.pineVersion) ? ctx.resolver.pineVersion : null
   for (const param of CANDLE_COLOUR_PARAMS[kind]) {
-    if (!byName.has(param)) continue
+    if (!byName.has(param)) {
+      // ⭐ a colour the call does not write is TradingView's default, where a capture names it (v4)
+      const dflt = candleDefaultColourOf(version, param)
+      if (dflt !== null) facts.colours[param] = packedColourTreeOf({ color: dflt })
+      continue
+    }
     if (param !== 'color' && sameAsBody(param) && facts.colours.color) { facts.colours[param] = facts.colours.color; continue }
     let pres = null
     // ⭐ e98 (candle bodies) — the row's own read is the body's only when it READ a colour: a `color` passed by
