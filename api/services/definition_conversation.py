@@ -1785,6 +1785,17 @@ STYLED_LEVEL_RULE = (
 #: (`second_indicator_ask`, on an `unsupported` answer or on a `change` that built the part that belongs here), and the
 #: door writes it on the script lane as an indicator of its own, which the window draws in one tap beside the one being
 #: built (`_with_script_lane`). Where the script lane is closed, the door says how to add it (`SECOND_INDICATOR_HOW_LINE`).
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "unneeded question": style_heavy-024) AN EDIT OF NOTHING BUILT IS A BUILD.
+#: "Give the breakout markers ... a large upward triangle in gold" on an empty indicator was answered "there are no
+#: breakout markers to restyle yet, tell me what a breakout should be" and nothing was built, while the reply itself named
+#: the default it would use. The style the member asked for is the request; the thing it styles takes its common default.
+EDIT_OF_NOTHING_RULE = (
+    "  * AN EDIT OF NOTHING BUILT IS A BUILD. A change asked of a part the view does not hold yet (a style, colour, "
+    "length or marker for \"the breakout markers\", \"the moving average\", \"the signal\" on an EMPTY indicator) is a "
+    "change: build that part at its common default (a breakout is the close crossing above the prior 20-bar high; a "
+    "moving average is the 20-bar simple average of the close) WITH the change asked, say the default in `assumptions`, "
+    "and offer another definition as the ONE closing offer of `reply`. Never answer that there is nothing to change yet. "
+    "A part named only by a kind or a judgement (\"the good setups\") is not this: ask about it in ONE question with your default first (MISSING INFORMATION).\n")
 SECOND_INDICATOR_NOTE = "Second indicator:"
 #: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: house_gallery-007) A PART ONLY A SCRIPT DRAWS IS DECLARED, NOT DROPPED.
 #: "anchored VWAP from the last earnings bar ... and say which anchor was used in the label" was built without the label,
@@ -1935,6 +1946,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "default (\"kalman filter on close, smooth it out\"), the words say what the "
     "indicator is for: build it at its standard settings, state them in `assumptions`, and offer the tuning in one "
     "sentence of `reply` (its ONE closing offer). Ask only when no reasonable default exists.\n"
+    + EDIT_OF_NOTHING_RULE +
     "  * unsupported: the request needs something not offered here. Emit `ops: []` and "
     "say so plainly in `reply`, in one sentence. Then offer, in one more sentence, the "
     "CLOSEST THING TO WHAT WAS ASKED that can be built: the same indicator without the part "
