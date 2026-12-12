@@ -83,6 +83,7 @@ function scriptLaneUnavailable(def) {
   for (const o of (def && def.plots) || []) if (o && o.key) errs[o.key] = { guard: 'script:sandbox-unavailable', message: 'a JavaScript indicator is drawn on the chart, and this view does not run one' }
   return withColumnErrors({}, errs)
 }
+import { withScriptReadings } from './jsLane/scriptReadings.js'
 import {
   validateDefinition,
   validateSourceReferents,
@@ -4039,7 +4040,7 @@ export function validateUserDefinitions(rawDefs) {
     }
     // ⭐⭐ THE SCRIPT LANE (2026-11-29): its own clause, like the runtime lane's (`SUPPORTED_KINDS` stays the lane partition)
     if (kind === 'script') {
-      defs.push(def)
+      defs.push(withScriptReadings(def))   // its lines are named and valued in their pane, like any indicator's
       continue
     }
     if (!SUPPORTED_KINDS.includes(kind)) {
