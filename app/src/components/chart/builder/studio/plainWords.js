@@ -63,8 +63,11 @@ export function plainText(input) {
   s = s.replace(/\bUCT's checked formula\b/gi, "UCT's tested version")
   s = s.replace(/\bthe UCT Agent\b/g, 'I').replace(/\bThe UCT Agent\b/g, 'I')
   // rule 2: no double dashes. "x -- Name" reads "x: Name"
+  // (2026-12-12) a range keeps its meaning: "09:30–16:00" read "09:30: 16:00"
+  s = s.replace(/(\d%?)\s?–\s?(?=[$]?\d)/g, '$1 to ')
   s = s.replace(/\s*(?:--|—|–)\s*/g, ': ')
-  s = s.replace(/\s+([,.;:])/g, '$1').replace(/([,;:])(?=\S)/g, '$1 ').replace(/:\s*:/g, ':').replace(/\s{2,}/g, ' ').trim()
+  // (2026-12-12) never inside a number or a time: "09:30" read "09: 30" and "1,000" read "1, 000" in every reply
+  s = s.replace(/\s+([,.;:])/g, '$1').replace(/([,;:])(?=\S)(?!(?<=\d[,:])\d)(?!\/\/)/g, '$1 ').replace(/:\s*:/g, ':').replace(/\s{2,}/g, ' ').trim()
   s = s.replace(/^I couldn't/, 'I couldn’t')
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
