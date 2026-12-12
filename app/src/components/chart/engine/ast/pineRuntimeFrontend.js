@@ -4174,9 +4174,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // `f(x) => ta.pivothigh(x, 2, 2)` called in an `if` drew a wrong value on 745 of 8,526 SPY bars.
   //  (the marks stand beside the functions, never in them: the program a saved script is compared by does not change)
   const ownMarks = new WeakMap()
-  const NO_MARK = Object.freeze({ wrong: false, proven: false, stateOnly: false })
-  const ownMarkOf = (fn) => { const m = fn && ownMarks.get(fn); return !m ? NO_MARK : m.effects === fn.effects ? m : { ...NO_MARK, wrong: m.wrong } }
-  const fnCondUnsafe = (fn) => !!(fn && (fn.rt5Lex || fn.condUnsafeCalls || ownMarkOf(fn).wrong
+  const NO_MARK = Object.freeze({ wrong: false, proven: false, stateOnly: false, branchy: false })
+  const ownMarkOf = (fn) => { const m = fn && ownMarks.get(fn); return !m ? NO_MARK : m.effects === fn.effects ? m : { ...NO_MARK, wrong: m.wrong, branchy: m.branchy } }
+  // ⛔ (2026-12-12, engine 113) and one whose body branches and keeps history: no capture shows a function's own `if` run
+  // inside a call that does not run every bar (`branchy`, from `ownBodyVerdict`)
+  const fnCondUnsafe = (fn) => !!(fn && (fn.rt5Lex || fn.condUnsafeCalls || ownMarkOf(fn).wrong || (ownMarkOf(fn).branchy && (fnAnyHistory(fn) || fn.persistCount > 0))
     || (fn.windowLocals || []).some((w) => FINITE_WINDOW[w.fn] && FINITE_WINDOW[w.fn].na !== 'skip')))
   /** ⭐⭐ (2026-12-12) A SCRIPT'S OWN FUNCTION CALLED WHERE IT DOES NOT RUN ON EVERY BAR, as TradingView answers it: its `var`s and
    *  its `ta.*` count the runs of that call, its `x[k]` is k bars back with a skipped bar holding the last run's value, and a
@@ -4194,6 +4196,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const OWN_FN_OFFSETS = new Set([1, 3])
   const OWN_FN_BRANCH_WORDS = new Set(['if', 'switch', 'for', 'while'])
   const OWN_FN_WRONG = new Set(['ta.pivothigh', 'ta.pivotlow', 'ta.stoch', 'ta.cross'])
+  // ⛔ (2026-12-12, engine 113) and ones no capture shows through a function called where it does not run every bar: refused
+  // there by name, in an `if` as in a `?:` arm, exactly as `OWN_FN_WRONG` (master served them in an `if` block)
+  const OWN_FN_UNCAPTURED = new Set(['ta.barssince', 'ta.valuewhen'])
   /** What a function's own text calls: `{wrong, proven}` (`OWN_FN_WRONG` called anywhere; nothing but what was captured). */
   const ownBodyVerdict = (st, toks, arrow) => {
     const all = [...toks.slice(arrow + 1)]
@@ -4201,6 +4206,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     collect(st && st.sub)
     let wrong = false
     let proven = true
+    let branchy = false
     for (let k = 0; k < all.length; k += 1) {
       const t = all[k]
       if (isPunct(t, '[')) {
@@ -4211,15 +4217,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           && OWN_FN_OFFSETS.has(Number(all[k + 1].value))))) proven = false
         continue
       }
-      if (t && t.kind === 'ident' && OWN_FN_BRANCH_WORDS.has(String(t.value))) { proven = false; continue }
+      if (t && t.kind === 'ident' && OWN_FN_BRANCH_WORDS.has(String(t.value))) { proven = false; branchy = true; continue }
       if (!t || t.kind !== 'ident' || !isPunct(all[k + 1], '(')) continue
       const v = String(t.value)
       if (HELD_WORDS.has(v)) continue
       // ⛔ Pine v4 and earlier write the built-in bare (`pivothigh(x, 2, 2)`): the same call, unless it is the script's own name
-      if (OWN_FN_WRONG.has(v) || (!fnByName.has(v) && OWN_FN_WRONG.has(`ta.${v}`))) wrong = true
+      if (OWN_FN_WRONG.has(v) || OWN_FN_UNCAPTURED.has(v) || (!fnByName.has(v) && (OWN_FN_WRONG.has(`ta.${v}`) || OWN_FN_UNCAPTURED.has(`ta.${v}`)))) wrong = true
       if (fnByName.has(v)) { const f = functions[fnByName.get(v)]; if (!f || f.rt5History || !ownMarkOf(f).proven) proven = false } else if (!OWN_FN_PROVEN.has(v) && !heldCallPure(v, all, k)) proven = false
     }
-    return { wrong, proven }
+    return { wrong, proven, branchy }
   }
   const ownFunctionRuns = (name) => {
     if (Number(pineVersion) < 5 || pineVersion === null || loopDepth > 0 || atObjectDoor || deferredFnRefusals.has(name)) return false

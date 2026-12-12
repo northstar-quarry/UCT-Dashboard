@@ -571,7 +571,12 @@
  *  its body is made only of captured pieces (`OWN_FN_PROVEN`). This replaces 109's pivot guard with a wider one: a body
  *  calling `ta.pivothigh`, `ta.pivotlow`, `ta.stoch` or `ta.cross` (`OWN_FN_WRONG`, and Pine v4's bare spellings of them)
  *  is still refused there. Rail: runtime/__tests__/ownFunctionInABranch.test.js (and 109's ownFunctionPivotInAnIf.test.js). */
-export const SCRIPT_ENGINE_VERSION = 112
+/** 113 = (fix/own-fn-uncaptured-in-a-block) A SCRIPT'S OWN FUNCTION THAT NO CAPTURE SHOWS IS REFUSED IN AN `if` BLOCK, BY NAME, AS IN A
+ *  `?:` ARM: one whose body calls `ta.barssince` or `ta.valuewhen` (v4's bare spellings too), or that branches inside (`if`,
+ *  `switch`, a loop) and keeps history (`var`, `ta.*`, `x[k]`). Master served these in a block, from no capture, the way the
+ *  pivot fault (109) drew. Of the 810 census-served scripts that define functions, none changes, in either build.
+ *  Rail: runtime/__tests__/conditionalReviewFollowups.test.js (H2). */
+export const SCRIPT_ENGINE_VERSION = 113
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

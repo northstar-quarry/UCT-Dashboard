@@ -6,7 +6,8 @@
   "109": "87b66c9a1e02aa68",
   "110": "87b66c9a1e02aa68",
   "111": "87b66c9a1e02aa68",
-  "112": "179ef70a586e4765"
+  "112": "179ef70a586e4765",
+  "113": "2f71324cb6060e4f"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -254,7 +255,7 @@
    "refused:runtime:conditional-history"
   ],
   "committed/dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b.pine": [
-   "00b9ccfc13ba2266",
+   "f6e62506515992fa",
    "refused:pine:window-dependent"
   ],
   "committed/elliot-wave-detector-pro__ce1cc9553e.pine": [
