@@ -60,8 +60,8 @@
       "id": "SU-7",
       "mutant": "raw digits are never offered a format",
       "file": "api/services/door_self_verify.py",
-      "from": "    return check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)",
-      "to": "    return check_crowded(meta, columns, intent)",
+      "from": "    return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)",
+      "to": "    return (check_crowded(meta, columns, intent)",
       "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_raw\"",
       "expectRed": "test_THE_ADVICE_raw"
     },

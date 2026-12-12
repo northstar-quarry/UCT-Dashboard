@@ -19,11 +19,12 @@ const build = (...ops) => {
 }
 
 describe('a translucent colour is drawn as it says', () => {
-  it('⭐ a background asked as #08998133 carries no extra opacity', () => {
+  it('⭐ a background asked as #08998133 is drawn at its own 20%, once', () => {
     const d = build({ op: 'set_paint', output: 'up', channel: 'bgcolor', color: '#08998133' })
     const p = d.paints.find((x) => x.kind === 'bgcolor')
-    expect(p.colorUp).toBe('#08998133')
-    expect(p.opacity).toBeUndefined()
+    // one opacity, in one place (`signalBgPaintOf`): the opaque hue plus the colour's own alpha
+    expect(p.colorUp).toBe('#089981')
+    expect(p.opacity).toBeCloseTo(0.2, 3)
   })
 
   it('CONTROL: an opaque background still gets the translucent default', () => {
