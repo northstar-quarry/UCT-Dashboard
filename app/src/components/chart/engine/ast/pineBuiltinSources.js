@@ -7,8 +7,8 @@
 // own functions (one state per call site, the start of history, a call that does not run on every bar, the member's
 // settings) holds for it, and no kernel is written twice.
 //
-// ⭐ FROM CAPTURES: `vw-ta-sar` (Pine v6; NYSE:RDDT 684 and AMEX:SPY 8,525 daily bars from the listing), at four settings:
-// this text equals TradingView on every bar. ⛔ A Pine version no capture covers is not here and refuses as before.
+// ⭐ FROM CAPTURES: `vw-ta-sar` (Pine v6) and `vw-ta-sar-v1` / `-v3` / `-v4` / `-v5`, NYSE:RDDT and AMEX:SPY daily from the
+// listing, at four settings: this text equals TradingView on every bar. ⛔ Pine v2 was not captured and refuses as before.
 // Rail: runtime/__tests__/taSar.test.js.
 
 /** `ta.sar`, as the reference prints it. `name` is the spliced spelling no script can write by accident. The reference's
@@ -67,15 +67,22 @@ const SAR = (name) => `${name}(start, inc, max) =>
 `
 
 /** version → the call's spelling → its source. */
-const BUILTIN_SOURCES = Object.freeze({ 6: Object.freeze({ 'ta.sar': { name: '__uct_ta_sar', source: SAR } }) })
+const SAR_ENTRY = Object.freeze({ name: '__uct_ta_sar', source: SAR })
+// ⭐ v1 is a script with no version line. ⛔ v2 was not captured and refuses.
+const BUILTIN_SOURCES = new Map([
+  [6, Object.freeze({ 'ta.sar': SAR_ENTRY })], [5, Object.freeze({ 'ta.sar': SAR_ENTRY })],
+  [4, Object.freeze({ sar: SAR_ENTRY })], [3, Object.freeze({ sar: SAR_ENTRY })], [null, Object.freeze({ sar: SAR_ENTRY })],
+])
+/** Before v4 both arms of a `?:` run on every bar, and a `sar` in one was captured doing so. From v4 only the arm read runs. */
+const armsRunEveryBar = (version) => version === null || version === 3
 
 const BLOCK_HEADS = new Set(['if', 'else', 'for', 'while', 'switch'])
 const isPunct = (t, v) => !!t && t.kind === 'punct' && t.value === v
 
-/** Does the call at token `at` run on every bar? ⛔ Only then is it read: no capture says what `ta.sar` answers in code that
- *  skips bars. Not on an indented line (an `if` or a function's body), not in a one-line function, not under `else` or a
+/** Does the call at token `at` run on every bar? ⛔ Only then is it read: in code that skips
+ *  bars TradingView's answer (Pine v4 and v5, captured) is neither the every-bar value nor the rule run on the runs alone. Not on an indented line (an `if` or a function's body), not in a one-line function, not under `else` or a
  *  loop, and not after a `?`, `and` or `or` that can leave it out (an earlier ARGUMENT's `?` does not). */
-function runsEveryBar(tokens, indents, start, at) {
+function runsEveryBar(tokens, indents, start, at, version) {
   const head = tokens[start]
   if (indents[head.line - 1] > 0 || ['else', 'for', 'while', 'switch'].includes(String(head.value))) return false
   if (indents[tokens[at].line - 1] > 0 && BLOCK_HEADS.has(String(head.value))) return false
@@ -88,7 +95,8 @@ function runsEveryBar(tokens, indents, start, at) {
     if (isPunct(t, '(') || isPunct(t, '[')) { if (depth) depth -= 1; else past = false; continue }
     if (depth) continue
     if (isPunct(t, ',')) past = true
-    else if (!past && (isPunct(t, '?') || isPunct(t, ':') || ['and', 'or'].includes(String(t.value)))) return false
+    else if (!past && ['and', 'or'].includes(String(t.value))) return false
+    else if (!past && !armsRunEveryBar(version) && (isPunct(t, '?') || isPunct(t, ':'))) return false
   }
   return true
 }
@@ -109,14 +117,15 @@ function statementStart(tokens, indents, at, lines) {
 /** The lexed record with the called built-ins' functions spliced in, each before the top-level statement that first calls
  *  it, or the input unchanged. Their lines come after the script's own, as a linked library's do (`pineLibraries.js`). */
 export function linkBuiltinSources(lexed, { lexPine }) {
-  const held = BUILTIN_SOURCES[lexed && lexed.version]
+  const version = lexed && Number.isFinite(lexed.version) ? lexed.version : null
+  const held = BUILTIN_SOURCES.get(version)
   if (!held) return lexed
   const { tokens, indents } = lexed
   const base0 = Math.max((lexed.lines || []).length, indents.length)
   const at0 = tokens.flatMap((t, i) => (t.kind === 'ident' && !t.lib && !t.member && Object.hasOwn(held, String(t.value))
     && isPunct(tokens[i + 1], '(') ? [i] : []))
   // ⛔ ONE CALL THAT MAY NOT RUN ON EVERY BAR LEAVES THEM ALL, and the script refuses by name at `ta.sar`, as before
-  if (!at0.length || !at0.every((i) => runsEveryBar(tokens, indents, statementStart(tokens, indents, i, base0), i))) return lexed
+  if (!at0.length || !at0.every((i) => runsEveryBar(tokens, indents, statementStart(tokens, indents, i, base0), i, version))) return lexed
   const calls = at0.map((i) => tokens[i])
   const out = tokens.slice()
   const extraIndents = []
@@ -124,7 +133,7 @@ export function linkBuiltinSources(lexed, { lexPine }) {
   for (const spelled of new Set(calls.map((t) => String(t.value)))) {
     const { name, source } = held[spelled]
     const text = source(name)
-    const fn = lexPine(`//@version=${lexed.version}\n${text}`)
+    const fn = lexPine(version === null ? `\n${text}` : `//@version=${version}\n${text}`)
     const at = out.findIndex((t) => t === calls.find((c) => String(c.value) === spelled))
     const start = statementStart(out, indents, at, base0)
     const lineBase = base0 + extraLines.length
