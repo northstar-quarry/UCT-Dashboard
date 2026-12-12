@@ -90,7 +90,8 @@ import useFundamentalsCatalog from './engine/useFundamentalsCatalog'
 import useEconomicCatalog from './engine/useEconomicCatalog'
 import UIcon from '../ui/UIcon'
 import Switch from '../ui/Switch'
-import TableRows from './TableRows'
+import DrawnThings from './DrawnThings'
+import { drawnSummary, sampleKind } from './engine/drawnEntries'
 // ⛔ NOT A SECOND SEARCH. `useSymbolDiscovery` is the SAME hook `SourceField`'s
 // picker uses — same two endpoints, same debounce, same abort discipline, same
 // facade adapters — so "what does QQQ match" has one answer on both surfaces.
@@ -232,7 +233,7 @@ import { applyInstanceStylePreset, presetOutputsOf, PRESET_MENU } from './instan
 import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
   plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
-  plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES,
+  plotPrecisionOverride, plotHiddenByMember, plotColorOverride, PLOT_PRECISION_CHOICES,
   plotValueFormatOverride, PLOT_VALUE_FORMAT_CHOICES } from './engine/presentation'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
@@ -3004,6 +3005,11 @@ export default function ChartSettingsIndicators({
         }} />
     ) : null)
     const hasMore = doorKind !== 'other'
+    // ⭐⭐ LAYOUT A (owner's pick, 2026-12-12): one entry per thing it draws, its settings behind it (`DrawnThings`)
+    const drawn = drawnEntriesOf(row, def, instForDoors)
+    const lookRow = (plotStyle || []).find((el) => el.props['data-field'] === '__lookPreset__') || null
+    const drawnRows = [signColors, look.map((f) => renderField(row, f)), appearance, (plotStyle || []).filter((el) => el !== lookRow)]
+    const summary = doorKind === 'user' ? drawnSummary(drawn.map((e) => e.sample.kind)) : ''
     const where = readOnly.filter((f) => f.key === '__where__')
     return (
       <div className={styles.insPanel} id={inspectorDomId(row.id)} data-inspector-for={row.id}>
@@ -3023,8 +3029,8 @@ export default function ChartSettingsIndicators({
             <span className={styles.insHeadSub}>
               {/* ⛔ THE KIND ONLY WHEN IT ADDS SOMETHING: `RSI 14` over `Relative Strength Index`
                   explains the abbreviation; `Volume` over `Volume` is furniture. */}
-              {showKind && <span className={styles.insHeadKind}>{kind}</span>}
-              {showKind && paneWord && ' · '}
+              {(summary || showKind) && <span className={styles.insHeadKind}>{summary || kind}</span>}
+              {(summary || showKind) && paneWord && ' · '}
               {paneWord}
               {!on && ' · hidden'}
             </span>
@@ -3120,50 +3126,23 @@ export default function ChartSettingsIndicators({
           )}
           {!(preset || core.length > 0 || readOnly.some((f) => f.key === '__source__')) && formulaNumbers(false)}
 
-          {/* ─── STYLE — how it is drawn ───────────────────────────────────── */}
-          {(look.length > 0 || (plotStyle && plotStyle.length > 0) || appearance
-            || (signColors && signColors.length > 0)) && (
-            <section className={styles.insSection} data-section="appearance">
-              <div className={styles.insSectionLabel}>Style</div>
-              <div className={styles.card}>
-                {/* ⭐ A signed histogram's Up / Down pair sits where its single colour would. */}
-                {signColors}
-                {look.map((f) => renderField(row, f))}
-                {/* stroke before geometry: Line style / width above Plot style */}
-                {appearance}
-                {plotStyle}
-              </div>
-            </section>
-          )}
+          {/* ─── WHAT IT DRAWS — one entry per line, marker and table ──────── */}
+          <DrawnThings key={row.id} def={def} entries={drawn} rows={drawnRows} label={row.label} styles={styles} Icon={Icon}
+            look={lookRow && <span className={styles.drawnLook} data-field="__lookPreset__">{lookRow.props.children[1]}</span>}
+            idBase={`ins-drawn-${resultIdSafe(row.id)}`}
+            tables={instForDoors ? { inst: instForDoors,
+              onWrite: (home, field, v) => commitWrite(setInstanceTable(settings, row.instanceId, home, field, v)) } : null} />
 
           {/* ─── ON THE CHART — where it draws ─────────────────────────────── */}
-          {(display || where.length > 0 || pinScale || instForDoors) && (
+          {(display || where.length > 0 || pinScale || timeframe || visibility) && (
             <section className={styles.insSection} data-section="chart">
               <div className={styles.insSectionLabel}>On the chart</div>
               <div className={styles.card}>
                 {display || where.map(renderReadOnly)}
                 {pinScale}
-                {instForDoors && (
-                  <TableRows inst={instForDoors} label={row.label} styles={styles}
-                    onWrite={(home, field, v) => commitWrite(setInstanceTable(settings, row.instanceId, home, field, v))} />
-                )}
+                {timeframe}
+                {visibility}
               </div>
-            </section>
-          )}
-
-          {/* ─── CALCULATION — which bars compute it ───────────────────────── */}
-          {timeframe && (
-            <section className={styles.insSection} data-section="calculation">
-              <div className={styles.insSectionLabel}>Calculation</div>
-              <div className={styles.card}>{timeframe}</div>
-            </section>
-          )}
-
-          {/* ─── SHOW ON — which chart timeframes draw it ──────────────────── */}
-          {visibility && (
-            <section className={styles.insSection} data-section="showOn">
-              <div className={styles.insSectionLabel}>Show on</div>
-              <div className={styles.card}>{visibility}</div>
             </section>
           )}
         </div>
@@ -3847,7 +3826,7 @@ export default function ChartSettingsIndicators({
     return (
       <Fragment key="visibility">
         <div className={styles.insField} data-field="__visibility__" data-measure="wide">
-          <span className={styles.insFieldLabel}>Timeframes</span>
+          <span className={styles.insFieldLabel}>Show on</span>
           <span className={styles.insFieldCtl}>
             <select
               className={styles.indSelect}
@@ -3917,6 +3896,45 @@ export default function ChartSettingsIndicators({
    * `resolveSignColors` falls through to `cs.candles`, so switching UCT Chart
    * Theme repaints these bars with no migration and no stale hex.
    */
+  /** What an indicator draws, one entry each (`DrawnThings`): its name, how it looks now, and its own eye where a member may
+   *  hide it alone (an indicator drawing one thing is hidden by the eye at the top). */
+  const drawnEntriesOf = (row, def, inst) => {
+    if (!def || !Array.isArray(def.plots)) return []
+    const declared = declaredFor(def)
+    const refs = (p) => p.$refs || {}
+    const plots = def.plots.filter((p) => p && p.hidden !== true && !isPlotHidden(def, p, declared)
+      && (p.style !== 'hlines' || refs(p).color))
+    const titles = plotTitlesOf(def)
+    const mayHide = inst && row.engineOwned ? plots.filter((p) => availableStyles(p, {}).length > 0) : []
+    const seen = new Map()
+    return plots.map((p) => {
+      const base = titles.get(p.key) || p.label || 'Plot'
+      const n = (seen.get(base) || 0) + 1
+      seen.set(base, n)
+      const set = (field) => (refs(p)[field] && row.values ? row.values[refs(p)[field]] : undefined)
+      const sign = inst ? resolveSignColors(inst, p, (settings && settings.candles) || null) : null
+      const rule = p.colorMode && !sign && Array.isArray(p.palette) ? p.palette.filter((c) => typeof c === 'string') : []
+      const style = inst ? resolvePlotStyle(inst, p, {}) : null
+      const hidden = !!inst && plotHiddenByMember(inst, p)
+      const pres = (inst && inst.presentation) || {}
+      return {
+        id: p.key, name: n > 1 ? `${base} ${n}` : base, hidden,
+        sample: {
+          kind: p.style === 'hlines' ? 'line' : sampleKind(style, p),
+          color: (sign && sign.up) || (inst && plotColorOverride(inst, p)) || rule[0] || set('color') || p.color,
+          down: (sign && sign.down) || rule[1],
+          width: (inst && plotLineWidthOverride(inst, p)) || set('width') || pres.lineWidth || p.width,
+          dash: (inst && plotLineStyleOverride(inst, p)) || set('lineStyle') || pres.lineStyle || p.lineStyle || (p.style === 'hlines' ? 'dashed' : null),
+          shape: ((pres.plots || {})[p.key] || {}).markerShape || (p.marker && p.marker.shape),
+        },
+        onShown: mayHide.length > 1 && mayHide.includes(p) ? (show) => {
+          const next = setInstancePlotLook(settings, row.instanceId, p.key, 'hidden', show ? null : true, registry)
+          if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+        } : null,
+      }
+    })
+  }
+
   const signColorControl = useCallback((row) => {
     if (!row || !row.instanceId || typeof colorSwatch !== 'function') return null
     const def = registry && typeof registry.getDefinition === 'function'

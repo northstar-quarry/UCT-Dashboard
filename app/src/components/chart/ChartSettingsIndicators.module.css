@@ -193,6 +193,39 @@
 .edBody .insSectionLabel { padding-top: 8px; }
 .card { background: var(--ci-card); border-radius: 9px; display: flex; flex-direction: column; }
 .card > * + * { border-top: 1px solid var(--ci-line); }
+/* "What it draws": one row per line, marker or table (layout A, 2026-12-12) */
+.drawnTitle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.drawnLook { display: inline-flex; }
+.drawnLook .indSelect { background-color: transparent; color: var(--ci-gold); font-weight: 500; min-width: 0; padding-left: 4px; }
+.drawn { display: flex; flex-direction: column; }
+.drawnHead { display: flex; align-items: center; min-height: 42px; padding-left: 6px; }
+.drawn[data-open="true"] > .drawnHead { background: rgba(248, 247, 243, 0.035); }
+.drawn:first-child[data-open="true"] > .drawnHead { border-radius: 9px 9px 0 0; }
+.drawnEye {
+  flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none;
+  color: var(--ci-dim); cursor: pointer; padding: 0;
+}
+.drawnEye:hover { background: rgba(248, 247, 243, 0.07); color: var(--ci-text); }
+.drawnOpen {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; border: 0; background: none;
+  padding: 6px 12px 6px 6px; color: var(--ci-dim); text-align: left; font: inherit;
+}
+button.drawnOpen { cursor: pointer; }
+button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
+.drawnEye:focus-visible, .drawnOpen:focus-visible, .drawnMore:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: -2px; border-radius: 7px; }
+.drawnSample { flex: 0 0 48px; width: 48px; height: 22px; border-radius: 6px; background: var(--ci-well); box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.07); }
+.drawnName { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--ci-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawn[data-hidden="true"] .drawnSample, .drawn[data-hidden="true"] .drawnName { opacity: 0.45; }
+.drawnBody { padding: 2px 0 6px 38px; border-top: 1px solid var(--ci-line); }
+.drawnBody[hidden], .drawnMoreRows[hidden] { display: none; }
+.drawnBody .insField { min-height: 38px; padding: 4px 12px 4px 0; }
+.drawnBody .insFieldLabel { color: var(--ci-label); }
+.drawnMore {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 7px 4px 7px 0; color: var(--ci-dim); cursor: pointer;
+  font: 500 12.5px var(--font-sans, inherit);
+}
+.drawnMore:hover { color: var(--ci-text); }
+.drawnShared { margin-top: 8px; }
 .insField { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 6px 12px; }
 .insFieldLabel { font-size: 13px; font-weight: 500; color: var(--ci-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .indLabelOff { color: var(--ci-faint); }
