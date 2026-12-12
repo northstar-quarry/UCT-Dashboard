@@ -158,6 +158,30 @@ def test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence(c
     assert calls[0]["output_tokens"] == 80
 
 
+@pytest.mark.parametrize("left,bounds", [([60.0, 60.0, 30.0, 14.0], [20.0, 11.0]), ([60.0, 60.0, 9.0], [20.0])])
+def test_the_second_ask_never_runs_past_the_turn(client, monkeypatch, left, bounds):
+    """each ask is bounded by what the turn has left when it is made; with too little left there is no second one"""
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    clock = iter(left)
+    monkeypatch.setattr(dconv, "turn_seconds_left", lambda: next(clock))
+    seen = []
+    real = client.create
+
+    def with_options(**kw):
+        seen.append(kw["timeout"])
+        assert kw["max_retries"] == 0
+        return client
+
+    def capped(**kw):
+        msg = real(**kw)
+        msg.stop_reason = "max_tokens"
+        return msg
+    monkeypatch.setattr(client, "with_options", with_options, raising=False)
+    monkeypatch.setattr(client, "create", capped, raising=False)
+    _reply()
+    assert seen == bounds
+
+
 def test_the_cap_holds_every_recorded_reply():
     assert sr.REPLY_CALL_MAX_TOKENS >= 4 * 545           # the longest of the 35 recorded replies, and room to think
 
