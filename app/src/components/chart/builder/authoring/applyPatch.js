@@ -359,6 +359,22 @@ function writeTable(st, spec) {
   m.objects = tableProgram(spec, (k) => m.rows.find((r) => r.key === k).ast, (k) => types.get(k))
 }
 
+/** ⭐⭐ (2026-12-12, canary breadth-004) a label, name, setting or table text the DOOR wrote follows the symbol, market,
+ *  timeframe or source it names (`labelFollows.js`). A text this patch wrote itself is left as the patch wrote it. */
+function followDoorTexts(st, namingBefore, ops, ctx) {
+  const table = tableSpecOfModel(st.model)
+  const frames = [normRequests(ctx.requests).calculationTimeframe, st.requests.calculationTimeframe]
+  const got = followTexts(st.model, namingBefore, {
+    texts: ctx.doorTexts, renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs,
+    rewritten: new Set(ops.map((o) => (o.op === 'set_table' ? 'table' : o.op === 'set_input' && o.input ? o.input.key : null)).filter(Boolean)),
+    frames: frames[0] && frames[1] && frames[0] !== frames[1] ? frames : null,
+    cellsBefore: table ? table.cells.map((c) => c.text) : null,
+  })
+  if (got.cells) writeTable(st, { ...table, cells: table.cells.map((c, i) => (got.cells[i] === c.text ? c : { ...c, text: got.cells[i] })) })
+  st.changes.push(...got.changes)
+  st.followedTexts = got.texts
+}
+
 // ─── ⭐ PHASE 5 — colour-rule / cloud helpers ─────────────────────────────────
 //
 // A RISING rule and an ABOVE/BELOW cloud read a hidden 0/1 column the Builder's
@@ -1514,22 +1530,6 @@ function hidePaintedConditionLines(st) {
     st.engineAssumptions.push({ output: row.key, source: 'engine',
       text: 'this yes/no shows through its colour, so it is not also drawn as a 0/1 line' })
   }
-}
-
-/** ⭐⭐ (2026-12-12, canary breadth-004) a label, name, setting or table text the DOOR wrote follows the symbol, market,
- *  timeframe or source it names (`labelFollows.js`). A text this patch wrote itself is left as the patch wrote it. */
-function followDoorTexts(st, namingBefore, ops, ctx) {
-  const table = tableSpecOfModel(st.model)
-  const frames = [normRequests(ctx.requests).calculationTimeframe, st.requests.calculationTimeframe]
-  const got = followTexts(st.model, namingBefore, {
-    texts: ctx.doorTexts, renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs,
-    rewritten: new Set(ops.map((o) => (o.op === 'set_table' ? 'table' : o.op === 'set_input' && o.input ? o.input.key : null)).filter(Boolean)),
-    frames: frames[0] && frames[1] && frames[0] !== frames[1] ? frames : null,
-    cellsBefore: table ? table.cells.map((c) => c.text) : null,
-  })
-  if (got.cells) writeTable(st, { ...table, cells: table.cells.map((c, i) => (got.cells[i] === c.text ? c : { ...c, text: got.cells[i] })) })
-  st.changes.push(...got.changes)
-  st.followedTexts = got.texts
 }
 
 function runOps(input, ops, ctx) {
