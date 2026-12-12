@@ -215,7 +215,10 @@ describe('a weekly chart is searched too', () => {
     const notCalendar = WEEKLY.slice(0, 300).map((b, i) => (i === 150 ? { ...b, t: `${b.t.slice(0, 8)}31` } : b))   // e.g. 2001-02-31
     const oldYear = [{ t: '1899-12-29', o: 1, h: 2, l: 0.5, c: 1 }, ...WEEKLY.slice(0, 50)]
     const badChars = WEEKLY.slice(0, 80).map((b, i) => (i === 40 ? { ...b, t: b.t.replace('-', '/') } : b))
-    for (const [bars, md] of [[WEEKLY, MD], [twinW, MD], [leap, leapMd], [notCalendar, MD], [oldYear, MD], [badChars, MD]]) {
+    // weekly bars keyed by the week's MONDAY (a feed's other convention): a bar ON the Monday after a report's week
+    const mondays = DAILY.filter((b) => new Date(`${b.t}T00:00:00Z`).getUTCDay() === 1)
+    const monMd = { earnings: [...EARNINGS, { date: '2015-10-25', beat: true }, { date: '2009-03-08', beat: false }], splits: SPLITS, dividends: DIVS }
+    for (const [bars, md] of [[WEEKLY, MD], [twinW, MD], [leap, leapMd], [notCalendar, MD], [oldYear, MD], [badChars, MD], [mondays, monMd]]) {
       for (const nextOn of [false, true]) {
         expect(earningsEventsOf(md, true, 'W', bars, nextOn)).toEqual(refEarningsEventsOf(md, true, 'W', bars, nextOn))
       }
@@ -252,8 +255,11 @@ describe('a weekly chart is searched too', () => {
   it('E5 earnings, splits and dividends on a sorted weekly chart: far fewer Mondays than bars', () => {
     expect(WEEKLY.length).toBeGreaterThan(1500)
     const md = { earnings: EARNINGS.filter((e) => e && !e.estimate), splits: SPLITS, dividends: DIVS }
-    expect(isoStringsDuring(() => earningsEventsOf(md, true, 'W', WEEKLY, false))).toBeLessThan(400)   // was one a bar
-    expect(isoStringsDuring(() => splitEventsOf(md, true, 'W', WEEKLY))).toBeLessThan(200)
-    expect(isoStringsDuring(() => dividendEventsOf(md, true, 'W', WEEKLY))).toBeLessThan(200)
+    // a few dates a lookup (the report's Monday, the Monday after it): never one per bar, nor one per bar a search reads
+    // (was one a bar, 1,600+; the first cut of the search computed ~13 Mondays a lookup)
+    const perRow = (n, rows) => n / rows
+    expect(perRow(isoStringsDuring(() => earningsEventsOf(md, true, 'W', WEEKLY, false)), md.earnings.length)).toBeLessThanOrEqual(3)
+    expect(perRow(isoStringsDuring(() => splitEventsOf(md, true, 'W', WEEKLY)), md.splits.length)).toBeLessThanOrEqual(3)
+    expect(perRow(isoStringsDuring(() => dividendEventsOf(md, true, 'W', WEEKLY)), md.dividends.length)).toBeLessThanOrEqual(3)
   })
 })

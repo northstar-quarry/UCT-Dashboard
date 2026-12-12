@@ -72,14 +72,32 @@ function calendarTimesAscending(bars) {
  * date, so it took the Map: a `Date`, a `setUTCDate` and an ISO string for EVERY weekly bar, on every symbol switch
  * (1.25 ms of each next-row press on a board with a W chart, traced). When every bar's time starts with a real calendar
  * date (`calendarTimesAscending`, read from the characters) and the times ascend, the dates ascend, so do their Mondays
- * and so do the Mondays' ISO strings (four-digit years): one week's bars are one contiguous run, found by binary search,
- * a bucket computed only for the bars the search reads. Of that run the LAST bar is the answer, as the Map's last write
- * was. Any other input takes the Map, built exactly as before.
+ * and so do the Mondays' ISO strings (four-digit years): one week's bars are one contiguous run. Of that run the LAST
+ * bar is the answer, as the Map's last write was. Any other input takes the Map, built exactly as before.
+ * ...AND NO MONDAY IS COMPUTED FOR A BAR (traced on the first cut: a bucket per bar the search read, ~13 per earnings
+ * row, cost as much as the Map on a chart with a hundred reports). A bar's bucket is the Monday `M` exactly when its
+ * date is in [M, M + 7 days), and a time compares with an ISO date as its date does (`t < M` iff its first ten
+ * characters are, the rest of `t` only lengthening an equal prefix), so the run is found by comparing the bars' own
+ * times with `M` and the Monday after it: two dates per lookup. A target that is not a calendar date (an unparseable
+ * event date) searches the bars' buckets as computed, as before.
  */
 export function barLookupFor(bars, tf) {
   if (tf === 'W' && Array.isArray(bars) && calendarTimesAscending(bars)) {
     return (date) => {
       const target = bucketEventDate(date, 'W')
+      if (startsWithCalendarDate(target) && target.length === 10) {
+        const next = new Date(Date.parse(`${target}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10)
+        let lo = 0
+        let hi = bars.length
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1
+          if (bars[mid].t < target) lo = mid + 1
+          else hi = mid
+        }
+        let hit
+        for (let i = lo; i < bars.length && bars[i].t < next; i++) hit = bars[i]
+        return hit
+      }
       let lo = 0
       let hi = bars.length
       while (lo < hi) {
