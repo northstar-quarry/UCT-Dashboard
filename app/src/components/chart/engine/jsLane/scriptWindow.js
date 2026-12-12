@@ -1,6 +1,8 @@
 // app/src/components/chart/engine/jsLane/scriptWindow.js
 //
-// ⭐⭐ (2026-12-12, lane V) A LONG CHART RUNS A JAVASCRIPT INDICATOR ON ITS NEWEST BARS, AND SAYS WHERE IT STARTS.
+// ⭐⭐ (2026-12-12, lane V) A CHART LONGER THAN ONE RUN READS RUNS A JAVASCRIPT INDICATOR ON ITS NEWEST BARS, AND SAYS WHERE
+// IT STARTS. In the background worker a run reads every depth a chart loads (`scriptLimits.js::SCRIPT_MAX_BARS`), so this
+// is met only past that, or where no worker could be started and the run is the page's (`SCRIPT_PAGE_BARS`).
 //
 // The sandbox reads at most `SCRIPT_WINDOW_BARS` bars a run, and the chart handed it every bar it held: a daily chart of a
 // stock listed 20 years ago (AAPL: 11,588 bars) or a deep intraday chart was refused WHOLE (`script:too-many-bars`), so an
@@ -12,18 +14,17 @@
 // (This module imports no sandbox: it is in the registry's graph, which a worker built as one file also imports.)
 import { columnErrors, withColumnErrors } from '../astColumns.js'
 import { runtimeObjectsOf, withRuntimeObjects } from '../runtime/runtimeObjects.js'
+import { SCRIPT_PAGE_BARS } from './scriptLimits.js'
 
-/** The most bars one run reads (`jsSandbox.js::MAX_BARS` and `script_server_lane.MAX_BARS` are the same number). */
-export const SCRIPT_WINDOW_BARS = 5000
 export const SCRIPT_WINDOW_CODE = 'script:newest-bars'
 const NOTE_KEY = '__scriptWindowNote'
 
-const _slices = new WeakMap()      // bars array -> its newest SCRIPT_WINDOW_BARS (one array per chart array: memos key on it)
-/** The bars a run reads: all of them, or the newest `SCRIPT_WINDOW_BARS`. */
-export function scriptWindowOf(bars) {
-  if (bars.length <= SCRIPT_WINDOW_BARS) return bars
+const _slices = new WeakMap()      // bars array -> its newest bars (one array per chart array: memos key on it)
+/** The bars a run reads: all of them, or the newest `most`. */
+export function scriptWindowOf(bars, most = SCRIPT_PAGE_BARS) {
+  if (bars.length <= most) return bars
   let s = _slices.get(bars)
-  if (!s || s[s.length - 1] !== bars[bars.length - 1]) { s = bars.slice(-SCRIPT_WINDOW_BARS); _slices.set(bars, s) }
+  if (!s || s.length !== most || s[s.length - 1] !== bars[bars.length - 1]) { s = bars.slice(-most); _slices.set(bars, s) }
   return s
 }
 
@@ -35,9 +36,9 @@ export function barDayText(t) {
   return new Intl.DateTimeFormat('en-US', { timeZone: iso !== null ? 'UTC' : 'America/New_York', year: 'numeric', month: 'short', day: 'numeric' }).format(ms)
 }
 
-export function scriptWindowSentence(t) {
+export function scriptWindowSentence(t, count) {
   const day = barDayText(t)
-  return `This JavaScript indicator is calculated from ${day || 'a later bar'}: the newest ${SCRIPT_WINDOW_BARS.toLocaleString('en-US')} bars on this chart. `
+  return `This JavaScript indicator is calculated from ${day || 'a later bar'}: the newest ${count.toLocaleString('en-US')} bars on this chart. `
     + 'Nothing is drawn before that, and a running total or count starts there.'
 }
 
@@ -68,7 +69,7 @@ export function onChartBars(cols, win, bars) {
   const errs = columnErrors(cols)
   if (Object.keys(errs).length) out = withColumnErrors(out, { ...errs })
   if (drawn) withRuntimeObjects(out, shifted(drawn, by))
-  Object.defineProperty(out, NOTE_KEY, { value: { code: SCRIPT_WINDOW_CODE, reason: scriptWindowSentence(win[0].t) }, enumerable: false })
+  Object.defineProperty(out, NOTE_KEY, { value: { code: SCRIPT_WINDOW_CODE, reason: scriptWindowSentence(win[0].t, win.length) }, enumerable: false })
   _widened.set(cols, { by, first: win[0], out })
   return out
 }

@@ -6,8 +6,8 @@
       "id": "E1",
       "mutant": "columnsOf binds the ticker alone again",
       "file": "app/src/components/chart/engine/doorVerify/doorVerifyEntry.js",
-      "from": "    out = computeHeadless(def, bars, { tf, symbol: symbolOf({ sym, exchange }), events: true })",
-      "to": "    out = computeHeadless(def, bars, { tf, symbol: { ticker: sym }, events: true })",
+      "from": "    out = computeHeadless(checkedOf(def), bars, { tf, symbol: symbolOf({ sym, exchange }), events: true })",
+      "to": "    out = computeHeadless(checkedOf(def), bars, { tf, symbol: { ticker: sym }, events: true })",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/doorVerify/__tests__/doorVerifyChartExchange.test.js",
       "expectRed": "exchange"
     },

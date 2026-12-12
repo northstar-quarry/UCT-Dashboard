@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date as _date, datetime, timedelta
 from typing import Optional
 
+from api.services import held_only
 from api.services.breadth_daily_ohlc import ohlc_is_observed as _ohlc_is_observed
 from api.services.breadth_universes import DEFAULT_UNIVERSE
 
@@ -1417,6 +1418,8 @@ def _disk_load(sym: str) -> Optional[dict]:
 
 def _kick_series_refresh(sym: str, metric: str,
                          universe: str = DEFAULT_UNIVERSE) -> None:
+    if held_only.active():
+        return
     key = sym
     with _bg_lock:
         if key in _bg_inflight or len(_bg_inflight) >= 8:
@@ -1434,6 +1437,21 @@ def _kick_series_refresh(sym: str, metric: str,
     except Exception:
         with _bg_lock:
             _bg_inflight.discard(key)
+
+
+def series_held(sym: str) -> bool:
+    """(2026-12-12) Is this breadth series already built here (memory or disk), so `build_breadth_bars` answers without a
+    cold build (2-10 s)?"""
+    key = (sym or "").strip().upper()
+    if key not in _METRIC_OF:
+        row = resolve(key)
+        if not row:
+            return False
+        key = (row.get("symbol") or key).upper()
+    hit = _breadth_cache.get(_daily_key(key))
+    if hit and hit.get("series"):
+        return True
+    return bool((_disk_load(key) or {}).get("series"))
 
 
 def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional[int] = None,
@@ -1498,6 +1516,8 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional
             if not current or now - disk.get("saved_at", 0) > _SEALED_TTL:
                 _kick_series_refresh(sym, metric, universe)
             tier = "breadth-disk"
+        elif held_only.active():
+            daily = []                      # not held: never built while a check waits
         else:
             from api.services import single_flight
             daily = single_flight.run("breadth-build:" + sym,

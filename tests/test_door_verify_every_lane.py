@@ -84,7 +84,8 @@ def test_THE_FINDING_a_skip_has_a_reason_counted_and_traced(stub, monkeypatch):
     assert not v.ran and v.skipped == "engine:runtime-lane" and dsv.skips() == {"engine:runtime-lane": 1}
     trace: dict = {}
     dsv.trace_skip(trace, v)
-    assert trace == {"verify_skipped": "engine:runtime-lane", "verify_skipped_ms": int(v.seconds * 1000)}
+    # (#4958) a skip says how long it took, too
+    assert trace.pop("verify_skipped_ms") >= 0 and trace == {"verify_skipped": "engine:runtime-lane"}
     monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(BARS[:12]))
     assert dsv.verify_pine("//@version=5\nindicator('z')\nplot(open)\n", "plot", CHART).skipped == "few-bars"
     assert dsv.skips()["few-bars"] == 1

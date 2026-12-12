@@ -1784,6 +1784,32 @@
       "lookback": "series",
       "yields": "num",
       "sentence": "the running total of {0} since the last bar where {1} was true"
+    },
+    "cummaxSince": {
+      "args": [
+        "series",
+        "series"
+      ],
+      "argRoles": [
+        "source",
+        "condition"
+      ],
+      "lookback": "series",
+      "yields": "num",
+      "sentence": "the highest {0} since the last bar where {1} was true"
+    },
+    "cumminSince": {
+      "args": [
+        "series",
+        "series"
+      ],
+      "argRoles": [
+        "source",
+        "condition"
+      ],
+      "lookback": "series",
+      "yields": "num",
+      "sentence": "the lowest {0} since the last bar where {1} was true"
     }
   },
   "scalars": {
@@ -3753,7 +3779,9 @@
       "refusedArm",
       "cummax",
       "cummin",
-      "cumSince"
+      "cumSince",
+      "cummaxSince",
+      "cumminSince"
     ]
   },
   "_functions_refusal_leaves": {
@@ -4103,7 +4131,9 @@
       "calls": [
         "vwapAnchor",
         "vwapAnchorDev",
-        "cumSince"
+        "cumSince",
+        "cummaxSince",
+        "cumminSince"
       ],
       "_cumSince": "⭐⭐ E1 (2026-12-02): `cumSince(source, condition)` is the same bargain without the volume weighting: a running total that starts again on every bar the condition fires, `na` before the first. Its memory ends at its next reset exactly as the anchored VWAP's does, and before the first anchor inside the loaded history it is withheld by the same name, for the same reason.",
       "refused_by": [
