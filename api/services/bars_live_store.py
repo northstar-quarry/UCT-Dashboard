@@ -171,7 +171,7 @@ REPAIR1_WORKERS = int(os.environ.get("BARS_LIVE_1M_WORKERS", "4"))
 RETRY1_S = float(os.environ.get("BARS_LIVE_1M_RETRY_S", "30"))
 _s1 = {"m1_last_push_mono": None, "m1_watermark_ms": None, "m1_pushes": 0,
        "m1_rows_written": 0, "repairs_done": 0, "repairs_failed": 0, "repairs_full": 0,
-       "repairs_gap": 0, "repairs_tail": 0, "feed_lost": 0}
+       "repairs_gap": 0, "repairs_tail": 0, "feed_lost": 0, "m1_unchanged": 0}
 #: Tickers repaired for tf=1 in the CURRENT epoch (covered while stream + m1 are alive).
 _covered1: set[str] = set()
 #: Tickers whose 1m history a depth repair returned in full (see LIVE_HISTORY_MAX_BARS).
@@ -744,7 +744,7 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
         if epoch is not None and _state["epoch_ms"] == w_epoch == epoch:
             done = _state.get("applied")
             _state["applied"] = (epoch, max(seq, done[1] if done and done[0] == epoch else 0))
-    save_checkpoint()
+    _checkpoint_after_push()
     out = {"accepted": n, "epoch_ms": _state["epoch_ms"]}
     if n1 is not None:
         out["m1"] = n1
@@ -852,16 +852,73 @@ def _ingest_m1_locked(payload: dict, parsed=False) -> Optional[list]:
     return out
 
 
+#: ⭐ (2026-12-11) A PUSH WRITES ONLY THE COVERED MINUTES THE STORE DOES NOT ALREADY HOLD EXACTLY. The forwarder re-sends
+#: EVERY minute of a dirty 5m bucket with each push (m1_rows: a minute lost or written over comes back with the next one),
+#: so on production 2026-12-11 the push at a bucket's 4th minute wrote 7,766 1m rows (2.2 s), most of them identical to
+#: what the previous pushes had written, and the 1m proof (`m1_watermark_ms`, set after the write) waited on all of them.
+#: Now the push first READS the stored rows of its minutes (point lookups on the primary key, no write lock) and writes
+#: only those that differ at the store's grain (`bars_fetch._px`) or are missing. The store itself is the record (review of
+#: #4948: a cache of "what this tier wrote" missed deletes and rewrites by other writers): a refused row, a failed write, a
+#: delete, another writer's change all read as different and are written, exactly as before. A read that fails writes
+#: everything, as before. A skipped row is ON DISK as pushed, so it counts for the ticker's own proof (`_note_written`).
+#: The 5m row (the bucket's whole OHLCV) is written on every push exactly as before.
+M1_SAME_CHUNK = 400
+
+
+def _stored_same1(rows: list) -> set:
+    """(sym, minute_s) of `rows` the store already holds exactly (OHLCV at the store's grain). Empty on any failure."""
+    from api.services import bars_sqlite
+    from api.services.bars_fetch import _px
+    want: dict = {}
+    for sym, mts, o, h, l, c, v in rows:
+        want[(sym, int(mts))] = (_px(o), _px(h), _px(l), _px(c), int(v or 0))
+    if not want:
+        return set()
+    try:
+        syms = sorted({k[0] for k in want})
+        tss = sorted({k[1] for k in want})
+        conn = bars_sqlite._conn()
+        same = set()
+        tq = ",".join("?" * len(tss))
+        for i in range(0, len(syms), M1_SAME_CHUNK):
+            part = syms[i:i + M1_SAME_CHUNK]
+            q = (f"SELECT ticker, ts, o, h, l, c, v FROM ohlcv WHERE tf='1' AND ticker IN ({','.join('?' * len(part))}) "
+                 f"AND ts IN ({tq})")
+            for t, ts, o, h, l, c, v in conn.execute(q, (*part, *tss)):
+                k = (t, int(ts))
+                w = want.get(k)
+                if w is not None and w == (o, h, l, c, int(v or 0)):
+                    same.add(k)
+        return same
+    except Exception as e:  # noqa: BLE001 - never a reason to skip a write
+        _s1["m1_same_read_failed"] = _s1.get("m1_same_read_failed", 0) + 1
+        _log.debug("[bars-live] 1m stored-row read failed, writing every minute: %s", e)
+        return set()
+
+
 def _write_m1(rows: list, epoch) -> int:
     """A push's covered minutes, one transaction (`put_bars_many`: the impossible-bar
-    gate applies), serialised with the repairs' overlays."""
+    gate applies), serialised with the repairs' overlays. Minutes the store already holds exactly are not written again
+    (`_stored_same1`)."""
     if not rows:
         return 0
     with _m1_write_lock:
         with _lock:
             if _state["epoch_ms"] != epoch:
                 return 0
-        return _write_rows("1", rows)
+        same = _stored_same1(rows)
+        todo = [r for r in rows if (r[0], int(r[1])) not in same] if same else rows
+        refused: set = set()
+        n = _write_rows("1", todo, refused_out=refused) if todo else 0
+        if same:
+            # ⛔ (re-review of #4948) only AFTER the rest was written, and never for a ticker the store refused a row of
+            # now: its stored later minute must not prove it past the refused one (None in `refused`: the store could
+            # not name them, so no skipped row vouches for anything)
+            if None not in refused:
+                _note_written("1", [r for r in rows if (r[0], int(r[1])) in same and r[0] not in refused])
+            with _lock:
+                _s1["m1_unchanged"] += len(same)
+        return n
 
 
 def _rewrite1(sym: str, epoch) -> int:
@@ -887,6 +944,7 @@ def _uncover1_locked() -> None:
             _gap1_from[sym] = stop if prev is None else min(prev, stop)
     again = _covered1 | _repairing1
     _covered1.clear()
+    _coverage_removed()
     _s1["m1_watermark_ms"] = None
     for sym in sorted(again):
         if sym not in _queued1:
@@ -974,40 +1032,145 @@ def _checkpoint_body_locked() -> Optional[dict]:
     return body
 
 
+# ⛔ (2026-12-11) THE CHECKPOINT NEVER RUNS INSIDE A PUSH. It ran at the end of every push request (throttled to
+# CKPT_EVERY_S), so the push's answer, and the forwarder's next push, waited on its commit: on production 2026-12-11 one
+# commit held the store's write lock 11.3 s (NFG) and a push behind it answered 503 after 15 s (EQNR). Now the push only
+# wakes the saver thread (`_ckpt_loop`, started by `start()`), which saves at most every CKPT_EVERY_S, never while a push is
+# being applied (`_applying`: so the body is still taken between pushes, after the last one's rows were committed) and
+# only from CKPT_MINUTE_FROM_S to CKPT_MINUTE_TO_S past each minute, away from the burst of pushes that follows a minute's
+# close. ⛔ A crash before a save loses nothing: every acknowledged push was committed before its answer; an older
+# checkpoint only covers fewer tickers (repaired from where it stopped) and a proof that is behind, never ahead.
+# Without the saver (a process that never called `start()`, the tests) a push saves inline, as before.
+# ⛔⛔ (review of #4948) A SAVED BODY NEVER PREDATES A COVERAGE REMOVAL IT COULD OUTLIVE. The body is taken under `_lock`
+# and committed after the store's write lock, which can be held for seconds: a push that uncovers meanwhile (a feed lost,
+# a new epoch) would otherwise see its removal overwritten on disk by the older body, and a restart on the same socket
+# would re-cover tickers whose minutes were never written. So every removal bumps `_cov["gen"]` (`_coverage_removed`);
+# a save re-checks it once it HOLDS the write lock and re-takes the body if it moved; a removal that lands during the
+# commit itself leaves `saved_gen` behind, which makes the next save due at once (no CKPT_EVERY_S, no quiet window).
+# All saves (the saver, the inline one, the repair passes' forced ones) run one at a time (`_ckpt_save_lock`).
+CKPT_MINUTE_FROM_S = float(os.environ.get("BARS_LIVE_CKPT_MINUTE_FROM_S", "10"))
+CKPT_MINUTE_TO_S = float(os.environ.get("BARS_LIVE_CKPT_MINUTE_TO_S", "50"))
+#: A push being applied defers the save this long before it looks again.
+CKPT_BUSY_RETRY_S = 0.2
+_ckpt_wake = threading.Event()
+_ckpt_worker: dict = {"thread": None, "gen": 0}
+#: `gen`: bumped by every coverage removal; `saved_gen`: the gen of the newest body committed.
+_cov = {"gen": 0, "saved_gen": None}
+_ckpt_save_lock = threading.Lock()
+#: Times a save re-takes a body that moved under it before it gives up (the next one is due at once).
+CKPT_RETAKE_MAX = 5
+
+
+def _coverage_removed() -> None:
+    """(under `_lock`) Coverage shrank: a body taken before now must not be committed, and a save is due at once."""
+    _cov["gen"] += 1
+    _ckpt_wake.set()
+
+
+def _ckpt_behind() -> bool:
+    """Coverage shrank since the newest committed body. Before this process's first save, any removal counts (re-review
+    of #4948: the PREVIOUS process's checkpoint is what is on disk, and it may over-cover)."""
+    saved = _cov["saved_gen"]
+    return _cov["gen"] > 0 if saved is None else saved != _cov["gen"]
+
+
+def _checkpoint_after_push() -> None:
+    t = _ckpt_worker["thread"]
+    if t is not None and t.is_alive():
+        _ckpt_wake.set()
+    else:
+        save_checkpoint()
+
+
+def _ckpt_due_in(now_mono: Optional[float] = None, now_wall: Optional[float] = None) -> float:
+    """Seconds until the saver may save (0 = now): CKPT_EVERY_S since the last save, no push being applied, and inside
+    the minute's quiet part."""
+    now_mono = _now_mono() if now_mono is None else now_mono
+    now_wall = _now_wall() if now_wall is None else now_wall
+    last = _ckpt["last_mono"]
+    wait = 0.0 if last is None else CKPT_EVERY_S - (now_mono - last)
+    sec = now_wall % 60.0
+    if not (CKPT_MINUTE_FROM_S <= sec < CKPT_MINUTE_TO_S):
+        wait = max(wait, (CKPT_MINUTE_FROM_S - sec) % 60.0)
+    if _ckpt_behind():
+        wait = 0.0          # coverage shrank since the last save: what is on disk over-covers, save now
+    # (advisory: a push may start right after this look; the save's own re-check under the write lock is the guarantee)
+    with _lock:
+        busy = bool(_applying)
+    if busy:
+        wait = max(wait, CKPT_BUSY_RETRY_S)
+    return max(0.0, wait)
+
+
+def _ckpt_loop(gen: int) -> None:
+    while _ckpt_worker["gen"] == gen:   # (a new generation, `_reset_for_tests`, ends this one)
+        _ckpt_wake.wait()
+        if _ckpt_worker["gen"] != gen:
+            return
+        try:
+            due = _ckpt_due_in()
+            if due > 0:
+                time.sleep(min(due, 60.0))
+                continue
+            _ckpt_wake.clear()
+            save_checkpoint()
+        except Exception as e:  # noqa: BLE001 - the saver must outlive any one failure
+            _log.warning("[bars-live] checkpoint saver: %s", e)
+            time.sleep(1.0)
+
+
+def _start_ckpt_saver() -> None:
+    t = _ckpt_worker["thread"]
+    if t is None or not t.is_alive():
+        t = threading.Thread(target=_cpu_pin.bg(_ckpt_loop), args=(_ckpt_worker["gen"],), daemon=True,
+                             name="bars-live-ckpt")
+        _ckpt_worker["thread"] = t
+        t.start()
+
+
 def save_checkpoint(force: bool = False) -> bool:
-    """Write the coverage checkpoint, at most every CKPT_EVERY_S unless `force`.
-    Taken under the state lock after the push's rows were committed, so every ticker it
-    calls covered has its series on disk through the watermark it records."""
+    """Write the coverage checkpoint, at most every CKPT_EVERY_S unless `force` or coverage shrank since the last save.
+    Taken under the state lock, so every ticker it calls covered has its series on disk through the watermark it records
+    (both are set only after their rows were committed), and committed only if no coverage was removed since it was
+    taken (re-checked holding the write lock; see `_cov`)."""
     if not enabled():
         return False
-    now = _now_mono()
-    last = _ckpt["last_mono"]
-    if not force and last is not None and now - last < CKPT_EVERY_S:
-        return False
-    _ckpt["last_mono"] = now
-    with _lock:
-        body = _checkpoint_body_locked()
-    if body is None:
-        return False
-    from api.services import bars_sqlite
-    try:
-        _ph = bars_sqlite.WritePhases("save_checkpoint")
-        with bars_sqlite._WRITE_LOCK:
-            _ph.mark("lock")
-            c = bars_sqlite._conn()
-            c.execute(_CKPT_DDL)
-            _ph.mark("ddl")
-            c.execute("INSERT OR REPLACE INTO live_cov_ckpt(id, saved_at, body) VALUES (1, ?, ?)",
-                      (time.time(), json.dumps(body, separators=(",", ":"))))
-            _ph.mark("insert")
-            c.commit()
-            _ph.mark("commit")
-        _ph.done()
-        _ckpt["saves"] += 1
-        return True
-    except Exception as e:  # noqa: BLE001
-        _ckpt["save_errors"] += 1
-        _log.warning("[bars-live] checkpoint save failed: %s", e)
+    with _ckpt_save_lock:
+        now = _now_mono()
+        last = _ckpt["last_mono"]
+        if not force and last is not None and now - last < CKPT_EVERY_S and not _ckpt_behind():
+            return False
+        _ckpt["last_mono"] = now
+        from api.services import bars_sqlite
+        for _try in range(CKPT_RETAKE_MAX):
+            with _lock:
+                body = _checkpoint_body_locked()
+                gen = _cov["gen"]
+            if body is None:
+                return False
+            try:
+                _ph = bars_sqlite.WritePhases("save_checkpoint")
+                with bars_sqlite._WRITE_LOCK:
+                    _ph.mark("lock")
+                    if _cov["gen"] != gen:
+                        continue        # coverage shrank while this waited for the lock: take the body again
+                    c = bars_sqlite._conn()
+                    c.execute(_CKPT_DDL)
+                    _ph.mark("ddl")
+                    c.execute("INSERT OR REPLACE INTO live_cov_ckpt(id, saved_at, body) VALUES (1, ?, ?)",
+                              (time.time(), json.dumps(body, separators=(",", ":"))))
+                    _ph.mark("insert")
+                    c.commit()
+                    _ph.mark("commit")
+                _ph.done()
+                _cov["saved_gen"] = gen
+                _ckpt["saves"] += 1
+                return True
+            except Exception as e:  # noqa: BLE001
+                _ckpt["save_errors"] += 1
+                _log.warning("[bars-live] checkpoint save failed: %s", e)
+                return False
+        _ckpt["save_retakes_exhausted"] = _ckpt.get("save_retakes_exhausted", 0) + 1
         return False
 
 
@@ -1081,6 +1244,7 @@ def _begin_epoch_locked(epoch: int, ffb: Optional[int]) -> None:
     _state["epoch_ms"] = epoch
     _state["first_full_bucket_ms"] = ffb
     _covered5.clear()
+    _coverage_removed()
     _b0_stream.clear()
     _b0_provider.clear()
     _b0_ver.clear()
@@ -1253,9 +1417,10 @@ def _late_repair_loop() -> None:
         _late_repair_run(item)
 
 
-def _write_rows(tf: str, rows: list[tuple]) -> int:
+def _write_rows(tf: str, rows: list[tuple], refused_out: Optional[set] = None) -> int:
     """One transaction for the whole batch, through the store's own write path so the
-    impossible-bar gate still applies."""
+    impossible-bar gate still applies. `refused_out` gets the tickers the store refused a row of (None in it: the store
+    could not name them and took fewer rows than given)."""
     from api.services import bars_sqlite
     from api.services.bars_fetch import _px
     by_sym: dict[str, list[dict]] = {}
@@ -1276,6 +1441,8 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
             with _lock:
                 _late["refused_tickers"] += len(refused)
         _note_written(tf, rows, skip=refused)
+        if refused_out is not None:
+            refused_out.update(refused)
         return n
     n = put(tf, by_sym)
     try:
@@ -1284,8 +1451,11 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
         else:
             with _lock:
                 _late["unnamed_batches"] += 1
+            if refused_out is not None:
+                refused_out.add(None)
     except (TypeError, ValueError):
-        pass
+        if refused_out is not None:
+            refused_out.add(None)
     return n
 
 
@@ -3771,6 +3941,7 @@ def start() -> None:
     if RETAIN1_ENABLED:
         threading.Thread(target=_cpu_pin.bg(_retain1_loop), daemon=True, name="bars-live-retain1").start()
     threading.Thread(target=_cpu_pin.bg(_backfill_loop), daemon=True, name="bars-live-backfill").start()
+    _start_ckpt_saver()
     if enabled1():
         threading.Thread(target=_cpu_pin.bg(_m1_loop), daemon=True, name="bars-live-1m").start()
         threading.Thread(target=_cpu_pin.bg(_seed1_loop), daemon=True, name="bars-live-1m-seed").start()
@@ -3848,6 +4019,10 @@ def _reset_for_tests() -> None:
     _restored = None
     _view = None
     _ckpt.update({"last_mono": None, "saves": 0, "save_errors": 0, "loaded": None, "adopted": 0})
+    _ckpt_worker["gen"] += 1          # a saver a test started ends; pushes save inline again
+    _cov.update(gen=0, saved_gen=None)
+    _ckpt_worker["thread"] = None
+    _ckpt_wake.set()
     _daily_ok.update(saved_mono=None, read_mono=None, read=None)
     with _lock:
         for k in _state:

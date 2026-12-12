@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "An indicator written beside the one being built can be added, stays in the conversation and is reached by words about it (2026-12-12).",
+ "mutants": [
+  {
+   "id": "CU-1",
+   "mutant": "words that name the second indicator's line most fully still go to the formula",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return most(captions) > most(lines)",
+   "to": "    return False",
+   "rail": "python -m pytest tests/test_companion_usable_dec12.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_the_line_the_words_name_most_fully_is_the_one_meant"
+  },
+  {
+   "id": "CU-2",
+   "mutant": "a second indicator is forgotten after an Undo or a later formula edit",
+   "file": "app/src/components/chart/builder/authoring/workingScript.js",
+   "from": "      if (s && s.companion) return i",
+   "to": "      if (s && s.companion) return -1",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/workingScript.test.js",
+   "expectRed": "after an Undo"
+  },
+  {
+   "id": "CU-3",
+   "mutant": "a second indicator is carried into the next indicator",
+   "file": "app/src/components/chart/builder/authoring/workingScript.js",
+   "from": "      if (e && (e.kind === 'created' || e.kind === NEW_INDICATOR_KIND)) return -1",
+   "to": "      if (false) return -1",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/workingScript.test.js",
+   "expectRed": "never into another indicator"
+  },
+  {
+   "id": "CU-4",
+   "mutant": "no Add button beside the indicator being built",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "          {beside && !added && (",
+   "to": "          {false && (",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "can be added while the bench stays open"
+  },
+  {
+   "id": "CU-5",
+   "mutant": "any script that ran is offered beside the bench",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "js.companion === true && t === standInEntry",
+   "to": "t === standInEntry",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "a script that is no companion"
+  },
+  {
+   "id": "CU-6",
+   "mutant": "it can be added twice",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "      setBesideAdded(definition) ",
+   "to": "      setBesideAdded(null) ",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "can be added while the bench stays open"
+  }
+ ]
+}
