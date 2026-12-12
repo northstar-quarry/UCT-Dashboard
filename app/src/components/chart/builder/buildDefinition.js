@@ -26,8 +26,14 @@ export const LEVELS_PLOT_KEY = 'levels'
  *  ⛔ NOT SUBSTITUTABLE AND DELIBERATELY UNTUNABLE: a guide with a colour input
  *  is a settings row for a dashed line, which is three controls of noise for a
  *  reference the member already chose by typing the number. */
-const LEVELS_GUIDE = Object.freeze({
-  color: 'rgba(255,255,255,0.12)', width: 1, lineStyle: 'largeDashed', role: 'context',
+// ⭐⭐ (2026-12-11, dev set A, fix lane U: "reference levels are very faint", "the 4% reference line is very faint",
+// "the 1.0 reference line is faint", five items) A LEVEL THE MEMBER ASKED FOR IS A THRESHOLD, NOT A ZERO LINE. The guide
+// wore MACD's zero-line spelling (white at 12%, long dashes), a line meant to recede; a level a member typed ("lines at
+// 7 and 10") is one they read the indicator against, so it wears the house threshold look the built-ins use (RSI's
+// 70 / 30, CCI's ±100: 40-50% alpha, dashed). A neutral grey, not white, so it reads on a light chart too. Reopening
+// an older document is unaffected: the guide is found by its `hlines` style, never by its colour.
+export const LEVELS_GUIDE = Object.freeze({
+  color: 'rgba(178,181,190,0.5)', width: 1, lineStyle: 'dashed', role: 'context',
 })
 
 /** The default placement — its own pane, at the height every authored formula
