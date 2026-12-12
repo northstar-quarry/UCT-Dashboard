@@ -28,6 +28,10 @@ describe('a table that names no background', () => {
     const t = draw([cell(0, { text_color: '#26A69A', bgcolor: '#FFEB3B', text_size: 'large' })], { props: { bgcolor: '#1E222D' } })
     expect([t.bgcolor, t.cells[0].text_color, t.cells[0].bgcolor, t.cells[0].text_size]).toEqual(['#1E222D', '#26A69A', '#FFEB3B', 'large'])
   })
+  it('names sit left and numbers right, unless the table says where', () => {
+    const t = draw([cell(0, {}, 0), cell(0, {}, 1), cell(1, { text_halign: 'center' }, 1)])
+    expect(t.cells.map((c) => c.text_halign)).toEqual(['left', 'right', 'center'])
+  })
   it('a long table writes small, a short one does not', () => {
     const rows = (n) => Array.from({ length: n }, (_, i) => cell(i, i === 0 ? { text_size: 'normal' } : {}))
     expect(draw(rows(9)).cells.map((c) => c.text_size).slice(0, 2)).toEqual(['normal', 'small'])

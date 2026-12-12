@@ -1118,10 +1118,17 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     if (!def) return
     const instHidden = inst.hidden === true
     const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
+    // ⭐⭐ (2026-12-12, lane V) AN INDICATOR THAT DRAWS ONLY A TABLE, LABELS OR MARKERS IS ON THE CHART, AND ITS ROW SAYS SO.
+    // Its lines are all hidden by design, so a formula's read struck through, as if the member had hidden it, beside the
+    // table it was drawing; a JavaScript indicator's had no row at all, so no hide, settings or remove. One plain name row.
+    const readable = (def.plots || []).filter((p) => p && p.legend && p.legend.hide !== true)
+    const onlyDraws = !!def.objects && readable.length > 0 && readable.every((p) => plotHiddenAt(p, def, inputs))
+    const before = out.length
 
     for (const rawPlot of (def.plots || [])) {
       const plot = withMemberLegend(rawPlot, inst)
       if (!plot || !plot.legend || plot.legend.hide === true) continue
+      if (onlyDraws && out.length > before) break
       // ⛔⛔ A PLOT-LEVEL `hidden` IS HIDDEN TOO, and reading only the INSTANCE's
       // flag was a real member-visible bug.
       // ⚰️ MEASURED on the live chart the day C1-A shipped: a conditional colour
@@ -1135,7 +1142,7 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
       // they answer the same way (see the `computed` note below).
       // ⭐ e97 U6 — through the binder's one answer (`knobBind.js::plotHiddenAt`): a plot its display hides at THIS
       // instance's settings has no series, so it prints no value (and no "no value on these bars" notice)
-      const isHidden = instHidden || plotHiddenAt(plot, def, inputs)
+      const isHidden = instHidden || (!onlyDraws && plotHiddenAt(plot, def, inputs))
       const bound = isHidden ? null : formatted.get(`${inst.instanceId}::${plot.key}`)
       const sparse = plot.sparse === true
       if (bound) { out.push({ ...bound, hidden: false, computed: true, sparse }); continue }
@@ -1172,10 +1179,16 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
         // (`if (inst.hidden === true) continue`). Absent is "not asked"; `false`
         // would claim a measurement that never ran, which is the distinction this
         // module already keeps for `value`.
-        ...(isHidden ? {} : { computed: drawn.has(`${inst.instanceId}::${plot.key}`) }),
+        ...(isHidden || onlyDraws ? {} : { computed: drawn.has(`${inst.instanceId}::${plot.key}`) }),
         text: label,
         sparse,
       }, def, inputs, opts))
+    }
+    if (out.length === before && def.compute && def.compute.kind === 'script') {
+      const first = (def.plots || []).find((p) => p && p.hidden !== true) || (def.plots || [])[0] || { key: 'drawings' }
+      const label = legendName(inst) || (def.meta && (def.meta.shortName || def.meta.name)) || def.id
+      out.push({ defId: def.id, plotKey: first.key, instanceId: inst.instanceId, label, color: resolvePlotColor(first, inputs, def, chipThemeOf(opts)),
+        decimals: DEFAULT_DECIMALS, compact: false, value: null, hidden: instHidden, text: label, sparse: false })
     }
   }
 }

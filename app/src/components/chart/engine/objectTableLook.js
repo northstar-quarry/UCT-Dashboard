@@ -3,7 +3,7 @@
 // ⭐⭐ (2026-12-12, lane V; the A2m canary's lowest-graded look, 22 of 94 grades at 47.7) A TABLE UCT'S OWN LANES DRAW SITS ON
 // A PANEL. A formula table or a JavaScript indicator's that names no background drew its text straight over the candles:
 // red numbers on red bars. It now sits on the chart's own background colour, nearly solid, in any theme; its plain text
-// reads on that (`objectTextContrast.js`); and a table long enough to cover the newest bars writes in the small size.
+// reads on that (`objectTextContrast.js`); its names sit left and its numbers right; and a table long enough to cover the newest bars writes in the small size.
 //
 // ⛔ ONLY WHAT NOBODY CHOSE. A background, a text colour or a size the indicator names is drawn as named. ⛔ NEVER A PINE
 // SCRIPT, pasted or written here: its unset table is TradingView's, clear (`pine_authoring.py` names a panel in the source of
@@ -34,5 +34,7 @@ export function withTableLook(table, raw, theme) {
   const small = table.cells.length >= WIDE_TABLE_CELLS || new Set(table.cells.map((c) => c.row)).size >= LONG_TABLE_ROWS
   return { ...table, bgcolor: panel, cells: table.cells.map((c, i) => ({ ...c,
     ...(raw[i].text_color === undefined || raw[i].text_color === PLAIN ? { text_color: readableInk([panel, c.bgcolor], theme) } : {}),
+    // names down the left edge, numbers lined up on the right, where nobody chose (centred columns read ragged)
+    ...(c.text_halign === undefined || c.text_halign === null ? { text_halign: c.col === 0 ? 'left' : 'right' } : {}),
     ...(small && (c.text_size === undefined || c.text_size === null) ? { text_size: 'small' } : {}) })) }
 }

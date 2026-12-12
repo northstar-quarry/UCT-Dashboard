@@ -64,6 +64,51 @@
       "to": "        if not got:",
       "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"MEMBERS_OWN_TABLE\"",
       "expectRed": "test_A_MEMBERS_OWN_TABLE"
+    },
+    {
+      "id": "TP-8",
+      "mutant": "columns stay centred",
+      "file": "app/src/components/chart/engine/objectTableLook.js",
+      "from": "c.col === 0 ? 'left' : 'right'",
+      "to": "'center'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
+      "expectRed": "names sit left"
+    },
+    {
+      "id": "TP-9",
+      "mutant": "a formula table reads as hidden",
+      "file": "app/src/components/chart/engine/readout.js",
+      "from": "(!onlyDraws && plotHiddenAt(plot, def, inputs))",
+      "to": "plotHiddenAt(plot, def, inputs)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/legendDrawsOnly.test.js",
+      "expectRed": "a formula table"
+    },
+    {
+      "id": "TP-10",
+      "mutant": "a row for every hidden line",
+      "file": "app/src/components/chart/engine/readout.js",
+      "from": "if (onlyDraws && out.length > before) break",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/legendDrawsOnly.test.js",
+      "expectRed": "a formula table"
+    },
+    {
+      "id": "TP-11",
+      "mutant": "a JavaScript table has no row",
+      "file": "app/src/components/chart/engine/readout.js",
+      "from": "out.length === before && def.compute",
+      "to": "false && def.compute",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/legendDrawsOnly.test.js",
+      "expectRed": "a JavaScript table"
+    },
+    {
+      "id": "TP-12",
+      "mutant": "hidden lines with nothing drawn read as shown",
+      "file": "app/src/components/chart/engine/readout.js",
+      "from": "!!def.objects && readable.length",
+      "to": "readable.length",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/legendDrawsOnly.test.js",
+      "expectRed": "nothing drawn beside"
     }
   ]
 }
