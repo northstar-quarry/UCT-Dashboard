@@ -1336,10 +1336,12 @@ describe('schema v2 — many trees, one hash', () => {
         + '`otherSymbols.js` (`staticOtherSymbolRefusals`) and `astColumns.js` (`refuseColourReaders`, moved there '
         + 'unchanged from `nativeRegistry.js` by HEADLESS R6) '
         + 'read only `fill.colorMode`, to refuse BY NAME a plot whose band colour reads a refused '
-        + 'symbol (engine 55 review F1, 53589fa5a2); they draw nothing either.',
-      ).toEqual(['astColumns.js', 'binder.js', 'memberDocumentMigration.js', 'otherSymbols.js'])
-      // ⛔ and the two refusal readers read the band's COLOUR MODE only, never `fill.with` or a band
-      for (const name of ['astColumns.js', 'otherSymbols.js']) {
+        + 'symbol (engine 55 review F1, 53589fa5a2); they draw nothing either. '
+        + '`labelText.js` reads only `fill.colorMode`, to know the hidden column UCT made to colour a band, so it is in no name.',
+      ).toEqual(['astColumns.js', 'binder.js', 'drawnColours.js', 'labelText.js', 'memberDocumentMigration.js', 'otherSymbols.js'])
+      // drawnColours.js (2026-12-12) reads a band's colours to list and recolour them on one chart; it draws nothing
+      // ⛔ and these three readers read the band's COLOUR MODE only, never `fill.with` or a band
+      for (const name of ['astColumns.js', 'labelText.js', 'otherSymbols.js']) {
         const src = engineSources().find(([n]) => n === name)[1]
         const reads = src.match(/\.fill\b(?!\s*\()[.\w]*/g) || []
         expect(reads.length, name).toBeGreaterThan(0)

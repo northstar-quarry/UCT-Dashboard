@@ -232,8 +232,8 @@ describe('A6.2 — CORE renders the declared groups; Simple open, the hinted gro
       const el = field(key)
       if (!el) continue
       expect(el.closest('[data-group]'), key).toBeNull()
-      // ⭐ UCT Signature: where it draws is "On the chart"; its timeframes are "Show on" (both were CORE)
-      expect(el.closest(key === '__display__' ? '[data-section="chart"]' : '[data-section="showOn"]'), key).toBeTruthy()
+      // where it draws and on which timeframes are both "On the chart" (layout A, 2026-12-12)
+      expect(el.closest('[data-section="chart"]'), key).toBeTruthy()
     }
     expect(field('__visibility__')).not.toBeNull()
   })
@@ -321,6 +321,15 @@ describe('A6.4 — no label is cut', () => {
     expect(rule[1]).not.toMatch(/white-space:\s*nowrap/)
   })
 
+  it('⭐ nor does the sheet the panel really wears: a long setting or line name takes a second line', () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/chart/ChartSettingsIndicators.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const name of ['insFieldLabel', 'drawnName']) {
+      const rules = [...css.matchAll(new RegExp(`^\\.${name}\\s*\\{([^}]*)\\}`, 'gm'))]
+      expect(rules, name).toHaveLength(1)
+      expect(rules[0][1], name).not.toMatch(/ellipsis|overflow:\s*hidden|nowrap/)
+    }
+  })
+
   const allLabels = (groups, declaredRow) => {
     for (const g of groups) fireEvent.click(head(g))
     const declared = new Map(rsDef().inputs.map((i) => [i.key, i.label]))
@@ -328,7 +337,10 @@ describe('A6.4 — no label is cut', () => {
     for (const el of inspector().querySelectorAll('[data-field]')) {
       const key = el.getAttribute('data-field')
       if (!declared.has(key)) continue
-      expect(el.querySelector('[class*="insFieldLabel"]').textContent, key).toBe(declared.get(key))
+      // (layout A: a line's own colour and width are "Color" and "Width" under that line's name)
+      const text = el.querySelector('[class*="insFieldLabel"]').textContent
+      if (el.closest('[data-drawn]') && ['Color', 'Width', 'Line style'].includes(text)) expect(el.closest('[role="group"]').getAttribute('aria-label'), key).toBeTruthy()
+      else expect(text, key).toBe(declared.get(key))
       seen += 1
     }
     // v4: a surface renders `visibleInputs` (a legacy input never, a gated one once declared).
@@ -402,8 +414,7 @@ describe('control — RSI and MACD are unchanged', () => {
       expect(field('__preset__')).toBeNull()
       expect(inspector().querySelector('[data-group]')).toBeNull()
       expect(inspector().querySelector('[data-active]')).toBeNull()
-      // (the editor's approved "Soon" rows are disabled by design and say so: title "Coming soon")
-      expect(inspector().querySelector('[aria-disabled="true"]:not([title="Coming soon"])')).toBeNull()
+      expect(inspector().querySelector('[aria-disabled="true"]')).toBeNull()
       const keys = [...core().querySelectorAll('[data-field]')].map((el) => el.getAttribute('data-field'))
         .filter((k) => !k.startsWith('__'))
       expect(keys).toEqual(coreInputKeys(def))

@@ -2031,6 +2031,24 @@ def _crossing(a: Sequence[float], b: Sequence[float],
     return out
 
 
+def _crossing_any(a: Sequence[float], b: Sequence[float]) -> List[float]:
+    """Pine's ``ta.cross``: the SIDE changed, a tie keeping the last side (``interpret.js::crossAnyStep``, operation for
+    operation). ⛔ Not ``crossOver or crossUnder``: that pair also fires when the two leave a tie on the side they came
+    from (probe ``vw-cross-whole``, 2026-12-12). ``na`` where this bar's pair, or the one before it, is not known."""
+    out = _nan_col(len(a))
+    held = 0
+    for i in range(len(a)):
+        an, bn = a[i], b[i]
+        side = 1 if an > bn else -1 if an < bn else 0
+        before = held
+        if side:
+            held = side
+        if i == 0 or math.isnan(an) or math.isnan(bn) or math.isnan(a[i - 1]) or math.isnan(b[i - 1]):
+            continue
+        out[i] = 1.0 if side and before == -side else 0.0
+    return out
+
+
 def _fn_change(series: Sequence[float]) -> List[float]:
     out = _nan_col(len(series))
     for i in range(1, len(series)):
@@ -3330,6 +3348,7 @@ FN: Dict[str, Callable[..., List[float]]] = {
     "tieNewest": lambda series: list(series),
     "crossOver": lambda a, b: _crossing(a, b, lambda an, bn, ap, bp: an > bn and ap <= bp),
     "crossUnder": lambda a, b: _crossing(a, b, lambda an, bn, ap, bp: an < bn and ap >= bp),
+    "crossAny": lambda a, b: _crossing_any(a, b),
     # ── the indicators, bound to the server's own maths ────────────────────
     #
     # ⚠️ ``compute_rsi_raw`` and ``compute_macd_raw`` ALREADY TAKE A SERIES, so
@@ -6550,7 +6569,7 @@ def window_hole_mask(tree: Any, bars: List[dict],
     _name_chart_clock(opts, sorted(codes))
     return mask
 _WITNESS_NESTED = ("sym", "tf", "tf_live", "tf_merge", "ltf")
-_WITNESS_WINDOW_CALLS = ("change", "crossOver", "crossUnder", "percentrank", "barsAgo")
+_WITNESS_WINDOW_CALLS = ("change", "crossOver", "crossUnder", "crossAny", "percentrank", "barsAgo")
 _WITNESS_FINITE = ("sma", "wma", "stdev", "sum", "dev", "median", "highest", "lowest", "highestbars", "lowestbars")
 
 #: ⭐⭐ RULING 1 -- the calls the left-edge measurement found answering a NUMBER on a bar whose window reaches before the
@@ -6722,6 +6741,16 @@ def _witness_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
             if out is None:
                 out = [0] * n
             out[i] = 1
+        # (2026-12-12) ``ta.cross`` keeps the side it last held through a tie, so on a chart that opens on a tie the first bar
+        # to leave it may cross or not: the side before the chart decides (the JS twin's ``edgeOf``)
+        if node.get("name") == "crossAny":
+            a, b = [[x["value"]] * n if x.get("type") == "num" else col_memo(x) for x in node["args"]]
+            j = f
+            while j < n and not (a[j] > b[j] or a[j] < b[j]):
+                j += 1
+            if f < j < n:
+                out = out if out is not None else [0] * n
+                out[j] = 1
         return out
 
     def unk(node: Any):

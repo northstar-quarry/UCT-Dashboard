@@ -635,7 +635,8 @@ describe('the manifest', () => {
     // e95 unit 2b (2026-11-22) 97 -> 98: `refusedArm`, the leaf a knob arm the translator refused stands as.
     // E1 (2026-12-02) 98 -> 101: `cummax`, `cummin`, `cumSince`, the window-free running extremes and anchored total.
     // (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 101 -> 103.
-    expect(Object.keys(TABLE.functions)).toHaveLength(103)
+    // (2026-12-12) `crossAny`, Pine's `ta.cross`: 103 -> 104.
+    expect(Object.keys(TABLE.functions)).toHaveLength(104)
     // ⭐ THE FOURTH SECTION (Phase E Task 1). Counted SEPARATELY from the three
     // above, not folded into one total: 48 is the BAR vocabulary a corpus case
     // can exercise against 579 bars, and 54 is the per-symbol vocabulary that
@@ -773,7 +774,8 @@ describe('the manifest', () => {
     // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
     // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`, the clock's thirty-fifth leaf.
     // (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 156 -> 158.
-    expect(bar.size).toBe(158)
+    // (2026-12-12) `crossAny`, Pine's `ta.cross`: 158 -> 159.
+    expect(bar.size).toBe(159)
     const declared = new Set([...bar, ...Object.keys(TABLE.scalars)])
     // ⭐ 276 -> 287 (2026-11-06, UCT RS Phase 2a units 2a-01 and 2a-07): the bar half
     // is untouched at 138; the scalar half went 138 -> 139 (`base_pivot_px`) -> 149
@@ -787,7 +789,7 @@ describe('the manifest', () => {
     // E1 (2026-12-02) 301 -> 304: the bar half 152 -> 155; 155 + 149 = 304.
     // RULING-ISNEW-CLOSED (2026-12-11) 304 -> 305: the bar half 155 -> 156 (`isnew`); 156 + 149 = 305.
     // (2026-12-12) `cummaxSince`, `cumminSince`: 305 -> 307.
-    expect(declared.size).toBe(307)
+    expect(declared.size).toBe(308)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     // ⚠️ `tableVersion` WENT 1 -> 2 ON 2026-08-26, AND THE CRITERION IN THIS

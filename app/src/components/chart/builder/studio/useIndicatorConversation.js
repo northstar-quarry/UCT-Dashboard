@@ -31,7 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
-import { companionBesideBench, currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
+import { companionBesideBench, currentScriptOf, scriptOfEntry, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
 import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
@@ -178,20 +178,20 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   // ⭐⭐ (2026-12-10) `picture`: a picture of a chart for THIS turn (`picturePick.readPicture`), read by the door in the
   // same call as the words, so the dock reaches every lane a picture does (the formula lane and both script lanes)
-  const send = useCallback(async (text, { picture = null } = {}) => {
+  const send = useCallback(async (text, { picture = null, asNew = false } = {}) => {
     const words = String(text || '').trim()
     if (!words || busy) return false
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
-    const snippets = transcriptSnippets(transcriptRef.current)
+    const snippets = asNew ? [] : transcriptSnippets(transcriptRef.current)
     // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`)
     // ⭐ (2026-12-06, diag fc76b4b class V) ...or a COMPANION split off beside the bench, whatever the bench holds
     const working = currentScriptOf(transcriptRef.current)
-    const script = !before.working || (working && working.companion) ? working : null
+    const script = asNew ? null : !before.working || (working && working.companion) ? working : null
     const prior = transcriptRef.current
     say({ role: 'member', text: words, ...(picture ? { picture: picture.name || 'picture' } : {}) })
     // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser
-    const local = picture ? null : localTurn(before, words, { sym, tf, gateCtx, transcript: prior })
+    const local = picture || asNew ? null : localTurn(before, words, { sym, tf, gateCtx, transcript: prior })
     if (local) return take(local)
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     abortRef.current = ctl
@@ -201,6 +201,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
         // ⭐ a new indicator keeps the assistant's name only where the derived one is unreadable
         { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
           ...(script ? { script } : {}),
+          ...(asNew ? { asNew: true } : {}),
           ...(picture ? { image: picture } : {}),
           // ⭐ a script answer is run on THIS chart before the dock says it runs (`runsHere.js`)
           ...(typeof chartOf === 'function' ? { chartOf } : {}) }))
@@ -405,6 +406,23 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     setChangeSeq((n) => n + 1)
     return true
   }, [busy, saving, goBackTo, say])
+  /** ⭐⭐ (2026-12-12) "MAKE THIS A SEPARATE INDICATOR INSTEAD": the door took the member's words as a change of their script, and
+   *  they could have meant a new one (`entry.couldBeNew`). The script from before the change is the working one again, and the
+   *  same words go back with nothing carried: what comes is a companion, drawn and added beside it. The old script is put back
+   *  FIRST, so nothing is lost whatever the answer is. */
+  const makeSeparate = useCallback(async (index) => {
+    const list = transcriptRef.current
+    const entry = list[index]
+    if (busy || saving || !entry || entry.couldBeNew !== true) return false
+    const asked = [...list.slice(0, index)].reverse().find((e) => e && e.role === 'member' && !e.flip)
+    let was = index - 1
+    while (was >= 0 && !(scriptOfEntry(list[was]) && !scriptOfEntry(list[was]).companion)) was -= 1
+    const act = was < 0 ? null : turnStepAction(list, was, stateRef.current)
+    if (!asked || !act || act.kind !== 'script') return false
+    say(act.entry)
+    setChangeSeq((n) => n + 1)
+    return send(asked.text, { asNew: true })
+  }, [busy, saving, say, send])
   /** The earlier steps, oldest first (`historySteps`). */
   const steps = useMemo(() => historySteps(state, gateCtx), [state, gateCtx])
 
@@ -472,7 +490,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
-    previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
+    previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, makeSeparate, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),

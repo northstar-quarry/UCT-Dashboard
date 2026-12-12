@@ -95,7 +95,7 @@
 // naming rule is shared and the other is deliberately spelled twice.
 import { nameAtNumbers, withNumbers } from './numberSettings.js'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
-import { untruncatedLabel } from './labelText'
+import { shownIndicatorName, untruncatedLabel } from './labelText'
 import { semanticName, namesItselfSemantically } from './semanticName'
 import { formatFundamentalValue, fundamentalFormatOfInstance } from './fundamentalFormat'
 import { tfLabel } from '../timeframes'
@@ -310,7 +310,7 @@ function chipLabel(def, plot, inputs, displayName) {
   // ⭐ SLICE 2 — a user definition's `shortName` is the builder's 12-character
   // chip CUT of its name; the strip shows the whole name (CSS ellipsis + the full
   // name in the chip's title do any truncating, visually). Natives are untouched.
-  const name = nameAtNumbers(untruncatedLabel(def, (def.meta && def.meta.shortName) || def.id), inputs)
+  const name = nameAtNumbers(shownIndicatorName(def, untruncatedLabel(def, (def.meta && def.meta.shortName) || def.id)), inputs)
   const params = (def.meta && def.meta.legendParams) || []
   if (!params.length) return name
   const declared = new Map((def.inputs || []).map(i => [i.key, i.default]))
@@ -640,7 +640,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     const resolved = resolvePlotColor(plot, inputs, def, chipThemeOf(opts))
     const decimals = Number.isInteger(plot.legend.decimals) ? plot.legend.decimals : DEFAULT_DECIMALS
     // ⭐ THE DECLARATION TRAVELS WITH THE CHIP — see `chipValueText`.
-    const compact = plot.legend.compact === true
+    const compact = plot.legend.compact === true || e.millions === true
     const percent = plot.legend.percent === true
     // ⭐ F3 — and so does `showValue: false` (`valueHidden`): the chip keeps its
     // `value` (the line-end tag and the info-value reader still read the number),
@@ -1013,6 +1013,7 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   const entries = (Array.isArray(bindings) ? bindings : [])
     .filter(b => b && b.series)
     .map(b => ({ defId: b.defId, plotKey: b.plotKey, series: b.series, lastValue: b.lastValue, instanceId: b.instanceId,
+      ...(b.millions === true ? { millions: true } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
       ...(typeof b.frame === 'string' && b.frame ? { frame: b.frame } : {}),
       ...(typeof b.observationAt === 'function' ? { observationAt: b.observationAt } : {}) }))
@@ -1029,6 +1030,9 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   const displayFor = (_defId, instanceId) => legendName(byId.get(instanceId))
   return chipsFrom(entries, seriesData, registry, inputsFor, displayFor, instances, opts)
 }
+
+/** The chip of an indicator that only draws carries no plot's key. */
+export const NAME_ONLY_KEY = 'name-only'
 
 /**
  * The chips the LEGEND renders — one per *(live instance, chip-declaring plot)*.
@@ -1097,12 +1101,30 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     // SuperTrend says nothing). At least one chip per instance always survives,
     // so a hidden instance still has its chip to be shown from.
     const start = out.length
-    pushInstanceChips(inst)
+    if (!pushNameOnly(inst)) pushInstanceChips(inst)
     const mine = out.splice(start)
     const kept = mine.filter((c) => !(c.sparse === true && c.value == null))
     out.push(...(kept.length ? kept : mine.slice(0, 1)).map((c) => { const o = { ...c }; delete o.sparse; return o }))
   }
-  return withInstanceSuffixes(out)
+  return withNamesakesApart(withInstanceSuffixes(out), get, instances)
+
+  /** ⭐ (2026-12-12) A MEMBER'S INDICATOR IS LISTED WHATEVER IT DRAWS. A chip comes from a plotted value, so one that draws
+   *  lines, boxes, a table, a background or bar colours and plots nothing had no row: nothing to recognise it by, and no way
+   *  to hide, open or remove it. ⚰️ Beside a Pine copy of the same name, the legend listed only the copy, so a member told to
+   *  remove one would have removed the wrong one. It gets its name and no value. ⚰️ A Pine script of drawings had a chip from
+   *  its placeholder plot, hidden by design, so it read as switched off. ⛔ Only where no plot the member can see says
+   *  anything about a legend (a declared `hide` is an answer).
+   *  @returns {boolean} named, so its plots' chips are not asked */
+  function pushNameOnly(inst) {
+    if (!inst || typeof inst.instanceId !== 'string' || inst.deleted === true || typeof inst.hiddenBy === 'string') return false
+    const def = get(inst.defId)
+    const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
+    if (!def || !String(def.id).startsWith('u_') || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false
+    const label = chipLabel(def, { key: NAME_ONLY_KEY }, inputs, legendName(inst))
+    out.push({ defId: def.id, plotKey: NAME_ONLY_KEY, instanceId: inst.instanceId, label, text: label, value: null,
+      decimals: DEFAULT_DECIMALS, compact: false, hidden: inst.hidden === true, ...(inst.hidden === true ? {} : { computed: true }) })
+    return true
+  }
 
   function pushInstanceChips(inst) {
     if (!inst || typeof inst !== 'object' || typeof inst.instanceId !== 'string') return
@@ -1210,6 +1232,44 @@ function withInstanceSuffixes(chips) {
     if (c.text === c.label) c.text = label
     c.label = label
     c.suffix = suffix
+  }
+  return chips
+}
+
+/** What a member's indicator is written in, as the product says it. */
+const writtenIn = (def) => (def.compute && def.compute.kind === 'script' ? 'JavaScript'
+  : (def.meta && def.meta.recurrenceOrigin === 'pine') || (def.compute && def.compute.kind === 'runtime') ? 'Pine' : 'formula')
+
+/**
+ * ⭐ (2026-12-12) TWO OF A MEMBER'S INDICATORS WITH ONE NAME ARE TOLD APART. `disambiguateSiblings` numbers two copies of ONE
+ * definition; a Pine version made beside the JavaScript one is another definition with the same name, and their rows read
+ * alike over two different remove buttons. What they are written in says which is which; where that is the same, a number
+ * does. Copies of ONE definition still here (one of them hidden, or drawing only) are worded as `disambiguateSiblings` words
+ * them: by the setting that differs, else a number, so a name does not change when a copy is hidden. The suffix is kept on the chip, so a pane's longer name takes it too.
+ */
+function withNamesakesApart(chips, get, instances) {
+  const groups = new Map()
+  for (const c of chips) {
+    if (!String(c.defId).startsWith('u_') || (typeof c.suffix === 'string' && c.suffix)) continue
+    if (!groups.has(c.label)) groups.set(c.label, new Map())
+    const byInstance = groups.get(c.label)
+    byInstance.set(c.instanceId, [...(byInstance.get(c.instanceId) || []), c])
+  }
+  for (const byInstance of groups.values()) {
+    if (byInstance.size < 2) continue
+    const rows = [...byInstance.values()]
+    const words = rows.map(([c]) => writtenIn(get(c.defId) || {}))
+    const apart = new Set(words).size === rows.length
+    const one = new Set(rows.map(([c]) => c.defId)).size === 1 ? get(rows[0][0].defId) : null
+    const copies = one ? siblingSuffixes(rows.map(([c]) => resolvedInputsOf(one, ((instances || []).find((i) => i && i.instanceId === c.instanceId) || {}).inputs))) : null
+    rows.forEach((mine, n) => {
+      const suffix = copies ? copies[n] : apart ? ` (${words[n]})` : ` #${n + 1}`
+      for (const c of mine) {
+        c.text = typeof c.text === 'string' && c.text.startsWith(c.label) ? `${c.label}${suffix}${c.text.slice(c.label.length)}` : c.text
+        c.label = `${c.label}${suffix}`
+        c.suffix = suffix
+      }
+    })
   }
   return chips
 }

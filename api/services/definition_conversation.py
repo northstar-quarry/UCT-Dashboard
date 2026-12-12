@@ -4134,7 +4134,7 @@ _EVERY_BAR_ASK = re.compile(r"\bevery\s+bar\b|\beach\s+bar\b|\ball\s+bars\b|\bwh
                             r"\bthe\s+whole\s+time\b|\bbars?\s+where\b", re.I)
 _SIGNAL_LABEL = re.compile(r"\b(?:buy|sell|long|short|entry|exit|signal)s?\b", re.I)
 _BOOL_OPS = frozenset({">", "<", ">=", "<=", "==", "!=", "&&", "||", "!"})
-_TRANSITION_CALLS = frozenset({"crossOver", "crossUnder", "barssince", "rising", "falling", "change", "valuewhen"})
+_TRANSITION_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "barssince", "rising", "falling", "change", "valuewhen"})
 
 
 def _marks_a_transition(tree: Any) -> bool:
@@ -4964,7 +4964,7 @@ def _marks_a_first(tree: Any) -> bool:
     arm on the bar before that says something else (`close > sma && close[1] > 0`) marks no first."""
     for node in _walk(tree):
         args = node.get("args") or []
-        if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder"):
+        if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder", "crossAny"):
             return True
         if node.get("type") == "op" and node.get("name") == "&&" and len(args) == 2 \
                 and any(_first_beside(before, now, args[1 - i]) for i in (0, 1)
@@ -5512,7 +5512,7 @@ _EVENT_COLOUR = re.compile(
 _EVENT_LABEL = re.compile(
     r"\b(?:turn(?:s|ed|ing)?|cross(?:es|ed|ing|overs?|unders?)?|flip(?:s|ped|ping)?|start(?:s|ed|ing)?|"
     r"begin(?:s|ning)?|began)\b", re.I)
-_CROSS_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "rising", "falling"})
+_CROSS_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "crossover", "crossunder", "rising", "falling"})
 #: Reads the probe cannot make on plain bars (another timeframe, another symbol): such a tree is not held (M1).
 _PROBE_UNREAD = frozenset({"tf", "tf_live", "tf_merge", "ltf", "sym"})
 
@@ -5655,7 +5655,7 @@ def _is_flip(tree: Any, settings: Any = ()) -> bool:
 
 
 #: ⭐⭐ (re-review of 2026-12-02, U1) the calls that are a crossing on their own bar
-_CROSSING_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "cross"})
+_CROSSING_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "crossover", "crossunder", "cross"})
 
 
 def _is_level_state(node: Any) -> bool:
@@ -18160,7 +18160,7 @@ def alert_cannot_arm(result: Mapping[str, Any], working: Any = None) -> bool:
         try:
             ask()
         except aus.AdmissionRefused as exc:
-            return aus.UNSUPPLIED_DAILY_READ in str(exc)
+            return getattr(aus, "UNSUPPLIED_DAILY_READ", "daily-read:unsupplied") in str(exc)
         except Exception:                          # noqa: BLE001 -- a question about an offer never breaks a turn
             return False
         return False
@@ -18488,7 +18488,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
             # yet said), never with a repair nobody compared
             kept_build.hold_again(with_parts_left(result, parts, missing, {}), lane)
             kept_build.judge()
-            again = redo(pp.repair_note(missing, findings),
+            again = redo(pp.repair_note(missing, findings, words),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
             again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
@@ -18523,7 +18523,10 @@ def with_parts_left(result: Mapping[str, Any], parts: Any, missing: List[Dict[st
                     trace: Dict[str, Any]) -> Any:
     """A picture's build with the parts it does not draw yet said in one plain line and offered as one next step."""
     from api.services import picture_parts as pp
-    left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
+    script = result.get("script")
+    source = (script.get("source") if result.get("turn") == "js" else script.get("pine")) if isinstance(script, Mapping) else ""
+    later = [p for p in pp.left_for_later(parts) if not pp.already_drawn(p, parts, source)]
+    left = later + [p for p in missing if p not in later]
     if not left:
         return result
     line = pp.not_drawn_line(left)
@@ -19142,7 +19145,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if boxed_out and asks_for_pine(words):             # the lane the member named, never JavaScript in its place
         trace["handed_off"] = True
         in_pine = script(keep=keep)
-        return in_pine if in_pine.get("ok") or said_why(in_pine) else result
+        return in_pine if in_pine.get("ok") or said_why(in_pine) else script_refused(in_pine) or result
     if not boxed_out and not another_call_fits():      # (the box left a script call's room: `BOXED_SCRIPT_MIN_S`)
         # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the formula call left too little of the turn
         # for a script lane's call as long as it. Answered now, honestly, with no further call.
@@ -19179,7 +19182,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return result if lane_limit and result.get("disposition") == "change" else written
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
-        return written if js_said_why(written) and not lane_limit else no_room_for_script(result)
+        built = result.get("ok") and result.get("disposition") == "change"
+        return (written if js_said_why(written) and not lane_limit
+                else (None if built else script_refused(written)) or no_room_for_script(result))
     scripted = script(keep=keep)
     if scripted.get("ok"):
         return scripted
@@ -19202,7 +19207,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # for another reason (no answer, a shape refused, the repair rounds spent) says nothing about the request.
     if said_why(scripted) and not built_stand_in:
         return scripted
-    return result
+    if result.get("ok") and result.get("disposition") == "change":
+        return result
+    return (None if out_of_time(scripted) else script_refused(written, scripted)) or result
 
 
 #: ⭐⭐ (2026-12-01, capability sweep S259-S264) A REQUEST ABOUT THE MEMBER'S OWN TRADES: one of their journal series by
@@ -20253,6 +20260,25 @@ NO_ROOM_FOR_SCRIPT_REPLY = ("This needs a script, and there was not enough time 
                             "nothing changed. Ask again and it is written as a script first.")
 
 
+#: ⭐⭐ (2026-12-12) said when a script WAS written and the door's own checks turned it down, whatever the formula call did
+#: before it. The member was told "I ran out of time" or "not enough time left to write one" with 22-45 s left.
+SCRIPT_REFUSED_REPLY = ("I wrote a script for this, but it did not pass my checks, so nothing changed. "
+                        "Ask again: a second try can get it right.")
+
+
+def script_refused(*written: Any) -> Optional[Dict[str, Any]]:
+    """The refusal of the last of these script answers that the door's own checks turned down, under ITS gate, with its own
+    first-person reason when it has one, else `SCRIPT_REFUSED_REPLY`; None when none was (a timeout, a decline, a cap)."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    checks = {sc.SHAPE_GATE, sc.ROUNDS_GATE, sjs.SHAPE_GATE, sjs.ROUNDS_GATE, sjs.NAMED_READ_GATE}
+    for out in reversed(written):
+        if isinstance(out, Mapping) and not out.get("ok") and out.get("gate") in checks:
+            own = out.get("reason")
+            return {**out, "reason": own if isinstance(own, str) and own.startswith(("I ", "My ")) else SCRIPT_REFUSED_REPLY}
+    return None
+
+
 def no_room_for_script(result: Mapping[str, Any]) -> Dict[str, Any]:
     """The formula lane's answer when no script call fits the turn: a build it made stands; otherwise the member is told
     plainly that nothing changed and that asking again writes the script (`NO_ROOM_FOR_SCRIPT_REPLY`). A NEW result."""
@@ -20349,11 +20375,36 @@ _BACKTEST_CLAIM = re.compile(
     r"|\bonly builds indicators\b", re.I)
 
 
+#: ⭐ (2026-12-12) the member asks for a strategy TO BE BUILT: "write a strategy", "make it a strategy", "convert this into a
+#: strategy", "Strategy: go long when ..." (the words between the verb and `strategy` are never the indicator or the member's own)
+_BUILD_STRATEGY = re.compile(
+    r"\b(?:write|build|make|create|code|turn\s+(?:\w+\s+){0,2}?into|convert\s+(?:\w+\s+){0,2}?(?:in)?to|as|into)\s+(?:me\s+|it\s+)?"
+    r"(?:an?\s+|the\s+)?(?:(?!indicators?\b|for\b|my\b|our\b|of\b|with\b|on\b)[a-z0-9-]+\s+){0,2}?strateg(?:y|ies)\b"
+    r"|^\s*strateg(?:y|ies)\s*:", re.I)
+#: "my swing strategy", "our breakout strategy": the member's own way of trading, described, not a strategy asked for
+_OWN_STRATEGY = re.compile(r"\b(?:my|our|his|her|their)\s+(?:[\w-]+\s+){0,3}?strateg(?:y|ies)\b", re.I)
+#: the member names what is to be built as an indicator (a study, an overlay, a dashboard)
+_INDICATOR_ASK = re.compile(r"\b(?:indicators?|study|overlay|dashboard)\b", re.I)
+
+
 def asks_for_strategy(message: Any) -> bool:
-    """A request for a backtest, or for a strategy with trade rules ("buy when ...", "go long ...", "exit on ...")."""
+    """A request for a backtest, or for a strategy with trade rules ("buy when ...", "go long ...", "exit on ...").
+    ⛔⛔ (2026-12-12, the 100-idea round) NOT AN ASK THAT ONLY MENTIONS A STRATEGY. "Mark the entries of my breakout
+    strategy", "an indicator that shows where my strategy would buy": written as `strategy(...)`, and the chart's broker
+    refused the build (`runtime:strategy-unpinned`, B-ROUND-MARK) where an indicator would have drawn. A strategy is
+    picked for a backtest, or for a strategy the member asks to be BUILT; a strategy that is only the member's own, or an
+    ask that names an indicator, is an indicator."""
     if not isinstance(message, str):
         return False
-    return bool(_BACKTEST_WORDS.search(message) or (_STRATEGY_WORD.search(message) and _TRADE_WORDS.search(message)))
+    if _BACKTEST_WORDS.search(message):
+        return True
+    if not (_STRATEGY_WORD.search(message) and _TRADE_WORDS.search(message)):
+        return False
+    if _BUILD_STRATEGY.search(message):
+        return True
+    if len(_OWN_STRATEGY.findall(message)) >= len(_STRATEGY_WORD.findall(message)):
+        return False                                                   # every "strategy" in it is the member's own
+    return not _INDICATOR_ASK.search(message)
 
 
 def _without_backtest_claims(reply: Any) -> str:

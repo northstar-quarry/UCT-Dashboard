@@ -70,10 +70,10 @@
   },
   {
    "id": "R6",
-   "mutant": "a limit entry beyond the market at an off-grid open is rounded too",
+   "mutant": "a limit entry beyond the market at an off-grid open is filled without asking its own rule",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "if (m.immediate && m.type !== 'stop') unwitnessed(",
-   "to": "if (false) unwitnessed(",
+   "from": "{ if (m.type === 'limit') limitEntry(); else unwitnessed(",
+   "to": "{ if (m.type === 'limit') {} else unwitnessed(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9ValueReadbacks.test.js"
   },
   {

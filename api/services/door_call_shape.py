@@ -24,7 +24,10 @@ validates every input). A schema `strict_schema` accepts is sent strict, with th
 first and may end there. Both script tools list their program (`source`, `pine`) as optional, because an answer in words
 has none: live, two JavaScript answers of 744 and 405 tokens came back, too short to hold a program, our check refused both,
 and the member read "I ran out of time" with 44 s left. The same ask, not strict, wrote its program first time. The local
-rig never sends strict, so it cannot show this: what it measured is the tool as written, and that is what is sent.
+rig never sends strict, so it cannot show this. ⛔⛔ But what the rig measured was the SHAPED schema (constraint keywords
+out, objects closed), not the tool as written: sending the tool as written cost 6 of 100 fresh ideas (blind bisect,
+2026-12-12). So a tool that is not strict only because of an optional field still sends the shaped schema (`model_schema`),
+just without `strict`: the model reads the same words, and nothing lets it end before the program.
 
 THINKING THROUGH A REPAIR (thinking > tool use): "pass every thinking block back to the API complete and unmodified,
 alongside the tool_use block it accompanied", and a change to an earlier message fails the prefix check. Every lane
@@ -120,6 +123,8 @@ def is_auto() -> bool:
 _UNSUPPORTED = frozenset({"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength",
                           "maxLength", "maxItems", "uniqueItems", "minProperties", "maxProperties", "patternProperties"})
 MAX_UNIONS = 16
+#: a tool with more optional fields than this was sent as written before #5055 (strict's own limit then): `model_schema` keeps that
+MAX_OPTIONAL = 24
 
 
 class _NotStrict(ValueError):
@@ -131,6 +136,24 @@ def strict_schema(schema: Any) -> Optional[dict]:
     may write (recursion, `oneOf`/`not`, an open map, `minItems` > 1, too many union parameters) or letting it leave one of
     its fields out (ANY optional field, at any depth: see the module's note).
     Pure; never raises."""
+    hit = _shaped(schema)
+    return hit[0] if hit is not None and not hit[1] else None
+
+
+def model_schema(schema: Any) -> Any:
+    """⛔⛔ (2026-12-12, the blind bisect of #5055) THE SCHEMA THE MODEL READS, strict or not: the constraint keywords strict
+    cannot take are left out and every object is closed, exactly as every door tool was written to the model from #4969 to
+    #5055. #5055 sent a tool with an optional field AS WRITTEN (its `maxLength`s, `maxItems`, `minLength`s back in front of
+    the model) and six of 100 fresh ideas went from pass to fail on that alone: the rig had never sent strict, so the words
+    it measured were these. A tool that cannot be made strict for any other reason (recursion, an open map) is sent as
+    written, as it always was. Pure; never raises."""
+    hit = _shaped(schema)
+    return hit[0] if hit is not None and hit[1] <= MAX_OPTIONAL else schema
+
+
+def _shaped(schema: Any) -> Optional[tuple]:
+    """(the schema with strict's unsupported keywords removed and every object closed, its optional field count), or None
+    when it cannot be shaped so without changing what the model may write. Pure; never raises."""
     try:
         if not isinstance(schema, dict):
             return None
@@ -185,9 +208,9 @@ def strict_schema(schema: Any) -> Optional[dict]:
         for key in ("$defs", "definitions"):
             if key in schema:
                 out[key] = {n: walk(d, frozenset({n})) for n, d in schema[key].items()}
-        if count["optional"] or count["unions"] > MAX_UNIONS:
+        if count["unions"] > MAX_UNIONS:
             return None
-        return out
+        return out, count["optional"]
     except (_NotStrict, RecursionError):
         return None
     except Exception:                                   # noqa: BLE001
@@ -202,10 +225,12 @@ def _strict_tool(tool: dict) -> dict:
     key = id(schema)
     hit = _STRICT_CACHE.get(key)
     if hit is None or hit[0] is not schema:
-        hit = (schema, strict_schema(schema))
+        hit = (schema, strict_schema(schema), model_schema(schema))
         _STRICT_CACHE[key] = hit
     if hit[1] is None:
-        return dict(tool)
+        # not strict (a field the model may leave out, or a schema strict cannot take): the model still reads the words it
+        # read before #5055 (`model_schema`); the door's own checks enforce the constraints left out, as they always did
+        return dict(tool) if hit[2] is schema else dict(tool, input_schema=hit[2])
     STATS["strict"] += 1
     return dict(tool, input_schema=hit[1], strict=True)
 

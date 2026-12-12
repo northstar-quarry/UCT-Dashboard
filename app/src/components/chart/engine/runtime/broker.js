@@ -353,6 +353,7 @@ export function makeBroker(cfg, data) {
   /** unfilled market exits from `strategy.close` / `close_all`: `{ kind, id, spec }` (`spec` the
    *  partial size, [B-CLOSE-QTY]) */
   let closes = []
+  let placed = 0                        // the order the script placed its market orders in ([B-CLOSE-ENTER])
   /** exit commands: `{ id, fromEntry, tp, sl, trail, qtySpec, all, trades:Set, orders:Set, maybe:Set,
    *  res:Map(trade -> reserved units), trailState:Map(trade -> { best }), done:Set }` */
   let exits = []
@@ -410,10 +411,17 @@ export function makeBroker(cfg, data) {
       throw new BrokerRefusal(`${what} fills on a bar's open of ${px}, off the tick grid of ${mintick}, and TradingView's `
         + 'rounding there is witnessed only for a market order and for a stop order the open reached', 'Q-S1l')
     }
-    for (const m of markets) if (m.immediate && m.type !== 'stop') unwitnessed(`the ${m.type} entry \`${m.id}\``)
+    // ⭐⭐ [B-ROUND-LIMIT] (2026-12-12) a TAKE-PROFIT the open reached takes the same rounding. Witnessed by
+    // s1q-b-immediate-rddt-1d-2026-12-10: take-profits at opens of 114.725, 141.875, 155.775 and 244.804 fill at 114.73,
+    // 141.88, 155.78 and 244.80
+    const limit = () => rule('B-ROUND-LIMIT')
+    const limitEntry = () => rule('B-LIMIT-ENTRY')
+    for (const m of markets) if (m.immediate && m.type !== 'stop') { if (m.type === 'limit') limitEntry(); else unwitnessed(`the ${m.type} entry \`${m.id}\``) }
     for (const g of gaps) {
       if (g.kind === 'entry' && g.o.type === 'stop') continue
       if (g.kind === 'exit' && g.leg === 'sl') continue
+      if (g.kind === 'entry' && g.o.type === 'limit') { limitEntry(); continue }
+      if (g.kind === 'exit' && g.leg === 'tp') { limit(); continue }
       unwitnessed(g.kind === 'entry' ? `the ${g.o.type} entry \`${g.o.id}\``
         : g.kind === 'exit' ? `the ${g.leg === 'tp' ? 'take-profit' : 'trailing stop'} of exit \`${g.x.id}\``
           : g.kind === 'trigger' ? `the stop-limit \`${g.o.id}\`'s trigger` : `the trailing activation of exit \`${g.x.id}\``)
@@ -502,13 +510,10 @@ export function makeBroker(cfg, data) {
   /** ⛔ a STOP or LIMIT fill under a slippage: refused by name (see `slipped`) */
   const noPriceOrderSlippage = (what, kind) => {
     if (!slipTicks) return
-    if (kind === 'stop') {
-      throw new BrokerRefusal(`${what} fills under a slippage of ${slipTicks} ticks, and the W9-K4 capture fills market `
-        + 'orders only (a stop order\'s slippage is not witnessed)', 'W9-K4')
-    }
-    throw new BrokerRefusal(`${what} (a limit order) fills under a slippage of ${slipTicks} ticks, and the texts disagree: `
-      + 'the v6 reference adds slippage to "market/stop orders"; the User Manual says "the strategy applies constant '
-      + 'slippage to _all_ order fills"', 'W9-K4')
+    // ⭐⭐ [B-SLIP-PRICE] (2026-12-12) a STOP order slips as a market order does, from its level or from the open that gapped past
+    // it; a LIMIT order does not slip (opt-slippage-price-orders, 3 ticks: an open of 115.03 fills a stop entry at 115.06,
+    // 211.06 a stop exit at 211.03; every limit fills at its level or the open)
+    rule('B-SLIP-PRICE')
   }
 
   // ─── fills ────────────────────────────────────────────────────────────────
@@ -867,6 +872,7 @@ export function makeBroker(cfg, data) {
     if (!slipTicks) return price
     if (o.type === 'market') return slipped(price, o.dir)
     noPriceOrderSlippage(`the ${o.type} entry \`${o.id}\``, o.type)
+    if (o.type === 'stop') return slipped(price, o.dir)
     return price
   }
   const fillEntry = (o, price0, bar, exact) => {
@@ -1129,7 +1135,20 @@ export function makeBroker(cfg, data) {
   }
   /** Every live price order right now, each `{ kind, level, up, x?, t?, o? }`:
    *  `up` true when it triggers on a RISE to `level`. */
+  /** ⭐⭐ [B-LEVEL-TICK] (2026-12-12) a level a float leaves a hair off a tick IS that tick: an average price of 0.10 x 1.10 is
+   *  0.11000000000000001, and TradingView fills it at 0.11 on a bar whose high is 0.11 (s2-exit-from-avg-aapl-1d-2026-12-12). */
+  const snapLevel = (lo) => {
+    if (!finite(lo.level) || !(mintick > 0) || !onTick(lo.level)) return lo
+    const at = roundToTick(lo.level)
+    if (at !== lo.level) { rule('B-LEVEL-TICK'); lo.level = at }
+    return lo
+  }
   const liveOrders = () => {
+    const out = ordersAsPlaced()
+    for (const lo of out) snapLevel(lo)
+    return out
+  }
+  const ordersAsPlaced = () => {
     const out = []
     for (const o of entries) {
       if (o.type === 'market' || o.immediate) continue
@@ -1183,16 +1202,18 @@ export function makeBroker(cfg, data) {
     if (onTick(level)) return { px: level, exact: true }
     const shortExit = lo.kind === 'exit' && lo.t.dir < 0 && (lo.leg === 'sl' || lo.leg === 'tp')
     const longTrail = lo.kind === 'exit' && lo.t.dir > 0 && lo.leg === 'trail'
-    if (!shortExit && !longTrail) return { px: level, exact: false }
+    const longExit = lo.kind === 'exit' && lo.t.dir > 0 && (lo.leg === 'sl' || lo.leg === 'tp')
+    const entry = lo.kind === 'entry'
+    if (!shortExit && !longTrail && !longExit && !entry) return { px: level, exact: false }
     const dec = tickDecimals(mintick)
     const k = level / mintick
     const px = Number(((lo.up ? Math.ceil(k - 1e-6) : Math.floor(k + 1e-6)) * mintick).toFixed(dec))
     if (lo.up ? px > segEnd : px < segEnd) {
-      throw new BrokerRefusal(`the ${lo.leg === 'tp' ? 'take-profit' : 'stop-loss'} of exit \`${lo.x.id}\` has its level `
+      throw new BrokerRefusal(`${entry ? `the entry \`${lo.o.id}\`` : `the ${lo.leg === 'tp' ? 'take-profit' : 'stop-loss'} of exit \`${lo.x.id}\``} has its level `
         + `${level} off the tick grid of ${mintick}, and the tick it would fill at, ${px}, is past the bar's `
         + `${lo.up ? 'high' : 'low'} ${segEnd}: what TradingView fills then is not witnessed`, 'Q-S1l')
     }
-    rule(longTrail ? 'B-ROUND-TRAIL' : 'B-ROUND-LEVEL')
+    rule(longTrail ? 'B-ROUND-TRAIL' : longExit ? 'B-ROUND-LONG' : entry ? (lo.o.type === 'limit' ? 'B-LIMIT-ENTRY' : 'B-ROUND-ENTRY') : 'B-ROUND-LEVEL')
     return { px, exact: true }
   }
   const fire = (lo, price, bar, exact) => {
@@ -1222,7 +1243,7 @@ export function makeBroker(cfg, data) {
     rule('B-EXIT-BIND')
     orderFees = 0
     // W9-T5: under a slippage a stop-loss (a stop order) and a take-profit (a limit order) refuse by name, W9-K4
-    if (lo.leg === 'sl') noPriceOrderSlippage(`the stop-loss of exit \`${lo.x.id}\``, 'stop')
+    if (lo.leg === 'sl') { noPriceOrderSlippage(`the stop-loss of exit \`${lo.x.id}\``, 'stop'); price = slipped(price, -lo.t.dir) }
     else if (lo.leg === 'tp') noPriceOrderSlippage(`the take-profit of exit \`${lo.x.id}\``, 'limit')
     const keep = fillRule
     if (lo.leg === 'trail') fillRule = 'B-TRAIL'
@@ -1250,8 +1271,14 @@ export function makeBroker(cfg, data) {
     return null
   }
   /** After a fill at `p`, exits that just became live must not already be reached. */
-  const checkActivation = (p, fresh) => {
+  const checkActivation = (p, fresh, bar, mode) => {
     if (!fresh) return
+    // ⭐⭐ [B-PAST-AT-ENTRY] (2026-12-12) an exit placed with its entry whose level the entry's own opening tick is already past fills
+    // at once, at that open (s2-exit-with-entry-aapl-1d-2026-12-12: 20 trades in and out at one open, longs and shorts, stops and targets)
+    if (mode === 'open') {
+      const past = liveOrders().filter((lo) => lo.kind === 'exit' && lo.t === fresh && reachedAt(lo, p))
+      if (past.length === 1) { rule('B-PAST-AT-ENTRY'); fillRule = 'B-PAST-AT-ENTRY'; fire(past[0], p, bar, true); return }
+    }
     for (const lo of liveOrders()) {
       if (lo.kind === 'exit' && lo.t === fresh && reachedAt(lo, p)) {
         throw new BrokerRefusal(`exit \`${lo.x.id}\` became active at a price already past its level, and where `
@@ -1266,7 +1293,7 @@ export function makeBroker(cfg, data) {
    *  - `vertex`: the next path vertex, for a market order an extra execution placed ([B-FILLS]).
    *  More than one order on one tick (other than one exit command's legs) is refused (Q-S1d).
    *  Returns `{ filled, fresh }`: whether any order filled, and the trade an entry opened. */
-  const tickFill = (px, bar, mode) => {
+  const tickFill = (px, bar, mode, rawOpen = px) => {
     const atClose = mode === 'poc'
     costTick = mode
     // [B-POC-PRICE] HYPOTHESIS, the R6 reading (W9-P1 / W9-P1b grade it): "an additional attempt to
@@ -1274,6 +1301,23 @@ export function makeBroker(cfg, data) {
     // whichever execution placed it. An order placed before the close execution (an older one, or one an
     // extra execution placed) that the close meets has already met its level on the path, which ends at
     // the close, so only the close execution's orders can fill here (railed: w9T6FillTiming, X4).
+    // ⭐⭐ [B-IMMEDIATE-MISS] (2026-12-12) an order placed beyond the market whose next open has moved back past its price does not fill
+    // there: it waits at its level as any other (s2-breakout-stop-aapl-1d-2026-12-12, trade 121: a buy stop at 0.32 placed at a close
+    // of 0.32, the next open 0.31, filled at 0.32 on the way up; s1q-b-immediate-rddt-1d-2026-12-10 for limits)
+    if (mode === 'open') {
+      for (const e of entries) {
+        if (!e.immediate || e.type === 'market') continue
+        const ok = e.type === 'limit' ? (e.dir > 0 ? px <= e.level : px >= e.level) : (e.dir > 0 ? px >= e.level : px <= e.level)
+        if (ok) continue
+        // ⛔ ONE EXCEPTION: an order the chart's FIRST bar placed fills at the second bar's open all the same (the same capture's trade 0:
+        // a buy stop at 0.13, the open 0.12, filled at 0.12). Witnessed where that bar has no range; with one, it stops by name
+        if (bar === 1) {
+          if (H[bar] === L[bar] && e.type === 'stop') { rule('B-IMMEDIATE-MISS'); continue }
+          throw new BrokerRefusal(`order \`${e.id}\` was placed beyond the market on the chart's first bar, and the next open moved back past its price`, 'Q-S1e')
+        }
+        rule('B-IMMEDIATE-MISS'); e.immediate = false
+      }
+    }
     const markets = entries.filter((e) => e.type === 'market' || e.immediate)
     const cls = closes.slice()
     const gaps = mode === 'vertex' ? [] : liveOrders().filter((lo) => reachedAt(lo, px))
@@ -1303,13 +1347,20 @@ export function makeBroker(cfg, data) {
       const byNear = gaps.slice().sort((a, b) => Math.abs(px - a.level) - Math.abs(px - b.level))
       if (byCall.every((g, i) => g === byNear[i])) gapOrder = byCall
     }
-    if (n > 1 && !oneCommand && !entryQueue && !gapOrder) {
+    // ⭐⭐ [B-CLOSE-ENTER] (2026-12-12) a `strategy.close` and an opposite market `strategy.entry` on one opening tick are two fills at
+    // that open, the close first: the entry opens its own size and reverses nothing (s1q-q-s1d-close-and-enter: 2 closed, 3
+    // sold short, the position -3). There the close was also placed first, so only that order is served
+    const closeEnter = mode === 'open' && cls.length === 1 && markets.length === 1 && gaps.length === 0 && open.length > 0
+      && markets[0].kind === 'entry' && markets[0].type === 'market' && !markets[0].immediate && markets[0].dir !== open[0].dir
+      && cls[0].placed < markets[0].placed
+    if (n > 1 && !oneCommand && !entryQueue && !gapOrder && !closeEnter) {
       const where = atClose ? 'closing tick' : mode === 'vertex' ? 'tick' : 'opening tick'
       throw new BrokerRefusal(`${n} orders fill on the same ${where}, and the order TradingView fills them in is not stated`, 'Q-S1d')
     }
     // ⭐⭐ [B-ROUND] `px` stays the bar's own price (what an order's level is reached against); `fpx` is the
     // price the fill takes. On the grid the two are one number and nothing is asked.
-    const fpx = roundedOpenFill(px, mode, markets, gaps)
+    // (the bar's own open, before the grid: what decides which rule the rounded fill rests on)
+    const fpx = roundedOpenFill(rawOpen, mode, markets, gaps)
     let fresh = null
     if (cls.length) {
       const cl = cls[0]
@@ -1320,6 +1371,12 @@ export function makeBroker(cfg, data) {
         fillRule = 'B-FILLS'
       } else { fillRule = 'B-CLOSE'; rule('B-CLOSE'); rule('B-MARKET') }
       executeClose(cl, fpx, bar, true)
+      if (closeEnter) {
+        rule('B-CLOSE-ENTER')
+        fillRule = 'B-MARKET'
+        fresh = fillEntry(markets[0], fpx, bar, true) || null
+        return { filled: true, fresh }
+      }
     } else if (entryQueue) {
       rule('B-ENTRY-ORDER')
       fillRule = 'B-MARKET'
@@ -1347,7 +1404,7 @@ export function makeBroker(cfg, data) {
         // while that tick still satisfies the order. (At the close, POC, it is the tick it was placed on.)
         const ok = m.type === 'limit' ? (m.dir > 0 ? px <= m.level : px >= m.level)
           : (m.dir > 0 ? px >= m.level : px <= m.level)
-        if (!ok) {
+        if (!ok && !(mode === 'open' && bar === 1 && H[bar] === L[bar])) {
           throw new BrokerRefusal(`order \`${m.id}\` was placed beyond the market and the next ${mode === 'vertex' ? 'tick' : 'open'} `
             + 'moved back past its price', 'Q-S1e')
         }
@@ -1369,29 +1426,44 @@ export function makeBroker(cfg, data) {
   /** ⭐ [B-FILL] fill everything bar `bar` fills, BEFORE the script runs on it.
    *  ⭐⭐ W9-T6 — a GENERATOR, so a run under calc_on_order_fills can stop at a fill tick, run the script
    *  there (`vm.js`), and resume the walk from that tick. Without it the walk never yields. */
+  /** [B-PATH] a bar that opened exactly half-way: which extreme came first is not stated, and does not matter when ONE order is in reach
+   *  and its fill brings no other into play (an exit waiting for that entry, a trailing stop, a margin call, an extra execution) */
+  const oneOrderEitherWay = (l, h) => {
+    const near = liveOrders().filter((lo) => lo.level >= l && lo.level <= h)
+    return near.length === 1 && !coof && maxDd === null && !exits.some((x) => x.trail) && !marginCallServes()
+      && (near[0].kind === 'exit' || (near[0].kind === 'entry' && exits.length === 0))
+  }
   function* barTicks(bar) {
     nowBar = bar
     if (bar <= 0) return
     if (entries.length || closes.length || exits.length) rule('B-FILL')
-    const o = O[bar]; const h = H[bar]; const l = L[bar]; const c = C[bar]
-    if (![o, h, l, c].every(finite)) {
+    const raw = { o: O[bar], h: H[bar], l: L[bar], c: C[bar] }
+    if (![raw.o, raw.h, raw.l, raw.c].every(finite)) {
       if (entries.length || closes.length || exits.length) {
         throw new BrokerRefusal('a bar without prices arrived while orders were waiting')
       }
       return
     }
+    // ⭐⭐⭐ [B-TICK-PRICES] (2026-12-12) THE EMULATOR WALKS THE BAR'S PRICES ON THE TICK GRID: its open, high, low and close each rounded
+    // to the nearest tick, a tie up, and every order is reached (or not) by those. Witnessed on NASDAQ:AAPL 1D from 1980, whose
+    // split-adjusted prices are off the grid (s2-*-aapl-1d-2026-12-12): bar 4981 opens at 1.095981, under a long's stop of 1.0982,
+    // and the stop is NOT past at that open (1.10): it fills on the way down, at 1.09; a target of 0.165 fills at 0.17 on a bar whose
+    // high is 0.166853. A trailing stop keeps following the bar's own extremes ([B-ROUND-TRAIL])
+    const grid = open.length || entries.length || closes.length || exits.length
+      ? (p) => { if (onTick(p)) return p; rule('B-TICK-PRICES'); return roundToTick(p) } : (p) => p
+    const o = grid(raw.o); const h = grid(raw.h); const l = grid(raw.l); const c = grid(raw.c)
     // ── the open tick ([B-MARKET], [B-GAP], [B-IMMEDIATE]) ──
     // [B-MARGIN-CALL] a margin call due at this open on the position BEFORE the open's fills, beside a fill there:
     // which TradingView makes first is not witnessed (the capture's open fills all meet no due call)
     const dueBeforeFills = marginCallDueAt(o)
-    const opened = tickFill(o, bar, 'open')
+    const opened = tickFill(o, bar, 'open', raw.o)
     if (dueBeforeFills && opened.filled) marginCallBesideFill(o)
     // the witnessed shape takes the margin check on each tick of the path, as TradingView does; every other
     // position keeps the check it always had, at the bar's worst price after the open's fills
     if (marginCallServes()) marginTick(o, bar, false)
     else marginCheckBar(bar)
-    checkActivation(o, opened.fresh)
-    ratchetTrails(o)
+    checkActivation(o, opened.fresh, bar, 'open')
+    ratchetTrails(raw.o)
     if (coof && opened.filled) { tickPx = o; yield o; afterExtra(o) }
     // ── the path through the bar ([B-PATH]) ──
     if (!(h > l)) {
@@ -1402,10 +1474,12 @@ export function makeBroker(cfg, data) {
     }
     fillRule = 'B-PATH'
     if (liveOrders().some((lo) => lo.level >= l && lo.level <= h)) rule('B-PATH')
-    const dh = h - o; const dl = o - l
+    const dh = raw.h - raw.o; const dl = raw.o - raw.l
+    const own = new Map([[h, raw.h], [l, raw.l], [c, raw.c]])
     let path
     if (dh < dl) path = [h, l, c]
     else if (dl < dh) path = [l, h, c]
+    else if (oneOrderEitherWay(l, h)) path = [h, l, c]
     else {
       if (liveOrders().some((lo) => lo.level >= l && lo.level <= h) || (coof && waiting())) {
         throw new BrokerRefusal('the bar opened exactly half-way between its high and low, so the order in which '
@@ -1467,7 +1541,7 @@ export function makeBroker(cfg, data) {
       }
       p = target
       riskTick(target) // W9-T8: each vertex the path reaches (the bar's last is its close)
-      ratchetTrails(target)
+      ratchetTrails(own.get(target))
       // [B-MARGIN-CALL] the margin check on this tick of the path (the witnessed shape only)
       if (marginCallServes()) marginTick(target, bar, filledAtVertex)
       // [B-FILLS] a market order an extra execution placed fills on the next tick: this vertex
@@ -1514,8 +1588,9 @@ export function makeBroker(cfg, data) {
   const endBar = (bar) => {
     nowBar = bar
     if (!poc) return false
-    const c = C[bar]
+    let c = C[bar]
     if (!finite(c)) return false
+    if ((entries.length || closes.length || exits.length) && !onTick(c)) { rule('B-TICK-PRICES'); c = roundToTick(c) }
     const r = tickFill(c, bar, 'poc')
     if (!r.filled) return false
     checkActivation(c, r.fresh)
@@ -1638,7 +1713,7 @@ export function makeBroker(cfg, data) {
     let qty = qtyV
     // [B-QTY] na -> the declaration's default order size (W9-T4: fixed, cash or percent of equity)
     const sized = {}
-    if (!finite(qty)) qty = defaultSize(type === 'stoplimit' ? 'stop-limit' : type, id, bar, dir, kind, sized)
+    if (!finite(qty)) qty = defaultSize(type === 'stoplimit' ? 'stop-limit' : type, id, bar, dir, kind, sized, level)
     if (!sized.lazy && !(qty > 0)) throw new BrokerRefusal(`${fn} with a quantity of ${qty}`, 'Q-S1a')
     // [B-IMMEDIATE] a limit at a worse price than the market (or a stop at a better
     // one) fills on the next tick rather than waiting
@@ -1672,6 +1747,7 @@ export function makeBroker(cfg, data) {
       return
     }
     o.row = logRow({ kind, id, ...entryRowOf(o, limV, stpV, cmt) })
+    o.placed = (placed += 1)
     entries.push(o)
     // ⭐⭐ [B-CANCEL] W9-X5 (b), WITNESSED (w9-x5-cancel-rddt-1d-2026-11-15): an exit command that was waiting on a
     // `strategy.order` the script cancelled keeps waiting for that id, and binds the `strategy.order` placed again
@@ -1755,6 +1831,7 @@ export function makeBroker(cfg, data) {
     if (!prev) {
       const cl = { kind: 'id', id, spec, comment: cmt }
       cl.row = closeRow(cl)
+      cl.placed = (placed += 1)
       closes.push(cl)
     }
   }
@@ -1768,6 +1845,7 @@ export function makeBroker(cfg, data) {
     if (!closes.some((c) => c.kind === 'all')) {
       const cl = { kind: 'all', spec: null, comment: cmt }
       cl.row = closeRow(cl)
+      cl.placed = (placed += 1)
       closes.push(cl)
     }
   }
@@ -2120,7 +2198,26 @@ export function makeBroker(cfg, data) {
   const defaultQtyType = () => (cfg.qtyType === undefined ? (finite(cfg.defaultQty) ? 'fixed' : null) : cfg.qtyType)
   /** `dir` / `kind`: the order's (W9-T4 r2026-11-17, the reversal); `out` (optional): receives `sizeEquity` (the
    *  equity a reversal was sized from, [B-FUNDS-REVERSE]) or `lazy` (a same-side size taken only at a fill). */
-  const defaultSize = (type, id, bar, dir, kind, out) => {
+  /**
+   * ⭐⭐ [B-QTY] (2026-12-12) THE EQUITY A PERCENT SIZE IS TAKEN FROM, TO THE LAST DIGIT. It is the value `strategy.equity` reads,
+   * added up in another order: each trade's profit from its whole-tick price difference, in the order the trades closed, then
+   * the capital. The two differ only in a float's last digits, which is a share when the size lands on a whole number:
+   * 93,187.20 x 10% / 0.16 is 58,242 and TradingView buys 58,241; 104,907 x 10% / 0.17 is 61,710 and it buys 61,710. Every size
+   * of that kind in the 2026-12-12 AAPL captures is reproduced this way, with no tolerance on the floor.
+   */
+  let sizedPts = 0; let sizedN = 0
+  const tickPts = (x, e, t) => t.qty * (Math.round((x - e) / mintick) / Math.round(1 / mintick)) * t.dir
+  const wholeTicks = () => Math.abs(Math.round(1 / mintick) * mintick - 1) < 1e-12
+  const sizingEquity = (bar) => {
+    const eq = equityAt(bar, '`strategy.entry` sized as a percent of equity')
+    if (costOn || pointvalue !== 1 || !wholeTicks()) return eq
+    for (; sizedN < closed.length; sizedN += 1) { const t = closed[sizedN]; sizedPts += tickPts(t.exitPrice, t.price, t) }
+    let pts = sizedPts
+    const mark = open.length ? markPx(bar) : NaN
+    for (const t of open) pts += tickPts(mark, t.price, t)
+    return pts + capital()
+  }
+  const defaultSize = (type, id, bar, dir, kind, out, level) => {
     const qtyType = defaultQtyType()
     if (qtyType === 'fixed') {
       if (!finite(cfg.defaultQty)) {
@@ -2139,7 +2236,11 @@ export function makeBroker(cfg, data) {
     const unit = qtyType === 'cash' ? 'cash' : 'percent-of-equity'
     // ⭐ W9-T5 — whether a cash / percent size leaves room for the fee, or sizes at the slipped price, is not
     // stated, and the W9-K rows size by a fixed quantity: refused by name
-    if (costOn || slipTicks) {
+    const pctFee = costOn && comm.type === 'percent' && !slipTicks && qtyType === 'percent_of_equity'
+    // ⭐⭐ [B-QTY-SLIP] (2026-12-12) a market entry's percent size is taken at the close plus the slippage it will pay
+    // (s2-slippage-aapl-1d-2026-12-12, 2 ticks: 85 of 85 entries; the close alone gives 21)
+    const pctSlip = slipTicks > 0 && !costOn && qtyType === 'percent_of_equity' && type === 'market' && dir > 0
+    if ((costOn || slipTicks) && !pctFee && !pctSlip) {
       throw new BrokerRefusal(`the entry \`${id}\` takes a ${unit} default size under ${costOn ? `a commission (${comm.type})`
         : `a slippage of ${slipTicks} ticks`}, and whether the size allows for it is not stated`, costOn ? COMM_ROW[comm.type] : 'W9-K4')
     }
@@ -2155,7 +2256,10 @@ export function makeBroker(cfg, data) {
     // rejected for funds): sized that way, the run reproduces every fill and size and still DIVERGEs, TradingView listing
     // trade 4 (1,636 x (170.09 - 60.68) = 178,994.76) at 178,994.77, a cent no reading of ours explains. Served only once
     // a capture accounts for that cent (capture-queue-2026-11-19-strategy-unit.md, Q-SU-STOP).
-    if (type !== 'market') {
+    // ⭐⭐ [B-QTY-LEVEL] (2026-12-12) a STOP or LIMIT entry is sized from its own level, on the tick it fills at (s2-breakout-stop-aapl-1d-2026-12-12:
+    // 267 of 267 entries, the 24 the open gapped past included; w9-q-s1a-size-stop-v6: 14 of 14)
+    const atLevel = (type === 'stop' || type === 'limit') && qtyType === 'percent_of_equity' && finite(level)
+    if (type !== 'market' && !atLevel) {
       throw new BrokerRefusal(`the ${type} entry \`${id}\` takes a ${unit} default size, and whether its level or `
         + 'the signal bar\'s close sizes it is not stated', 'Q-S1a')
     }
@@ -2170,10 +2274,27 @@ export function makeBroker(cfg, data) {
       'Q-S1a')
     }
     needSymbol()
-    const px = C[bar]
+    let px = atLevel ? level : C[bar]
     if (!(finite(px) && px > 0)) {
       throw new BrokerRefusal(`the entry \`${id}\` takes a ${unit} default size on a bar without a close`, 'Q-S1a')
     }
+    // ⭐⭐ [B-ROUND-QTY] (2026-12-12) the close a percent size is taken from is that close on the tick grid, a tie up, as the open
+    // trades are marked ([B-ROUND-MARK]). s2-cross-pct-aapl-1d-2026-12-12 (NASDAQ:AAPL 1D from its first bar, 123 trades): the first
+    // entry, 10,000 at a close of 0.124442, fills 83,333 = floor(10,000 / 0.12), where the close itself gives 80,358
+    if (atLevel) {
+      rule(type === 'limit' ? 'B-LIMIT-ENTRY' : 'B-QTY-LEVEL')
+      const up = (type === 'stop') === (dir > 0)
+      if (!onTick(px)) px = Number(((up ? Math.ceil(px / mintick - 1e-6) : Math.floor(px / mintick + 1e-6)) * mintick).toFixed(tickDecimals(mintick)))
+      else px = roundToTick(px)
+    } else if (!onTick(px)) {
+      if (qtyType !== 'percent_of_equity') {
+        throw new BrokerRefusal(`the entry \`${id}\` takes a cash default size at a close of ${px}, off the tick grid of ${mintick}, and `
+          + 'whether TradingView sizes it from that close or the nearest tick is witnessed only for a percent of equity', 'Q-S1a')
+      }
+      rule('B-ROUND-QTY')
+      px = roundToTick(px)
+    }
+    if (pctSlip) { rule('B-QTY-SLIP'); px = roundToTick(px + dir * slipTicks * mintick) }
     let money
     if (qtyType === 'cash') money = v
     else {
@@ -2212,13 +2333,24 @@ export function makeBroker(cfg, data) {
           // not ([B-PYR]: rejected at its fill without a size), which is what w9-q-s1b-defaults-v6 witnesses for its
           // `L2` (placed every fourth bar while long, never filled). An order of this kind that WOULD fill stops there
           // by name, with this sentence (`fillEntry`): which equity sizes it is still not stated (Q-S1a).
-          out.lazy = unstated
-          return NaN
+          if (open.length >= maxEntries) { out.lazy = unstated; return NaN }
+          // ⭐⭐ [B-QTY-OPEN] (2026-12-12) an order that will fill beside (or against) an open trade is sized as any other: the
+          // signal bar's `strategy.equity`, the open trade's profit included, what it holds not taken off
+          // (s1q-q-s1a-pyr-pct-comm: the second entry; s1q-q-s1a-reverse-pct50: each reversal)
+          rule('B-QTY-OPEN')
+          money = sizingEquity(bar) * v / 100
+        } else if (!sameSide && open.every((t) => t.dir !== dir) && kind === 'entry' && type === 'market' && v < 100 && allow === null) {
+          rule('B-QTY-OPEN')
+          money = sizingEquity(bar) * v / 100
         } else throw new BrokerRefusal(unstated, 'Q-S1a')
-      } else money = equityAt(bar, '`strategy.entry` sized as a percent of equity') * v / 100
+      } else money = sizingEquity(bar) * v / 100
     }
     // a hair of tolerance so 10000 / 100 does not floor to 99 through binary rounding
-    const units = Math.floor(money / (px * pointvalue) + 1e-9)
+    // ⭐⭐ [B-QTY-COMM] (2026-12-12) a percent commission is allowed for in the size: the money buys the shares AND their entry fee
+    // (s1q-q-s1a-pyr-pct-comm, 0.1%: 30,000 / (46.28 x 1.001) = 647.58 fills 647, where 30,000 / 46.28 = 648.2)
+    if (pctFee) rule('B-QTY-COMM')
+    const ledger = qtyType === 'percent_of_equity' && v < 100 && !costOn && pointvalue === 1
+    const units = Math.floor(money / (px * (pctFee ? 1 + comm.value / 100 : 1) * pointvalue) + (ledger ? 0 : 1e-9))
     if (!(units >= 1)) {
       throw new BrokerRefusal(`the entry \`${id}\` takes a ${unit} default size of less than one whole unit `
         + `(${money} at a close of ${px})`, 'Q-S1a')

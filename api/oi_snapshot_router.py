@@ -125,6 +125,49 @@ def lookup(
     }
 
 
+@router.get("/lookup-asof")
+def lookup_asof(
+    sym: str,
+    cp: str,
+    strike: float,
+    exp: str,
+    on_or_before: str,
+):
+    """The newest capture ON OR BEFORE a date: the OI that session STARTED with.
+
+    ⛔ THIS IS NOT `/lookup` WITH A LOOSER DATE, AND THE DIFFERENCE IS THE POINT.
+    `/lookup` matches an EXACT `snap_date`. The 5:30 ET job only covers contracts
+    with flow in the past 30 days, so a contract that was quiet until the session
+    you are asking about has NO row for that date and `/lookup` answers
+    `found: false` -- which reads as "no open interest" when the truth is "nobody
+    captured it that morning". This answers with the most recent capture at or
+    before the date and reports how old it is.
+
+    ⚠️ IT MUST BE SERVED BY THE POD THAT WRITES THE FILE. web mounts this router
+    too, but web's own `/data/oi_snapshots.db` is a FOSSIL frozen at 2026-07-15:
+    the P5 cutover gated the 5:30 ET cron behind `MASSIVE_WS_ENABLED`, which is
+    set on flow-worker and not on web (`api/main.py` logs "OI snapshot cron NOT
+    registered here" on the else branch). flow-worker mounts this router through
+    `flow_router_mount._MOUNTS`, and that pod's copy is the live one -- 7.5M rows
+    reaching the current session, against web's 793k that stop in July. A caller
+    on web must reach the WORKER for this, which is what
+    `flow_alert_receipt.prior_oi` does over `WORKER_INTERNAL_URL`.
+    """
+    ck = oi_snapshots.make_key(sym, cp, strike, exp)
+    hit = oi_snapshots.get_snapshot_asof(ck, on_or_before)
+    if not hit:
+        return {"found": False, "contract_key": ck, "on_or_before": on_or_before}
+    return {
+        "found": True,
+        "contract_key": ck,
+        "on_or_before": on_or_before,
+        "oi": hit[0],
+        "source": hit[1],
+        "snap_date": hit[2],
+        "stale": hit[2] != on_or_before,
+    }
+
+
 @router.get("/history")
 def history(
     sym: str,

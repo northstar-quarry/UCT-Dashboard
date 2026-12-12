@@ -8,20 +8,110 @@
  "symbol": "NYSE:RDDT",
  "timeframe": "1D",
  "gradeMethod": "a",
- "verdict": "DIVERGE",
- "step": 1,
- "reason": "our run refused (runtime:strategy-unsettled) against a TradingView value",
+ "verdict": "MATCH",
+ "step": 8,
+ "reason": "every trade, fill and stated report slot equal; every value series equal bar by bar; every drawn text equal",
  "first": null,
  "graded": {
-  "trades": false,
-  "fills": false,
-  "slots": 0,
-  "values": 0,
-  "texts": 0
+  "trades": true,
+  "fills": true,
+  "slots": 4,
+  "values": 36,
+  "texts": 40,
+  "markers": 62
  },
  "referenceTrades": 42,
- "rulesExercised": [],
- "ungradedSlots": [],
+ "rulesExercised": [
+  "B-CLOSE",
+  "B-COMM-PCT",
+  "B-DEFAULTS",
+  "B-DIR",
+  "B-FIFO",
+  "B-FILL",
+  "B-MARGIN",
+  "B-MARKET",
+  "B-PYR",
+  "B-QTY",
+  "B-QTY-COMM",
+  "B-QTY-OPEN",
+  "B-ROUND",
+  "B-SIG",
+  "B-TICK-PRICES",
+  "B-TXT-CLOSE-ALL-ID",
+  "B-TXT-NO-COMMENT",
+  "B-VAL",
+  "MK-LOOK"
+ ],
+ "ungradedSlots": [
+  {
+   "slot": "netProfit",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "grossProfit",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "grossLoss",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "maxDrawdown",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "maxRunup",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "buyAndHoldReturn",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "percentProfitable",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "profitFactor",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "avgTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "avgWinningTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "avgLosingTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "largestWinningTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "largestLosingTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "avgBarsInTrades",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "sharpeRatio",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "sortinoRatio",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "commissionPaid",
+   "why": "ours runtime:strategy-report-unstated"
+  }
+ ],
  "ungradedTexts": [],
  "firstDifference": null,
  "prefixExact": null,

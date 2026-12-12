@@ -524,7 +524,42 @@
  *  price chart has to say so: a saved document without the flag would move it into the indicator's pane. Nothing else the
  *  translator writes changed. Rail: engine/__tests__/objectPriceMap.test.js.
  *  It also carries #5018's refusal (a block local read two or more bars back), which merged under 105. */
-export const SCRIPT_ENGINE_VERSION = 106
+/** 107 = (#5030, fix/top-level-call-read-in-block) TWO LIVE FAULTS.
+ *  (1) A CALL WRITTEN AT THE TOP RUNS ON EVERY BAR, WHEREVER ITS VALUE IS READ, on the runtime lane: `n = ta.barssince(x)`,
+ *  `ta.valuewhen` and `fixnan` read only inside an `if` were copied into the block and stepped on the block's bars alone, so the
+ *  column was blank or wrong with nothing said (RDDT 1D: wrong on 24, 109 and 140 of about 325 runs). The binding is now
+ *  computed once, on its own line. Rail: runtime/__tests__/topLevelCallInBlock.test.js.
+ *  (2) `ta.cross` FIRES WHEN THE SIDE CHANGES, A TIE KEEPING THE LAST SIDE (the table function `crossAny`, both twins and the
+ *  runtime kernel). It was `crossover or crossunder`, which also fires on leaving a tie to the side it came from: on SPY a
+ *  rounded close against its rounded average differed on 594 bars beside 1,509 real crossings. Graded on `vw-cross-whole`
+ *  (Pine v4 / v5 / v6, RDDT and SPY daily, 0 misses). Rails: runtime/__tests__/crossTie.test.js, tests/test_cross_any_parity.py. */
+/** 108 = (fix/v-block-name-in-a-loop) `a[k]`, `a` GIVEN ITS VALUE IN A BLOCK THAT SKIPS BARS (or in a function such a block calls) AND
+ *  `k` A LOOP'S COUNTER, IS REFUSED BY NAME. Pine reads what the name held k bars back, a skipped bar carrying the last run's
+ *  value; this lane answered from its runs or from every bar (136 or 383 where TradingView has 354). A constant `k` was refused
+ *  already (#5018). None of 1,141 repository scripts and 59 built ones changes; 167 of 167 host parity cases keep their digests.
+ *  Rail: engine/runtime/__tests__/blockNameInALoop.test.js. */
+/** 109 = (fix/pivots-in-own-function) A PIVOT INSIDE A SCRIPT'S OWN FUNCTION, CALLED IN AN `if`, IS REFUSED, on the runtime lane:
+ *  `f(x) => ta.pivothigh(x, 2, 2)` called in a block drew a wrong value on 745 of 8,526 SPY bars (`ta.pivotlow` 484, `ta.stoch` and
+ *  `ta.cross` one or two). It stops by name there, and is drawn as before where the call runs on every bar.
+ *  Rail: runtime/__tests__/ownFunctionPivotInAnIf.test.js. */
+/** 110 = (feat/sar-cross-index-frac; one entry for four parts, each from captures and refusing what none proves)
+ *  (1) A LENGTH THAT IS AN INEXACT DIVISION IS CUT TO A WHOLE NUMBER, AS TRADINGVIEW CUTS IT: `ta.wma(close, len / 3)` with
+ *  `len = 40` is `ta.wma(close, 13)`, and `close[len / 2 + 1]` the same; Pine v3 to v6, the captured functions and versions
+ *  only (`pine.js::truncatedDivision`); a float product, a written 27.5 and any other function still refuse.
+ *  Rail: runtime/__tests__/fracLength.test.js.
+ *  (2) PARABOLIC SAR (`sar`, `ta.sar`) is read as TradingView's own Pine function in v1 and v3 to v6, on calls that run on
+ *  every bar. Rail: runtime/__tests__/taSar.test.js.
+ *  (3) `ta.cross` on a chart that opens on a tie: the first bar after it is not known off the listing and is held back.
+ *  Rail: ast/crossAnyFirstTie.test.js (and tests/test_cross_any_first_tie.py).
+ *  (4) INDEX NAMES (request lane): SPX, RUT, NDX (daily and weekly) and VIX (daily) under TradingView's other spellings;
+ *  `DJ:DJI` / `DJCFD:DJI` from our Dow series times 100. `TVC:DJI`, `INDEX:ADVN` / `INDEX:DECN` stay refused.
+ *  Rail: indexNames.test.js. */
+/** 111 = (feat/broker-from-held-captures) ORDINARY STRATEGIES ON A STOCK THAT HAS SPLIT RUN TO THE END. 21 broker rules are pinned
+ *  (brokerPins.lock.json 111), each by a capture that MATCHes TradingView on every trade, fill and value: the bar walked on the tick
+ *  grid (B-TICK-PRICES), an exit already past at its entry's open (B-PAST-AT-ENTRY), percent sizes at the rounded close, a stop's
+ *  level or the close plus slippage (B-ROUND-QTY, B-QTY-LEVEL, B-QTY-SLIP), and more (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl).
+ *  The translator's output is unchanged; no strategy served before changes a number. Rail: strategyOffGrid.test.js. */
+export const SCRIPT_ENGINE_VERSION = 111
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

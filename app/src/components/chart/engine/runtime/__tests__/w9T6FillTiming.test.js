@@ -78,9 +78,9 @@ describe('W9-T6 the rules are named, captured by their rows, and unpinned in the
     expect(BROKER_RULES['B-J1']).toBeUndefined()
     expect(BROKER_RULES['B-FILL-LIMITS']).toBeUndefined()
   })
-  it('the committed ledger pins B-TICK-HIST and leaves the other five T6 rules unpinned', () => {
-    expect(Object.keys(RESOLVED.rules)).toContain('B-TICK-HIST')
-    for (const r of T6_RULES) if (r !== 'B-TICK-HIST') expect(Object.keys(RESOLVED.rules), r).not.toContain(r)
+  it('the committed ledger pins B-TICK-HIST, B-POC and B-POC-PYR, and leaves the other T6 rules unpinned', () => {
+    const PINNED = ['B-TICK-HIST', 'B-POC', 'B-POC-PYR']
+    for (const r of T6_RULES) expect(Object.keys(RESOLVED.rules).includes(r), r).toBe(PINNED.includes(r))
   })
   it('the declaration reads the timing settings instead of refusing them; history-tick stays refused', () => {
     for (const decl of ['process_orders_on_close = true', 'calc_on_order_fills = true', 'backtest_fill_limits_assumption = 0',
@@ -318,9 +318,10 @@ describe('W9-T6 the member door', () => {
     compute: { kind: 'runtime', fn: `runtime:w9t6-${seq}`, outputs: { p: 0 }, source } })
   const CTX = { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, historyWindowBars: 12 }
   const run = (source) => { try { return { cols: computeRuntimeColumns(doc(source), BARS, CTX) } } catch (err) { return { err } } }
-  it('with the committed ledger a fill-timing strategy is refused runtime:strategy-unpinned by name, never served', () => {
+  it('with the committed ledger orders on the close are served, and an extra execution on a fill is refused by name', () => {
     registerStrategyBrokerGate(() => true)
-    const { err, cols } = run(POC)
+    expect(run(POC).err).toBeUndefined()
+    const { err, cols } = run(POC.replace('process_orders_on_close', 'calc_on_order_fills'))
     expect(cols).toBeUndefined()
     expect(err.guard).toBe('runtime:strategy-unpinned')
     expect(err.rule).toBeTruthy()

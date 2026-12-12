@@ -94,20 +94,20 @@ describe('thinkScript, TC2000 and native imports show the four-class verdict', (
     expect(line.dataset.outcome).toBe('no-known-differences')
     expect(line.textContent).toMatch(/^Imported, no known differences — translated from thinkorswim’s published definitions/)
     expect(line.textContent).toMatch(/not been compared against thinkorswim’s own/)
-    expect(line.textContent).not.toMatch(/Exact import/)
+    expect(line.textContent).not.toMatch(/Matches the script/)
   })
 
   it('a clean TC2000 import reads the same way, naming TC2000', async () => {
     const { line } = await renderedFor('C > AVGC50')
     expect(line.dataset.outcome).toBe('no-known-differences')
     expect(line.textContent).toMatch(/TC2000’s published definitions/)
-    expect(line.textContent).not.toMatch(/Exact import/)
+    expect(line.textContent).not.toMatch(/Matches the script/)
   })
 
-  it('a native formula is not an import and keeps "Exact import"', async () => {
+  it('a native formula is not an import and keeps "Matches the script"', async () => {
     const { line } = await renderedFor('sma(close, 10) > close')
     expect(line.dataset.outcome).toBe('exact')
-    expect(line.textContent).toBe('Exact import')
+    expect(line.textContent).toBe('Matches the script')
   })
 
   it('a thinkScript value difference is disclosed and never says the values are the same', async () => {
@@ -132,7 +132,7 @@ describe('thinkScript, TC2000 and native imports show the four-class verdict', (
   it('a thinkScript average over a weekly read is never presented as matching', async () => {
     const { line } = await renderedFor('plot x = Average(close(period = AggregationPeriod.WEEK), 10);')
     expect(line.dataset.outcome).toBe('disclosed')
-    expect(line.textContent).not.toMatch(/the values are the same|no known differences|Exact import/)
+    expect(line.textContent).not.toMatch(/the values are the same|no known differences|Matches the script/)
   })
 
   it('the differences list below the verdict still renders from importOutcome', async () => {

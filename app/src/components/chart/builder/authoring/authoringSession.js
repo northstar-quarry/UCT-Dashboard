@@ -723,17 +723,20 @@ function refusalWithNextStep(refusal, errors, working, gaps) {
  *          definition (the preview acknowledgement resets, the "updated" cue fires).
  */
 /** ⭐⭐ (2026-12-10, picture round 2) a script answer's one planned follow-up (`converseClient.nextStepOf`), on its entry */
-function plannedStep(res) {
-  return res && res.nextStep ? { nextStep: res.nextStep } : {}
+function plannedStep(res, image = null) {
+  return { ...(res && res.nextStep ? { nextStep: res.nextStep } : {}), 
+    // (the words of a turn with a picture say nothing without it, and a press sends the words alone: no such way out there)
+    ...(res && res.couldBeNew === true && !image ? { couldBeNew: true } : {}) }
 }
 
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null } = {}) {
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null, asNew = false } = {}) {
   // ⭐ (2026-12-01) `readings`: a pressed flip's own readings (`assumptionFlips.flipsOf`), sent with its message as G5 does
   // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
   // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
   // ⭐⭐ (2026-12-10) `image`: a picture of a chart for THIS turn (`picturePick.js`), sent with the turn and with every
   // repair of it (a script the sandbox refused, a patch this engine refused), as ConverseBox sends it
-  const carried = { ...(script ? { script } : {}), ...(image ? { image } : {}) }
+  // ⭐⭐ (2026-12-12) `asNew`: the words are settled as a new indicator (`useIndicatorConversation.makeSeparate`), repairs included
+  const carried = { ...(script ? { script } : {}), ...(image ? { image } : {}), ...(asNew ? { asNew: true } : {}) }
   const askedAt = Date.now()
   const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
@@ -754,12 +757,12 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const { settleJs } = await import('./jsScriptAnswer')
     const settled = await settleJs(res,
       (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, scriptRefusal: refusal }),
-      { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted) })
+      { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted), words, prior: script ? script.source : null })
     if (signal && signal.aborted) {
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
-    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res) }, { script: true })
+    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res, image) }, { script: true })
   }
   if (turn.outcome === OUTCOMES.ANSWER && res && res.script && typeof res.script.pine === 'string') {
     // ⭐ THE ANSWER IS A SCRIPT (`scriptAnswer.js`): this window's own engine judges it. While it
@@ -778,7 +781,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
-    return said(settled.verdict.runs, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res) }, { script: true, rounds: settled.rounds })
+    return said(settled.verdict.runs, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res, image) }, { script: true, rounds: settled.rounds })
   }
   if (turn.outcome === OUTCOMES.ANSWER && res && res.savedValue) {
     // ⭐ 2026-11-30 — "what does my saved indicator ATR Extension say on NVDA": the door recognised the question and
@@ -889,7 +892,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) a JavaScript companion is run and repaired in the sandbox, and its entry
     // carries the companion mark, so the next turn sends it back (`workingScript.scriptOfEntry`)
     const settled = second.turn === 'js'
-      ? await (await import('./jsScriptAnswer')).settleJs(second, resend, { chart: typeof chartOf === 'function' ? chartOf() : undefined, cancelled: () => !!(signal && signal.aborted) })
+      ? await (await import('./jsScriptAnswer')).settleJs(second, resend, { chart: typeof chartOf === 'function' ? chartOf() : undefined, cancelled: () => !!(signal && signal.aborted), words, prior: script ? script.source : null })
       : await settleScript(second, resend,
         { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
     if (!(signal && signal.aborted)) secondEntry = settled.entry

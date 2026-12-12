@@ -1,0 +1,154 @@
+// app/src/components/chart/engine/ast/pineBuiltinSources.js
+//
+// ─── ⭐⭐ A BUILT-IN WHOSE RULE IS WRITTEN IN PINE, READ AS THAT PINE (2026-12-12) ───
+//
+// TradingView's reference prints `ta.sar` as an ordinary Pine function (`pine_sar`, tradingview.com/pine-script-reference,
+// `ta.sar`). On the runtime lane a call of it is read as that function, so every rule the lane already keeps for a script's
+// own functions (one state per call site, the start of history, a call that does not run on every bar, the member's
+// settings) holds for it, and no kernel is written twice.
+//
+// ⭐ FROM CAPTURES: `vw-ta-sar` (Pine v6) and `vw-ta-sar-v1` / `-v3` / `-v4` / `-v5`, NYSE:RDDT and AMEX:SPY daily from the
+// listing, at four settings: this text equals TradingView on every bar. ⛔ Pine v2 was not captured and refuses as before.
+// Rail: runtime/__tests__/taSar.test.js.
+
+/** `ta.sar`, as the reference prints it. `name` is the spliced spelling no script can write by accident. The reference's
+ *  `math.max(a, b)` is written `a > b ? a : b`, which every Pine version reads alike (before v5 `max` is a function, and
+ *  it is this function's third parameter). */
+const SAR = (name) => `${name}(start, inc, max) =>
+    var float result = na
+    var float maxMin = na
+    var float acceleration = na
+    var bool isBelow = false
+    bool isFirstTrendBar = false
+    if bar_index == 1
+        if close > close[1]
+            isBelow := true
+            maxMin := high
+            result := low[1]
+        else
+            isBelow := false
+            maxMin := low
+            result := high[1]
+        isFirstTrendBar := true
+        acceleration := start
+    result := result + acceleration * (maxMin - result)
+    if isBelow
+        if result > low
+            isFirstTrendBar := true
+            isBelow := false
+            result := high > maxMin ? high : maxMin
+            maxMin := low
+            acceleration := start
+    else
+        if result < high
+            isFirstTrendBar := true
+            isBelow := true
+            result := low < maxMin ? low : maxMin
+            maxMin := high
+            acceleration := start
+    if not isFirstTrendBar
+        if isBelow
+            if high > maxMin
+                maxMin := high
+                acceleration := acceleration + inc < max ? acceleration + inc : max
+        else
+            if low < maxMin
+                maxMin := low
+                acceleration := acceleration + inc < max ? acceleration + inc : max
+    if isBelow
+        result := result < low[1] ? result : low[1]
+        if bar_index > 1
+            result := result < low[2] ? result : low[2]
+    else
+        result := result > high[1] ? result : high[1]
+        if bar_index > 1
+            result := result > high[2] ? result : high[2]
+    result
+`
+
+/** version → the call's spelling → its source. */
+const SAR_ENTRY = Object.freeze({ name: '__uct_ta_sar', source: SAR })
+// ⭐ v1 is a script with no version line. ⛔ v2 was not captured and refuses.
+const BUILTIN_SOURCES = new Map([
+  [6, Object.freeze({ 'ta.sar': SAR_ENTRY })], [5, Object.freeze({ 'ta.sar': SAR_ENTRY })],
+  [4, Object.freeze({ sar: SAR_ENTRY })], [3, Object.freeze({ sar: SAR_ENTRY })], [null, Object.freeze({ sar: SAR_ENTRY })],
+])
+/** Before v4 both arms of a `?:` run on every bar, and a `sar` in one was captured doing so. From v4 only the arm read runs. */
+const armsRunEveryBar = (version) => version === null || version === 3
+
+const BLOCK_HEADS = new Set(['if', 'else', 'for', 'while', 'switch'])
+const isPunct = (t, v) => !!t && t.kind === 'punct' && t.value === v
+
+/** Does the call at token `at` run on every bar? ⛔ Only then is it read: in code that skips
+ *  bars TradingView's answer (Pine v4 and v5, captured) is neither the every-bar value nor the rule run on the runs alone. Not on an indented line (an `if` or a function's body), not in a one-line function, not under `else` or a
+ *  loop, and not after a `?`, `and` or `or` that can leave it out (an earlier ARGUMENT's `?` does not). */
+function runsEveryBar(tokens, indents, start, at, version) {
+  const head = tokens[start]
+  if (indents[head.line - 1] > 0 || ['else', 'for', 'while', 'switch'].includes(String(head.value))) return false
+  if (indents[tokens[at].line - 1] > 0 && BLOCK_HEADS.has(String(head.value))) return false
+  for (let i = start; i < at; i += 1) if (isPunct(tokens[i], '=>')) return false
+  let depth = 0
+  let past = false   // an earlier argument of the bracket being read
+  for (let i = at - 1; i >= start; i -= 1) {
+    const t = tokens[i]
+    if (isPunct(t, ')') || isPunct(t, ']')) { depth += 1; continue }
+    if (isPunct(t, '(') || isPunct(t, '[')) { if (depth) depth -= 1; else past = false; continue }
+    if (depth) continue
+    if (isPunct(t, ',')) past = true
+    else if (!past && ['and', 'or'].includes(String(t.value))) return false
+    else if (!past && !armsRunEveryBar(version) && (isPunct(t, '?') || isPunct(t, ':'))) return false
+  }
+  return true
+}
+/** The index of the top-level statement's first token that holds token `at`: at the margin, opening its line, in no bracket. */
+function statementStart(tokens, indents, at, lines) {
+  let start = 0
+  let depth = 0
+  for (let i = 0; i <= at; i += 1) {
+    const t = tokens[i]
+    const opens = i === 0 || tokens[i - 1].line !== t.line
+    if (opens && depth === 0 && t.line <= lines && !(indents[t.line - 1] > 0) && !isPunct(t, ')') && !isPunct(t, ']')) start = i
+    if (isPunct(t, '(') || isPunct(t, '[')) depth += 1
+    else if (isPunct(t, ')') || isPunct(t, ']')) depth = Math.max(0, depth - 1)
+  }
+  return start
+}
+
+/** The lexed record with the called built-ins' functions spliced in, each before the top-level statement that first calls
+ *  it, or the input unchanged. Their lines come after the script's own, as a linked library's do (`pineLibraries.js`). */
+export function linkBuiltinSources(lexed, { lexPine }) {
+  const version = lexed && Number.isFinite(lexed.version) ? lexed.version : null
+  const held = BUILTIN_SOURCES.get(version)
+  if (!held) return lexed
+  const { tokens, indents } = lexed
+  const base0 = Math.max((lexed.lines || []).length, indents.length)
+  const at0 = tokens.flatMap((t, i) => (t.kind === 'ident' && !t.lib && !t.member && Object.hasOwn(held, String(t.value))
+    && isPunct(tokens[i + 1], '(') ? [i] : []))
+  // ⛔ ONE CALL THAT MAY NOT RUN ON EVERY BAR LEAVES THEM ALL, and the script refuses by name at `ta.sar`, as before
+  if (!at0.length || !at0.every((i) => runsEveryBar(tokens, indents, statementStart(tokens, indents, i, base0), i, version))) return lexed
+  const calls = at0.map((i) => tokens[i])
+  const out = tokens.slice()
+  const extraIndents = []
+  const extraLines = []
+  for (const spelled of new Set(calls.map((t) => String(t.value)))) {
+    const { name, source } = held[spelled]
+    const text = source(name)
+    const fn = lexPine(version === null ? `\n${text}` : `//@version=${version}\n${text}`)
+    const at = out.findIndex((t) => t === calls.find((c) => String(c.value) === spelled))
+    const start = statementStart(out, indents, at, base0)
+    const lineBase = base0 + extraLines.length
+    const anchor = out[start].index
+    const spliced = fn.tokens.map((t, k) => ({ ...t, line: t.line + lineBase, index: anchor - 1 + (k + 1) / (fn.tokens.length + 1) }))
+    for (const [k, l] of (fn.lines || text.split('\n')).entries()) { extraIndents.push(fn.indents[k] || 0); extraLines.push(l) }
+    out.splice(start, 0, ...spliced)
+  }
+  for (let i = 0; i < out.length; i += 1) {
+    const t = out[i]
+    if (calls.includes(t)) out[i] = { ...t, value: held[String(t.value)].name }
+  }
+  const pad = (list, fill) => [...list, ...Array.from({ length: base0 - list.length }, () => fill)]
+  const linked = { ...lexed, tokens: out, indents: [...pad(indents, 0), ...extraIndents], lines: [...pad(lexed.lines || [], ''), ...extraLines] }
+  // ⭐ the script's identity is its own tokens (`scriptKey`), never the spliced ones
+  Object.defineProperty(linked.tokens, 'unlinked', { value: tokens.unlinked || tokens, enumerable: false })
+  return linked
+}

@@ -887,7 +887,7 @@ def build_visuals(lane: str, built: Any, working: Any = None) -> Optional[frozen
 
 
 _BOOL_OPS = frozenset({">", "<", ">=", "<=", "==", "!=", "&&", "||", "!", "and", "or", "not"})
-_BOOL_CALLS = frozenset({"crossOver", "crossUnder", "cross", "rising", "falling", "crossover", "crossunder"})
+_BOOL_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "cross", "rising", "falling", "crossover", "crossunder"})
 
 
 def _boolean_output(built: Any) -> bool:

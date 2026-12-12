@@ -243,7 +243,7 @@ describe('2b. outputs: one entry per drawn plot, by key, titled as the chart tit
     }
     // ATR Extension draws `ext`; its colour-rule helper `ext_cs` (hidden) and its `levels` guide are not drawn
     expect(computeHeadless(house('atr_extension'), BARS, OPTS).outputs.map((e) => [e.key, e.title]))
-      .toEqual([['ext', 'ATR Extensio']])
+      .toEqual([['ext', 'ATR Extension']])
   })
 
   it('an untitled plot is null; two plots sharing a title stay two entries, apart by key and position', () => {

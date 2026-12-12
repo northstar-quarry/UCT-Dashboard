@@ -460,6 +460,16 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
   // A failed read with no earlier answer. SWR keeps a good answer through a failed refresh.
   const failed = Boolean(intelError) && !intel
   const empty = !isLoading && !failed && rows.length === 0
+  // A fund or an index: the server says so in words. No table to fill, so none is drawn.
+  if (intel?.not_applicable && rows.length === 0) {
+    return (
+      <div className={styles.earn}>
+        <div className={styles.emptyState} data-testid="earnings-not-applicable">
+          {intel.reason || `${sym} does not report company earnings.`}
+        </div>
+      </div>
+    )
+  }
 
   const growthLabel = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
   const growthTitle = growthLabel === 'QoQ' ? 'Change against the quarter before.'

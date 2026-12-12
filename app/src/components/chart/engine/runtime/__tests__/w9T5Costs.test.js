@@ -201,30 +201,27 @@ describe('W9-T5 slippage (W9-K4): market fills only', () => {
     expect(trades[0].exit.price).toBe(103.47)
     expect(trades[1].entry.price).toBe(103.47)
   })
-  // ⛔ r1 (review W9-T5 B1): R6 slips "market/stop orders", the User Manual "_all_ order fills". Where the two
-  // disagree the rule is unsettled (spec line 7), so a LIMIT fill under a slippage refuses by name, W9-K4,
-  // quoting both, under EVERY pin set: it must never be served unslipped once S1's core is pinned.
+  // ⭐ (2026-12-12) R6 slips "market/stop orders", the User Manual "_all_ order fills". SETTLED by the capture
+  // opt-slippage-price-orders-rddt-1d-2026-12-10 ([B-SLIP-PRICE]): a stop order slips, a limit does not. Without that
+  // pin a price order under a slippage still stops: it must never be served unslipped on S1's core alone.
   const LIMITS = `${SLIP()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99.8)\n`
     + '    strategy.exit("x", "L", limit = 101.2)\nplot(strategy.position_size)\n'
   const S1_ONLY = new Set(BROKER_RULE_IDS.slice(0, 22))
-  it('a limit entry under a slippage refuses by name (W9-K4), quoting the reference and the manual', () => {
-    // bar 2: 100 -> 99.5 crosses the limit 99.8: the entry's fill is where it stops
-    const e = unsettled(LIMITS, 'W9-K4')
-    expect(e.message).toMatch(/the limit entry `L` \(a limit order\)/)
-    expect(e.message).toContain('"market/stop orders"')
-    expect(e.message).toContain('"the strategy applies constant slippage to _all_ order fills"')
+  it('[B-SLIP-PRICE] a limit entry and a take-profit fill at their level: no slippage', () => {
+    // bar 2: 100 -> 99.5 crosses the limit 99.8, then its limit exit at 101.2 is reached on the rise to 101.5
+    const { trades, used } = served(LIMITS)
+    expect([trades[0].entry.price, trades[0].exit.price]).toEqual([99.8, 101.2])
+    expect(used).toContain('B-SLIP-PRICE')
+    // a market entry slips (100.03 on bar 2), its take-profit does not
+    const m = served(`${SLIP()}${ENTER}    strategy.exit("x", "L", limit = 101.2)\nplot(strategy.position_size)\n`)
+    expect([m.trades[0].entry.price, m.trades[0].exit.price]).toEqual([100.03, 101.2])
   })
-  it('a take-profit under a slippage refuses by name (W9-K4)', () => {
-    // a market entry (100.03 on bar 2), then its limit exit at 101.2 is reached on bar 2's rise to 101.5
-    const e = unsettled(`${SLIP()}${ENTER}    strategy.exit("x", "L", limit = 101.2)\nplot(strategy.position_size)\n`, 'W9-K4')
-    expect(e.message).toMatch(/the take-profit of exit `x` \(a limit order\)/)
-  })
-  it('S1\'s 22 pins only (the core pinned, nothing of T5): the limit fills still refuse, never served unslipped', () => {
+  it('S1\'s 22 pins only (the core pinned, nothing of T5): the limit fills still stop, never served unslipped', () => {
     expect(S1_ONLY.has('B-SLIPPAGE')).toBe(false)
     expect(S1_ONLY.has('B-PATH')).toBe(true)
     const r = attempt(LIMITS, { pins: (id) => S1_ONLY.has(id) })
-    expect(r.err && r.err.guard).toBe('runtime:strategy-unsettled')
-    expect(r.err.message).toContain('W9-K4')
+    expect(r.err && r.err.guard).toBe('runtime:strategy-unpinned')
+    expect(r.err.rule).toBe('B-SLIP-PRICE')
     // the same script without the slippage serves under those pins (the refusal is the slippage's alone)
     const plain = attempt(LIMITS.replace('slippage = 3', 'slippage = 0'), { pins: (id) => S1_ONLY.has(id) })
     expect(plain.err, plain.err && plain.err.message).toBeUndefined()
@@ -248,10 +245,11 @@ describe('W9-T5 slippage (W9-K4): market fills only', () => {
     // control: on the grid the run never asks B-ROUND
     expect(served(src).used).not.toContain('B-ROUND')
   })
-  it('a stop entry and a stop-loss under slippage refuse by name (W9-K4 fills market orders only)', () => {
-    unsettled(`${SLIP()}if bar_index == 1\n    strategy.entry("L", strategy.long, stop = 101)\nplot(strategy.position_size)\n`, 'W9-K4')
-    const e = unsettled(`${SLIP()}${ENTER}    strategy.exit("x", "L", stop = 99.6)\nplot(strategy.position_size)\n`, 'W9-K4')
-    expect(e.message).toMatch(/stop-loss/)
+  it('[B-SLIP-PRICE] a stop entry fills 3 ticks above its level and a long\'s stop-loss 3 ticks below', () => {
+    const e = served(`${SLIP()}if bar_index == 1\n    strategy.entry("L", strategy.long, stop = 101)\nplot(strategy.position_size)\n`)
+    expect(e.trades[0].entry.price).toBe(101.03)
+    const x = served(`${SLIP()}${ENTER}    strategy.exit("x", "L", stop = 99.6)\nplot(strategy.position_size)\n`)
+    expect(x.trades[0].exit.price).toBe(99.57)
   })
   it('a market entry dropped at the pyramiding limit asks no slippage', () => {
     // pyramiding 1: the second entry (bar 2) meets an open trade and does not execute
@@ -450,10 +448,9 @@ describe('W9-T5 pin before serve (D1): nothing T5 adds serves without its own pi
     'B-SLIPPAGE': `${DECL('slippage = 3')}${ENTER}${CLOSE3}plot(strategy.position_size)\n`,
     'B-POC-COST': `${DECL('process_orders_on_close = true, slippage = 3')}${ENTER}${CLOSE3}plot(strategy.position_size)\n`,
   }
-  it('each T5 rule is named, with its capture row; the ledger pins the four W9-K rules and leaves B-POC-COST unpinned', () => {
+  it('each T5 rule is named, with its capture row; the ledger pins all five', () => {
     expect(T5_RULES.map((r) => BROKER_RULES[r].capture)).toEqual(['W9-K1', 'W9-K2', 'W9-K3', 'W9-K4', 'W9-P1'])
-    for (const r of ['B-COMM-PCT', 'B-COMM-CONTRACT', 'B-COMM-ORDER', 'B-SLIPPAGE']) expect(Object.keys(RESOLVED.rules), r).toContain(r)
-    expect(Object.keys(RESOLVED.rules)).not.toContain('B-POC-COST')
+    for (const r of ['B-COMM-PCT', 'B-COMM-CONTRACT', 'B-COMM-ORDER', 'B-SLIPPAGE', 'B-POC-COST']) expect(Object.keys(RESOLVED.rules), r).toContain(r)
   })
   for (const rule of T5_RULES) {
     const src = SAMPLES[rule]
@@ -466,25 +463,22 @@ describe('W9-T5 pin before serve (D1): nothing T5 adds serves without its own pi
       expect(err.rule).toBe(rule)
       expect(err.message).toContain(BROKER_RULES[rule].capture)
     })
-    it(`${rule}: with the committed ledger the run completes when ${rule} is pinned; the one unpinned T5 case stops by name`, () => {
+    it(`${rule}: with the committed ledger the run completes`, () => {
       const r = attempt(src, { pins: 'ledger' })
-      // B-POC-COST's src also exercises B-POC first, which stays unpinned: the run stops at the first one it meets
-      if (rule === 'B-POC-COST') { expect(r.err && r.err.guard).toBe('runtime:strategy-unpinned'); expect(['B-POC', 'B-POC-COST']).toContain(r.err.rule); return }
       expect(r.err, r.err && r.err.message).toBeUndefined()
       expect(r.used).toContain(rule)
     })
-    it(`${rule}: the member door (gate on, committed ledger) - pinned rules RUN; B-POC-COST stops by name`, () => {
+    it(`${rule}: the member door (gate on, committed ledger) - it runs`, () => {
       registerStrategyBrokerGate(() => true)
       const doc = { id: `w9t5-${rule}`, meta: { runtimeHistory: 'strategy-window' },
         compute: { kind: 'runtime', fn: `runtime:w9t5-${rule}`, outputs: { p: 0 }, source: src } }
       let err
       try { computeRuntimeColumns(doc, A, { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, historyWindowBars: 30 }) } catch (e) { err = e }
-      if (rule === 'B-POC-COST') { expect(err && err.guard).toBe('runtime:strategy-unpinned'); return }
       expect(err, err && err.message).toBeUndefined()
     })
   }
-  it('the D7 scorecard stays derived: 53 of every named rule (the size is pinned once, strategiesAreRuled.test.js)', () => {
+  it('the D7 scorecard stays derived: 74 of every named rule (the size is pinned once, strategiesAreRuled.test.js)', () => {
     for (const r of T5_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^53 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^74 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

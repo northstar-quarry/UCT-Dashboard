@@ -1279,6 +1279,12 @@ export const PINE_CALL_SHAPES = Object.freeze({
   // above b", and so is this table's `crossOver(a, b)`. Railed.
   crossover: { table: 'crossOver', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   crossunder: { table: 'crossUnder', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  // ⭐⭐ 2026-12-12 — A TIE IS NOT A SIDE. ⚰️ LIVE FAULT: this was `crossOver || crossUnder`, which fires when the pair LEAVES a
+  // tie, whichever side it came from. CAPTURED (our probe `vw-cross-whole`, Pine v4 / v5 / v6, RDDT 685 and SPY 8,526 daily
+  // bars, five whole-number pairs, 0 misses): TradingView fires only when the side changes, a tie keeping the last side. On
+  // SPY `round(close)` against `round(sma(close, 5))` the old rule differed on 594 bars, beside 1,509 real crossings.
+  // `ta.crossover` / `ta.crossunder` match TradingView as they are.
+  cross: { table: 'crossAny', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   // Two series and order-INSENSITIVE; the rail asserts the commutativity rather
   // than assuming it.
   min: { table: 'min', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
@@ -2761,18 +2767,6 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // (`pineRuntimeFrontend.js::callTreeExpansion`), so the two lanes are one formula.
   toradians: (a) => (a.length === 1 ? cOp('/', [cOp('*', [a[0], cNum(Math.PI)]), cNum(180)]) : null),
   todegrees: (a) => (a.length === 1 ? cOp('/', [cOp('*', [a[0], cNum(180)]), cNum(Math.PI)]) : null),
-  // ta.cross(a, b) = they crossed in EITHER direction on this bar. The table
-  // already declares both directions, so this costs zero new vocabulary — the
-  // same bar `roc` and `avg` clear.
-  //
-  // ⛔ NOT `crossOver` ALONE, which is the near-miss that makes this worth
-  // writing down: it parses, lints, saves, scans, and silently answers half the
-  // question. A member screening "the 9 crossed the 200" who is handed only the
-  // upward cross loses every breakdown in the list and has no way to see it.
-  //
-  // ⚠️ The operands appear TWICE, which is affordable for the reason stated
-  // above `PCF`'s derived logic: `seriesRefs` counts DISTINCT reads, so naming a
-  // column twice is still one column.
   // ⭐ `iff(cond, a, b)` IS PINE v2/v3's TERNARY, and this table already declares
   // the operator it means. Pine v4 replaced it with `? :`, which this door has
   // always taken — so a v3 script was being refused for spelling a thing we
@@ -2881,10 +2875,6 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     const rangeEma = cCall('ema', [span, length])
     return cOp('/', [cOp('*', [cNum(2), cOp('*', [mult, rangeEma])]), basis])
   },
-  cross: (a) => cOp('||', [
-    cCall('crossOver', [a[0], a[1]]),
-    cCall('crossUnder', [a[0], a[1]]),
-  ]),
   // ⭐ PHASE 1 (2026-10-30) — `ta.swma(x)`, TradingView's published `pine_swma`,
   // verbatim in its arithmetic and its order:
   //     x[3] * 1 / 6 + x[2] * 2 / 6 + x[1] * 2 / 6 + x[0] * 1 / 6
@@ -7340,6 +7330,45 @@ function foldWindow(node) {
   return out
 }
 
+/** ⭐⭐ (2026-12-12) A LENGTH THAT IS AN INEXACT DIVISION, AS TRADINGVIEW TAKES IT: `ta.wma(close, len / 3)` with
+ *  `len = 40` is `ta.wma(close, 13)`. The fraction is kept through the arithmetic (`len / 3` plots 13.33, and v3's
+ *  `t / 3 - 1` plots 7.33) and the RESULT is cut to a whole number where it is used as a length or an offset.
+ *  ⭐ FROM CAPTURES ONLY, by Pine version and function: `vw-hist-frac-length` (v3 to v6) and `vw-w4-int-div-window`
+ *  (v4 to v6), NYSE:RDDT from its first bar and AMEX:SPY, 1D, every bar equal to the truncated length and to no other.
+ *  ⛔ Any function or version not in this list refuses, as before: none was asked. */
+const FRACTION_LENGTH_PROVEN = Object.freeze({
+  3: new Set(['sma']),
+  4: new Set(['wma', 'ema', 'sma', 'offset']),
+  5: new Set(['wma', 'ema', 'sma', 'rma', 'highest', 'offset']),
+  6: new Set(['wma', 'ema', 'sma', 'rma', 'highest', 'offset']),
+})
+
+/** The whole number such a length is cut to, as a literal node, or null where nothing here proves it.
+ *  ⛔ THE FORMS CAPTURED: `a / b`, and that plus or minus `k`, each of `a`, `b` and `k` a whole number fixed before the
+ *  first bar and holding no division of its own. `len * 0.5` and a written `27.5` are floats, which Pine does not take
+ *  as a length. ⛔ At least 1 bar for a length (`floor` of it), and never negative: `1 / 2` was not captured. */
+export function truncatedDivision(node, version, use, atLeast = 1) {
+  const proven = FRACTION_LENGTH_PROVEN[version]
+  if (!proven || !proven.has(use) || !node || node.type !== 'op') return null
+  const whole = (n) => {
+    const stack = [n]
+    while (stack.length) {
+      const x = stack.pop()
+      if (!x || x.type === 'call' || (x.type === 'op' && x.name === '/')) return false
+      for (const a of x.args || []) stack.push(a)
+    }
+    return Number.isInteger(constantValueOf(n))
+  }
+  const division = (n) => !!n && n.type === 'op' && n.name === '/' && n.args.length === 2 && n.args.every(whole)
+  const a = node.args || []
+  const shape = division(node)
+    || ((node.name === '+' || node.name === '-') && a.length === 2 && division(a[0]) && whole(a[1]))
+    || (node.name === '+' && a.length === 2 && whole(a[0]) && division(a[1]))
+  if (!shape) return null
+  const v = constantValueOf(node)
+  return v !== null && Math.trunc(v) >= atLeast ? cNum(Math.trunc(v)) : null
+}
+
 /** The extra half of a `pine:window` sentence, for the one case where the length
  *  DID reduce to a constant and that constant is not a whole number of bars.
  *  Empty string for every other decline, so those keep the sentence they had.
@@ -7960,7 +7989,7 @@ function naInfoUncached(t, v, boolCtx) {
   if (t.type === 'call' && t.name === 'na') return NA_INFO_NEVER
   // ⭐ (re-review #1265, 6) a crossing / monotone test is `na` where this engine's own column is
   // (its warm-up): nothing beyond that is witnessed, so nothing more is claimed
-  if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder'
+  if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny'
     || t.name === 'rising' || t.name === 'falling')) return naInfoOf(cCall('na', [t]), NA_NEVER)
   // `nz(b, S)` of a `bool`: `na` only where `b` is and `S` is too
   if (t.type === 'call' && t.name === 'nz' && Array.isArray(t.args) && t.args.length === 2) {
@@ -12980,6 +13009,7 @@ export class Resolver {
           if (folded.type !== 'num') {
             for (const n of declaredInputNames(folded)) this.windowBoundInputs.add(n)
             folded = foldWindow(folded)
+            folded = truncatedDivision(folded, this.pineVersion, 'offset', 0) || folded
           }
           if (folded.type !== 'num' || !Number.isInteger(folded.value)) {
             // ⭐⭐ C38 — A PER-BAR INDEX IS A READ, NOT A WINDOW (`historyReadOf`).
@@ -17704,14 +17734,6 @@ export class Resolver {
         }
         return tree
       }
-      if (bare === 'cross' && built.length !== 2) {
-        // ⛔ ARITY IS CHECKED BEFORE THE EXPANSION RUNS, like its two neighbours.
-        // `cross(x)` would otherwise build `crossOver(x, undefined)` and die in
-        // `assertCanonical` with a message about node shape — a true sentence
-        // about the wrong subject.
-        throw new PineRefusal('pine:arity',
-          `\`${pineName}\` crosses one series with another, and needs both`, locate(tok))
-      }
       // ⭐ PHASE 1 — the two expansions that decline (`null`) on a shape they do
       // not take say which shape, rather than handing `null` on as a tree.
       // ⭐ U-BUILTIN B2 — the angle conversions take one angle, by position.
@@ -18421,6 +18443,7 @@ export class Resolver {
         // move half the formula. The caller refuses the whole input by name.
         for (const n of declaredInputNames(resolved)) this.windowBoundInputs.add(n)
         resolved = foldWindow(resolved)
+        resolved = truncatedDivision(resolved, this.pineVersion, key) || resolved
         // ⛔ A WINDOW MUST BE A LITERAL, AND THAT IS THE REPAINT LINTER'S RULE
         // RATHER THAN THIS MODULE'S TASTE. `lint.js::resolveDeclaration` returns
         // UNKNOWN for an `argK` that is not a `num` node, so a computed length

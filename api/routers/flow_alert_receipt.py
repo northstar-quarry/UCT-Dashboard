@@ -84,7 +84,7 @@ import hmac
 import html
 import logging
 import os
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -273,17 +273,97 @@ def _order_prints(rows: list, order: str) -> list:
     return sorted(rows, key=lambda r: int(r.get("size") or 0), reverse=True)
 
 
+# ⛔ THE WORKER OWNS THE OI FILE. web's copy froze at the P5 cutover (see
+# `prior_oi`), so this is the private-network base `flow_proxy` already uses to
+# forward every other flow.db-backed read: http://<worker>.railway.internal:PORT
+WORKER_INTERNAL_URL = os.environ.get("WORKER_INTERNAL_URL", "").rstrip("/")
+
+# ⚠️ A GARNISH MAY NOT HOLD THE PAGE. The receipt renders synchronously, so a
+# worker that is slow or down would stall the whole response behind this. Two
+# seconds, then the cells are simply dropped.
+OI_HTTP_TIMEOUT = 2.0
+
+# The oldest capture still worth calling "the session's open", in days.
+MAX_OI_AGE_DAYS = 10
+
+
+def _oi_from_worker(s: str, cp: str, k: str, x: str, d: str):
+    """(oi, source, snap_date) from the pod that writes the file, or None.
+
+    Never raises: every failure here -- no URL configured, connection refused,
+    timeout, non-200, malformed body, found:false -- means the band drops the
+    cells, exactly as a missing snapshot does.
+    """
+    if not WORKER_INTERNAL_URL:
+        return None
+    try:
+        import httpx
+        r = httpx.get(
+            WORKER_INTERNAL_URL + "/api/oi-snapshot/lookup-asof",
+            params={"sym": s, "cp": cp, "strike": k,
+                    "exp": mdy_from_iso(x), "on_or_before": d},
+            timeout=OI_HTTP_TIMEOUT,
+        )
+        if r.status_code != 200:
+            logger.warning("prior OI worker call -> HTTP %s for %s", r.status_code, s)
+            return None
+        j = r.json()
+        if not j.get("found"):
+            return None
+        return (j.get("oi"), j.get("source"), j.get("snap_date"))
+    except Exception:  # noqa: BLE001 - OI is a garnish; the receipt is the page
+        logger.warning("prior OI worker call failed for %s %s", s, d, exc_info=True)
+        return None
+
+
+def _oi_from_local_file(s: str, cp: str, k: str, x: str, d: str):
+    """(oi, source, snap_date) from THIS pod's own oi_snapshots.db, or None.
+
+    ⚠️ ON WEB THIS READS A FOSSIL and is kept only so the receipt still works
+    when it runs somewhere that owns the file (the worker itself, a dev box).
+    The age ceiling in `prior_oi` is what stops the fossil reaching the page.
+    """
+    try:
+        from api import oi_snapshots as _oi
+    except Exception:  # noqa: BLE001
+        return None
+    # ⚠️ EXISTENCE CHECK BEFORE CONNECT. `sqlite3.connect` CREATES a missing
+    # file, so without this a web pod with no OI volume -- and every unit test
+    # on this box -- would quietly author an empty /data/oi_snapshots.db and
+    # then read confident zeros out of it.
+    try:
+        if not os.path.exists(_oi.DB_PATH):
+            return None
+        return _oi.get_snapshot_asof(_oi.make_key(s, cp, k, mdy_from_iso(x)), d)
+    except Exception:  # noqa: BLE001
+        logger.warning("prior OI local lookup failed for %s %s", s, d, exc_info=True)
+        return None
+
+
 def prior_oi(s: str, cp: str, k: str, x: str, d: str) -> Optional[dict]:
     """Open interest the session STARTED with, or None. Never raises.
 
-    ⭐ THIS IS ON WEB, AND IT DID NOT USED TO BE. This module's own docstring
-    said prior OI "lives in flow.db, which exists only on the flow-worker's
-    volume", so showing it needed a route on that pod and a hand-shipped
-    off-hours deploy. That stopped being true before this receipt was written:
-    the 2026-07-17 contention fix moved `contract_oi_snapshots` OUT of flow.db
-    into its own `/data/oi_snapshots.db`, which is a WEB file -- the same pod
-    that already answers "is this member paid". So OI costs one local SQLite
-    read and no deploy. (Volume never needed one: it is the tape's own `size`.)
+    ⚰️⚰️ I SHIPPED THIS READING WEB'S OWN FILE ON 2026-12-11 AND THE HERO CAME
+    OUT EMPTY ON EVERY ALERT. The docstring here used to say prior OI "lives in
+    flow.db, which exists only on the flow-worker's volume", so it needed a route
+    on that pod. I overrode that: the 2026-07-17 contention fix did move
+    `contract_oi_snapshots` out of flow.db into `/data/oi_snapshots.db`, and web
+    does have that file, so I called it one local read and deleted the deferral.
+    MEASURED ON THE POD THE NEXT DAY: web's copy is a FOSSIL -- 136 MB, 793,490
+    rows, `snap_date` spanning 2026-05-31..2026-07-15 and nothing since. The P5
+    cutover gated the 5:30 ET cron behind `MASSIVE_WS_ENABLED`, set on
+    flow-worker and not on web, so web's copy froze the week it was created.
+    flow-worker's is 1.4 GB / 7.5M rows and reaches the current session.
+
+    ⛔ THE LESSON, AND IT IS NOT THE ONE I WROTE LAST TIME: "check the path" is
+    not "check that the file exists". I verified the file and the table were on
+    web and never asked whether anything still WROTE there. A populated-looking
+    database can be a fossil. CHECK THE WRITER, NOT THE FILE.
+
+    So the original sentence was RIGHT and this now goes to the worker over
+    `WORKER_INTERNAL_URL` -- the same private-network idiom `flow_proxy` already
+    uses for every other flow.db-backed read. (Volume never needed any of this:
+    it is the tape's own `size`.)
 
     ⛔ THE SNAPSHOT'S DATE IS CHECKED, NOT ASSUMED. The 5:30 ET job only covers
     contracts with flow in the past 30 days, so a dormant name alerting for the
@@ -296,20 +376,15 @@ def prior_oi(s: str, cp: str, k: str, x: str, d: str) -> Optional[dict]:
     opening-position tell, so inventing one would manufacture a signal. The
     band drops the cells instead.
     """
+    # ⛔ THE OUTER GUARD IS NOT REDUNDANT WITH THE HELPERS' OWN. Both of them
+    # catch their own failures, but "never raises" must hold STRUCTURALLY, not
+    # by the goodwill of two functions somebody may edit later: an OI garnish is
+    # never worth a 500 on a receipt the member paid to read.
     try:
-        from api import oi_snapshots as _oi
-    except Exception:  # noqa: BLE001 - OI is a garnish; the receipt is the page
-        return None
-    # ⚠️ EXISTENCE CHECK BEFORE CONNECT. `sqlite3.connect` CREATES a missing
-    # file, so without this a web pod with no OI volume -- and every unit test
-    # on this box -- would quietly author an empty /data/oi_snapshots.db and
-    # then read confident zeros out of it.
-    try:
-        if not os.path.exists(_oi.DB_PATH):
-            return None
-        key = _oi.make_key(s, cp, k, mdy_from_iso(x))
-        hit = _oi.get_snapshot_asof(key, d)
-    except Exception:  # noqa: BLE001
+        hit = _oi_from_worker(s, cp, k, x, d)
+        if hit is None:
+            hit = _oi_from_local_file(s, cp, k, x, d)
+    except Exception:  # noqa: BLE001 - a garnish may never 500 the receipt
         logger.warning("prior OI lookup failed for %s %s", s, d, exc_info=True)
         return None
     if not hit:
@@ -320,7 +395,19 @@ def prior_oi(s: str, cp: str, k: str, x: str, d: str) -> Optional[dict]:
         return None
     if oi < 0:
         return None
-    return {"oi": oi, "source": hit[1], "snap_date": hit[2], "stale": hit[2] != d}
+    snap_date = hit[2]
+    # ⛔ A CAPTURE OLDER THAN THIS IS NOT "THE OPEN", IT IS ARCHAEOLOGY. Without
+    # a ceiling, web's July fossil would have rendered "Open interest, as of
+    # Jul 14" on a December session -- dated, technically honest, and useless,
+    # which is worse than the blank the page shows now, because it looks fine.
+    try:
+        age = (date.fromisoformat(d) - date.fromisoformat(snap_date)).days
+    except Exception:  # noqa: BLE001
+        return None
+    if age < 0 or age > MAX_OI_AGE_DAYS:
+        logger.info("prior OI for %s is %sd stale (%s), dropping", s, age, snap_date)
+        return None
+    return {"oi": oi, "source": hit[1], "snap_date": snap_date, "stale": snap_date != d}
 
 
 def build_receipt(s: str, cp: str, k: str, x: str, d: str,
@@ -481,9 +568,22 @@ def _esc(v) -> str:
     return html.escape(str(v if v is not None else ""), quote=True)
 
 
+#: ⛔⛔ THE COLOURS HERE ARE A COPY, AND `app/src/styles/tokens.css` IS THE
+#: ORIGINAL. This page is server-rendered standalone HTML -- it is read with no
+#: JS bundle and no stylesheet of the SPA's -- so it cannot reference
+#: `var(--signature-panel)` and has to carry the literal. That makes it the
+#: second authority over a value, which is the defect this repo keeps recording,
+#: so it is pinned rather than trusted: `test_the_receipt_wears_the_house_palette`
+#: PARSES tokens.css and fails if any pair below drifts from it. Re-point a
+#: colour in tokens.css and that rail tells you to come here; invent one here
+#: and it tells you it is not the house's.
+#:
+#: ⚠️ `_SIDE_INK` IS DELIBERATELY NOT IN THAT SET. The five side inks are tuned
+#: for colour-vision deficiency against each other (see their own note) and are
+#: this page's alone; the house green and red are a different decision.
 _CSS = """
 *{box-sizing:border-box}
-body{margin:0;background:#0b0c0e;color:#ededed;
+body{margin:0;background:#0f1012;color:#ededed;
   font:15px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:760px;margin:0 auto;padding:22px 16px 40px}
 /* ⭐ ONE CARD, not a scrolling document (owner's call, 2026-12-11). The page
@@ -491,12 +591,37 @@ body{margin:0;background:#0b0c0e;color:#ededed;
    border and a single padding box are what make it land as one receipt. The
    section rhythm below is tightened to match -- the card is the reason the
    numbers can sit closer together without running into each other. */
-.card{background:#0f1013;border:1px solid #1f2126;border-radius:14px;
+.card{background:#111214;border:1px solid #2a2c31;border-radius:14px;
   padding:24px 26px 20px}
 .num{font-variant-numeric:tabular-nums}
 .eyebrow{font-size:11.5px;color:#93939a}
 h1{font-size:26px;margin:.18em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-weight:700}
-.sub{color:#a9a59b;font-size:13.5px}
+/* ⚰️ `.sub` stood here until 2026-12-12 and is deleted, not left mounted: its
+   one caller was the masthead line the owner struck. See `_render_head`. */
+/* ⭐ THE CALL/PUT CHIP (owner's call, 2026-12-12). Green call, red put.
+   ⛔⛔ IT WEARS THE BRAND PAIR, NOT THE SIDE PALETTE, AND THE DIFFERENCE IS THE
+   WHOLE POINT. `--ut-green-bright` / `--ut-red-bright` are what the site paints
+   up and down with everywhere else. The chart below spends a DIFFERENT green
+   and red (`.b.up` / `.b.down`, from `_SIDE_INK`) on a bucket's AA-versus-BB
+   lean, and those two are CVD-tuned and must not be borrowed up here: if the
+   chip wore them, a red pill on a SOLD put would be claiming the same thing the
+   chart's red claims, which is the opposite of what that trade is. Two roles,
+   two inks, on purpose. Re-pointing either at the other re-opens that.
+   ⛔ THE WORD STAYS INSIDE THE PILL for the same reason -- the hue restates
+   CALL or PUT rather than asserting a direction. Do not shorten it to "C"/"P".
+   ⚠️ The FILL is a grouping surface, not an identifier, so its own contrast is
+   low by design; the TEXT carries the meaning and clears 4.5:1 (8.04:1 call,
+   4.75:1 put on these fills, measured not eyeballed). */
+.cp{display:inline-block;font-size:14px;font-weight:700;padding:3px 9px;
+  border-radius:7px;vertical-align:4px;margin-left:9px;letter-spacing:.02em;
+  font-variant-numeric:tabular-nums}
+.cp-c{background:#14251e;color:#34d17c}
+.cp-p{background:#281819;color:#f24b42}
+/* The contract's dates, trailing the chip ON the heading line. `nowrap` keeps
+   the expiry and its DTE together when the heading wraps on a phone. */
+.when{font-size:13.5px;font-weight:400;color:#93939a;margin-left:10px;
+  white-space:nowrap;letter-spacing:0;font-variant-numeric:tabular-nums}
+.when .exp{color:#f8f7f3;font-weight:600}
 .hero{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap;
   margin:16px 0 0;padding-bottom:15px;border-bottom:1px solid #26282c}
 .hero .big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1;color:#f8f7f3;
@@ -522,7 +647,7 @@ h1{font-size:26px;margin:.18em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-
 .chart{display:flex;align-items:flex-end;gap:2px;height:132px}
 .chart .b{flex:1 1 0;min-width:0;display:flex;flex-direction:column;
   justify-content:flex-end;height:100%}
-.chart .b i{display:block;background:#3a3c42;border-radius:3px 3px 0 0}
+.chart .b i{display:block;background:#383b41;border-radius:3px 3px 0 0}
 .chart .b.pk i{background:#c9c6be}
 /* ⛔ THE LEAN RULES COME AFTER `.pk` ON PURPOSE. Same specificity, so the last
    one wins: a peak bar that leans is coloured by its lean, and the peak keeps
@@ -549,14 +674,14 @@ table{width:100%;border-collapse:collapse;margin-top:2px;font-variant-numeric:ta
 th{text-align:left;font-size:11px;font-weight:500;color:#93939a;padding:0 10px 7px;
   border-bottom:1px solid #26282c}
 th.r,td.r{text-align:right}
-td{padding:9px 10px;border-bottom:1px solid #1c1d21;font-size:13px;vertical-align:middle}
+td{padding:9px 10px;border-bottom:1px solid #26282c;font-size:13px;vertical-align:middle}
 /* STRIPING IN CSS, NEVER A CLASS PER ROW: a class on every other row also
    halves the row count the cap rails measure, so the markup stays uniform
    and the stylesheet does the work. Keep row-tag literals OUT of this
    stylesheet -- it is inlined into the page, so anything written here is
    counted by those same rails. */
-tbody tr:nth-child(even) td{background:#121316}
-td.when{border-left:3px solid #3a3c42;white-space:nowrap}
+tbody tr:nth-child(even) td{background:#17181b}
+td.when{border-left:3px solid #383b41;white-space:nowrap}
 .fills{display:block;font-size:10.5px;color:#6f7076;margin-top:1px}
 .sd{display:flex;align-items:center;gap:6px}
 .sd i{width:8px;height:8px;border-radius:2px;flex:none}
@@ -567,7 +692,7 @@ td.when{border-left:3px solid #3a3c42;white-space:nowrap}
 .prem{font-size:16px;font-weight:700;color:#f8f7f3;letter-spacing:-.02em;white-space:nowrap}
 .tag{display:inline-block;font-size:10px;padding:1.5px 5px;border-radius:4px;margin-left:5px;
   vertical-align:1px}
-.eh{background:#2b2318;color:#e0b878}
+.eh{background:#2b281e;color:#dcbb5e}
 .ord{font-size:11.5px;color:#93939a;margin:13px 0 0;line-height:1.6}
 .ord a{color:#c9c6be}
 .lock{border:1px solid #26282c;border-radius:9px;padding:20px;margin-top:22px;background:#1a1b1f}
@@ -575,7 +700,7 @@ td.when{border-left:3px solid #3a3c42;white-space:nowrap}
 .lock p{color:#a9a59b;font-size:13px;margin:0 0 14px}
 .btn{display:inline-block;background:#f8f7f3;color:#15161a;text-decoration:none;
   font-weight:600;font-size:13.5px;padding:10px 17px;border-radius:7px}
-.foot{color:#6f7076;font-size:11.5px;margin-top:34px;border-top:1px solid #1c1d21;padding-top:14px}
+.foot{color:#6f7076;font-size:11.5px;margin-top:34px;border-top:1px solid #26282c;padding-top:14px}
 .bad{border:1px solid #3a2026;background:#160f12;border-radius:9px;padding:22px}
 .bad h1{font-size:19px;margin:0 0 8px}
 .bad p{color:#a9a59b;font-size:13.5px;margin:0}
@@ -617,6 +742,100 @@ def _contract_label(s: str, cp: str, k: str, x: str) -> str:
         exp = x
     side = "Call" if str(cp).upper().startswith("C") else "Put"
     return f"{s} ${k} {side} - {exp}"
+
+
+def _is_call(cp: str) -> bool:
+    """⛔ ONE READING OF `cp`, SHARED BY THE WORD AND THE COLOUR.
+
+    `_contract_label` already decided Call-vs-Put with `startswith("C")`. A chip
+    that re-derived it with its own expression could disagree with the title on
+    the same page -- a green pill reading PUT is worse than no pill at all, and
+    it would take a malformed `cp` to show it, which is exactly the case nobody
+    looks at. Both callers come here instead.
+    """
+    return str(cp).upper().startswith("C")
+
+
+def _days_to_expiry(x: str, d: str) -> Optional[int]:
+    """Calendar days from the SESSION to expiry, or None if either date is junk.
+
+    ⛔ FROM THE SESSION, NOT FROM TODAY. A receipt is a record of one past day
+    and the link lives for a fortnight, so a DTE counted from `date.today()`
+    would shrink every time the member re-opened the same page and would read
+    "expired" on a contract that was 3 days out when the alert fired.
+
+    ⚠️ NEGATIVE IS NOT RETURNED. An expiry before its own session is not a
+    reportable "-2 days", it is a contradiction in the scope the token signed;
+    the caller drops the clause rather than printing nonsense beside real
+    numbers.
+    """
+    try:
+        dte = (date.fromisoformat(str(x)) - date.fromisoformat(str(d))).days
+    except (ValueError, TypeError):
+        return None
+    return dte if dte >= 0 else None
+
+
+def _render_head(s: str, cp: str, k: str, x: str, d: str) -> str:
+    """The page's masthead: ticker, a CALL/PUT chip, then the contract's facts.
+
+    ⭐ THE SHAPE IS THE OWNER'S, 2026-12-12: "NVDA $210 CALL, Jan 15 2027, 36
+    DTE", all on the title line. The symbol carries the eye, the chip carries
+    the instrument, and the contract's dates trail them in a smaller ink. The
+    old `<h1>` ran "AMD $330 Put - Jun 17 2027" as one flat sentence where the
+    word a reader scans for was the fifth thing in it.
+
+    ⚠️ "Expires" IS NOT PRINTED, AND THE DATE IS STILL UNAMBIGUOUS. Two dates
+    sit in this masthead -- the session in the eyebrow above, the expiry here.
+    What separates them is position and company: this one follows CALL/PUT, the
+    way every options chain in the industry writes a contract, and the DTE
+    beside it can only be a distance to an expiry. The eyebrow names its own.
+
+    ⛔ `_contract_label` IS STILL THE `<title>`. That string goes in the browser
+    tab and in the no-data page, where there is no stylesheet to carry a chip --
+    so the two must not be merged, and the plain one must stay plain.
+    """
+    def _long_day(iso):
+        # ⚠️ The YEAR is kept here where `_fmt_day` drops it. That helper labels a
+        # capture against the session already on the page, so "Dec 9" is
+        # unambiguous there; these two dates are the page's own anchors and one
+        # of them is an expiry up to three years out.
+        try:
+            dt = datetime.strptime(str(iso), "%Y-%m-%d")
+            return f"{dt.strftime('%b')} {dt.day}, {dt.year}"
+        except (ValueError, TypeError):
+            return str(iso or "")
+
+    exp = _long_day(x)
+    call = _is_call(cp)
+    chip = (f"<span class='cp {'cp-c' if call else 'cp-p'}'>"
+            f"${_esc(k)} {'CALL' if call else 'PUT'}</span>")
+    # ⭐ THE EXPIRY IS LIFTED OUT OF THE SENTENCE (owner's call, 2026-12-12).
+    # "Expires" and the day-count are context; the DATE is the fact a reader
+    # came for, and in a flat grey line it was the same weight as both. It wears
+    # the page's brightest text ink rather than an accent colour: gold already
+    # means "the session traded more than the whole prior position" one row
+    # below (`.stats .hl`), and green and red mean a side everywhere else on
+    # this page, so any of the three would be a second meaning for one cue.
+    meta = [f"<b class='exp'>{_esc(exp)}</b>"]
+    dte = _days_to_expiry(x, d)
+    if dte is not None:
+        meta.append(f"{dte:,} DTE")
+    # ⚰️ A `.sub` line stood here until 2026-12-12: "Every print the tape
+    # recorded for this contract on this session, cancellations removed." The
+    # owner struck it. It explained the page to a reader who has already tapped
+    # through from an alert and can see a table of prints below it, and it cost
+    # the masthead a third line. The claim it made is not lost -- `_render_prints`
+    # and the order note still say what the rows are.
+    # ⛔ INSIDE THE `<h1>`, NOT A SIBLING LINE UNDER IT. The owner asked for one
+    # line, and the heading is what makes it one: a `<div>` after the heading
+    # always starts a new block however it is styled. ⚠️ The `.when` span is the
+    # unit that wraps on a phone -- it carries `white-space:nowrap` so the
+    # expiry and its DTE break together, never "Jan 15," on one line and "2027"
+    # on the next.
+    return (f"<div class='eyebrow'>Alert receipt &middot; {_esc(_long_day(d))}</div>"
+            f"<h1>{_esc(s)}{chip}"
+            f"<span class='when'>{' &middot; '.join(meta)}</span></h1>")
 
 
 #: Ask side green, bid side red, neutral between -- owner's call, 2026-12-06.
@@ -689,7 +908,7 @@ def _render_prints(clusters: list) -> str:
         else:
             size_extra = ""
 
-        ink = _SIDE_INK.get(side, "#3a3c42")
+        ink = _SIDE_INK.get(side, "#383b41")
         rows.append(
             "<tr>"
             f"<td class='when' style='border-left-color:{ink}'>"
@@ -782,6 +1001,20 @@ def _render_band(sm: dict, oi: Optional[dict] = None) -> str:
         # yesterday; highlighting anything lower spends the one accent on the
         # band for a fact that is not yet a fact.
         cells.append(stat(f"{size / n:.2f}x", "Volume / OI", hl=size >= n))
+    # ⭐ WHAT THE SESSION PAID, PER CONTRACT. Premium is the headline and volume
+    # is beside it, so the price that connects them is already implied -- naming
+    # it saves the reader the division and is the one number on this band they
+    # can check against their own fill.
+    # ⛔ THE 100 IS THE CONTRACT MULTIPLIER, NOT A PERCENTAGE. `premium` is
+    # dollars and `size` is contracts, so premium / size alone is the cost of a
+    # whole contract (100x the quoted price) and would print $3,106.00 where the
+    # tape read $31.06. Verified against the vendor's own card for AMD 330P on
+    # 2026-12-10: $15,980,009 / (5,145 x 100) = $31.06, their AVG exactly.
+    # ⚠️ NO SIZE MEANS NO CELL. A zero-volume session is already rendered as a
+    # zero above; dividing by it here would be the only way this band can raise.
+    if size > 0:
+        avg = float(sm.get("premium") or 0.0) / (size * 100.0)
+        cells.append(stat(f"${avg:,.2f}", "Average fill"))
     return ("<div class='hero'><div>"
             f"<div class='big'>{_esc(_fmt_money(sm.get('premium')))}</div>"
             "<div class='cap'>traded on this contract</div></div>"
@@ -998,10 +1231,7 @@ def alert_receipt_page(request: Request,
     r = build_receipt(s, cp1, k, x, d, paid)
     label = _contract_label(s, cp1, k, x)
 
-    head = (f"<div class='eyebrow'>Alert receipt &middot; {_esc(d)}</div>"
-            f"<h1>{_esc(label)}</h1>"
-            "<div class='sub'>Every print the tape recorded for this contract on "
-            "this session, cancellations removed.</div>")
+    head = _render_head(s, cp1, k, x, d)
 
     if not r.get("available"):
         body = head + f"<div class='bad'><p>{_esc(r.get('reason'))}</p></div>"
