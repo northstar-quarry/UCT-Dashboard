@@ -22,6 +22,13 @@ def test_a_hand_off_is_counted_with_the_need_it_was_for(conv, clean_env, model, 
     assert set(r["usage"]["routes"].split(",")) == {"bench_to_js", "handed_off", "need:nested_state"}
 
 
+@pytest.mark.parametrize("note", ["Needs a script: a label naming the anchor", "Needs a script: made_up_need: the member's own words"])
+def test_a_need_the_registry_does_not_hold_is_counted_as_words_never_written_down(conv, clean_env, model, lane, note):
+    model([declines(note, revision=1), declines(note, revision=1), js_writes(), js_writes()])
+    r = ask(conv, "say which anchor was used", bench())
+    assert "need:words" in r["usage"]["routes"].split(",") and "made_up" not in r["usage"]["routes"]
+
+
 def test_CONTROL_a_plain_formula_turn_took_no_route(conv, clean_env, model, lane):
     model([builds(PLAIN)])
     r = ask(conv, "the 10 day average line")
