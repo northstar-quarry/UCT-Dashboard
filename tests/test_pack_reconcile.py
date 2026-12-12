@@ -1,0 +1,777 @@
+"""The published device packs meet bars-api's store (2026-12-11, api/services/pack_reconcile.py; PACK_RECONCILE 0 | dry | 1).
+
+#4851's ABBA found closed bars days old whose volume the device pack holds short of /api/bars (DIA 60m 12-07 09:30 ET
++4,500, ORCL 60m 12-08 07:30 +450,000, ...). bars-api compares the packs devices hold with its own store; NEITHER store
+is the authority (review HIGH of #4874, #4709's shape): the vendor arbitrates each flagged bar, and the worker writes a
+row only when both read instants are known and the row's is the newer. A real bars.db for each side; the packs are
+real packs (ffseed_format.PackBuilder); the vendor is a fake answering from a world of its own.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import logging
+import os
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from api.services import bars_fetch
+from api.services import ffseed_format as fmt
+from api.services import pack_reconcile as pr
+from api.services import settle_share
+
+ET = ZoneInfo("America/New_York")
+FRI, MON, TUE = (2026, 12, 4), (2026, 12, 7), (2026, 12, 8)
+
+
+def _ts(d, h, m) -> int:
+    return int(datetime(*d, h, m, tzinfo=ET).timestamp())
+
+
+def _fives(d, seed=0, base=1000):
+    out, t, stop, i = [], _ts(d, 4, 0), _ts(d, 20, 0), 0
+    while t < stop:
+        p = 40.0 + ((i * 7 + seed) % 11) * 0.01
+        out.append({"t": t, "o": p, "h": round(p + 0.05, 2), "l": round(p - 0.05, 2), "c": round(p + 0.01, 2),
+                    "v": base + i + seed})
+        t += 300
+        i += 1
+    return out
+
+
+def _bump(fives, t, dv):
+    return [dict(b, v=b["v"] + dv) if b["t"] == t else b for b in fives]
+
+
+def _series(fives):
+    """{tf: rows} as the stores hold a day: 5m, the 15m derived from it, 30m / 60m from the 15m."""
+    fifteen = bars_fetch._resample_derived("15", fives)
+    return {"5": fives, "15": fifteen, "30": bars_fetch._resample_derived("30", fifteen),
+            "60": bars_fetch._resample_derived("60", fifteen)}
+
+
+def _put(sq, sym, series):
+    for tf, rows in series.items():
+        sq.put_bars(sym, tf, rows)
+
+
+def _rth(rows):
+    return [b for b in rows if 9 * 60 + 30 <= datetime.fromtimestamp(b["t"], ET).hour * 60
+            + datetime.fromtimestamp(b["t"], ET).minute < 16 * 60]
+
+
+#: The worker's copy (the packs) and bars-api's: DIA lacks a 4,500 block at 12-07 09:30 and a 1,760,001 one at 12-04
+#: 10:30; ORCL lacks 450,000 at 12-08 08:00 (pre-market); MID lacks 1,500 of ~100,000 at 12-07 13:00 (1.5%: under the
+#: settle's 2%, past the floor); ONE differs by a single share (noise: never flagged); BAS is on another basis (+1%:
+#: never flagged); EQ agrees.
+DIA_T, DIA_T2, ORCL_T, MID_T, ONE_T = _ts(MON, 9, 30), _ts(FRI, 10, 30), _ts(TUE, 8, 0), _ts(MON, 13, 0), _ts(MON, 10, 0)
+#: bars-api's publish: Saturday 10:00 ET; the vendor arbitration's read: 09:00; the worker's last read (its seal): Fri 20:05
+PUBLISH = _ts((2026, 12, 12), 10, 0)
+VENDOR_AT = float(_ts((2026, 12, 12), 9, 0))
+WORKER_SEAL = float(_ts((2026, 12, 11), 20, 5))
+
+
+def _worlds():
+    old = {"DIA": {d: _fives(d) for d in (FRI, MON)}, "ORCL": {TUE: _fives(TUE, 3)}, "BAS": {MON: _fives(MON, 5)},
+           "EQ": {MON: _fives(MON, 7)}, "ONE": {MON: _fives(MON, 9)}, "MID": {MON: _fives(MON, 2, base=100_000)}}
+    new = {s: {d: list(r) for d, r in days.items()} for s, days in old.items()}
+    new["DIA"][MON] = _bump(new["DIA"][MON], DIA_T, 4_500)
+    new["DIA"][FRI] = _bump(new["DIA"][FRI], DIA_T2, 1_760_001)
+    new["ORCL"][TUE] = _bump(new["ORCL"][TUE], ORCL_T, 450_000)
+    new["MID"][MON] = _bump(new["MID"][MON], MID_T, 1_500)
+    new["ONE"][MON] = _bump(new["ONE"][MON], ONE_T, 1)
+    new["BAS"][MON] = [dict(b, o=round(b["o"] * 1.01, 4), h=round(b["h"] * 1.01, 4), l=round(b["l"] * 1.01, 4),
+                            c=round(b["c"] * 1.01, 4), v=b["v"] + 9) for b in new["BAS"][MON]]
+    return old, new
+
+
+def _vendor(world, at=VENDOR_AT, native=None):
+    """The vendor's answer for (sym, day): that world's 5m rows of the day and its native 15m (by default the 5m's sum;
+    `native` {(sym, ymd): 15m rows} overrides), read at `at`."""
+    def day(sym, ymd):
+        d = (ymd // 10000, ymd // 100 % 100, ymd % 100)
+        rows = (world.get(sym) or {}).get(d)
+        if rows is None:
+            raise RuntimeError("no such day")
+        fifteen = (native or {}).get((sym, ymd)) or bars_fetch._resample_derived("15", [dict(b) for b in rows])
+        return [dict(b) for b in rows], [dict(b) for b in fifteen], float(at)
+    return day
+
+
+@pytest.fixture
+def sq(tmp_path, monkeypatch):
+    from api.services import bars_sqlite as sq
+    monkeypatch.setattr(sq, "_DB_PATH", str(tmp_path / "bars-api.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("PACK_RECONCILE_PROBE", "")
+    for k in ("PACK_RECONCILE_MAX_ROWS", "PACK_RECONCILE_COUNT_TFS", "PACK_RECONCILE_ARBITRATE_N",
+              "PACK_RECONCILE_ARBITRATE_CALLS"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("PACK_RECONCILE_BREAKER_PCT", "50")   # the tiny world's 60m packs hold ~50 bars (its own tests)
+    monkeypatch.setattr(pr, "_vendor_day", _vendor(_worlds()[1]))   # by default the vendor agrees with bars-api
+    sq.bump_db_epoch()
+    sq.init_db()
+    return sq
+
+
+def _worker_db(sq, tmp_path, monkeypatch):
+    monkeypatch.setattr(sq, "_DB_PATH", str(tmp_path / "worker.db"))
+    sq.bump_db_epoch()
+    sq.init_db()
+
+
+def _row(sq, sym, tf, t):
+    return next((r for r in sq.get_bars_since(sym, tf, t - 1) if int(r[0]) == t), None)
+
+
+def _load(sq, world):
+    for sym, days in world.items():
+        _put(sq, sym, _series([b for d in sorted(days) for b in days[d]]))
+
+
+def _publish_packs(world, r2, build="B1", eth_build="E1", one_min=None):
+    """The packs devices hold: built from the WORKER's copy. Main / ext: regular hours; eth 60: the 15m resampled."""
+    main = {"build": build, "asof": "2026-12-08", "tfs": {}, "ext": {}}
+    eth = {"build": eth_build, "asof": "2026-12-08", "tfs": {}}
+    series = {s: _series([b for d in sorted(days) for b in days[d]]) for s, days in world.items()}
+    for tf in ("5", "15", "30", "60"):
+        pb = fmt.PackBuilder(tf, asof="2026-12-08", build=build, depth=10_000)
+        for s in sorted(series):
+            pb.add_served(s, _rth(series[s][tf]))
+        _blob(r2, main["tfs"], tf, f"ffseed/{build}/{tf}.ffs", pb.finish())
+    pb = fmt.PackBuilder("60", asof="2026-12-08", build=eth_build, depth=10_000)
+    for s in sorted(series):
+        pb.add_served(s, bars_fetch._session_resample_hourly([dict(b) for b in series[s]["15"]], grid="eth"))
+    _blob(r2, eth["tfs"], "60", f"ffseed/eth/{eth_build}/60.ffs", pb.finish())
+    if one_min:
+        pb = fmt.PackBuilder("1", asof="2026-12-08", build=build, depth=10_000)
+        for s, rows in sorted(one_min.items()):
+            pb.add_served(s, rows)
+        _blob(r2, main["tfs"], "1", f"ffseed/{build}/1.ffs", pb.finish())
+    r2[pr.MAIN_MANIFEST] = json.dumps(main).encode()
+    r2[pr.ETH_MANIFEST] = json.dumps(eth).encode()
+
+
+def _blob(r2, entries, tf, key, data):
+    r2[key] = data
+    entries[tf] = {"key": key, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+@pytest.fixture
+def r2():
+    return {}
+
+
+def _io(r2):
+    return r2.get, (lambda k, b, ct: r2.__setitem__(k, b) or True)
+
+
+def _published(sq, r2, monkeypatch, mode="dry", tweak=None, before=None, vendor=None, **kw):
+    """bars-api's store (the `new` world), the worker's packs (`old`), the vendor (`new` unless `vendor` names "old"
+    or a world), and one run: (stats, the object, old, new)."""
+    monkeypatch.setenv("PACK_RECONCILE", mode)
+    old, new = _worlds()
+    if tweak:
+        tweak(old, new)
+    world = old if vendor == "old" else new if vendor is None else vendor
+    monkeypatch.setattr(pr, "_vendor_day", _vendor(world))
+    _load(sq, new)                                       # bars-api's store
+    if before:
+        before(sq)
+    _publish_packs(old, r2, **kw)                        # the worker's packs
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put, now=float(PUBLISH))
+    idx = json.loads(r2[pr.INDEX_KEY])
+    return st, json.loads(gzip.decompress(r2[idx["key"]])), old, new
+
+
+def _file():
+    return json.loads((Path(os.environ["DATA_DIR"]) / pr._PUBLISH_FILE).read_text())
+
+
+def _record(at, *keys):
+    """bars-api's settle record (settle_share): it read these (ticker, 5m key) from the vendor at `at`."""
+    def before(sq):
+        c = sq._conn()
+        c.execute(settle_share._DDL)
+        c.executemany("INSERT INTO settle_replaced (ymd, ticker, tf, ts, at) VALUES (?, ?, '5', ?, ?)",
+                      [(settle_share._et_ymd(t), s, t, at) for s, t in keys])
+        c.commit()
+    return before
+
+
+def _key(tf, t):
+    return bars_fetch._derived_bucket_start(tf, t) if tf != "5" else t
+
+
+# ── bars-api: the comparison ──────────────────────────────────────────────────────────────────────────────────────────
+
+def test_off_by_default_nothing_is_read_or_published(sq, r2, monkeypatch):
+    monkeypatch.delenv("PACK_RECONCILE", raising=False)
+    asked = []
+    assert pr.mode() == "0"
+    assert pr.run(get=lambda k: asked.append(k), put=lambda *a: asked.append(a)) is None and asked == []
+
+
+def test_a_difference_past_the_floor_is_flagged_noise_and_another_basis_never(sq, r2, monkeypatch):
+    """MID's +1,500 is 1.5% of its bar (DIA's real +4,500 was 1.97%): under the settle's 2%, past the floor
+    (max(100 shares, 0.1%)). ONE's single share is noise; BAS is another basis."""
+    st, obj, _old, _new = _published(sq, r2, monkeypatch)
+    flags = _file()["flags"]
+    got = {(f["sym"], f["pack"], f["tf"], f["t"], f["dv"]) for f in flags}
+    want = set()
+    for sym, t, dv in (("DIA", DIA_T, 4_500), ("DIA", DIA_T2, 1_760_001), ("MID", MID_T, 1_500)):
+        want |= {(sym, "main", tf, _key(tf, t), dv) for tf in ("5", "15", "30", "60")}
+        want.add((sym, "eth", "60", bars_fetch.bucket_60_et_unix_seconds(t, grid="eth"), dv))
+    want.add(("ORCL", "eth", "60", bars_fetch.bucket_60_et_unix_seconds(ORCL_T, grid="eth"), 450_000))
+    assert got == want
+    assert set(obj["tickers"]) == {"DIA", "ORCL", "MID"}, "ONE (noise), BAS (another basis), EQ (equal): nowhere"
+    assert all(p["basis"] > 0 for p in st["packs"] if p["pack"] == "main")
+    assert st["dv_hist"]["main:5"]["le1"] >= 1, "ONE's share, in the histogram only"
+    assert st["flagged"] == len(flags) == 16 and st["flagged_up"] == 16
+    assert st["uploaded"] and st["bytes_gz"] < st["bytes_raw"] and st["capped"] == 0
+
+
+def test_the_object_carries_the_vendor_s_rows_of_the_span_and_the_buckets_holding_them(sq, r2, monkeypatch):
+    _st, obj, _old, new = _published(sq, r2, monkeypatch)
+    orcl = obj["tickers"]["ORCL"]["rows"]
+    hour = bars_fetch.bucket_60_et_unix_seconds(ORCL_T, grid="eth")
+    assert [r[0] for r in orcl["5"]] == list(range(hour, hour + 3600, 300)), "every 5m of the extended hour"
+    assert [r[0] for r in orcl["15"]] == list(range(hour, hour + 3600, 900))
+    assert [r[0] for r in orcl["30"]] == [hour, hour + 1800]
+    assert [r[0] for r in orcl["60"]] == sorted({bars_fetch._derived_bucket_start("60", t)
+                                                 for t in range(hour, hour + 3600, 900)})
+    assert next(r[5] for r in orcl["5"] if r[0] == ORCL_T) == next(b["v"] for b in new["ORCL"][TUE] if b["t"] == ORCL_T)
+    assert all(next(r[5] for r in orcl[tf] if r[0] == _key(tf, ORCL_T)) >= 450_000 for tf in ("15", "30"))
+    assert obj["write_at"] == PUBLISH and obj["mode"] == "dry"
+    assert all(len(r) == 7 and r[6] == VENDOR_AT for rs in orcl.values() for r in rs), "the vendor read's instant"
+
+
+def test_the_cap_keeps_the_largest_changes_first(sq, r2, monkeypatch):
+    """DIA 12-04 10:30 (+1,760,001: its extended hour and its 10:30-11:30 bar) takes 29 keys; ORCL's hour (19), DIA
+    12-07 09:30 and MID (4 at least) no longer fit under 30."""
+    monkeypatch.setenv("PACK_RECONCILE_MAX_ROWS", "30")
+    st, obj, _old, _new = _published(sq, r2, monkeypatch)
+    assert st["keys"] == 29 and st["capped"] == 11
+    dia = obj["tickers"]["DIA"]["rows"]["5"]
+    assert any(r[0] == DIA_T2 for r in dia), "1,760,001 is in"
+    assert not any(r[0] == DIA_T for r in dia) and set(obj["tickers"]) == {"DIA"}, "the smaller changes left out"
+    assert pr.MAX_ROWS_DEFAULT == 250_000
+
+
+def test_the_one_minute_pack_is_counted_never_published(sq, r2, monkeypatch):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    ones = [{"t": DIA_T + 60 * i, "o": 40, "h": 40.1, "l": 39.9, "c": 40, "v": 800} for i in range(4)]
+    sq.put_bars("DIA", "1", [dict(ones[0], v=1_900)] + ones[1:])          # one of four differs: under the breaker
+    _publish_packs(old, r2, one_min={"DIA": ones})
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put)
+    obj = json.loads(gzip.decompress(r2[json.loads(r2[pr.INDEX_KEY])["key"]]))
+    assert st["counted"] == {"main:1": 1} and "1" not in obj["tickers"]["DIA"]["rows"]
+    assert st["flagged"] == 16, "the 1m flag is counted, never one of the published flags"
+
+
+def test_every_probe_is_logged_flagged_equal_or_in_no_pack(sq, r2, monkeypatch, caplog):
+    monkeypatch.setenv("PACK_RECONCILE_PROBE", "DIA@60@2026-12-07T09:30,EQ@30@2026-12-07T10:00,"
+                                               "ORCL@60@2026-12-08T07:30,NOPE@60@2026-12-07T09:30,BAD")
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        _st, obj, _old, _new = _published(sq, r2, monkeypatch)
+    facts = _file()["probes"]
+    dia = [p for p in facts if p["sym"] == "DIA"]
+    assert {(p["pack"], p["verdict"]) for p in dia} == {("main", "flag")}, "09:30 is no extended (clock) hour"
+    assert all(p["stored"][4] - p["packed"][4] == 4_500 for p in dia)
+    assert [p["verdict"] for p in facts if p["sym"] == "EQ"] == ["equal"]
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("probe DIA 60m 12-07 09:30 (main pack)" in m and "flag (volume +4500)" in m for m in msgs)
+    assert any("probe EQ 30m 12-07 10:00 (main pack)" in m and "-> equal" in m for m in msgs)
+    assert any("probe NOPE 60m 12-07 09:30: in no pack" in m for m in msgs)
+    assert ["DIA", "60", DIA_T] in obj["watch"] and ["NOPE", "60", DIA_T] in obj["watch"]
+
+
+def test_the_default_probes_are_the_coordinators_bars():
+    got = {(s, tf, datetime.fromtimestamp(t, ET).strftime("%m-%d %H:%M")) for s, tf, t in pr.probes(pr.DEFAULT_PROBES)}
+    assert got == {("DIA", "60", "12-07 09:30"), ("UNH", "60", "12-04 10:30"), ("AMD", "60", "12-04 06:30"),
+                   ("AAPL", "60", "12-02 10:30"), ("ORCL", "60", "12-08 07:30"), ("ORCL", "30", "12-08 08:00"),
+                   ("ORCL", "15", "12-08 09:45"), ("KO", "60", "12-01 13:30"), ("SPY", "60", "12-04 13:30")}
+    # (the ABBA's UTC stamps: C:/uct-runs/settle-share-check-bars.txt)
+    assert {t for s, _tf, t in pr.probes(pr.DEFAULT_PROBES) if s != "KO" and s != "SPY"} == {
+        1796653800, 1796398200, 1796383800, 1796225400, 1796733000, 1796734800, 1796741100}
+
+
+def test_the_manifest_keys_are_the_builders(sq):
+    from api.services import ffseed, ffseed_eth
+    assert pr.MAIN_MANIFEST == f"{ffseed.PREFIX}/latest.json" and pr.ETH_MANIFEST == ffseed_eth.MANIFEST_KEY
+
+
+def test_a_pack_whose_bytes_are_not_the_manifests_is_not_compared(sq, r2, monkeypatch):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    r2["ffseed/B1/60.ffs"] = r2["ffseed/B1/60.ffs"][:-1] + b"\0"
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put)
+    assert {"pack": "main", "tf": "60", "error": "unreadable"} in st["packs"]
+
+
+def test_step_runs_once_per_pair_of_builds_and_mode_in_quiet_hours_on_the_leader(sq, r2, monkeypatch):
+    from api.services import bars_api_roles
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    sat, fri_noon, fri_late = (datetime(2026, 12, 12, 10, 0, tzinfo=ET), datetime(2026, 12, 11, 12, 0, tzinfo=ET),
+                               datetime(2026, 12, 11, 21, 45, tzinfo=ET))
+    go = dict(get=get, put=put, background=False, clock=lambda: sat)
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
+    monkeypatch.delenv("PACK_RECONCILE", raising=False)
+    assert pr.step(sat, **go) is None, "off"
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    assert pr.step(fri_noon, **go) is None, "a trading day's session: never"
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: True)
+    assert pr.step(sat, **go) is None, "the leader only"
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
+    assert pr.step(sat, **go) == "dry|B1|E1"
+    assert pr.INDEX_KEY in r2
+    assert pr.step(sat, **go) is None, "the same builds: once"
+    monkeypatch.setenv("PACK_RECONCILE", "1")
+    assert pr.step(fri_late, **go) == "1|B1|E1", "a new mode: again (after 21:30)"
+    _publish_packs(old, r2, build="B2")
+    assert pr.step(sat, **go) == "1|B2|E1", "a new build: again"
+
+
+# ── the vendor decides (review HIGH of #4874) ─────────────────────────────────────────────────────────────────────────
+
+INF_T = _ts(MON, 14, 0)
+
+
+def _inflated(old, new):
+    """#4709's shape: bars-api's stream-built INF 12-07 14:00 holds a print of 1,000 shares the vendor later withdrew
+    (2% of the 5m bar: under the settle's tolerance, nothing recorded it); the worker's night pass read the vendor's
+    final bar. bars-api holds MORE volume, and is the wrong one."""
+    old["INF"] = {MON: _fives(MON, 13, base=50_000)}
+    new["INF"] = {MON: _bump(_fives(MON, 13, base=50_000), INF_T, 1_000)}
+
+
+def test_4709_the_vendor_agrees_with_the_worker_nothing_goes_and_bars_api_is_corrected(sq, r2, monkeypatch, tmp_path):
+    vendor = dict(_worlds()[1])                                      # the late blocks: bars-api is right there
+    vendor["INF"] = {MON: _fives(MON, 13, base=50_000)}             # INF: the vendor's final is the worker's
+    st, obj, old, new = _published(sq, r2, monkeypatch, tweak=_inflated, vendor=vendor)
+    a = st["arbitration"]
+    assert "INF" not in obj["tickers"], "the inflated bar is NOT sent: the vendor agrees with the worker"
+    assert a["vendor_worker"] == 5 and a["bars_api_wrong"] == 5 and a["bars_api_corrected"] == 0, "dry: counted"
+    assert _row(sq, "INF", "5", INF_T)[5] == next(b["v"] for b in new["INF"][MON] if b["t"] == INF_T), "dry: untouched"
+    # on `1`, bars-api's own store becomes the vendor's (so /api/bars stops serving the withdrawn print)
+    monkeypatch.setenv("PACK_RECONCILE", "1")
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put, now=float(PUBLISH))
+    assert st["arbitration"]["bars_api_corrected"] >= 4
+    for tf in ("5", "15", "30", "60"):
+        want = next(b["v"] for b in _series(old["INF"][MON])[tf] if b["t"] == _key(tf, INF_T))
+        assert _row(sq, "INF", tf, _key(tf, INF_T))[5] == want, tf
+    # and the worker, whatever arrives without an instant, keeps its own row (its seal is its read)
+    _worker_db(sq, tmp_path, monkeypatch)
+    _load(sq, old)
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "INF", tf, WORKER_SEAL)
+    r = next(b for b in new["INF"][MON] if b["t"] == INF_T)
+    stale = {"v": 1, "kind": pr.KIND, "mode": "1", "write_at": float(PUBLISH), "tickers": {"INF": {"rows": {
+        "5": [[INF_T, r["o"], r["h"], r["l"], r["c"], r["v"], None]]}}}}
+    held = _row(sq, "INF", "5", INF_T)
+    got = settle_share.apply_day(stale, write=True)
+    assert got["newer_read"] == 1 and got["changes"] == [] and _row(sq, "INF", "5", INF_T) == held
+
+
+def test_the_vendor_agrees_with_bars_api_its_rows_go_with_the_vendor_s_instant(sq, r2, monkeypatch, tmp_path):
+    st, obj, old, new = _published(sq, r2, monkeypatch)
+    a = st["arbitration"]
+    assert a["vendor_published"] == 16 and a["vendor_bars_api"] == 16 and a["vendor_worker"] == 0
+    assert a["bars_api_wrong"] == 0 and a["calls"] == 4, "one vendor read a (symbol, session)"
+    dia5 = {r[0]: r for r in obj["tickers"]["DIA"]["rows"]["5"]}
+    assert dia5[DIA_T][5] == next(b["v"] for b in new["DIA"][MON] if b["t"] == DIA_T) and dia5[DIA_T][6] == VENDOR_AT
+    _worker_db(sq, tmp_path, monkeypatch)
+    _load(sq, old)
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "DIA", tf, WORKER_SEAL)
+    got = settle_share.apply_day(obj, write=True)
+    assert _row(sq, "DIA", "5", DIA_T)[5] == dia5[DIA_T][5] and got["sealed"] == 0
+    ch = next(c for c in got["changes"] if c["sym"] == "DIA" and c["tf"] == "5" and c["t"] == DIA_T)
+    assert ch["row_at"] == VENDOR_AT and ch["ours"] == WORKER_SEAL
+
+
+def test_both_instants_known_and_bars_api_s_newer_its_recorded_row_is_written(sq, r2, monkeypatch, tmp_path):
+    """No arbitration (N = 0): a row goes only with bars-api's RECORDED read (its settle's record), and the worker
+    writes it only when that read is newer than its own (its seal); newer on the worker's side: kept."""
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_N", "0")
+    read_at = WORKER_SEAL + 3600
+    st, obj, old, new = _published(sq, r2, monkeypatch, before=_record(read_at, ("DIA", DIA_T)))
+    assert st["arbitration"]["calls"] == 0 and st["unarbitrated"] == 16 and st["unrecorded"] > 0
+    dia = obj["tickers"]["DIA"]["rows"]
+    assert {tf: [r[0] for r in rs] for tf, rs in dia.items()} == {tf: [_key(tf, DIA_T)] for tf in ("5", "15", "30", "60")}
+    assert all(r[6] == read_at for rs in dia.values() for r in rs) and set(obj["tickers"]) == {"DIA"}
+    _worker_db(sq, tmp_path, monkeypatch)
+    _load(sq, old)
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "DIA", tf, WORKER_SEAL)
+    got = settle_share.apply_day(obj, write=False)
+    assert {(c["tf"], c["t"]) for c in got["changes"]} == {(tf, _key(tf, DIA_T)) for tf in ("5", "15", "30", "60")}
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "DIA", tf, read_at + 60)                # the worker read the series again, after bars-api did
+    got = settle_share.apply_day(obj, write=True)
+    assert got["changes"] == [] and got["newer_read"] == 4 and _row(sq, "DIA", "5", DIA_T)[5] < 4_500
+
+
+def test_noise_under_the_floor_never_trips_the_breaker(sq, r2, monkeypatch):
+    def noise(old, new):
+        old["NOISE"] = {MON: _fives(MON, 17)}
+        new["NOISE"] = {MON: [dict(b, v=b["v"] + 1) for b in _fives(MON, 17)]}
+    monkeypatch.setenv("PACK_RECONCILE_BREAKER_PCT", "7")
+    st, _obj, _old, _new = _published(sq, r2, monkeypatch, tweak=noise)
+    hist = st["dv_hist"]
+    assert st["breakers"] == [] and hist["main:60"]["le100"] >= 7 and hist["main:5"]["le1"] >= 78, "noise, not a change"
+
+
+def test_the_breaker_is_an_alarm_its_flags_still_go(sq, r2, monkeypatch, caplog):
+    monkeypatch.setenv("PACK_RECONCILE_BREAKER_PCT", "5")
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        st, obj, _old, _new = _published(sq, r2, monkeypatch)
+    assert st["breakers"] == ["main:60"], "3 of 49 bars (6%); every other pack under 5%"
+    assert any(f["pack"] == "main" and f["tf"] == "60" for f in _file()["flags"]), "its flags still go"
+    assert DIA_T in [r[0] for r in obj["tickers"]["DIA"]["rows"]["60"]]
+    assert any(r.levelno == logging.ERROR and "BREAKER main 60m" in r.getMessage() for r in caplog.records)
+    assert pr.BREAKER_PCT_DEFAULT == 5.0
+
+
+def test_the_vendor_budget_cuts_arbitration_and_an_unrecorded_bar_never_goes(sq, r2, monkeypatch):
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_CALLS", "1")
+    st, obj, _old, _new = _published(sq, r2, monkeypatch)
+    a = st["arbitration"]
+    assert a["calls"] == 1 and a["cut"] == "calls" and st["unarbitrated"] == 11
+    assert set(obj["tickers"]) == {"DIA"} and [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]] != [], \
+        "DIA 12-04 (the largest) arbitrated; the rest, unrecorded, not sent"
+    assert DIA_T not in [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]]
+
+
+# ── the worker ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _worker(sq, r2, monkeypatch, tmp_path, mode="dry"):
+    """bars-api's object, then the worker's own store: the old copy (the packs were built from it), every series sealed
+    by its last read (Friday night)."""
+    st, obj, old, new = _published(sq, r2, monkeypatch, mode=mode)
+    _worker_db(sq, tmp_path, monkeypatch)
+    _load(sq, old)
+    for sym in old:
+        for tf in ("5", "15", "30", "60"):
+            _seal(sq, sym, tf, WORKER_SEAL)
+    return obj, old, new
+
+
+def _seal(sq, sym, tf, checked_at):
+    """A provider read of the worker's after both sessions: sealed through 12-08's end, at `checked_at`."""
+    sq.record_sealed(sym, tf, float(_ts(TUE, 20, 0)), float(_ts(FRI, 4, 0) - 1), float(checked_at))
+    sq.flush_meta()
+    assert sq.series_meta(sym, tf)["sealed_checked_at"] == float(checked_at), "the seal is in place (not vacuous)"
+
+
+def test_the_worker_takes_the_vendor_s_rows_read_after_its_own_seal(sq, r2, monkeypatch, tmp_path):
+    obj, _old, new = _worker(sq, r2, monkeypatch, tmp_path)
+    st = settle_share.apply_day(obj, write=True)
+    assert st["sealed"] == 0 and st["rows"] > 0 and st["unproven"] == 0
+    for t in (DIA_T, DIA_T2):
+        want = next(b["v"] for d in (FRI, MON) for b in new["DIA"][d] if b["t"] == t)
+        assert _row(sq, "DIA", "5", t)[5] == want
+        for tf in ("15", "30", "60"):
+            got = _row(sq, "DIA", tf, _key(tf, t))[5]
+            assert got == next(r[5] for r in obj["tickers"]["DIA"]["rows"][tf] if r[0] == _key(tf, t)), (tf, t)
+
+
+def test_a_seal_newer_than_the_vendor_read_keeps_the_worker_s_rows(sq, r2, monkeypatch, tmp_path):
+    """The worker read the series again AFTER the vendor arbitration's read: its seal is its read, and the newer."""
+    obj, old, _new = _worker(sq, r2, monkeypatch, tmp_path)
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "DIA", tf, VENDOR_AT + 3600)
+    dry = settle_share.apply_day(obj, write=False)
+    assert [c for c in dry["changes"] if c["sym"] == "DIA"] == [] and dry["newer_read"] == 8
+    before = _row(sq, "DIA", "5", DIA_T)
+    wet = settle_share.apply_day(obj, write=True)
+    assert wet["newer_read"] == 8 and _row(sq, "DIA", "5", DIA_T) == before
+    # put_bars' own rule beside it: a write checked before the seal is dropped (`sealed_drops` names it)
+    assert sq.put_bars("DIA", "5", [dict(b, v=b["v"] + 1) for b in old["DIA"][MON] if b["t"] == DIA_T],
+                       checked_at=VENDOR_AT) == 0
+    assert sq.sealed_drops("DIA", "5", [DIA_T], VENDOR_AT) == [DIA_T]
+    assert sq.sealed_drops("DIA", "5", [DIA_T], VENDOR_AT + 7200) == []
+
+
+def test_a_worker_series_with_no_known_read_is_unproven(sq, r2, monkeypatch, tmp_path):
+    _st, obj, old, _new = _published(sq, r2, monkeypatch)
+    _worker_db(sq, tmp_path, monkeypatch)
+    _load(sq, old)                                       # never sealed, no ledger: nothing says when it was read
+    got = settle_share.apply_day(obj, write=True)
+    assert got["changes"] == [] and got["unproven"] == 16 and _row(sq, "DIA", "5", DIA_T)[5] < 4_500
+
+
+def test_each_series_moves_once_however_many_sessions_changed(sq, r2, monkeypatch, tmp_path):
+    obj, _old, _new = _worker(sq, r2, monkeypatch, tmp_path)
+    hist = {tf: sq.series_meta("DIA", tf)["history_rev"] for tf in ("5", "15", "30", "60")}
+    writes, real = [], sq.put_bars
+    monkeypatch.setattr(sq, "put_bars", lambda sym, tf, bars, **kw: writes.append(
+        (sym, tf, sorted({settle_share._et_ymd(b["t"]) for b in bars}))) or real(sym, tf, bars, **kw))
+    settle_share.apply_day(obj, write=True)
+    dia = [w for w in writes if w[0] == "DIA"]
+    assert sorted(w[1] for w in dia) == ["15", "30", "5", "60"], "one write (one history bump) a series"
+    assert all(w[2] == [20261204, 20261207] for w in dia), "12-04 and 12-07 in that ONE write"
+    assert all(sq.series_meta("DIA", tf)["history_rev"] > hist[tf] for tf in hist), "held copies re-read"
+
+
+def test_the_extended_hour_lands_in_the_worker_s_15m_30m_and_60m(sq, r2, monkeypatch, tmp_path):
+    obj, _old, _new = _worker(sq, r2, monkeypatch, tmp_path)
+    st = settle_share.apply_day(obj, write=True)
+    got = {(c["tf"], c["t"]) for c in st["changes"] if c["sym"] == "ORCL"}
+    assert got == {("5", ORCL_T)} | {(tf, _key(tf, ORCL_T)) for tf in ("15", "30", "60")}
+    assert all(c["dv"] == 450_000 for c in st["changes"] if c["sym"] == "ORCL")
+
+
+def test_run_due_off_dry_then_one_once_per_digest_in_the_window(sq, r2, monkeypatch, tmp_path, caplog):
+    from api.services import spike_share
+    monkeypatch.setenv("PACK_RECONCILE_PROBE", "DIA@60@2026-12-07T09:30,ORCL@60@2026-12-08T08:00,"
+                                               "ORCL@60@2026-12-08T07:30")
+    obj, _old, new = _worker(sq, r2, monkeypatch, tmp_path, mode="1")
+    monkeypatch.setattr(spike_share, "due", lambda now=None: datetime(2026, 12, 8).date())
+    put = _io(r2)[1]
+    asked = []
+    get = lambda k: asked.append(k) or r2.get(k)                                       # noqa: E731
+    monkeypatch.setenv("PACK_RECONCILE", "0")
+    assert pr.run_due(get=get, put=put) is None and asked == [], "off: nothing is read"
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        st = pr.run_due(get=get, put=put)
+    assert st["write"] is False and st["bars"] > 0 and _row(sq, "DIA", "5", DIA_T)[5] < 4_500
+    verdicts = {(w["sym"], w["tf"], w["t"]): w["verdict"] for w in st["watched"]}
+    assert verdicts[("DIA", "60", DIA_T)] == "would_write"
+    assert verdicts[("ORCL", "60", _ts(TUE, 7, 30))] == "absent", "in no pack: nothing published for it"
+    assert verdicts[("ORCL", "15", _ts(TUE, 8, 0))] == "would_write", "the extended hour's own 15m"
+    assert verdicts[("ORCL", "60", _ts(TUE, 8, 0))] == "would_write"
+    assert any("worker probe DIA 60m 12-07 09:30: would_write" in r.getMessage() for r in caplog.records)
+    assert json.loads((tmp_path / "pack_reconcile_worker_dry.json").read_text())["stats"]["bars"] == st["bars"]
+    assert pr.run_due(get=get, put=put) == {"mode": "dry", "applied": True}, "the same object: once a mode"
+    monkeypatch.setenv("PACK_RECONCILE", "1")
+    st = pr.run_due(get=get, put=put)
+    assert st["write"] is True and _row(sq, "DIA", "5", DIA_T)[5] == next(
+        b["v"] for b in new["DIA"][MON] if b["t"] == DIA_T)
+    monkeypatch.setattr(spike_share, "due", lambda now=None: None)
+    asked.clear()
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    assert pr.run_due(get=get, put=put) is None and asked == [], "outside the window: nothing"
+
+
+def test_the_pass_order_is_reconcile_settle_spike(monkeypatch):
+    from api.services import ffseed, spike_share
+    order = []
+    monkeypatch.setattr(pr, "run_due", lambda *a, **k: order.append("reconcile"))
+    monkeypatch.setattr(settle_share, "run_due", lambda *a, **k: order.append("settle"))
+    monkeypatch.setattr(spike_share, "run_due", lambda *a, **k: order.append("spike"))
+    ffseed.share_steps()
+    assert order == ["reconcile", "settle", "spike"]
+
+
+# ── review of #4874 (M2, L1-L4) ───────────────────────────────────────────────────────────────────────────────────────
+
+def test_m2_nothing_more_is_looked_at_once_the_cap_is_reached_or_the_deadline_passed(sq, r2, monkeypatch):
+    _published(sq, r2, monkeypatch)
+    flags = _file()["flags"]
+    calls, real = [], pr.span_keys
+    monkeypatch.setattr(pr, "span_keys", lambda c, f: calls.append(f) or real(c, f))
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=0)
+    assert calls == [] and cs["capped"] == len(flags) == 16 and obj["tickers"] == {}
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=10 ** 6, stop=lambda: "deadline")
+    assert calls == [] and cs["cut"] == "deadline" and cs["capped"] == 16
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=10 ** 6)
+    assert len(calls) == 16 and cs["capped"] == 0 and cs["cut"] is None
+
+
+def test_m2_the_publish_file_keeps_the_largest_flags_and_the_counts(sq, r2, monkeypatch):
+    monkeypatch.setattr(pr, "PUBLISH_FILE_FLAGS", 2)
+    _published(sq, r2, monkeypatch)
+    got = _file()
+    assert [f["dv"] for f in got["flags"]] == [1_760_001, 1_760_001] and got["flags_total"] == 16
+    assert pr.PUBLISH_FILE_FLAGS == 2 and got["stats"]["flagged"] == 16
+
+
+def test_l1_a_short_extended_hour_and_a_bucket_missing_base_rows_never_travel(sq, r2, monkeypatch):
+    """Unarbitrated (N = 0): bars-api's own rows go, only with a recorded read; a 30m / 60m bucket only with all its
+    15m. The extended hour bars-api holds three quarters of is never flagged."""
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_N", "0")
+    rec = _record(WORKER_SEAL + 3600, ("DIA", DIA_T))
+
+    def before(sq):
+        rec(sq)
+        c = sq._conn()
+        c.execute("DELETE FROM ohlcv WHERE ticker='ORCL' AND tf='15' AND ts=?", (ORCL_T + 900,))
+        c.execute("DELETE FROM ohlcv WHERE ticker='DIA' AND tf='15' AND ts=?", (_ts(MON, 10, 15),))
+        c.commit()
+    st, obj, _old, _new = _published(sq, r2, monkeypatch, before=before)
+    eth = next(p for p in st["packs"] if p["pack"] == "eth" and p["tf"] == "60")
+    assert eth["eth_partial"] == 2, "ORCL 08:00 and DIA 12-07 10:00: three quarters of four"
+    assert "ORCL" not in obj["tickers"]
+    dia = obj["tickers"]["DIA"]["rows"]
+    assert DIA_T not in [r[0] for r in dia.get("60", [])], "its 10:15 15m is missing at bars-api: the 60m is not sent"
+    assert DIA_T in [r[0] for r in dia["5"]] and DIA_T in [r[0] for r in dia["30"]]
+
+
+def test_l2_a_worker_on_1_applies_only_an_object_built_on_1(sq, r2, monkeypatch, tmp_path):
+    from api.services import spike_share
+    obj, _old, _new = _worker(sq, r2, monkeypatch, tmp_path)          # bars-api ran on dry
+    monkeypatch.setattr(spike_share, "due", lambda now=None: datetime(2026, 12, 8).date())
+    get, put = _io(r2)
+    monkeypatch.setenv("PACK_RECONCILE", "1")
+    held = _row(sq, "DIA", "5", DIA_T)
+    assert obj["mode"] == "dry" and json.loads(r2[pr.INDEX_KEY])["mode"] == "dry"
+    assert pr.run_due(get=get, put=put) == {"mode": "1", "built_dry": True}
+    assert _row(sq, "DIA", "5", DIA_T) == held and not (tmp_path / pr._APPLIED_FILE).exists()
+
+
+def test_l3_the_worker_sends_back_what_it_refused(sq, r2, monkeypatch, tmp_path):
+    from api.services import spike_share
+    obj, _old, _new = _worker(sq, r2, monkeypatch, tmp_path)
+    sq._conn().execute("DELETE FROM ohlcv WHERE ticker='DIA' AND tf='5' AND ts=?", (DIA_T,))
+    sq._conn().commit()
+    monkeypatch.setattr(spike_share, "due", lambda now=None: datetime(2026, 12, 8).date())
+    get, put = _io(r2)
+    st = pr.run_due(get=get, put=put)
+    assert st["refused"] >= 1 and st["refused_published"] is True
+    assert ("DIA", "5", DIA_T) in pr.load_refused(get)
+
+
+def test_l3_bars_api_sends_a_bar_the_worker_refused_after_the_others(sq, r2, monkeypatch):
+    _published(sq, r2, monkeypatch, before=_record(WORKER_SEAL + 3600, ("DIA", DIA_T), ("DIA", DIA_T2)))
+    flags = [f for f in _file()["flags"] if f["pack"] == "main" and f["tf"] == "5" and f["sym"] == "DIA"]
+    assert sorted(f["t"] for f in flags) == sorted([DIA_T, DIA_T2])
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=4)
+    assert [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]] == [DIA_T2], "the largest first"
+    obj, cs = pr.build_object(flags, write_at=1.0, cap=4, refused={("DIA", "5", DIA_T2)})
+    assert [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]] == [DIA_T] and cs["refused_last"] == 1
+
+
+def test_l4_the_log_reports_its_cost_and_a_window_closing_mid_run(sq, r2, monkeypatch):
+    st, _obj, _old, _new = _published(sq, r2, monkeypatch)
+    assert st["cpu_s"] >= 0 and "rss_peak_kb" in st and st["window_checks"] == 0 and st["stopped"] is None
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put, window=lambda: False)
+    assert st["stopped"] == "window" and st["window_checks"] >= 1 and st["flagged"] == 0 and st["cut"] is True
+
+
+# ── review of 3f75807d16: bars-api's own correction ───────────────────────────────────────────────────────────────────
+
+def test_h1_a_spike_repaired_key_keeps_bars_api_s_high_and_low_over_the_vendor_s_raw_wick(sq, r2, monkeypatch):
+    from api.services import spike_repair
+    vendor = dict(_worlds()[1])
+    final = _fives(MON, 13, base=50_000)
+    vendor["INF"] = {MON: [dict(b, h=round(b["h"] + 0.5, 2)) if b["t"] == INF_T else b for b in final]}   # raw wick
+    st, _obj, old, new = _published(sq, r2, monkeypatch, tweak=_inflated, vendor=vendor, mode="1",
+                                    before=lambda sq: spike_repair.record_keys("INF", "5", [INF_T], 1.0))
+    assert st["arbitration"]["bars_api_corrected"] >= 1
+    got = _row(sq, "INF", "5", INF_T)
+    mine = next(b for b in new["INF"][MON] if b["t"] == INF_T)
+    assert got[5] == next(b["v"] for b in final if b["t"] == INF_T), "the vendor's volume"
+    assert round(got[2], 4) == round(mine["h"], 4), "bars-api's repaired high, not the vendor's raw wick"
+
+
+def test_h2_a_vendor_read_on_another_basis_does_nothing(sq, r2, monkeypatch):
+    vendor = dict(_worlds()[1])
+    vendor["DIA"] = dict(vendor["DIA"])
+    vendor["DIA"][MON] = [dict(b, o=round(b["o"] * 1.02, 4), h=round(b["h"] * 1.02, 4), l=round(b["l"] * 1.02, 4),
+                               c=round(b["c"] * 1.02, 4)) for b in vendor["DIA"][MON]]           # split in between
+    st, obj, _old, new = _published(sq, r2, monkeypatch, vendor=vendor, mode="1")
+    a = st["arbitration"]
+    assert a["vendor_basis"] == 5 and a["bars_api_wrong"] == 0 and a["bars_api_corrected"] == 0
+    assert DIA_T not in [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]] and DIA_T2 in [
+        r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]], "12-07 (another basis): nothing; 12-04: arbitrated"
+    assert _row(sq, "DIA", "5", DIA_T)[1] == next(b["o"] for b in new["DIA"][MON] if b["t"] == DIA_T)
+
+
+def test_m1_the_vendor_s_native_15m_decides_and_goes_not_the_5m_sum(sq, r2, monkeypatch):
+    """The worker holds the vendor's NATIVE 15m (300 shares over the 5m sum at 10:00); bars-api derives its 15m from
+    its 5m. The native bar agrees with the worker: nothing goes, and bars-api is not 'wrong' in its own form. A worker
+    15m stale against both: the NATIVE row goes."""
+    fives = _fives(MON, 21, base=20_000)
+    _put(sq, "NAT", _series(fives))
+    k = _ts(MON, 10, 0)
+    summed = {b["t"]: b for b in bars_fetch._resample_derived("15", fives)}
+    native = [dict(b, v=b["v"] + 300) if t == k else dict(b) for t, b in sorted(summed.items())]
+    day = _vendor({"NAT": {MON: fives}}, native={("NAT", 20261207): native})
+    s = summed[k]
+
+    def flag(packed_v):
+        return {"sym": "NAT", "pack": "main", "tf": "15", "t": k, "packed": [s["o"], s["h"], s["l"], s["c"], packed_v],
+                "stored": [s["o"], s["h"], s["l"], s["c"], s["v"]], "dv": s["v"] - packed_v, "sign": "down"}
+    rows, done, a = pr.arbitrate([flag(s["v"] + 300)], cap=10 ** 6, vendor_day=day)
+    assert a["vendor_worker"] == 1 and a["bars_api_wrong"] == 0 and rows == {} and len(done) == 1
+    rows, done, a = pr.arbitrate([flag(s["v"] - 500)], cap=10 ** 6, vendor_day=day)
+    assert a["vendor_published"] == 1 and next(r for r in rows["NAT"]["15"].values() if r[0] == k)[5] == s["v"] + 300
+
+
+def test_partial_a_truncated_vendor_day_is_rejected_whole(sq, r2, monkeypatch):
+    vendor = dict(_worlds()[1])
+    vendor["DIA"] = dict(vendor["DIA"])
+    vendor["DIA"][MON] = vendor["DIA"][MON][:100]                     # the answer stopped at 12:20
+    st, obj, _old, new = _published(sq, r2, monkeypatch, vendor=vendor, mode="1")
+    a = st["arbitration"]
+    assert a["vendor_partial"] == 1 and a["bars_api_corrected"] == 0
+    assert DIA_T not in [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]], "nothing of 12-07 goes on it"
+    assert _row(sq, "DIA", "5", _ts(MON, 15, 0)) is not None, "bars-api's rows past the cut are untouched"
+
+
+def test_budget_the_arbiter_has_its_own_half_share_and_waits_out_the_settle(sq, r2, monkeypatch):
+    from api.services import bars_live_store as bls
+    monkeypatch.setattr(bls, "_settle_rate_per_min", lambda: 100.0)
+    assert pr._arb_rate() == 50.0
+    monkeypatch.setenv("PACK_RECONCILE_ARB_SHARE", "0.25")
+    assert pr._arb_rate() == 25.0
+    monkeypatch.setattr(pr, "settle_running", lambda: True)
+    st, obj, _old, _new = _published(sq, r2, monkeypatch)
+    assert st["arbitration"]["calls"] == 0 and st["arbitration"]["cut"] == "settle" and obj["tickers"] == {}
+
+
+# ── review of cb0dbb1203 (L1, L2) ─────────────────────────────────────────────────────────────────────────────────────
+
+def test_l1_a_native_15m_short_of_the_vendor_s_own_5m_rejects_the_day(sq, r2, monkeypatch):
+    vendor = _worlds()[1]
+    cut = [b for b in bars_fetch._resample_derived("15", [dict(b) for b in vendor["DIA"][MON]])
+           if b["t"] != _ts(MON, 9, 30)]                             # the native 15m lacks the 09:30 bucket
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    monkeypatch.setattr(pr, "_vendor_day", _vendor(vendor, native={("DIA", 20261207): cut}))
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put, now=float(PUBLISH))
+    a = st["arbitration"]
+    assert a["vendor_partial"] == 1 and a["vendor_15m_short"] == 1 and a["vendor_short"] == 0
+    obj = json.loads(gzip.decompress(r2[json.loads(r2[pr.INDEX_KEY])["key"]]))
+    assert DIA_T not in [r[0] for r in obj["tickers"]["DIA"]["rows"]["5"]]
+
+
+def test_the_partial_split_names_a_5m_short_day(sq, r2, monkeypatch):
+    vendor = dict(_worlds()[1])
+    vendor["DIA"] = dict(vendor["DIA"])
+    vendor["DIA"][MON] = [b for b in vendor["DIA"][MON] if b["t"] != _ts(MON, 15, 0)]   # bars-api holds one more
+    st, _obj, _old, _new = _published(sq, r2, monkeypatch, vendor=vendor)
+    a = st["arbitration"]
+    assert a["vendor_partial"] == 1 and a["vendor_short"] == 1 and a["vendor_15m_short"] == 0
+
+
+def test_l2_a_settle_holding_its_gate_counts_as_running(monkeypatch):
+    from api.services import bars_live_store as bls
+    monkeypatch.setitem(bls._settle, "running", False)
+    assert pr.settle_running() is False
+    assert bls._settle_gate.acquire(blocking=False)
+    try:
+        assert pr.settle_running() is True
+    finally:
+        bls._settle_gate.release()

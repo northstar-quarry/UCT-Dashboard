@@ -38,6 +38,7 @@ import { SEED_PREFIX_PATH, handleSeed } from "./seed.js";
 import { isStreamPath, handleStream } from "./stream.js";
 import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
 import { referenceRouteOf, handleReference, GATE_PAID, underReferencePrefix, referencePassThrough } from "./reference.js";
+import { isPackPath, handlePack } from "./packs.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
          TIER_ORIGIN_HEADER, TIER_HANDOFF, isTierHandoff } from "./tail.js";
 
@@ -595,6 +596,24 @@ export default {
           const seen = {};
           const cls = await classifyRequest(req, env && env.CHART_EDGE_SECRET, undefined, seen);
           return { entitled: cls === VALID || cls === SERVICE_VALID, gate: cls === VALID ? (seen.gate || null) : null };
+        },
+        strip: (h) => {
+          const kept = stripEdgeCookie(h.get("cookie"));
+          if (kept === null) h.delete("cookie"); else h.set("cookie", kept);
+          h.delete(SERVICE_HEADER);
+        },
+        cache: typeof caches !== "undefined" ? caches.default : null,
+        waitUntil: ctx && ctx.waitUntil ? (p) => ctx.waitUntil(p) : null,
+      });
+    }
+    // The device-pack SHARDS (packs.js, 2026-12-11): an entitled read is answered from this Worker's own copy (an
+    // internal key no zone request can reach); anything else is the origin's, uncached; a manifest or any other pack
+    // path passes untouched. A path reaches this Worker only once its Cloudflare route exists (README, owner step).
+    if (isPackPath(url.pathname)) {
+      return handlePack(request, {
+        classify: async (req) => {
+          const cls = await classifyRequest(req, env && env.CHART_EDGE_SECRET);
+          return cls === VALID || cls === SERVICE_VALID ? "entitled" : "not-entitled";
         },
         strip: (h) => {
           const kept = stripEdgeCookie(h.get("cookie"));
