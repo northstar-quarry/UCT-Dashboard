@@ -55,6 +55,15 @@
    "to": "if js_open and not own else None",
    "rail": "python -m pytest tests/test_door_formula_time_box.py -q -p no:cacheprovider -k \"test_no_box_where_only_the_formula_lane_answers\"",
    "expectRed": "test_no_box_where_only_the_formula_lane_answers"
+  },
+  {
+   "id": "TB-7",
+   "mutant": "the box without the repair rule: a refused program is not repaired after the cut",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if not dconv.refused_repair_fits():",
+   "to": "            if not dconv.another_call_fits():",
+   "rail": "python -m pytest tests/test_door_formula_time_box.py -q -p no:cacheprovider -k \"test_THE_BOX_NEEDS_THE_REPAIR_RULE\"",
+   "expectRed": "test_THE_BOX_NEEDS_THE_REPAIR_RULE"
   }
  ]
 }

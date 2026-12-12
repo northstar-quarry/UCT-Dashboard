@@ -9,7 +9,10 @@ import pytest
 from api.services import definition_conversation as dc
 from api.services import script_conversation as sc
 from api.services import script_js_conversation as sjs
+from tests.test_door_append_only import door, js_writes  # noqa: F401 -- fixture by name
 from tests.test_p2_truth_server import empty_view
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
 DAILY = {"sym": "AAPL", "tf": "D"}
 ASK = "plot the deepest drop from a peak close to a later close so far this year"
@@ -138,3 +141,32 @@ def test_only_the_first_call_is_boxed_and_the_next_turn_starts_clean(monkeypatch
 def test_the_switch_reads_only_a_sane_number(monkeypatch, lanes, value):
     monkeypatch.setenv(dc.FORMULA_BOX_ENV, value)
     assert dc.formula_box_s() is None
+
+
+def test_THE_BOX_NEEDS_THE_REPAIR_RULE_a_boxed_turns_refused_program_is_repaired(door, monkeypatch):
+    """(2026-12-12, event_memory-010: 2 of 3 boxed runs built nothing) after a 30 s cut the script's first program is turned
+    down with 45 s left. The 1.5 x rule declines its repair, and the box then costs a build: the two ship together."""
+    from api.services.catalyst import cost_guard
+    from api.services import definition_concierge
+    monkeypatch.setattr(cost_guard, "may_member_spend", lambda d: True)
+    monkeypatch.setattr(cost_guard, "record", lambda *a, **k: 0.001)
+    monkeypatch.setattr(definition_concierge, "spend_for", lambda u, d: 0.0)
+    monkeypatch.setattr(definition_concierge, "_record_spend", lambda *a, **k: None)
+    monkeypatch.delenv(dc.FORMULA_BOX_ENV, raising=False)                # on as it ships
+    client = door(js_writes("var x = 1"), js_writes())
+    order = []
+    formula, caps = cut_at_the_box(monkeypatch, order, longest=30.0, left=45.0)
+    cut = dc._door_create_once
+
+    def once(shared, **request):
+        return client.messages.create(**request) if caps else cut(shared, **request)
+    monkeypatch.setattr(dc, "_door_create_once", once)
+    token, last = dc._TURN_DEADLINE.set(time.monotonic() + 90), dc._TURN_LAST_CALL_S.set(0.0)
+    try:
+        r = route(formula)
+        assert not dc.another_call_fits()                                # (what the old rule would have said)
+    finally:
+        dc._TURN_LAST_CALL_S.reset(last)
+        dc._TURN_DEADLINE.reset(token)
+    assert order == ["formula"] and caps == [30.0] and len(client.calls) == 2
+    assert r["ok"] is True and r.get("script"), (r.get("gate"), r.get("reason"))
