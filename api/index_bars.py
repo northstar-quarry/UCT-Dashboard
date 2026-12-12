@@ -369,6 +369,13 @@ def _fetch_yf_daily(yahoo_sym: str, divisor: float) -> List[Dict[str, Any]]:
     return [b for b in _fetch_yf(yahoo_sym, "1d", PERIOD_MAP["1d"], divisor) if b["t"] >= start]
 
 
+def _weekday_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """(2026-12-12) Daily rows without one dated on a Saturday or Sunday: no cash index has such a session. ⚰️ RUT's vendor
+    history holds one, 2025-04-26, a flat copy of Friday's close. ⛔ Weekends only: VIX really trades on most NYSE holidays
+    (23 of them in its history), so an exchange closure is no reason to drop a row."""
+    return [b for b in rows if (int(b["t"]) // 86400 + 3) % 7 < 5]
+
+
 def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[Dict[str, Any]]:
     """Fetch the full available index series for (sym, tf): daily from FMP first
     (owner ruling 2026-11-14), everything else and every FMP miss from yfinance, with
@@ -382,10 +389,7 @@ def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[D
     if not interval:
         return []
     if interval == "1d":
-        out = _fetch_fmp_daily(yahoo_sym, divisor)
-        if out:
-            return out
-        return _fetch_yf_daily(yahoo_sym, divisor)
+        return _weekday_rows(_fetch_fmp_daily(yahoo_sym, divisor) or _fetch_yf_daily(yahoo_sym, divisor))
     period = PERIOD_MAP.get(interval, "60d")
     out = _fetch_yf(yahoo_sym, interval, period, divisor)
     is_proxy = False
@@ -1969,6 +1973,20 @@ def _freshness(sym: str, tf: str, tier: str, saved_at) -> dict:
 
 
 # ── Public serve ─────────────────────────────────────────────────────────────
+def held_index_bars(ticker: str, tf: str = "D", bars: int = 600) -> Optional[list]:
+    """(2026-12-12) The index bars this server already holds (memory, then disk), as `fetch_index_bars` serves them (its
+    unfinished newest bar withheld the same way), and NEVER a vendor call or a refresh. None when none are held."""
+    from api.services.cache import cache
+    sym = (ticker or "").upper().strip()
+    if sym not in INDEX_MAP or not TF_MAP.get(tf):
+        return None
+    entry = cache.get(f"idxbars_{sym}_{tf}") or _load_disk(sym, tf) or {}
+    if not entry.get("series"):
+        return None
+    out = _settled_partial_withheld(entry["series"], tf, entry.get("saved_at"), _now())
+    return out[-bars:] or None
+
+
 def fetch_index_bars(ticker: str, tf: str = "D", bars: int = 600,
                      since: Optional[int] = None) -> dict:
     """Cache-first index bars. Reads the full cached series, slices to `bars`, and

@@ -128,7 +128,9 @@ def test_a_change_that_ignores_the_members_number_is_repaired_and_never_offered_
     dc.set_memory(mem, "term_adr_percent", 21)
     client = model([emits(adr(20)), emits(adr(21))])
     r = conv.converse("plot the ADR", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["ok"] is True and len(client.calls) == 2 and r["refused_attempts"][0]["gate"] == "envelope:house-number-unused"
+    # (#4890) the named-condition check reads the member's own number too, and speaks first; one repair either way
+    assert r["ok"] is True and len(client.calls) == 2 and r["refused_attempts"][0]["gate"] == "envelope:self-verify"
+    assert "21 bars" in str(client.calls[1]["messages"][-1])
     client = model([emits(adr(20)), emits(adr(20))])
     r = conv.converse("plot the ADR", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
     assert r["ok"] is False and r["gate"] == "envelope:house-number-unused" and "envelope" not in r

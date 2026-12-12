@@ -58,7 +58,8 @@ import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
 import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
 import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
-import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRefusal, consolidatedNotes, splitDoesNot, looksLikeScript } from './plainWords'
+import { plainText, plainLines, plainSetting, flipWords, numberSwap, looksLikeScript } from './plainWords'
+import { choiceHint, dockText, saidParts } from './dockText'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { readingsOf } from '../authoring/readings'
@@ -145,14 +146,6 @@ export function ThinkingSteps({ onStop }) {
   )
 }
 
-/** What the assistant said it built, split: the first sentence is the card's one-line meaning, the rest stays in the
- *  conversation (said once, never twice). */
-function saidParts(said) {
-  const { lead, doesNot } = splitDoesNot(said)
-  const first = (lead.match(/^.*?[.!?](?=\s|$)/) || [lead])[0]
-  const meaning = first.replace(/^(?:I\s+)?Built (?:it|this)?\s*(?:on the price chart|in its own pane)?\s*:\s*/i, '').replace(/^./, (c) => c.toUpperCase())
-  return { meaning, rest: lead.slice(first.length).trim(), doesNot }
-}
 const meaningOf = (said) => saidParts(said).meaning
 
 /** A chip popover: alternatives of a flip, or a number to change. */
@@ -696,6 +689,7 @@ export default function IndicatorStudio({
     const t = setTimeout(() => focusComposer(fromAnythingButAField), 0)
     return () => clearTimeout(t)
   }, [focusComposer])
+  const lastQuestion = transcript.length && transcript[transcript.length - 1].kind === 'question' ? transcript[transcript.length - 1] : null
   const hasChoices = conv.questions.some((q) => Array.isArray(q.choices) && q.choices.length)
   useEffect(() => {
     if (busy) return
@@ -763,7 +757,8 @@ export default function IndicatorStudio({
     if (step.message) { submit(step.message); return }
     if (step.action === 'library' && onOpenLibrary) { openDoor(onOpenLibrary); return }
     if (step.action === 'formula' && onOpenBuilder) { openDoor(() => onOpenBuilder('formula')); return }
-    setMessage(step.action === 'describe' ? 'Show me when ' : '')
+    // the member's own words come back to be changed, never an empty box
+    setMessage(step.words || (step.action === 'describe' ? 'Show me when ' : ''))
     inputRef.current?.focus()
   }, [submit, onOpenLibrary, onOpenBuilder, openDoor])
 
@@ -832,12 +827,37 @@ export default function IndicatorStudio({
 
   /** Add a stand-in (a script answer that runs here) to the chart: saved to My Indicators and added, as one press. */
   const [standInProblem, setStandInProblem] = useState(null)
-  const addStandIn = useCallback(async (definition) => {
-    if (!definition || saving) return
+  // ⭐⭐ (2026-12-12) ONE PRESS, ONE SAVE, AND THE BUTTON SAYS SO. A script's save is this component's own, so the button
+  // showed nothing while it ran: on a slow connection a press read as ignored, and a second press saved the indicator
+  // twice (2 of 5 double presses in the browser). The ref stops the second press in the same tick; the state is the look.
+  const standInBusyRef = useRef(false)
+  // a save the store REFUSED (a full list of saved indicators, a program it will not keep) fails the same way on every
+  // press, so its own reason is said; "try again" is for a save that did not get through
+  const whyNotSaved = (res, kept) => (res && [400, 413, 422].includes(res.status) && res.error
+    ? `It was not saved: ${plainText(res.error)}` : `It could not be saved just now, so ${kept}. Try again in a moment.`)
+  const [standInBusy, setStandInBusy] = useState(false)
+  // the full-list refusal (`entitlements.ToolkitLimitExceeded`) names a place: one press goes there
+  const standInProblemLine = standInProblem ? (
+    <>
+      <p className={styles.popProblem} role="alert">{standInProblem}</p>
+      {onOpenLibrary && standInProblem.includes('your plan keeps at most') && (
+        <div className={styles.cardActions}>
+          <button type="button" className={styles.ghost} data-testid="create-indicator-open-yours" onClick={() => openDoor(onOpenLibrary)}>Open Your indicators</button>
+        </div>
+      )}
+    </>
+  ) : null
+  const oneSave = useCallback(async (run, failed) => {
+    if (standInBusyRef.current) return
+    standInBusyRef.current = true
+    setStandInBusy(true)
     setStandInProblem(null)
+    try { await run() } catch { setStandInProblem(failed) } finally { standInBusyRef.current = false; setStandInBusy(false) }
+  }, [])
+  const addStandIn = useCallback((definition) => (!definition || saving ? undefined : oneSave(async () => {
     // the one definition writer, through the conversation save door (never a write of its own here)
     const res = await storeScriptDefinition(definition)
-    if (!res || !res.ok) { setStandInProblem('It could not be saved just now, so nothing was added. Try again in a moment.'); return }
+    if (!res || !res.ok) { setStandInProblem(whyNotSaved(res, 'nothing was added')); return }
     const storedDoc = res.storedDoc
     clearPreview()
     let attached
@@ -849,19 +869,40 @@ export default function IndicatorStudio({
     }
     conv.discard()
     onClose?.({ receipt: receiptOf({ storedDoc, created: true, outcomes: attached.outcomes || [] }) })
-  }, [saving, clearPreview, onChange, conv, onClose])
+  }, 'It could not be saved just now, so nothing was added. Try again in a moment.')), [saving, oneSave, clearPreview, onChange, conv, onClose])
+
+  /** ⭐⭐ (2026-12-12, canary multi_part-008 checked in a browser) ADD A COMPANION BESIDE THE INDICATOR BEING BUILT. A second
+   *  indicator written beside the bench ran, said it is "drawn beside it when you add it", and had no button: the dock
+   *  offered one only with nothing on the bench. Saved and added like a stand-in; the draft, its history and this
+   *  conversation stay as they are. */
+  const [besideAdded, setBesideAdded] = useState(null)
+  const [besideBusy, setBesideBusy] = useState(false)
+  const addBeside = useCallback(async (definition) => {
+    if (!definition || saving || besideBusy) return
+    setStandInProblem(null)
+    setBesideBusy(true)
+    try {
+      const res = await storeScriptDefinition(definition)
+      if (!res || !res.ok) { setStandInProblem(whyNotSaved(res, 'nothing was added')); return }
+      setBesideAdded(definition)                    // saved: never offered a second time, whatever the chart does next
+      const attached = attachConversation({ storedDoc: res.storedDoc, created: true, requests: null, settings: settingsRef.current })
+      if (onChange && settingsRef.current && attached.settings !== settingsRef.current) onChange(attached.settings)
+    } catch {
+      setStandInProblem('Saved, but it could not be added to the chart. Add it from Indicators.')
+    } finally {
+      setBesideBusy(false)
+    }
+  }, [saving, besideBusy, onChange])
 
   /** ⭐⭐ (2026-12-02) SAVE THE CHANGED SCRIPT AS THE NEXT VERSION of the saved JavaScript indicator this studio opened:
    *  the same id, a revision the store refuses if it moved on since it was opened; every copy on the chart redraws it. */
-  const saveScriptVersion = useCallback(async (definition) => {
-    if (!definition || saving || !open) return
-    setStandInProblem(null)
+  const saveScriptVersion = useCallback((definition) => (!definition || saving || !open ? undefined : oneSave(async () => {
     const res = await storeScriptDefinition(asVersionOf(definition, { defId: open.defId, version: open.version }),
       { defId: open.defId, baseVersion: open.version })
     if (!res || !res.ok) {
       setStandInProblem(res && res.stage === 'conflict'
         ? 'This indicator was changed somewhere else after you opened it, so nothing was saved. Close this and open it again.'
-        : 'It could not be saved just now, so nothing changed. Try again in a moment.')
+        : whyNotSaved(res, 'nothing changed'))
       return
     }
     const storedDoc = res.storedDoc
@@ -875,7 +916,7 @@ export default function IndicatorStudio({
     }
     conv.discard()
     onClose?.({ receipt: receiptOf({ storedDoc, created: false, outcomes: attached.outcomes || [] }) })
-  }, [saving, open, clearPreview, onChange, conv, onClose])
+  }, 'It could not be saved just now, so nothing changed. Try again in a moment.')), [saving, oneSave, open, clearPreview, onChange, conv, onClose])
 
   const [moreOpen, setMoreOpen] = useState(false)
   // ⭐ (2026-12-02) CHAT and CODE: two views of the one working indicator
@@ -927,17 +968,18 @@ export default function IndicatorStudio({
   const renderUct = (t) => {
     const words = memberWordsOf(t)
     const isBuild = t.kind === 'created' || t.kind === 'patched'
+    // ⭐ (2026-12-12) every word of the reply comes from `dockText`; this component only lays it out
+    const d = dockText(t, { current: t === buildEntry, words })
+    const lead = d.text[0] || ''
     if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
-      const r = friendlyRefusal({ gate: t.gate, reason: t.reason || '', lines: t.lines, words: t.kind === 'stopped' ? words : words, kind: t.kind })
-      const extra = t.kind === 'unsupported' ? consolidatedNotes(t.lines && t.lines[0], (t.lines || []).slice(1), { gate: t.gate }) : []
       return (
-        <div className={styles.reply} data-tone={r.tone} data-testid="create-indicator-refusal">
-          <p className={styles.replyText}>{r.text}</p>
-          {extra.map((n, i) => <p key={i} className={styles.replyNote}>{n}</p>)}
-          {r.steps.length > 0 && (
+        <div className={styles.reply} data-tone={d.tone} data-testid="create-indicator-refusal">
+          <p className={styles.replyText}>{lead}</p>
+          {d.notes.map((n, i) => <p key={i} className={styles.replyNote}>{n}</p>)}
+          {d.steps.length > 0 && (
             <div className={styles.nextSteps} data-testid="create-indicator-next-steps">
-              {t.kind !== 'stopped' && <span className={styles.nextLabel}>{r.tone === 'retry' ? 'Try one of these:' : 'What I can do instead:'}</span>}
-              {r.steps.map((s) => (
+              {t.kind !== 'stopped' && d.steps.length > 1 && <span className={styles.nextLabel}>{d.tone === 'retry' ? 'Try one of these:' : 'What I can do instead:'}</span>}
+              {d.steps.map((s) => (
                 <button key={s.label} type="button" className={styles.stepBtn} disabled={busy || saving}
                   data-testid="create-indicator-next-step" onClick={() => takeStep(s)}>{s.label}</button>
               ))}
@@ -958,17 +1000,16 @@ export default function IndicatorStudio({
     if (t.kind === 'question') {
       return (
         <div className={styles.reply}>
-          {plainLines([t.reply || '', ...((t.questions || []).map((q) => q.text))]).map((l, i) => <p key={i} className={styles.replyText}>{l}</p>)}
+          {d.text.map((l, i) => <p key={i} className={styles.replyText}>{l}</p>)}
         </div>
       )
     }
     if (t.kind === 'script') {
-      const { lead, doesNot } = splitDoesNot(t.said || '')
       return (
         <div className={styles.reply} data-testid="create-indicator-script" data-runs={t.script && t.script.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}
-          {doesNot.length > 0 && <DoesNot items={doesNot} />}
-          <p className={styles.replyNote}>{plainText((t.lines || [])[0] || '')}</p>
+          {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
+          {d.notes[0] && <p className={styles.replyNote}>{d.notes[0]}</p>}
           {t.script && typeof t.script.pine === 'string' && onOpenScript && (
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-open-script" disabled={busy || saving}
@@ -985,28 +1026,35 @@ export default function IndicatorStudio({
       )
     }
     if (t.kind === 'script-js') {
-      const { lead, doesNot } = splitDoesNot(t.said || '')
       const js = t.jsScript || {}
       const live = js.runs && js.definition && t === standInEntry && !state.working
+      const beside = js.runs && js.definition && js.companion === true && t === standInEntry && !!state.working
+      const added = beside && besideAdded === js.definition
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}
-          {doesNot.length > 0 && <DoesNot items={doesNot} />}
+          {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
-            : 'It is drawn on your chart now. Nothing is added until you say so.') : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
+            : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (
-                <button type="button" className={styles.gold} data-testid="create-indicator-standin-save-version" disabled={busy || saving}
-                  onClick={() => saveScriptVersion(js.definition)}>{`Save as version ${open.version + 1}`}</button>
+                <button type="button" className={styles.gold} data-testid="create-indicator-standin-save-version" disabled={busy || saving || standInBusy}
+                  onClick={() => saveScriptVersion(js.definition)}>{standInBusy ? 'Saving...' : `Save as version ${open.version + 1}`}</button>
               ) : (
-                <button type="button" className={styles.gold} data-testid="create-indicator-standin-add" disabled={busy || saving || !onChange}
-                  onClick={() => addStandIn(js.definition)}>Add to chart</button>
+                <button type="button" className={styles.gold} data-testid="create-indicator-standin-add" disabled={busy || saving || standInBusy || !onChange}
+                  onClick={() => addStandIn(js.definition)}>{standInBusy ? 'Adding...' : 'Add to chart'}</button>
               )}
             </div>
           )}
-          {standInProblem && live && <p className={styles.popProblem} role="alert">{standInProblem}</p>}
+          {beside && !added && (
+            <div className={styles.cardActions}>
+              <button type="button" className={styles.gold} data-testid="create-indicator-beside-add"
+                disabled={busy || saving || besideBusy || !onChange} onClick={() => addBeside(js.definition)}>Add to chart</button>
+            </div>
+          )}
+          {standInProblem && (live || beside) && standInProblemLine}
           {typeof js.source === 'string' && (
             <details className={styles.support}><summary>View code</summary><pre className={styles.code}>{js.source}</pre></details>
           )}
@@ -1015,15 +1063,22 @@ export default function IndicatorStudio({
       )
     }
     if (t.kind === 'answer') {
-      const { lead, doesNot } = splitDoesNot((t.lines || []).join(' '))
       return (
         <div className={styles.reply} data-testid="create-indicator-answer">
           {lead && <p className={styles.replyText}>{lead}</p>}
-          {doesNot.length > 0 && <DoesNot items={doesNot} />}
+          {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           {t.offer && (
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-offer" disabled={busy || saving}
-                onClick={() => takeOffer(t)}>{plainText(t.offer.label)}</button>
+                onClick={() => takeOffer(t)}>{d.steps[0].label}</button>
+            </div>
+          )}
+          {!t.offer && d.steps.length > 0 && (
+            <div className={styles.nextSteps} data-testid="create-indicator-next-steps">
+              {d.steps.map((s) => (
+                <button key={s.label} type="button" className={styles.stepBtn} disabled={busy || saving}
+                  data-testid="create-indicator-next-step" onClick={() => takeStep(s)}>{s.label}</button>
+              ))}
             </div>
           )}
         </div>
@@ -1031,15 +1086,9 @@ export default function IndicatorStudio({
     }
     if (isBuild) {
       const current = t === buildEntry
-      const said = typeof t.said === 'string' ? t.said : ''
-      const { lead, doesNot } = splitDoesNot(said)
-      const parts = saidParts(said)
-      // the newest build: its first sentence is the card's meaning, so the conversation keeps only the rest
-      const shown = current ? parts.rest : lead
       return (
         <div className={styles.reply}>
-          {shown ? <p className={styles.replyText} data-testid="create-indicator-said">{shown}</p>
-            : (!current || !said) && <p className={styles.replyText}>{lead || plainText((t.lines || [])[0] || 'Updated your indicator.')}</p>}
+          {lead && <p className={styles.replyText} data-testid={t.said ? 'create-indicator-said' : undefined}>{lead}</p>}
           {flipNote && current && t.revision > flipNote.revision && fire && Number.isInteger(flipNote.from) && (
             <p className={styles.replyNote} data-testid="create-indicator-flip-done">
               Done. {fire.count.toLocaleString('en-US')} {fire.count === 1 ? 'arrow' : 'arrows'} in the last year instead of {flipNote.from.toLocaleString('en-US')}.
@@ -1050,13 +1099,14 @@ export default function IndicatorStudio({
               {flips.length === 1 ? 'One thing I decided for you is' : `${flips.length} things I decided for you are`} marked with a gold dot in the rule. Tap one to see the other reading.
             </p>
           )}
-          {current && doesNot.length > 0 && <DoesNot items={doesNot} />}
-          {!t.bySetting && notMeant(t, lead || plainText((t.lines || [])[0] || ''), 'formula')}
+          {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
+          {d.notes.map((n) => <p key={n} className={styles.replyNote} data-testid="create-indicator-door-note">{n}</p>)}
+          {!t.bySetting && notMeant(t, [d.meaning, lead].filter(Boolean).join(' '), 'formula')}
         </div>
       )
     }
     // undo, offer settled, saved, flip, opened, …: the pipeline's own short lines, plain
-    return <div className={styles.reply}>{plainLines(t.lines).slice(0, 3).map((l, i) => <p key={i} className={styles.replyQuiet}>{l}</p>)}</div>
+    return <div className={styles.reply}>{d.text.map((l, i) => <p key={i} className={styles.replyQuiet}>{l}</p>)}</div>
   }
 
   const card = state.working ? (
@@ -1317,7 +1367,10 @@ export default function IndicatorStudio({
         {hasChoices && (
           <div className={styles.choices} data-testid="create-indicator-choices">
             {conv.questions.flatMap((q) => (q.choices || []).map((c) => (
-              <button key={`${q.id}:${c}`} type="button" className={styles.choice} disabled={busy} onClick={() => submit(c)}>{plainText(c)}</button>
+              <button key={`${q.id}:${c}`} type="button" className={styles.choice} disabled={busy} onClick={() => submit(c)}>
+                {plainText(c)}
+                {choiceHint(lastQuestion, c) && <span className={styles.choiceHint} data-testid="create-indicator-choice-hint">{choiceHint(lastQuestion, c)}</span>}
+              </button>
             )))}
           </div>
         )}

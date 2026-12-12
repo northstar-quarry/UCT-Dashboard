@@ -153,3 +153,20 @@ def test_a_half_is_shown_only_when_newer_than_the_table(monkeypatch, latest_end,
 def test_a_read_that_found_nothing_is_never_shown(monkeypatch):
     monkeypatch.setattr(eh.snap_store, "get", lambda k, s: ({"none": "2026-12-11"}, 0, 1))
     assert eh.get("ABC", []) is None
+
+
+def test_a_schedule_of_future_halves_is_not_the_half_reported(monkeypatch):
+    store = {}
+    monkeypatch.setattr(eh.snap_store, "get", lambda k, s: store.get((k, s)))
+    monkeypatch.setattr(eh.snap_store, "put", lambda k, s, v, ttl: store.__setitem__((k, s), (v, 0, ttl)))
+    notes = RELEASE + " Amortization: For the six months ended December 31, 2026 $ 509."
+    sec = _SEC({"0001-26-2": notes})
+    eh.refresh([("ABC", RECORD)], today=date(2026, 12, 11), client=sec)
+    got = store[(eh._KIND, "ABC")][0]
+    assert got["period_end"] == END and got["revenue"] == 8.3e6
+
+
+def test_a_stored_future_half_is_never_shown(monkeypatch):
+    bad = {"period_end": "2026-12-31", "filed": "2026-09-16", "revenue": None}
+    monkeypatch.setattr(eh.snap_store, "get", lambda k, s: (bad, 0, 1))
+    assert eh.get("ABC", [{"reported": True, "period_end": "2025-12-31"}]) is None

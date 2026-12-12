@@ -627,7 +627,12 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // (the chart learns it was shown on this switch's clock, and when that clock ends: hooks/forcedCommit)
       const forcedWhy = () => {
         noteForcedCommit(requestedSym, tf, ownAt + HANDOFF_HANG_MS)
-        return Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain'
+        const why = Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain'
+        // (2026-12-10) ...and an old saved W / M copy it waited its whole 4 s past is what there is: shown, never an empty chart.
+        // ⛔ Never on a 'chain' (a run of fast clicks forces one as young as CHAIN_MIN_OWN_MS): its answer may still be a second
+        // away, and the old copy would paint and then change. The chart's own bound (useBarSnapshotBars) ends that wait.
+        if (BARSTORE && why === 'hang') { try { storePrefetch.releaseRefusedCopy?.(requestedSym, fetchTf(tf)) } catch { /* the chart's own bound */ } }
+        return why
       }
       clearForcedCommit(requestedSym, tf)
       // ⛔ (2026-12-09) THIS switch's outcome, never the last one's: a switch committed at once ('now', a watcher) set none, so

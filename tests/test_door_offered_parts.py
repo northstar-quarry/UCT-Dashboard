@@ -41,3 +41,19 @@ def test_THE_FORMULA_LANE_reads_the_patch_reply(monkeypatch):
     env = {"ops": [], "reply": "Plotted both lines. Want a line for the ratio of actual to expected as well?"}
     v = dsv.verify_formula(env, VS, {"sym": "SPY", "tf": "D"})
     assert [f.code for f in v.findings] == ["part-offered"]
+
+
+def test_THE_FINDING_belongs_to_the_reply_it_was_read_from_and_is_said_once(monkeypatch):
+    """(2026-12-12) The run of a patch is kept by its ops and the ask, not by the reply. Each question used to add its
+    findings to the kept run: an offered part was repeated, and still found in the next reply to the same ops."""
+    monkeypatch.setattr(dsv, "_FORMULA_RUNS", {})
+    kept = dsv.Verdict(ran=True)
+    monkeypatch.setattr(dsv, "_verify_formula", lambda *a, **k: kept)
+    ask, chart = "plot the ATR with a table", {"sym": "AAPL", "tf": "D"}
+    ops = [{"op": "create", "name": "x", "outputs": [{"key": "a", "tree": {"type": "series", "name": "close"}}]}]
+    offers = {"disposition": "change", "ops": ops, "reply": "Built the ATR. Want me to add a table?"}
+    for _ in range(3):
+        assert [f.code for f in dsv.verify_formula(offers, ask, chart).findings].count("part-offered") == 1
+    said_no_more = dsv.verify_formula({**offers, "reply": "Built the ATR."}, ask, chart)
+    assert "part-offered" not in [f.code for f in said_no_more.findings]
+    assert kept.findings == []

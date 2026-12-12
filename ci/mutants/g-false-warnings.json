@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) the self-check never warns of a fault the build does not have.",
+ "mutants": [
+  {
+   "id": "FW-1",
+   "mutant": "only the first name of a const is an alias",
+   "file": "api/services/door_lints.py",
+   "from": "re.findall(r\"\\b(\\w+)\\s*=\\s*bar\\s*\\.\\s*input\\b(?!\\s*[.\\[])\", rest)",
+   "to": "re.findall(r\"\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*bar\\s*\\.\\s*input\\b(?!\\s*\\.)\", rest)",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_SETTING_THE_PROGRAM\"",
+   "expectRed": "test_A_SETTING_THE_PROGRAM"
+  },
+  {
+   "id": "FW-2",
+   "mutant": "settings handed on whole are called inert",
+   "file": "api/services/door_lints.py",
+   "from": "or re.search(rf\"[(,]",
+   "to": "or False and re.search(rf\"[(,]",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_SETTING_THE_PROGRAM\"",
+   "expectRed": "test_A_SETTING_THE_PROGRAM"
+  },
+  {
+   "id": "FW-5",
+   "mutant": "a confirmed silence keeps the short run's numbers",
+   "file": "api/services/door_self_verify.py",
+   "from": "[seen.get((f.code, f.key), f) if f.code in SILENCE_CODES else f for f in findings",
+   "to": "[f for f in findings",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_CONFIRMED\"",
+   "expectRed": "test_A_CONFIRMED"
+  },
+  {
+   "id": "FW-3",
+   "mutant": "a line's own gaps are called missing data",
+   "file": "api/services/door_self_verify.py",
+   "from": "if f.code != \"plots-sparse\" or plain_read(lane, built, f.key)]",
+   "to": "]",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_THE_VERDICT_keeps\"",
+   "expectRed": "test_THE_VERDICT_keeps"
+  },
+  {
+   "id": "FW-4",
+   "mutant": "a held line over a read is called a data series",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return reads and not names & _PICKS_BARS",
+   "to": "    return reads",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_LINES_OWN_RULE\"",
+   "expectRed": "test_A_LINES_OWN_RULE"
+  },
+  {
+   "id": "FW-6",
+   "mutant": "a line over the chart's own bars is called a data series",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return reads and not names & _PICKS_BARS",
+   "to": "    return not names & _PICKS_BARS",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_LINES_OWN_RULE\"",
+   "expectRed": "test_A_LINES_OWN_RULE"
+  },
+  {
+   "id": "FW-7",
+   "mutant": "a thin data series is never found",
+   "file": "api/services/door_self_verify.py",
+   "from": "if f.code != \"plots-sparse\" or plain_read(lane, built, f.key)]",
+   "to": "if f.code != \"plots-sparse\"]",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_THE_VERDICT_keeps\"",
+   "expectRed": "test_THE_VERDICT_keeps"
+  }
+ ]
+}

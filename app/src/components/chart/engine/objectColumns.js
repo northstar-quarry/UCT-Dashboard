@@ -51,7 +51,7 @@ import { blockRunsRefusal, BLOCK_RUNS_GUARD } from './blockRuns'
 import { runtimeErrorStopFor } from './runtimeErrorStop'
 import { semanticsOptsFor } from './definitionSemantics.js'
 import { foldBound } from './ast/bind'
-import { barOpenInstant } from '../indicators.js'
+import { barOpenInstant, keepsMidnightInstants } from '../indicators.js'
 import { registeredObjectRuntimeValues, inputsAtDefaults, registeredObjectComputeFor } from './objectRuntimeSeam.js'
 
 // ─── ⭐⭐ C18 — THE RUNTIME LANE, FOR THE VALUES ONLY AN IMPERATIVE RUN COMPUTES ──
@@ -745,8 +745,9 @@ export function objectReaderFor(definition, bars, opts = {}) {
   // chart, unix seconds on an intraday one. So `label.new(time, …,
   // xloc.bar_time)` handed the render state a different unit from
   // `label.new(time + 1, …)`, and on a daily chart a string it dropped as `na`.
+  const instants = keepsMidnightInstants(bars, opts.tf)
   const readTime = (i) => {
-    const at = barOpenInstant(bars && bars[i] ? bars[i].t : undefined, opts.tf)
+    const at = barOpenInstant(bars && bars[i] ? bars[i].t : undefined, opts.tf, instants)
     return at === null ? NaN : at * 1000
   }
   const graph = definition.compute && definition.compute.graph

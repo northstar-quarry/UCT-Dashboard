@@ -131,13 +131,20 @@ def _call_words(name: str) -> str:
     return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()
 
 
+#: calls whose own number is an engine bound, not a member setting (see `_formula_settings`)
+_ENGINE_BOUND_CALLS = frozenset({"valuewhen", "accum", "accum2", "accum3", "accum4"})
+
+
 def _formula_settings(ops: Any) -> List[str]:
     """A formula build's own settings, read off its CREATE: each window a named call takes, and each level."""
     found: List[str] = []
 
     def walk(n: Any) -> None:
         if isinstance(n, dict):
-            if n.get("type") == "call" and isinstance(n.get("name"), str):
+            # (2026-12-11, lane U) a running value's warm-up and valuewhen's search bound are the engine's, never a
+            # setting the member tunes ("accum length 900", "valuewhen length 300"): the settings never list them
+            # (`derivedSettings.runningValueOwns` / `searchBound`), so neither does the reply
+            if n.get("type") == "call" and isinstance(n.get("name"), str) and n["name"] not in _ENGINE_BOUND_CALLS:
                 nums = [a.get("value") for a in n.get("args") or [] if isinstance(a, dict) and a.get("type") == "num"]
                 if nums and isinstance(nums[0], (int, float)) and not isinstance(nums[0], bool) and nums[0] > 1:
                     found.append(f"{_call_words(n['name'])} length {nums[0]:g}")
@@ -179,6 +186,14 @@ def settings_items(lane: Optional[str], built: Any, message: Any = "", reply: An
     return []
 
 
+def settings_place(lane: Optional[str]) -> str:
+    """WHERE the numbers of a build are changed. ⭐⭐ (2026-12-12, lane U and the audit) a script's inputs are in the chart's own
+    settings panel; a number written INSIDE a formula is listed only in the Create Indicator window, and members looked for
+    it in the chart's panel because UCT's sentence sent them there."""
+    return ("You can change these in Create Indicator, in this indicator's settings" if lane == "formula"
+            else "You can change these in the indicator's settings")
+
+
 def with_settings_named(said: Any, lane: Optional[str], built: Any, message: Any = "") -> Any:
     """``said`` with one sentence naming the build's settings when it names no setting at all (volatility_regime-017:
     a threshold line whose value and setting were never said)."""
@@ -187,7 +202,7 @@ def with_settings_named(said: Any, lane: Optional[str], built: Any, message: Any
     items = settings_items(lane, built, message, said)
     if not items:
         return said
-    line = "You can change these in the indicator's settings: " + ", ".join(items) + "."
+    line = settings_place(lane) + ": " + ", ".join(items) + "."
     from api.services import reply_claims, reply_voice
     parts = [x.strip() for x in reply_voice.sentences(said) if x.strip()]
     own = [i for i, x in enumerate(parts) if not reply_claims.DOOR_LINE.search(x) and not x.endswith("?")]

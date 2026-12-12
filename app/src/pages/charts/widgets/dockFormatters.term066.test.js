@@ -11,6 +11,18 @@ import { withPromotion } from '../../../lib/presentation/__fixtures__/compactBou
 // that rounds up to the next tier prints in it ("$1M", not "$1000K"). `withPromotion` expects
 // the next tier ONLY for those boundary values; everything else is the frozen body verbatim.
 const KMBT = [1e3, 1e6, 1e9, 1e12]
+// The second deliberate move (2026-12-12): sales from $1M to under $100M print two decimals
+// ("$11.24M", not "$11M"), as billions already did. Everything else is the frozen body.
+const oneDecimalMillions = before => v => {
+  const a = Math.abs(Number(v))
+  if (v != null && a >= 999_500 && a < 99_950_000) return `${Number(v) < 0 ? '−' : ''}$${(a / 1e6).toFixed(1)}M`
+  return before(v)
+}
+const twoDecimalMillions = before => v => {
+  const a = Math.abs(Number(v))
+  if (v != null && a >= 999_500 && a < 99_995_000) return `${Number(v) < 0 ? '-' : ''}$${(a / 1e6).toFixed(2)}M`
+  return before(v)
+}
 const KMB = [1e3, 1e6, 1e9]
 
 // ── the pre-migration bodies (verbatim) ──────────────────────────────────
@@ -82,21 +94,21 @@ const values = (() => {
 
 describe('chart dock formatters: byte-identical to the hand-rolled versions (TERM-066)', () => {
   it.each([
-    ['earningsRows.fmtSales', fmtSales, withPromotion(oldFmtSales, KMBT)],
+    ['earningsRows.fmtSales', fmtSales, twoDecimalMillions(withPromotion(oldFmtSales, KMBT))],
     ['earningsRows.fmtPct', fmtPct, oldFmtPct],
     ['ownershipModel.fmtShares', fmtShares, withPromotion(oldFmtShares, KMB)],
     ['ownershipModel.fmtMoney', fmtMoney, withPromotion(oldFmtMoney, KMBT)],
-    ['chartEarningsStripModel.stripSales', stripSales, withPromotion(oldStripSales, KMBT)],
+    ['chartEarningsStripModel.stripSales', stripSales, oneDecimalMillions(withPromotion(oldStripSales, KMBT))],
   ])('%s', (_name, now, before) => {
     for (const v of values) expect([v, now(v)]).toEqual([v, before(v)])
   })
 
   it('the boundary values that moved (accuracy follow-up 4), typed', () => {
-    expect(fmtSales(999_500)).toBe('$1M')            // was "$1000K"
-    expect(fmtSales(-999_999)).toBe('-$1M')
+    expect(fmtSales(999_500)).toBe('$1.00M')         // was "$1000K"; two decimals under $100M since 2026-12-12
+    expect(fmtSales(-999_999)).toBe('-$1.00M')
     expect(fmtShares(999_999)).toBe('1.0M')          // was "1000K"
     expect(fmtMoney(999_999)).toBe('$1.0M')          // was "$1000K"
-    expect(stripSales(999_500)).toBe('$1M')          // was "$1000K"
+    expect(stripSales(999_500)).toBe('$1.0M')        // was "$1000K"; one decimal under $100M since 2026-12-12
   })
 
   it('fmtPct keeps its decimals argument below the K tier', () => {

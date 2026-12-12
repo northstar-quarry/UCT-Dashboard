@@ -138,6 +138,55 @@ export function heikinAshiRows(rows) {
   return out
 }
 
+/** ⭐⭐ RENKO-OWN (2026-12-11) — the chart's own daily bars as "Traditional" renko bricks of `box`, one row per chart
+ *  bar, `{...bar, o, h, l, c}` = the brick the bar SHOWS (`h`/`l` its ends; only `open` / `close` are read, see
+ *  `pineRuntimeFrontend.js`). CAPTURED: `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` (#4882) R01/R02, equal on
+ *  every bar of both symbols (685 and 8,526):
+ *  - the grid starts at the FIRST bar's close rounded to the box (`round(close0 / box) * box`; SPY 43.94 -> 45);
+ *  - from the close alone: an up brick when the close reaches the last brick's top + box, a down brick when it reaches
+ *    its bottom - box (so a reversal needs two boxes from the last brick's close); several bricks on one bar;
+ *  - a bar shows the brick BEFORE the newest one (`na` until two bricks have formed: RDDT 3 bars, SPY 605), and the
+ *    newest bar of a FINISHED history shows the newest brick (`newestShowsLast`).
+ *  Returns null when the grid's start is a tie (`close0 / box` exactly half-way), which no capture decides. */
+export function renkoRows(rows, box, { newestShowsLast = false } = {}) {
+  const n = rows.length
+  const out = new Array(n)
+  if (!n) return out
+  const q = rows[0].c / box
+  if (Math.abs(q - Math.floor(q) - 0.5) < 1e-12) return null
+  const base = Math.round(q)
+  // bricks as grid levels: brick j spans [lo_j, lo_j + 1] in boxes, `up_j` its direction
+  const opens = []
+  const closes = []
+  for (let i = 0; i < n; i += 1) {
+    const c = rows[i].c
+    for (;;) {
+      const k = opens.length
+      if (k === 0) {
+        if (c >= (base + 1) * box) { opens.push(base); closes.push(base + 1); continue }
+        if (c <= (base - 1) * box) { opens.push(base); closes.push(base - 1); continue }
+        break
+      }
+      const o = opens[k - 1]
+      const cl = closes[k - 1]
+      const up = cl > o
+      if (up ? c >= (cl + 1) * box : c <= (cl - 1) * box) { opens.push(cl); closes.push(up ? cl + 1 : cl - 1); continue }
+      if (up ? c <= (o - 1) * box : c >= (o + 1) * box) { opens.push(o); closes.push(up ? o - 1 : o + 1); continue }
+      break
+    }
+    const back = i === n - 1 && newestShowsLast ? 1 : 2
+    const j = opens.length - back
+    const r = rows[i]
+    if (j < 0) out[i] = { ...r, o: NaN, h: NaN, l: NaN, c: NaN }
+    else {
+      const o = opens[j] * box
+      const c2 = closes[j] * box
+      out[i] = { ...r, o, h: Math.max(o, c2), l: Math.min(o, c2), c: c2 }
+    }
+  }
+  return out
+}
+
 /** Where a request was written, for a sentence. */
 const at = (site) => (site && site.target && Number.isInteger(site.target.line) ? ` (line ${site.target.line})` : '')
 
@@ -683,6 +732,40 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars, bar for bar (`heikinAshiRows`). Which chart it is read on
       // is the reader's one decision (`pine.js::requestTargetOf`: a daily chart only); a chart type this supply does not
       // build is refused by name, never read as the chart's own bars.
+      if (target.chartType === 'renko') {
+        const style = target.chartParam && target.chartParam.style
+        const box = target.chartParam && target.chartParam.box
+        if (style !== 'Traditional') {
+          return refuse(`a \`request.security\`${at(site)} reads this chart's own symbol as \`${String(style)}\` renko bricks. `
+            + (style === 'ATR'
+              ? 'TradingView sizes an "ATR" renko with ONE whole-number box per request, and no capture shows how that box '
+                + 'is derived, so nothing is drawn rather than a guessed grid'
+              : 'Only the "Traditional" style is captured, so nothing is drawn bar by bar'))
+        }
+        // the grid starts at the FIRST bar of the history: a chart that does not reach the listing has another grid
+        if (!(ctx && ctx.historyFromListing === true)) {
+          return refuse(`a \`request.security\`${at(site)} reads renko bricks, whose grid starts at the first bar of the `
+            + 'symbol\'s history, and this chart\'s history does not reach the listing, so the bricks are not known')
+        }
+        const finished = !!(ctx && ctx.newestBarIsForming === false)
+        const bricks = renkoRows(rows, box, { newestShowsLast: finished })
+        if (!bricks) {
+          return refuse(`a \`request.security\`${at(site)} reads renko bricks whose grid would start exactly half-way between `
+            + 'two boxes, which no capture decides, so nothing is drawn')
+        }
+        supply.push({ runBars: bricks, index: Int32Array.from({ length: n }, (_, i) => i) })
+        if (!finished && n) {
+          // ⛔ the newest bar of a history still forming: which brick it shows is not captured (the capture is a finished day)
+          out.newestWithheld = true
+          out.newestWithheldSites.push(s)
+          if (!out.codes.includes(REQUEST_GUARD)) {
+            out.codes.push(REQUEST_GUARD)
+            out.sentences.push('which renko brick the newest bar shows while it is still forming is not known, so that '
+              + "bar's values and drawings are withheld")
+          }
+        }
+        continue
+      }
       if (target.chartType !== 'heikinashi') {
         return refuse(`a \`request.security\`${at(site)} reads this chart's own symbol as \`${target.chartType}\` bars, `
           + 'which the run does not build, so nothing is drawn bar by bar')

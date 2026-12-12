@@ -77,7 +77,7 @@
   {
    "id": "JR9",
    "mutant": "the host answers a read the script did not declare",
-   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "file": "app/src/components/chart/engine/jsLane/jsRun.js",
    "from": "          if (!allowed.has(key) || calls > allowed.size) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
    "to": "          if (false) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
@@ -86,7 +86,7 @@
   {
    "id": "JR10",
    "mutant": "a refused read the script caught is drawn around",
-   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "file": "app/src/components/chart/engine/jsLane/jsRun.js",
    "from": "    if (readRefusal !== null) throw new ScriptLaneError(String(readRefusal.guard), readRefusal.message)",
    "to": "    if (false) throw new ScriptLaneError(String(readRefusal.guard), readRefusal.message)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",

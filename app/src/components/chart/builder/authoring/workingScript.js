@@ -63,16 +63,28 @@ export function scriptOfEntry(entry) {
 /** The index of the entry holding the working script, or -1. */
 function carrierIndex(list) {
   let companion = -1
+  let formula = false
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const e = list[i]
     const s = scriptOfEntry(e)
+    // ⭐⭐ (2026-12-12) A COMPANION RIDES WITH THE FORMULA THROUGH EVERY LATER EDIT OF IT. A formula edit or an Undo after
+    // it ended this search, so the indicator drawn beside the bench was forgotten: "make the slope orange" could not
+    // reach it. Past the newest formula entry only a companion is looked for, back to where this indicator began.
+    if (formula) {
+      if (s && s.companion) return i
+      if (e && (e.kind === 'created' || e.kind === NEW_INDICATOR_KIND)) return -1
+      continue
+    }
     // ⭐⭐ (2026-12-07 diag Set H 4f75960, 5) A COMPANION NEVER DISPLACES THE MEMBER'S SCRIPT: an "add X in its own pane"
     // follow-up on a JavaScript script was answered with an indicator of its own, and it became the working script, so
     // a later recolour went to it instead of the original. The original stays primary; a companion is the working
     // script only when no script was carried before it (a formula on the bench: diag fc76b4b class V).
     if (s && s.companion) { if (companion < 0) companion = i; continue }
     if (s) return i
-    if (endsTheScript(e)) return companion
+    if (endsTheScript(e)) {
+      if (companion >= 0 || e.kind === 'created' || e.kind === NEW_INDICATOR_KIND) return companion
+      formula = true
+    }
   }
   return companion
 }
@@ -106,7 +118,7 @@ export function scriptCarrierBlock(script) {
 }
 
 /** A message that only asks to go back a change (`definition_conversation._UNDO_ASK`, the same words). */
-const UNDO_ASK = /^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$/i
+const UNDO_ASK = /^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)(?:\s+(?:it|(?:that|this|my|the)(?:\s+(?:last|previous|latest|most\s+recent))?(?:\s+(?:change|edit|one|step))?|to\s+(?:the\s+)?(?:previous|last|earlier|old|original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$/i
 // ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) "UNDO THE LAST TWO CHANGES" IS AN UNDO OF TWO: the count went to the
 // writer, which said "there's no undo step here" and changed nothing. A counted undo goes back that many versions here,
 // with no call (`definition_conversation._UNDO_COUNTED`, the same words).

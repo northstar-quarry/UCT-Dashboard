@@ -37,8 +37,7 @@ import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
   barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
-  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord,
-} from './earningsRows'
+  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord, reactionNamed, GOLD_THRESHOLD } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import EarningsReaction from './EarningsReaction'
@@ -168,7 +167,9 @@ function Row({ row, open, onToggle, sym, annual, onGoToDate, extras = [] }) {
         </span>
         <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>{row.eps}</span>
         <Growth cell={row.epsGrowth} projected={row.projectedGrowth} />
-        <span className={styles.etVal}>{row.sales}</span>
+        <span className={styles.etVal} title={row.salesFlag || undefined}>
+          {row.sales}{row.salesFlag && <span className={styles.etFlag} aria-label={row.salesFlag}>*</span>}
+        </span>
         <Growth cell={row.salesGrowth} projected={row.projectedGrowth} />
         {!annual && (row.estimate ? <><span className={styles.etWide} /><span className={styles.etWide} /><span className={styles.etMid} /></> : <>
           <Move cell={row.epsSurprise} at={styles.etWide} />
@@ -406,6 +407,14 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
   const rows = useMemo(() => buildRows(intel, mode, limit, growth), [intel, mode, limit, growth])
   const facts = useMemo(() => headline(intel), [intel])
   const halfNote = useMemo(() => halfYearNote(intel), [intel])
+  // What the two marks on screen mean, said in words: a hover tip never reaches a phone.
+  const marks = useMemo(() => {
+    const shown = rows.filter(r => r.kind === 'row')
+    return {
+      gold: shown.some(r => r.epsGrowth?.tone === 'gold' || r.salesGrowth?.tone === 'gold'),
+      faster: shown.some(r => r.accelerating),
+    }
+  }, [rows])
   const bars = useMemo(() => [barsModel(intel, 'eps'), barsModel(intel, 'sales')], [intel])
   // Every fact in Earnings Quality is derived from QUARTERS — an acceleration
   // run, a beat rate, a margin against the year-ago quarter. Rendering
@@ -548,10 +557,21 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
 
               {rows.filter(r => r.kind === 'section' || r.estimate).map(row)}
 
+              {(marks.gold || marks.faster) && (
+                <p className={styles.etKey} data-testid="earnings-key">
+                  {marks.faster && <span className={styles.etKeyItem}>
+                    <span className={styles.etKeyBar} aria-hidden="true" />EPS growth sped up two quarters in a row
+                  </span>}
+                  {marks.gold && <span className={styles.etKeyItem}>
+                    <span className={styles.etGold}>Gold</span> growth of {GOLD_THRESHOLD}% or more
+                  </span>}
+                </p>
+              )}
+
               {/* Results, then how the market answered, then the
                   quality of the run. Reaction sits BEFORE Quality because it
                   belongs to the events in the table above it. */}
-              {mode === 'quarterly' && <EarningsReaction reaction={intel?.reaction} />}
+              {mode === 'quarterly' && <EarningsReaction reaction={reactionNamed(intel)} />}
 
               <Quality facts={quality} />
 

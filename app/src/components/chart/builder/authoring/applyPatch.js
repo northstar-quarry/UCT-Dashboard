@@ -35,7 +35,7 @@ import { BUILDER_INPUTS, chromeInputsFor } from '../builderInputs'
 import { CHART_DEFAULTS } from '../../chartDefaults'
 import {
   INTENTS, intentReadback, markerRequestProblem, presentationVerdict, signalPaintsFor, NO_PAINT,
-  SIGNAL_MARKER_DEFAULT,
+  SIGNAL_MARKER_DEFAULT, ownAlphaOf,
 } from '../authoringIntent'
 import { printFormula } from '../../engine/ast/pine'
 import { assertCanonical, astHash, TABLE, isPointwise } from '../../engine/ast/parse'
@@ -358,6 +358,11 @@ function writeTable(st, spec) {
   m.objects = tableProgram(spec, (k) => m.rows.find((r) => r.key === k).ast, (k) => types.get(k))
 }
 
+/** Is this row a YES/NO, which has no line to colour? ⭐⭐ (2026-12-12, state_machine-013, 6 of 6 whole builds refused) a plain 0 or 1 is
+ *  typed as one, but a line at a constant is a LEVEL: the strip on the zero line coloured by state, the very thing the door tells
+ *  the assistant to draw for a squeeze. */
+const isYesNoLine = (row) => treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION && row.ast.type !== 'num'
+
 // ─── ⭐ PHASE 5 — colour-rule / cloud helpers ─────────────────────────────────
 //
 // A RISING rule and an ABOVE/BELOW cloud read a hidden 0/1 column the Builder's
@@ -475,7 +480,7 @@ function setColorRamp(st, op, i, owner, channel) {
   }
   if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour column, not a line.`, { output: row.key })
   if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; a colour ramp needs a line or histogram.`, { output: row.key })
-  if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+  if (isYesNoLine(row)) {
     throw err('color:condition-output', `"${row.key}" is a yes/no; a colour ramp colours a number.`, { output: row.key })
   }
   const was = colorRuleOf(m, row)
@@ -831,14 +836,18 @@ const OPS = {
     if (op.lineStyle !== undefined) {
       const drawn = op.style !== undefined ? op.style : row.style
       if (!LINE_DRAWN_STYLES.includes(drawn)) {
-        throw err('style:line-style-inert', `"${row.key}" is drawn as ${drawn === 'markers' ? 'markers' : `a ${drawn}`}, which has no line to make ${op.lineStyle}.`, { output: row.key })
+        // ⛔⛔ (2026-12-12, coordinator's ruling) A DETAIL THAT DRAWS NOTHING NEVER COSTS THE MEMBER THE BUILD: a histogram has no
+        // line to dash, so the word is dropped, said in the changes and logged (`mended`); the rest of the op stands
+        st.mended.push('style:line-style-inert')
+        op = { ...op }; delete op.lineStyle
       }
     }
     // ⭐ ROW 42 — `breaks` is a LINE's choice: a histogram or markers have no join.
     if (op.breaks !== undefined) {
       const drawn = op.style !== undefined ? op.style : row.style
       if (!LINE_DRAWN_STYLES.includes(drawn)) {
-        throw err('style:breaks-inert', `"${row.key}" is drawn as ${drawn === 'markers' ? 'markers' : `a ${drawn}`}, which has no line to break.`, { output: row.key })
+        st.mended.push('style:breaks-inert')             // …nor one to break (stats_table-022, -024: two whole builds refused)
+        op = { ...op }; delete op.breaks
       }
     }
     const look = () => ({ color: row.color, width: row.width, style: row.style, hidden: row.hidden,
@@ -1009,7 +1018,10 @@ const OPS = {
     // Pine script (`color.red` IS opaque there) and so is not changed in the renderer. The words door chooses the
     // look for the member, so it gives the colour-changing cloud the static band's opacity, ONE constant for both.
     // ⛔ An opacity the member names, or the one an existing band already has, is kept: only an unset one is filled.
-    if (conditional && row.fillOpacity === undefined) row.fillOpacity = FILL_DEFAULT_OPACITY
+    // ⭐⭐ (2026-12-11, lane U) …and only over OPAQUE colours: a cloud whose two colours already carry their own alpha
+    // ("#26a69a40") is drawn as they say (`authoringIntent.ownAlphaOf`), never dimmed twice
+    if (conditional && row.fillOpacity === undefined
+      && !(ownAlphaOf(op.colorAbove) !== null && ownAlphaOf(op.colorBelow) !== null)) row.fillOpacity = FILL_DEFAULT_OPACITY
     if (conditional) {
       let key = op.when
       if (key === undefined) {
@@ -1079,7 +1091,7 @@ const OPS = {
     const row = rowOf(st, op.output)
     if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour-rule column, not a line.`, { output: row.key })
     if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; a per-bar colour rule needs a line or histogram.`, { output: row.key })
-    if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+    if (isYesNoLine(row)) {
       throw err('color:condition-output', `"${row.key}" is a yes/no; show it through candle or background colours, or a marker, instead.`, { output: row.key })
     }
     const was = colorRuleOf(m, row)
@@ -1186,7 +1198,7 @@ const OPS = {
     const row = owner
     if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour column, not a line.`, { output: row.key })
     if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; colour states need a line or histogram.`, { output: row.key })
-    if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+    if (isYesNoLine(row)) {
       throw err('color:condition-output', `"${row.key}" is a yes/no; show it through candle or background colours, or a marker, instead.`, { output: row.key })
     }
     const was = colorRuleOf(m, row)
@@ -1515,6 +1527,29 @@ function hidePaintedConditionLines(st) {
   }
 }
 
+/**
+ * ⭐⭐ (2026-12-11, lane V, visual quality) A TABLE-ONLY BUILD NEVER OPENS AN EMPTY PANE. A statistics table whose
+ * numbers come from hidden outputs (`create placement: 'pane'`, every output `hidden`, then `set_table`) draws
+ * nothing in the pane it asked for: the member gets a blank strip under the chart with a table in its corner
+ * (dev set A stats_table-015 / -029, graded "opens an empty lower pane"). When NOTHING in the build draws a line --
+ * every output hidden, no marker, no level, no paint -- and it carries the door's own table, the build sits on the
+ * price chart, where the table floats over the chart the member is reading. Disclosed. ⛔ A placement the member
+ * named in this change (`set_placement`) is never overruled, and a build that draws anything keeps its pane.
+ */
+function tableOnlyOnPrice(st, ops) {
+  const m = st.model
+  if (!m || (m.placement && m.placement.target === 'price')) return
+  if (ops.some((o) => o && o.op === 'set_placement')) return
+  if (!tableSpecOfModel(m)) return
+  // (a marker is a visible row: `set_marker` shows its output, so `hidden` already says it draws)
+  if (!m.rows.length || m.rows.some((r) => r.hidden !== true)) return
+  if ((Array.isArray(m.levels) && m.levels.length) || (Array.isArray(m.paints) && m.paints.length)) return
+  m.placement = { target: 'price' }
+  st.changes.push({ op: null, kind: 'placement-set', from: 'pane', to: 'price', reason: 'table-only' })
+  st.engineAssumptions.push({ output: m.rows[0].key, source: 'engine',
+    text: 'nothing in this build draws a line, so its table sits on the price chart instead of opening an empty pane' })
+}
+
 function runOps(input, ops, ctx) {
   const st = {
     model: null, ctx, changes: [], touched: new Set(), removed: new Set(), requested: new Set(),
@@ -1522,7 +1557,7 @@ function runOps(input, ops, ctx) {
     engineAssumptions: [], replacedForeign: {}, created: false, intentTouched: false, fills: new Set(),
     fillOpacityNamed: new Set(),
     renamedDefinition: false, renamedOutputs: new Set(), memberNames: memberNamePhrases(ctx.memberWords),
-    newPaints: new Set(), hiddenSet: new Set(), calcTouched: false,
+    newPaints: new Set(), hiddenSet: new Set(), calcTouched: false, mended: [],
   }
   let namingBefore = null
   if (input) {
@@ -1555,6 +1590,7 @@ function runOps(input, ops, ctx) {
   }
   if (!st.model) return { ok: false, errors: [{ op: null, code: 'definition:none', message: 'There is no definition yet; the first turn must create one.' }] }
   hidePaintedConditionLines(st)
+  tableOnlyOnPrice(st, ops)
   // ⭐⭐ THE NAME DESCRIBES THE RESULT (derivedName.js): an auto name and auto
   // labels are re-derived from the patched trees; a custom one is kept.
   st.changes.push(...applyDerivedNaming(st.model, namingBefore,
@@ -1620,7 +1656,13 @@ function authoredTrees(ops) {
 export const NOTE_BY_UCT = 'uct'
 const sourceOf = (a) => (a.by === NOTE_BY_UCT ? 'uct' : 'model')
 
-function checkAssumptions(patchAssumptions, def, authored = new Map()) {
+/**
+ * ⛔⛔ (2026-12-12, coordinator's ruling; picture R13, 4 of 6 runs) A NOTE NEVER COSTS THE MEMBER THE BUILD. "Bollinger multiple 2"
+ * pointed at `bb_upper#1.0`, the 2 the assistant wrote; stored as `bbUpper(close, 20, 2)` that path names nothing, and the
+ * whole build was refused. A pointer is followed by what it pointed AT (the one parameter of that output with that value);
+ * when that is not certain the note keeps its words and loses its pointer. Each is counted in `mended`.
+ */
+function checkAssumptions(patchAssumptions, def, authored = new Map(), mended = []) {
   const all = parameterSlots(def)
   const slots = new Map(all.map((s) => [s.id, s]))
   const keys = new Set(outputsOf(def).map((o) => o.key))
@@ -1643,11 +1685,22 @@ function checkAssumptions(patchAssumptions, def, authored = new Map()) {
           }
         }
       }
-      if (!s) throw err('assumption:unknown-slot', `The assumption names "${a.slot}", which is not a parameter of the result.`)
+      if (!s) {
+        mended.push('assumption:unknown-slot')
+        const id = parseSlotId(a.slot)
+        const node = id && authored.has(id.output) ? nodeAt(authored.get(id.output), id.segs) : undefined
+        const value = node && node.type === 'num' ? node.value : undefined
+        const meant = value === undefined ? [] : all.filter((x) => x.output === id.output && x.value === value)
+        if (meant.length === 1) [s] = meant
+        else {
+          out.push({ ...(id && keys.has(id.output) ? { output: id.output } : {}), text: a.text, source: 'model' })
+          continue
+        }
+      }
       out.push({ slot: s.id, output: s.output, label: s.label, value: s.value, text: a.text, source: 'model' })
     } else if (a.output !== undefined) {
-      if (!keys.has(a.output)) throw err('assumption:unknown-output', `The assumption names "${a.output}", which is not an output.`)
-      out.push({ output: a.output, text: a.text, source: sourceOf(a) })
+      if (!keys.has(a.output)) mended.push('assumption:unknown-output')
+      out.push({ ...(keys.has(a.output) ? { output: a.output } : {}), text: a.text, source: sourceOf(a) })
     } else {
       out.push({ text: a.text, source: sourceOf(a) })
     }
@@ -1708,7 +1761,7 @@ export function applyPatch(definition, patch, ctx = {}) {
   let assumptions
   try {
     const trees = authoredTrees(patch.ops)
-    assumptions = [...checkAssumptions(patch.assumptions, run.def, trees), ...run.st.engineAssumptions,
+    assumptions = [...checkAssumptions(patch.assumptions, run.def, trees, run.st.mended), ...run.st.engineAssumptions,
       ...dataReadAssumptions(trees)]
   } catch (e) {
     if (e instanceof AuthoringError) return refused([{ op: null, code: e.code, message: e.message }])
@@ -1717,7 +1770,7 @@ export function applyPatch(definition, patch, ctx = {}) {
   return {
     ok: true, status: 'applied', definition: run.def, changes: run.changes, errors: [], assumptions,
     intent: run.st.intent, requests: run.st.requests, questions: [],
-    replacedForeign: run.st.replacedForeign, created: run.st.created,
+    replacedForeign: run.st.replacedForeign, created: run.st.created, mended: [...new Set(run.st.mended)],
   }
 }
 

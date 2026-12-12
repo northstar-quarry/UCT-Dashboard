@@ -1294,6 +1294,8 @@ export const PINE_CALL_SHAPES = Object.freeze({
   // walkers enforce, so a swapped pair refuses rather than summing a condition. No Pine script spells it (it is the
   // Create Indicator door's own); it is served on the host lane only (`PINE_INEXPRESSIBLE.cumSince` for a screen).
   cumsince: { table: 'cumSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  cummaxsince: { table: 'cummaxSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  cumminsince: { table: 'cumminSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   // ⭐⭐ `math.log` IS THE NATURAL LOG AND THIS TABLE CALLS IT `ln`, so the only
   // thing missing was the spelling. A shape renames through `shape.table`, which
   // is the mechanism this file's header already credits to a `PINE_NAME_ALIASES`
@@ -3184,6 +3186,12 @@ export const PINE_INEXPRESSIBLE = Object.freeze({
     + 'can enter, so on a screen it could answer differently for the same stock on the same day. A pane may draw it.',
   cummin: 'the lowest value so far over whatever history was loaded: with more history an earlier, lower value '
     + 'can enter, so on a screen it could answer differently for the same stock on the same day. A pane may draw it.',
+  cummaxSince: 'the highest value since the last bar a condition was true. Before the first such bar inside the loaded '
+    + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
+    + '"no match". A pane may draw it.',
+  cumminSince: 'the lowest value since the last bar a condition was true. Before the first such bar inside the loaded '
+    + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
+    + '"no match". A pane may draw it.',
   cumSince: 'a running total since the last bar a condition was true. Before the first such bar inside the loaded '
     + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
     + '"no match". A pane may draw it.',
@@ -9335,6 +9343,13 @@ export class Resolver {
      *  Heikin-Ashi series: its request is refused there, by name), and NOTHING WIDER: another symbol's Heikin-Ashi
      *  bars, another timeframe (H06-H09's weekly reads are captured but not served here), a non-daily chart. */
     this.runtimeHeikinAshiOwnDaily = opts.requestHeikinAshiOwn === 'daily'
+    /** ⭐⭐ RENKO-OWN (2026-12-11) — THE CHART'S OWN SYMBOL AS RENKO BRICKS, AT THE CHART'S OWN DAILY TIMEFRAME. Set by
+     *  `pineRuntimeFrontend.js` on its own resolvers (`requestRenkoOwn: 'daily'`) and by nothing else: reads
+     *  `ticker.renko(<this chart's symbol>, <style>, <param>)` (`renkoOwnTickerOf`); the style and the box are handed to
+     *  the run's supply, which builds the "Traditional" bricks the capture grades (`requestSupply.js::renkoRows`,
+     *  `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` R01/R02) and refuses every other style BY NAME ("ATR": the
+     *  capture shows one whole-number box per request and not how it is derived). ⛔ The host never sets it. */
+    this.runtimeRenkoOwnDaily = opts.requestRenkoOwn === 'daily'
     /** ⛔ W1 (review, 2026-11-02) — THE RUNTIME LANE'S OBJECT DOOR. Set by
      *  `pineRuntimeFrontend.js` when it builds a drawing script's values
      *  (`atObjectDoor`: `runtimeColumns.js::probeObjectRuntime` /
@@ -16305,6 +16320,54 @@ export class Resolver {
     return this.ownSymbolNameOf(args[0].value) !== null
   }
 
+  /** ⭐⭐ RENKO-OWN — `ticker.renko(<this chart's symbol>, style, param)` (v4 and older: `renko(sym, "close", style,
+   *  param)`), followed through plain bindings, as `{style, box}`: the style text and the box (`param`) fixed before
+   *  bar 0. ⛔ `request_wicks` only as `false`, `source` only as `"close"` (the capture's defaults); anything else,
+   *  another symbol, a style or a box this cannot fold: null. Read only where `runtimeRenkoOwnDaily` is set. */
+  renkoOwnTickerOf(node, depth = 0) {
+    if (!node || depth > 4) return null
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return bound && bound.kind === 'expr' ? this.renkoOwnTickerOf(bound.node, depth + 1) : null
+    }
+    if (node.type !== 'call') return null
+    const legacy = node.name === 'renko' && (this.pineVersion === null || this.pineVersion <= 4)
+    if (node.name !== 'ticker.renko' && !legacy) return null
+    const NAMES = legacy ? ['symbol', 'source', 'style', 'param'] : ['symbol', 'style', 'param', 'request_wicks', 'source']
+    const given = {}
+    let named = false
+    const args = (node.args || []).filter(Boolean)
+    for (let i = 0; i < args.length; i += 1) {
+      const a = args[i]
+      if (a.name) {
+        named = true
+        if (!NAMES.includes(a.name) || given[a.name] !== undefined) return null
+        given[a.name] = a.value
+      } else {
+        if (named || i >= NAMES.length) return null
+        given[NAMES[i]] = a.value
+      }
+    }
+    if (!given.symbol || !given.style || !given.param) return null
+    if (this.ownSymbolNameOf(given.symbol) === null) return null
+    if (given.source !== undefined && this.stringValueOf(given.source) !== 'close') return null
+    if (legacy && given.source === undefined) return null
+    if (given.request_wicks !== undefined) {
+      const w = given.request_wicks
+      if (!(w && w.type === 'number' && w.tok && w.tok.value === 'false')) return null
+    }
+    // (a member's own text setting is already its input's default node here: `runtimeInputs.js::runtimeBuildInputs`)
+    const style = this.stringValueOf(given.style)
+    if (typeof style !== 'string' || !style) return null
+    let box = null
+    try { const f = this.resolve(given.param); box = f && f.type === 'num' ? Number(f.value) : null } catch (e) {
+      if (isStackOverflow(e)) throw e
+      box = null
+    }
+    if (!(Number.isFinite(box) && box > 0)) return null
+    return { style, box }
+  }
+
   extendedOwnTickerOf(node) {
     const call = this.tickerCallIn(node)
     if (!call || call.name !== 'ticker.new') return false
@@ -16751,6 +16814,10 @@ export class Resolver {
     const heikinAshiOwn = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily && this.basePeriod === 'D'
       && this.heikinAshiOwnTickerOf(positional[0])
     if (heikinAshiOwn) own = 'syminfo.tickerid'
+    // ⭐⭐ RENKO-OWN — the chart's own symbol as renko bricks, likewise held to the chart's own daily timeframe
+    const renkoOwn = own === null && !extendedOwn && !heikinAshiOwn && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
+      ? this.renkoOwnTickerOf(positional[0]) : null
+    if (renkoOwn) own = 'syminfo.tickerid'
     const otherSym = own === null ? this.otherSymbolOf(positional[0]) : null
     const other = otherSym ? otherSym.ticker : null
     const venue = otherSym ? otherSym.venue : null
@@ -16794,6 +16861,8 @@ export class Resolver {
       if (extendedOwn && code !== this.basePeriod) return null
       // ⛔ (HA-OWN) — and a Heikin-Ashi ticker at the chart's own daily timeframe only
       if (heikinAshiOwn && code !== this.basePeriod) return null
+      // ⛔ (RENKO-OWN) — and a renko ticker at the chart's own daily timeframe only (R05/R06's weekly reads unserved)
+      if (renkoOwn && code !== this.basePeriod) return null
       // ⭐⭐ C47 — THE QUARTER, `'3M'`, FOR A LOOK-AHEAD REQUEST ON A DAILY CHART.
       // `request.security(syminfo.tickerid, '3M', x, lookahead = barmerge.
       // lookahead_on)` reads the quarter the bar is INSIDE — `tf_live`, as the
@@ -16926,6 +16995,7 @@ export class Resolver {
     // ⭐⭐ HA-OWN — `chartType` says the request reads the chart's own bars TRANSFORMED: no reader may take it for the
     // identity (the host's `securityAsNode` refuses it; the run's supply builds the Heikin-Ashi rows)
     if (heikinAshiOwn) return { own, other, venue, code, live, positional, folded, chartType: 'heikinashi' }
+    if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
     return { own, other, venue, code, live, positional, folded }
   }
 
@@ -29441,6 +29511,14 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       for (const [k, node] of Object.entries(raw)) {
         if (!OBJECT_FAMILY_PROPS[op.family] || !OBJECT_FAMILY_PROPS[op.family].includes(k)) {
           unsupportedProp(op.family, k, node)
+          continue
+        }
+        // ⭐ (2026-12-12) Pine takes only a constant here. `true` is carried, `false` is the default, and anything else is
+        // named, never guessed: a drawing in the wrong pane stands at another scale's prices.
+        if (k === 'force_overlay') {
+          const word = node && node.tok && node.tok.value   // the parser folds both words to a number
+          if (word === 'true') props[k] = { v: 'const', value: true }
+          else if (word !== 'false') unsupportedProp(op.family, k, node)
           continue
         }
         if (op.family === 'linefill' && (k === 'line1' || k === 'line2')) {

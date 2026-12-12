@@ -35,7 +35,10 @@ export function fmtEps(v) {
 const SALES_TIERS = [
   { at: 1e12, suffix: 'T', decimals: 2 },
   { at: 1e9, suffix: 'B', decimals: 2 },
-  { at: 1e6, suffix: 'M', decimals: 0 },
+  // Under $100M a whole-million figure hides real change ($11M and $11.4M read the same) and
+  // disagrees with the release it sits beside ("$9.85M"): two decimals, as billions get. The
+  // cut is where two decimals would print "100.00M".
+  { at: 1e6, suffix: 'M', decimals: m => (m < 99_995_000 ? 2 : 0) },
   { at: 1e3, suffix: 'K', decimals: 0 },
 ]
 const GROWTH_TIERS = [{ at: 1000, suffix: 'K', decimals: 1 }]
@@ -257,6 +260,10 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     epsNegative: typeof eps === 'number' && eps < 0,
     epsGrowth,
     sales: salesIn(sales, ccy),
+    // Sales the company filed under no matching revenue line: flagged on the cell, with the filed figure.
+    salesFlag: !estimate && q.sales_filed != null && q.revenue_actual != null
+      ? `The SEC filing's revenue line is ${exactSalesIn(q.sales_filed, ccy)}: a different definition of sales`
+      : null,
     salesGrowth,
     reportedOn: estimate ? null : fmtDateShort(q.report_date),
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
@@ -350,7 +357,7 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
   const rep = intel.quarters || []
   const ctx = {
     ccy: quartersCurrency(intel), growth, t: timeline(intel),
-    moves: new Map((intel.reaction?.events || []).filter(Boolean).map(e => [e.quarter, e.reaction_pct])),
+    moves: new Map((reactionNamed(intel)?.events || []).map(e => [e.quarter, e.reaction_pct])),
   }
   if (flash) rows.push(quarterRow(flash, { ...ctx, estimate: false }))
   rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: false })))
@@ -359,6 +366,22 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
     est.forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: true })))
   }
   return rows
+}
+
+/**
+ * The share-price reactions, each named as the table names its period.
+ *
+ * An event carries the label its period had when the reaction was read. A company that
+ * reports twice a year has its periods renamed after that ("FY2026 Q2" becomes "FY2026 H1"),
+ * so a record built before the server renamed its events too holds the old label. The
+ * report date is the same on both, so the row with that date names the event.
+ */
+export function reactionNamed(intel) {
+  const r = intel?.reaction
+  if (!r) return r
+  const day = d => String(d || '').slice(0, 10)
+  const named = new Map((intel.quarters || []).filter(q => q?.report_date && q.label).map(q => [day(q.report_date), q.label]))
+  return { ...r, events: (r.events || []).filter(Boolean).map(e => ({ ...e, quarter: named.get(day(e.report_date)) || e.quarter })) }
 }
 
 /** The line above the table: what is next, and how this company usually does. */
@@ -625,6 +648,9 @@ export function expansionModel(q, ccy = null) {
   const reported = fmtDateLong(q.report_date)
   if (reported) facts.push({ k: 'Reported', v: reported })
   if (q.sales_checked === 'sec') facts.push({ k: 'Sales', v: 'Match the SEC filing' })
+  else if (q.sales_filed != null) {
+    facts.push({ k: 'Sales', v: `The SEC filing's revenue line is ${exactSalesIn(q.sales_filed, ccy)}, a different definition of sales` })
+  }
   if (q.sales_checked === 'press_release') facts.push({ k: 'Sales', v: "Match the company's press release" })
   if (q.eps_checked === 'press_release') facts.push({ k: 'EPS', v: "Matches the company's press release" })
   else if (q.eps_gaap_checked === 'press_release') facts.push({ k: 'GAAP EPS', v: "Matches the company's press release" })

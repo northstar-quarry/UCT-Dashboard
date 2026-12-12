@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) the dock shows what the door sent, for every kind of turn, and a failed build can be sent again in one press.",
+ "mutants": [
+  {
+   "id": "DT-1",
+   "mutant": "a reply's end is not shown",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "text: shown ? [shown] : (!current || !said) ? [own] : []",
+   "to": "text: shown ? [shown.slice(0, 300)] : (!current || !said) ? [own] : []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "created: every sentence sent is shown"
+  },
+  {
+   "id": "DT-2",
+   "mutant": "what follows the Not included sentence goes into the list",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "return { lead: `${m[1].trim()} ${(m[3] || '').trim()}`.trim(), doesNot: items }",
+   "to": "return { lead: m[1].trim(), doesNot: [...items, m[3] || ''] }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "created: UCT's check and the next step are never in the Not included list"
+  },
+  {
+   "id": "DT-3",
+   "mutant": "a timeout is told as an outage",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "  if (g === 'internal:timeout') return",
+   "to": "  if (false) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "a failed build (refusal internal:timeout) can be sent again in one press"
+  },
+  {
+   "id": "DT-4",
+   "mutant": "the door's reason is replaced by a canned line",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "text: (g && withoutAskAgain(first)) || 'I couldn’t build that this time",
+   "to": "text: 'I couldn’t build that this time",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "refusal: every sentence sent is shown"
+  },
+  {
+   "id": "DT-5",
+   "mutant": "a request with one part is told to ask for one part",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "  return parts.length >= 2 ?",
+   "to": "  return parts.length >= 1 ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.test.js",
+   "expectRed": "(2026-12-12) says the door's own reason, and never asks for one part of a request that has one part"
+  },
+  {
+   "id": "DT-6",
+   "mutant": "the member's words are lost from the box",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "    setMessage(step.words || (",
+   "to": "    setMessage((",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.test.jsx",
+   "expectRed": "a build that failed can be sent again in one press, and offers the first parts of the request"
+  },
+  {
+   "id": "DT-7",
+   "mutant": "UCT's praise is shown as a note",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "  return NOTE_KINDS.flatMap((re) => all.filter((x) => re.test(x)))",
+   "to": "  return NOTE_KINDS.flatMap(() => all)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "the door's notes: what was not tested and what was assumed, two at most, never its own praise"
+  },
+  {
+   "id": "DT-8",
+   "mutant": "three notes are shown",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "    .slice(0, DOOR_NOTES_MAX)",
+   "to": "    .slice(0, 9)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "the door's notes: what was not tested and what was assumed, two at most, never its own praise"
+  },
+  {
+   "id": "DT-9",
+   "mutant": "a question's answers are not told to a reader without the dock",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "...d.choices].join(' | ')",
+   "to": "].join(' | ')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "question: shown as it was sent"
+  },
+  {
+   "id": "DT-10",
+   "mutant": "line breaks are lost",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "reply.replace(/[^\\S\\n]+/g, ' ')",
+   "to": "reply.replace(/\\s+/g, ' ')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "a short list keeps its line breaks, and its first line is the card"
+  },
+  {
+   "id": "DT-11",
+   "mutant": "a choice's hint is not shown",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "  return card && typeof card.preview === 'string' ?",
+   "to": "  return false ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "a choice shows its one short line, and nothing when there is none"
+  },
+  {
+   "id": "DT-12",
+   "mutant": "a checked script is called not run",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "head === NOT_RUN_HEADLINE && UCT_RAN_IT.test(t.said || '') ? ''",
+   "to": "false ? ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "a script UCT checked on bars is never also \"not run on a chart yet\" (strategy-008)"
+  },
+  {
+   "id": "DT-13",
+   "mutant": "a formula's numbers are sent to the chart's panel",
+   "file": "api/services/reply_voice_shape.py",
+   "from": "in this indicator's settings\" if lane == \"formula\"",
+   "to": "in this indicator's settings\" if lane == \"none\"",
+   "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_a_first_build_that_names_no_setting_names_them_before_uct_s_lines"
+  }
+ ]
+}
