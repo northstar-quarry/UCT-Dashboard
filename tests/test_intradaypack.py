@@ -117,3 +117,19 @@ def test_session_marker_round_trip(monkeypatch, tmp_path):
 
 def test_disabled_by_default():
     assert ip.status()["enabled"] is False
+
+
+def test_manifest_sample_is_sorted_and_names_only_built_5m_series(monkeypatch):
+    """(2026-12-12) the presence probe's names: PRESENCE_SAMPLE tickers with a built 5m series, sorted."""
+    def bars(sym, tf, depth):
+        if sym.startswith("NO5") and tf == "5":
+            return []
+        return _synthetic_intraday(sym, tf, depth)
+    monkeypatch.setattr(ip, "_sanitized_bars", bars)
+    monkeypatch.setattr(ip, "_last_complete_session_ymd", lambda *a, **k: 20260818)
+    monkeypatch.setattr(ip, "MIN_TICKERS", 1)
+    monkeypatch.setattr(ip, "MIN_BARS", 1)
+    universe = [f"T{i:03d}" for i in range(89, -1, -1)] + ["NO5A", "A00"]   # out of order on purpose
+    m = ip.build(num_shards=4, tickers=universe, date="2026-08-18")["manifest"]
+    assert m["sample"] == sorted([f"T{i:03d}" for i in range(90)] + ["A00"])[: ip.PRESENCE_SAMPLE]
+    assert "NO5A" not in m["sample"]

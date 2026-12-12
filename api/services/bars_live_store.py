@@ -2580,6 +2580,9 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = 
         _log.warning("[bars-live] settle %s tf=%s: %d diffs on a split's basis, not written", sym, tf, len(diff))
         diff = []
     if diff:
+        # (2026-12-11) the rows the worker's store lacks, recorded for it (settle_share; SETTLE_SHARE off: nothing)
+        from api.services import settle_share
+        settle_share.record(sym, tf, diff, stored, checked_at)
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     return len(diff), lacks, immaterial, True, checked_at
 
@@ -2922,6 +2925,9 @@ def _settle_pass(now: Optional[datetime] = None, repair_stop: Optional[Callable[
     _settle.update(counts, running=False, done_ymd=done, finished_at=time.time(), ended="done")
     _save_settle_marker(done)
     _progress_clear(ymd)                              # the day is settled: its progress is no longer needed
+    # (2026-12-11) the day's replaced rows to R2, for the worker and its packs (settle_share; off: nothing; never raises)
+    from api.services import settle_share
+    settle_share.publish_day(d.date())
     _log.info("[bars-live] settle %s: %s", ymd, counts)
     return counts
 
@@ -3409,6 +3415,12 @@ def _settle_loop() -> None:
             _ymd_due = _own.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _own.run(_ymd_due)
+            # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
+            from api.services import spike_share as _share
+            _share.republish_step()
+            # (2026-12-11) the published device packs against this store, once per pair of builds (PACK_RECONCILE)
+            from api.services import pack_reconcile as _reconcile
+            _reconcile.step()
             # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
             from api.services import bars_vendor_check as _vcheck
             _ymd_due = _vcheck.due(datetime.now(_ET))
@@ -3790,6 +3802,8 @@ def status() -> dict:
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
         s["live_late_s"] = LIVE_LATE_S
         s["settle"] = dict(_settle, enabled=SETTLE_ENABLED)
+        from api.services import bars_sqlite as _sq
+        s["kept_wicks"] = dict(_sq._kept_wicks)       # bars whose longer wick a read was not let store, since the start
         try:
             from api.services import bars_night_fill as _night
             s["night_fill"] = _night.status()

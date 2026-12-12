@@ -47,6 +47,7 @@ _NONE = "earnings_pack_none"         # asked, and the vendors hold nothing: not 
 _NONE_DAYS_MAX = 14                  # 1, 2, 4, 8 days, then this: one bad night must not shelve a company
 _AROUND_DAYS = 4                     # a report this near (either side) rebuilds nightly
 _REFRESH_DAYS = 6                    # everything else, at least this often
+_HALF_BUDGET_S = 300                 # six-month releases read a night (a few dozen quiet companies)
 _PRESS_BUDGET_S = 1500               # the company releases read a night (the SEC client paces itself)
 # A record that still carries figures from a source the record no longer uses
 # (Yahoo is unlicensed, T-73) is rebuilt at once, ahead of the routine refresh,
@@ -78,21 +79,39 @@ class EarningsPackError(Exception):
 # ── which companies ─────────────────────────────────────────────────────────
 #: Massive's raw types of a company that can report: common, ADR, NY registry, ordinary, GDR.
 COMPANY_TYPES = frozenset({"CS", "ADRC", "NYRS", "OS", "GDR"})
-_UNIVERSE_KIND, _UNIVERSE_KEY, _UNIVERSE_DAYS = "earnings_pack_universe", "*", 3
+# v2: app symbols (BRK-B, not the vendor's BRK.B, which no table asks for).
+_UNIVERSE_KIND, _UNIVERSE_KEY, _UNIVERSE_DAYS = "earnings_pack_universe_v2", "*", 3
 
 
 def universe(fetch=None) -> list[str]:
-    """Every listed operating company, never a fund, a warrant or a preferred. The whole listing
-    or the last one we held: a listing cut at a failed page must not drop companies."""
+    """Every listed operating company, never a fund, a warrant or a preferred, by the app's symbol, plus
+    the companies the app lists itself (`_named`): the vendor's listing has left out names members open
+    (AES, AVB, EQR measured 2026-12-11). A fund named there costs one empty build, then backs off."""
+    return sorted(set(_listing(fetch)) | _named())
+
+
+def _named() -> set:
+    here = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
+    out = set(_first())
+    try:
+        with open(os.path.join(here, "cap_universe.json"), encoding="utf-8") as f:
+            out |= {str(t).upper() for t in json.load(f) if t}
+    except Exception:  # noqa: BLE001
+        pass
+    return {s.replace(".", "-") for s in out if s}
+
+
+def _listing(fetch=None) -> list[str]:
+    """The vendor's listing, or the last one we held: a listing cut at a failed page must not drop companies."""
     held = snap_store.get(_UNIVERSE_KIND, _UNIVERSE_KEY)
     if held and held[1] < _UNIVERSE_DAYS * 86400:
         return held[0]
-    from api.services.vendor_symbols import marked
+    from api.services.vendor_symbols import app_symbol, marked
     if fetch is None:
         from api.services import massive
         fetch = massive.list_reference_tickers_complete
     rows = fetch("stocks")
-    syms = sorted({str(r["ticker"]).upper() for r in rows or []
+    syms = sorted({app_symbol(str(r["ticker"]).upper()) for r in rows or []
                    if r.get("ticker") and r.get("type") in COMPANY_TYPES and not marked(r["ticker"])})
     if held and len(syms) < SHRINK_FLOOR * len(held[0]):
         return held[0]
@@ -124,12 +143,9 @@ def defects(payload: dict) -> list[str]:
     for q in qs:
         if q.get("eps_actual") is None and q.get("revenue_actual") is None:
             out.append(f"{q.get('label')}: reported with no figures")
+    from api.services.earnings_sec import repeated
     for a, b in zip(qs, qs[1:]):
-        # Sales rounded to millions can repeat (AGO: $199M twice, two real quarters). Not in the billions (MMC's
-        # $6,863M twice was one quarter placed twice), nor with the EPS repeated too.
-        rev = a.get("revenue_actual")
-        if rev and abs(rev) >= 1e6 and rev == b.get("revenue_actual") and (
-                abs(rev) >= 1e9 or (a.get("eps_actual") is not None and a.get("eps_actual") == b.get("eps_actual"))):
+        if repeated(a, b):     # the build blanks these (earnings_sec.repeats): one left is a record built before it
             out.append(f"{a.get('label')} repeats {b.get('label')}'s revenue")
     ekeys = [(e.get("fiscal_year"), e.get("fiscal_quarter")) for e in ests]
     if len(set(ekeys)) != len(ekeys):
@@ -288,6 +304,8 @@ def _due(sym: str, today: date):
     days = age / 86400
     if days > 0.5 and _carries_retired(payload):
         return 2 + 1 / (1 + days)
+    if days > 0.5 and _unshowable(payload):
+        return 1.5                # a record the pack cannot show: rebuilt (a repair since may clear it)
     near = [(payload or {}).get("next_report_date")]
     near += [((q or {}).get("report_date")) for q in ((payload or {}).get("quarters") or [])[:1]]
     for d in near:
@@ -297,6 +315,13 @@ def _due(sym: str, today: date):
         except ValueError:
             pass
     return 2 + 1 / (1 + days) if days >= _REFRESH_DAYS else None
+
+
+def _unshowable(payload) -> bool:
+    try:
+        return bool(defects(payload or {}))
+    except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
+        return False
 
 
 def _carries_retired(payload) -> bool:
@@ -405,7 +430,9 @@ def run_night() -> dict:
     print(f"[earnings_pack] {out}", flush=True)   # the jobs process has no INFO log
     try:
         from api.services import earnings_coverage
-        c = earnings_coverage.report(syms, shown, bad)
+        # The vendor's listing, and a name we added only once it has a record: a fund there is not a gap.
+        listed = set(_listing())
+        c = earnings_coverage.report([s for s in syms if s in listed or s in shown or s in bad], shown, bad)
         print(f"[earnings_coverage] {c}", flush=True)
     except Exception as e:  # noqa: BLE001 -- the report describes the pack; it never stops it
         _log.warning("[earnings_coverage] %s", e)
@@ -430,6 +457,15 @@ def _check_sources() -> None:
             print(f"[earnings_press] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_press] %s", e)
+    try:                      # a company that reports twice a year: its half, from its own release
+        from api.services import earnings_intel as ei
+        from api.services import earnings_half
+        held = ((s, (snap_store.get(ei._KIND, s) or [None])[0]) for s in universe())
+        r = earnings_half.refresh(held, budget_s=_HALF_BUDGET_S)
+        if r.get("read"):
+            print(f"[earnings_half] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_half] %s", e)
 
 
 def _marker() -> str:
