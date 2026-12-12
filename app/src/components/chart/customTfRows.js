@@ -21,7 +21,7 @@
 // ⛔ A LEAF BESIDE neighborFrames.js: useBarSnapshotBars and useNeighborFrames both import it (useNeighborFrames imports
 // useBarSnapshotBars, so the derivation cannot live in either without a cycle).
 
-import { resample, resampleForSpec } from '../../utils/resampleBars'
+import { resample, resampleForSpec, resampleDailyIncremental, dailyRowsClean } from '../../utils/resampleBars'
 import { resampleSpec } from './timeframes'
 import { neighborFramesOn, deriveFrom, linkDerivedSource, stableSig } from './neighborFrames'
 
@@ -49,9 +49,34 @@ export function deriveCustomTf(all, spec) {
  * so the double buffer can prove a shadow's W/M bars are the ones the store would give now (useDoubleBuffer.barsNowFor).
  * With the neighbour frames off, exactly the old `resample(daily, 'D', tf)`.
  */
+// ⭐ (2026-12-12) ...AND A TICK RE-AGGREGATES ONLY THE LAST WEEK OR MONTH (resampleBars.resampleDailyIncremental): the last
+// aggregation of a series is kept under its OLDEST row (the same object across a tick's new array; a history joined in front,
+// or rewritten, has another and starts over), and the next array of the series builds on it when it can prove the result is
+// the full resample's, byte for byte. Anything else aggregates everything, as before.
+// ⛔ ROWS ARE NEVER MUTATED (the store's rows are frozen, data/barStore/reducer.js freezeBar; legacy copies too, adapter
+// `_freezeRows`): a row the same object in two arrays holds the same values, which is what lets the closed buckets be reused.
+// The buckets built here are frozen in EVERY build (review of #4876: production then matches the tests, and a W/M chart's rows
+// pass the tail derivations' frozen check, tailDerive.js; a reused bucket is frozen already, so only new ones cost a freeze).
+const _wmLast = new WeakMap()   // the series' oldest row -> { W: { daily, out, clean }, M: ... }
+const _freezeBuckets = true
+function _wmAggregate(daily, tf) {
+  const head = daily[0]
+  const memo = head && typeof head === 'object' ? _wmLast.get(head) : null
+  const p = memo ? memo[tf] : null
+  let out = p ? resampleDailyIncremental(p.daily, p.out, daily, tf, p.clean) : null
+  const clean = out ? true : dailyRowsClean(daily)
+  if (!out) out = resample(daily, 'D', tf)
+  if (_freezeBuckets && Array.isArray(out)) for (const b of out) if (b && !Object.isFrozen(b)) Object.freeze(b)
+  if (head && typeof head === 'object' && Array.isArray(out)) {
+    const m = memo || {}
+    m[tf] = { daily, out, clean }
+    if (!memo) _wmLast.set(head, m)
+  }
+  return out
+}
 export function deriveWmFromDaily(daily, tf) {
   if (!neighborFramesOn() || !Array.isArray(daily)) return resample(daily, 'D', tf)
-  const out = deriveFrom(daily, 'wmFromDaily', stableSig(String(tf)), () => resample(daily, 'D', tf))
+  const out = deriveFrom(daily, 'wmFromDaily', stableSig(String(tf)), () => _wmAggregate(daily, String(tf)))
   linkDerivedSource(out, daily)
   return out
 }

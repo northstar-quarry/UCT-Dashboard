@@ -64,6 +64,18 @@ async function _fromSparkFile(sym, lastT) {
   return d ? { ...d, up: s.up } : null
 }
 
+/** TERM-033: the sparkline file's read THREW (sparkPack itself never rejects, so this is the `lib/sparkPack` chunk failing
+ *  to load). It stays `undefined`, not known (a later mount asks again; never drawn as "no sparkline"), and the cause is
+ *  logged once a page, not once a row. */
+let _sparkFileFailLogged = false
+function _sparkFileUnread(e) {
+  if (!_sparkFileFailLogged) {
+    _sparkFileFailLogged = true
+    try { console.warn(`[RowSpark] the sparkline file could not be read (${e?.message || 'error'}); rows keep their own copy or ask again`) } catch { /* diagnostics only */ }
+  }
+  return undefined
+}
+
 export default function RowSpark({ sym }) {
   const sparkOn = useMediaQuery(SPARK_MQ)
   // The memo is the source of truth; state only ticks when an async read lands.
@@ -81,7 +93,7 @@ export default function RowSpark({ sym }) {
       .then(async (entry) => {
         const d = sparkPath(entry?.bars?.slice(-SPARK_BARS))
         if (!packsSkipped()) { put(d); return }
-        const file = _fromSparkFile(sym, entry?.lastT).catch(() => undefined)
+        const file = _fromSparkFile(sym, entry?.lastT).catch(_sparkFileUnread)
         const f = await (d ? Promise.race([file, new Promise((r) => { setTimeout(r, SPARK_WAIT_MS) })]) : file)
         if (f) put(f)
         else if (d || f === null) put(d)   // (undefined with no copy: not known-absent, a later mount asks again)

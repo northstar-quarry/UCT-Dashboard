@@ -3360,13 +3360,36 @@ const own = (obj, key) => obj != null && Object.prototype.hasOwnProperty.call(ob
  *  (`tools/visual_conformance/probes/vw-hs2-v3-highestbars.pine`) witnesses it, a
  *  v1-v3 bare call is refused by THIS name on every lane (the translator's Resolver
  *  and the runtime lane's `windowTarget` both ask `legacyBarsSignUnstated`). A script
- *  with no `//@version` (the formula box) has no version and is untouched. */
+ *  with no `//@version` (the formula box) has no version and is untouched.
+ *
+ *  ⭐ Q-HS2 CAPTURED (2026-12-11): TradingView runs the v4 sign in v1, v2 and v3. On AMEX:SPY 1D the bare
+ *  `highestbars` / `lowestbars` (lengths 5 and 20) read 0 on the extreme bar and -1, -2, … otherwise, never
+ *  positive, and the v2 and v1 captures equal the v3 capture on all 8,504 common bars
+ *  (docs/pine/evidence/2026-12-11-capture-gated-top5/EVIDENCE.md, item 5). A version whose capture is named in
+ *  `LEGACY_BARS_SIGN_WITNESS` is served the v4 rule (`pineNamespacedName` already re-routes v1-v4 bare calls);
+ *  the refusal stays for a version no capture names. */
+export const LEGACY_BARS_SIGN_WITNESS = Object.freeze({
+  1: 'vw-hs2-v1-highestbars-spy-1d-2026-12-11 (no //@version line: Pine v1)',
+  2: 'vw-hs2-v2-highestbars-spy-1d-2026-12-11',
+  3: 'vw-hs2-v3-highestbars-spy-1d-2026-11-16',
+})
 export const LEGACY_BARS_SIGN_SENTENCE = 'the sign of a Pine v1-v3 `highestbars` / `lowestbars` offset '
   + 'is not stated by any reference text this engine holds (the v4 reference states v4 only) and is '
   + 'not yet captured (Q-HS2); write it in `//@version=4` or later'
 export const legacyBarsSignUnstated = (pineName, pineVersion) => (
   pineVersion !== null && pineVersion !== undefined && pineVersion <= 3
-  && (pineName === 'highestbars' || pineName === 'lowestbars'))
+  && (pineName === 'highestbars' || pineName === 'lowestbars')
+  && typeof LEGACY_BARS_SIGN_WITNESS[pineVersion] !== 'string')
+/** ⭐⭐ (coordinator ruling, owner-delegated, 2026-12-11) — A VERSIONLESS PINE SOURCE IS v1 FOR THE BARS SIGN.
+ *  A source that comes in through a PINE path with no `//@version` and declares itself Pine (`study(` /
+ *  `strategy(`, `pineV1Declared`) is Pine v1, as TradingView runs it: its bare `highestbars` / `lowestbars` take
+ *  the v1 sign (Q-HS2, `vw-hs2-v1-highestbars-spy-1d-2026-12-11`, a source with no version line: 0, -1, -2, …).
+ *  UCT's own formula box (no `//@version`, no Pine declaration) is NOT Pine and keeps the house column: never
+ *  inferred v1. Scoped to these two names: other bare v1-v4 names keep their own rules (`pineNamespacedName` is
+ *  re-routed only by a stated version). The version both lanes ask the bars rules with. */
+export const barsSignVersion = (pineName, pineVersion, pineV1) => (
+  (pineVersion === null || pineVersion === undefined) && pineV1 === true
+    && (pineName === 'highestbars' || pineName === 'lowestbars') ? 1 : pineVersion)
 
 export const pineNamespacedName = (pineName, pineVersion) => {
   const name = String(pineName)
@@ -17759,10 +17782,12 @@ export class Resolver {
     // the argument walk here is `lesson_a_second_authority_over_one_value`, and
     // the two would drift the first time either was touched.
     // ⛔⛔ HONESTY-SWEEP item 2 — a v1-v3 bare `highestbars`/`lowestbars` has no stated sign.
-    if (legacyBarsSignUnstated(pineName, this.pineVersion)) {
+    // ⭐ (ruling 2026-12-11) a versionless PINE source (`this.pineV1`) is v1 for the bars sign; the formula box is not
+    const barsVersion = barsSignVersion(pineName, this.pineVersion, this.pineV1)
+    if (legacyBarsSignUnstated(pineName, barsVersion)) {
       throw new PineRefusal('pine:builtin', `\`${pineName}\`: ${LEGACY_BARS_SIGN_SENTENCE}`, locate(tok))
     }
-    const namespacedName = pineNamespacedName(pineName, this.pineVersion)
+    const namespacedName = pineNamespacedName(pineName, barsVersion)
     if (namespacedName) {
       // ⛔ NAMES REFUSE BEFORE ANYTHING IS RESOLVED — see `refuseUnmeasuredNamedArgs`.
       // `ta.pivothigh(source = high, rightbars = 3, leftbars = 7)` translated to
@@ -36754,6 +36779,14 @@ function packedColourTreeOf(pres) {
 /** ⭐⭐ e96 — what a `plotcandle` / `plotbar` call says about where it is drawn and in what colours (the close row
  *  carries it, `row.candle`): `showLast`, `display` (the constant's name, or `'unread'`), `forceOverlay`
  *  (`true` / `false` / `'unread'`), and `colours[param]` for each colour the call WRITES (absent when it does not). */
+/** ⭐⭐ (2026-12-11) THE v4 CANDLE / BAR DEFAULT COLOURS, as TradingView draws a colour the call does not write:
+ *  `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (#4836), the capture's own `study.ohlcPlotState` (body / bar
+ *  #2962FF, wick #737375, border #000000; opaque). Captured for v4 only: v5 / v6 keep the refusal until a capture
+ *  names theirs. ONE table, read by both lanes (the host's `candleFactsOf`, the run's candle lowering). */
+export const V4_CANDLE_DEFAULT_COLOURS = Object.freeze({ color: '#2962FF', wickcolor: '#737375', bordercolor: '#000000' })
+export const candleDefaultColourOf = (version, param) => (
+  version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
+
 function candleFactsOf(args, kind, ctx) {
   const byName = new Map()
   let k = 0
@@ -36781,8 +36814,14 @@ function candleFactsOf(args, kind, ctx) {
     const b = byName.get('color') && byName.get('color').value
     return !!(a && b && a.type === 'name' && b.type === 'name' && a.name === b.name)
   }
+  const version = ctx.resolver && Number.isInteger(ctx.resolver.pineVersion) ? ctx.resolver.pineVersion : null
   for (const param of CANDLE_COLOUR_PARAMS[kind]) {
-    if (!byName.has(param)) continue
+    if (!byName.has(param)) {
+      // ⭐ a colour the call does not write is TradingView's default, where a capture names it (v4)
+      const dflt = candleDefaultColourOf(version, param)
+      if (dflt !== null) facts.colours[param] = packedColourTreeOf({ color: dflt })
+      continue
+    }
     if (param !== 'color' && sameAsBody(param) && facts.colours.color) { facts.colours[param] = facts.colours.color; continue }
     let pres = null
     // ⭐ e98 (candle bodies) — the row's own read is the body's only when it READ a colour: a `color` passed by

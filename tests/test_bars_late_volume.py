@@ -241,3 +241,20 @@ def test_a_re_settle_whose_read_failed_is_asked_again(store, monkeypatch):
     read, _ = _market()
     assert lv.tick(NOW, read=read)["resettled"]["unanswered"] == 1
     assert lv.tick(NOW + timedelta(days=1), read=read)["flagged"] == 1, "not remembered as quiet"
+
+
+def test_a_promoted_block_is_judged_against_splits_from_the_windows_first_session(store, monkeypatch):
+    """(review of #4833) a split on 12-05, before the flagged session (12-09) but inside the window, skips it as
+    `check` would."""
+    monkeypatch.setenv("BARS_LATE_VOLUME", "dry")
+    _day("SPYC", v=SPY_BAR)
+    rows = _five(SPY_BAR)
+    rows[100]["v"] += 453_200
+    rows[7]["v"] += 37
+    monkeypatch.setattr(bls, "_fetch", lambda sym, mult, frm, to: [dict(b) for b in rows] if sym == "SPYC" else [])
+    from api.services import intraday_split_heal
+    monkeypatch.setattr(intraday_split_heal, "declared_splits_cached",
+                        lambda t: [("2026-12-05", 2.0)] if t == "SPYC" else [])
+    read, _ = _market({"SPYC": (10, 10.1, 9.9, 10, 192 * SPY_BAR + 453_237)})
+    out = lv.tick(NOW, read=read)
+    assert out["promoted_blocks"] == 0
