@@ -727,6 +727,9 @@ class ConverseIn(BaseModel):
     #: Untrusted and optional: `house_gallery_builds.answer` serves that entry's verified build only for an APPROVED
     #: entry whose prompt is sent unedited on a fresh conversation, and only while it passes self-verify; else ignored.
     gallery_id: Optional[Any] = None
+    #: (2026-12-12) "fast": run this turn in the API's fast mode. Honoured ONLY for the smoke test account and only when
+    #: the service is armed (`door_speed.wanted`); from anyone else it is ignored, never an error.
+    speed: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -770,6 +773,15 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     global member budget, checked before every model call.
     """
     _charge_propose(str(user["id"]))
+    from api.services import door_speed
+    fast = door_speed.begin(door_speed.wanted(body.speed, user.get("id")))
+    try:
+        return _converse_turn(body, user)
+    finally:
+        door_speed.end(fast)
+
+
+def _converse_turn(body: ConverseIn, user: dict) -> dict:
     from api.services import definition_conversation, indicator_memory
     # ⭐ P2X owner decision 1: an ADMIN (the `require_admin` rule, role ==
     # 'admin') gets the conversation's admin allowance

@@ -1270,8 +1270,9 @@ def _turn_cut_error(cause: Optional[BaseException] = None) -> BaseException:
 def door_create(shared: Any, **request: Any) -> Any:
     """ONE door model call, in ANY lane, in the door's CALL SHAPE (`door_call_shape`: today's forced call, or the
     `auto` prototype, which re-asks once when no tool was called). See `_door_create_once`."""
-    from api.services import door_call_shape
-    once = lambda **r: _door_create_once(shared, **r)        # noqa: E731
+    from api.services import door_call_shape, door_speed
+    # ⭐ (2026-12-12) fast for the smoke test account's live speed test only, when armed (`door_speed`); else unchanged
+    once = lambda **r: door_speed.send(lambda **x: _door_create_once(shared, **x), r)        # noqa: E731
     box = _FORMULA_BOX.get()
     if box is not None:                                      # the first formula call only: its repair is not boxed
         _FORMULA_BOX.set(None)
@@ -1429,9 +1430,12 @@ def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str,
     done = threading.Event()
     started = time.monotonic()
     ceiling = TURN_CEILING_S
+    from api.services import door_speed
+    fast = door_speed.active()                      # the request's choice, carried into the turn's own thread
 
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
+        door_speed.begin(fast)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
         kept_build.open_turn(kept)
         door_call_times.open_turn(times)

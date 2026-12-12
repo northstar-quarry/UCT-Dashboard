@@ -410,10 +410,12 @@ def as_before(request: Dict[str, Any]) -> Dict[str, Any]:
 
 def answered_by(msg: Any, configured: str) -> str:
     """The model to charge an answer to: the one that answered when the response names one we price (a call that fell back
-    is Opus 5's, 25% dearer), else the configured one."""
+    is Opus 5's, 25% dearer), else the configured one. An answer the API ran FAST is charged at the fast price
+    (`door_speed.priced_as`)."""
+    from api.services import door_speed
     from api.services.catalyst import cost_guard
     said = getattr(msg, "model", None)
-    return said if isinstance(said, str) and cost_guard.is_priced(said) else configured
+    return door_speed.priced_as(said if isinstance(said, str) and cost_guard.is_priced(said) else configured, msg)
 
 
 def _is_repair(request: Dict[str, Any]) -> bool:
