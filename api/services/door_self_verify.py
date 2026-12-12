@@ -1085,7 +1085,8 @@ def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None, **
     """`_verify_formula`, with the patch's lint findings (`with_lints`) and an asked part its reply only offers."""
     v = with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
     offered = (offered_parts(envelope.get("reply") if isinstance(envelope, Mapping) else None, message)
-               + missing_conditions(envelope.get("ops") if isinstance(envelope, Mapping) else None, message))
+               + missing_conditions(envelope.get("ops") if isinstance(envelope, Mapping) else None, message,
+                                    (chart_of(chart) or (None, None))[1]))
     if offered:
         v.findings = list(v.findings) + offered
         v.ran = True
@@ -1148,9 +1149,28 @@ def _volume_alias_averaged(text: str) -> bool:
     return False
 
 
-def _number_spellings(value: float, unit: str) -> List[str]:
+#: (2026-12-12, #4890 review) bars per DAY on a chart's own timeframe, for a number of days built as that chart's bars
+_DAY_BARS = {"W": 1 / 5, "1W": 1 / 5, "M": 1 / 21, "1M": 1 / 21}
+
+
+def _day_bars(tf: Any) -> Optional[float]:
+    """How many of the chart's bars one trading day is (a weekly chart: a fifth; an hourly chart: 6.5), or None for a
+    daily chart or one not known."""
+    t = str(tf or "").strip().upper()
+    if t in _DAY_BARS:
+        return _DAY_BARS[t]
+    m = re.fullmatch(r"(\d+)\s*(?:M|MIN)?", t)
+    if m and t not in ("D", "1D") and int(m.group(1)) > 0:
+        return 390 / int(m.group(1))                 # minutes in a regular session over the bar's minutes
+    m = re.fullmatch(r"(\d+)\s*H", t)
+    if m and int(m.group(1)) > 0:
+        return 6.5 / int(m.group(1))
+    return None
+
+
+def _number_spellings(value: float, unit: str, tf: Any = None) -> List[str]:
     """How a build may write the member's number: as given, as a fraction or a multiplier for a percent, as daily
-    bars for weeks, months and years."""
+    bars for weeks, months and years, and (``tf``, the chart's timeframe) a number of days as that chart's bars."""
     def fmt(x: float) -> str:
         t = f"{x:.6f}".rstrip("0").rstrip(".")
         return t or "0"
@@ -1166,15 +1186,24 @@ def _number_spellings(value: float, unit: str) -> List[str]:
     elif u.startswith("year"):
         # (2026-12-11, session_seasonal-029 "the last 20 years" written as a start year, 2006) daily bars or the year
         out |= {fmt(value * 252), fmt(_dt.date.today().year - value)}
+    if u.startswith(("day", "session")):
+        per = _day_bars(tf)
+        if per:
+            # (#4890 review: "the 200 day simple average" on a weekly chart built as sma(close, 40)) the chart's bars
+            out |= {fmt(round(value * per)), fmt(int(value * per)), fmt(-(-value * per // 1))}
     return sorted(out)
 
 
-def missing_conditions(built: Any, message: Any) -> List[Finding]:
+def missing_conditions(built: Any, message: Any, tf: Any = None) -> List[Finding]:
     """A finding for the first condition the member named that the build does not hold: a number with its unit in none
-    of its spellings, or an average of volume. [] otherwise, and for a build that names a setting by key only. Never
-    raises."""
+    of its spellings, or an average of volume. [] otherwise, for a build that names a setting by key only, and for
+    NOTHING BUILT (no ops, an empty script: a question or a decline holds no condition). ``tf`` is the chart's
+    timeframe, for a number of days built as its bars. Never raises."""
     try:
         words = message if isinstance(message, str) else ""
+        if built is None or (isinstance(built, (list, tuple, dict)) and not built) or \
+                (isinstance(built, str) and not built.strip()):
+            return []                                  # (#4890 review) ops == [] read as the text "[]"
         text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
         if not words or not text:
             return []
@@ -1185,7 +1214,7 @@ def missing_conditions(built: Any, message: Any) -> List[Finding]:
             if _OLD_VALUE.search(words[max(0, m.start() - 16):m.start()]):
                 continue
             value, unit = float(m.group(1)), m.group(2)
-            spellings = _number_spellings(value, unit)
+            spellings = _number_spellings(value, unit, tf)
             # a spelling stands as its own number token: `50` in `sma(volume, 50)`, never inside `150` or `0.50`
             if not any(re.search(rf"(?<![\d.]){re.escape(sp)}(?![\d])", text) for sp in spellings):
                 named = m.group(0).strip()
