@@ -199,3 +199,14 @@ def test_C9_saves_run_one_at_a_time(live, monkeypatch):
         a.join(5)
         b.join(5)
     assert entered == ["first", "second"]
+
+
+def test_C10_a_removal_before_this_processs_first_save_is_due_at_once(live):
+    """(re-review of #4948) Until this process saves, the PREVIOUS process's checkpoint is on disk and may over-cover:
+    a removal before the first save must not wait for the minute's quiet part."""
+    m = 1_800_000_000.0 - (1_800_000_000 % 60)
+    assert live._cov["saved_gen"] is None
+    assert live._ckpt_due_in(now_mono=1000.0, now_wall=m + 2) > 0       # (non-vacuity: nothing removed, the busy minute)
+    with live._lock:
+        live._uncover1_locked()
+    assert live._ckpt_due_in(now_mono=1000.0, now_wall=m + 2) == 0

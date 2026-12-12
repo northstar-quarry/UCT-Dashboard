@@ -139,3 +139,26 @@ def test_U7_control_the_watermark_and_the_proof_advance_as_before(store):
     assert bls._own_last["1"]["AAA"] == M(10, 6) and bls._s1["m1_watermark_ms"] == M(10, 6) * 1000
     _push(m1=[_row("AAA", M(10, 5)), _row("AAA", M(10, 6))], wm=M(10, 6) * 1000, seq=4)
     assert bls._own_last["1"]["AAA"] == M(10, 6) and bls._s1["m1_watermark_ms"] == M(10, 6) * 1000
+
+
+def test_U8_a_refused_minute_is_never_proved_by_a_later_same_row(store, monkeypatch):
+    """(re-review of #4948) 10:05 refused by the store's impossible-bar gate, 10:06 stored: the next push reads 10:06
+    "same", and must not let it carry the ticker's own proof past the refused 10:05."""
+    real = bars_sqlite.put_bars_many
+
+    def refuse_1005(tf, by, rejected_out=None):
+        if tf == "1":
+            for s, bs in list(by.items()):
+                kept = [b for b in bs if not (s == "AAA" and b["t"] == M(10, 5))]
+                if len(kept) != len(bs) and rejected_out is not None:
+                    rejected_out.add(s)
+                by[s] = kept
+        return real(tf, by, rejected_out=rejected_out)
+    monkeypatch.setattr(bars_sqlite, "put_bars_many", refuse_1005)
+    pair = [_row("AAA", M(10, 5)), _row("AAA", M(10, 6))]
+    _push(m1=pair, wm=M(10, 6) * 1000, seq=3)
+    assert _stored("AAA", M(10, 5)) is None and _stored("AAA", M(10, 6)) is not None   # (non-vacuity)
+    assert bls._own_last["1"].get("AAA") is None
+    _push(m1=pair, wm=M(10, 6) * 1000, seq=4)
+    assert bls._s1["m1_unchanged"] == 1                                                    # 10:06 read "same"
+    assert bls._own_last["1"].get("AAA") is None, "the stored 10:06 proved AAA past its refused 10:05"

@@ -908,11 +908,17 @@ def _write_m1(rows: list, epoch) -> int:
                 return 0
         same = _stored_same1(rows)
         todo = [r for r in rows if (r[0], int(r[1])) not in same] if same else rows
+        refused: set = set()
+        n = _write_rows("1", todo, refused_out=refused) if todo else 0
         if same:
-            _note_written("1", [r for r in rows if (r[0], int(r[1])) in same])
+            # ⛔ (re-review of #4948) only AFTER the rest was written, and never for a ticker the store refused a row of
+            # now: its stored later minute must not prove it past the refused one (None in `refused`: the store could
+            # not name them, so no skipped row vouches for anything)
+            if None not in refused:
+                _note_written("1", [r for r in rows if (r[0], int(r[1])) in same and r[0] not in refused])
             with _lock:
                 _s1["m1_unchanged"] += len(same)
-        return _write_rows("1", todo) if todo else 0
+        return n
 
 
 def _rewrite1(sym: str, epoch) -> int:
@@ -1062,7 +1068,10 @@ def _coverage_removed() -> None:
 
 
 def _ckpt_behind() -> bool:
-    return _cov["saved_gen"] != _cov["gen"]
+    """Coverage shrank since the newest committed body. Before this process's first save, any removal counts (re-review
+    of #4948: the PREVIOUS process's checkpoint is what is on disk, and it may over-cover)."""
+    saved = _cov["saved_gen"]
+    return _cov["gen"] > 0 if saved is None else saved != _cov["gen"]
 
 
 def _checkpoint_after_push() -> None:
@@ -1083,7 +1092,7 @@ def _ckpt_due_in(now_mono: Optional[float] = None, now_wall: Optional[float] = N
     sec = now_wall % 60.0
     if not (CKPT_MINUTE_FROM_S <= sec < CKPT_MINUTE_TO_S):
         wait = max(wait, (CKPT_MINUTE_FROM_S - sec) % 60.0)
-    if _cov["saved_gen"] is not None and _ckpt_behind():
+    if _ckpt_behind():
         wait = 0.0          # coverage shrank since the last save: what is on disk over-covers, save now
     # (advisory: a push may start right after this look; the save's own re-check under the write lock is the guarantee)
     with _lock:
@@ -1408,9 +1417,10 @@ def _late_repair_loop() -> None:
         _late_repair_run(item)
 
 
-def _write_rows(tf: str, rows: list[tuple]) -> int:
+def _write_rows(tf: str, rows: list[tuple], refused_out: Optional[set] = None) -> int:
     """One transaction for the whole batch, through the store's own write path so the
-    impossible-bar gate still applies."""
+    impossible-bar gate still applies. `refused_out` gets the tickers the store refused a row of (None in it: the store
+    could not name them and took fewer rows than given)."""
     from api.services import bars_sqlite
     from api.services.bars_fetch import _px
     by_sym: dict[str, list[dict]] = {}
@@ -1431,6 +1441,8 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
             with _lock:
                 _late["refused_tickers"] += len(refused)
         _note_written(tf, rows, skip=refused)
+        if refused_out is not None:
+            refused_out.update(refused)
         return n
     n = put(tf, by_sym)
     try:
@@ -1439,8 +1451,11 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
         else:
             with _lock:
                 _late["unnamed_batches"] += 1
+            if refused_out is not None:
+                refused_out.add(None)
     except (TypeError, ValueError):
-        pass
+        if refused_out is not None:
+            refused_out.add(None)
     return n
 
 
