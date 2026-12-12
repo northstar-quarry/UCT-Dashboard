@@ -67,6 +67,7 @@ says which name and why — it never guesses a meaning.
 | `isconfirmed` | 1 on a bar whose period has finished, otherwise 0; BLANK (NaN/None) when the caller did not supply the tri-state -- collapsing blank onto 1 would put a confident isconfirmed on a bar that may still be open |
 | `ishistory` | 1 on a bar this engine loaded as finished history, which for a fetched series is every bar whose period has ended, otherwise 0; BLANK (NaN/None) when the caller did not supply the tri-state. This engine evaluates a static fetch, so ishistory is exactly isconfirmed -- a divergence from the vendor, recorded in `tests/fixtures/vendor/divergences.json::barstate-viewer-dependent-on-vendor` |
 | `islastconfirmedhistory` | 1 on the newest bar whose period has finished, otherwise 0; BLANK (NaN/None) when the caller did not supply the tri-state. This is a POINTER to the right edge of the confirmed region and moves as soon as the newest bar closes -- consumers must not treat it as a per-bar fact |
+| `isnew` | 1 on every bar before the newest (a fetched history bar runs once, and that run is its first); BLANK (NaN/None) on the newest bar, whose value on TradingView depends on whether the vendor still holds it realtime, and BLANK on every bar when the caller did not supply the tri-state. It moves when the next bar arrives (the newest blank becomes 1) |
 
 ## Operators
 
