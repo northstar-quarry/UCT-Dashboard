@@ -20294,11 +20294,36 @@ _BACKTEST_CLAIM = re.compile(
     r"|\bonly builds indicators\b", re.I)
 
 
+#: ⭐ (2026-12-12) the member asks for a strategy TO BE BUILT: "write a strategy", "make it a strategy", "convert this into a
+#: strategy", "Strategy: go long when ..." (the words between the verb and `strategy` are never the indicator or the member's own)
+_BUILD_STRATEGY = re.compile(
+    r"\b(?:write|build|make|create|code|turn\s+(?:\w+\s+){0,2}?into|convert\s+(?:\w+\s+){0,2}?(?:in)?to|as|into)\s+(?:me\s+|it\s+)?"
+    r"(?:an?\s+|the\s+)?(?:(?!indicators?\b|for\b|my\b|our\b|of\b|with\b|on\b)[a-z0-9-]+\s+){0,2}?strateg(?:y|ies)\b"
+    r"|^\s*strateg(?:y|ies)\s*:", re.I)
+#: "my swing strategy", "our breakout strategy": the member's own way of trading, described, not a strategy asked for
+_OWN_STRATEGY = re.compile(r"\b(?:my|our|his|her|their)\s+(?:[\w-]+\s+){0,3}?strateg(?:y|ies)\b", re.I)
+#: the member names what is to be built as an indicator (a study, an overlay, a dashboard)
+_INDICATOR_ASK = re.compile(r"\b(?:indicators?|study|overlay|dashboard)\b", re.I)
+
+
 def asks_for_strategy(message: Any) -> bool:
-    """A request for a backtest, or for a strategy with trade rules ("buy when ...", "go long ...", "exit on ...")."""
+    """A request for a backtest, or for a strategy with trade rules ("buy when ...", "go long ...", "exit on ...").
+    ⛔⛔ (2026-12-12, the 100-idea round) NOT AN ASK THAT ONLY MENTIONS A STRATEGY. "Mark the entries of my breakout
+    strategy", "an indicator that shows where my strategy would buy": written as `strategy(...)`, and the chart's broker
+    refused the build (`runtime:strategy-unpinned`, B-ROUND-MARK) where an indicator would have drawn. A strategy is
+    picked for a backtest, or for a strategy the member asks to be BUILT; a strategy that is only the member's own, or an
+    ask that names an indicator, is an indicator."""
     if not isinstance(message, str):
         return False
-    return bool(_BACKTEST_WORDS.search(message) or (_STRATEGY_WORD.search(message) and _TRADE_WORDS.search(message)))
+    if _BACKTEST_WORDS.search(message):
+        return True
+    if not (_STRATEGY_WORD.search(message) and _TRADE_WORDS.search(message)):
+        return False
+    if _BUILD_STRATEGY.search(message):
+        return True
+    if len(_OWN_STRATEGY.findall(message)) >= len(_STRATEGY_WORD.findall(message)):
+        return False                                                   # every "strategy" in it is the member's own
+    return not _INDICATOR_ASK.search(message)
 
 
 def _without_backtest_claims(reply: Any) -> str:
