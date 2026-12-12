@@ -9,7 +9,7 @@ Held here:
     of the script just written); with no room, the reply names it as not drawn;
   * SHAPES: boxes that run to the right edge and never end, and a channel with one line, are caught (`shape_findings`)
     and both script lanes read the shape rule in their system block;
-  * a turn with NO picture is untouched: no `parts`, no review, no repair.
+  * a turn with NO picture gets no picture review (its asked parts are checked by `parts_review`).
 
 Synthetic picture (`tests/fixtures/g1_picture_turn/`); every model call is scripted.
 """
@@ -158,11 +158,13 @@ def test_with_no_room_for_a_repair_the_missing_part_is_said_as_not_drawn(conv, c
     assert pp.not_drawn_line([TABLE]) in r["reply"] and r["next_step"] == pp.next_step([TABLE])
 
 
-def test_a_turn_with_NO_picture_gets_no_review_and_no_parts(conv, clean_env, model, lane):
-    client = model([emits(DECLINE), js_writes(BOXES, [GAP, TABLE])])
+def test_a_turn_with_NO_picture_gets_no_picture_review(conv, clean_env, model, lane):
+    """(2026-12-11, fix lane G) a words build gets no PICTURE review (no compare, no next step, no "from the picture"
+    line); its own asked-parts ledger is checked instead (`tests/test_door_every_part_built.py`)"""
+    client = model([emits(DECLINE), js_writes(BOXES, [GAP])])
     r = ask(conv)
     assert len(client.calls) == 2
-    assert "parts" not in r and "next_step" not in r and pp.NOT_DRAWN_LINE.split("{")[0] not in r["reply"]
+    assert "next_step" not in r and pp.NOT_DRAWN_LINE.split("{")[0] not in r["reply"]
 
 
 # ── main part first: the turn budget ──

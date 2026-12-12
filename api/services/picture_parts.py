@@ -30,17 +30,23 @@ PART_CHARS = 80
 #: a picture with more parts than this is built core first
 CORE_PARTS = 6
 
+WHY_CHARS = 140
 PARTS_FIELD = {
     "type": "array", "maxItems": PARTS_MAX,
     "items": {"type": "object", "additionalProperties": False, "required": ["part", "kind", "drawn"],
               "properties": {"part": {"type": "string", "maxLength": PART_CHARS},
                              "kind": {"type": "string", "enum": list(KINDS)},
-                             "drawn": {"type": "boolean"}}},
-    "description": ("ONLY when the member attached a picture: every distinct part the picture shows (a line, a band, "
-                    "a fill, a histogram, markers, labels, boxes, zones, a channel, a volume profile, line segments "
-                    "between bars, a table, bar colours), "
-                    "each in a few plain words with its kind, and `drawn`: whether THIS script draws it. Name parts by "
-                    "what they do, never by a name or brand in the picture. Omit the field on any other turn."),
+                             "drawn": {"type": "boolean"},
+                             "why": {"type": "string", "maxLength": WHY_CHARS}}},
+    # ⭐⭐ (2026-12-11, fix lane G "every asked part is built") EVERY build lists its parts, not only a picture's: the
+    # ledger the door checks each asked part against (`parts_review`)
+    "description": ("Every distinct part the member ASKED for in their words, or that their picture shows (a line, a "
+                    "band, a fill, a histogram, markers, labels, boxes, zones, a channel, a volume profile, line "
+                    "segments between bars, a table and each of its rows or columns, bar colours, a background "
+                    "colour for each state or session named), each in a few plain words with its kind, and `drawn`: "
+                    "whether THIS script draws it. A part with `drawn: false` says `why` in a few words: the data UCT "
+                    "does not hold, or what UCT's charts cannot draw. Never list a part the member did not ask for "
+                    "(an extra you might offer is not a part). Name parts by what they do, never by a name or brand."),
 }
 
 PICTURE_CORE_RULE = (
@@ -108,7 +114,8 @@ def parts_of(answer: Any) -> List[Dict[str, Any]]:
         part = re.sub(r"\s+", " ", str(p.get("part") or "")).strip()[:PART_CHARS]
         kind = p.get("kind") if p.get("kind") in KINDS else None
         if part and kind and isinstance(p.get("drawn"), bool):
-            out.append({"part": part, "kind": kind, "drawn": p["drawn"]})
+            why = re.sub(r"\s+", " ", str(p.get("why") or "")).strip()[:WHY_CHARS]
+            out.append({"part": part, "kind": kind, "drawn": p["drawn"], **({"why": why} if why else {})})
     return out[:PARTS_MAX]
 
 
@@ -121,6 +128,41 @@ def missing_parts(parts: Any, source: Any) -> List[Dict[str, Any]]:
         if p.get("drawn") and rx is not None and not rx.search(text):
             out.append(p)
     return out
+
+
+def unbuilt_asked(parts: Any, source: Any, lane: str) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-11, fix lane G) EVERY ASKED PART IS BUILT: the parts of a WORDS build (`parts`, the lane's own
+    ledger) the door sends back to be built: each one the build says it draws whose kind the source never draws
+    (`missing_parts`), and each one it leaves undrawn with no limit: a `why` naming no limit at all ("kept it short", or
+    none), or one the capability registry proves false (this lane draws it). A limit the registry holds or cannot judge
+    (data UCT does not hold, a timeframe below the chart's) stays out of this list: the reply names it. Never raises."""
+    try:
+        if not str(source or "").strip():
+            return []                                  # nothing written: nothing to judge
+        from api.services import capability_registry as cr
+        out = list(missing_parts(parts, source))
+        for p in left_for_later(parts):
+            why = str(p.get("why") or "")
+            if not cr._LIMIT_CUE.search(why):
+                out.append(p)                          # no limit named: an asked part simply left out
+            elif any(c.get("verdict") == cr.FALSE_LIMIT for c in cr.claims(why, lane)):
+                out.append(p)                          # a limit the registry proves false: this lane draws it
+        return out
+    except Exception:                                  # noqa: BLE001
+        return []
+
+
+UNBUILT_REPAIR = (
+    "EVERY PART THE MEMBER ASKED FOR IS BUILT: {parts} {verb} not drawn by this script. Build {them} now, as its own "
+    "output, drawing or table row, keeping everything else; never leave an asked part for a next step. Only a part "
+    "UCT's data or charts truly cannot carry stays `drawn: false`, with `why` naming that limit.")
+
+
+def unbuilt_note(parts: List[Dict[str, Any]]) -> str:
+    """The one repair sentence for ``parts`` (`unbuilt_asked`)."""
+    named = "; ".join(f"`{p.get('part')}` ({p.get('kind')})" for p in parts[:PARTS_MAX])
+    many = len(parts) > 1
+    return UNBUILT_REPAIR.format(parts=named, verb="are" if many else "is", them="them" if many else "it")
 
 
 def left_for_later(parts: Any) -> List[Dict[str, Any]]:
