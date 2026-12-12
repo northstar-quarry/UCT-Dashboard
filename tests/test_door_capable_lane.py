@@ -130,8 +130,9 @@ def test_the_pine_only_needs_are_the_registrys():
 
 # ── a table with a row per past event or ranked bar ──────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("words", [
-    "Table of the last 10 earnings reactions: date, gap %, close vs open and the move 5 days later",
-    "Make a table of the 5 biggest volume days this year with date, volume multiple and price change"])
+    # (an ask that says "table" is JavaScript's first by its words: `test_door_table_that_walks_the_past.py`)
+    "List the last 10 earnings reactions in the corner: date, gap %, close vs open and the move 5 days later",
+    "List the 5 biggest volume days this year in the corner with date, volume multiple and price change"])
 @pytest.mark.parametrize("note", ["Needs a script: event_table: a row per event", None])
 def test_THE_CASE_a_table_of_past_events_goes_straight_to_a_script(conv, clean_env, model, lane, words, note):
     """One short formula answer, then the script: a decline is never argued into a smaller table (`false-limit`)."""

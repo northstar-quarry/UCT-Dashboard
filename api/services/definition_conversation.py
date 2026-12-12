@@ -6678,6 +6678,76 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     raise refused
 
 
+#: how far back a table cell looks for its last regular-hours value: past the longest evening and morning of a 1-minute chart
+OFF_HOURS_HOLD_BARS = 1000
+OFF_HOURS_LABEL = " (reg. hours)"
+OFF_HOURS_LINE = "Outside regular hours {cells} in the table {keep} the last regular session's value."
+
+
+def hold_regular_hours(envelope: Mapping[str, Any], keys: Sequence[str]) -> Optional[Tuple[Dict[str, Any], List[str]]]:
+    """⭐⭐ (2026-12-12, live check LC03) A TABLE CELL THAT COUNTS REGULAR HOURS ONLY KEEPS ITS LAST VALUE OUTSIDE THEM, and its label
+    says so. ``keys`` are the outputs the run saw go blank after the close (`door_self_verify.off_hours_cells`). Only an output this
+    patch creates, that reads regular hours itself, and is shown by the table alone (hidden): a drawn line keeps its gaps, and an
+    alert its meaning. The patch with those held and the labels of their cells, or None when there is nothing to hold."""
+    ops = [dict(o) for o in envelope.get("ops") or [] if isinstance(o, Mapping)]
+    if len(ops) != len(envelope.get("ops") or []):
+        return None
+    held = set()
+    for op in ops:
+        outputs = []
+        for out in op.get("outputs") or []:
+            if (isinstance(out, Mapping) and out.get("key") in keys and out.get("hidden") is True and isinstance(out.get("tree"), Mapping)
+                    and re.search(r'"(?:regular(?:hours|first)|session(?:Open|High|Low))"', json.dumps(out["tree"]))):
+                held.add(out["key"])
+                out = {**out, "tree": {"type": "call", "name": "valuewhen", "args": [
+                    {"type": "series", "name": "regularhours"}, out["tree"], {"type": "num", "value": OFF_HOURS_HOLD_BARS}]}}
+            outputs.append(out)
+        if op.get("outputs"):
+            op["outputs"] = outputs
+    names: List[str] = []
+    for op in ops:
+        if op.get("op") != "set_table" or not held:
+            continue
+        cells = [dict(c) if isinstance(c, Mapping) else c for c in op.get("cells") or []]
+        for cell in [c for c in cells if isinstance(c, dict) and c.get("output") in held]:
+            beside = [c for c in cells if isinstance(c, dict) and isinstance(c.get("text"), str) and c.get("row") == cell.get("row")
+                      and isinstance(c.get("col"), int) and isinstance(cell.get("col"), int) and c["col"] < cell["col"]]
+            label = max(beside, key=lambda c: c["col"]) if beside else None
+            if label is None:
+                names.append(str(cell["output"]))
+                continue
+            names.append(label["text"])
+            if not re.search(r"regular|\bRTH\b|reg\. hours", label["text"], re.I) and len(label["text"]) + len(OFF_HOURS_LABEL) <= 40:
+                label["text"] += OFF_HOURS_LABEL
+        op["cells"] = cells
+    return ({**envelope, "ops": ops}, list(dict.fromkeys(names))) if names else None
+
+
+def with_regular_hours_held(envelope: Dict[str, Any], own_run: Any, message: Any, chart: Any, view: Any,
+                            working: Any = None) -> Tuple[Dict[str, Any], Any]:
+    """The patch and its run, with the table's regular-hours values held (`hold_regular_hours`) where the held patch runs as cleanly
+    and no held cell goes blank any more; else both as they were. The reply says which cells. Never raises."""
+    try:
+        keys = list(getattr(own_run, "off_hours", None) or [])
+        mended = hold_regular_hours(envelope, keys) if keys and envelope.get("disposition") in (None, "change") else None
+        if mended is None:
+            return envelope, own_run
+        patch, names = mended
+        again = door_self_verify.verify_formula(patch, message, chart, view, working=working)
+        if not again.ran or len(again.findings) > len(own_run.findings) or len(again.off_hours) >= len(keys):
+            return envelope, own_run
+        said = OFF_HOURS_LINE.format(cells=", ".join(f"`{n}`" for n in names[:3]), keep="keeps" if len(names) == 1 else "keep")
+        line = door_self_verify.line_for(own_run) or ""
+        reply = str(patch.get("reply") or "")
+        fresh = door_self_verify.line_for(again) or ""
+        reply = reply.replace(line, fresh) if line and line in reply else reply
+        patch["reply"] = f"{reply.rstrip()} {said}".strip()
+        return patch, again
+    except Exception:                              # noqa: BLE001 -- the patch as it was
+        logger.exception("[converse] the regular-hours hold failed")
+        return envelope, own_run
+
+
 def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any,
                         working: Any = None, trace: Optional[Dict[str, Any]] = None) -> List[str]:
     """The factual line of a CLEAN run (counts and dates from the run, never the model), the plain sentence that the check
@@ -18951,6 +19021,17 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # bars) goes to the script lane FIRST: the formula lane cannot hold running state, and its call on "a multi-stage
         # breakout setup that counts each stage's bars" thought past the 60 s bound and the member got nothing
         from api.services import output_budget
+        # ⭐⭐ (2026-12-12, the owner's table ask) A TABLE WHOSE CELLS NEED THE PAST WALKED IS WRITTEN IN JAVASCRIPT FIRST
+        # (`output_budget.table_walks_the_past`): the formula call was cut at 30 s with nothing in 3 runs of 3 before the
+        # JavaScript lane built it. Its build stands; when it does not build, the turn goes on exactly as before.
+        walks = [] if named_formula or not js_open or asks_for_pine(words) else output_budget.table_walks_the_past(words)
+        if walks and not door_answers_by_name(words, chart, can_add) and another_call_fits():
+            trace["table_to_js"] = walks
+            written = js()
+            if out_of_time(written):
+                return core_retry(written)
+            if (written.get("ok") and not says_formula_only(written)) or not another_call_fits():
+                return written
         # ⭐⭐ (2026-12-07 speed4) so does a MANY-PART RULE ask (`output_budget.many_part_rule_ask`)
         if (not named_formula and (sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
                                    or output_budget.many_part_rule_ask(words))
@@ -21137,6 +21218,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
 
         own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
         door_self_verify.trace_skip(trace, own_run)       # (2026-12-10) a skip is counted and traced, never silent
+        if turn == "patch":
+            envelope, own_run = with_regular_hours_held(envelope, own_run, message, chart, view, working)
+            reply = envelope.get("reply")
         result = answered(own_run)
         # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
         # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept

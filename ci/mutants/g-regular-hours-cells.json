@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) a table's regular-hours values hold outside regular hours.",
+ "mutants": [
+  {
+   "id": "RH-1",
+   "mutant": "a cell blank after the close is not seen",
+   "file": "api/services/door_self_verify.py",
+   "from": "                elif known and value is None:",
+   "to": "                elif False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_regular_hours_cells_hold.py",
+   "expectRed": "run_names"
+  },
+  {
+   "id": "RH-2",
+   "mutant": "a cell not known yet is named",
+   "file": "api/services/door_self_verify.py",
+   "from": "                elif known and value is None:",
+   "to": "                elif value is None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_regular_hours_cells_hold.py",
+   "expectRed": "CONTROL_a_cell"
+  },
+  {
+   "id": "RH-3",
+   "mutant": "a drawn line is held too",
+   "file": "api/services/definition_conversation.py",
+   "from": "out.get(\"hidden\") is True and isinstance",
+   "to": "isinstance",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_regular_hours_cells_hold.py",
+   "expectRed": "CONTROL_a_drawn"
+  },
+  {
+   "id": "RH-4",
+   "mutant": "the label does not say regular hours",
+   "file": "api/services/definition_conversation.py",
+   "from": "                label[\"text\"] += OFF_HOURS_LABEL",
+   "to": "                pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_regular_hours_cells_hold.py",
+   "expectRed": "THE_CASE"
+  },
+  {
+   "id": "RH-5",
+   "mutant": "a hold that did not help ships",
+   "file": "api/services/definition_conversation.py",
+   "from": " or len(again.off_hours) >= len(keys):",
+   "to": ":",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_regular_hours_cells_hold.py",
+   "expectRed": "ships_only"
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) the day's low and high are the session's, never one bar's.",
+ "mutants": [
+  {
+   "id": "LD-1",
+   "mutant": "one bar's low is not found",
+   "file": "api/services/door_lints.py",
+   "from": "        if day_from_one_bar(lane, built, said, tf):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_low_of_day.py",
+   "expectRed": "THE_CASE"
+  },
+  {
+   "id": "LD-2",
+   "mutant": "a build that follows the session is found too",
+   "file": "api/services/door_lints.py",
+   "from": " and not _FOLLOWS_DAY[lane].search(text)",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_low_of_day.py",
+   "expectRed": "THE_CASE"
+  },
+  {
+   "id": "LD-3",
+   "mutant": "another day's low counts as today's",
+   "file": "api/services/door_lints.py",
+   "from": "    said = _OTHER_DAY.sub(\" \", words)",
+   "to": "    said = words",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_low_of_day.py",
+   "expectRed": "CONTROL_another"
+  },
+  {
+   "id": "LD-4",
+   "mutant": "a daily bar's range is a fault",
+   "file": "api/services/door_lints.py",
+   "from": "(intraday and _DAY_RANGE.search(said))",
+   "to": "_DAY_RANGE.search(said)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_low_of_day.py",
+   "expectRed": "days_range_counts"
+  },
+  {
+   "id": "LD-5",
+   "mutant": "the writer is not told",
+   "file": "api/services/door_build_rules.py",
+   "from": "(regular_session_rule(k), day_range_rule(k))",
+   "to": "(regular_session_rule(k),)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_low_of_day.py",
+   "expectRed": "every_lane_is_told"
+  },
+  {
+   "id": "LD-6",
+   "mutant": "the running low never starts again",
+   "file": "api/services/door_build_rules.py",
+   "from": "if (st.day !== s.day) { st.day = s.day; ",
+   "to": "if (st.day === undefined) { st.day = s.day; ",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_low_of_day.py",
+   "expectRed": "javascript_spelling"
+  }
+ ]
+}
