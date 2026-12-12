@@ -48,3 +48,12 @@ describe('earningsTable', () => {
       expect(earningsTable({ quarters: [q(2026, 1, { period_end })] }, NOW).stale_quarters).toBe(n)
     })
 })
+
+describe('a twice-a-year reporter', () => {
+  it('labels its halves as halves', () => {
+    const q = (fy, fq) => ({ fiscal_year: fy, fiscal_quarter: fq, period_months: 6, reported: true, period_end: '2026-06-30', eps_actual: 1, revenue_actual: 1 })
+    const t = earningsTable({ quarters: [q(2025, 4), q(2026, 2)], estimates: [] })
+    expect(t.quarterly.map(r => r.label)).toEqual(['2025 H2', '2026 H1'])
+    expect(t.reported_through).toBe('2026 H1')
+  })
+})

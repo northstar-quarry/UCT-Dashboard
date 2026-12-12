@@ -37,7 +37,7 @@ import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
   barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
-  EXTRA_COLUMNS, chosenColumns, extraTracks,
+  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord,
 } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -405,6 +405,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
   const extraGrid = extraTracks(extras)
   const rows = useMemo(() => buildRows(intel, mode, limit, growth), [intel, mode, limit, growth])
   const facts = useMemo(() => headline(intel), [intel])
+  const halfNote = useMemo(() => halfYearNote(intel), [intel])
   const bars = useMemo(() => [barsModel(intel, 'eps'), barsModel(intel, 'sales')], [intel])
   // Every fact in Earnings Quality is derived from QUARTERS — an acceleration
   // run, a beat rate, a margin against the year-ago quarter. Rendering
@@ -496,7 +497,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
       <div className={`${styles.etTable}${annual ? ' ' + styles.etAnnual : ''}${extras.length ? ' ' + styles.etHasExtra : ''}`}
         style={extras.length ? { '--et-extra': extraGrid.tracks, '--et-extra-w': `${extraGrid.px}px`, '--et-extra-n': extraGrid.n } : undefined}>
         <div className={styles.etHead}>
-          <span>{annual ? 'Year' : 'Quarter'}</span>
+          <span>{annual ? 'Year' : periodWord(intel)}</span>
           <span className={styles.etHeadR}>EPS</span>
           <span className={styles.etHeadR} title={growthTitle}>{growthLabel}</span>
           <span className={styles.etHeadR}>Sales</span>
@@ -530,6 +531,13 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
           ) : (
             <>
               {rows.filter(r => r.kind === 'row' && !r.estimate).map(row)}
+
+              {!annual && halfNote && (
+                <p className={styles.etHalfNote}>
+                  {halfNote.text}
+                  {halfNote.url && <> <a href={halfNote.url} target="_blank" rel="noopener noreferrer">Read the release</a></>}
+                </p>
+              )}
 
               {(hidden > 0 || expanded) && (
                 <button type="button" className={styles.etMore} ref={moreRef}

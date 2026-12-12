@@ -95,6 +95,31 @@ export function fmtDateLong(iso) {
     : d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 }
 
+/**
+ * A twice-a-year reporter's latest half, from its own release, when it is newer than the table
+ * (`intel.half_year`, earnings_half.py): one line under the reported rows, never a row of its own,
+ * because six months are not a quarter. Figures are US dollars as the release prints them; a
+ * release read without a figure we could take is still named, by its date and address.
+ */
+export function halfYearNote(intel) {
+  const h = intel?.half_year
+  if (!h?.period_end) return null
+  const parts = []
+  if (h.revenue != null) parts.push(`sales ${exactSalesIn(h.revenue, 'USD')}`)
+  if (h.eps != null) parts.push(`EPS ${fmtEps(h.eps)}`)
+  const filed = fmtDateShort(h.filed)
+  const head = `Six months to ${fmtDateLong(h.period_end)}`
+  return {
+    text: parts.length
+      ? `${head}: ${parts.join(', ')}, from the company's own release${filed ? ` (${filed})` : ''}.`
+      : `${head}: reported in the company's release${filed ? ` of ${filed}` : ''}, which prints its figures only in tables.`,
+    url: h.url || null,
+  }
+}
+
+/** The name of one period in the table's first column: a twice-a-year reporter's are halves. */
+export const periodWord = intel => (intel?.period_months === 6 ? 'Half' : 'Quarter')
+
 /** "FY2026 Q3" → "FY26 Q3" — the narrow-panel form. The fiscal year still reads
  *  unambiguously; only the century goes. */
 export function shortLabel(label) {
@@ -396,7 +421,7 @@ export function tableExport(intel, mode = 'quarterly', growth = 'yoy') {
   const g = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
   const head = annual
     ? ['Year', 'Type', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`]
-    : ['Quarter', 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`, 'EPS surprise', 'Sales surprise', 'Reaction']
+    : [periodWord(intel), 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`, 'EPS surprise', 'Sales surprise', 'Reaction']
   const type = r => (r.estimate ? 'Estimate' : r.preliminary ? 'Preliminary' : 'Reported')
   const shown = rows.map(r => annual
     ? [r.label, type(r), r.eps, cellText(r.epsGrowth), r.sales, cellText(r.salesGrowth)]

@@ -47,6 +47,7 @@ _NONE = "earnings_pack_none"         # asked, and the vendors hold nothing: not 
 _NONE_DAYS_MAX = 14                  # 1, 2, 4, 8 days, then this: one bad night must not shelve a company
 _AROUND_DAYS = 4                     # a report this near (either side) rebuilds nightly
 _REFRESH_DAYS = 6                    # everything else, at least this often
+_HALF_BUDGET_S = 300                 # six-month releases read a night (a few dozen quiet companies)
 _PRESS_BUDGET_S = 1500               # the company releases read a night (the SEC client paces itself)
 # A record that still carries figures from a source the record no longer uses
 # (Yahoo is unlicensed, T-73) is rebuilt at once, ahead of the routine refresh,
@@ -456,6 +457,15 @@ def _check_sources() -> None:
             print(f"[earnings_press] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_press] %s", e)
+    try:                      # a company that reports twice a year: its half, from its own release
+        from api.services import earnings_intel as ei
+        from api.services import earnings_half
+        held = ((s, (snap_store.get(ei._KIND, s) or [None])[0]) for s in universe())
+        r = earnings_half.refresh(held, budget_s=_HALF_BUDGET_S)
+        if r.get("read"):
+            print(f"[earnings_half] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_half] %s", e)
 
 
 def _marker() -> str:
