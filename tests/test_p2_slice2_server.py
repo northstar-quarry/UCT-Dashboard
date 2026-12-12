@@ -140,13 +140,16 @@ def test_PREFLIGHT_other_symbol_ZERO_calls_ZERO_cost_through_the_endpoint(conv, 
         assert leak not in body["reason"].replace("symbol", "")
 
 
-def test_PREFLIGHT_other_timeframe_ZERO_calls(conv, model, http):
-    client = model([])
-    # ⭐ PHASE 5: a HIGHER timeframe is authorable; a LOWER one is still refused.
+def test_PREFLIGHT_a_named_lower_timeframe_REACHES_the_model(conv, model, http):
+    # ⭐⭐ (2026-12-11, lane L) this pinned the pre-flight's word-matched LOWER-timeframe refusal, which was the bug: it
+    # answered servable asks ("mark daily bars where the weekly chart made an inside week" on a weekly chart) with zero
+    # calls. A named timeframe is the model's to read; the post-call scope gates bound what is built.
+    client = model([emits(env(1, [], disposition="answer", reply="It reads this chart's daily bars.")),
+                    emits(env(1, [], disposition="answer", reply="It reads this chart's daily bars."))])
     body = http.post(ENDPOINT, json={"message": "on the 5 minute timeframe",
                                      "view": ema_view(1), "chart": {"sym": "AAPL", "tf": "D"}}).json()
-    assert body["gate"] == "unsupported:other-timeframe" and body["attempts"] == 0
-    assert "5-minute" in body["reason"] and "daily" in body["reason"] and client.calls == []
+    assert not body.get("preflight") and body.get("gate") != "unsupported:other-timeframe", body
+    assert len(client.calls) >= 1
 
 
 def test_PREFLIGHT_does_not_touch_an_AMBIGUOUS_request(conv, model, http):

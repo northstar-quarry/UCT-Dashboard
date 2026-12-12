@@ -305,9 +305,9 @@ def test_P5_SPY_to_QQQ_is_an_authored_change(conv, model):
     ("use VIX", {"sym": "AAPL", "tf": "D"}, None),          # (2026-12-02: the CBOE:VIX read)
     ("use weekly RSI", {"sym": "AAPL", "tf": "D"}, None),
     ("Show the daily EMA 20 on this chart", {"sym": "AAPL", "tf": "5m"}, None),
-    ("use the 1 minute bars", {"sym": "AAPL", "tf": "5m"}, "unsupported:other-timeframe"),
-    ("use the 2 hour bars", {"sym": "AAPL", "tf": "5m"}, "unsupported:other-timeframe"),
-    ("use weekly RSI", {"sym": "AAPL", "tf": "M"}, "unsupported:other-timeframe"),
+    ("use the 1 minute bars", {"sym": "AAPL", "tf": "5m"}, None),   # (2026-12-11 lane L: reaches the model)
+    ("use the 2 hour bars", {"sym": "AAPL", "tf": "5m"}, None),   # (2026-12-11 lane L: reaches the model)
+    ("use weekly RSI", {"sym": "AAPL", "tf": "M"}, None),   # (2026-12-11 lane L: reaches the model)
 ])
 def test_P5_preflight_verdicts(message, chart, gate):
     got = cp.check(message, chart)
