@@ -13,7 +13,7 @@ import worker from "./worker.js";
 import { parseSeedPath } from "./seed.js";
 import {
   serveSeedPiece, decodeSymbol, parsePiecePath, entryOf, SEED_PIECE_ENTRY, ENTRY_HEADER, PIECE_TYPE,
-  _forgetTrailers, pieceCacheKey,
+  _forgetTrailers, pieceCacheKey, symbolFactsOf,
 } from "./seed_piece.js";
 import { encodeSymbol } from "./history.js";
 import { decodeBody } from "../../app/src/data/historyLake/piece.js";
@@ -285,4 +285,51 @@ test("⛔ E: an ext pack whose trailer names another build is 409, never served"
   const env = { CHART_EDGE_SECRET: SECRET, SEED: b, SEED_PIECE: "1" };
   const { res } = await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol("SMALLX")}`, { env, ctxExports: false });
   assert.equal(res.status, 409);
+});
+
+// ── (2026-12-12) the trailer's facts about the symbol ride the entry header (app/src/data/deviceStore/piece.js) ─────────
+
+/** `pack` with its trailer's keys replaced by `extra` (blobs untouched: the trailer is the file's end). */
+function withTrailer(pack, extra) {
+  const n = pack.length;
+  const tlen = Number(new DataView(pack.buffer, pack.byteOffset, n).getBigUint64(n - 16, true));
+  const tr = JSON.parse(new TextDecoder().decode(pack.subarray(n - 16 - tlen, n - 16)));
+  const tb = new TextEncoder().encode(JSON.stringify({ ...tr, ...extra }));
+  const data = n - 16 - tlen;
+  const out = new Uint8Array(data + tb.length + 16);
+  out.set(pack.subarray(0, data), 0);
+  out.set(tb, data);
+  new DataView(out.buffer).setBigUint64(data + tb.length, BigInt(tb.length), true);
+  out.set(new TextEncoder().encode("UFFSEED1"), data + tb.length + 8);
+  return out;
+}
+
+test("symbolFactsOf: only what the trailer says, per symbol", () => {
+  assert.deepEqual(symbolFactsOf({}, "A"), {});
+  assert.deepEqual(symbolFactsOf({ whole: true, partial: ["B"] }, "A"), { whole: true });
+  assert.deepEqual(symbolFactsOf({ whole: true, partial: ["B"] }, "B"), {});
+  // a `whole` without its `partial` list is malformed (the device refuses such a file): no claim
+  assert.deepEqual(symbolFactsOf({ whole: true }, "A"), {});
+  assert.deepEqual(symbolFactsOf({ rth_whole: ["A"], series_from: { A: 1700000000, B: -1 } }, "A"), { rth_whole: true, series_from: 1700000000 });
+  assert.deepEqual(symbolFactsOf({ rth_whole: ["A"], series_from: { A: 1700000000, B: -1 } }, "B"), {});
+});
+
+test("⭐ the entry header carries the trailer's whole / rth_whole / series_from for the symbol, and nothing it does not say", async () => {
+  const [a, b] = Object.keys(FIX.expected.D);
+  const packs = { ...PACKS, D: withTrailer(PACKS.D, { whole: true, partial: [b], rth_whole: [a], series_from: { [a]: 946684800 } }) };
+  const env = { CHART_EDGE_SECRET: SECRET, SEED: bucket(packs), SEED_PIECE: "1" };
+  for (const ctxExports of [false, true]) {
+    _forgetTrailers();
+    const A = JSON.parse((await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol(a)}`, { env, ctxExports })).res.headers.get(ENTRY_HEADER));
+    assert.equal(A.whole, true);
+    assert.equal(A.rth_whole, true);
+    assert.equal(A.series_from, 946684800);
+    const B = JSON.parse((await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol(b)}`, { env, ctxExports })).res.headers.get(ENTRY_HEADER));
+    assert.equal("whole" in B, false);
+    assert.equal("rth_whole" in B, false);
+    assert.equal("series_from" in B, false);
+  }
+  _forgetTrailers();
+  const plain = JSON.parse((await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol(a)}`)).res.headers.get(ENTRY_HEADER));
+  for (const k of ["whole", "rth_whole", "series_from"]) assert.equal(k in plain, false, k);
 });

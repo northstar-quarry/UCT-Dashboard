@@ -444,8 +444,13 @@ ranged R2 read, behind the `SeedPiece` entrypoint (Workers Cache, tiered, keyed 
 CRC). The bytes are validated (inflated length + the full column decode and CRC, `piece.js decodeBody`) before they
 are kept or sent, at the entrypoint AND at the gateway; anything else is 409, a symbol the pack lacks 404.
 Entitlement is enforced first (seed.js). The body is the stored blob (`Content-Encoding: gzip` for a gzip pack), the
-trailer entry in `X-Ffseed-Entry` (`asof` = the pack's session, `sym_asof` = the symbol's own). Nothing in the app asks
-for it yet: the client's shadow week comes next (`uct.ewShadow`).
+trailer entry in `X-Ffseed-Entry` (`asof` = the pack's session, `sym_asof` = the symbol's own). (2026-12-12) The header
+also carries the trailer's own facts about the symbol where it states them (`symbolFactsOf`): `whole` (the full-depth D
+pack, the symbol not `partial`), `rth_whole`, `series_from`. The device store reads a piece for a symbol whose pack it does
+not hold (app/src/data/deviceStore/piece.js, OFF unless `localStorage uct.deviceStore.piece = 1`) and serves it with every
+rule of a pack's row. Measured 2026-12-12 from the owner's PC (16 symbols x 2 reads): cold 127-588 ms (p50 ~300 ms,
+`seed-piece-tier`), warm 14-56 ms (p50 ~18 ms); 0.2-6 KB on the wire for a 5m piece (1,000 bars), 0.2-51 KB for a
+full-depth D piece.
 
 **Deploy (owner):** `npx wrangler@4.166.0 deploy` from here (adds the `SeedPiece` entrypoint; inert), then the plain
 variable `SEED_PIECE=1`. **Check:** a signed-in `GET /api/seed/v1/<build from latest.json>/D/sym/s-AAPL` answers 200
