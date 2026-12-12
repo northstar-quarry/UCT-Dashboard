@@ -28,6 +28,7 @@
 // The network doors are injectable (`deps`) for tests; their defaults are the hooks the
 // product already uses. Nothing here persists chart settings.
 
+import { shownPlotLabel } from '../engine/labelText'
 import { forkUserDefinition, saveUserDefinition, deleteUserDefinition, readUserDefinition } from '../../../hooks/useUserDefinitions'
 import { catalogRows, userCatalogRows } from '../indicatorCatalog'
 import { evaluability, LANES } from '../engine/evaluability'
@@ -69,7 +70,7 @@ function visible(defId, ctx) {
 // ─── reads ────────────────────────────────────────────────────────────────────
 
 const outputsOf = (def) => [
-  ...(Array.isArray(def.plots) ? def.plots : []).filter((p) => p && p.key && p.hidden !== true).map((p) => ({ key: p.key, label: p.label || p.key, kind: 'plot', style: p.style || null })),
+  ...(Array.isArray(def.plots) ? def.plots : []).filter((p) => p && p.key && p.hidden !== true).map((p) => ({ key: p.key, label: shownPlotLabel(def, p), kind: 'plot', style: p.style || null })),
   ...(Array.isArray(def.events) ? def.events : []).filter((e) => e && e.key).map((e) => ({ key: e.key, label: e.label || e.key, kind: 'event' })),
 ]
 

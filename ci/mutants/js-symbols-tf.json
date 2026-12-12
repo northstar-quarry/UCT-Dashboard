@@ -195,8 +195,8 @@
    "id": "PR6",
    "mutant": "the server reads another symbol at no timeframe (never the alert's own)",
    "file": "api/services/alert_user_series.py",
-   "from": "        col = f.column(bars, {}, tf)",
-   "to": "        col = f.column(bars, {}, None)",
+   "from": "        col = call_series(f.column, bars, {}, tf=tf, sym=sym)",
+   "to": "        col = call_series(f.column, bars, {}, tf=None, sym=sym)",
    "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
    "expectRed": "equals_the_formula_lane"
   }
