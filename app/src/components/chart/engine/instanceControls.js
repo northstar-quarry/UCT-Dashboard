@@ -1486,6 +1486,25 @@ export function setInstanceAvoidLabelOverlap(cs, instanceId, on) {
   }
 }
 
+/** ⭐ (2026-12-12) "Guide lines", per indicator: its fixed levels (an RSI's 70 / 50 / 30, a line at 0), whoever put them there.
+ *  On is the default and the absent key; only `false` is stored. */
+export function setInstanceGuideLines(cs, instanceId, on) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || !(inst.presentation && inst.presentation.guideLines === false) === !!on) return cs
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId) return i
+      const presentation = { ...(i.presentation || {}) }
+      if (on) delete presentation.guideLines
+      else presentation.guideLines = false
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
 export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
   if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow'].includes(field)) return cs
   return writePlotEntry(cs, instanceId, plotKey, field, value, registry)

@@ -64,6 +64,15 @@
       "to": "return false ? 'moves'",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
       "expectRed": "is steps where nothing else"
+    },
+    {
+      "id": "HL-8",
+      "mutant": "the Guide lines switch does nothing",
+      "file": "app/src/components/chart/engine/pool.js",
+      "from": "inst.presentation.guideLines === false ? []",
+      "to": "false ? []",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
+      "expectRed": "takes them off"
     }
   ]
 }

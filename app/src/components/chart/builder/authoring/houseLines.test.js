@@ -4,6 +4,9 @@ import { parseFormula } from '../../engine/ast/parse'
 import { applyPatch } from './applyPatch'
 import { changesOnlyOnHigherClose, signIsTheReading, OSCILLATOR_LINES } from './houseLines'
 import { getDefinition } from '../../engine/nativeRegistry'
+import { planBindings } from '../../engine/pool.js'
+import { setInstanceGuideLines } from '../../engine/instanceControls'
+import { outputTypeOf } from '../../engine/outputType'
 
 const t = (src) => { const p = parseFormula(src); if (!p.ast && !p.tree) throw new Error(`${src}: ${JSON.stringify(p)}`); return p.ast || p.tree }
 const build = (outputs, more = [], placement = 'pane', base = null) => {
@@ -68,5 +71,26 @@ describe("the usual lines are UCT's own", () => {
   it.each([['rsi', 'rsi'], ['stoch', 'stoch'], ['mfi', 'mfi'], ['cci', 'cci'], ['williamsR', 'williamsR']])('%s', (fn, id) => {
     const own = getDefinition(id).plots.filter((p) => p.style === 'hlines').flatMap((p) => p.levels).sort((a, b) => b - a)
     expect(OSCILLATOR_LINES[fn]).toEqual(own)
+  })
+})
+
+describe('an added line is the member\'s to take away, and is no signal', () => {
+  const def = { ...build([['r', 'rsi(close, 14)']]).definition, id: 'u_0000000000bb' }
+  const inst = { instanceId: 'i', defId: def.id, inputs: {} }
+  const guidesOf = (i) => planBindings([i], () => def, new Map()).bind.flatMap((b) => b.guides || [])
+  it('"Guide lines" in its settings takes them off and puts them back', () => {
+    expect(guidesOf(inst).flatMap((g) => g.levels)).toEqual([70, 50, 30])
+    const cs = { indicatorInstances: [inst] }
+    const off = setInstanceGuideLines(cs, 'i', false)
+    expect(guidesOf(off.indicatorInstances[0])).toEqual([])
+    expect(setInstanceGuideLines(off, 'i', true)).toEqual(cs)
+  })
+  it('no output, so nothing an alert, a scan or a source list can pick', () => {
+    expect(def.compute.trees ? Object.keys(def.compute.trees) : []).not.toContain('levels')
+    expect(outputTypeOf(def, 'levels').type).not.toBe('series')
+    expect(outputTypeOf(def, 'levels').type).not.toBe('condition')
+  })
+  it('levels asked for later replace them', () => {
+    expect(linesOf(build(null, [{ op: 'set_levels', values: [60] }], 'pane', build([['r', 'rsi(close, 14)']]).definition))).toEqual([60])
   })
 })

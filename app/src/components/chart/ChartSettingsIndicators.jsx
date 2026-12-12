@@ -246,7 +246,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3537,6 +3537,27 @@ export default function ChartSettingsIndicators({
               className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
               onClick={() => {
                 const next = setInstanceAvoidLabelOverlap(settings, row.instanceId, !avoid)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>,
+      )
+    }
+    // ⭐ (2026-12-12) the fixed lines of a member's own indicator, on by default (`houseLines.js` may have put them there)
+    const guideLevels = def.compute && ['ast', 'script'].includes(def.compute.kind)
+      ? (def.plots || []).filter((p) => p && p.style === 'hlines').flatMap((p) => p.levels || []).filter((v) => typeof v === 'number') : []
+    if (guideLevels.length) {
+      const guides = !(inst.presentation && inst.presentation.guideLines === false)
+      rows.push(
+        <div className={styles.insField} data-field="__guideLines__" data-measure="compact" key="guide-lines">
+          <span className={styles.insFieldLabel}>{`Guide lines (${guideLevels.slice(0, 5).join(', ')})`}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={guides} aria-label={`${row.label} guide lines`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstanceGuideLines(settings, row.instanceId, !guides)
                 if (next !== settings) onChange?.({ ...next, preset: 'custom' })
               }}
             />
