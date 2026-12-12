@@ -1,7 +1,7 @@
 // ⭐⭐ (2026-12-12) THE DOCK SAYS WHAT THE DOOR SENT, for every kind of turn. Graders scored one text while members read another: a
 // reply cut at 400 characters, refusals rewritten, our own check inside the "Not included" list.
 import { describe, expect, it } from 'vitest'
-import { dockPlain, dockText } from './dockText'
+import { choiceHint, dockPlain, dockText } from './dockText'
 import { saidOf } from '../authoring/authoringSession'
 import RECORDED from './dockText.recorded.json'
 
@@ -28,6 +28,12 @@ describe('recorded answers of the kinds the canary rarely asks', () => {
     const shown = dockPlain(e, { current: true, words: ask }).toLowerCase()
     for (const s of said(sent.replace(/[“”]/g, '"'))) expect(shown.replace(/[“”]/g, '"'), s).toContain(s)
     for (const q of entry.questions || []) for (const c of q.choices || []) expect(shown).toContain(c.toLowerCase())
+  })
+  it('a choice shows its one short line, and nothing when there is none', () => {
+    const { entry } = RECORDED['choice cards']
+    expect(choiceHint(entry, 'On closing prices')).toBe('Swing points read on closes: fewer, cleaner signals.')
+    expect(dockPlain(entry)).toContain('On closing prices: Swing points read on closes: fewer, cleaner signals.')
+    for (const cards of [undefined, [{ label: 'On closing prices' }], [{ label: 'On closing prices', preview: 3 }], [null]]) expect(choiceHint({ ...entry, cards }, 'On closing prices')).toBe('')
   })
   it("the door's notes: what was not tested and what was assumed, two at most, never its own praise", () => {
     const saved = RECORDED.notes.entry

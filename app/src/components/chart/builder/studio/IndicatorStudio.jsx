@@ -59,7 +59,7 @@ import { attachConversation, storeScriptDefinition } from '../conversationSave'
 import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
 import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
 import { plainText, plainLines, plainSetting, flipWords, numberSwap, looksLikeScript } from './plainWords'
-import { dockText, saidParts } from './dockText'
+import { choiceHint, dockText, saidParts } from './dockText'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { readingsOf } from '../authoring/readings'
@@ -689,6 +689,7 @@ export default function IndicatorStudio({
     const t = setTimeout(() => focusComposer(fromAnythingButAField), 0)
     return () => clearTimeout(t)
   }, [focusComposer])
+  const lastQuestion = transcript.length && transcript[transcript.length - 1].kind === 'question' ? transcript[transcript.length - 1] : null
   const hasChoices = conv.questions.some((q) => Array.isArray(q.choices) && q.choices.length)
   useEffect(() => {
     if (busy) return
@@ -1366,7 +1367,10 @@ export default function IndicatorStudio({
         {hasChoices && (
           <div className={styles.choices} data-testid="create-indicator-choices">
             {conv.questions.flatMap((q) => (q.choices || []).map((c) => (
-              <button key={`${q.id}:${c}`} type="button" className={styles.choice} disabled={busy} onClick={() => submit(c)}>{plainText(c)}</button>
+              <button key={`${q.id}:${c}`} type="button" className={styles.choice} disabled={busy} onClick={() => submit(c)}>
+                {plainText(c)}
+                {choiceHint(lastQuestion, c) && <span className={styles.choiceHint} data-testid="create-indicator-choice-hint">{choiceHint(lastQuestion, c)}</span>}
+              </button>
             )))}
           </div>
         )}

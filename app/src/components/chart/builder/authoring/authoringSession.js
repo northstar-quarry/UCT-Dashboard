@@ -868,6 +868,8 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   if (result.status === 'question') {
     return { ok: true, state: out.state, changed: false, outcome: turn.outcome,
       entries: [{ role: 'uct', kind: 'question', questions: out.state.questions, reply: turn.reply || '',
+        // the door's short line about each choice (`choice_cards`): it helps a member decide, and only the older window drew it
+        ...(Array.isArray(res && res.choice_cards) && res.choice_cards.length ? { cards: res.choice_cards } : {}),
         lines: [...(turn.reply ? [turn.reply] : []), ...gaps, ...out.state.questions.map((q) => q.text)] }] }
   }
   logStudioAction(out.state.lineage, 'preview', { surface: 'studio' })

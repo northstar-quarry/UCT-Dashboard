@@ -18,6 +18,12 @@ export function saidParts(said) {
   const meaning = first.replace(/^(?:I\s+)?Built (?:it|this)?\s*(?:on the price chart|in its own pane)?\s*:\s*/i, '').replace(/^./, (c) => c.toUpperCase())
   return { meaning, rest: lead.slice(first.length).trim(), doesNot }
 }
+/** The door's one short line about a choice, "" when it sent none (or sent something else than a line of text). */
+export function choiceHint(t, choice) {
+  const card = (t && Array.isArray(t.cards) ? t.cards : []).find((c) => c && c.label === choice)
+  return card && typeof card.preview === 'string' ? plainText(card.preview).slice(0, 120) : ''
+}
+
 /** ⭐ (2026-12-12, coordinator's ruling) THE DOOR'S NOTES A MEMBER NEEDS: what was NOT TESTED, and what was ASSUMED for them (UCT's
  *  reading of their words, a default it picked). The first kind first, at most two, plain. Every other note ("Built to UCT's
  *  checked formula ...", a kept name, how a running value is recomputed) stays on the entry and in the log. */
@@ -48,7 +54,7 @@ export function dockText(t, { current = false, words = '' } = {}) {
       notes: t.kind === 'unsupported' ? consolidatedNotes(t.lines && t.lines[0], (t.lines || []).slice(1), { gate: t.gate }) : [] }
   }
   if (t.kind === 'question') return { ...out, text: plainLines([t.reply || '', ...((t.questions || []).map((q) => q.text))]),
-    choices: (t.questions || []).flatMap((q) => q.choices || []) }
+    choices: (t.questions || []).flatMap((q) => q.choices || []).map((c) => [c, choiceHint(t, c)].filter(Boolean).join(': ')) }
   if (t.kind === 'script' || t.kind === 'script-js') {
     const { lead, doesNot } = splitDoesNot(t.said || '')
     const runs = !!((t.kind === 'script' ? t.script : t.jsScript) || {}).runs

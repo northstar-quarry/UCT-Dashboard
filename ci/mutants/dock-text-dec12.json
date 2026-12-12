@@ -33,7 +33,7 @@
    "id": "DT-4",
    "mutant": "the door's reason is replaced by a canned line",
    "file": "app/src/components/chart/builder/studio/plainWords.js",
-   "from": "text: withoutAskAgain(first) || 'I couldn’t build that this time",
+   "from": "text: (g && withoutAskAgain(first)) || 'I couldn’t build that this time",
    "to": "text: 'I couldn’t build that this time",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
    "expectRed": "refusal: every sentence sent is shown"
@@ -91,6 +91,15 @@
    "to": "reply.replace(/\\s+/g, ' ')",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
    "expectRed": "a short list keeps its line breaks, and its first line is the card"
+  },
+  {
+   "id": "DT-11",
+   "mutant": "a choice's hint is not shown",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "  return card && typeof card.preview === 'string' ?",
+   "to": "  return false ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "a choice shows its one short line, and nothing when there is none"
   }
  ]
 }

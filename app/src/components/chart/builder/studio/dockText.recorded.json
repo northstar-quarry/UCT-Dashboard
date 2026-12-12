@@ -44,6 +44,16 @@
       "On highs and lows (wicks)"
      ]
     }
+   ],
+   "cards": [
+    {
+     "label": "On closing prices",
+     "preview": "Swing points read on closes: fewer, cleaner signals."
+    },
+    {
+     "label": "On highs and lows (wicks)",
+     "preview": "Swing points include the wicks: earlier, more signals."
+    }
    ]
   },
   "sent": "Should the divergence compare closing prices or highs and lows?"
