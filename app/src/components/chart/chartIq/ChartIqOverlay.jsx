@@ -28,7 +28,7 @@ import { STYLE, PROJ_MAX_BARS } from './chartIqPlan'
 import { ChartIqPlanCard, ChartIqNowChip } from './ChartIqPlanCard'
 import ChartIqMarkCard from './ChartIqMarkCard'
 import { findMark } from './chartIqMarkAlert'
-import { createScaleWatch } from '../engine/objectScaleWatch.js'
+import { createScaleWatch } from '../priceScaleWatch.js'
 import { LIGHT_THEME, chartIsLight, paneColor, relightPlan } from './chartIqLight'
 
 const TH = STYLE.theme
@@ -196,7 +196,7 @@ function useRedraw(chart, containerRef, series) {
       try { ts.unsubscribeVisibleLogicalRangeChange(bump) } catch { /* chart gone */ }
     }
   }, [chart, containerRef, bump])
-  // …and when only the price scale moved: a mark stands at its price (`objectScaleWatch.js`)
+  // …and when only the price scale moved: a mark stands at its price (`priceScaleWatch.js`)
   useEffect(() => {
     if (!chart || !series) return undefined
     const watch = createScaleWatch(() => { try { flushSync(bump) } catch { bump() } })

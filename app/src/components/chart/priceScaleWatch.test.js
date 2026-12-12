@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createScaleWatch } from '../objectScaleWatch.js'
-import { createObjectLayer } from '../objectLayer.js'
+import { createScaleWatch } from './priceScaleWatch.js'
+import { createObjectLayer } from './engine/objectLayer.js'
 
 /** A series whose chart paints its primitives, as the library does. */
 const seriesAt = (top) => {

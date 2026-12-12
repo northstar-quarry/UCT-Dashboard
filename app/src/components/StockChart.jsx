@@ -146,7 +146,7 @@ import { detectSwingPivots, sensitivityToParams } from './chart/swingPivots'
 import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
 import { createObjectLayer } from './chart/engine/objectLayer'
-import { createScaleWatch } from './chart/engine/objectScaleWatch.js'
+import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { makeRoomForLabels } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset, objectPriceHost } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
@@ -15150,7 +15150,7 @@ function StockChartBody({
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
               priceHost = objectPriceHost(mine, series)
             } catch { pane = null; mainPane = null; priceHost = series }
-            // …and follows that scale: a paint is owed whenever it moves (`objectScaleWatch.js`)
+            // …and follows that scale: a paint is owed whenever it moves (`priceScaleWatch.js`)
             scaleWatch.follow(priceHost)
             return {
               timeToX: (t) => ts.timeToCoordinate(adjustTime(t)),
