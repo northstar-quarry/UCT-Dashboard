@@ -1,0 +1,83 @@
+"""(2026-12-12, canary BATCH multi_part-008) a member read UCT's instruction to the assistant: "draw only the series on one
+scale ... or leave it out and say so in `reply` and `not_built`". A check's finding is a FACT, and one function
+(`door_self_verify.member_sentence`) is the only way its words reach a member."""
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+from api.services import door_self_verify as dsv
+from tests.test_js_mixed_scale import META, PF
+
+SRC = Path(dsv.__file__).resolve().parent
+FACTS = {"bars": 260, "sym": "AAPL", "tf": "D"}
+INSTRUCTIONS = ["leave it out and say so in `reply` and `not_built`", "draw only the series on one scale", "use set_levels",
+                "pine:collection at line 45", "read EV-FRL-D0 instead", "the member asked for 50", "fix exactly that", ""]
+
+
+def _tree(name):
+    return ast.parse((SRC / f"{name}.py").read_text(encoding="utf-8"))
+
+
+def _codes(name):
+    out = set()
+    for c in ast.walk(_tree(name)):
+        if isinstance(c, ast.Call) and getattr(c.func, "id", "") in ("Finding", "Lint") and c.args:
+            a = c.args[0]
+            if isinstance(a, ast.Constant):
+                out.add(a.value)
+            elif isinstance(a, ast.Name):
+                out.add(getattr(dsv, a.id))
+    return out
+
+
+def test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_the_repair_still_gets_its_instruction():
+    found = dsv.check_scale(META, {"pf": PF, "trades": [float(i) for i in range(30)]}, [])
+    assert [f.code for f in found] == ["mixed-scale"]
+    said = dsv.off_line(FACTS, found)
+    assert "in the same pane, so the smaller one looks nearly flat." in said and dsv.member_safe(said)
+    assert dsv.NOT_AS_EXPECTED not in said and "not_built" not in said
+    assert "Draw only the series on one scale" in dsv.repair_note(FACTS, found) and "`not_built`" in dsv.repair_note(FACTS, found)
+
+
+def test_every_code_a_check_can_raise_is_registered_with_its_member_words():
+    raised = _codes("door_self_verify") | _codes("door_lints")
+    assert len(raised) > 15 and raised <= set(dsv.MEMBER_FACTS), raised - set(dsv.MEMBER_FACTS)
+
+
+@pytest.mark.parametrize("code", sorted(dsv.MEMBER_FACTS) + ["a-code-nobody-registered"])
+@pytest.mark.parametrize("text", INSTRUCTIONS)
+def test_no_code_can_carry_an_instruction_to_a_member(code, text):
+    f = dsv.Finding(code, "table", text)
+    plain = [dsv.off_line(FACTS, [f]), dsv.advice_line(dsv.Verdict(ran=True, advice=[f]))]
+    for said in plain:
+        assert dsv.member_safe(said), said
+
+
+def test_a_drawing_loss_and_an_engine_error_lose_the_engines_reasons():
+    lost = dsv.Finding("drawings-lost", "", "the chart does not draw all of this script's tables (3 of 7 drawing elements in this "
+                                            "script aren't supported yet; line 45: pine:collection)")
+    assert dsv.member_sentence(lost) == "the chart does not draw all of this script's tables"
+    assert "ReferenceError" not in dsv.off_line(FACTS, [dsv.Finding("runtime-error", "", "it stops with an error (ReferenceError: x)")])
+
+
+@pytest.mark.parametrize("text", ["`Net %` has a value on only 5 of 1499 bars", "its setting `len` changes nothing on the chart",
+                                  "`Volume` runs to about 2.8e+06; its axis can read in K / M / B (the output's Format setting: Volume)"])
+def test_CONTROL_a_plain_fact_is_told_as_it_was_found(text):
+    assert dsv.member_sentence(dsv.Finding("plots-sparse", "x", text)) == text
+
+
+def test_a_findings_words_are_read_in_one_place_for_members_and_one_for_the_assistant():
+    """``.sentence`` of a finding may be read only by the two functions that know who is listening."""
+    allowed = {"member_sentence", "repair_note", "with_lints", "<lambda>"}
+    readers = set()
+    for fn in [n for n in _tree("door_self_verify").body if isinstance(n, ast.FunctionDef)]:
+        if any(isinstance(n, ast.Attribute) and n.attr == "sentence" and not (isinstance(n.value, ast.Name) and n.value.id == "refused")
+               for n in ast.walk(fn)):
+            readers.add(fn.name)
+    assert readers <= allowed, readers - allowed
+    for other in ("script_conversation", "script_js_conversation", "definition_conversation"):
+        text = (SRC / f"{other}.py").read_text(encoding="utf-8")
+        assert "findings[0].sentence" not in text and "f.sentence" not in text, other
