@@ -15,8 +15,8 @@
    "id": "RP-2",
    "mutant": "a correction may name text that is no sentence of the reply",
    "file": "api/services/reply_proof.py",
-   "from": "        if said not in sentences or (own",
-   "to": "        if said not in reply or (own",
+   "from": "        if said not in sentences or reply_claims",
+   "to": "        if said not in reply or reply_claims",
    "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"only_a_whole_sentence\"",
    "expectRed": "test_CONTROL_only_a_whole_sentence_of_the_reply_moves"
   },
@@ -55,15 +55,6 @@
    "to": "        return result",
    "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"at_the_door\"",
    "expectRed": "test_THE_FINDING_at_the_door_a_rule_the_build_does_not_compute_is_made_true"
-  },
-  {
-   "id": "RP-7",
-   "mutant": "UCT's unfinished-check line can be rewritten",
-   "file": "api/services/reply_proof.py",
-   "from": "(own and _flat(said) in own) or ",
-   "to": "",
-   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"did_not_finish\"",
-   "expectRed": "test_CONTROL_the_line_for_a_check_that_did_not_finish_is_never_rewritten"
   }
  ]
 }

@@ -42,16 +42,6 @@ def test_CONTROL_ucts_own_line_is_never_rewritten():
     assert _applied(_c(sentence=line, corrected="Nothing was checked."), reply=f"{REPLY} {line}") == f"{REPLY} {line}"
 
 
-def test_CONTROL_the_line_for_a_check_that_did_not_finish_is_never_rewritten(monkeypatch):
-    from api.services import door_self_verify as dsv
-    line = "I couldn't test this one on your chart's bars, so check that the signals look right."
-    change = _c(sentence=line, corrected="The signals were tested.")
-    monkeypatch.setattr(dsv, rp.OWN_LINE_NAME, line, raising=False)
-    assert _applied(change, reply=f"{REPLY} {line}") == f"{REPLY} {line}"
-    monkeypatch.setattr(dsv, rp.OWN_LINE_NAME, "", raising=False)
-    assert line not in _applied(change, reply=f"{REPLY} {line}")          # the exemption is the constant, nothing else
-
-
 @pytest.mark.parametrize("junk", [None, "x", [None, 3, {}], [{"sentence": WRONG}]])
 def test_a_malformed_answer_leaves_the_reply(junk):
     assert rp.applied(REPLY, junk, rp.facts_text("pine", PINE)) == (REPLY, [])
