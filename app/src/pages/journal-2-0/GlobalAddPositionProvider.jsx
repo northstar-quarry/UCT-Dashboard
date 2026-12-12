@@ -28,6 +28,7 @@ import ChartContextMenu from '../../components/chart/ChartContextMenu'
 import Toast from './components/Toast'
 import { money } from '../../lib/journal-2-0'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../../lib/priceAlert'
 
 async function postPosition(payload) {
   const res = await fetch('/api/j2/positions', {
@@ -229,8 +230,12 @@ export default function GlobalAddPositionProvider() {
       id: 'set-alert',
       label: `🔔 Alert when ${direction} $${fmt}`,
       onSelect: () => {
-        createAlert(menu.sym, p, direction)
-        setToast({ message: `Alert set: ${menu.sym} ${direction} $${fmt}`, tone: 'success' })
+        const sym = menu.sym
+        Promise.resolve(createAlert(sym, p, direction)).then((r) => {
+          const refused = alertRefusal(r)
+          setToast(refused ? { message: refused, tone: 'error' }
+            : { message: `Alert set: ${sym} ${direction} $${fmt}`, tone: 'success' })
+        })
       },
     }
     const idx = regionSections.findIndex((s) => s.id === 'priceactions')
