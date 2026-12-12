@@ -15,6 +15,20 @@ export const BARS = SESSIONS.flatMap((day, n) => {
 })
 export const DAY_OF = SESSIONS.flatMap((day) => Array(isHalfDay(day) ? 4 : 7).fill(day))
 
+/** the same sessions with extended hours: one bar every half hour from 4:00 to 20:00 (17:00 on a half day) */
+export const EXTENDED = (() => {
+  const bars = []
+  const dayOf = []
+  SESSIONS.forEach((day, n) => {
+    const from = Date.parse(`${day}T04:00:00Z`) / 1000 + offsetHours(day) * 3600
+    for (let k = 0; k < (isHalfDay(day) ? 26 : 32); k++) {
+      bars.push({ t: from + k * 1800, o: 100, h: 101 + ((n * 7 + k * 3) % 11), l: 99 - ((n * 5 + k * 2) % 7), c: 100.5, v: 1000 })
+      dayOf.push(day)
+    }
+  })
+  return { bars, dayOf }
+})()
+
 const weekdayMissing = (a, b) => {
   for (let ms = Date.parse(a) + DAY; ms < Date.parse(b); ms += DAY) { const d = new Date(ms).getUTCDay(); if (d > 0 && d < 6) return true }
   return false
@@ -28,8 +42,8 @@ export const rangeOf = (day) => {
   return [Math.max(...bars.map((b) => b.h)), Math.min(...bars.map((b) => b.l))]
 }
 /** the days a 0/1 column is on for, whole: [days on every bar, days on some bars only] */
-export function daysOf(col) {
+export function daysOf(col, dayOf = DAY_OF) {
   const by = new Map()
-  DAY_OF.forEach((d, i) => { const r = by.get(d) || [0, 0]; r[0] += 1; r[1] += col[i] === 1 || col[i] === true ? 1 : 0; by.set(d, r) })
+  dayOf.forEach((d, i) => { const r = by.get(d) || [0, 0]; r[0] += 1; r[1] += col[i] === 1 || col[i] === true ? 1 : 0; by.set(d, r) })
   return [[...by].filter(([, [n, on]]) => on === n).map(([d]) => d), [...by].filter(([, [n, on]]) => on > 0 && on < n).map(([d]) => d)]
 }

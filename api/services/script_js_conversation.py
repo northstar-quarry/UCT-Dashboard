@@ -1833,6 +1833,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
+            door_repair_log.came_back("js", answer, problem, TOOL["input_schema"])
             if not dconv.refused_repair_fits():
                 # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
                 trace["js"]["no_room_for_repair"] = True

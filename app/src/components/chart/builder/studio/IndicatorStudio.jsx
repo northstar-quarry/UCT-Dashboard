@@ -338,6 +338,9 @@ export default function IndicatorStudio({
   const blocked = !!(editability && !editability.editable)
   /** ⭐⭐ (2026-12-02) this studio is changing a saved SCRIPT indicator (Pine or JavaScript) by asking */
   const scriptEdit = !!(editMode && editability && editability.script)
+  /** ⭐⭐ (2026-12-12) ...and it is a JavaScript one: a Pine answer ("write it in Pine") cannot be its next version. ⚰️ The button
+   *  said "save as version 2" and a second indicator was saved over the first, both drawn. */
+  const pineIsAnother = !!(scriptEdit && open.def.compute && open.def.compute.kind === 'script')
   const serverVersion = useSyncExternalStore(subscribeServerDefinitions, serverDefinitionsVersion, () => 0)
   const builtIns = useMemo(
     () => offerableBuiltIns({ registry: engineRegistry, isOffered: isDefinitionOffered, canWrite: !!onChange }),
@@ -1014,12 +1017,15 @@ export default function IndicatorStudio({
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-open-script" disabled={busy || saving}
                 onClick={() => openScript(t.script.pine)}>{t.script.runs
-                  ? (editMode && editability && editability.script ? `Open it to save as version ${open.version + 1}` : 'Draw it on my chart')
+                  ? (pineIsAnother ? 'Open it to add as its own indicator' : scriptEdit ? `Open it to save as version ${open.version + 1}` : 'Draw it on my chart')
                   : 'Open it to fix it'}</button>
             </div>
           )}
           {t.script && typeof t.script.pine === 'string' && (
             <details className={styles.support} data-testid="create-indicator-script-text"><summary>View code</summary><pre className={styles.code}>{t.script.pine}</pre></details>
+          )}
+          {t.script && t.script.runs && pineIsAnother && (
+            <p className={styles.replyNote} data-testid="create-indicator-pine-beside">Your JavaScript indicator stays on the chart. Remove it if you only want the Pine one.</p>
           )}
           {t.script && t.script.runs && notMeant(t, lead, 'pine')}
         </div>

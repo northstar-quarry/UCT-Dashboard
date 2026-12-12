@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) a table's cells are checked: never a value is a fault, blank today is a fact.",
+ "mutants": [
+  {
+   "id": "TC-1",
+   "mutant": "a cell that never has a value is not a fault",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if c[\"never\"] and all(",
+   "to": "        if False and all(",
+   "rail": "python -m pytest tests/test_door_verify_table_cells.py -q -p no:cacheprovider -k \"test_A_CELL_THAT\"",
+   "expectRed": "test_A_CELL_THAT"
+  },
+  {
+   "id": "TC-2",
+   "mutant": "a cell blank only now is a fault",
+   "file": "api/services/door_self_verify.py",
+   "from": "\"never\": all(v is None for v in col)}",
+   "to": "\"never\": True}",
+   "rail": "python -m pytest tests/test_door_verify_table_cells.py -q -p no:cacheprovider -k \"test_BLANK_ONLY\"",
+   "expectRed": "test_BLANK_ONLY"
+  },
+  {
+   "id": "TC-3",
+   "mutant": "a blank cell is judged on the short run",
+   "file": "api/services/door_self_verify.py",
+   "from": "\"state-stuck\", \"cell-empty\")",
+   "to": "\"state-stuck\")",
+   "rail": "python -m pytest tests/test_door_verify_table_cells.py -q -p no:cacheprovider -k \"test_A_WARM_UP\"",
+   "expectRed": "test_A_WARM_UP"
+  },
+  {
+   "id": "TC-4",
+   "mutant": "the repair is not told the part",
+   "file": "api/services/door_self_verify.py",
+   "from": "    hint += \"\".join(f\" {f.detail}\" for f in findings[:3] if f.detail)\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_verify_table_cells.py -q -p no:cacheprovider -k \"test_A_CELL_THAT\"",
+   "expectRed": "test_A_CELL_THAT"
+  },
+  {
+   "id": "TC-5",
+   "mutant": "the engine is never asked for the part",
+   "file": "api/services/door_self_verify.py",
+   "from": "**({\"parts\": True} if cells else {})",
+   "to": "**({} if cells else {})",
+   "rail": "python -m pytest tests/test_door_verify_table_cells.py -q -p no:cacheprovider -k \"test_THE_PARTS\"",
+   "expectRed": "test_THE_PARTS"
+  },
+  {
+   "id": "TC-6",
+   "mutant": "a blank cell is not said beside the signals",
+   "file": "api/services/door_self_verify.py",
+   "from": "\"; \".join(parts) + (f\"; {blank}\" if blank else \"\")",
+   "to": "\"; \".join(parts) + (\"\" if blank else \"\")",
+   "rail": "python -m pytest tests/test_door_verify_table_cells.py -q -p no:cacheprovider -k \"test_A_BLANK_CELL\"",
+   "expectRed": "test_A_BLANK_CELL"
+  },
+  {
+   "id": "TC-7",
+   "mutant": "the whole formula is named, not its smallest blank part",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "!some[i] && n.kids.length && n.kids.every((k) => some[k])",
+   "to": "!some[i] && n.kids.length",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.cells.test.js",
+   "expectRed": "a part inside a larger formula"
+  },
+  {
+   "id": "TC-8",
+   "mutant": "a blank written on purpose is named",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "&& n.kids.every((k) => nodes[k].t.type === 'num')))",
+   "to": "&& n.kids.every((k) => nodes[k].t.type === 'none')))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.cells.test.js",
+   "expectRed": "a part inside a larger formula"
+  },
+  {
+   "id": "TC-9",
+   "mutant": "a cell loses the words beside it",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "...(label ? { label } : {})",
+   "to": "...(label ? {} : {})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.cells.test.js",
+   "expectRed": "each is named"
+  }
+ ]
+}

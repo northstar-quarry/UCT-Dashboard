@@ -50,3 +50,35 @@ def note(lane: str, attempt: int, messages: Any, trace: Any, seen: Dict[str, int
         logger.info("[converse:%s] repair call %d: %s %s", lane, attempt, entry["tag"], ",".join(why) or "-")
     except Exception:                                  # noqa: BLE001 -- a log line never breaks a turn
         logger.debug("[door-repair-log] failed", exc_info=True)
+
+
+#: what a script was turned down for, as a code: the problem's own text can quote the program or the member, so it is
+#: matched here against the words the checks are written in and never kept
+_PROBLEMS = (("empty", "source is empty"), ("too-long", " is longer than "), ("no-indicator-call", "never calls indicator"),
+             ("forbidden-call", "the sandbox does not have"), ("reads-ahead", " AHEAD"), ("unknown-data", "not a UCT data read"),
+             ("undeclared-data", "without listing it in data"), ("cut-off", "output limit"), ("cut-off", "stopped at"),
+             ("version", "//@version"), ("no-tool-call", "no tool"), ("no-tool-call", "emit_"))
+
+
+def problem_code(problem: Any) -> str:
+    """The code of a shape problem's text: one of `_PROBLEMS`, ``other``, or ``none`` when no text was kept."""
+    if not isinstance(problem, str) or not problem:
+        return "none"
+    return next((code for code, words in _PROBLEMS if words in problem), "other")
+
+
+def came_back(lane: str, answer: Any, problem: Any, schema: Any) -> None:
+    """(2026-12-12, the owner's table) WHAT A REFUSED SCRIPT ANSWER HELD: the problem's code and each field the model sent, with
+    its length. Live, two answers too short to hold a program were refused and nothing said so. Field names are the tool's own
+    (any other key is counted, never named); never a value. Never raises."""
+    try:
+        known = list((schema or {}).get("properties") or {})
+        got = answer if isinstance(answer, Mapping) else {}
+        size = lambda v: len(v) if isinstance(v, (str, list, dict)) else 1                # noqa: E731
+        fields = [f"{k}:{size(got[k])}" for k in known if k in got]
+        missing = [k for k in known if k not in got]
+        logger.info("[converse:%s] a script answer was refused: %s | came back %s | left out %s | unknown keys %d%s", lane,
+                    problem_code(problem), ",".join(fields) or "nothing", ",".join(missing) or "-",
+                    sum(1 for k in got if k not in known), "" if isinstance(answer, Mapping) else " | no tool answer")
+    except Exception:                                  # noqa: BLE001 -- a log line never breaks a turn
+        logger.debug("[door-repair-log] failed", exc_info=True)

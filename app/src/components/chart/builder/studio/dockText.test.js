@@ -2,6 +2,7 @@
 // reply cut at 400 characters, refusals rewritten, our own check inside the "Not included" list.
 import { describe, expect, it } from 'vitest'
 import { choiceHint, dockPlain, dockText } from './dockText'
+import { memberRefusal } from '../authoring/memberWords'
 import { saidOf } from '../authoring/authoringSession'
 import { NOT_RUN_HEADLINE } from '../runsHere'
 import RECORDED from './dockText.recorded.json'
@@ -71,6 +72,12 @@ describe('what the door sends and what the dock shows', () => {
     const d = dockText({ kind, gate, lines: ['I ran out of time building that, so nothing changed.'] }, { words })
     expect(d.steps[0]).toEqual({ label: 'Try again', message: words })
     if (gate === 'internal:timeout') expect(d.text[0]).not.toMatch(/unavailable/)
+  })
+  it.each(['model:js-shape', 'script:shape', 'script:rounds', 'converse:js-rounds'])('a script refused by our checks (%s) is told as that, with Try again', (gate) => {
+    const reason = 'I wrote a script for this, but it did not pass my checks, so nothing changed. Ask again: a second try can get it right.'
+    const d = dockText({ kind: 'refusal', gate, reason, lines: [memberRefusal(gate, reason)] }, { words })
+    expect(d.text).toEqual(['I wrote a script for this, but it did not pass my checks, so nothing changed.'])
+    expect(d.steps[0]).toEqual({ label: 'Try again', message: words })
   })
   it('an answer that says nothing was built can be sent again too', () => {
     const d = dockText({ kind: 'answer', lines: ['There was not enough time left to write one, so nothing changed. Ask again and it is written as a script first.'] }, { words })
