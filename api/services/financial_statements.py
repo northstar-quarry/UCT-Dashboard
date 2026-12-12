@@ -557,6 +557,14 @@ def _unavailable(sym: str) -> dict:
                      "build_calls": _LICENSED_CALLS}}
 
 
+#: Fewer quarters of income than this from FMP, and the SEC's filings are asked too.
+THIN_QUARTERS = 4
+
+
+def _quarters(payload: dict) -> int:
+    return len(((payload or {}).get("income") or {}).get("quarterly") or [])
+
+
 def _build_first(sym: str) -> tuple:
     """(payload, hold): FMP first, Yahoo Finance only for a ticker FMP holds
     nothing for. `hold` says what the caller may do with the answer:
@@ -568,7 +576,20 @@ def _build_first(sym: str) -> tuple:
     """
     licensed, state = _build_licensed(sym)
     if licensed is not None:
-        return licensed, {"ok": "keep", "half": "retry"}.get(state, "brief")
+        hold = {"ok": "keep", "half": "retry"}.get(state, "brief")
+        if _quarters(licensed) >= THIN_QUARTERS:
+            return licensed, hold
+        # FMP holds a quarter or two of a company the SEC has years of (CHRN 2026-12-12: FMP 1
+        # quarter, its 10-Qs 22): the filings, when they hold more quarters.
+        edgar = _edgar_snapshot(sym)
+        if edgar.get("state") == "ok":
+            out = _build_edgar(sym, edgar)
+            if out is not None and _quarters(out) > _quarters(licensed):
+                out["meta"]["licensed_quarterly_periods"] = _quarters(licensed)
+                return out, ("brief" if edgar.get("stale") else "keep")
+        elif edgar.get("state") in ("pending", "unavailable"):
+            return licensed, "brief"      # asked again once the filings are read
+        return licensed, hold
     if state == "error":
         return _unavailable(sym), "retry"
     # FMP holds nothing for this ticker: the company's own filings (SEC EDGAR,
