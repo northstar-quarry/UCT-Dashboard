@@ -313,7 +313,7 @@ describe('the remembered date conversion gives the answer the library computes',
     expect(JSON.stringify(patched('2024-03-15'))).toBe(want)
   })
 
-  it('a flip onto dates the library has seen converts none of them again: no new time object is made', () => {
+  it('a flip onto dates the library has seen converts none of them again: no new time object is made, and every series shares one per date', () => {
     const nSeries = 8
     // every series gives date STRINGS here (the chart's daily form; `symbol` gives series 2 {year, month, day} objects,
     // which are never remembered)
@@ -321,7 +321,12 @@ describe('the remembered date conversion gives the answer the library computes',
     const A = strings(symbol(days(300, new Set([4, 40])), 100, nSeries, 11))
     const B = strings(symbol(days(280, new Set([7])), 40, nSeries, 22))
     const flips = (lib) => {
-      const { setAll, done } = build(lib, nSeries)
+      const { chart, setAll, done } = build(lib, nSeries)
+      // every internal time the data layer's converter hands out (the converter the chart's setData asks for)
+      const times = new Set()
+      const hb = chart.horzBehaviour()
+      const make = hb.createConverterToInternalObj.bind(hb)
+      hb.createConverterToInternalObj = (data) => { const c = make(data); return (t) => { const o = c(t); times.add(o); return o } }
       const freeze = Object.freeze
       const utc = Date.UTC
       let made = 0
@@ -331,8 +336,9 @@ describe('the remembered date conversion gives the answer the library computes',
       const at = () => [made, dates]
       try {
         const fresh = at(); setAll(A); setAll(B); const [m1, d1] = at()
+        const t1 = times.size
         setAll(A); setAll(B); setAll(A); const [m2, d2] = at()
-        return { firstMade: m1 - fresh[0], firstDates: d1 - fresh[1], seenMade: m2 - m1, seenDates: d2 - d1 }
+        return { firstMade: m1 - fresh[0], firstDates: d1 - fresh[1], seenMade: m2 - m1, seenDates: d2 - d1, firstTimes: t1, seenTimes: times.size - t1 }
       } finally { Object.freeze = freeze; Date.UTC = utc; done() }
     }
     // its own memory, so "never seen" is true here whatever ran before
@@ -341,9 +347,12 @@ describe('the remembered date conversion gives the answer the library computes',
     const distinct = new Set([...A.t, ...B.t]).size
     expect(w.firstDates).toBeGreaterThanOrEqual(distinct)
     expect(w.firstMade).toBe(2 * distinct)
+    // ...and every series of both flips was handed that one answer: one internal time object per date
+    expect(w.firstTimes).toBe(distinct)
     // seen: three flips of eight series, no conversion and no new time object
     expect(w.seenDates).toBe(0)
     expect(w.seenMade).toBe(0)
+    expect(w.seenTimes).toBe(0)
   })
 
   it('CONTROL: the shipped build converts every point of every series on every flip', () => {
