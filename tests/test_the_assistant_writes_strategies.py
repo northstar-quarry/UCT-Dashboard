@@ -17,7 +17,8 @@ W26 = ("Backtest a strategy that buys when the 20 EMA crosses above the 50 EMA a
        "with a 7% stop loss.")
 STRATEGY = ('//@version=5\nstrategy("EMA 20/50 cross", overlay=true)\nf = ta.ema(close, 20)\ns = ta.ema(close, 50)\n'
             'if ta.crossover(f, s)\n    strategy.entry("Long", strategy.long)\n'
-            'if ta.crossunder(f, s)\n    strategy.close("Long")\n')
+            'if ta.crossunder(f, s)\n    strategy.close("Long")\n'
+            'strategy.exit("Stop", "Long", stop=strategy.position_avg_price * (1 - 7 / 100))\n')   # the 7% stop W26 names
 
 
 def sent(call):
@@ -38,7 +39,7 @@ def test_a_gate_refusal_for_an_unpinned_rule_is_converted_by_name(conv, clean_en
     # outdated expectation: since 64989d4d07 (2026-12-05) an unpinned rule is CONVERTED to the self-simulating
     # indicator in one call that names the rule, never refused with no call
     rule = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
-    client = model([writes()])
+    client = model([writes(pine=GOOD + 'plot(close * (1 - 7 / 100), "Stop")\n')])        # it holds the 7% stop W26 names
     r = ask(conv, W26, script_refusal={"pine": STRATEGY, "round": 1, "errors": [
         f"strategy-wall run:runtime:strategy-unpinned:{rule}: the broker rule {rule} is not pinned by a matching capture"]})
     assert len(client.calls) == 1 and f"it needs {rule}" in str(client.calls[0]["messages"])
