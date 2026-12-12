@@ -45,6 +45,8 @@ export const PACK_ROUTES = [
 ];
 /** The copy's key host: internal, never the zone's (tail.js keeps its local copy the same way). */
 export const PACK_KEY_ORIGIN = "https://bars-pack.internal";
+/** (review of #4861, L1) A fill gives up after this long (its fetch aborted), so its key is always released. */
+export const FILL_TIMEOUT_MS = 10_000;
 export const ZONE_HOST_RE = /(^|\.)uctintelligence\.com$/i;
 
 /** Is `pathname` under one of the three pack prefixes (the Worker has the route)? */
@@ -80,7 +82,8 @@ const INTERNAL = ["x-pack-browser-cc", "x-pack-stored-at"];
  *   cache              the Cache API store (caches.default)
  *   waitUntil(p)       ctx.waitUntil, so the store finishes after the answer is sent
  */
-export async function handlePack(request, { classify, strip, cache, waitUntil, fetchImpl = fetch, now = Date.now } = {}) {
+export async function handlePack(request, { classify, strip, cache, waitUntil, fetchImpl = fetch, now = Date.now,
+                                            fillTimeoutMs = FILL_TIMEOUT_MS } = {}) {
   const url = new URL(request.url);
   if (!ZONE_HOST_RE.test(url.hostname)) {
     return new Response(JSON.stringify({ error: "not_found" }), {
@@ -135,8 +138,16 @@ export async function handlePack(request, { classify, strip, cache, waitUntil, f
     return res;
   }
   FILLING.add(key.url);
-  const fill = fillCopy(new Request(out), { key, route, cache, fetchImpl, now })
-    .catch(() => {}).finally(() => FILLING.delete(key.url));
+  // the fill reads with THIS member's own session (the edge cookie and service header already stripped from `out`)
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  const fill = Promise.race([
+    fillCopy(new Request(out, ctl ? { signal: ctl.signal } : undefined), { key, route, cache, fetchImpl, now }),
+    new Promise((_ok, fail) => {
+      timer = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (_e) { /* nothing to abort */ }
+                                 fail(new Error("fill timed out")); }, fillTimeoutMs);
+    }),
+  ]).catch(() => {}).finally(() => { clearTimeout(timer); FILLING.delete(key.url); });
   if (waitUntil) waitUntil(fill); else await fill;
   res.headers.set("X-Pack-Edge", "miss-fill");
   return res;

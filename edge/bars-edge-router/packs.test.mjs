@@ -5,7 +5,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { handlePack, isPackPath, packShardOf, immutableMaxAge, packKeyOf, PACK_ROUTES, PACK_KEY_ORIGIN } from "./packs.js";
+import { handlePack, isPackPath, packShardOf, immutableMaxAge, packKeyOf, PACK_ROUTES, PACK_KEY_ORIGIN,
+         FILL_TIMEOUT_MS } from "./packs.js";
 
 const SECRET = "test-edge-secret";
 const b64u = (bytes) =>
@@ -353,5 +354,65 @@ test("a shard path spelled with percent-escapes is not a shard: it passes throug
     assert.equal(seen[0].q, req, p);
     await b.settle();
     assert.equal(cache.m.size, 0, p);
+  }
+});
+
+
+// ── review of #4861 (2026-12-11): a bounded fill, read with the member's own session ────────────────────────────────
+
+test("L1: a fill that never answers is aborted at its timeout and releases its key", { timeout: 3000 }, async () => {
+  assert.equal(FILL_TIMEOUT_MS, 10_000);
+  const cache = memCache();
+  const b = bg();
+  let n = 0;
+  let aborted = 0;
+  const fetchImpl = (req) => {
+    n += 1;
+    if (n === 2) {                                                       // the FILL's read hangs
+      req.signal?.addEventListener("abort", () => { aborted += 1; });
+      return new Promise(() => {});
+    }
+    return Promise.resolve(new Response(PAID_BODY, { status: 200, headers: { "content-type": "application/json",
+                                                                              "cache-control": IMMUTABLE } }));
+  };
+  const opts = { ...ENTITLED, cache, fetchImpl, waitUntil: b.waitUntil, fillTimeoutMs: 20 };
+  assert.equal((await handlePack(new Request(BARS), opts)).headers.get("x-pack-edge"), "miss-fill");
+  await b.settle();                                                       // settles at the 20 ms timeout
+  assert.equal(aborted, 1, "the hung fill read was aborted");
+  assert.equal(cache.m.size, 0);
+  assert.equal((await handlePack(new Request(BARS), opts)).headers.get("x-pack-edge"), "miss-fill", "the key was released");
+  await b.settle();
+  assert.equal(cache.m.size, 1);
+});
+
+test("⛔ L2 through the routed Worker: the fill reads with the member's OWN session, never the edge cookie or service header",
+     { skip: worker ? false : `worker.js does not load under plain node here (${workerWhy})` }, async () => {
+  const member = await mint();
+  const realFetch = globalThis.fetch;
+  const realCaches = globalThis.caches;
+  const calls = [];
+  globalThis.caches = { default: memCache() };
+  globalThis.fetch = async (input, init) => {
+    const req = input instanceof Request ? input : new Request(input, init);
+    calls.push({ cookie: req.headers.get("cookie"), token: req.headers.get("x-chart-edge-token"),
+                 auth: req.headers.get("authorization") });
+    return new Response(PAID_BODY, { status: 200, headers: { "content-type": "application/json", "cache-control": IMMUTABLE } });
+  };
+  const jobs = [];
+  try {
+    const env = { CHART_EDGE_SECRET: SECRET };
+    const ctx = { waitUntil: (p) => jobs.push(p) };
+    const r = await worker.fetch(new Request(BARS, { headers: {
+      cookie: `uct_session=s1; theme=dark; uct_chart_edge=${member}`, "x-chart-edge-token": "v1.junk.sig" } }), env, ctx);
+    assert.equal(r.headers.get("x-pack-edge"), "miss-fill");
+    await Promise.all(jobs.splice(0));
+    assert.equal(calls.length, 2, "the member's read, then the fill's");
+    assert.equal(calls[1].cookie, calls[0].cookie, "the fill carries the member's own session");
+    assert.equal(calls[0].cookie, "uct_session=s1; theme=dark");
+    assert.ok(calls.every((c) => !String(c.cookie).includes("uct_chart_edge")), "never the edge cookie");
+    assert.ok(calls.every((c) => c.token === null), "never the service header");
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.caches = realCaches;
   }
 });
