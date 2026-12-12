@@ -9,6 +9,10 @@ describe('an indicator that only draws is named in its own pane', () => {
     const c = chips(def()); expect(c).toHaveLength(1)
     expect(c[0]).toMatchObject({ plotKey: PANE_NAME_KEY, instanceId: 'i1', label: 'RSI line', text: 'RSI line', value: null, hidden: false, computed: true })
   })
+  it('one whose only plots are hidden by design is not read as switched off', () => {
+    const c = chips(def({ plots: [{ key: 'value', label: 'RSI line', style: 'line', hidden: true, legend: { decimals: 2 } }] }))
+    expect(c.map((x) => [x.plotKey, x.hidden])).toEqual([[PANE_NAME_KEY, false]])
+  })
   it('hidden, it keeps the name to be shown again from', () => {
     const c = chips(def(), { hidden: true }); expect(c[0].hidden).toBe(true); expect('computed' in c[0]).toBe(false)
   })

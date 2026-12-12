@@ -1099,8 +1099,7 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     // SuperTrend says nothing). At least one chip per instance always survives,
     // so a hidden instance still has its chip to be shown from.
     const start = out.length
-    pushInstanceChips(inst)
-    if (out.length === start) pushPaneName(inst)
+    if (!pushPaneName(inst)) pushInstanceChips(inst)
     const mine = out.splice(start)
     const kept = mine.filter((c) => !(c.sparse === true && c.value == null))
     out.push(...(kept.length ? kept : mine.slice(0, 1)).map((c) => { const o = { ...c }; delete o.sparse; return o }))
@@ -1109,17 +1108,20 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
 
   /** ⭐ (2026-12-12) A MEMBER'S INDICATOR THAT ONLY DRAWS IS STILL NAMED IN ITS PANE. A chip comes from a plotted value, so
    *  one that draws lines, boxes or a table and plots nothing had a pane with no name: nothing to recognise it by, and no
-   *  way to hide, open or remove it from its corner. It gets its name and no value. ⛔ Only in a pane of its own, and only
-   *  where no plot says anything about a legend (a declared `hide` is an answer). */
+   *  way to hide, open or remove it from its corner. It gets its name and no value. ⚰️ A Pine script of drawings
+   *  had a chip from its placeholder plot, hidden by design, so it read as switched off. ⛔ Only in a pane of its own, and
+   *  only where no plot the member can see says anything about a legend (a declared `hide` is an answer).
+   *  @returns {boolean} named, so its plots' chips are not asked */
   function pushPaneName(inst) {
-    if (!inst || typeof inst.instanceId !== 'string' || inst.deleted === true || typeof inst.hiddenBy === 'string') return
+    if (!inst || typeof inst.instanceId !== 'string' || inst.deleted === true || typeof inst.hiddenBy === 'string') return false
     const def = get(inst.defId)
-    if (!def || !String(def.id).startsWith('u_') || (def.plots || []).some((p) => p && p.legend)) return
-    if (((inst.placement && inst.placement.target) || (def.placement && def.placement.target)) !== 'pane') return
     const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
+    if (!def || !String(def.id).startsWith('u_') || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false
+    if (((inst.placement && inst.placement.target) || (def.placement && def.placement.target)) !== 'pane') return false
     const label = chipLabel(def, { key: PANE_NAME_KEY }, inputs, legendName(inst))
     out.push({ defId: def.id, plotKey: PANE_NAME_KEY, instanceId: inst.instanceId, label, text: label, value: null,
       decimals: DEFAULT_DECIMALS, compact: false, hidden: inst.hidden === true, ...(inst.hidden === true ? {} : { computed: true }) })
+    return true
   }
 
   function pushInstanceChips(inst) {
