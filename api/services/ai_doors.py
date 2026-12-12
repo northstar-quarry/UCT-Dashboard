@@ -272,7 +272,7 @@ DOORS: dict[str, Door] = {
         "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
         "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call; ONE call "
         "per turn, only while the turn has room (definition_conversation.soft_repair_fits / schema_repair_fits); "
-        "model definition_concierge.MODEL, max_tokens 600, effort low, 0 HTTP retries, timeout 20 s cut to the "
+        "model definition_concierge.MODEL, max_tokens 4000 (asked once more at 8000 when cut off there), effort low, 0 HTTP retries, timeout 20 s cut to the "
         "turn's time left (>= 3 s)",
         gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
     # 2026-12-10 (master red, the census found it; registration only): the owner's picture work (ef6c69a80381,

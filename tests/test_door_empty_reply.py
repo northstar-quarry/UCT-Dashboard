@@ -128,7 +128,7 @@ def test_reply_call_is_cheap_toolless_and_low_effort(client, monkeypatch):
     got, calls = _reply()
     assert got["reply"].startswith("It marks each close") and len(calls) == 1 and calls[0]["reply_call"]
     kw = client.calls[0]
-    assert kw["max_tokens"] == sr.REPLY_CALL_MAX_TOKENS <= 600 and "tools" not in kw
+    assert kw["max_tokens"] == sr.REPLY_CALL_MAX_TOKENS <= 4000 and "tools" not in kw
     assert kw.get("output_config", {"effort": "low"})["effort"] == "low"
     assert "request.security" in kw["messages"][0]["content"] and "20 EMA" in kw["messages"][0]["content"]
 
@@ -151,11 +151,15 @@ def test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence(c
         msg.stop_reason = "max_tokens"
         return msg
     monkeypatch.setattr(holder, "create", types.MethodType(lambda self, **kw: capped(**kw), holder), raising=False)
-    assert _reply()[0]["reply"] == said
+    got, calls = _reply()
+    # asked once more with room, then whatever is whole is said; both asks are charged on the one ledger row
+    assert got["reply"] == said and [k["max_tokens"] for k in client.calls] == [sr.REPLY_CALL_MAX_TOKENS,
+                                                                                sr.REPLY_CALL_MORE_TOKENS]
+    assert calls[0]["output_tokens"] == 80
 
 
 def test_the_cap_holds_every_recorded_reply():
-    assert sr.REPLY_CALL_MAX_TOKENS >= 545               # the longest of the 35 recorded calls
+    assert sr.REPLY_CALL_MAX_TOKENS >= 4 * 545           # the longest of the 35 recorded replies, and room to think
 
 
 def test_reply_call_is_not_made_without_room(client, monkeypatch):
