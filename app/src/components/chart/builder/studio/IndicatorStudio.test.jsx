@@ -159,13 +159,16 @@ describe('refusals and failed builds always offer a next step', () => {
     await act(async () => { fireEvent.click(steps[0]) })
     expect(sent.at(-1)).toBe('MACD 23 50 with a 10 signal line')
   })
-  it('a build that failed says what to change and offers 2 or 3 rephrasings', async () => {
-    mount()
+  it('a build that failed can be sent again in one press, and offers the first parts of the request', async () => {
+    const { sent } = mount()
     await say('minervini trend template all 8 criteria, light up when all true')
-    expect(screen.getByTestId('create-indicator-refusal').textContent).toMatch(/one part at a time/)
     const steps = screen.getAllByTestId('create-indicator-next-step')
-    expect(steps.length).toBeGreaterThanOrEqual(2)
-    expect(steps.length).toBeLessThanOrEqual(3)
+    expect(steps[0].textContent).toBe('Try again')
+    expect(steps.length).toBeGreaterThanOrEqual(3)
+    await act(async () => { fireEvent.click(steps.at(-1)) })
+    expect(screen.getByTestId('create-indicator-input').value).toBe('minervini trend template all 8 criteria, light up when all true')
+    await act(async () => { fireEvent.click(steps[0]) })
+    expect(sent.at(-1)).toBe('minervini trend template all 8 criteria, light up when all true')
   })
 })
 

@@ -1,0 +1,44 @@
+// ⭐⭐ (2026-12-12) THE DOCK SAYS WHAT THE DOOR SENT, for every kind of turn. Graders scored one text while members read another: a
+// reply cut at 400 characters, refusals rewritten, our own check inside the "Not included" list.
+import { describe, expect, it } from 'vitest'
+import { dockPlain, dockText } from './dockText'
+import { saidOf } from '../authoring/authoringSession'
+
+const words = 'MACD with its signal line'
+const LONG = `This draws a MACD in its own pane. ${'Above zero means momentum is building. '.repeat(14)}The lengths can be changed in the settings. Want an alert when it crosses? Not included: the broker orders; fees. Checked on 260 AAPL daily bars: 2 lines plot with values and no look-ahead.`
+const build = (kind) => ({ kind, said: saidOf(LONG), lines: ['Built 2 lines.'] })
+/** kind -> [the entry, the text the door sent]. Every kind the transcript can hold has a row here. */
+const SENT = {
+  created: [build('created'), LONG],
+  patched: [build('patched'), LONG],
+  script: [{ kind: 'script', said: LONG, lines: [''], script: { runs: true } }, LONG],
+  'script-js': [{ kind: 'script-js', said: LONG, lines: [''], jsScript: { runs: true, companion: true } }, LONG],
+  answer: [{ kind: 'answer', lines: [LONG] }, LONG],
+  question: [{ kind: 'question', reply: 'Two readings fit.', questions: [{ text: 'The close or the high?' }] }, 'Two readings fit. The close or the high?'],
+  refusal: [{ kind: 'refusal', gate: 'envelope:one-sided-distance', lines: ['I tested both sides, so I changed nothing.'] }, 'I tested both sides, so I changed nothing.'],
+  unsupported: [{ kind: 'unsupported', gate: 'unsupported:timeframe', lines: ['A formula can read the weekly or monthly timeframe, and no other.'] }, 'A formula can read the weekly or monthly timeframe, and no other.'],
+  undo: [{ kind: 'undo', lines: ['Undid the last change: EMA 34 is back as it was.'] }, 'Undid the last change: EMA 34 is back as it was.'],
+}
+const said = (s) => s.toLowerCase().replace(/not included: /g, '').split(/(?<=[.?!;])\s+/).map((x) => x.replace(/[.;]$/, '').trim()).filter(Boolean)
+
+describe('what the door sends and what the dock shows', () => {
+  it.each(Object.keys(SENT))('%s: every sentence sent is shown', (kind) => {
+    const [entry, sent] = SENT[kind]
+    const shown = dockPlain(entry, { current: true, words }).toLowerCase()
+    for (const s of said(sent)) expect(shown, s).toContain(s)
+    expect(shown).not.toContain('…')
+  })
+  it.each(['created', 'patched', 'script', 'script-js', 'answer'])("%s: UCT's check and the next step are never in the Not included list", (kind) => {
+    expect(dockText(SENT[kind][0], { current: true, words }).notIncluded).toEqual(['The broker orders', 'Fees'])
+  })
+  it.each([['refusal', 'internal:timeout'], ['refusal', 'envelope:schema'], ['refusal', 'http:502']])('a failed build (%s %s) can be sent again in one press', (kind, gate) => {
+    const d = dockText({ kind, gate, lines: ['I ran out of time building that, so nothing changed.'] }, { words })
+    expect(d.steps[0]).toEqual({ label: 'Try again', message: words })
+    if (gate === 'internal:timeout') expect(d.text[0]).not.toMatch(/unavailable/)
+  })
+  it('an answer that says nothing was built can be sent again too', () => {
+    const d = dockText({ kind: 'answer', lines: ['There was not enough time left to write one, so nothing changed. Ask again and it is written as a script first.'] }, { words })
+    expect(d.steps).toEqual([{ label: 'Try again', message: words }])
+    expect(dockText({ kind: 'answer', lines: ['It is the close.'] }, { words }).steps).toEqual([])
+  })
+})

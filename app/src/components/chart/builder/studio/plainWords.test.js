@@ -75,13 +75,24 @@ describe('refusals always offer a next step', () => {
     rules(r)
     expect(r.steps.map((s) => s.label)).toEqual(expect.arrayContaining(['Use SPY, the S&P 500 ETF', 'ES positioning (weekly COT report)']))
   })
-  it('a build that failed says what to change and offers 2 or 3 rephrasings (T14)', () => {
-    const r = friendlyRefusal({ gate: 'envelope:schema', words: 'minervini trend template all 8 criteria, light up when all true' })
+  it('a build that failed can be sent again, and a request with parts offers the first ones (T14)', () => {
+    const words = 'minervini trend template all 8 criteria, light up when all true'
+    const r = friendlyRefusal({ gate: 'envelope:schema', words })
     rules(r)
-    expect(r.text).toMatch(/one part at a time/)
-    expect(r.steps.length).toBeGreaterThanOrEqual(2)
-    expect(r.steps.length).toBeLessThanOrEqual(3)
-    expect(r.steps.every((s) => typeof s.message === 'string' && s.message.length > 3)).toBe(true)
+    expect(r.steps[0]).toEqual({ label: 'Try again', message: words })
+    expect(r.steps.slice(1, 3).map((s) => s.message)).toEqual(['Close above the 50, 150 and 200-day averages', 'The 200-day average rising for at least a month'])
+  })
+  it("(2026-12-12) says the door's own reason, and never asks for one part of a request that has one part", () => {
+    const words = 'Plot the cumulative return for the year to date'
+    const r = friendlyRefusal({ gate: 'internal:timeout', words, lines: ['I ran out of time building that, so nothing changed. Try it again: a second try can get through.'] })
+    rules(r)
+    expect(r.text).toBe('I ran out of time building that, so nothing changed.')
+    expect(r.steps).toEqual([{ label: 'Try again', message: words }])
+    const many = friendlyRefusal({ gate: 'internal:timeout', words: 'A MACD in its own pane, a table of the last five crosses, and an alert', lines: [] })
+    expect(many.steps[1]).toEqual({ label: 'Just this first: A MACD in its own pane', message: 'A MACD in its own pane' })
+    const why = friendlyRefusal({ gate: 'envelope:one-sided-distance', words, lines: ['I tested the distance on both sides of the line, and you asked for one side only, so I changed nothing. Ask again: a second try can get it right.'] })
+    expect(why.text).toBe('I tested the distance on both sides of the line, and you asked for one side only, so I changed nothing.')
+    expect(why.steps[0].label).toBe('Try again')
   })
   it('an outage offers to try again', () => {
     const r = friendlyRefusal({ gate: 'http:500', words: 'add a 20 ema' })
@@ -113,6 +124,16 @@ describe('one consolidated reply', () => {
     expect(out.lead).toBe('Built the split.')
     expect(out.doesNot).toEqual(['Tick data', 'The order book'])
     expect(splitDoesNot('Built the split.')).toEqual({ lead: 'Built the split.', doesNot: [] })
+  })
+})
+
+describe('the "Not included" list is one sentence (2026-12-12, 13 of 433 saved answers)', () => {
+  it('what follows it is the reply again, and a sentence that only says the words is no list', () => {
+    expect(splitDoesNot('The trades are marked. Not included: a true strategy script with broker orders. Want an alert? Checked on 1499 NVDA daily bars: `Buy` fired 2 times; `Sell` fired 1 time.'))
+      .toEqual({ lead: 'The trades are marked. Want an alert? Checked on 1499 NVDA daily bars: `Buy` fired 2 times; `Sell` fired 1 time.', doesNot: ['A true strategy script with broker orders'] })
+    const plain = 'A total line is not included yet. Want a third line for it?'
+    expect(splitDoesNot(plain)).toEqual({ lead: plain, doesNot: [] })
+    expect(splitDoesNot('Done. Not included / approximated: the 2.5% rule; no fees.').doesNot).toEqual(['The 2.5% rule', 'Fees'])
   })
 })
 

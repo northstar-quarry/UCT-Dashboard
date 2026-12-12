@@ -58,7 +58,8 @@ import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
 import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
 import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
-import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRefusal, consolidatedNotes, splitDoesNot, looksLikeScript } from './plainWords'
+import { plainText, plainLines, plainSetting, flipWords, numberSwap, looksLikeScript } from './plainWords'
+import { dockText, saidParts } from './dockText'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { readingsOf } from '../authoring/readings'
@@ -145,14 +146,6 @@ export function ThinkingSteps({ onStop }) {
   )
 }
 
-/** What the assistant said it built, split: the first sentence is the card's one-line meaning, the rest stays in the
- *  conversation (said once, never twice). */
-function saidParts(said) {
-  const { lead, doesNot } = splitDoesNot(said)
-  const first = (lead.match(/^.*?[.!?](?=\s|$)/) || [lead])[0]
-  const meaning = first.replace(/^(?:I\s+)?Built (?:it|this)?\s*(?:on the price chart|in its own pane)?\s*:\s*/i, '').replace(/^./, (c) => c.toUpperCase())
-  return { meaning, rest: lead.slice(first.length).trim(), doesNot }
-}
 const meaningOf = (said) => saidParts(said).meaning
 
 /** A chip popover: alternatives of a flip, or a number to change. */
@@ -763,7 +756,8 @@ export default function IndicatorStudio({
     if (step.message) { submit(step.message); return }
     if (step.action === 'library' && onOpenLibrary) { openDoor(onOpenLibrary); return }
     if (step.action === 'formula' && onOpenBuilder) { openDoor(() => onOpenBuilder('formula')); return }
-    setMessage(step.action === 'describe' ? 'Show me when ' : '')
+    // the member's own words come back to be changed, never an empty box
+    setMessage(step.words || (step.action === 'describe' ? 'Show me when ' : ''))
     inputRef.current?.focus()
   }, [submit, onOpenLibrary, onOpenBuilder, openDoor])
 
@@ -973,17 +967,18 @@ export default function IndicatorStudio({
   const renderUct = (t) => {
     const words = memberWordsOf(t)
     const isBuild = t.kind === 'created' || t.kind === 'patched'
+    // ⭐ (2026-12-12) every word of the reply comes from `dockText`; this component only lays it out
+    const d = dockText(t, { current: t === buildEntry, words })
+    const lead = d.text[0] || ''
     if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
-      const r = friendlyRefusal({ gate: t.gate, reason: t.reason || '', lines: t.lines, words: t.kind === 'stopped' ? words : words, kind: t.kind })
-      const extra = t.kind === 'unsupported' ? consolidatedNotes(t.lines && t.lines[0], (t.lines || []).slice(1), { gate: t.gate }) : []
       return (
-        <div className={styles.reply} data-tone={r.tone} data-testid="create-indicator-refusal">
-          <p className={styles.replyText}>{r.text}</p>
-          {extra.map((n, i) => <p key={i} className={styles.replyNote}>{n}</p>)}
-          {r.steps.length > 0 && (
+        <div className={styles.reply} data-tone={d.tone} data-testid="create-indicator-refusal">
+          <p className={styles.replyText}>{lead}</p>
+          {d.notes.map((n, i) => <p key={i} className={styles.replyNote}>{n}</p>)}
+          {d.steps.length > 0 && (
             <div className={styles.nextSteps} data-testid="create-indicator-next-steps">
-              {t.kind !== 'stopped' && <span className={styles.nextLabel}>{r.tone === 'retry' ? 'Try one of these:' : 'What I can do instead:'}</span>}
-              {r.steps.map((s) => (
+              {t.kind !== 'stopped' && <span className={styles.nextLabel}>{d.tone === 'retry' ? 'Try one of these:' : 'What I can do instead:'}</span>}
+              {d.steps.map((s) => (
                 <button key={s.label} type="button" className={styles.stepBtn} disabled={busy || saving}
                   data-testid="create-indicator-next-step" onClick={() => takeStep(s)}>{s.label}</button>
               ))}
@@ -1004,17 +999,16 @@ export default function IndicatorStudio({
     if (t.kind === 'question') {
       return (
         <div className={styles.reply}>
-          {plainLines([t.reply || '', ...((t.questions || []).map((q) => q.text))]).map((l, i) => <p key={i} className={styles.replyText}>{l}</p>)}
+          {d.text.map((l, i) => <p key={i} className={styles.replyText}>{l}</p>)}
         </div>
       )
     }
     if (t.kind === 'script') {
-      const { lead, doesNot } = splitDoesNot(t.said || '')
       return (
         <div className={styles.reply} data-testid="create-indicator-script" data-runs={t.script && t.script.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}
-          {doesNot.length > 0 && <DoesNot items={doesNot} />}
-          <p className={styles.replyNote}>{plainText((t.lines || [])[0] || '')}</p>
+          {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
+          <p className={styles.replyNote}>{d.notes[0]}</p>
           {t.script && typeof t.script.pine === 'string' && onOpenScript && (
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-open-script" disabled={busy || saving}
@@ -1031,7 +1025,6 @@ export default function IndicatorStudio({
       )
     }
     if (t.kind === 'script-js') {
-      const { lead, doesNot } = splitDoesNot(t.said || '')
       const js = t.jsScript || {}
       const live = js.runs && js.definition && t === standInEntry && !state.working
       const beside = js.runs && js.definition && js.companion === true && t === standInEntry && !!state.working
@@ -1039,10 +1032,10 @@ export default function IndicatorStudio({
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}
-          {doesNot.length > 0 && <DoesNot items={doesNot} />}
+          {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
-            : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
+            : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (
@@ -1069,15 +1062,22 @@ export default function IndicatorStudio({
       )
     }
     if (t.kind === 'answer') {
-      const { lead, doesNot } = splitDoesNot((t.lines || []).join(' '))
       return (
         <div className={styles.reply} data-testid="create-indicator-answer">
           {lead && <p className={styles.replyText}>{lead}</p>}
-          {doesNot.length > 0 && <DoesNot items={doesNot} />}
+          {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           {t.offer && (
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-offer" disabled={busy || saving}
-                onClick={() => takeOffer(t)}>{plainText(t.offer.label)}</button>
+                onClick={() => takeOffer(t)}>{d.steps[0].label}</button>
+            </div>
+          )}
+          {!t.offer && d.steps.length > 0 && (
+            <div className={styles.nextSteps} data-testid="create-indicator-next-steps">
+              {d.steps.map((s) => (
+                <button key={s.label} type="button" className={styles.stepBtn} disabled={busy || saving}
+                  data-testid="create-indicator-next-step" onClick={() => takeStep(s)}>{s.label}</button>
+              ))}
             </div>
           )}
         </div>
@@ -1085,15 +1085,9 @@ export default function IndicatorStudio({
     }
     if (isBuild) {
       const current = t === buildEntry
-      const said = typeof t.said === 'string' ? t.said : ''
-      const { lead, doesNot } = splitDoesNot(said)
-      const parts = saidParts(said)
-      // the newest build: its first sentence is the card's meaning, so the conversation keeps only the rest
-      const shown = current ? parts.rest : lead
       return (
         <div className={styles.reply}>
-          {shown ? <p className={styles.replyText} data-testid="create-indicator-said">{shown}</p>
-            : (!current || !said) && <p className={styles.replyText}>{lead || plainText((t.lines || [])[0] || 'Updated your indicator.')}</p>}
+          {lead && <p className={styles.replyText} data-testid={t.said ? 'create-indicator-said' : undefined}>{lead}</p>}
           {flipNote && current && t.revision > flipNote.revision && fire && Number.isInteger(flipNote.from) && (
             <p className={styles.replyNote} data-testid="create-indicator-flip-done">
               Done. {fire.count.toLocaleString('en-US')} {fire.count === 1 ? 'arrow' : 'arrows'} in the last year instead of {flipNote.from.toLocaleString('en-US')}.
@@ -1104,13 +1098,13 @@ export default function IndicatorStudio({
               {flips.length === 1 ? 'One thing I decided for you is' : `${flips.length} things I decided for you are`} marked with a gold dot in the rule. Tap one to see the other reading.
             </p>
           )}
-          {current && doesNot.length > 0 && <DoesNot items={doesNot} />}
-          {!t.bySetting && notMeant(t, lead || plainText((t.lines || [])[0] || ''), 'formula')}
+          {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
+          {!t.bySetting && notMeant(t, [d.meaning, lead].filter(Boolean).join(' '), 'formula')}
         </div>
       )
     }
     // undo, offer settled, saved, flip, opened, …: the pipeline's own short lines, plain
-    return <div className={styles.reply}>{plainLines(t.lines).slice(0, 3).map((l, i) => <p key={i} className={styles.replyQuiet}>{l}</p>)}</div>
+    return <div className={styles.reply}>{d.text.map((l, i) => <p key={i} className={styles.replyQuiet}>{l}</p>)}</div>
   }
 
   const card = state.working ? (
