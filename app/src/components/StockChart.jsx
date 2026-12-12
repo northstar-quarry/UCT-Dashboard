@@ -239,7 +239,7 @@ import IndicatorChip from './chart/legend/IndicatorChip'
 // overlays and the volume pane. They became removable with `chartDefaults`'s
 // overlay tombstone, so they get the eye / gear / ✕ the chips have always had.
 import LegendRow from './chart/legend/LegendRow'
-import { legendRows } from './chart/legend/legendRows'
+import { priceStackChips, legendRows } from './chart/legend/legendRows'
 import { createLegendPointerHold } from './chart/legend/legendPointerHold'
 import { menuAnchorWithRoom } from './chart/legend/legendMenuPlace'
 import { stackDrawnOpen, stackExpandIsStale } from './chart/legend/stackExpand'
@@ -23163,7 +23163,8 @@ function StockChartBody({
         // so it reads with the scale's decimals ("EMA 9 0.000003512", not "0.00"). The resolved text travels on the
         // chip (`readout.chipValueText` prints a `valueText` first). A plot that declared its own unit or decimals
         // keeps them; a stock's chips are untouched (`legendDigits` is 2).
-        const priceChips = indChips.filter((c) => chipPaneHost(c) == null).map((c) => (
+        // ⭐ (2026-12-12) …and every indicator switched off, whichever pane it draws in (`priceStackChips`).
+        const priceChips = priceStackChips(indChips, chipPaneHost, (id) => findInstance(cs, id)?.hidden === true).map((c) => (
           legendDigits > 2 && c && typeof c.valueText !== 'string' && !c.format && c.compact !== true
             && c.valueHidden !== true && (c.decimals == null || c.decimals === 2)
             && typeof c.value === 'number' && Number.isFinite(c.value)
