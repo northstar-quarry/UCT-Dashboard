@@ -18193,7 +18193,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if boxed_out and asks_for_pine(words):             # the lane the member named, never JavaScript in its place
         trace["handed_off"] = True
         in_pine = script(keep=keep)
-        return in_pine if in_pine.get("ok") or said_why(in_pine) else result
+        return in_pine if in_pine.get("ok") or said_why(in_pine) else script_refused(in_pine) or result
     if not boxed_out and not another_call_fits():      # (the box left a script call's room: `BOXED_SCRIPT_MIN_S`)
         # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the formula call left too little of the turn
         # for a script lane's call as long as it. Answered now, honestly, with no further call.
@@ -18230,7 +18230,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return result if lane_limit and result.get("disposition") == "change" else written
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
-        return written if js_said_why(written) and not lane_limit else no_room_for_script(result)
+        built = result.get("ok") and result.get("disposition") == "change"
+        return (written if js_said_why(written) and not lane_limit
+                else (None if built else script_refused(written)) or no_room_for_script(result))
     scripted = script(keep=keep)
     if scripted.get("ok"):
         return scripted
@@ -18253,7 +18255,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # for another reason (no answer, a shape refused, the repair rounds spent) says nothing about the request.
     if said_why(scripted) and not built_stand_in:
         return scripted
-    return result
+    if result.get("ok") and result.get("disposition") == "change":
+        return result
+    return (None if out_of_time(scripted) else script_refused(written, scripted)) or result
 
 
 #: ⭐⭐ (2026-12-01, capability sweep S259-S264) A REQUEST ABOUT THE MEMBER'S OWN TRADES: one of their journal series by
@@ -19237,6 +19241,25 @@ def without_lookback_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
 #: ⭐⭐ (2026-12-07 diag 262168a) said when a script lane's call would not fit what is left of the turn
 NO_ROOM_FOR_SCRIPT_REPLY = ("This needs a script, and there was not enough time left in this turn to write one, so "
                             "nothing changed. Ask again and it is written as a script first.")
+
+
+#: ⭐⭐ (2026-12-12) said when a script WAS written and the door's own checks turned it down, whatever the formula call did
+#: before it. The member was told "I ran out of time" or "not enough time left to write one" with 22-45 s left.
+SCRIPT_REFUSED_REPLY = ("I wrote a script for this, but it did not pass my checks, so nothing changed. "
+                        "Ask again: a second try can get it right.")
+
+
+def script_refused(*written: Any) -> Optional[Dict[str, Any]]:
+    """The refusal of the last of these script answers that the door's own checks turned down, under ITS gate, with its own
+    first-person reason when it has one, else `SCRIPT_REFUSED_REPLY`; None when none was (a timeout, a decline, a cap)."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    checks = {sc.SHAPE_GATE, sc.ROUNDS_GATE, sjs.SHAPE_GATE, sjs.ROUNDS_GATE, sjs.NAMED_READ_GATE}
+    for out in reversed(written):
+        if isinstance(out, Mapping) and not out.get("ok") and out.get("gate") in checks:
+            own = out.get("reason")
+            return {**out, "reason": own if isinstance(own, str) and own.startswith(("I ", "My ")) else SCRIPT_REFUSED_REPLY}
+    return None
 
 
 def no_room_for_script(result: Mapping[str, Any]) -> Dict[str, Any]:
